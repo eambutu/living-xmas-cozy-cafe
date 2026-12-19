@@ -38,7 +38,7 @@ All three commands must pass with zero errors. (CI also runs `pnpm test:smoke`, 
 
 ### 4. Open a Pull Request
 
-Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass and Devin Review approves, your creation merges and auto-deploys live.
+Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass, Devin Review approves (or a maintainer approves), and the PR is merged to `main`, Vercel auto-deploys your creation live.
 
 ---
 

@@ -57,8 +57,8 @@ flowchart LR
 
 | Path | Ownership | Purpose |
 | --- | --- | --- |
-| `src/content/rooms/<slug>/index.tsx` | **Open (Auto-Approved)** | Community 3D rooms (`default export defineRoom(...)`). Starter room is `tavern`, with portals ready for `town-square` and `arcade`. |
-| `src/content/interactables/<slug>/index.tsx` | **Open (Auto-Approved)** | Community 3D props, mini-games, and overlays (`default export defineInteractable(...)`). Example: `bar-counter`. |
+| `src/content/rooms/<slug>/index.tsx` | **Open (Auto-Approve Eligible)** | Community 3D rooms (`default export defineRoom(...)`). Starter room is `tavern`, with portals ready for `town-square` and `arcade`. |
+| `src/content/interactables/<slug>/index.tsx` | **Open (Auto-Approve Eligible)** | Community 3D props, mini-games, and overlays (`default export defineInteractable(...)`). Example: `bar-counter`. |
 | `src/sdk/` | **Locked** | Contributor API (`@sdk`) with typed room/interactable builders and multiplayer/persistence hooks. |
 | `src/core/` | **Locked** | React Three Fiber 3D engine, WASD controls, spatial chat attenuation, per-module error boundaries, and HUD. |
 | `party/` | **Locked** | PartyKit / PartyServer multiplayer WebSocket server (presence, spatial chat, rate-limited namespaced state & events). |
