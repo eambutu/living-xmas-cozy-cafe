@@ -7,6 +7,7 @@ import type { Consumable, PlayerState } from "@/sdk/types";
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
 import { TASTE_MS } from "../useLocalPlayer";
 import { resolveAvatar } from "./catalog";
+import type { EmoteMotion } from "./emotes";
 import { createCharacter } from "./cast";
 
 export interface Motion {
@@ -14,6 +15,7 @@ export interface Motion {
   walk: number;
   bank: number;
   sit: number;
+  emote: EmoteMotion;
 }
 
 // Give the tips of ears, hats and tails some spring without unbatching
@@ -68,13 +70,14 @@ function Boot({ side, geometry, motion }: { side: number; geometry: THREE.Buffer
     const { phase, walk, sit } = motion;
     const swing = side * Math.cos(phase) * walk;
     const lift = Math.max(0, -side * Math.sin(phase)) * walk;
+    const tap = Math.max(0, side * motion.emote.pose.tap) * (1 - sit);
     const kick = Math.sin(clock.elapsedTime * 2.7) * sit * 0.085 * side;
     hip.current.position.set(
       side * 0.16,
-      0.38 + sit * 0.058 + lift * 0.15,
-      sit * 0.108 + swing * 0.15,
+      0.38 + sit * 0.058 + lift * 0.15 + tap * 0.11,
+      sit * 0.108 + swing * 0.15 + tap * 0.14,
     );
-    hip.current.rotation.x = -sit * 1.48 + kick - swing * 0.42 + lift * 0.22;
+    hip.current.rotation.x = -sit * 1.48 + kick - swing * 0.42 + lift * 0.22 - tap * 0.28;
   });
   return (
     <group ref={hip} name={side < 0 ? "left-boot" : "right-boot"}>
@@ -134,6 +137,16 @@ function Arm({ side, model, lift, carrying, motion }: {
       0.517 + 0.19 * hold + 0.4 * t + swing * swing * 0.12,
       0.083 + 0.34 * hold + 0.28 * t + swing * 0.29,
     );
+    const pose = motion.emote.pose;
+    if (side < 0) {
+      reach.x -= pose.leftOut * (1 - t);
+      reach.y += pose.leftUp * (1 - t);
+      reach.z += pose.leftForward * (1 - t);
+    } else if (!carrying) {
+      reach.x += pose.rightOut;
+      reach.y += pose.rightUp;
+      reach.z += pose.rightForward;
+    }
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
     sleeve.current.position.lerpVectors(shoulder.current, hand, 0.5);
     reach.subVectors(hand, shoulder.current);
@@ -204,6 +217,7 @@ export const CharacterModel = memo(function CharacterModel({
     const happy = Math.sin(Math.PI * THREE.MathUtils.smoothstep(t, 0.3, 1));
     const sip = item?.kind === "drink";
     const { phase, walk, sit, bank } = motion;
+    const pose = motion.emote.pose;
     const time = clock.elapsedTime + blinkOffset;
     const idle = (1 - walk) * (1 - lift.current);
     const breath = Math.sin(time * 2.3) * idle;
@@ -217,20 +231,20 @@ export const CharacterModel = memo(function CharacterModel({
     body.current.rotation.set(
       0.085 * walk,
       Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09),
-      -0.053 * sway - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024,
+      -0.053 * sway - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
     );
     const lag = Math.cos(phase * 2 - 1.1) * walk;
-    if (headMesh.current?.morphTargetInfluences) headMesh.current.morphTargetInfluences[0] = lag + 0.2 * breath;
-    if (bodyMesh.current?.morphTargetInfluences) bodyMesh.current.morphTargetInfluences[0] = 0.8 * sway + 0.24 * breath;
+    if (headMesh.current?.morphTargetInfluences) headMesh.current.morphTargetInfluences[0] = lag + 0.2 * breath + pose.spring;
+    if (bodyMesh.current?.morphTargetInfluences) bodyMesh.current.morphTargetInfluences[0] = 0.8 * sway + 0.24 * breath + pose.spring;
 
-    eyes.current.visible = happy < 0.24;
+    eyes.current.visible = happy < 0.24 && pose.smile < 0.3;
     eyes.current.scale.y = 0.1 + 0.9 * THREE.MathUtils.smoothstep(Math.abs(time % 5.7 - 5.57), 0.04, 0.125);
     smile.current.visible = !eyes.current.visible;
     head.current.position.y = 1.389 - 0.021 * lag;
     head.current.rotation.set(
-      -0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08),
+      -0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
       0.19 * glance + 0.12 * bank,
-      0.07 * glance + 0.026 * sway + happy * 0.095,
+      0.07 * glance + 0.026 * sway + happy * 0.095 + pose.tilt,
     );
     if (held.current) {
       held.current.position.set(

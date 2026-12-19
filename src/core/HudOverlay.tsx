@@ -6,6 +6,7 @@ import { CharacterPicker } from "./avatars/CharacterPicker";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/content/rooms/tavern/style";
 import { useLiveVersion } from "./useLiveVersion";
+import { EmoteBar } from "./EmoteBar";
 import { PlayerActions, WalkStick } from "./PlayerActions";
 
 interface StyleControl {
@@ -151,6 +152,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>E / B</dt><dd>Sit or interact / open object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
+              <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>
           </div>
@@ -325,9 +327,9 @@ export function HudOverlay(props: StyleControl) {
               ref={chatLog}
               role="log"
               aria-label="Nearby spatial chat"
-              className={`absolute bottom-full mb-2 flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-focus-within:pointer-events-auto group-focus-within:flex group-focus-within:overflow-y-auto group-focus-within:rounded-2xl group-focus-within:bg-[#fff5e2]/95 group-focus-within:p-3 ${overlayOpen ? "hidden" : "max-sm:mb-21"}`}
+              className={`absolute bottom-full mb-2 flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-has-[input:focus]:pointer-events-auto group-has-[input:focus]:flex group-has-[input:focus]:overflow-y-auto group-has-[input:focus]:rounded-2xl group-has-[input:focus]:bg-[#fff5e2]/95 group-has-[input:focus]:p-3 ${overlayOpen ? "hidden" : "max-sm:mb-21"}`}
             >
-              <span className="hidden font-semibold text-[#446348] group-focus-within:block">Nearby · {hearingRadius}m</span>
+              <span className="hidden font-semibold text-[#446348] group-has-[input:focus]:block">Nearby · {hearingRadius}m</span>
               {spatialChat.slice(-12).map((m, i, messages) => {
                 const age = nowTick - m.timestamp;
                 const recent = i >= messages.length - 2 && age < 9000;
@@ -335,7 +337,7 @@ export function HudOverlay(props: StyleControl) {
                   <div
                     key={m.id}
                     style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                    className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-focus-within:block group-focus-within:bg-transparent group-focus-within:p-0 group-focus-within:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                    className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[input:focus]:block group-has-[input:focus]:bg-transparent group-has-[input:focus]:p-0 group-has-[input:focus]:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                   >
                     <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
                     {m.text}
@@ -347,22 +349,9 @@ export function HudOverlay(props: StyleControl) {
           <form
             onSubmit={handleChatSubmit}
             title={`Spatial Chat (within ${hearingRadius}m)`}
-            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1 pr-1 pl-4 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
+            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
-            <svg
-              aria-hidden="true"
-              className="@max-[14rem]:hidden"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#8d6343"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 11.5a9 8.5 0 0 1-12 8L3 21l1.5-5A9 8.5 0 1 1 21 11.5ZM8 11.5h.5m3.25 0h.5m3.25 0h.5" />
-            </svg>
+            <EmoteBar key={activeRoom.slug} />
             <input
               type="text"
               aria-label="Spatial chat"
@@ -374,7 +363,7 @@ export function HudOverlay(props: StyleControl) {
               className="peer min-w-0 flex-1 text-sm placeholder:text-[#866a52] focus:outline-none @max-[14rem]:placeholder:text-transparent"
             />
             {!chatInput && (
-              <span aria-hidden="true" className="pointer-events-none absolute left-4 text-sm text-[#866a52] peer-focus:hidden @min-[14rem]:hidden">
+              <span aria-hidden="true" className="pointer-events-none absolute left-12 text-sm text-[#866a52] peer-focus:hidden @min-[14rem]:hidden">
                 Chat
               </span>
             )}

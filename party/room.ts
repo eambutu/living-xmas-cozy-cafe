@@ -12,6 +12,7 @@ import type {
   SpatialChatMessage,
   Vec3,
 } from "./protocol";
+import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 
 const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
@@ -130,6 +131,7 @@ export class CozyRoomServer extends Server<Env> {
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
+  private lastEmoteAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
   private eventWindow = new Map<string, { count: number; resetAt: number }>();
 
@@ -251,6 +253,7 @@ export class CozyRoomServer extends Server<Env> {
     if (this.players.delete(conn.id)) {
       this.broadcastMessage({ type: "player_left", id: conn.id });
     }
+    this.lastEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
     this.eventWindow.delete(conn.id);
   }
@@ -409,6 +412,12 @@ export class CozyRoomServer extends Server<Env> {
             message: "Invalid namespace or event name",
           });
           return;
+        }
+        if (msg.namespace === EMOTE_NAMESPACE && msg.event === EMOTE_EVENT) {
+          if (!this.players.has(sender.id) || !isEmote(msg.payload)) return;
+          const now = Date.now();
+          if (now - (this.lastEmoteAt.get(sender.id) ?? -Infinity) < EMOTE_COOLDOWN_MS) return;
+          this.lastEmoteAt.set(sender.id, now);
         }
         if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
           this.send(sender, {
