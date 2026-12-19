@@ -2,23 +2,14 @@
 // an initially denied resume can recover without queuing old notifications.
 export function createChimes() {
   let context: AudioContext | undefined;
-  let output: WaveShaperNode | undefined;
+  // Coalesce bursts while the same chime is playing. A bell and a chat
+  // pop can still sound together, with at most five oscillators in total.
+  const busyUntil = { arrival: 0, chat: 0 };
 
   function unlock() {
     try {
-      if (!output) {
-        context ??= new AudioContext();
-        // Soft-limit the combined signal so simultaneous bells and chat pops
-        // stay below 5% of full scale, with near-unity gain on quiet tails.
-        const limit = 0.05;
-        const curve = Float32Array.from({ length: 257 }, (_, i) =>
-          limit * Math.tanh((i / 128 - 1) / limit),
-        );
-        const mixer = new WaveShaperNode(context, { curve });
-        mixer.connect(context.destination);
-        output = mixer;
-      }
-      if (context?.state === "suspended") void context.resume().catch(() => {});
+      context ??= new AudioContext();
+      if (context.state === "suspended") void context.resume().catch(() => {});
     } catch {
       // Web Audio may be unavailable or blocked by the browser.
     }
@@ -29,10 +20,10 @@ export function createChimes() {
   window.addEventListener("touchend", unlock, true);
 
   function play(kind: "arrival" | "chat") {
-    if (output?.context.state !== "running") return;
-    const mixer = output;
-    const audio = mixer.context;
+    if (context?.state !== "running") return;
+    const audio = context;
     const start = audio.currentTime;
+    if (start < busyUntil[kind]) return;
 
     function note(frequency: number, delay: number, duration: number, volume: number) {
       const oscillator = audio.createOscillator();
@@ -42,19 +33,20 @@ export function createChimes() {
       gain.gain.setValueAtTime(0, at);
       gain.gain.linearRampToValueAtTime(volume, at + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
-      oscillator.connect(gain).connect(mixer);
+      oscillator.connect(gain).connect(audio.destination);
       oscillator.start(at);
       oscillator.stop(at + duration);
+      busyUntil[kind] = Math.max(busyUntil[kind], at + duration);
     }
 
     try {
       if (kind === "arrival") {
-        note(659, 0, 0.56, 0.032);
-        note(988, 0.1, 0.72, 0.023);
-        note(1318, 0, 0.12, 0.008);
+        note(659, 0, 0.56, 0.017);
+        note(988, 0.1, 0.72, 0.012);
+        note(1318, 0, 0.12, 0.004);
       } else {
-        note(523, 0, 0.26, 0.025);
-        note(1570, 0, 0.07, 0.006);
+        note(523, 0, 0.26, 0.013);
+        note(1570, 0, 0.07, 0.003);
       }
     } catch {
       // A context can be interrupted while scheduling a note.
