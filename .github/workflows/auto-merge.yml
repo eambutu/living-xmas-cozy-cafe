@@ -189,8 +189,21 @@ jobs:
                   `Enabled GitHub squash auto-merge for content-only PR #${pull_number} at ${pr.head.sha}.`,
                 );
               } catch (err) {
-                core.notice(
-                  `Could not enable auto-merge automatically (${err.message}). Ensure "Allow auto-merge" is enabled in repo Settings -> General and branch protection requires CI + review.`,
-                );
+                if (/clean status/i.test(err.message)) {
+                  await github.rest.pulls.merge({
+                    owner,
+                    repo,
+                    pull_number,
+                    sha: pr.head.sha,
+                    merge_method: "squash",
+                  });
+                  core.info(
+                    `PR #${pull_number} was already in clean status — squash-merged directly at ${pr.head.sha}.`,
+                  );
+                } else {
+                  core.notice(
+                    `Could not enable auto-merge automatically (${err.message}). Ensure "Allow auto-merge" is enabled in repo Settings -> General and branch protection requires CI + review.`,
+                  );
+                }
               }
             }
