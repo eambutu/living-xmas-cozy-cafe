@@ -17,13 +17,16 @@ import {
 const NAMESPACE = "cafe-cat";
 const PURR_DURATION_MS = 2600;
 const PET_COOLDOWN_MS = 1500;
-const MAX_PETTER_NAME_LENGTH = 40;
 
 let lastLocalPetAt = -Infinity;
 
 type PetStyle = "head-pat" | "ear-scritch" | "chin-rub";
 
 interface CatPetEvent {
+  style: PetStyle;
+}
+
+interface DisplayedPetEvent {
   petterName: string;
   style: PetStyle;
 }
@@ -37,9 +40,6 @@ const VALID_PET_STYLES = new Set<PetStyle>([
 function parseCatPetEvent(payload: unknown): CatPetEvent | null {
   if (!payload || typeof payload !== "object") return null;
   const record = payload as Record<string, unknown>;
-  if (typeof record.petterName !== "string") return null;
-  const petterName = record.petterName.trim().slice(0, MAX_PETTER_NAME_LENGTH);
-  if (!petterName) return null;
   if (
     typeof record.style !== "string" ||
     !VALID_PET_STYLES.has(record.style as PetStyle)
@@ -47,7 +47,6 @@ function parseCatPetEvent(payload: unknown): CatPetEvent | null {
     return null;
   }
   return {
-    petterName,
     style: record.style as PetStyle,
   };
 }
@@ -128,6 +127,10 @@ function FloatingHeart({
 }
 
 function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
+  const { selfId, selfPlayer, players } = useWorld();
+  const worldRef = useRef({ selfId, selfName: selfPlayer.name, players });
+  worldRef.current = { selfId, selfName: selfPlayer.name, players };
+
   const catBodyRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
@@ -137,21 +140,31 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
 
   const [purrBanner, setPurrBanner] = useState<string | null>(null);
 
-  const handlePetEvent = useCallback((rawPayload: unknown) => {
-    const payload = parseCatPetEvent(rawPayload);
-    if (!payload) return;
+  const handlePetEvent = useCallback(
+    (rawPayload: unknown, meta: { senderId: string; timestamp: number }) => {
+      const payload = parseCatPetEvent(rawPayload);
+      if (!payload) return;
 
-    purrStartRef.current = performance.now();
-    setPurrBanner(`Purr... (${payload.petterName})`);
+      const { selfId: localId, selfName, players: roomPlayers } =
+        worldRef.current;
+      const petterName =
+        meta.senderId === localId
+          ? selfName
+          : (roomPlayers[meta.senderId]?.name ?? "A tavern guest");
 
-    if (purrTimerRef.current) {
-      clearTimeout(purrTimerRef.current);
-    }
-    purrTimerRef.current = setTimeout(() => {
-      setPurrBanner(null);
-      purrTimerRef.current = null;
-    }, PURR_DURATION_MS);
-  }, []);
+      purrStartRef.current = performance.now();
+      setPurrBanner(`Purr... (${petterName})`);
+
+      if (purrTimerRef.current) {
+        clearTimeout(purrTimerRef.current);
+      }
+      purrTimerRef.current = setTimeout(() => {
+        setPurrBanner(null);
+        purrTimerRef.current = null;
+      }, PURR_DURATION_MS);
+    },
+    [],
+  );
 
   useRoomEvent<unknown>(NAMESPACE, "pet", handlePetEvent);
 
@@ -406,13 +419,16 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
 }
 
 function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
-  const { selfId, selfPlayer } = useWorld();
+  const { selfId, selfPlayer, players } = useWorld();
+  const worldRef = useRef({ selfId, selfName: selfPlayer.name, players });
+  worldRef.current = { selfId, selfName: selfPlayer.name, players };
+
   const emit = useEmitRoomEvent(NAMESPACE);
   const petStats = usePersistentState<CafeCatStats>(NAMESPACE, "stats", {
     totalPets: 0,
   });
 
-  const [lastEvent, setLastEvent] = useState<CatPetEvent | null>(null);
+  const [lastEvent, setLastEvent] = useState<DisplayedPetEvent | null>(null);
   const [coolingDown, setCoolingDown] = useState(
     () => performance.now() - lastLocalPetAt < PET_COOLDOWN_MS,
   );
@@ -440,12 +456,18 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
     (rawPayload: unknown, meta: { senderId: string; timestamp: number }) => {
       const payload = parseCatPetEvent(rawPayload);
       if (!payload) return;
-      setLastEvent(payload);
-      if (meta.senderId !== selfId) {
+      const { selfId: localId, selfName, players: roomPlayers } =
+        worldRef.current;
+      const petterName =
+        meta.senderId === localId
+          ? selfName
+          : (roomPlayers[meta.senderId]?.name ?? "A tavern guest");
+      setLastEvent({ petterName, style: payload.style });
+      if (meta.senderId !== localId) {
         void petStats.refresh();
       }
     },
-    [selfId, petStats],
+    [petStats],
   );
 
   useRoomEvent<unknown>(NAMESPACE, "pet", handleRoomPet);
@@ -465,10 +487,7 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
     }, PET_COOLDOWN_MS);
 
     const nextTotal = petStats.value.totalPets + 1;
-    emit("pet", {
-      petterName: selfPlayer.name,
-      style,
-    } satisfies CatPetEvent);
+    emit("pet", { style } satisfies CatPetEvent);
     void petStats.save({ totalPets: nextTotal });
   };
 
