@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { ClientMessage, PlayerState } from "../party/protocol";
 import { avatars, isAvatarId } from "../src/core/avatars/catalog";
 
-// Smaller 16:9 canvas cuts SwiftShader CPU pixel work without changing layout.
-test.use({ viewport: { width: 960, height: 540 } });
+// Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
+test.use({ viewport: { width: 1024, height: 576 } });
 
 test("switch characters live, see another guest switch, and keep the selection on reload", async ({ page }) => {
   test.setTimeout(90_000);
