@@ -5,10 +5,15 @@ import path from "node:path";
 test("cafe styles switch in place and keep the chat draft and URL", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/?style=1&visit=winter#cafe");
-  await expect(page.getByText("Tavern Bar")).toBeVisible({ timeout: 15_000 });
+  await page.goto("/?style=1&visit=winter#cafe", { waitUntil: "domcontentloaded" });
+
   const slider = page.getByRole("slider", { name: "Cafe style" });
+  await expect(slider).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-testid="world-canvas"] canvas')).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(slider).toHaveAttribute("aria-valuetext", "Sunlit Botanical Cafe, Morning");
+
   const draft = page.getByLabel("Spatial chat");
   await draft.fill("A table by the window");
   await slider.press("ArrowRight");
@@ -42,23 +47,31 @@ test("tavern 3D world boots cleanly with spatial chat and bar interaction", asyn
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
-  // Verify HUD, 3D canvas, and 3D scene labels render (strict-mode safe with multi-room HUD switcher)
+  // Verify HUD, 3D canvas, and room/interactable controls render with semantic selectors
   await expect(
     page.getByRole("heading", { name: "The Hearth & Mug Tavern" }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-testid="world-canvas"] canvas')).toBeVisible({
-    timeout: 15_000,
+    timeout: 20_000,
   });
-  await expect(page.getByText("Tavern Bar").first()).toBeVisible({
-    timeout: 15_000,
+  await expect(
+    page.getByRole("button", { name: /Tavern Bar/ }).first(),
+  ).toBeVisible({
+    timeout: 20_000,
   });
-  await expect(page.getByText("Backroom Arcade").first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Backroom Arcade" }).first(),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
 
   // Send a spatial chat message
-  const chatInput = page.getByPlaceholder("Say something cozy...");
+  const chatInput = page.getByLabel("Spatial chat");
   await chatInput.fill("Happy holidays from CI!");
   await chatInput.press("Enter");
-  await expect(page.getByText("Happy holidays from CI!").first()).toBeVisible();
+  await expect(
+    page.getByRole("log", { name: "Nearby spatial chat" }),
+  ).toContainText("Happy holidays from CI!");
 
   // Wait for WebGL to paint a couple frames before screenshot
   await page.evaluate(

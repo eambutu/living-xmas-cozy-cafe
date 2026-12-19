@@ -68,23 +68,25 @@ test("live update notice collapses rapid deploys and reloads player in place", a
     .toBeGreaterThanOrEqual(1);
 
   // Rename player so we can verify profile restoration across reload
-  await page.getByTitle("Click to rename").click();
+  await page.getByRole("button", { name: /^Rename / }).click();
   const nameInput = page.getByLabel("Display name");
   await nameInput.fill("Mochi");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByTitle("Click to rename")).toContainText("Mochi");
+  await expect(page.getByRole("button", { name: "Rename Mochi" })).toBeVisible();
 
   // Trigger first live update poll (30s)
   await page.clock.fastForward(30_000);
-  await expect(page.getByText("New in the cafe")).toBeVisible();
-  await expect(page.getByText("Add snowy lantern patio")).toBeVisible();
+  const status = page.getByRole("status");
+  await expect(status).toBeVisible();
+  await expect(status).toContainText("New in the cafe");
+  await expect(status).toContainText("Add snowy lantern patio");
 
   // Trigger a second rapid deploy poll (30s) and verify it collapses cleanly
   await page.clock.fastForward(30_000);
-  await expect(page.getByText("Warm up cocoa steam")).toBeVisible();
-  await expect(page.getByText("Add snowy lantern patio")).toHaveCount(0);
+  await expect(status).toContainText("Warm up cocoa steam");
+  await expect(status).not.toContainText("Add snowy lantern patio");
   await expect(
-    page.getByRole("button", { name: "Reload in place" }),
+    status.getByRole("button", { name: "Reload in place" }),
   ).toHaveCount(1);
 
   // Resume real timers before reloading so Next.js hydration and navigation complete cleanly
@@ -93,10 +95,10 @@ test("live update notice collapses rapid deploys and reloads player in place", a
   // Click "Reload in place" and verify profile is restored & sessionStorage cleared
   await Promise.all([
     page.waitForEvent("domcontentloaded"),
-    page.getByRole("button", { name: "Reload in place" }).click(),
+    status.getByRole("button", { name: "Reload in place" }).click(),
   ]);
 
-  await expect(page.getByTitle("Click to rename")).toContainText("Mochi");
+  await expect(page.getByRole("button", { name: "Rename Mochi" })).toBeVisible();
   const leftoverSnapshot = await page.evaluate(() =>
     window.sessionStorage.getItem("cozy-cafe:reload-snapshot:v1"),
   );
