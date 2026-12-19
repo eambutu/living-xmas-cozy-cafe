@@ -342,10 +342,16 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     const slug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
     const destination = rooms.find((candidate) => candidate.slug === slug) ?? defaultRoom;
     enterRoom(destination, snapshot);
+    if (snapshot && profile.current) {
+      // A restored appearance belongs to this tab. Treat it as the starting
+      // point for edits so it cannot replace newer settings from another tab.
+      const { name, avatarId, color, hatColor } = localPlayer.current;
+      profile.current.appearance = { name, avatarId, color, hatColor };
+    }
     if (target?.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       setActiveInteractableSlug(target.slug);
     }
-  }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, setActiveInteractableSlug]);
+  }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
 
   useEffect(() => {
     if (!room) return;

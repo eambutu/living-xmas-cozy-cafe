@@ -87,6 +87,7 @@ test("changing rooms and editing one preference preserve another tab's changes",
   const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
   await page.goto("/");
   await expect.poll(readProfile).toMatchObject({ soundMuted: false });
+  const original = await readProfile();
   const other = await context.newPage();
   await other.goto("/");
   await other.getByRole("button", { name: /change character/ }).click();
@@ -104,6 +105,17 @@ test("changing rooms and editing one preference preserve another tab's changes",
   await menu.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   await expect.poll(readProfile).toEqual({ ...saved, soundMuted: true });
+
+  await page.evaluate((original) => {
+    sessionStorage.setItem("cozy-cafe:reload-snapshot:v1", JSON.stringify({
+      ...original, roomSlug: "tavern", position: [0, 0, 0], rotationY: 0, savedAt: Date.now(),
+    }));
+  }, original);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible();
+  await menu.click();
+  await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
+  expect(await readProfile()).toEqual({ ...saved, soundMuted: true });
 });
 
 test("phone HUD and menu fit both narrow widths and walking away hides nearby labels", async ({ page }) => {
