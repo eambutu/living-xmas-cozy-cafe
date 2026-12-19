@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useWorldLabel } from "../../rooms/tavern/style";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
@@ -11,7 +10,6 @@ import {
   usePersistentState,
   useRoomEvent,
   useWorld,
-  type InteractableComponentProps,
   type InteractableOverlayProps,
 } from "@sdk";
 
@@ -127,8 +125,7 @@ function FloatingHeart({
   );
 }
 
-function CafeCatMesh({ openOverlay }: InteractableComponentProps) {
-  const label = useWorldLabel();
+function CafeCatMesh() {
   const { selfId, selfPlayer, players } = useWorld();
   const worldRef = useRef({ selfId, selfName: selfPlayer.name, players });
   worldRef.current = { selfId, selfName: selfPlayer.name, players };
@@ -231,13 +228,7 @@ function CafeCatMesh({ openOverlay }: InteractableComponentProps) {
   });
 
   return (
-    <group
-      rotation={[0, 0.95, 0]}
-      onClick={(e) => {
-        e.stopPropagation();
-        openOverlay();
-      }}
-    >
+    <group rotation={[0, 0.95, 0]}>
       {/* Soft contact shadow on the kilim rug */}
       <mesh position={[0, 0.021, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.62, 20]} />
@@ -430,26 +421,14 @@ function CafeCatMesh({ openOverlay }: InteractableComponentProps) {
       {/* Floating 3D heart shown to everyone when petted */}
       <FloatingHeart groupRef={heartRef} />
 
-      {/* Purr status bubble + cafe-styled interaction label */}
+      {/* Purr status bubble */}
       {purrBanner && (
-        <Html position={[0, 1.28, 0]} center zIndexRange={[5, 4]}>
+        <Html position={[0, 1.88, 0]} center zIndexRange={[5, 4]}>
           <div className="pointer-events-none whitespace-nowrap rounded-lg border border-[#efd4af] bg-[#b13d35] px-3 py-1 font-serif text-xs font-semibold text-[#fff6e4] shadow-md">
             &hearts; {purrBanner}
           </div>
         </Html>
       )}
-
-      <Html position={[0, 0.88, 0]} center zIndexRange={[4, 3]}>
-        <button
-          type="button"
-          onClick={openOverlay}
-          aria-label="Cinnamon the Cafe Cat"
-          title={purrBanner ? "Purring" : "Napping"}
-          {...label}
-        >
-          Cinnamon
-        </button>
-      </Html>
     </group>
   );
 }
@@ -592,7 +571,8 @@ export default defineInteractable({
   slug: "cafe-cat",
   roomSlug: "tavern",
   title: "Sleeping Cafe Cat",
-  promptLabel: "Pet the sleeping cat",
+  promptLabel: "Pet Cinnamon",
+  cue: { anchor: [0, 1.16, 0], radii: [0.83, 0.76] },
   position: [-2.3, 0, -0.45],
   interactionRadius: 2.4,
   Component: CafeCatMesh,

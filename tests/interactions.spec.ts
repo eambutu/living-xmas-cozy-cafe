@@ -1,0 +1,118 @@
+import { expect, test, type Page } from "@playwright/test";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import type { Vec3 } from "../src/sdk/types";
+import { haloOpacity, observeWorld, project } from "./world";
+
+test.beforeEach(async ({ page }) => {
+  await observeWorld(page);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
+});
+
+async function visit(page: Page, position: Vec3, cocoa = false) {
+  await page.addInitScript(({ key, position, cocoa }) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tavern", position, rotationY: 0, name: "Maple",
+      color: "#387779", hatColor: "#97435a", avatarId: "honey-bear",
+      heldItem: cocoa ? "Hot Cocoa" : null, savedAt: Date.now(),
+    }));
+  }, { key: RELOAD_SNAPSHOT_KEY, position, cocoa });
+  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.cafeCamera);
+  return page.getByTestId("world-canvas");
+}
+
+test("the nearest prop owns E and a secondary prop promotes on hover and opens on click", async ({ page }) => {
+  const world = await visit(page, [-0.62, 0, 1.65]);
+  const record = world.getByRole("button", { name: "Play a record" });
+  const book = world.getByRole("button", { name: "Sign guestbook" });
+  await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(book).toHaveCount(0);
+  await expect.poll(() => haloOpacity(page, "record-player")).toBe(1);
+  const softer = await haloOpacity(page, "guestbook");
+  expect(softer).toBeGreaterThan(0);
+  expect(softer).toBeLessThan(1);
+  await page.screenshot({ path: "smoke-screenshots/nearby.png" });
+
+  const canvas = world.locator("canvas");
+  const position = await project(page, [0.35, 0.55, 3.05]);
+  await canvas.hover({ position });
+  await expect(canvas).toHaveCSS("cursor", "pointer");
+  await expect(book).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => haloOpacity(page, "guestbook")).toBe(1);
+  await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.screenshot({ path: "smoke-screenshots/promoted.png" });
+  await canvas.click({ position });
+  await expect(page.getByRole("heading", { name: "Tavern Guestbook" })).toBeVisible();
+  await expect(world.getByRole("button")).toHaveCount(0);
+});
+
+test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({ page }) => {
+  const world = await visit(page, [-0.9, 0, -0.53]);
+  const pet = world.getByRole("button", { name: "Pet Cinnamon" });
+  await expect(pet).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect.poll(() => haloOpacity(page, "cafe-cat")).toBe(1);
+  await expect(page.getByRole("button", { name: /Pet Cinnamon/ })).toHaveCount(1);
+  await page.screenshot({ path: "smoke-screenshots/cinnamon.png" });
+  const chat = page.getByLabel("Spatial chat");
+  await chat.pressSequentially("coffee");
+  await expect(chat).toHaveValue("coffee");
+  await pet.click();
+  await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
+});
+
+test("click a distant stool to walk over and sit with cocoa", async ({ page }) => {
+  const world = await visit(page, [0, 0, 0.65], true);
+  const stool = await project(page, [1.97, 0.8, -2.35]);
+  await world.locator("canvas").click({ position: stool });
+  const stand = page.getByRole("button", { name: /Stand up/ });
+  const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
+  await expect(stand).toBeVisible({ timeout: 20_000 });
+  await expect(sip).toBeVisible();
+  await page.waitForFunction(() => window.cafeCamera.rotation.y < -1.12);
+  await page.screenshot({ path: "smoke-screenshots/seated-cocoa.png" });
+  await sip.click();
+  await expect(sip).toHaveAccessibleName(/2 sips left/);
+  await stand.click();
+  await expect(stand).toBeHidden();
+});
+
+for (const width of [1280, 390, 320]) {
+  test.describe(width + "px", () => {
+    const touch = width < 640;
+    test.use({ hasTouch: touch, viewport: { width, height: touch ? 844 : 720 } });
+    async function activate(page: Page, point: Vec3) {
+      const position = await project(page, point);
+      const canvas = page.getByTestId("world-canvas").locator("canvas");
+      if (touch) await canvas.tap({ position });
+      else await canvas.click({ position });
+    }
+
+    test("directly select a secondary bar stool, then use the counter", async ({ page }) => {
+      const world = await visit(page, [2.6, 0, -1.4]);
+      const sit = world.getByRole("button", { name: "Sit" });
+      await expect(sit).toHaveAttribute("data-target", "seat:bar-counter.stool-0");
+      await expect(sit).toBeInViewport({ ratio: 1 });
+      await activate(page, [3.332, 0.8, -2.35]);
+      await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
+      await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > 3.31);
+      const order = world.getByRole("button", { name: "Order" });
+      await expect(order).toBeInViewport({ ratio: 1 });
+      if (touch) await order.tap();
+      else await order.click();
+      await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
+    });
+
+    test("directly select Cinnamon and enter a room through the door", async ({ page }) => {
+      const world = await visit(page, [-1.12, 0, -0.2]);
+      await expect(world.getByRole("button", { name: "Pet Cinnamon" })).toBeInViewport({ ratio: 1 });
+      if (touch) await page.screenshot({ path: `smoke-screenshots/cinnamon-${width}.png` });
+      await activate(page, [-2.3, 0.38, -0.45]);
+      await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
+      await visit(page, [6.68, 0, -1.6]);
+      await expect(world.getByRole("button", { name: "Enter Backroom Arcade" })).toBeInViewport({ ratio: 1 });
+      await activate(page, [7.44, 1.18, -1.75]);
+      await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+    });
+  });
+}

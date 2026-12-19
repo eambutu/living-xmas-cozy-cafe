@@ -2,14 +2,11 @@
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useWorldLabel } from "../../rooms/tavern/style";
-import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
   defineInteractable,
   useRoomLiveState,
   useWorld,
-  type InteractableComponentProps,
   type InteractableOverlayProps,
 } from "@sdk";
 import {
@@ -203,10 +200,7 @@ function animateFloatingNote(
   note.scale.setScalar(scale);
 }
 
-function RecordPlayerMesh({
-  openOverlay,
-}: InteractableComponentProps) {
-  const label = useWorldLabel();
+function RecordPlayerMesh() {
   const [rawTracks] = useRoomLiveState<QueueTrack[]>(
     NAMESPACE,
     QUEUE_KEY,
@@ -297,10 +291,6 @@ function RecordPlayerMesh({
     animateFloatingNote(note2Ref.current, playing, t, 2);
   });
 
-  const displayTitle =
-    source === "music-box" && listening
-      ? activeMusicBoxTrack.title
-      : currentQueueTrack.title;
   return (
     <group rotation={[0, 0.34, 0]}>
       {/* Soft grounded floor contact shadow */}
@@ -314,12 +304,7 @@ function RecordPlayerMesh({
         />
       </mesh>
 
-      <group
-        onClick={(e) => {
-          e.stopPropagation();
-          openOverlay();
-        }}
-      >
+      <group>
         {/* Four tapered mid-century walnut legs with brass ferrules */}
         {[
           [-0.49, -0.21, 0.08, 0.06],
@@ -607,18 +592,6 @@ function RecordPlayerMesh({
         <FloatingMusicalNote groupRef={note0Ref} color="#ffcf77" />
         <FloatingMusicalNote groupRef={note1Ref} color="#f5a87a" />
         <FloatingMusicalNote groupRef={note2Ref} color="#fff0c2" />
-
-        {/* Cafe-styled floating interaction badge */}
-        <Html position={[0, 1.52, 0]} center zIndexRange={[4, 3]}>
-          <button
-            type="button"
-            onClick={openOverlay}
-            title={playback.isPlaying ? displayTitle : "Paused"}
-            {...label}
-          >
-            Vinyl Record Player
-          </button>
-        </Html>
       </group>
     </group>
   );
@@ -1122,7 +1095,8 @@ export default defineInteractable({
   slug: "record-player",
   roomSlug: "tavern",
   title: "Vinyl Record Player",
-  promptLabel: "Spin a winter record",
+  promptLabel: "Play a record",
+  cue: { anchor: [0, 1.73, 0], radii: [0.94, 0.72] },
   position: [-2.05, 0, 2.25],
   interactionRadius: 2.2,
   Component: RecordPlayerMesh,

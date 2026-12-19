@@ -3,7 +3,7 @@ import type { Footprint, InteractableDefinition, RoomDefinition, Seat, Vec3 } fr
 // The sweater and paws are wider than the bear's feet.
 const PLAYER_RADIUS = 0.45;
 const EPSILON = 1e-7;
-const SEAT_REACH = 1.35;
+export const SEAT_REACH = 1.35;
 
 function collider(shape: Footprint) {
   // A circle is a point expanded by its radius. For a box, use its closest
@@ -123,6 +123,51 @@ export function walk(position: Vec3, dx: number, dz: number, floor: Floor): Vec3
       next[2] = z;
       break;
     }
+  }
+  return next;
+}
+
+// Plan only on click. Search for a clear approach to the cushion, never a
+// path through its collider. Keep the route in reverse order for pop().
+export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
+  type Step = { point: Vec3; previous?: Step };
+  const queue: Step[] = [{ point: start }];
+  const seen = new Set(["0,0"]);
+  const spacing = 0.18;
+  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  for (const step of queue) {
+    const [x, y, z] = step.point;
+    if (Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH) {
+      const route: Vec3[] = [];
+      for (let node = step; node.previous; node = node.previous) route.push(node.point);
+      return route;
+    }
+    // Bound the work even in a very large community room.
+    if (seen.size > 16000) break;
+    for (const [dx, dz] of directions) {
+      const point: Vec3 = [x + dx * spacing, y, z + dz * spacing];
+      const cell = Math.round((point[0] - start[0]) / spacing) + "," + Math.round((point[2] - start[2]) / spacing);
+      if (seen.has(cell)) continue;
+      seen.add(cell);
+      if (canStand(point, floor)) queue.push({ point, previous: step });
+    }
+  }
+  return null;
+}
+
+// Consume as many short grid segments as one frame allows. Only a partial
+// segment needs a new position, using the same collision slide as WASD.
+export function followRoute(start: Vec3, route: Vec3[], remaining: number, floor: Floor) {
+  let next = start;
+  while (remaining > 0 && route.length) {
+    const point = route[route.length - 1];
+    const x = point[0] - next[0];
+    const z = point[2] - next[2];
+    const distance = Math.hypot(x, z);
+    if (distance > remaining) return walk(next, x * remaining / distance, z * remaining / distance, floor);
+    next = point;
+    remaining -= distance;
+    route.pop();
   }
   return next;
 }

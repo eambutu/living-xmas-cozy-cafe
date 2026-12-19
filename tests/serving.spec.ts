@@ -19,7 +19,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.goto("/?interactable=bar-counter", { waitUntil: "domcontentloaded" });
   const menu = page.getByRole("dialog", { name: "Winter menu" });
   await menu.getByRole("button", { name: "Work the counter" }).click();
-  const openMenu = page.getByRole("button", { name: /Bar menu$/ });
+  const openMenu = page.getByRole("button", { name: "0 orders", exact: true });
   await openMenu.click();
   await menu.getByRole("button", { name: "Pastries" }).click();
   await menu.getByRole("button", { name: "Strawberry Shortcake" }).click();

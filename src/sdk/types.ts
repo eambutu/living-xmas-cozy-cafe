@@ -90,6 +90,8 @@ export interface InteractableDefinition extends Furnishings {
   roomSlug: string;
   title: string;
   promptLabel?: string;
+  /** Local tooltip anchor and horizontal halo radii, in meters. */
+  cue?: { anchor: Vec3; radii: [number, number] };
   position: Vec3;
   /** A voluntary standing position in local coordinates, e.g. behind a bar. */
   workstation?: { x: number; z: number; rotationY: number };

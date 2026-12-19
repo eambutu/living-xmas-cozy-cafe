@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { haloOpacity, observeWorld, project } from "./world";
 
 declare global {
   interface Window {
@@ -51,6 +52,7 @@ async function visit(page: Page) {
       return target.call(this, value, at, timeConstant);
     };
   }, RELOAD_SNAPSHOT_KEY);
+  await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible();
   return {
@@ -60,7 +62,7 @@ async function visit(page: Page) {
     toggle: page.getByRole("switch", { name: "Notification chimes" }),
     arcade: page.getByRole("navigation", { name: "Switch room" })
       .getByRole("button", { name: "Backroom Arcade" }),
-    bar: page.getByRole("button", { name: /Bar menu$/ }),
+    openBar: () => page.keyboard.press("b"),
   };
 }
 
@@ -74,7 +76,7 @@ test("one hearth follows distance and visibility, seats and doors release their 
   await page.keyboard.press("e");
   await expect.poll(trace).toMatchObject({ loops: 1, tones: 1, bursts: 1 });
   expect((await trace()).level).toBeGreaterThan(standing.level);
-  await page.getByRole("button", { name: /Stand$/ }).click();
+  await page.getByRole("button", { name: /Stand up$/ }).click();
   await expect.poll(trace).toMatchObject({ level: standing.level, tones: 2, bursts: 2, active: 1 });
 
   const hide = (hidden: boolean) => page.evaluate((hidden) => {
@@ -96,18 +98,21 @@ test("one hearth follows distance and visibility, seats and doors release their 
 });
 
 test("brew, serve, pickup and sip sound once, then a persisted mute silences every action", async ({ page }) => {
-  const { trace, errors, menu, toggle, arcade, bar } = await visit(page);
+  const { trace, errors, menu, toggle, arcade, openBar } = await visit(page);
   const order = async () => {
-    await bar.click();
+    await openBar();
     await page.getByRole("button", { name: "Hot Cocoa" }).click();
   };
-  const pickup = page.getByRole("button", { name: /Pick up · Hot Cocoa/ });
+  // The closer stool owns E, so the tray glows without a second pill.
+  const pickup = async () => {
+    await expect.poll(() => haloOpacity(page, "pickup:bar-counter"), { timeout: 10_000 }).toBeGreaterThan(0);
+    await page.keyboard.press("f");
+  };
   const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
   await order();
   await expect.poll(trace).toMatchObject({ bursts: 6, tones: 0 });
-  await expect(pickup).toBeVisible({ timeout: 10_000 });
   await expect.poll(trace).toMatchObject({ tones: 3 });
-  await pickup.click();
+  await pickup();
   await expect.poll(trace).toMatchObject({ tones: 6 });
   await sip.click();
   await page.keyboard.press("f");
@@ -118,9 +123,9 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await expect(toggle).not.toBeChecked();
   await page.reload();
   await page.getByRole("button", { name: /Sit$/ }).click();
-  await page.getByRole("button", { name: /Stand$/ }).click();
+  await page.getByRole("button", { name: /Stand up$/ }).click();
   await order();
-  await pickup.click({ timeout: 10_000 });
+  await pickup();
   await sip.click();
   await expect(sip).toHaveAccessibleName(/2 sips left/);
   await menu.click();
@@ -132,11 +137,13 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
 });
 
 test("pastry service skips the steam and a bite has a short flaky crunch", async ({ page }) => {
-  const { trace, errors, bar } = await visit(page);
-  await bar.click();
+  const { trace, errors, openBar } = await visit(page);
+  await openBar();
   await page.getByRole("button", { name: "Pastries" }).click();
   await page.getByRole("button", { name: "Butter Croissant" }).click();
-  await page.getByRole("button", { name: /Pick up · Butter Croissant/ }).click();
+  await expect.poll(() => haloOpacity(page, "pickup:bar-counter"), { timeout: 10_000 }).toBeGreaterThan(0);
+  const tray = await project(page, [2.99, 1.48, -3.585]);
+  await page.getByTestId("world-canvas").locator("canvas").click({ position: tray });
   await expect.poll(trace).toMatchObject({ tones: 6, bursts: 0 });
   await page.getByRole("button", { name: /^Eat Butter Croissant/ }).click();
   await expect.poll(trace).toMatchObject({ tones: 6, bursts: 3, active: 1 });

@@ -4,15 +4,15 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useWorldContext } from "./WorldProvider";
-import { walk } from "./floor";
+import { followRoute, walk } from "./floor";
 
 const MOVE_SPEED = 4.6;
 const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
 export function LocalPlayerController() {
   const {
-    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, toggleSeat,
-    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft,
+    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, stand,
+    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, seatWalk, targets, interact,
   } = useWorldContext();
   const { camera, size } = useThree();
   const keys = useMemo(() => new Set<string>(), []);
@@ -29,6 +29,7 @@ export function LocalPlayerController() {
 
   useEffect(() => {
     const stop = () => {
+      seatWalk.current = null;
       keys.clear();
       velocity.set(0, 0);
       walkInput.current.x = 0;
@@ -45,7 +46,7 @@ export function LocalPlayerController() {
       const key = e.key.toLowerCase();
       if (!DIRECTIONS.has(key)) return;
       e.preventDefault();
-      if (localPlayer.current.seatId) toggleSeat();
+      if (localPlayer.current.seatId) stand();
       keys.add(key);
     };
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
@@ -63,7 +64,7 @@ export function LocalPlayerController() {
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
-  }, [keys, paused, selfPlayer.seatId, localPlayer, toggleSeat, walkInput, velocity]);
+  }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, seatWalk]);
 
   useFrame((_, delta) => {
     let dx = walkInput.current.x;
@@ -76,9 +77,26 @@ export function LocalPlayerController() {
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
     const dt = Math.min(delta, 0.075);
-    if (paused || player.seatId) {
+    if (steering || paused) seatWalk.current = null;
+    const trip = seatWalk.current;
+    if (trip) {
       velocity.set(0, 0);
-      if (!paused && steering) toggleSeat();
+      // Recheck availability on every step. Another guest may have sat down.
+      const target = targets.find((target) => target.kind === "seat" && target.seat === trip.seat);
+      if (!target) {
+        seatWalk.current = null;
+      } else if (target.nearby) {
+        interact(target);
+        wasWalking.current = false;
+      } else {
+        const next = followRoute(player.position, trip.route, MOVE_SPEED * dt, floor);
+        const angle = Math.atan2(next[0] - player.position[0], next[2] - player.position[2]);
+        moveLocalPlayer(next, angle);
+        wasWalking.current = true;
+      }
+    } else if (paused || player.seatId) {
+      velocity.set(0, 0);
+      if (!paused && steering) stand();
     } else {
       const speed = MOVE_SPEED / Math.max(1, Math.hypot(dx, dz));
       const response = steering ? 18 : 32;
@@ -94,7 +112,7 @@ export function LocalPlayerController() {
         moveLocalPlayer(next, angle);
         wasWalking.current = true;
       }
-    } else if (wasWalking.current) {
+    } else if (!trip && wasWalking.current) {
       if (!player.seatId) moveLocalPlayer(player.position, player.rotationY, null);
       wasWalking.current = false;
     }

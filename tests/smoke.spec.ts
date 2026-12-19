@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Camera, Scene } from "three";
+import { observeWorld, project } from "./world";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -54,34 +54,16 @@ test("tavern 3D world boots cleanly with spatial chat and bar interaction", asyn
     }
   });
 
-  // Project a point on each mesh with the actual camera so hover checks
-  // follow the room across viewport and camera changes.
-  await page.addInitScript(() => {
-    const observer = new EventTarget();
-    Object.assign(window, { __THREE_DEVTOOLS__: observer });
-    observer.addEventListener("observe", (event) => {
-      const scene = (event as CustomEvent<Scene>).detail;
-      if (!scene.isScene) return;
-      scene.onAfterRender = (_renderer, _scene, camera) => {
-        if (scene.getObjectByName("local-player")) Object.assign(window, { cafeCamera: camera });
-      };
-    });
-  });
+  await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 20_000 });
   const canvas = page.getByTestId("world-canvas").locator("canvas");
   await expect(canvas).toBeVisible({ timeout: 20_000 });
-  await page.waitForFunction(() => "cafeCamera" in window);
   const hover = async (point: [number, number, number]) => {
-    const position = await page.evaluate((p) => {
-      const camera = (window as Window & { cafeCamera: Camera }).cafeCamera;
-      const { x, y } = camera.position.clone().set(...p).project(camera);
-      return { x: (1 + x) * innerWidth / 2, y: (1 - y) * innerHeight / 2 };
-    }, point);
-    await canvas.hover({ position });
+    await canvas.hover({ position: await project(page, point) });
   };
-  const bar = page.getByRole("button", { name: "Tavern Bar" });
-  const arcade = page.getByRole("button", { name: "Backroom Arcade" });
+  const bar = page.getByRole("button", { name: "Order", exact: true });
+  const arcade = page.getByRole("button", { name: "Enter Backroom Arcade" });
   await expect(bar).toBeHidden();
   await expect(arcade).toBeHidden();
   const outDir = path.join(process.cwd(), "smoke-screenshots");

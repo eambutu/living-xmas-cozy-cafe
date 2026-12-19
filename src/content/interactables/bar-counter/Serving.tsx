@@ -91,10 +91,9 @@ function Pour({ recipe }: { recipe: Recipe }) {
   );
 }
 
-export function Serving({ recipe, ready, onCollect }: {
+export function Serving({ recipe, ready }: {
   recipe: Recipe;
   ready: boolean;
-  onCollect?: () => void;
 }) {
   const plate = useRef<THREE.Group>(null);
   const start = useRef<number | null>(null);
@@ -108,13 +107,7 @@ export function Serving({ recipe, ready, onCollect }: {
     plate.current.scale.setScalar(t + Math.sin(t * Math.PI) * 0.22);
   });
   return (
-    <group
-      ref={plate}
-      onClick={onCollect && ((e) => {
-        e.stopPropagation();
-        onCollect();
-      })}
-    >
+    <group ref={plate}>
       <mesh position={[0, 0.02, 0]} castShadow>
         <cylinderGeometry args={[0.315, 0.22, 0.04, 32]} />
         <meshStandardMaterial color={cream} />

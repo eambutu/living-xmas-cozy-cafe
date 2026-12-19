@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useWorldLabel } from "../../rooms/tavern/style";
-import { Html } from "@react-three/drei";
 import {
   defineInteractable,
   useEmitRoomEvent,
@@ -57,9 +55,8 @@ function atWorkstation({ position: [x, , z] }: PlayerState) {
   return x > position[0] - 3 && z < position[2] - 0.75;
 }
 
-function BarCounterMesh({ isOpen, openOverlay, openSection }: InteractableComponentProps) {
-  const label = useWorldLabel();
-  const { selfPlayer, selfId, players, updateProfile, canCollect, collectOrder } = useWorld();
+function BarCounterMesh({ openOverlay, openSection }: InteractableComponentProps) {
+  const { selfPlayer, selfId, players, updateProfile } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
   const recipe = ticketFor(selfPlayer)?.recipe;
   const baristaId = barista?.id;
@@ -95,7 +92,6 @@ function BarCounterMesh({ isOpen, openOverlay, openSection }: InteractableCompon
   }, [order, recipe, updateProfile]);
 
   const tickets = ticketsFor(Object.values(players));
-  const waiting = tickets.filter(({ order }) => order.phase === "queued").length;
   const tray = tickets
     .filter(({ order }) => order.phase !== "queued")
     .sort((a, b) => Number(b.guest.id === selfId) - Number(a.guest.id === selfId))
@@ -105,6 +101,7 @@ function BarCounterMesh({ isOpen, openOverlay, openSection }: InteractableCompon
     <group
       onClick={(e) => {
         e.stopPropagation();
+        if (e.delta > 5 || !(e.nativeEvent.target instanceof HTMLCanvasElement)) return;
         if (openSection && e.point.x > position[0] + 0.35 && e.point.z > position[2] - 0.6) {
           openSection("pastries");
         } else {
@@ -115,24 +112,9 @@ function BarCounterMesh({ isOpen, openOverlay, openSection }: InteractableCompon
       <CoffeeBar />
       {tray.map(({ guest, order, recipe }, i) => (
         <group key={guest.id + order.id} position={[traySlots[i], 1.298, pickup.z]}>
-          <Serving
-            recipe={recipe}
-            ready={order.phase === "ready"}
-            onCollect={guest.id === selfId && canCollect ? collectOrder : undefined}
-          />
+          <Serving recipe={recipe} ready={order.phase === "ready"} />
         </group>
       ))}
-      {!isOpen && (
-        <Html position={[1.48, 2.65, 0.47]} center zIndexRange={[4, 3]}>
-          <button
-            type="button"
-            onClick={openOverlay}
-            {...label}
-          >
-            {onDuty ? waiting + (waiting === 1 ? " order" : " orders") : "Tavern Bar"}
-          </button>
-        </Html>
-      )}
     </group>
   );
 }
@@ -296,7 +278,8 @@ export default defineInteractable({
   slug: NAMESPACE,
   roomSlug: "tavern",
   title: "Tavern Bar",
-  promptLabel: "Bar menu",
+  promptLabel: "Order",
+  cue: { anchor: [pickup.x, 2.02, pickup.z], radii: [3.35, 1.12] },
   position,
   workstation,
   pickup,

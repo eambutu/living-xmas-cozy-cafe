@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
-import { buildFloor, canStand, findSeat, restorePosition, walk } from "../src/core/floor";
+import { buildFloor, canStand, findSeat, followRoute, seatRoute, restorePosition, walk } from "../src/core/floor";
 import type { Vec3 } from "../src/sdk/types";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
@@ -75,5 +75,19 @@ test("the spawn connects to every seat, the barista aisle and both doors", () =>
   for (const target of [station, [-0.4, 0, -5.7], [6.7, 0, -1.75]] as Vec3[]) {
     expect(canStand(target, floor)).toBe(true);
     expect(reachable.some(([x, , z]) => Math.hypot(target[0] - x, target[2] - z) < 0.1)).toBe(true);
+  }
+});
+
+test("click routes reach every cushion from spawn without crossing furniture", () => {
+  for (const seat of floor.seats) {
+    let point = tavern.spawnPosition;
+    const route = seatRoute(point, seat, floor);
+    expect(route, seat.id).not.toBeNull();
+    for (let frame = 0; route!.length && frame < 600; frame++) {
+      point = followRoute(point, route!, 0.075, floor);
+      expect(canStand(point, floor), seat.id).toBe(true);
+    }
+    expect(route).toHaveLength(0);
+    expect(findSeat(point, { ...floor, seats: [seat] })).toBe(seat);
   }
 });

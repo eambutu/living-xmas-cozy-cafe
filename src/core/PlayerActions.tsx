@@ -70,12 +70,11 @@ const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-cent
 
 export function PlayerActions() {
   const {
-    selfPlayer, nearestSeat, toggleSeat, nearestInteractable, activeInteractableSlug,
+    selfPlayer, primary, interact, stand, seatWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
-  const { seatId, heldItem, order } = selfPlayer;
-  const seatAction = !!(seatId || nearestSeat);
+  const { seatId, heldItem } = selfPlayer;
   const item = heldItem ? consumables.get(heldItem) : undefined;
   const remaining = item ? selfPlayer.portionsLeft ?? item.portions : 0;
   const sip = item?.kind === "drink";
@@ -85,6 +84,7 @@ export function PlayerActions() {
     function handleKey(e: KeyboardEvent) {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === "Escape") {
+        seatWalk.current = null;
         setActiveInteractableSlug(null);
         setActivePortalPrompt(null);
         if (e.target instanceof HTMLElement) e.target.blur();
@@ -93,8 +93,9 @@ export function PlayerActions() {
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if (key === "e" && seatAction) toggleSeat();
-      else if ((key === "b" || key === "e") && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
+      if (key === "e" && primary) interact(primary);
+      else if (key === "e" && seatId) stand();
+      else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "f" && item) taste(item);
       else if (key === "f" && canCollect) collectOrder();
       else return;
@@ -104,28 +105,16 @@ export function PlayerActions() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, collectOrder, item, nearestInteractable,
-    seatAction, setActiveInteractableSlug, setActivePortalPrompt, taste, toggleSeat,
+    primary, interact, seatId, seatWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatAction && !nearestInteractable && !item && !canCollect) return null;
-  const showOrder = order && (canCollect || nearestInteractable?.slug === order.source);
+  if (!seatId && !item) return null;
   return (
     <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-1.5 self-center sm:justify-center">
-      {seatAction && (
-        <button type="button" className={actionStyle} onClick={toggleSeat} aria-keyshortcuts="E">
-          <Key>E</Key> {seatId ? "Stand" : "Sit"}
-        </button>
-      )}
-      {nearestInteractable && !showOrder && (
-        <button
-          type="button"
-          className={actionStyle + " min-w-0"}
-          aria-keyshortcuts={seatAction ? "B" : "E"}
-          onClick={() => setActiveInteractableSlug(nearestInteractable.slug)}
-        >
-          <Key>{seatAction ? "B" : "E"}</Key>
-          <span className="truncate">{nearestInteractable.promptLabel ?? nearestInteractable.title}</span>
+      {seatId && (
+        <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts={primary ? undefined : "E"}>
+          {!primary && <Key>E</Key>} Stand up
         </button>
       )}
       {item && (
@@ -143,22 +132,6 @@ export function PlayerActions() {
             {Array.from({ length: item.portions }, (_, i) => (
               <span key={i} className={`size-1.5 rounded-full transition-colors duration-500 ${i < remaining ? "bg-[#ffd18a]" : "bg-white/25"}`} />
             ))}
-          </span>
-        </button>
-      )}
-      {showOrder && (
-        <button
-          type="button"
-          className={actionStyle + " min-w-0"}
-          aria-live="polite"
-          aria-keyshortcuts={canCollect ? "F" : undefined}
-          onClick={canCollect ? collectOrder : () => setActiveInteractableSlug(order.source)}
-        >
-          {canCollect && <Key>F</Key>}
-          <span className="truncate">
-            {canCollect ? "Pick up" : order.phase === "ready" ? "At the counter" :
-              order.phase === "queued" ? "Ordered" : consumables.get(order.item)?.kind === "drink" ? "Brewing" : "Plating"}
-            {" · "}{order.item}
           </span>
         </button>
       )}

@@ -27,7 +27,8 @@ import type {
   SpatialChatEntry,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
-import { buildFloor, findSeat, type Floor } from "./floor";
+import { buildFloor, seatRoute, type Floor } from "./floor";
+import { interactionTargets, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useTavernAudio } from "./useTavernAudio";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
@@ -122,8 +123,11 @@ export interface WorldContextValue {
   localPlayer: React.RefObject<PlayerState>;
   walkInput: React.RefObject<{ x: number; z: number }>;
   moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
-  nearestSeat: Seat | null;
-  toggleSeat: () => void;
+  targets: Target[];
+  primary: Target | null;
+  interact: (target: Target) => void;
+  seatWalk: React.RefObject<{ seat: Seat; route: Vec3[] } | null>;
+  stand: () => void;
   setWorking: (item: InteractableDefinition, working: boolean) => void;
   consumables: Map<string, Consumable>;
   taste: (item: Consumable) => void;
@@ -309,21 +313,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
   }, [roomReady, name, avatarId, outfit, color, hatColor, soundMuted]);
 
-  const nearestSeat = useMemo(() => {
-    if (selfPlayer.seatId) return null;
-    const occupied = new Set(Object.values(others).map((p) => p.seatId));
-    return findSeat(selfPlayer.position, floor, occupied);
-  }, [floor, others, selfPlayer.position, selfPlayer.seatId]);
-
-  const toggleSeat = useCallback(() => {
-    if (localPlayer.current.seatId) stand();
-    else if (nearestSeat) sit(nearestSeat);
-  }, [localPlayer, nearestSeat, sit, stand]);
+  const seatWalk = useRef<{ seat: Seat; route: Vec3[] } | null>(null);
 
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
   const enterRoom = useCallback((destination: RoomDefinition, snapshot?: ReloadSnapshot | null) => {
     socketRef.current = null;
+    seatWalk.current = null;
     walkInput.current = { x: 0, z: 0 };
     resetRoom(destination.spawnPosition, snapshot?.roomSlug === destination.slug ? {
       snapshot,
@@ -611,20 +607,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     return map;
   }, [spatialChat, nowTick]);
 
-  const nearestInteractable = useMemo(() => {
-    let best: InteractableDefinition | null = null;
-    let bestDist = Number.POSITIVE_INFINITY;
-    for (const item of roomInteractables) {
-      const radius = item.interactionRadius ?? 2.8;
-      const dist = distance3D(selfPlayer.position, item.position);
-      if (dist <= radius && dist < bestDist) {
-        best = item;
-        bestDist = dist;
-      }
-    }
-    return best;
-  }, [roomInteractables, selfPlayer.position]);
-
   const order = selfPlayer.order;
   const counter = roomInteractables.find((item) => item.slug === order?.source);
   useEffect(() => {
@@ -639,6 +621,35 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     if (!canCollect || !order || localPlayer.current.order !== order) return;
     updateProfile({ heldItem: order.item, order: null });
   }, [canCollect, localPlayer, order, updateProfile]);
+
+  const { targets, primary, nearestInteractable } = useMemo(() => interactionTargets(
+    selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
+  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect]);
+
+  const interact = useCallback((target: Target) => {
+    if (activeInteractableSlug || activePortalPrompt) return;
+    seatWalk.current = null;
+    switch (target.kind) {
+      case "seat": {
+        if (localPlayer.current.seatId) stand();
+        const route = seatRoute(localPlayer.current.position, target.seat, floor);
+        if (!route) return;
+        if (route.length) seatWalk.current = { seat: target.seat, route };
+        else sit(target.seat);
+        break;
+      }
+      case "portal":
+        if (target.built) switchRoom(target.portal.targetRoomSlug);
+        else setActivePortalPrompt(target.portal);
+        break;
+      case "object":
+        setActiveInteractableSlug(target.item.slug);
+        break;
+      case "pickup":
+        collectOrder();
+        break;
+    }
+  }, [activeInteractableSlug, activePortalPrompt, collectOrder, floor, localPlayer, setActiveInteractableSlug, sit, stand, switchRoom]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.
   if (!room) return null;
@@ -673,8 +684,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     walkInput,
     localPlayer,
     moveLocalPlayer,
-    nearestSeat,
-    toggleSeat,
+    targets,
+    primary,
+    interact,
+    seatWalk,
+    stand,
     setWorking,
     consumables,
     taste,

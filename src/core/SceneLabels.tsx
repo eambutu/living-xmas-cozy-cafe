@@ -4,8 +4,8 @@ import { useEffect, type RefObject } from "react";
 import { useThree } from "@react-three/fiber";
 import { Vector3, type Group } from "three";
 
-// Drei projects each plugin's buttons into the canvas DOM. Keep them anchored
-// to the prop, hiding a label when it would cover the local guest or controls.
+// Nudge the projected action away from the guest and HUD. Always measure
+// the unshifted Drei wrapper so the correction cannot feed back into itself.
 export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
   const container = useThree((state) => state.events.connected);
   const camera = useThree((state) => state.camera);
@@ -15,6 +15,8 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
     const face = new Vector3();
     const update = () => {
       if (!pose.current) return;
+      const actions = Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-target]"));
+      if (!actions.length) return;
       const view = container.getBoundingClientRect();
       const blocked = controls.flatMap((bar) => Array.from(bar.children, (el) => el.getBoundingClientRect()));
       // Project a head-sized square using the current seat height and zoom.
@@ -27,13 +29,46 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
       const y = view.top + (1 - face.y) * view.height / 2;
       blocked.push(new DOMRect(x - radius, y - radius, radius * 2, radius * 2));
 
-      for (const button of container.querySelectorAll("button")) {
-        const rect = button.getBoundingClientRect();
-        const clipped = rect.left < view.left || rect.right > view.right ||
-          rect.top < view.top || rect.bottom > view.bottom;
-        const overlaps = blocked.some((area) => rect.right > area.left && rect.left < area.right &&
-          rect.bottom > area.top && rect.top < area.bottom);
-        button.toggleAttribute("data-clipped", clipped || overlaps);
+      for (const name of container.querySelectorAll("[data-avatar-id]")) {
+        blocked.push(name.getBoundingClientRect());
+      }
+
+      actions.sort((a, b) => Number(b.hasAttribute("aria-keyshortcuts")) - Number(a.hasAttribute("aria-keyshortcuts")));
+      for (const button of actions) {
+        const anchor = button.parentElement!.getBoundingClientRect();
+        const { width, height } = anchor;
+        const left = Math.max(8, Math.min(anchor.left, view.width - width - 8));
+        const top = Math.max(70, Math.min(anchor.top, view.height - height - 8));
+        const positions = [new DOMRect(left, top, width, height)];
+        for (const area of blocked) {
+          positions.push(
+            new DOMRect(area.left - width - 8, top, width, height),
+            new DOMRect(area.right + 8, top, width, height),
+            new DOMRect(left, area.top - height - 8, width, height),
+            new DOMRect(left, area.bottom + 8, width, height),
+          );
+        }
+        let best = positions[0];
+        let distance = Infinity;
+        for (const rect of positions) {
+          if (rect.left < 6 || rect.right > view.width - 6 || rect.top < 68 || rect.bottom > view.height - 6) continue;
+          if (blocked.some((area) => rect.right > area.left && rect.left < area.right &&
+            rect.bottom > area.top && rect.top < area.bottom)) continue;
+          // Every anchor is above its mesh. Prefer moving sideways or up so
+          // the button doesn't take over the object's tap area on phones.
+          const overMesh = rect.top > anchor.top + 1 && rect.left < anchor.right && rect.right > anchor.left;
+          const shift = Math.hypot(rect.left - anchor.left, rect.top - anchor.top) + (overMesh ? view.height : 0);
+          if (shift < distance) {
+            best = rect;
+            distance = shift;
+          }
+        }
+        const offset = Math.round(best.left - anchor.left) + "px " + Math.round(best.top - anchor.top) + "px";
+        if (button.dataset.offset !== offset) {
+          button.dataset.offset = offset;
+          button.style.translate = offset;
+        }
+        blocked.push(best);
       }
     };
 
