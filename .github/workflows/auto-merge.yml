@@ -4,6 +4,10 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
+concurrency:
+  group: auto-merge-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
   pull-requests: write
@@ -17,9 +21,15 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
-            const pull_number = pr.number;
+            const pull_number = context.payload.pull_request.number;
+
+            // Fetch fresh PR state to avoid acting on a stale event snapshot
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number,
+            });
 
             // Fetch every changed file via GitHub API (never check out untrusted PR code)
             const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -30,18 +40,26 @@ jobs:
             });
 
             const CONTENT_RE = /^src\/content\/(rooms|interactables)\//;
-            const nonContentFiles = files.filter((f) => !CONTENT_RE.test(f.filename));
+            const nonContentFiles = files.filter(
+              (f) =>
+                !CONTENT_RE.test(f.filename) ||
+                (f.previous_filename && !CONTENT_RE.test(f.previous_filename)),
+            );
             const isContentOnly = files.length > 0 && nonContentFiles.length === 0;
+            const hadContentLabel = (pr.labels || []).some(
+              (l) => l.name === "content-pr",
+            );
 
             if (!isContentOnly || pr.draft) {
               core.info(
                 pr.draft
                   ? "PR is a draft — skipping auto-merge."
-                  : `PR modifies locked path(s) outside src/content/ (${nonContentFiles.map((f) => f.filename).join(", ")}) — human maintainer review required.`
+                  : `PR modifies locked path(s) outside src/content/ (${nonContentFiles.map((f) => (f.previous_filename ? `${f.previous_filename} -> ${f.filename}` : f.filename)).join(", ")}) — human maintainer review required.`,
               );
 
-              // If auto-merge was previously enabled before a locked file was pushed, disable it
-              if (pr.auto_merge) {
+              // Only revoke auto-merge if this workflow previously marked the PR as content-pr
+              // so manually enabled maintainer auto-merge on locked PRs is preserved.
+              if (hadContentLabel && pr.auto_merge) {
                 try {
                   await github.graphql(
                     `mutation($id: ID!) {
@@ -49,66 +67,72 @@ jobs:
                         pullRequest { number }
                       }
                     }`,
-                    { id: pr.node_id }
+                    { id: pr.node_id },
                   );
-                  core.info("Disabled previously enabled auto-merge.");
+                  core.info("Disabled previously enabled content auto-merge.");
                 } catch (err) {
                   core.warning(`Could not disable auto-merge: ${err.message}`);
                 }
               }
 
-              // Remove content-pr label if present
-              try {
-                await github.rest.issues.removeLabel({
-                  owner,
-                  repo,
-                  issue_number: pull_number,
-                  name: "content-pr",
-                });
-              } catch {
-                // Label wasn't present
+              if (hadContentLabel) {
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner,
+                    repo,
+                    issue_number: pull_number,
+                    name: "content-pr",
+                  });
+                } catch {
+                  // Label already removed
+                }
               }
               return;
             }
 
             // Ensure content-pr label exists and apply it
-            try {
-              await github.rest.issues.createLabel({
+            if (!hadContentLabel) {
+              try {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: "content-pr",
+                  color: "2e7d5b",
+                  description:
+                    "Safe src/content/** community PR eligible for Autoapprover & auto-merge",
+                });
+              } catch {
+                // Label already exists
+              }
+
+              await github.rest.issues.addLabels({
                 owner,
                 repo,
-                name: "content-pr",
-                color: "2e7d5b",
-                description: "Safe src/content/** community PR eligible for Autoapprover & auto-merge",
+                issue_number: pull_number,
+                labels: ["content-pr"],
               });
-            } catch {
-              // Label already exists
             }
-
-            await github.rest.issues.addLabels({
-              owner,
-              repo,
-              issue_number: pull_number,
-              labels: ["content-pr"],
-            });
 
             if (pr.auto_merge) {
               core.info("Squash auto-merge is already enabled on this content-only PR.");
               return;
             }
 
-            // Enable native GitHub squash auto-merge (GitHub waits for required CI + Devin Review approval)
+            // Enable native GitHub squash auto-merge bound to the exact audited head SHA
             try {
               await github.graphql(
-                `mutation($id: ID!) {
-                  enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) {
+                `mutation($id: ID!, $headOid: GitObjectID!) {
+                  enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $headOid }) {
                     pullRequest { number autoMergeRequest { mergeMethod } }
                   }
                 }`,
-                { id: pr.node_id }
+                { id: pr.node_id, headOid: pr.head.sha },
               );
-              core.info("Enabled GitHub squash auto-merge for this content-only PR.");
+              core.info(
+                `Enabled GitHub squash auto-merge for content-only PR at ${pr.head.sha}.`,
+              );
             } catch (err) {
               core.notice(
-                `Could not enable auto-merge automatically (${err.message}). Ensure "Allow auto-merge" is enabled in repo Settings -> General and branch protection requires CI + review.`
+                `Could not enable auto-merge automatically (${err.message}). Ensure "Allow auto-merge" is enabled in repo Settings -> General and branch protection requires CI + review.`,
               );
             }
