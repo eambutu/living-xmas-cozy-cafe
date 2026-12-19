@@ -171,9 +171,10 @@ export function CoffeeBar() {
 }
 
 export function EspressoMachine() {
-  const { players } = useWorld();
-  const brewing = Object.values(players).flatMap(({ order }) => {
-    if (order?.source !== "bar-counter" || order.phase !== "preparing") return [];
+  const { players, selfPlayer } = useWorld();
+  // A guest's own pour gets the front spout, even with a busy barista.
+  const brewing = [selfPlayer, ...Object.values(players).filter((guest) => guest !== selfPlayer)].flatMap(({ order }) => {
+    if (order?.source !== "bar-counter" || !order.direct || order.phase !== "preparing") return [];
     const recipe = drinks.find((drink) => drink.name === order.item);
     return recipe ? [{ recipe, order }] : [];
   });
@@ -182,15 +183,11 @@ export function EspressoMachine() {
       <Scenery build={espresso} />
       {brewing.slice(0, 2).map(({ recipe, order }, i) => (
         <group key={order.id} name="brewing-mug" position={[i ? -0.405 : 0.405, 0.328, 0.56]}>
-          {order.direct && (
-            <group>
-              <group scale={0.76}><recipe.Component remaining={recipe.portions} /></group>
-              <mesh position={[0, 0.196, 0]}>
-                <cylinderGeometry args={[0.019, 0.025, 0.18, 8]} />
-                <meshStandardMaterial color={recipe.liquid} />
-              </mesh>
-            </group>
-          )}
+          <group scale={0.76}><recipe.Component remaining={recipe.portions} /></group>
+          <mesh position={[0, 0.196, 0]}>
+            <cylinderGeometry args={[0.019, 0.025, 0.18, 8]} />
+            <meshStandardMaterial color={recipe.liquid} />
+          </mesh>
           <group position={[0.09, 0.11, 0.27]} scale={1.65}><Steam /></group>
         </group>
       ))}
