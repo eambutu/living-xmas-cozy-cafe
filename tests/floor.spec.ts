@@ -1,0 +1,79 @@
+import { expect, test } from "@playwright/test";
+import { tables } from "../src/content/rooms/tavern/layout";
+import * as bar from "../src/content/interactables/bar-counter/layout";
+import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
+import { buildFloor, canStand, findSeat, restorePosition, walk } from "../src/core/floor";
+import type { Vec3 } from "../src/sdk/types";
+
+const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
+const floor = buildFloor(tavern, ALL_INTERACTABLES.filter((item) => item.roomSlug === tavern.slug));
+
+test("the cat and record player occupy the floor only while their plugins are active", () => {
+  const withoutPlugins = buildFloor(tavern, []);
+  for (const slug of ["cafe-cat", "record-player"]) {
+    const prop = ALL_INTERACTABLES.find((item) => item.slug === slug)!;
+    expect(canStand(prop.position, floor)).toBe(false);
+    expect(canStand(prop.position, withoutPlugins)).toBe(true);
+  }
+});
+
+test("a reload can restore a safe approach but never stand inside furniture", () => {
+  const { spawnPosition } = tavern;
+  expect(restorePosition([5, 0, -2], floor, spawnPosition)).toEqual([5, 0, -2]);
+  expect(restorePosition([12, 0, -1.75], floor, spawnPosition)).toEqual([tavern.bounds.maxX, 0, -1.75]);
+  for (const prop of floor.obstacles) {
+    expect(restorePosition([prop.x, 0, prop.z], floor, spawnPosition)).toEqual(spawnPosition);
+  }
+});
+
+test("large steps stop at the counter, glide along the rail and round the tables", () => {
+  const stopped = walk([5, 0, 0], 0, -10, floor);
+  expect(stopped[2]).toBeCloseTo(-2.48);
+  const sliding = walk(stopped, 1, -2, floor);
+  expect(sliding[0]).toBeCloseTo(6);
+  expect(sliding[2]).toBeCloseTo(stopped[2]);
+  const table = tables[1];
+  const edge = walk([table.x, 0, 0], 0, 8, floor);
+  expect(edge[2]).toBeCloseTo(table.z - 1.47);
+  const around = walk(edge, -0.8, 0.35, floor);
+  expect(canStand(around, floor)).toBe(true);
+  expect(around[0]).toBeLessThan(edge[0]);
+  expect(around[2]).toBeGreaterThan(edge[2]);
+});
+
+test("the spawn connects to every seat, the barista aisle and both doors", () => {
+  // A clear cell by a stool isn't enough if furniture seals off its approach.
+  const reachable: Vec3[] = [tavern.spawnPosition];
+  expect(canStand(tavern.spawnPosition, floor)).toBe(true);
+  const seen = new Set<string>();
+  for (const [x, , z] of reachable) {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const next: Vec3 = [x + dx / 10, 0, z + dz / 10];
+      const cell = Math.round(next[0] * 100) + "," + Math.round(next[2] * 100);
+      if (seen.has(cell)) continue;
+      seen.add(cell);
+      if (canStand(next, floor)) reachable.push(next);
+    }
+  }
+  const available = new Set<string>();
+  for (const position of reachable) {
+    const nearest = findSeat(position, floor);
+    if (nearest) available.add(nearest.id);
+  }
+  expect(available.size).toBe(floor.seats.length);
+  expect(available).toContain("reading-center");
+  for (const table of tables) {
+    expect(available).toContain(table.id + "-left");
+    expect(available).toContain(table.id + "-right");
+  }
+  const between: Vec3 = [2.65, 0, -1.8];
+  const first = findSeat(between, floor)!;
+  const next = findSeat(between, floor, new Set([first.id]))!;
+  expect(next.id).not.toBe(first.id);
+  expect(findSeat(between, floor, new Set([first.id, next.id]))).toBeNull();
+  const station: Vec3 = [bar.position[0] + bar.workstation.x, 0, bar.position[2] + bar.workstation.z];
+  for (const target of [station, [-0.4, 0, -5.7], [6.7, 0, -1.75]] as Vec3[]) {
+    expect(canStand(target, floor)).toBe(true);
+    expect(reachable.some(([x, , z]) => Math.hypot(target[0] - x, target[2] - z) < 0.1)).toBe(true);
+  }
+});

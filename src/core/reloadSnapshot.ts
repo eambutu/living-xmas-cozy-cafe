@@ -13,6 +13,8 @@ export interface ReloadSnapshot {
   hatColor: string;
   avatarId?: string;
   heldItem: string | null;
+  portionsLeft?: number;
+  seatId?: string | null;
   role: string | null;
   savedAt: number;
 }
@@ -101,6 +103,11 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
       hatColor: obj.hatColor,
       avatarId: isAvatarId(obj.avatarId) ? obj.avatarId : undefined,
       heldItem,
+      portionsLeft:
+        heldItem && typeof obj.portionsLeft === "number" && Number.isInteger(obj.portionsLeft)
+          ? Math.min(20, Math.max(0, obj.portionsLeft))
+          : undefined,
+      seatId: typeof obj.seatId === "string" ? obj.seatId.slice(0, 64) : null,
       role,
       savedAt: obj.savedAt,
     };

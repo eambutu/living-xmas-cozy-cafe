@@ -1,7 +1,6 @@
 "use client";
 
-import { CoffeeBar } from "./CoffeeBar";
-import React, { useCallback } from "react";
+import { useEffect, useState } from "react";
 import { Html } from "@react-three/drei";
 import {
   defineInteractable,
@@ -12,188 +11,279 @@ import {
   useWorld,
   type InteractableComponentProps,
   type InteractableOverlayProps,
+  type Order,
+  type PlayerState,
 } from "@sdk";
+import { CoffeeBar } from "./CoffeeBar";
+import { obstacles, pickup, position, seats, workstation } from "./layout";
+import { MenuIllustration } from "./MenuIllustration";
+import { Serving, prepTime } from "./Serving";
+import { drinks, menu, pastries, type Recipe } from "./Treats";
 
 const NAMESPACE = "bar-counter";
+const traySlots = [pickup.x, pickup.x - 0.7, pickup.x + 0.7];
 
-const MENU = [
-  { id: "Hot Cocoa", description: "Rich chocolate with toasted marshmallows" },
-  { id: "Mulled Wine", description: "Warm spiced cider & cinnamon stick" },
-  { id: "Spiced Eggnog", description: "Creamy holiday classic with nutmeg" },
-  { id: "Gingerbread", description: "Freshly baked spiced tavern cookie" },
-];
-
-interface BarOrder {
-  id: string;
-  guestId: string;
-  guestName: string;
-  item: string;
-  createdAt: number;
-}
-
-interface BartenderClaim {
+interface BaristaClaim {
   playerId: string;
   playerName: string;
 }
 
-function BarCounterMesh({ isNear, openOverlay }: InteractableComponentProps) {
-  const [bartender] = useRoomLiveState<BartenderClaim | null>(NAMESPACE, "bartender", null);
-  const { selfId, updateProfile } = useWorld();
+function useBarista() {
+  const { players, selfId, selfPlayer, updateProfile } = useWorld();
+  const [claim, setClaim] = useRoomLiveState<BaristaClaim | null>(NAMESPACE, "bartender", null);
+  const barista = claim && players[claim.playerId];
+  const onDuty = barista?.id === selfId;
+  function toggle() {
+    if (barista && !onDuty) return;
+    setClaim(onDuty ? null : { playerId: selfId, playerName: selfPlayer.name });
+    updateProfile({ role: onDuty ? null : "bartender" });
+  }
+  return { barista, onDuty, toggle };
+}
 
-  // Listen for a bartender serving us our ordered drink
-  const handleServed = useCallback(
-    (payload: { guestId: string; item: string }) => {
-      if (payload.guestId === selfId) {
-        updateProfile({ heldItem: payload.item });
-      }
-    },
-    [selfId, updateProfile],
-  );
-  useRoomEvent<{ guestId: string; item: string }>(NAMESPACE, "order_served", handleServed);
+function ticketFor(player: PlayerState) {
+  const order = player.order;
+  if (order?.source !== NAMESPACE) return;
+  const recipe = menu.find((item) => item.name === order.item);
+  if (recipe) return { guest: player, order, recipe };
+}
+
+function ticketsFor(guests: PlayerState[]) {
+  return guests.map(ticketFor).filter((ticket) => ticket !== undefined);
+}
+
+function atWorkstation({ position: [x, , z] }: PlayerState) {
+  return x > position[0] - 3 && z < position[2] - 0.75;
+}
+
+function BarCounterMesh({ isNear, isOpen, openOverlay, openSection }: InteractableComponentProps) {
+  const { selfPlayer, selfId, players, updateProfile, canCollect, collectOrder } = useWorld();
+  const { barista, onDuty, toggle } = useBarista();
+  const recipe = ticketFor(selfPlayer)?.recipe;
+  const baristaId = barista?.id;
+  const order = selfPlayer.order;
+
+  useEffect(() => {
+    if (!onDuty && selfPlayer.role === "bartender") updateProfile({ role: null });
+    if (onDuty && !atWorkstation(selfPlayer)) toggle();
+  }, [onDuty, selfPlayer, toggle, updateProfile]);
+
+  // Each order follows its guest. Concurrent orders cannot overwrite a shared
+  // queue, and leaving the room frees both a ticket and its place on the tray.
+  useRoomEvent<{ guestId: string; orderId: string }>(NAMESPACE, "order_served", (ticket, meta) => {
+    if (meta.senderId !== barista?.id || ticket?.guestId !== selfId) return;
+    if (order?.phase === "queued" && ticket.orderId === order.id) {
+      updateProfile({ order: { ...order, phase: "preparing" } });
+    }
+  });
+
+  useEffect(() => {
+    if (order?.phase === "queued" && recipe && (!baristaId || onDuty)) {
+      updateProfile({ order: { ...order, phase: "preparing" } });
+    }
+  }, [order, recipe, baristaId, onDuty, updateProfile]);
+
+  // A change of shift must not restart a pour that is already underway.
+  useEffect(() => {
+    if (order?.phase !== "preparing" || !recipe) return;
+    const timer = window.setTimeout(() => {
+      updateProfile({ order: { ...order, phase: "ready" } });
+    }, prepTime(recipe));
+    return () => window.clearTimeout(timer);
+  }, [order, recipe, updateProfile]);
+
+  const tickets = ticketsFor(Object.values(players));
+  const waiting = tickets.filter(({ order }) => order.phase === "queued").length;
+  const tray = tickets
+    .filter(({ order }) => order.phase !== "queued")
+    .sort((a, b) => Number(b.guest.id === selfId) - Number(a.guest.id === selfId))
+    .slice(0, traySlots.length);
 
   return (
     <group
       onClick={(e) => {
         e.stopPropagation();
-        openOverlay();
+        if (openSection && e.point.x > position[0] + 0.35 && e.point.z > position[2] - 0.6) {
+          openSection("pastries");
+        } else {
+          openOverlay();
+        }
       }}
     >
       <CoffeeBar />
-      <Html position={[1.48, 0.628, 0.65]} center zIndexRange={[4, 3]}>
-        <button
-          type="button"
-          onClick={openOverlay}
-          className={`cursor-pointer rounded-lg border px-3 py-1.5 font-serif text-sm font-semibold shadow-md whitespace-nowrap transition ${isNear ? "border-white bg-[#fff3d6] text-[#513526]" : "border-[#dbaa76] bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"}`}
-        >
-          Tavern Bar
-          {bartender && ` · ${bartender.playerName} on duty`}
-        </button>
-      </Html>
+      {tray.map(({ guest, order, recipe }, i) => (
+        <group key={guest.id + order.id} position={[traySlots[i], 1.298, pickup.z]}>
+          <Serving
+            recipe={recipe}
+            ready={order.phase === "ready"}
+            onCollect={guest.id === selfId && canCollect ? collectOrder : undefined}
+          />
+        </group>
+      ))}
+      {(!isNear || (onDuty && waiting > 0)) && !isOpen && (
+        <Html position={[1.48, 2.65, 0.47]} center zIndexRange={[4, 3]}>
+          <button
+            type="button"
+            onClick={openOverlay}
+            className="cursor-pointer rounded-lg border border-[#dbaa76] bg-[#345042] px-3 py-1.5 font-serif text-sm font-semibold whitespace-nowrap text-[#fff3da] shadow-md transition hover:bg-[#45674f]"
+          >
+            {onDuty ? waiting + (waiting === 1 ? " order" : " orders") : "Tavern Bar"}
+          </button>
+        </Html>
+      )}
     </group>
   );
 }
 
-function BarCounterOverlay({ onClose }: InteractableOverlayProps) {
-  const { selfId, selfPlayer, updateProfile } = useWorld();
-  const [bartender, setBartender] = useRoomLiveState<BartenderClaim | null>(NAMESPACE, "bartender", null);
-  const [orders, setOrders] = useRoomLiveState<BarOrder[]>(NAMESPACE, "orders", []);
+const smallButton = "shrink-0 cursor-pointer rounded-full border border-[#b48d61]/50 bg-[#fff9ed] px-3 py-2 text-xs font-semibold text-[#71482d] transition hover:bg-white active:scale-95";
+const serveButton = "shrink-0 cursor-pointer rounded-full bg-[#345644] px-3.5 py-2 text-xs font-semibold text-[#fff7e5] transition hover:bg-[#426d54] active:scale-95";
+
+function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlayProps) {
+  const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder } = useWorld();
+  const { barista, onDuty, toggle } = useBarista();
+  const [showFood, setShowFood] = useState(section === "pastries");
   const emit = useEmitRoomEvent(NAMESPACE);
+  const stats = usePersistentState(NAMESPACE, "stats", { totalServed: 0 });
+  const { order, heldItem } = selfPlayer;
+  const queue = ticketsFor(Object.values(players)).filter(({ order }) => order.phase === "queued");
+  const takingOrders = onDuty && queue.length > 0;
 
-  // Durable lifetime counter backed by Supabase (or in-memory dev fallback)
-  const servedStats = usePersistentState<{ totalServed: number }>(NAMESPACE, "stats", { totalServed: 0 });
+  function countServing() {
+    void stats.save({ totalServed: stats.value.totalServed + 1 });
+  }
 
-  const isBartender = bartender?.playerId === selfId;
+  function placeOrder(item: Recipe) {
+    if (order || heldItem) return;
+    const queued = barista && !onDuty;
+    updateProfile({
+      order: {
+        id: Date.now().toString(36) + "-" + selfId.slice(0, 8),
+        source: NAMESPACE,
+        item: item.name,
+        phase: queued ? "queued" : "preparing",
+      },
+    });
+    if (!queued) countServing();
+    onClose();
+  }
 
-  const toggleBartender = () => {
-    if (isBartender) {
-      setBartender(null);
-      updateProfile({ role: null });
-    } else {
-      setBartender({ playerId: selfId, playerName: selfPlayer.name });
-      updateProfile({ role: "bartender" });
-    }
-  };
-
-  const placeOrder = (item: string) => {
-    if (!bartender) {
-      // Self-serve if no bartender is currently on duty
-      updateProfile({ heldItem: item });
-      void servedStats.save({ totalServed: servedStats.value.totalServed + 1 });
-      return;
-    }
-    const nextOrder: BarOrder = {
-      id: `${Date.now()}-${selfId.slice(0, 5)}`,
-      guestId: selfId,
-      guestName: selfPlayer.name,
-      item,
-      createdAt: Date.now(),
-    };
-    setOrders([...orders.slice(-7), nextOrder]);
-  };
-
-  const serveOrder = (order: BarOrder) => {
-    setOrders(orders.filter((o) => o.id !== order.id));
-    emit("order_served", { guestId: order.guestId, item: order.item });
-    void servedStats.save({ totalServed: servedStats.value.totalServed + 1 });
-  };
+  function serve(guest: PlayerState, order: Order) {
+    if (!onDuty || order.phase !== "queued") return;
+    emit("order_served", { guestId: guest.id, orderId: order.id, item: order.item });
+    countServing();
+    onClose();
+  }
 
   return (
-    <div className="rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
-      <div className="flex items-start justify-between gap-2">
+    <div role="dialog" aria-label="Winter menu" className="bg-[#fff7e8] p-3 text-[#513323] sm:pointer-fine:p-5">
+      <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="font-serif text-xl font-bold">The Hearth &amp; Mug Bar</h2>
-          <p className="text-xs text-[#755d4d]">
-            {servedStats.value.totalServed} warm treats served all-time
+          <h2 className="font-serif text-xl font-bold tracking-tight text-[#305340] sm:pointer-fine:text-2xl">
+            The Hearth &amp; Mug Bar
+          </h2>
+          <p className="text-xs text-[#845936] wrap-anywhere">
+            {barista ? barista.name + " on duty" : "Self-service"} · {stats.value.totalServed} served
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
-        >
-          Close
+        <button aria-label="Close" type="button" onClick={onClose} className="grid size-10 cursor-pointer place-items-center rounded-full bg-[#f5e6cc] text-[#76482e] hover:bg-[#edd9b8]">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="m3 3 10 10M3 13 13 3" />
+          </svg>
         </button>
       </div>
 
-      {/* Bartender Role Toggle */}
-      <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-200/15 bg-[#f3e2c8] px-3 py-2 text-xs">
-        <span>
-          Bartender:{" "}
-          <strong className="text-[#396049]">
-            {bartender ? bartender.playerName : "Nobody on duty (self-serve)"}
-          </strong>
-        </span>
-        <button
-          type="button"
-          onClick={toggleBartender}
-          className="cursor-pointer rounded-lg bg-[#fff7ea] px-2.5 py-1 font-medium text-[#794326] hover:bg-[#fffdf7]"
-        >
-          {isBartender ? "Step Down" : "Work the Counter"}
-        </button>
-      </div>
+      {takingOrders && (
+        <div className="mt-3 grid gap-2 rounded-2xl bg-[#eee3c7] p-3">
+          {queue.map((ticket) => (
+            <div key={ticket.guest.id} className="flex items-center justify-between gap-2 text-sm">
+              <div className="min-w-0"><p className="truncate text-xs">{ticket.guest.name}</p><strong>{ticket.order.item}</strong></div>
+              <button className={serveButton} type="button" onClick={() => serve(ticket.guest, ticket.order)}>Serve</button>
+            </div>
+          ))}
+        </div>
+      )}
 
-      {/* Menu */}
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        {MENU.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            onClick={() => placeOrder(entry.id)}
-            className="cursor-pointer rounded-xl border border-[#dfc79f] bg-[#fffdf6] p-2.5 text-left transition hover:border-[#a67d54] hover:bg-[#f9e6cc]"
-          >
-            <div className="text-sm font-semibold text-[#395b41]">{entry.id}</div>
-            <div className="mt-0.5 text-[11px] text-[#755d4d]">{entry.description}</div>
-          </button>
-        ))}
-      </div>
-
-      {/* Live Order Queue (visible when orders exist) */}
-      {orders.length > 0 && (
-        <div className="mt-3 border-t border-amber-200/10 pt-3">
-          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
-            Active Orders ({orders.length})
-          </p>
-          <div className="flex flex-col gap-1.5">
-            {orders.map((order) => (
-              <div
-                key={order.id}
-                className="flex items-center justify-between rounded-lg bg-[#f3e2c8] px-2.5 py-1.5 text-xs"
+      {order ? (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#f5e6cc] p-3 text-sm">
+          <div>
+            <strong>{order.item}</strong>
+            <p className="text-xs">
+              {order.phase === "queued" ? "With the barista" : order.phase === "ready" ? "Ready at the counter" : "Preparing…"}
+            </p>
+          </div>
+          {canCollect && (
+            <button type="button" className={serveButton} onClick={() => { collectOrder(); onClose(); }}>Pick up</button>
+          )}
+          {order.phase === "queued" && (
+            <button type="button" className={smallButton} onClick={() => updateProfile({ order: null })}>Cancel</button>
+          )}
+        </div>
+      ) : heldItem ? (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#f5e6cc] p-3 text-sm">
+          {menu.some((item) => item.name === heldItem) ? (
+            <p>Finish your {heldItem} before ordering another treat.</p>
+          ) : (
+            <>
+              {/* Items carried over from the old menu have no sip or bite action. */}
+              <strong>{heldItem}</strong>
+              <button type="button" className={smallButton} onClick={() => updateProfile({ heldItem: null })}>
+                Put down
+              </button>
+            </>
+          )}
+        </div>
+      ) : takingOrders ? null : (
+        <>
+          <div className="mt-2 grid grid-cols-2 gap-1 rounded-full bg-[#f2e2c7] p-1 sm:pointer-fine:mt-3">
+            {["Drinks", "Pastries"].map((label, index) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setShowFood(index === 1)}
+                aria-pressed={showFood === (index === 1)}
+                className="cursor-pointer rounded-full py-2 text-sm font-semibold text-[#795239] transition aria-pressed:bg-[#345644] aria-pressed:text-[#fff7e5] aria-pressed:shadow-sm"
               >
-                <span>
-                  <strong className="text-[#794326]">{order.guestName}</strong> ordered {order.item}
-                </span>
-                {isBartender && (
-                  <button
-                    type="button"
-                    onClick={() => serveOrder(order)}
-                    className="cursor-pointer rounded-md bg-emerald-500 px-2 py-0.5 text-[11px] font-semibold text-stone-950 hover:bg-emerald-400"
-                  >
-                    Serve
-                  </button>
-                )}
-              </div>
+                {label}
+              </button>
             ))}
           </div>
+          <div className="mt-1 grid grid-cols-2 gap-x-1 sm:pointer-fine:grid-cols-1 sm:pointer-fine:divide-y sm:pointer-fine:divide-[#b48d61]/25">
+            {(showFood ? pastries : drinks).map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                aria-label={item.name}
+                onClick={() => placeOrder(item)}
+                className="group flex cursor-pointer items-center gap-1 px-1 py-1.5 text-left transition hover:bg-[#f9edd7] active:scale-[0.98] sm:pointer-fine:gap-3 sm:pointer-fine:py-2.5"
+              >
+                <MenuIllustration recipe={item} />
+                <span className="flex-1">
+                  <strong className="block font-serif text-sm leading-tight sm:pointer-fine:text-base">{item.name}</strong>
+                  <span className="hidden text-xs leading-snug text-[#795a45] sm:pointer-fine:inline">{item.note}</span>
+                </span>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#976139" strokeWidth="1.7" strokeLinecap="round" className="hidden shrink-0 transition group-hover:translate-x-0.5 sm:pointer-fine:block">
+                  <path d="m5 3 5 5-5 5" />
+                </svg>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {(!barista || onDuty) && (
+        <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#b48d61]/35 pt-3">
+          <span className="text-xs text-[#73523e]">{onDuty ? (queue.length ? "Taking orders" : "No orders yet") : "Serve other guests"}</span>
+          <button
+            type="button"
+            className={smallButton}
+            onClick={() => {
+              setWorking?.(!onDuty);
+              toggle();
+              onClose();
+            }}
+          >
+            {onDuty ? "Step down" : "Work the counter"}
+          </button>
         </div>
       )}
     </div>
@@ -201,12 +291,17 @@ function BarCounterOverlay({ onClose }: InteractableOverlayProps) {
 }
 
 export default defineInteractable({
-  slug: "bar-counter",
+  slug: NAMESPACE,
   roomSlug: "tavern",
   title: "Tavern Bar",
-  promptLabel: "Order or work the bar",
-  position: [3.94, 0, -3.7],
-  interactionRadius: 3.4,
+  promptLabel: "Menu",
+  position,
+  workstation,
+  pickup,
+  obstacles,
+  seats,
+  consumables: menu,
+  interactionRadius: 3.55,
   Component: BarCounterMesh,
   Overlay: BarCounterOverlay,
 });

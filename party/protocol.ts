@@ -1,5 +1,21 @@
 export type Vec3 = [number, number, number];
 
+export interface Order {
+  id: string;
+  source: string;
+  item: string;
+  phase: "queued" | "preparing" | "ready";
+}
+
+export interface ProfilePatch {
+  name?: string;
+  avatarId?: string;
+  heldItem?: string | null;
+  role?: string | null;
+  portionsLeft?: number;
+  order?: Order | null;
+}
+
 export interface PlayerState {
   id: string;
   name: string;
@@ -11,6 +27,9 @@ export interface PlayerState {
   heldItem: string | null;
   role: string | null;
   joinedAt: number;
+  seatId?: string | null;
+  portionsLeft?: number;
+  order?: Order | null;
 }
 
 export interface SpatialChatMessage {
@@ -32,20 +51,16 @@ export type ClientMessage =
       position?: Vec3;
       rotationY?: number;
       heldItem?: string | null;
+      portionsLeft?: number;
       role?: string | null;
     }
   | {
       type: "move";
       position: Vec3;
       rotationY: number;
+      seatId?: string | null;
     }
-  | {
-      type: "update_profile";
-      name?: string;
-      avatarId?: string;
-      heldItem?: string | null;
-      role?: string | null;
-    }
+  | ({ type: "update_profile" } & ProfilePatch)
   | {
       type: "chat";
       text: string;
@@ -106,4 +121,5 @@ export type ServerMessage =
       type: "error";
       code: string;
       message: string;
+      seatId?: string;
     };

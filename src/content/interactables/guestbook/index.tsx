@@ -251,17 +251,18 @@ function GuestbookMesh({ isNear, openOverlay }: InteractableComponentProps) {
         </mesh>
       </group>
 
-      <Html position={[0, 1.85, 0]} center zIndexRange={[4, 3]}>
+      <Html position={[0, 0.72, 0.24]} center zIndexRange={[4, 3]}>
         <button
           type="button"
           onClick={openOverlay}
-          className={`cursor-pointer rounded-lg border px-3 py-1.5 font-serif text-sm font-semibold shadow-md whitespace-nowrap transition ${
+          aria-label="Tavern Guestbook"
+          className={`cursor-pointer rounded-lg border px-2.5 py-1 font-serif text-xs font-semibold shadow-md whitespace-nowrap transition ${
             isNear
               ? "border-white bg-[#fff3d6] text-[#513526]"
-              : "border-[#dbaa76] bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"
+              : "border-[#dbaa76]/65 bg-[#345042]/90 text-[#fff3da] hover:bg-[#45674f]"
           }`}
         >
-          Tavern Guestbook
+          Guestbook
         </button>
       </Html>
       </group>
@@ -592,8 +593,9 @@ export default defineInteractable({
   slug: "guestbook",
   roomSlug: "tavern",
   title: "Tavern Guestbook",
-  promptLabel: "Sign the guestbook",
+  promptLabel: "Guestbook",
   position: [0.35, 0, 3.05],
+  obstacles: [{ x: 0, z: 0, width: 0.82, depth: 0.62, rotationY: -0.18 }],
   interactionRadius: 2.2,
   Component: GuestbookMesh,
   Overlay: GuestbookOverlay,

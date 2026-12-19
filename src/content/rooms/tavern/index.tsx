@@ -3,6 +3,7 @@
 import { defineRoom } from "@sdk";
 import { Interior } from "./Interior";
 import { Lounge } from "./Lounge";
+import { obstacles, seats } from "./layout";
 
 function TavernRoom() {
   return (
@@ -19,7 +20,13 @@ export default defineRoom({
   description:
     "A warm winter hangout—order cocoa at the bar, chat nearby, or open a PR to build a new room.",
   spawnPosition: [0, 0, 0.65],
-  bounds: { minX: -6.8, maxX: 6.8, minZ: -5.8, maxZ: 4.6 },
+  bounds: { minX: -6.8, maxX: 6.8, minZ: -5.8, maxZ: 6.12 },
+  obstacles,
+  seats,
+  interactableObstacles: {
+    "cafe-cat": [{ x: 0, z: 0, radius: 0.54 }],
+    "record-player": [{ x: 0, z: 0, width: 1.2, depth: 0.58, rotationY: 0.34 }],
+  },
   ambientColor: "#ffe3ce",
   skyColor: "#633826",
   portals: [

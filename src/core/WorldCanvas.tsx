@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { Vector3 } from "three";
-import { Canvas } from "@react-three/fiber";
+import { MathUtils, Vector3 } from "three";
+import { Canvas, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
@@ -12,11 +12,20 @@ import type { PortalDefinition } from "@/sdk/types";
 import { useCafeStyle } from "@/content/rooms/tavern/style";
 
 function PortalMarker({ portal }: { portal: PortalDefinition }) {
-  const { rooms, switchRoom, setActivePortalPrompt } = useWorldContext();
+  const { rooms, switchRoom, setActivePortalPrompt, selfPlayer, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const paused = !!(activeInteractableSlug || activePortalPrompt);
   const projected = React.useMemo(() => new Vector3(), []);
   const targetExists = rooms.some((r) => r.slug === portal.targetRoomSlug);
+  // Slide the label up to the lintel as a guest approaches. An edge-clamped
+  // door sign can otherwise sit right across the bear's face on a phone.
+  const distance = Math.hypot(
+    portal.position[0] - selfPlayer.position[0],
+    portal.position[2] - selfPlayer.position[2],
+  );
+  const labelHeight = 3.68 - 2.1 * MathUtils.smoothstep(distance, 2.3, 3.8);
 
   const handleClick = () => {
+    if (paused) return;
     if (targetExists) {
       switchRoom(portal.targetRoomSlug);
     } else {
@@ -60,22 +69,27 @@ function PortalMarker({ portal }: { portal: PortalDefinition }) {
         <meshStandardMaterial color="#e7b95e" />
       </mesh>
       <Html
-        position={[0, 1.58, 0.25]}
+        position={[0, labelHeight, 0.25]}
         center
         zIndexRange={[3, 2]}
         calculatePosition={(anchor, camera, size) => {
           const point = projected.setFromMatrixPosition(anchor.matrixWorld).project(camera);
           const x = ((point.x + 1) * size.width) / 2;
+          const y = ((1 - point.y) * size.height) / 2;
+          // On a landscape phone the room switcher and profile occupy the
+          // same height as the tops of the doors.
+          const belowHeader = x < size.width / 2 ? 106 : 78;
           // Keep labels inside the frame while their door is still visible.
           const visible = Math.abs(point.x) <= 1.06;
           return [
             visible ? Math.max(76, Math.min(size.width - 76, x)) : x + Math.sign(point.x) * 76,
-            ((1 - point.y) * size.height) / 2,
+            size.height <= 500 && y > -24 ? Math.max(y, belowHeader) : y,
           ];
         }}
       >
         <button
           type="button"
+          hidden={paused}
           onClick={handleClick}
           title={targetExists ? portal.label : "Open PR prompt for " + portal.label}
           className="cursor-pointer rounded-full border border-[#ffe4b4]/60 bg-[#41291e]/90 px-3 py-1.5 text-[11px] font-semibold text-[#fff3d9] shadow-lg transition hover:bg-[#78503a] whitespace-nowrap"
@@ -94,6 +108,10 @@ function SceneContent() {
     players,
     selfId,
     latestBubbleByPlayer,
+    floor,
+    nearestSeat,
+    toggleSeat,
+    consumables,
     nearestInteractable,
     activeInteractableSlug,
     setActiveInteractableSlug,
@@ -106,9 +124,8 @@ function SceneContent() {
   const RoomComp = activeRoom.Component;
   // Let the canvas connect its event target before Drei attaches the DOM labels.
   // Otherwise the first label can be lost when Html changes its portal target.
-  const [mounted, setMounted] = React.useState(false);
-  React.useEffect(() => setMounted(true), []);
-  if (!mounted) return null;
+  const eventTarget = useThree((state) => state.events.connected);
+  if (!eventTarget) return null;
 
   return (
     <>
@@ -153,6 +170,7 @@ function SceneContent() {
                 isNear={isNear}
                 isOpen={isOpen}
                 openOverlay={() => setActiveInteractableSlug(item.slug)}
+                openSection={(section) => setActiveInteractableSlug(item.slug, section)}
                 closeOverlay={() => setActiveInteractableSlug(null)}
               />
             </ModuleErrorBoundary>
@@ -160,15 +178,32 @@ function SceneContent() {
         );
       })}
 
+      {nearestSeat && !activeInteractableSlug && (
+        <mesh
+          position={[nearestSeat.x, nearestSeat.height, nearestSeat.z]}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleSeat();
+          }}
+        >
+          <cylinderGeometry args={[0.44, 0.44, 0.45, 12]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+      )}
+
       {/* Multiplayer Avatars */}
-      {Object.values(players).map((player) => (
-        <PlayerAvatar
-          key={player.id}
-          player={player}
-          isSelf={player.id === selfId}
-          bubble={latestBubbleByPlayer[player.id]}
-        />
-      ))}
+      <group name={`players:${activeRoom.slug}`}>
+        {Object.values(players).map((player) => (
+          <PlayerAvatar
+            key={player.id === selfId ? "self" : player.id}
+            player={player}
+            seat={floor.seats.find((seat) => seat.id === player.seatId)}
+            item={player.heldItem ? consumables.get(player.heldItem) : undefined}
+            isSelf={player.id === selfId}
+            bubble={latestBubbleByPlayer[player.id]}
+          />
+        ))}
+      </group>
 
       <LocalPlayerController />
     </>
@@ -180,9 +215,17 @@ export function WorldCanvas() {
   const style = useCafeStyle();
   const morning = activeRoom.slug === "tavern" && style === "morning";
   return (
-    <div className="h-full w-full" data-testid="world-canvas">
-      <Canvas shadows="soft" flat dpr={[1, 1.5]} camera={{ position: [0, 8.4, 15.3], near: 0.5, fov: 27 }}>
-        <SceneContent />
+    <div className="h-full w-full [&_button[data-clipped]]:invisible" data-testid="world-canvas">
+      {/* Offscreen 3D labels must never scroll the canvas out of view on focus. */}
+      <Canvas
+        style={{ overflow: "clip" }}
+        shadows="soft"
+        flat
+        dpr={[1, 1.5]}
+        camera={{ position: [0, 8.4, 15.3], near: 0.5, fov: 27 }}
+      >
+        {/* Keep the renderer, but start each room with fresh pose and camera refs. */}
+        <SceneContent key={activeRoom.slug} />
       </Canvas>
       <div className={`pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(45,18,22,0.41)_100%)] transition-opacity ${morning ? "opacity-30" : ""}`} />
     </div>

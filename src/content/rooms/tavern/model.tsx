@@ -11,6 +11,12 @@ const shapes = {
   ball: () => new THREE.SphereGeometry(1, 12, 8),
   drum: () => new THREE.CylinderGeometry(1, 1, 1, 16),
   pot: () => new THREE.CylinderGeometry(1, 0.74, 1, 16),
+  mug: () => new THREE.LatheGeometry(
+    [[0, -0.18], [0.13, -0.18], [0.155, -0.155], [0.19, -0.045], [0.195, 0.15],
+      [0.19, 0.161], [0.176, 0.161], [0.17, 0.15], [0.16, -0.035], [0.125, -0.14], [0, -0.14]]
+      .map(([x, y]) => new THREE.Vector2(x, y)),
+    24,
+  ),
   cone: () => new THREE.CylinderGeometry(0.08, 1, 1, 20),
   ring: () => new THREE.TorusGeometry(1, 0.12, 6, 24),
   bulb: () => new THREE.SphereGeometry(1, 10, 8),

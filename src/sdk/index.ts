@@ -30,6 +30,8 @@ export function useWorld() {
     connected: ctx.connected,
     switchRoom: ctx.switchRoom,
     updateProfile: ctx.updateProfile,
+    canCollect: ctx.canCollect,
+    collectOrder: ctx.collectOrder,
   };
 }
 

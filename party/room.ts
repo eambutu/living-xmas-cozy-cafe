@@ -6,6 +6,7 @@ import {
 } from "partyserver";
 import type {
   ClientMessage,
+  Order,
   PlayerState,
   ServerMessage,
   SpatialChatMessage,
@@ -57,6 +58,26 @@ function sanitizeOptionalString(value: unknown, maxLength: number): string | nul
   if (typeof value !== "string") return null;
   const cleaned = value.trim().slice(0, maxLength);
   return cleaned.length > 0 ? cleaned : null;
+}
+
+function sanitizePortions(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.floor(clamp(value, 0, 20))
+    : undefined;
+}
+
+function sanitizeOrder(order: Order | null): Order | null {
+  if (
+    !order ||
+    typeof order.id !== "string" ||
+    !KEY_RE.test(order.id) ||
+    typeof order.source !== "string" ||
+    !NAMESPACE_RE.test(order.source) ||
+    !["queued", "preparing", "ready"].includes(order.phase)
+  ) return null;
+  const item = sanitizeOptionalString(order.item, 40);
+  if (!item) return null;
+  return { id: order.id, source: order.source, item, phase: order.phase };
 }
 
 function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
@@ -260,6 +281,7 @@ export class CozyRoomServer extends Server<Env> {
 
     switch (msg.type) {
       case "join": {
+        const heldItem = sanitizeOptionalString(msg.heldItem, 40);
         const player: PlayerState = {
           id: sender.id,
           name: sanitizeName(msg.name),
@@ -271,7 +293,8 @@ export class CozyRoomServer extends Server<Env> {
             typeof msg.rotationY === "number" && Number.isFinite(msg.rotationY)
               ? msg.rotationY
               : 0,
-          heldItem: sanitizeOptionalString(msg.heldItem, 40),
+          heldItem,
+          portionsLeft: heldItem ? sanitizePortions(msg.portionsLeft) : undefined,
           role: sanitizeOptionalString(msg.role, 32),
           joinedAt: Date.now(),
         };
@@ -283,6 +306,23 @@ export class CozyRoomServer extends Server<Env> {
       case "move": {
         const existing = this.players.get(sender.id);
         if (!existing) return;
+        // No await between testing and claiming a seat. Keeping its ID on
+        // the occupant releases the seat on movement or disconnect.
+        if (msg.seatId != null) {
+          if (typeof msg.seatId !== "string" || !KEY_RE.test(msg.seatId)) return;
+          for (const player of this.players.values()) {
+            if (player.id !== sender.id && player.seatId === msg.seatId) {
+              this.send(sender, {
+                type: "error",
+                code: "SEAT_TAKEN",
+                message: "Someone just sat here.",
+                seatId: msg.seatId,
+              });
+              return;
+            }
+          }
+        }
+        existing.seatId = msg.seatId ?? null;
         existing.position = sanitizeVec3(msg.position, existing.position);
         existing.rotationY = Number.isFinite(msg.rotationY)
           ? msg.rotationY
@@ -305,6 +345,13 @@ export class CozyRoomServer extends Server<Env> {
         }
         if (msg.heldItem !== undefined) {
           existing.heldItem = sanitizeOptionalString(msg.heldItem, 40);
+          existing.portionsLeft = undefined;
+        }
+        if (existing.heldItem && typeof msg.portionsLeft === "number") {
+          existing.portionsLeft = sanitizePortions(msg.portionsLeft);
+        }
+        if (msg.order !== undefined) {
+          existing.order = sanitizeOrder(msg.order);
         }
         if (msg.role !== undefined) {
           existing.role = sanitizeOptionalString(msg.role, 32);

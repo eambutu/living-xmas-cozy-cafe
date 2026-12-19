@@ -7,6 +7,7 @@ import { bricks, morningStreet, parquet, winterStreet } from "./textiles";
 import { useCafeStyle } from "./style";
 import { sprig, wreath } from "./decor";
 import { Sunlight } from "./Sunlight";
+import { pillars } from "./layout";
 
 const walnut = "#633826";
 const chestnut = "#965334";
@@ -160,7 +161,7 @@ function architecture(m: Model) {
   ivy(m, -7.257, 5.483, -6.42);
   ivy(m, 0.989, 3.863, -6.343);
   ivy(m, 6.945, 3.854, -6.3);
-  for (const x of [-7.85, -1.5, 0.7, 7.82]) m.add("box", walnut, [x, 3, -6.78], [0.24, 6, 0.26]);
+  for (const x of pillars) m.add("box", walnut, [x, 3, -6.78], [0.24, 6, 0.26]);
   m.add("box", walnut, [0, 5.25, -6.8], [16, 0.3, 0.4]);
   if (m.style === "morning") {
     for (const x of [-6.46, -3.64, 0.66, 5.41, 7.02]) {

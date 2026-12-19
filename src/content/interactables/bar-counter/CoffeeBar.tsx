@@ -1,6 +1,8 @@
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, cup, honey, pine, plant, red, stool, walnut } from "../../rooms/tavern/props";
 import { candle, sprig, wreath } from "../../rooms/tavern/decor";
+import { pickup, seats } from "./layout";
+import { drinks, pastries } from "./Treats";
 
 const enamel = "#d4e1c8",
   steel = "#433935";
@@ -33,52 +35,16 @@ function pastryCase(m: Model) {
     m.add("bulb", "#ffebb2", [0, y - 0.058, 0.338], [1.092, 0.018, 0.036]);
   }
   for (const x of [-1.117, 1.117]) m.add("box", brass, [x, 0.551, 0.382], [0.055, 1.048, 0.06]);
-  for (let i = 0; i < 5; i++) {
-    const x = (i - 2) * 0.42;
-    m.add("drum", cream, [x, 0.14, 0.123], [0.198, 0.04, 0.198]);
-    for (let j = -2; j <= 2; j++) {
-      m.add(
-        "ball",
-        j % 2 ? "#c56b26" : "#ec9b38",
-        [x + j * 0.061, 0.249 - Math.abs(j) * 0.024, 0.141 + 0.021 * j * j],
-        [0.071, 0.101, 0.156 - Math.abs(j) * 0.031],
-        [0, -j * 0.39, 0],
-      );
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 0.52;
+    for (const row of [0, 1]) {
+      const pastry = pastries[(i * 2 + row) % pastries.length];
+      const shelf = 0.134 + row * 0.482;
+      m.add("drum", cream, [x, shelf, 0.112], [0.24, 0.034, 0.24]);
+      m.group([x, shelf + 0.017 + pastry.height * 0.8, 0.11], i % 2 ? -0.15 : 0.1, () => {
+        pastry.build(m, pastry.portions);
+      }, 0.8);
     }
-    m.add("drum", cream, [x, 0.642, 0.124], [0.169, 0.084, 0.169]);
-    m.add("drum", i % 2 ? "#ecb357" : "#96462a", [x, 0.712, 0.124], [0.173, 0.062, 0.173]);
-    m.add("drum", cream, [x, 0.781, 0.124], [0.176, 0.081, 0.176]);
-    m.add("ball", "#e93631", [x, 0.886, 0.12], [0.086, 0.091, 0.086]);
-    m.add("ball", pine, [x + 0.052, 0.955, 0.12], [0.067, 0.021, 0.049], [0, 0, 0.5]);
-  }
-}
-
-function barista(m: Model) {
-  const ginger = "#f3aa54";
-  m.add("ball", pine, [0, 1.272, 0], [0.37, 0.557, 0.317]);
-  m.add("ball", ginger, [0, 1.985, 0], [0.541, 0.491, 0.486]);
-  m.add("ball", cream, [0, 1.848, 0.227], [0.469, 0.331, 0.308]);
-  m.add("ball", "#613630", [0, 1.891, 0.537], [0.048, 0.036, 0.026]);
-  for (const sign of [-1, 1]) {
-    m.add("cone", ginger, [sign * 0.36, 2.382, 0], [0.183, 0.491, 0.19], [0, 0, -sign * 0.19]);
-    m.add("cone", "#ea8d72", [sign * 0.36, 2.391, 0.063], [0.123, 0.312, 0.126], [0, 0, -sign * 0.19]);
-    m.add("ball", "#3b241b", [sign * 0.209, 1.999, 0.45], [0.056, 0.08, 0.046]);
-    m.add("bulb", cream, [sign * 0.209 - 0.013, 2.027, 0.488], [0.018, 0.018, 0.015]);
-    m.add("ball", "#ff9281", [sign * 0.321, 1.88, 0.449], [0.072, 0.04, 0.029], [0, sign * 0.68, 0]);
-    m.add("ball", cream, [sign * 0.304, 1.237, 0.459], [0.105, 0.112, 0.197]);
-    m.add("ball", red, [sign * 0.101, 1.501, 0.347], [0.118, 0.077, 0.041], [0, 0, sign * 0.37]);
-  }
-  for (let i = -1; i <= 1; i++)
-    m.add("ball", "#c67436", [i * 0.106, 2.297, 0.35], [0.036, 0.121, 0.051], [-0.71, 0, 0]);
-
-  if (m.style === "holiday") {
-    m.add("cone", "#c82c34", [0.025, 2.67, 0], [0.389, 0.56, 0.36], [0, 0, -0.19]);
-    m.add("ball", cream, [0.078, 2.963, 0], [0.113, 0.112, 0.112]);
-    m.add("ring", cream, [0, 2.418, 0], [0.347, 0.337, 0.63], [Math.PI / 2, 0, 0]);
-  } else if (m.style === "morning") {
-    m.rod(pine, [0, 2.42, 0], [0, 2.62, 0], 0.023);
-    for (const side of [-1, 1])
-      m.add("ball", side > 0 ? "#90bd37" : "#508d40", [side * 0.114, 2.649, 0], [0.153, 0.069, 0.095], [0, 0, side * 0.47]);
   }
 }
 
@@ -148,12 +114,12 @@ function counter(m: Model) {
   m.rod(brass, [-2.628, 0.221, 0.738], [2.628, 0.221, 0.738], 0.036);
   for (const x of [-2.613, 0, 2.613]) m.rod(brass, [x, 0.221, 0.738], [x, 0.221, 0.531], 0.035);
   m.group([1.516, 1.22, 0], 0, () => pastryCase(m));
-  m.group([-0.511, 0, -0.931], -0.22, () => barista(m));
   plant(m, -2.58, 1.221, -0.048, 0.493, "#ac573c");
-  cup(m, -1.821, 1.221, 0.123);
-  cup(m, -0.682, 1.221, 0.163, pine);
-  stool(m, -1.969, 1.284, oak ? "#769969" : red);
-  stool(m, -0.608, 1.284, oak ? "#769969" : red);
+  // A lacquered pickup tray with a thin brass rim.
+  m.add("cushion", "#63291e", [pickup.x, 1.25, pickup.z], [2.22, 0.061, 0.828]);
+  m.add("cushion", brass, [pickup.x, 1.28, pickup.z], [2.15, 0.016, 0.768]);
+  m.add("cushion", "#863a27", [pickup.x, 1.29, pickup.z], [2.09, 0.016, 0.701]);
+  for (const seat of seats) stool(m, seat.x, seat.z, oak ? "#769969" : red);
   shelving(m);
 }
 
@@ -171,8 +137,8 @@ function chalkboard() {
     c.fillRect(100, 166, 568, 3);
     c.font = "44px Georgia, serif";
     c.fillStyle = "#fff8dc";
-    ["Hot Cocoa", "Spiced Eggnog", "Mulled Wine", "Gingerbread"].forEach((item, i) =>
-      c.fillText(item, 384, 244 + i * 76),
+    drinks.forEach((item, i) =>
+      c.fillText(item.name, 384, 244 + i * 76),
     );
     for (const x of [89, 679]) {
       for (const y of [276, 402]) {

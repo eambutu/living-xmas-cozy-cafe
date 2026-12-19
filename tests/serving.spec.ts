@@ -1,0 +1,52 @@
+import { expect, test } from "@playwright/test";
+import type { ClientMessage } from "../party/protocol";
+
+test("a guest can eat a pastry and carry a partly finished cup into the arcade", async ({ page }) => {
+  test.setTimeout(90_000);
+  const joins: ClientMessage[] = [];
+  await page.routeWebSocket(/\/parties\/cozy-room-server\//, (socket) => {
+    socket.onMessage((data) => {
+      const message = JSON.parse(String(data)) as ClientMessage;
+      if (message.type === "join") joins.push(message);
+    });
+  });
+  await page.route("**/api/state/bar-counter/stats", (route) => route.fulfill({ json: { value: null } }));
+
+  // Working the counter puts the guest within reach of the tray.
+  await page.goto("/?interactable=bar-counter", { waitUntil: "domcontentloaded" });
+  const menu = page.getByRole("dialog", { name: "Winter menu" });
+  await menu.getByRole("button", { name: "Work the counter" }).click();
+  const openMenu = page.getByRole("button", { name: /Menu$/ });
+  await openMenu.click();
+  await menu.getByRole("button", { name: "Pastries" }).click();
+  await menu.getByRole("button", { name: "Strawberry Shortcake" }).click();
+  await page.getByRole("button", { name: /Pick up · Strawberry Shortcake/ }).click();
+
+  const eat = page.getByRole("button", { name: /^Eat Strawberry Shortcake/ });
+  await expect(eat).toHaveAccessibleName(/3 bites left/);
+  await page.keyboard.press("f");
+  await page.keyboard.press("f");
+  await expect(eat).toBeEnabled();
+  await expect(eat).toHaveAccessibleName(/2 bites left/);
+  await eat.click();
+  await expect(eat).toHaveAccessibleName(/1 bite left/);
+  await eat.click();
+  await expect(eat).toHaveCount(0);
+
+  await openMenu.click();
+  await menu.getByRole("button", { name: "Hot Cocoa" }).click();
+  await expect(page.getByRole("button", { name: /Brewing · Hot Cocoa/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Pick up · Hot Cocoa/ })).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Sip Hot Cocoa, 3 sips left" }).click();
+  const remaining = page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" });
+  await expect(remaining).toBeEnabled();
+  await page.getByRole("navigation", { name: "Switch room" })
+    .getByRole("button", { name: "Backroom Arcade" }).click();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(remaining).toBeEnabled();
+  // Sending the count later would look like another sip to the new room.
+  await expect.poll(() => joins[1]).toMatchObject({
+    heldItem: "Hot Cocoa", portionsLeft: 2, role: null,
+  });
+});

@@ -1,13 +1,35 @@
 import type { ComponentType } from "react";
-import type { PlayerState, SpatialChatMessage, Vec3 } from "../../party/protocol";
+import type { Order, PlayerState, SpatialChatMessage, Vec3 } from "../../party/protocol";
 
-export type { PlayerState, SpatialChatMessage, Vec3 };
+export type { Order, PlayerState, SpatialChatMessage, Vec3 };
 
 export interface RoomBounds {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
+}
+
+/** Floor coordinates are local to the room or interactable that owns them. */
+export type Footprint = { x: number; z: number } & (
+  | { radius: number }
+  | { width: number; depth: number; rotationY?: number }
+);
+
+export interface Seat {
+  id: string;
+  x: number;
+  z: number;
+  /** Top of the cushion, in meters above the floor. */
+  height: number;
+  rotationY: number;
+  /** Optional side view for seats facing away from the camera. */
+  viewAngle?: number;
+}
+
+export interface Furnishings {
+  obstacles?: readonly Footprint[];
+  seats?: readonly Seat[];
 }
 
 export interface PortalDefinition {
@@ -24,12 +46,14 @@ export interface RoomComponentProps {
   roomSlug: string;
 }
 
-export interface RoomDefinition {
+export interface RoomDefinition extends Furnishings {
   slug: string;
   title: string;
   description: string;
   spawnPosition: Vec3;
   bounds: RoomBounds;
+  /** Local footprints for active plugins that don't declare their own. */
+  interactableObstacles?: Record<string, readonly Footprint[]>;
   ambientColor?: string;
   skyColor?: string;
   portals?: PortalDefinition[];
@@ -41,21 +65,38 @@ export interface InteractableComponentProps {
   isNear: boolean;
   isOpen: boolean;
   openOverlay: () => void;
+  openSection?: (section: string) => void;
   closeOverlay: () => void;
 }
 
 export interface InteractableOverlayProps {
   slug: string;
+  section?: string;
+  /** Enter this interactable's workstation, or return to the last safe approach. */
+  setWorking?: (working: boolean) => void;
   onClose: () => void;
 }
 
-export interface InteractableDefinition {
+/** The same model can appear in a display case, on a tray and in a paw. */
+export interface Consumable {
+  name: string;
+  kind: "drink" | "food";
+  portions: number;
+  Component: ComponentType<{ remaining: number }>;
+}
+
+export interface InteractableDefinition extends Furnishings {
   slug: string;
   roomSlug: string;
   title: string;
   promptLabel?: string;
   position: Vec3;
+  /** A voluntary standing position in local coordinates, e.g. behind a bar. */
+  workstation?: { x: number; z: number; rotationY: number };
+  /** Local point to frame alongside the guest while their order is on display. */
+  pickup?: { x: number; z: number };
   interactionRadius?: number;
+  consumables?: readonly Consumable[];
   Component: ComponentType<InteractableComponentProps>;
   Overlay?: ComponentType<InteractableOverlayProps>;
 }

@@ -9,7 +9,7 @@ function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={small ? "size-9" : "size-[min(17vw,68px)]"}
+      className={small ? "size-9" : "size-[min(17vw,68px)] [@media(max-height:500px)]:size-12"}
       style={{
         backgroundImage: `url(${portraits.src})`,
         backgroundSize: "400% 300%",
@@ -48,7 +48,9 @@ export function CharacterPicker() {
   }, [open]);
 
   return (
-    <div ref={panel} className="pointer-events-auto absolute top-3 right-3 z-10 text-sm sm:top-5 sm:right-5">
+    // The picker spans the header and play area. The final HUD row stays
+    // reserved for chat and actions even as their height changes.
+    <div ref={panel} data-hud-controls className="absolute top-0 right-0 z-10 col-span-full row-start-1 row-end-4 flex max-h-full flex-col items-end pb-2 text-sm">
       <button
         ref={trigger}
         type="button"
@@ -59,7 +61,7 @@ export function CharacterPicker() {
           setName(selfPlayer.name);
           setOpenedBy(open ? null : event.detail === 0 ? "keyboard" : "pointer");
         }}
-        className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3.5 pl-1.5 font-semibold shadow-lg backdrop-blur hover:bg-[#ffefd0]"
+        className="pointer-events-auto flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3.5 pl-1.5 font-semibold shadow-lg backdrop-blur hover:bg-[#ffefd0]"
       >
         <Portrait id={selected} small />
         <span className="hidden max-w-44 truncate sm:inline">{selfPlayer.name}</span>
@@ -68,7 +70,7 @@ export function CharacterPicker() {
         </svg>
       </button>
       {open && (
-        <div className="mt-2 max-h-[calc(100dvh-100px)] w-[min(370px,calc(100vw-24px))] overflow-y-auto rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-3.5 shadow-xl backdrop-blur">
+        <div className="pointer-events-auto mt-2 w-[min(370px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-3.5 shadow-xl backdrop-blur sm:max-w-[48vw] [@media(max-height:500px)]:p-2.5">
           <form
             className="flex gap-2"
             onSubmit={(event) => {

@@ -13,8 +13,12 @@ const sides = [-1, 1];
 class Character {
   head = new Shapes();
   eyes = new Shapes();
+  smile = new Shapes();
   body = new Shapes();
   feet = new Shapes();
+  sleeve = new Shapes();
+  paw = new Shapes();
+  flippers = false;
   eyeHeight = 0;
 
   gaze(spacing = 0.25, depth = 0.5, height = 0.02, size = 0.073) {
@@ -23,6 +27,11 @@ class Character {
       const x = side * spacing;
       this.eyes.oval("#25191d", [x, 0, depth], [size, size * 1.23, size * 0.66], 0, side * 0.33);
       this.eyes.bead("white", [x - size * 0.22, size * 0.4, depth + size * 0.55], size * 0.27);
+      this.smile.curve(espresso, size * 0.21, [
+        [x - size, 0, depth + 0.018 + side * size * 0.36],
+        [x, size * 0.6, depth + 0.02],
+        [x + size, 0, depth + 0.018 - side * size * 0.36],
+      ]);
     }
   }
 
@@ -59,13 +68,11 @@ class Character {
   sweater(color: string, paw: string, boot = "#754033", flippers = false) {
     this.body.oval(color, [0, 0.65, 0], [0.365, 0.427, 0.324]);
     this.body.oval(color, [0, 0.408, 0], [0.34, 0.083, 0.303]);
+    // Both arms share each shape, but move independently to cradle a cup.
+    this.flippers = flippers;
+    this.sleeve.oval(flippers ? paw : color, [0, 0, 0], [0.137, 1, 0.148]);
+    this.paw.oval(paw, [0, 0, 0], [0.116, 0.132, 0.125]);
     for (const side of sides) {
-      if (flippers) {
-        this.body.oval(paw, [side * 0.402, 0.611, 0.041], [0.135, 0.321, 0.147], side * 0.588);
-      } else {
-        this.body.oval(color, [side * 0.369, 0.681, 0], [0.137, 0.228, 0.148], side * 0.45);
-        this.body.oval(paw, [side * 0.446, 0.517, 0.083], [0.116, 0.132, 0.125]);
-      }
       this.feet.oval(paw, [side * 0.16, 0.295, 0], [0.123, 0.159, 0.129]);
       this.feet.oval(boot, [side * 0.16, 0.137, 0.056], [0.147, 0.137, 0.198]);
     }
@@ -298,6 +305,7 @@ function yuzuCapybara(c: Character) {
     c.head.bead(coffee, [side * 0.443, 0.347, 0.017], 0.123);
     c.head.bead("#a1603c", [side * 0.441, 0.357, 0.089], 0.073);
     c.eyes.curve(espresso, 0.022, [[side * 0.225, 0, 0.502], [side * 0.296, -0.015, 0.48], [side * 0.353, 0, 0.447]]);
+    c.smile.curve(espresso, 0.022, [[side * 0.225, 0, 0.502], [side * 0.296, 0.04, 0.48], [side * 0.353, 0, 0.447]]);
   }
   c.eyeHeight = 0.046;
   c.head.snout(coffee, [0, -0.136, 0.486], [0.222, 0.18, 0.143]);
@@ -374,6 +382,10 @@ export function createCharacter(id: AvatarId, sweater: string, hat: string) {
     body: character.body.build(),
     head: character.head.build(),
     eyes: character.eyes.build(),
+    smile: character.smile.build(),
+    sleeve: character.sleeve.build(),
+    paw: character.paw.build(),
+    flippers: character.flippers,
     feet: character.feet.build(),
     eyeHeight: character.eyeHeight,
   };

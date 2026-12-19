@@ -1,28 +1,34 @@
 import { Scenery, usePainting, type Model } from "./model";
 import { kilim } from "./textiles";
 import { bonsai, candle, ficus, fireplace, library } from "./decor";
-import { book, brass, cream, cup, honey, pine, plant, reader, red, stool, walnut } from "./props";
+import { book, brass, cream, cup, honey, pine, plant, red, stool, walnut } from "./props";
+import {
+  alcove, chairOffset, coffeeTable as lowTable, cornerPlant, ledge, origin, plants,
+  sofas, tables, tree as fir, windowStools,
+} from "./layout";
 
-function sofa(m: Model) {
+function sofa(m: Model, layout: (typeof sofas)[number]) {
   const fabric = {
     evening: ["#496243", "#81934d", "#708747"],
     morning: ["#91a586", "#f2dfb9", "#c3d3ac"],
     holiday: ["#702733", "#bf4240", "#a72938"],
   }[m.style];
-  m.shadow(0, 0, 5.25, 2.55, 0.034);
+  const { width, cushions, cushionWidth } = layout;
+  const edge = width / 2;
+  m.shadow(0, 0, width + 1.45, 2.55, 0.034);
   for (const side of [-1, 1]) {
-    for (const end of [-1, 1]) m.add("drum", walnut, [side * 1.58, 0.16, end * 0.52], [0.085, 0.32, 0.085]);
-    m.add("cushion", fabric[0], [side * 1.74, 0.65, 0], [0.32, 0.9, 1.48]);
+    for (const end of [-1, 1]) m.add("drum", walnut, [side * (edge - 0.32), 0.16, end * 0.52], [0.085, 0.32, 0.085]);
+    m.add("cushion", fabric[0], [side * (edge - 0.16), 0.65, 0], [0.32, 0.9, 1.48]);
   }
-  m.add("box", walnut, [0, 0.272, 0], [3.58, 0.142, 1.3]);
-  m.add("cushion", fabric[0], [0, 0.9, -0.537], [3.63, 1.29, 0.385], [-0.12, 0, 0]);
-  for (const x of [-1.04, 0, 1.04]) {
-    m.add("cushion", fabric[1], [x, 0.492, 0.133], [1.05, 0.331, 1.218]);
-    m.add("cushion", fabric[2], [x, 1.081, -0.383], [1.053, 1.057, 0.419], [-0.155, 0, 0]);
+  m.add("box", walnut, [0, 0.272, 0], [width - 0.22, 0.142, 1.3]);
+  m.add("cushion", fabric[0], [0, 0.9, -0.537], [width - 0.17, 1.29, 0.385], [-0.12, 0, 0]);
+  for (const x of cushions) {
+    m.add("cushion", fabric[1], [x, 0.492, 0.133], [cushionWidth, 0.331, 1.218]);
+    m.add("cushion", fabric[2], [x, 1.081, -0.383], [cushionWidth, 1.057, 0.419], [-0.155, 0, 0]);
     m.add("ball", "#556832", [x, 1.16, -0.18], [0.043, 0.043, 0.027]);
   }
   for (const sign of [-1, 1]) {
-    m.group([1.243 * sign, 0.95, 0.05], -sign * 0.44, () => {
+    m.group([(edge - 0.54) * sign, 0.95, -0.038], -sign * 0.62, () => {
       m.add(
         "cushion",
         sign > 0 ? (m.style === "holiday" ? pine : "#cc623c") : "#e8b664",
@@ -74,7 +80,7 @@ function bistro(m: Model) {
       [0, 0, -0.27],
     );
   for (const sign of [-1, 1]) {
-    m.group([sign * 1.42, 0, 0], -sign * 1.4, () => {
+    m.group([sign * chairOffset, 0, 0], -sign * 1.47, () => {
       stool(m, 0, 0, m.style === "morning" ? "#739568" : red);
       for (let i = -2; i <= 2; i++)
         m.rod(walnut, [i * 0.132, 0.64, -0.224], [i * 0.14, 1.403, -0.369], 0.037);
@@ -126,38 +132,40 @@ function tree(m: Model) {
 }
 
 function lounge(m: Model) {
-  m.group([-4.98, 0, -1.33], 0.208, () => {
-    sofa(m);
-    m.group([-0.38, 0.08, 0.25], 0.25, () => reader(m));
-  });
-  m.group([-4.37, 0, 0.409], 0.208, () => coffeeTable(m));
-  if (m.style === "holiday") {
-    m.group([-2.68, 0, -4.03], 0.12, () => fireplace(m));
-    m.group([-6.23, 0, -3.65], 0, () => tree(m));
-  } else if (m.style === "morning") {
-    m.group([-2.56, 0, -3.65], 0, () => ficus(m));
-    m.group([6.74, 0, 0.38], 0, () => ficus(m), 0.85);
-  } else {
-    m.group([-2.53, 0, -3.45], 0.24, () => library(m));
+  for (const layout of sofas) {
+    m.group(origin(layout), layout.rotationY, () => sofa(m, layout));
   }
-  m.group([-4.4, 0, 3.755], -0.23, () => bistro(m));
-  m.group([3.678, 0, 2.267], 0.36, () => bistro(m));
-  m.group([6.349, 0, 2.56], -1.71, () => sofa(m));
-  if (m.style !== "holiday") plant(m, -6.9, 0, -2.48, 1.48, "#ad5b39");
-  if (m.style !== "morning") plant(m, 6.65, 0, 0.62, 1.03, "#a76547");
-  plant(m, -6.72, 0, 1.33, 1.15);
-  plant(m, 0.783, 0, -5.61, 0.748, "#b9663c");
-  m.add("box", walnut, [-4.982, 0.539, -5.781], [4.72, 1.081, 0.753]);
-  m.add("box", m.style === "morning" ? "#edc993" : honey, [-4.982, 1.11, -5.781], [4.926, 0.125, 0.917]);
+  m.group(origin(lowTable), lowTable.rotationY, () => coffeeTable(m));
+  m.group(origin(alcove), alcove.rotationY, () => {
+    const oak = m.style === "morning";
+    m.add("box", walnut, [0, 0.09, 0], [alcove.width, 0.18, alcove.depth]);
+    m.add("box", oak ? cream : honey, [0, 0.2, 0], [alcove.width, 0.04, alcove.depth]);
+    if (m.style === "holiday") {
+      m.group([0, 0.22, -0.21], 0, () => fireplace(m), 0.85);
+    } else if (oak) {
+      m.group([0, 0.22, -0.1], 0, () => ficus(m));
+      plant(m, 0.78, 0.22, 0.32, 0.59, "#a76547");
+    } else {
+      m.group([0, 0.22, 0.06], 0, () => library(m), 1.18);
+    }
+  });
+  if (m.style === "holiday") m.group(origin(fir), 0, () => tree(m), 0.8);
+  else plant(m, fir.x, 0, fir.z, 1.66, "#ad5b39");
+  if (m.style === "morning") m.group(origin(cornerPlant), 0, () => ficus(m), 0.85);
+  else plant(m, cornerPlant.x, 0, cornerPlant.z, 1.15, "#a76547");
+  for (const table of tables) m.group(origin(table), table.rotationY, () => bistro(m));
+  for (const pot of plants) plant(m, pot.x, 0, pot.z, pot.scale, pot.color);
+  m.add("box", walnut, [ledge.x, 0.539, ledge.z], [ledge.width - 0.2, 1.081, 0.753]);
+  m.add("box", m.style === "morning" ? "#edc993" : honey, [ledge.x, 1.11, ledge.z], [ledge.width, 0.125, ledge.depth]);
   if (m.style === "morning") m.group([-6.67, 1.18, -5.75], 0, () => bonsai(m));
   if (m.style === "evening") plant(m, -6.834, 1.18, -5.75, 0.89);
-  plant(m, m.style === "holiday" ? -5.3 : -4.8, 1.18, -5.76, 0.418, "#bf6844");
-  for (const x of m.style === "holiday" ? [-4.67] : [-5.79, -3.92]) {
+  plant(m, -5.21, 1.18, -5.76, 0.418, "#bf6844");
+  for (const { x, z } of windowStools) {
     cup(m, x, 1.18, -5.79);
-    stool(m, x, -4.722, "#875331");
+    stool(m, x, z, "#875331");
   }
   for (let x = -6.65; x < -1.8; x += 0.094) {
-    for (const z of [-2.265, 1.565]) m.add("box", "#e7c69a", [x, 0.02, z], [0.05, 0.013, 0.166]);
+    for (const z of [-1.965, 1.865]) m.add("box", "#e7c69a", [x, 0.02, z], [0.05, 0.013, 0.166]);
   }
 }
 
@@ -165,7 +173,7 @@ export function Lounge() {
   const rug = usePainting(kilim);
   return (
     <>
-      <mesh position={[-4.25, 0.019, -0.35]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh position={[-4.25, 0.019, -0.05]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[5, 3.75]} />
         <meshStandardMaterial map={rug} />
       </mesh>

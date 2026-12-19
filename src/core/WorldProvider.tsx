@@ -13,41 +13,27 @@ import PartySocket from "partysocket";
 import type {
   ClientMessage,
   PlayerState,
+  ProfilePatch,
   ServerMessage,
   SpatialChatMessage,
   Vec3,
 } from "../../party/protocol";
 import type {
+  Consumable,
   InteractableDefinition,
   PortalDefinition,
   RoomDefinition,
+  Seat,
   SpatialChatEntry,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
-import { consumeReloadSnapshot, saveReloadSnapshot } from "./reloadSnapshot";
-import { defaultAvatar, resolveAvatar, type AvatarId } from "./avatars/catalog";
-import { initialAvatar, saveAvatar } from "./avatars/preference";
-
-type ProfilePatch = Omit<Extract<ClientMessage, { type: "update_profile" }>, "type">;
+import { buildFloor, findSeat, type Floor } from "./floor";
+import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
+import { useLocalPlayer } from "./useLocalPlayer";
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
 const PARTY_NAME = "cozy-room-server";
-
-const SWEATER_COLORS = [
-  "#b84137",
-  "#3e6955",
-  "#486785",
-  "#dc9042",
-  "#97435a",
-  "#387779",
-];
-
-const HAT_COLORS = ["#b33732", "#365f4d", "#d78d37", "#576786", "#a63946"];
-
-function randomFrom<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
 
 function distance3D(a: Vec3, b: Vec3): number {
   const dx = a[0] - b[0];
@@ -61,12 +47,6 @@ type EventHandler = (
   meta: { senderId: string; timestamp: number },
 ) => void;
 
-export interface SpawnPose {
-  roomSlug: string;
-  position: Vec3;
-  rotationY: number;
-}
-
 export interface WorldContextValue {
   roomSlug: string;
   activeRoom: RoomDefinition;
@@ -75,7 +55,6 @@ export interface WorldContextValue {
   disabledSlugs: Set<string>;
   selfId: string;
   selfPlayer: PlayerState;
-  spawnPose: SpawnPose;
   players: Record<string, PlayerState>;
   connected: boolean;
   spatialChat: SpatialChatEntry[];
@@ -83,13 +62,26 @@ export interface WorldContextValue {
   hearingRadius: number;
   roomState: Record<string, Record<string, unknown>>;
   activeInteractableSlug: string | null;
-  setActiveInteractableSlug: (slug: string | null) => void;
+  overlaySection?: string;
+  panelOnLeft: boolean;
+  setActiveInteractableSlug: (slug: string | null, section?: string) => void;
   activePortalPrompt: PortalDefinition | null;
   setActivePortalPrompt: (portal: PortalDefinition | null) => void;
   nearestInteractable: InteractableDefinition | null;
   switchRoom: (slug: string) => void;
   reloadInPlace: () => void;
-  moveLocalPlayer: (position: Vec3, rotationY: number) => void;
+  floor: Floor;
+  localPlayer: React.RefObject<PlayerState>;
+  walkInput: React.RefObject<{ x: number; z: number }>;
+  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
+  nearestSeat: Seat | null;
+  toggleSeat: () => void;
+  setWorking: (item: InteractableDefinition, working: boolean) => void;
+  consumables: Map<string, Consumable>;
+  taste: (item: Consumable) => void;
+  tasting: boolean;
+  canCollect: boolean;
+  collectOrder: () => void;
   updateProfile: (patch: ProfilePatch) => void;
   sendChat: (text: string) => void;
   setNamespaceState: (namespace: string, key: string, value: unknown) => void;
@@ -125,6 +117,12 @@ function getPartyHost(): string {
   return "127.0.0.1:1999";
 }
 
+function interactablesFor(room: RoomDefinition, disabled: Set<string>) {
+  return ALL_INTERACTABLES.filter(
+    (item) => item.roomSlug === room.slug && !disabled.has(item.slug),
+  );
+}
+
 export function WorldProvider({ children }: { children: React.ReactNode }) {
   const [disabledSlugs, setDisabledSlugs] = useState<Set<string>>(new Set());
   const rooms = useMemo(
@@ -140,179 +138,42 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       ALL_ROOMS[0],
     [rooms],
   );
-  const [roomSlug, setRoomSlug] = useState<string>(
-    defaultRoom?.slug ?? "tavern",
-  );
-
-  const activeRoom = useMemo(
-    () => rooms.find((r) => r.slug === roomSlug) ?? defaultRoom,
-    [rooms, roomSlug, defaultRoom],
-  );
-
+  const [room, setRoom] = useState<RoomDefinition | null>(null);
+  const activeRoom = room ?? defaultRoom;
   const roomInteractables = useMemo(
-    () =>
-      ALL_INTERACTABLES.filter(
-        (item) =>
-          item.roomSlug === activeRoom.slug && !disabledSlugs.has(item.slug),
-      ),
-    [activeRoom.slug, disabledSlugs],
+    () => interactablesFor(activeRoom, disabledSlugs),
+    [activeRoom, disabledSlugs],
   );
 
-  const [selfId, setSelfId] = useState<string>("local-guest");
   const [connected, setConnected] = useState(false);
-
-  const localPlayerRef = useRef({
-    name: "Guest",
-    avatarId: defaultAvatar as AvatarId,
-    color: SWEATER_COLORS[0],
-    hatColor: HAT_COLORS[0],
-    position: (activeRoom?.spawnPosition ?? [0, 0, 3]) as Vec3,
-    rotationY: 0,
-    heldItem: null as string | null,
-    role: null as string | null,
-  });
-
-  const restoredPoseRef = useRef<SpawnPose | null>(null);
-  const didInitMountRef = useRef(false);
-
-  const [spawnPose, setSpawnPose] = useState<SpawnPose>(() => ({
-    roomSlug: defaultRoom?.slug ?? "tavern",
-    position: [...(defaultRoom?.spawnPosition ?? ([0, 0, 3] as Vec3))],
-    rotationY: 0,
-  }));
-
-  const [players, setPlayers] = useState<Record<string, PlayerState>>(() => ({
-    "local-guest": {
-      id: "local-guest",
-      ...localPlayerRef.current,
-      joinedAt: 0,
-    },
-  }));
-
-  // Restore reload-in-place snapshot if present, otherwise assign a random guest handle & winter colors
-  useEffect(() => {
-    if (didInitMountRef.current) return;
-    didInitMountRef.current = true;
-
-    const restored = consumeReloadSnapshot();
-    const avatarId = initialAvatar(restored?.avatarId);
-    if (restored) {
-      const targetRoom =
-        ALL_ROOMS.find((r) => r.slug === restored.roomSlug) ?? defaultRoom;
-      const bounds = targetRoom?.bounds;
-      const clampedPos: Vec3 = bounds
-        ? [
-            Math.max(bounds.minX, Math.min(bounds.maxX, restored.position[0])),
-            restored.position[1],
-            Math.max(bounds.minZ, Math.min(bounds.maxZ, restored.position[2])),
-          ]
-        : [...restored.position];
-      const targetSlug = targetRoom?.slug ?? "tavern";
-      const pose: SpawnPose = {
-        roomSlug: targetSlug,
-        position: clampedPos,
-        rotationY: restored.rotationY,
-      };
-
-      const profile = {
-        name: restored.name,
-        avatarId,
-        color: restored.color,
-        hatColor: restored.hatColor,
-        position: clampedPos,
-        rotationY: restored.rotationY,
-        heldItem: restored.heldItem,
-        role: restored.role,
-      };
-      localPlayerRef.current = profile;
-      restoredPoseRef.current = pose;
-      setSpawnPose(pose);
-      if (targetSlug !== roomSlug) {
-        setRoomSlug(targetSlug);
-      }
-      setPlayers((prev) => {
-        const cur = prev["local-guest"];
-        if (!cur) return prev;
-        return {
-          ...prev,
-          "local-guest": {
-            ...cur,
-            ...profile,
-            joinedAt: Date.now(),
-          },
-        };
-      });
-      return;
+  const [others, setOthers] = useState<Record<string, PlayerState>>({});
+  const floor = useMemo(() => buildFloor(activeRoom, roomInteractables), [activeRoom, roomInteractables]);
+  const consumables = useMemo(() => {
+    const items = new Map<string, Consumable>();
+    // Treats can travel through a portal with their owner.
+    for (const source of ALL_INTERACTABLES) {
+      if (disabledSlugs.has(source.slug)) continue;
+      for (const item of source.consumables ?? []) items.set(item.name, item);
     }
-
-    const profile = {
-      name: `Guest-${Math.floor(100 + Math.random() * 900)}`,
-      avatarId,
-      color: randomFrom(SWEATER_COLORS),
-      hatColor: randomFrom(HAT_COLORS),
-    };
-    localPlayerRef.current = { ...localPlayerRef.current, ...profile };
-    setPlayers((prev) => {
-      const cur = prev["local-guest"];
-      if (!cur) return prev;
-      return {
-        ...prev,
-        "local-guest": {
-          ...cur,
-          ...profile,
-          joinedAt: Date.now(),
-        },
-      };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return items;
+  }, [disabledSlugs]);
+  const walkInput = useRef({ x: 0, z: 0 });
 
   const [rawChat, setRawChat] = useState<SpatialChatMessage[]>([]);
   const [roomState, setRoomState] = useState<
     Record<string, Record<string, unknown>>
   >({});
-  const [activeInteractableSlug, setActiveInteractableSlug] = useState<
-    string | null
-  >(null);
+  const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
+  const [overlaySection, setOverlaySection] = useState<string>();
+  const setActiveInteractableSlug = useCallback((slug: string | null, section?: string) => {
+    setOverlaySection(section);
+    setInteraction(slug);
+  }, []);
   const [activePortalPrompt, setActivePortalPrompt] =
     useState<PortalDefinition | null>(null);
 
   const socketRef = useRef<PartySocket | null>(null);
-  const lastMoveSentRef = useRef<number>(0);
   const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
-  const pendingInteractableRef = useRef<{
-    slug: string;
-    roomSlug: string;
-  } | null>(null);
-
-  // Support deep-linking via ?room=<slug>&interactable=<slug> for testing & screenshot capture
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const requestedInteractable = params.get("interactable");
-    const requestedRoom = params.get("room");
-
-    if (requestedInteractable) {
-      const target = ALL_INTERACTABLES.find(
-        (item) => item.slug === requestedInteractable,
-      );
-      if (target) {
-        pendingInteractableRef.current = {
-          slug: target.slug,
-          roomSlug: target.roomSlug,
-        };
-        if (target.roomSlug !== roomSlug) {
-          setRoomSlug(target.roomSlug);
-        }
-        return;
-      }
-    }
-
-    if (requestedRoom && ALL_ROOMS.some((r) => r.slug === requestedRoom)) {
-      setRoomSlug(requestedRoom);
-    }
-    // Intentionally run once on client mount to honor initial query params
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Fetch runtime kill-switch once on mount
   useEffect(() => {
@@ -320,12 +181,10 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     fetch("/api/kill-switch")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { disabled?: string[] } | null) => {
-        if (active && data?.disabled) {
+        if (active && data?.disabled?.length) {
           const disabled = new Set(data.disabled);
           setDisabledSlugs(disabled);
-          setActiveInteractableSlug((cur) =>
-            cur && disabled.has(cur) ? null : cur,
-          );
+          setInteraction((slug) => slug && disabled.has(slug) ? null : slug);
         }
       })
       .catch(() => {
@@ -343,60 +202,85 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Connect to PartyKit room whenever roomSlug changes
-  useEffect(() => {
-    const restoredForRoom =
-      restoredPoseRef.current?.roomSlug === activeRoom.slug
-        ? restoredPoseRef.current
-        : null;
-    if (restoredForRoom) {
-      restoredPoseRef.current = null;
-    }
-    const spawn: Vec3 = restoredForRoom
-      ? ([...restoredForRoom.position] as Vec3)
-      : ([...(activeRoom?.spawnPosition ?? ([0, 0, 3] as Vec3))] as Vec3);
-    const initialRotationY = restoredForRoom?.rotationY ?? 0;
+  const {
+    player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
+    reload, sit, stand, setWorking, taste, tasting, updateProfile, join,
+  } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
+  const selfId = selfPlayer.id;
+  const reloadInPlace = useCallback(() => reload(activeRoom.slug), [activeRoom.slug, reload]);
+  const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
 
-    localPlayerRef.current = {
-      ...localPlayerRef.current,
-      position: spawn,
-      rotationY: initialRotationY,
-    };
-    const pendingInteractable = pendingInteractableRef.current;
-    if (pendingInteractable && pendingInteractable.roomSlug === activeRoom.slug) {
-      pendingInteractableRef.current = null;
-      setActiveInteractableSlug(pendingInteractable.slug);
-    } else {
-      setActiveInteractableSlug(null);
-    }
+  const nearestSeat = useMemo(() => {
+    if (selfPlayer.seatId) return null;
+    const occupied = new Set(Object.values(others).map((p) => p.seatId));
+    return findSeat(selfPlayer.position, floor, occupied);
+  }, [floor, others, selfPlayer.position, selfPlayer.seatId]);
+
+  const toggleSeat = useCallback(() => {
+    if (localPlayer.current.seatId) stand();
+    else if (nearestSeat) sit(nearestSeat);
+  }, [localPlayer, nearestSeat, sit, stand]);
+
+  // Commit the destination and its occupants together, even offline. Nothing
+  // from the departing socket can repopulate this room before its welcome.
+  const enterRoom = useCallback((destination: RoomDefinition, snapshot?: ReloadSnapshot | null) => {
+    socketRef.current = null;
+    walkInput.current = { x: 0, z: 0 };
+    resetRoom(destination.spawnPosition, snapshot?.roomSlug === destination.slug ? {
+      snapshot,
+      floor: buildFloor(destination, interactablesFor(destination, disabledSlugs)),
+    } : undefined);
+    setRoom(destination);
+    setOthers({});
+    setActiveInteractableSlug(null);
     setActivePortalPrompt(null);
     setRawChat([]);
     setRoomState({});
+    setConnected(false);
+  }, [disabledSlugs, resetRoom, setActiveInteractableSlug]);
 
+  const initialSnapshot = useRef<ReloadSnapshot | null>(null);
+  useEffect(() => {
+    if (room) {
+      initialSnapshot.current = null;
+      if (!rooms.includes(room) && room !== defaultRoom) enterRoom(defaultRoom);
+      return;
+    }
+    // Strict Mode may repeat this effect. Consume the one-shot snapshot once.
+    const snapshot = initialSnapshot.current ??= consumeReloadSnapshot();
+    const params = new URLSearchParams(window.location.search);
+    const target = ALL_INTERACTABLES.find((item) => item.slug === params.get("interactable"));
+    const slug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
+    const destination = rooms.find((candidate) => candidate.slug === slug) ?? defaultRoom;
+    enterRoom(destination, snapshot);
+    if (target?.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
+      setActiveInteractableSlug(target.slug);
+    }
+  }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, setActiveInteractableSlug]);
+
+  useEffect(() => {
+    if (!room) return;
     const sock = new PartySocket({
       host: getPartyHost(),
       party: PARTY_NAME,
-      room: activeRoom.slug,
+      room: room.slug,
     });
     socketRef.current = sock;
 
     sock.addEventListener("open", () => {
+      if (socketRef.current !== sock) return;
       setConnected(true);
-      const current = localPlayerRef.current;
-      sock.send(
-        JSON.stringify({
-          type: "join",
-          ...current,
-        } satisfies ClientMessage),
-      );
+      join();
     });
 
     sock.addEventListener("close", () => {
+      if (socketRef.current !== sock) return;
       setConnected(false);
+      setOthers({});
     });
 
-    let connectionId: string | undefined;
     sock.addEventListener("message", (evt) => {
+      if (socketRef.current !== sock) return;
       let msg: ServerMessage;
       try {
         msg = JSON.parse(String(evt.data)) as ServerMessage;
@@ -406,21 +290,10 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
       switch (msg.type) {
         case "welcome": {
-          connectionId = msg.selfId;
-          setSelfId(msg.selfId);
-          setPlayers((prev) => {
-            const current = localPlayerRef.current;
-            const selfFallback: PlayerState = prev[msg.selfId] ?? {
-              id: msg.selfId,
-              ...current,
-              joinedAt: Date.now(),
-            };
-            const self = msg.players[msg.selfId] ?? selfFallback;
-            return {
-              ...msg.players,
-              [msg.selfId]: { ...self, avatarId: current.avatarId },
-            };
-          });
+          patchLocal({ id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
+          const guests = { ...msg.players };
+          delete guests[msg.selfId];
+          setOthers(guests);
           setRawChat(() => {
             const seen = new Set<string>();
             const deduped: SpatialChatMessage[] = [];
@@ -437,17 +310,19 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         }
         case "player_joined":
         case "player_updated": {
-          setPlayers((prev) => ({
-            ...prev,
-            // An earlier echo (or an older server) can omit the latest selection.
-            [msg.player.id]: msg.player.id === connectionId
-              ? { ...msg.player, avatarId: localPlayerRef.current.avatarId }
-              : msg.player,
-          }));
+          // The local client predicts motion and gestures. A delayed profile
+          // echo must never rewind a walk, seat transition or bite.
+          if (msg.player.id !== localPlayer.current.id) {
+            setOthers((prev) => ({ ...prev, [msg.player.id]: msg.player }));
+          }
+          break;
+        }
+        case "error": {
+          if (msg.code === "SEAT_TAKEN" && msg.seatId === localPlayer.current.seatId) stand();
           break;
         }
         case "player_left": {
-          setPlayers((prev) => {
+          setOthers((prev) => {
             const next = { ...prev };
             delete next[msg.id];
             return next;
@@ -488,85 +363,10 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
-      sock.close();
       socketRef.current = null;
+      sock.close();
     };
-  }, [activeRoom.slug, activeRoom.spawnPosition]);
-
-  const selfPlayer: PlayerState = useMemo(() => {
-    const current = localPlayerRef.current;
-    return (
-      players[selfId] ?? {
-        id: selfId,
-        ...current,
-        joinedAt: Date.now(),
-      }
-    );
-  }, [players, selfId]);
-
-  const moveLocalPlayer = useCallback(
-    (position: Vec3, rotationY: number) => {
-      localPlayerRef.current.position = [...position];
-      localPlayerRef.current.rotationY = rotationY;
-      setPlayers((prev) => {
-        const current = localPlayerRef.current;
-        const cur = prev[selfId] ?? {
-          id: selfId,
-          ...current,
-          joinedAt: Date.now(),
-        };
-        return {
-          ...prev,
-          [selfId]: { ...cur, position, rotationY },
-        };
-      });
-
-      const now = performance.now();
-      if (now - lastMoveSentRef.current >= 50) {
-        lastMoveSentRef.current = now;
-        sendSocket({ type: "move", position, rotationY });
-      }
-    },
-    [selfId, sendSocket],
-  );
-
-  const updateProfile = useCallback(
-    (patch: ProfilePatch) => {
-      if (patch.avatarId !== undefined) {
-        const avatarId = resolveAvatar(patch.avatarId);
-        localPlayerRef.current.avatarId = avatarId;
-        saveAvatar(avatarId);
-        patch = { ...patch, avatarId };
-      }
-      if (patch.name !== undefined) {
-        localPlayerRef.current.name = patch.name.trim().slice(0, 24) || "Guest";
-      }
-      if (patch.heldItem !== undefined) {
-        localPlayerRef.current.heldItem = patch.heldItem;
-      }
-      if (patch.role !== undefined) {
-        localPlayerRef.current.role = patch.role;
-      }
-      setPlayers((prev) => {
-        const cur = prev[selfId];
-        if (!cur) return prev;
-        return {
-          ...prev,
-          [selfId]: {
-            ...cur,
-            avatarId: patch.avatarId ?? cur.avatarId,
-            name:
-              patch.name !== undefined ? localPlayerRef.current.name : cur.name,
-            heldItem:
-              patch.heldItem !== undefined ? patch.heldItem : cur.heldItem,
-            role: patch.role !== undefined ? patch.role : cur.role,
-          },
-        };
-      });
-      sendSocket({ type: "update_profile", ...patch });
-    },
-    [selfId, sendSocket],
-  );
+  }, [room, join, localPlayer, patchLocal, stand]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -641,33 +441,20 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
   const switchRoom = useCallback(
     (slug: string) => {
-      const target = rooms.find((r) => r.slug === slug);
-      if (!target) return;
-      restoredPoseRef.current = null;
-      setSpawnPose({
-        roomSlug: target.slug,
-        position: [...target.spawnPosition],
-        rotationY: 0,
-      });
-      setRoomSlug(slug);
+      const destination = rooms.find((candidate) => candidate.slug === slug);
+      if (!destination || destination === room) return;
+      enterRoom(destination);
+      // A reload in place must not follow a stale deep link back to the
+      // first room. Preserve unrelated parameters such as the cafe style.
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("room") || url.searchParams.has("interactable")) {
+        url.searchParams.delete("interactable");
+        url.searchParams.set("room", slug);
+        window.history.replaceState(window.history.state, "", url);
+      }
     },
-    [rooms],
+    [rooms, room, enterRoom],
   );
-
-  const reloadInPlace = useCallback(() => {
-    saveReloadSnapshot({
-      roomSlug: activeRoom.slug,
-      position: selfPlayer.position,
-      rotationY: selfPlayer.rotationY,
-      name: selfPlayer.name,
-      avatarId: selfPlayer.avatarId,
-      color: selfPlayer.color,
-      hatColor: selfPlayer.hatColor,
-      heldItem: selfPlayer.heldItem,
-      role: selfPlayer.role,
-    });
-    window.location.reload();
-  }, [activeRoom.slug, selfPlayer]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -720,6 +507,24 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     return best;
   }, [roomInteractables, selfPlayer.position]);
 
+  const order = selfPlayer.order;
+  const counter = roomInteractables.find((item) => item.slug === order?.source);
+  useEffect(() => {
+    if (order && disabledSlugs.has(order.source)) updateProfile({ order: null });
+  }, [disabledSlugs, order, updateProfile]);
+
+  const canCollect = !!(
+    counter && order?.phase === "ready" && !selfPlayer.heldItem &&
+    distance3D(selfPlayer.position, counter.position) <= (counter.interactionRadius ?? 2.8)
+  );
+  const collectOrder = useCallback(() => {
+    if (!canCollect || !order || localPlayer.current.order !== order) return;
+    updateProfile({ heldItem: order.item, order: null });
+  }, [canCollect, localPlayer, order, updateProfile]);
+
+  // Resolve deep links before mounting the canvas or exposing a spawn.
+  if (!room) return null;
+
   const value: WorldContextValue = {
     roomSlug: activeRoom.slug,
     activeRoom,
@@ -728,7 +533,6 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     disabledSlugs,
     selfId,
     selfPlayer,
-    spawnPose,
     players,
     connected,
     spatialChat,
@@ -736,13 +540,26 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     hearingRadius: HEARING_RADIUS,
     roomState,
     activeInteractableSlug,
+    overlaySection,
+    panelOnLeft: selfPlayer.position[0] > (floor.bounds.minX + floor.bounds.maxX) / 2,
     setActiveInteractableSlug,
     activePortalPrompt,
     setActivePortalPrompt,
     nearestInteractable,
     switchRoom,
     reloadInPlace,
+    floor,
+    walkInput,
+    localPlayer,
     moveLocalPlayer,
+    nearestSeat,
+    toggleSeat,
+    setWorking,
+    consumables,
+    taste,
+    tasting,
+    canCollect,
+    collectOrder,
     updateProfile,
     sendChat,
     setNamespaceState,

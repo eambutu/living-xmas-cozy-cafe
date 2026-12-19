@@ -1,122 +1,167 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useWorldContext } from "./WorldProvider";
-import type { Vec3 } from "@/sdk/types";
+import { walk } from "./floor";
 
 const MOVE_SPEED = 4.6;
+const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
 export function LocalPlayerController() {
   const {
-    activeRoom,
-    selfPlayer,
-    spawnPose,
-    moveLocalPlayer,
-    nearestInteractable,
-    activeInteractableSlug,
-    setActiveInteractableSlug,
+    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, toggleSeat,
+    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft,
   } = useWorldContext();
-
   const { camera, size } = useThree();
-  const keysRef = useRef<Set<string>>(new Set());
-  const posRef = useRef<Vec3>([...selfPlayer.position]);
-  const rotRef = useRef<number>(selfPlayer.rotationY);
+  const keys = useMemo(() => new Set<string>(), []);
+  const wasWalking = useRef(false);
+  const camTarget = useMemo(() => new THREE.Vector3(), []);
+  const pivot = useMemo(() => new THREE.Vector3(), []);
+  const firstFrame = useRef(true);
+  const radius = useRef(0);
+  const viewAngle = useRef(0);
+  const pitch = useRef(0);
+  const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
+  const paused = !!(activeInteractableSlug || activePortalPrompt);
 
-  // Sync position when switching rooms or restoring a reload-in-place snapshot
   useEffect(() => {
-    posRef.current = [...spawnPose.position];
-    rotRef.current = spawnPose.rotationY;
-  }, [spawnPose]);
-
-  useEffect(() => {
-    const isTypingTarget = (el: EventTarget | null) => {
-      if (!(el instanceof HTMLElement)) return false;
-      const tag = el.tagName;
-      return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable;
+    const stop = () => {
+      keys.clear();
+      walkInput.current.x = 0;
+      walkInput.current.z = 0;
     };
+    if (paused || selfPlayer.seatId) stop();
 
     const onKeyDown = (e: KeyboardEvent) => {
-      // The range owns arrow keys, but WASD and bar shortcuts still work.
+      if (paused || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+      // Arrow keys belong to a focused style slider. WASD still walks.
       if (e.target instanceof HTMLInputElement && e.target.type === "range") {
         if (e.key.startsWith("Arrow")) return;
-      } else if (isTypingTarget(e.target)) return;
+      } else if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return;
       const key = e.key.toLowerCase();
-
-      if (key === "e" && nearestInteractable && !activeInteractableSlug) {
-        e.preventDefault();
-        setActiveInteractableSlug(nearestInteractable.slug);
-        return;
-      }
-      if (key === "escape" && activeInteractableSlug) {
-        setActiveInteractableSlug(null);
-        return;
-      }
-
-      keysRef.current.add(key);
+      if (!DIRECTIONS.has(key)) return;
+      e.preventDefault();
+      if (localPlayer.current.seatId) toggleSeat();
+      keys.add(key);
     };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      keysRef.current.delete(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+    const onFocus = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) stop();
     };
-
-    const onBlur = () => keysRef.current.clear();
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
+    window.addEventListener("blur", stop);
+    window.addEventListener("focusin", onFocus);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("blur", stop);
+      window.removeEventListener("focusin", onFocus);
     };
-  }, [nearestInteractable, activeInteractableSlug, setActiveInteractableSlug]);
-
-  const camTarget = useRef(new THREE.Vector3());
+  }, [keys, paused, selfPlayer.seatId, localPlayer, toggleSeat, walkInput]);
 
   useFrame((_, delta) => {
-    const keys = keysRef.current;
-    let dx = 0;
-    let dz = 0;
+    let dx = walkInput.current.x;
+    let dz = walkInput.current.z;
     if (keys.has("w") || keys.has("arrowup")) dz -= 1;
     if (keys.has("s") || keys.has("arrowdown")) dz += 1;
     if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
     if (keys.has("d") || keys.has("arrowright")) dx += 1;
 
-    if (dx !== 0 || dz !== 0) {
-      const len = Math.hypot(dx, dz);
-      const step = MOVE_SPEED * Math.min(delta, 0.05);
-      const nx = (dx / len) * step;
-      const nz = (dz / len) * step;
-
-      const { bounds } = activeRoom;
-      const nextX = Math.max(
-        bounds.minX,
-        Math.min(bounds.maxX, posRef.current[0] + nx),
-      );
-      const nextZ = Math.max(
-        bounds.minZ,
-        Math.min(bounds.maxZ, posRef.current[2] + nz),
-      );
-      const nextRot = Math.atan2(dx, dz);
-
-      posRef.current = [nextX, posRef.current[1], nextZ];
-      rotRef.current = nextRot;
-      moveLocalPlayer(posRef.current, nextRot);
+    const player = localPlayer.current;
+    if (!paused && (dx !== 0 || dz !== 0)) {
+      if (player.seatId) {
+        toggleSeat();
+      } else {
+        const step = MOVE_SPEED * Math.min(delta, 0.075) / Math.max(1, Math.hypot(dx, dz));
+        const next = walk(player.position, dx * step, dz * step, floor);
+        const angle = Math.atan2(dx, dz);
+        if (next[0] !== player.position[0] || next[2] !== player.position[2] || angle !== player.rotationY) {
+          moveLocalPlayer(next, angle);
+          wasWalking.current = true;
+        }
+      }
+    } else if (wasWalking.current) {
+      if (!player.seatId) moveLocalPlayer(player.position, player.rotationY, null);
+      wasWalking.current = false;
     }
 
-    // Track the floor with a fixed pitch so the horizon stays steady when walking.
-    const [px, py, pz] = posRef.current;
+    // Orbit around the guest at seats facing the back wall. Interpolate the
+    // angle itself so the camera stays outside the bear throughout the arc.
+    const [px, py, pz] = player.position;
+    const { order } = player;
+    const counter = order && order.phase !== "queued" && order.source === nearestInteractable?.slug &&
+      !paused && !dx && !dz ? nearestInteractable : null;
+    // The first frame belongs entirely to this room, including its pitch,
+    // zoom and any restored seat. Only smooth subsequent movement.
+    const ease = firstFrame.current ? 1 : 1 - Math.exp(-delta * 6);
+    firstFrame.current = false;
+    const yaw = THREE.MathUtils.lerp(viewAngle.current, seat?.viewAngle ?? 0, ease);
+    viewAngle.current = yaw;
     const aspect = size.width / size.height;
     const depth = THREE.MathUtils.clamp(1.78 / aspect, 0.94, 1.2);
-    // Leave some room in front of the player at the sides of wide rooms.
-    const centerX = (activeRoom.bounds.minX + activeRoom.bounds.maxX) / 2;
-    const offset = THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
-    camTarget.current.set(px - offset, py + 8.4 * depth, pz + 14.65 * depth);
-    camera.position.lerp(camTarget.current, 1 - Math.exp(-delta * 6));
-    camera.rotation.set(activeRoom.slug === "tavern" && aspect > 1 ? -0.368 : -0.395, 0, 0);
-  });
+    const baseDistance = 14.65 * depth;
+    let zoom = seat || (counter && order?.phase === "preparing") ? 0.64 : player.heldItem ? 0.8 : order ? 0.9 : 1;
+    let focusX = px;
+    let focusZ = pz;
+    if (counter) {
+      // Frame the actual pickup spot, even from a stool or the far end of
+      // the counter. Project the span along the camera's horizontal axis,
+      // allowing one meter on either side for the bear and the tipping pot.
+      const toTrayX = counter.position[0] + (counter.pickup?.x ?? 0) - px;
+      const toTrayZ = counter.position[2] + (counter.pickup?.z ?? 0) - pz;
+      focusX += toTrayX / 2;
+      focusZ += toTrayZ / 2;
+      const halfWidth = Math.abs(toTrayX * Math.cos(yaw) - toTrayZ * Math.sin(yaw)) / 2 + 1;
+      const fitDistance = halfWidth * camera.projectionMatrix.elements[0];
+      // On short screens leave room for a raised kettle below the room
+      // switcher and for the guest's feet above the touch controls.
+      const fitHeight = Math.min(1.1, 350 / size.height);
+      zoom = Math.max(zoom, fitDistance / baseDistance, fitHeight);
+    }
+    const centerX = (floor.bounds.minX + floor.bounds.maxX) / 2;
+    const offset = counter ? 0 : THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
+    const distance = baseDistance * zoom;
+    // Pan toward the room center to make space for the side panel without
+    // moving the camera outside the wall. On phones, look above the sheet.
+    const sheet = activeInteractableSlug && size.width < 640;
+    const panelWidth = Math.min(384, size.width / 2);
+    const pan = activeInteractableSlug && !sheet
+      ? (panelOnLeft ? -1 : 1) * distance * 0.26 * panelWidth / size.height
+      : -offset * zoom;
+    const height = 8.4 * depth * zoom + (1 - zoom) * 1.45 + (seat ? 0.28 : 0);
+    let targetPitch = activeRoom.slug === "tavern" && aspect > 1 && !seat && !player.heldItem ? -0.368 : -0.395;
+    if (sheet) {
+      targetPitch = -0.56;
+    } else if (counter) {
+      targetPitch = size.height <= 500 ? -0.44 : -0.46;
+    } else if (size.width < 640 || size.height < 500) {
+      // Project the feet just above the stacked touch controls and chat.
+      // A fixed pitch lets the action row cover the mug on short phones.
+      const clearance = size.width < 640 ? 200 : 94;
+      const bottom = Math.max(0.58, 1 - clearance / size.height);
+      const angle = Math.atan((2 * bottom - 1) / camera.projectionMatrix.elements[5]);
+      targetPitch = Math.min(targetPitch, angle - Math.atan2(height, distance));
+    }
+    pitch.current = THREE.MathUtils.lerp(pitch.current, targetPitch, ease);
+    camTarget.set(
+      focusX + pan * Math.cos(yaw),
+      py + height,
+      focusZ - pan * Math.sin(yaw),
+    );
+    // Dampen the pivot and orbit radius separately from the yaw.
+    pivot.lerp(camTarget, ease);
+    radius.current = THREE.MathUtils.lerp(radius.current, distance, ease);
+    camera.position.set(
+      pivot.x + radius.current * Math.sin(yaw),
+      pivot.y,
+      pivot.z + radius.current * Math.cos(yaw),
+    );
+    camera.rotation.set(pitch.current, yaw, 0, "YXZ");
+  }, -1);
 
   return null;
 }

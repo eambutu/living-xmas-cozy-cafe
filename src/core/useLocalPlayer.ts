@@ -1,0 +1,188 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ClientMessage, PlayerState, ProfilePatch, Vec3 } from "../../party/protocol";
+import type { Consumable, InteractableDefinition, Seat } from "@/sdk/types";
+import { canStand, restorePosition, type Floor } from "./floor";
+import { saveReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
+import { defaultAvatar, resolveAvatar } from "./avatars/catalog";
+import { initialAvatar, saveAvatar } from "./avatars/preference";
+
+const SWEATERS = ["#b84137", "#3e6955", "#486785", "#dc9042", "#97435a", "#387779"];
+const HATS = ["#b33732", "#365f4d", "#d78d37", "#576786", "#a63946"];
+export const TASTE_MS = 1250;
+
+export function useLocalPlayer(
+  spawn: Vec3,
+  floor: Floor,
+  send: (msg: ClientMessage) => void,
+) {
+  const [player, setPlayer] = useState<PlayerState>(() => ({
+    id: "local-guest",
+    name: "Guest",
+    avatarId: defaultAvatar,
+    color: SWEATERS[0],
+    hatColor: HATS[0],
+    position: spawn,
+    rotationY: 0,
+    heldItem: null,
+    role: null,
+    joinedAt: 0,
+  }));
+  // Frame input and socket callbacks can run between React commits.
+  const current = useRef(player);
+  // The kill switch can remove a prop after the socket has opened. Keep the
+  // socket callbacks stable while they consult the latest collision layout.
+  const currentFloor = useRef(floor);
+  const lastStanding = useRef(spawn);
+  const approach = useRef<{ slug: string; position: Vec3 } | null>(null);
+  const lastMoveSent = useRef(0);
+  const patchLocal = useCallback((patch: Partial<PlayerState>) => {
+    current.current = { ...current.current, ...patch };
+    setPlayer(current.current);
+  }, []);
+
+  useEffect(() => {
+    patchLocal({
+      name: "Guest-" + Math.floor(100 + Math.random() * 900),
+      avatarId: initialAvatar(),
+      color: SWEATERS[Math.floor(Math.random() * SWEATERS.length)],
+      hatColor: HATS[Math.floor(Math.random() * HATS.length)],
+      joinedAt: Date.now(),
+    });
+  }, [patchLocal]);
+
+  const resetRoom = useCallback((destination: Vec3, saved?: { snapshot: ReloadSnapshot; floor: Floor }) => {
+    const snapshot = saved?.snapshot;
+    lastStanding.current = saved ? restorePosition(saved.snapshot.position, saved.floor, destination) : destination;
+    lastMoveSent.current = 0;
+    approach.current = null;
+    const seat = snapshot?.seatId && saved?.floor.seats.find(({ id }) => id === snapshot.seatId);
+    patchLocal({
+      id: "local-guest",
+      position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
+      rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? 0,
+      seatId: seat ? seat.id : null,
+      role: snapshot?.role ?? null,
+      order: null,
+    });
+    if (snapshot) {
+      const { name, color, hatColor, heldItem, portionsLeft } = snapshot;
+      patchLocal({
+        name, color, hatColor,
+        avatarId: snapshot.avatarId ?? current.current.avatarId,
+        heldItem: portionsLeft === 0 ? null : heldItem,
+        portionsLeft: portionsLeft || undefined,
+      });
+    }
+  }, [patchLocal]);
+
+  const reload = useCallback((roomSlug: string) => {
+    const { name, avatarId, color, hatColor, rotationY, seatId, heldItem, portionsLeft, role } = current.current;
+    // Reclaim the cushion on join, with the approach as a safe fallback if
+    // it disappeared or somebody else took it during the reload.
+    saveReloadSnapshot({
+      roomSlug, name, avatarId, color, hatColor, rotationY, seatId, heldItem, portionsLeft, role,
+      position: lastStanding.current,
+    });
+    window.location.reload();
+  }, []);
+
+  const move = useCallback((position: Vec3, rotationY: number, seatId?: string | null) => {
+    if (!seatId) lastStanding.current = position;
+    patchLocal({ position, rotationY, seatId });
+    const now = performance.now();
+    // Never throttle a seat claim, release or the final step of a walk.
+    if (seatId !== undefined || now - lastMoveSent.current >= 50) {
+      send({ type: "move", position, rotationY, seatId });
+      lastMoveSent.current = now;
+    }
+  }, [patchLocal, send]);
+
+  const sit = useCallback((seat: Seat) => {
+    if (!current.current.seatId) move([seat.x, 0, seat.z], seat.rotationY, seat.id);
+  }, [move]);
+
+  const stand = useCallback(() => {
+    const seated = current.current;
+    if (!seated.seatId) return;
+    const exit = canStand(lastStanding.current, currentFloor.current) ? lastStanding.current : spawn;
+    move(exit, Math.atan2(exit[0] - seated.position[0], exit[2] - seated.position[2]), null);
+  }, [move, spawn]);
+
+  useEffect(() => {
+    currentFloor.current = floor;
+    const { seatId } = current.current;
+    if (seatId && !floor.seats.some((seat) => seat.id === seatId)) stand();
+  }, [floor, stand]);
+
+  const setWorking = useCallback((item: InteractableDefinition, working: boolean) => {
+    const { workstation, slug, position } = item;
+    if (!workstation) return;
+    if (working) {
+      const spot: Vec3 = [position[0] + workstation.x, 0, position[2] + workstation.z];
+      if (!canStand(spot, floor)) return;
+      approach.current = { slug, position: lastStanding.current };
+      move(spot, workstation.rotationY, null);
+    } else if (approach.current?.slug === slug) {
+      const exit = approach.current.position;
+      approach.current = null;
+      if (canStand(exit, floor)) move(exit, 0, null);
+    }
+  }, [floor, move]);
+
+  const updateProfile = useCallback((patch: ProfilePatch) => {
+    const next = { ...patch };
+    if (next.avatarId !== undefined) {
+      const avatarId = resolveAvatar(next.avatarId);
+      next.avatarId = avatarId;
+      saveAvatar(avatarId);
+    }
+    if (next.name !== undefined) next.name = next.name.trim().slice(0, 24) || "Guest";
+    if (next.heldItem !== undefined) next.portionsLeft = patch.portionsLeft;
+    patchLocal(next);
+    send({ type: "update_profile", ...next });
+  }, [patchLocal, send]);
+
+  const [tasting, setTasting] = useState(false);
+  const tasteTimer = useRef<number | null>(null);
+  useEffect(() => {
+    setTasting(false);
+    return () => {
+      if (tasteTimer.current !== null) window.clearTimeout(tasteTimer.current);
+      tasteTimer.current = null;
+    };
+  }, [player.heldItem]);
+
+  const taste = useCallback((item: Consumable) => {
+    const player = current.current;
+    if (player.heldItem !== item.name || tasteTimer.current !== null) return;
+    const portionsLeft = (player.portionsLeft ?? item.portions) - 1;
+    if (portionsLeft < 0) return;
+    // Turn out from the counter to enjoy a sip. Seated guests keep facing
+    // their table, and walking input takes precedence on the next frame.
+    if (!player.seatId && Math.cos(player.rotationY) < 0.3) {
+      move(player.position, -0.32, null);
+    }
+    setTasting(true);
+    // A falling portion count is the gesture cue for everyone in the room.
+    // Keep the last portion in the paw until the animation has played.
+    updateProfile({ portionsLeft });
+    tasteTimer.current = window.setTimeout(() => {
+      if (!portionsLeft && current.current.heldItem === item.name) updateProfile({ heldItem: null });
+      tasteTimer.current = null;
+      setTasting(false);
+    }, TASTE_MS);
+  }, [move, updateProfile]);
+
+  const join = useCallback(() => {
+    const { name, avatarId, color, hatColor, position, rotationY, seatId, role, heldItem, portionsLeft, order } = current.current;
+    // Send the remaining portions with the item. A later drop from a full
+    // cup would appear to other guests as an extra sip on arrival.
+    send({ type: "join", name, avatarId, color, hatColor, position: lastStanding.current, rotationY, heldItem, portionsLeft, role });
+    if (seatId) send({ type: "move", position, rotationY, seatId });
+    if (order) send({ type: "update_profile", order });
+  }, [send]);
+
+  return { player, current, patchLocal, resetRoom, reload, move, sit, stand, setWorking, taste, tasting, updateProfile, join };
+}

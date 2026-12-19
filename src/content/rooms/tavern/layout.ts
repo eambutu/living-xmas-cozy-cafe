@@ -1,0 +1,81 @@
+import type { Footprint, Seat, Vec3 } from "@sdk";
+
+// The same axes place the instanced scenery, cushions and collision shapes.
+export const sofas = [
+  { id: "reading", x: -5.32, z: -1.07, rotationY: 0.165, count: 3, cushionWidth: 1.45, viewAngle: 0 },
+  { id: "hearth", x: 6.54, z: 2.73, rotationY: -1.71, count: 2, cushionWidth: 1.58, viewAngle: -0.53 },
+].map(({ count, ...sofa }) => ({
+  ...sofa,
+  width: count * sofa.cushionWidth + 0.64, // two armrests
+  depth: 1.5,
+  cushions: Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * sofa.cushionWidth),
+}));
+export const tables = [
+  { id: "west", x: -4.35, z: 4.25, rotationY: -0.23 },
+  { id: "east", x: 2.72, z: 2.73, rotationY: 0.57 },
+];
+export const chairOffset = 1.57;
+export const coffeeTable = { x: -4.47, z: 1.4, rotationY: 0.165 };
+// Styles are personal. A raised alcove gives the library, ficus and hearth
+// the same physical boundary, even when two guests see different decor.
+export const alcove = { x: -2.48, z: -5.02, rotationY: 0.08, width: 2.46, depth: 1.62 };
+export const tree = { x: -6.78, z: -3.09, radius: 0.94 };
+export const cornerPlant = { x: 6.92, z: 0.25, radius: 0.52 };
+export const ledge = { x: -5.61, z: -5.781, width: 3.52, depth: 0.917 };
+export const windowStools = [-5.92, -4.51].map((x, i) => ({
+  id: "window-" + i, x, z: -4.63, height: 0.8, rotationY: Math.PI, viewAngle: 0.69,
+}));
+export const plants = [
+  { x: -7.28, z: 2.14, scale: 0.88, color: "#fff0cb" },
+  { x: 0.615, z: -6.21, scale: 0.55, color: "#b9663c" },
+];
+export const pillars = [-7.85, -1.5, 0.7, 7.82];
+
+export function origin({ x, z }: { x: number; z: number }): Vec3 {
+  return [x, 0, z];
+}
+
+function offset(center: { x: number; z: number; rotationY: number }, right: number, front: number) {
+  const cos = Math.cos(center.rotationY);
+  const sin = Math.sin(center.rotationY);
+  return { x: center.x + cos * right + sin * front, z: center.z - sin * right + cos * front };
+}
+
+const chairs = tables.flatMap((table) =>
+  [-1, 1].map((side) => ({
+    id: table.id + (side < 0 ? "-left" : "-right"),
+    ...offset(table, side * chairOffset, 0),
+    height: 0.8,
+    rotationY: table.rotationY - side * 1.47,
+    viewAngle: -side * 0.35,
+  })),
+);
+
+export const seats: Seat[] = [
+  ...windowStools,
+  ...chairs,
+  ...sofas.flatMap((sofa) =>
+    sofa.cushions.map((x) => ({
+      id: sofa.id + (x === 0 ? "-center" : x < 0 ? "-left" : "-right"),
+      ...offset(sofa, x, 0.32),
+      height: 0.64,
+      rotationY: sofa.rotationY - Math.sign(x) * 0.15,
+      viewAngle: sofa.viewAngle,
+    })),
+  ),
+];
+
+export const obstacles: Footprint[] = [
+  ...sofas,
+  ...tables.map((table) => ({ ...table, radius: 1.02 })),
+  ...chairs.map((chair) => ({ ...chair, radius: 0.42 })),
+  { ...coffeeTable, width: 2.56, depth: 1.08 },
+  alcove,
+  tree,
+  cornerPlant,
+  ledge,
+  ...windowStools.map((stool) => ({ ...stool, radius: 0.35 })),
+  ...plants.map(({ x, z, scale }) => ({ x, z, radius: scale * 0.45 })),
+  ...pillars.map((x) => ({ x, z: -6.78, width: 0.24, depth: 0.26 })),
+  // The side wall posts and paneling sit outside the room bounds.
+];

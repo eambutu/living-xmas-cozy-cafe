@@ -68,21 +68,3 @@ export function stool(m: Model, x: number, z: number, color: string) {
     }
   });
 }
-
-export function reader(m: Model) {
-  // A rabbit nestled in the cushions with an open book.
-  m.add("ball", "#b04038", [0, 0.86, 0], [0.362, 0.474, 0.316]);
-  m.add("ball", cream, [0, 1.38, 0], [0.534, 0.46, 0.473]);
-  for (const sign of [-1, 1]) {
-    const ear = sign * 0.21;
-    m.add("ball", cream, [ear, 1.93, 0], [0.14, 0.428, 0.162], [0, 0, -ear]);
-    m.add("ball", "#f9ad97", [ear, 1.96, 0.09], [0.078, 0.293, 0.089], [0, 0, -ear]);
-    m.add("ball", "#342021", [sign * 0.198, 1.4, 0.441], [0.052, 0.081, 0.031]);
-    m.add("bulb", cream, [sign * 0.198, 1.43, 0.471], [0.014, 0.014, 0.01]);
-    m.add("ball", "#f49986", [sign * 0.312, 1.295, 0.376], [0.079, 0.04, 0.032], [0, sign * 0.64, 0]);
-    m.add("box", pine, [sign * 0.173, 0.94, 0.46], [0.364, 0.422, 0.055], [-0.53, sign * 0.3, 0]);
-    m.add("box", cream, [sign * 0.16, 0.948, 0.413], [0.34, 0.401, 0.065], [-0.53, sign * 0.3, 0]);
-    m.add("ball", cream, [sign * 0.324, 0.882, 0.418], [0.107, 0.105, 0.109]);
-  }
-  m.add("ball", "#753a36", [0, 1.327, 0.468], [0.042, 0.031, 0.02]);
-}
