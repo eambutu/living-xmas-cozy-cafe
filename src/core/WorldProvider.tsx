@@ -127,6 +127,7 @@ export interface WorldContextValue {
   moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
   targets: Target[];
   primary: Target | null;
+  hint: Target | null;
   interact: (target: Target) => void;
   seatWalk: React.RefObject<{ seat: Seat; route: Vec3[] } | null>;
   stand: () => void;
@@ -652,7 +653,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     updateProfile({ heldItem: order.item, order: null });
   }, [canCollect, localPlayer, order, updateProfile]);
 
-  const { targets, primary, nearestInteractable } = useMemo(() => interactionTargets(
+  const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
     selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
     candles, fireplace,
   ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, candles, fireplace]);
@@ -737,6 +738,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     moveLocalPlayer,
     targets,
     primary,
+    hint,
     interact,
     seatWalk,
     stand,

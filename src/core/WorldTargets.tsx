@@ -45,7 +45,7 @@ function placement(target: Target): { anchor: Vec3; radii: [number, number]; hei
 }
 
 export function WorldTargets({ children }: { children: (target: Target) => ReactNode }) {
-  const { targets, primary, interact, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const { targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
   const [hover, setHover] = useState<string | null>(null);
@@ -79,9 +79,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
     const { anchor, radii, height = 0.05 } = placement(target);
     const promoted = hover === id;
     const hint = (kind === "candle" || kind === "lighter") && !target.action;
-    const ownsKey = target === primary && !hint;
+    const ownsKey = target === primary;
     const lit = !paused && (target.nearby || promoted);
-    const bright = promoted || target === primary;
+    const bright = promoted || ownsKey || target === nearestHint;
     const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
     return (
       <group

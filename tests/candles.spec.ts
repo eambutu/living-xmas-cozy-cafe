@@ -73,6 +73,8 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await page.keyboard.press("Shift");
     await page.keyboard.press("e");
     await expect(wick).toHaveAccessibleName("Needs candle lighter");
+    await expect(wick).toBeDisabled();
+    await expect(world.locator('button[data-target][aria-keyshortcuts="E"]')).toBeEnabled();
     await page.waitForFunction(() => {
       const wick = window.cafeScene.getObjectByName("halo:candle:east")?.parent;
       const smoke = wick?.getObjectByName("wick-smoke");

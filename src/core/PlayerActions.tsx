@@ -70,11 +70,10 @@ const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-cent
 
 export function PlayerActions() {
   const {
-    selfPlayer, primary: nearest, targets, interact, stand, seatWalk, nearestInteractable, activeInteractableSlug,
+    selfPlayer, primary, targets, interact, stand, seatWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
-  const primary = (nearest?.kind === "candle" || nearest?.kind === "lighter") && !nearest.action ? null : nearest;
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const item = heldItem ? consumables.get(heldItem) : undefined;

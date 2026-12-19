@@ -44,6 +44,8 @@ export function interactionTargets(
   const targets: Target[] = [];
   let primary: Target | null = null;
   let closest = Infinity;
+  let nearestHint: Target | null = null;
+  let hintDistance = Infinity;
   let nearestInteractable: InteractableDefinition | null = null;
   let closestObject = Infinity;
   const [x, y, z] = player.position;
@@ -52,6 +54,14 @@ export function interactionTargets(
     if (!target.nearby) return;
     const [tx, ty, tz] = target.position;
     const distance = floorDistance ?? Math.hypot(tx - x, ty - y, tz - z);
+    // A hint can be the closest label without taking the E shortcut.
+    if ((target.kind === "candle" || target.kind === "lighter") && !target.action) {
+      if (distance < hintDistance) {
+        hintDistance = distance;
+        nearestHint = target;
+      }
+      return;
+    }
     if (distance < closest) {
       closest = distance;
       primary = target;
@@ -111,5 +121,5 @@ export function interactionTargets(
       add({ ...prop, nearby: !emptyStand && distance <= 1.85 }, distance);
     }
   }
-  return { targets, primary, nearestInteractable };
+  return { targets, primary, nearestInteractable, hint: hintDistance < closest ? nearestHint : null };
 }
