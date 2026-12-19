@@ -139,6 +139,29 @@ function cinnamonRoll(m: Model, left: number) {
   }
 }
 
+function scone(m: Model, left: number) {
+  for (let i = 0; i < left; i++) {
+    const x = (i - (left - 1) / 2) * 0.135;
+    const depth = 0.41 - i * 0.087;
+    m.add("cushion", "#a7ac50", [x, 0, 0], [0.17, 0.196, depth]);
+    m.add("cushion", matcha, [x, 0.085, 0], [0.17, 0.078, depth]);
+    for (const side of [-1, 1]) {
+      m.add("ball", cream, [x + side * 0.028, 0.12, side * 0.064], [0.026, 0.021, 0.026]);
+    }
+  }
+}
+
+function montBlanc(m: Model, left: number) {
+  const radius = 0.121 + left * 0.037;
+  m.add("drum", sponge, [0, -0.152, 0], [radius, 0.084, radius]);
+  m.add("ball", cream, [0, -0.052, 0], [radius * 0.87, 0.113, radius * 0.87]);
+  for (let i = 0; i < left * 2; i++) {
+    const r = radius - i * 0.027;
+    m.add("ring", "#b87545", [0, -0.08 + i * 0.047, 0], [r, r, 0.245], flat);
+  }
+  if (left === 3) m.add("ball", walnut, [0, 0.216, 0], [0.079, 0.07, 0.079]);
+}
+
 function gingerbread(m: Model, left: number) {
   const biscuit = "#b9662f";
   m.add("ball", biscuit, [0, 0.1, 0], [0.136, 0.136, 0.063]);
@@ -192,6 +215,8 @@ export const drinks = [
 export const pastries = [
   recipe("Butter Croissant", "Flaky, golden layers", "food", croissant, 0.12),
   recipe("Strawberry Shortcake", "Fresh berries · whipped cream", "food", shortcake, 0.166),
+  recipe("Matcha Scone", "Tea leaves · white chocolate", "food", scone, 0.098),
+  recipe("Chestnut Mont Blanc", "Chestnut cream · sponge", "food", montBlanc, 0.194),
   recipe("Matcha Roll", "Green tea sponge · cream", "food", roll, 0.214),
   recipe("Gingerbread", "Ginger · molasses · icing", "food", gingerbread, 0.28),
   recipe("Cinnamon Roll", "Brown sugar · vanilla icing", "food", cinnamonRoll, 0.107),

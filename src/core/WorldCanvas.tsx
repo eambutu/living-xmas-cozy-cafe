@@ -7,6 +7,8 @@ import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
 import { useCafeStyle } from "@/content/rooms/tavern/style";
+import { Serving } from "@/content/interactables/bar-counter/Serving";
+import { EspressoMachine, PastryCupboard } from "@/content/interactables/bar-counter/CoffeeBar";
 import { WorldTargets } from "./WorldTargets";
 import type { Target } from "./interactions";
 
@@ -74,20 +76,19 @@ function TargetModel({ target }: { target: Target }) {
         </group>
       );
     }
-    case "pickup":
-      // The local ticket is always in the middle slot. Only the tray surface
-      // spans the other two slots, leaving guests' plates above it exposed.
+    case "station":
+      return target.section === "machine" ? <EspressoMachine /> : <PastryCupboard />;
+    case "serving":
       return (
-        <>
-          <mesh position={[0, 1.28, 0]}>
-            <boxGeometry args={[2.16, 0.04, 0.78]} />
+        <group name={target.id}>
+          {target.recipe && (
+            <Serving recipe={target.recipe} ready={!target.preparing} remaining={target.remaining} />
+          )}
+          <mesh position={[0, 0.18, 0]}>
+            <cylinderGeometry args={[0.33, 0.33, 0.36, 20]} />
             <meshBasicMaterial visible={false} />
           </mesh>
-          <mesh position={[0, 1.62, 0]}>
-            <cylinderGeometry args={[0.33, 0.33, 0.66, 20]} />
-            <meshBasicMaterial visible={false} />
-          </mesh>
-        </>
+        </group>
       );
     case "object": {
       const { item } = target;

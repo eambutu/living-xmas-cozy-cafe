@@ -1,3 +1,4 @@
+import { initialSettings, readyOrder, transfer, traySlots } from "./servings";
 import {
   Server,
   routePartykitRequest,
@@ -80,7 +81,7 @@ function sanitizeOrder(order: Order | null): Order | null {
   ) return null;
   const item = sanitizeOptionalString(order.item, 40);
   if (!item) return null;
-  return { id: order.id, source: order.source, item, phase: order.phase };
+  return { id: order.id, source: order.source, item, phase: order.phase, direct: order.direct === true };
 }
 
 function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
@@ -130,6 +131,7 @@ export interface Env {
 }
 
 export class CozyRoomServer extends Server<Env> {
+  private settings = initialSettings();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
@@ -244,6 +246,7 @@ export class CozyRoomServer extends Server<Env> {
 
     this.send(conn, {
       type: "welcome",
+      settings: this.name === "tavern" ? this.settings : undefined,
       selfId: conn.id,
       players: playersObj,
       recentChat: this.recentChat,
@@ -252,6 +255,14 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   onClose(conn: Connection) {
+    const order = readyOrder(this.players.get(conn.id)?.order);
+    if (order && this.name === "tavern") {
+      const slot = traySlots.find((slot) => !this.settings[slot]);
+      if (slot) {
+        this.settings[slot] = { id: order.id, item: order.item };
+        this.broadcastMessage({ type: "serving_changed", settings: this.settings });
+      }
+    }
     if (this.players.delete(conn.id)) {
       this.broadcastMessage({ type: "player_left", id: conn.id });
     }
@@ -337,6 +348,33 @@ export class CozyRoomServer extends Server<Env> {
           { type: "player_updated", player: existing },
           [sender.id],
         );
+        break;
+      }
+
+      case "set_down":
+      case "take_order":
+      case "take_dish": {
+        const player = this.players.get(sender.id);
+        if (!player || this.name !== "tavern" || !this.checkEventRateLimit(sender.id)) {
+          this.send(sender, { type: "serving_denied" });
+          return;
+        }
+        const owner = msg.type === "take_order" ? this.players.get(msg.owner) : undefined;
+        const result = transfer(msg, this.settings, player, owner);
+        if (!result) {
+          this.send(sender, { type: "serving_denied" });
+          return;
+        }
+        this.settings = result.settings;
+        player.heldItem = result.heldItem;
+        player.portionsLeft = result.portionsLeft;
+        if (owner) owner.order = null;
+        this.broadcastMessage({
+          type: "serving_changed", ...result, guestId: sender.id,
+          collected: msg.type === "take_order" ? { owner: msg.owner, id: msg.id } : undefined,
+        });
+        if (owner && owner !== player) this.broadcastMessage({ type: "player_updated", player: owner });
+        this.broadcastMessage({ type: "player_updated", player });
         break;
       }
 

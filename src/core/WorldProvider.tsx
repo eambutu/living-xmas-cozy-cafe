@@ -34,6 +34,7 @@ import { useTavernAudio } from "./useTavernAudio";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
+import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
 
 const HEARING_RADIUS = 12;
@@ -256,14 +257,25 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const {
     player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
-    reload, sit, stand, setWorking, taste, tasting, updateProfile: applyProfile, join,
+    reload, sit, stand, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
-  const reloadInPlace = useCallback(() => reload(activeRoom.slug), [activeRoom.slug, reload]);
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
+
+  const { settings, resetSettings, receiveServing, moveServing, pending } = useServings(
+    localPlayer, patchLocal, applyProfile, sendSocket,
+  );
+  // Wait for the server to confirm what travels in the guest's paw.
+  const reloadInPlace = useCallback(() => {
+    if (!pending.current) reload(activeRoom.slug);
+  }, [activeRoom.slug, pending, reload]);
+  const taste = useCallback((item: Consumable) => {
+    if (!pending.current) takeBite(item);
+  }, [pending, takeBite]);
 
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const updateProfile = useCallback((patch: ProfilePatch) => {
+    if (patch.order && !localPlayer.current.order && pending.current) return;
     if (patch.outfit === undefined) return applyProfile(patch);
     // Merge the edited slot with the latest guest preferences before the
     // preview, room and storage receive the complete outfit.
@@ -272,7 +284,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const avatar = resolveAvatar(patch.avatarId ?? player.avatarId);
     const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
     applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
-  }, [applyProfile, localPlayer]);
+  }, [applyProfile, localPlayer, pending]);
 
   const [soundMuted, setSoundMuted] = useState(false);
   const sounds = useTavernAudio({
@@ -331,8 +343,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setActivePortalPrompt(null);
     setRawChat([]);
     setRoomState({});
+    resetSettings();
     setConnected(false);
-  }, [disabledSlugs, resetRoom, setActiveInteractableSlug]);
+  }, [disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
   useEffect(() => {
@@ -379,6 +392,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
+      if (welcomed) {
+        if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
+        resetSettings();
+      }
       welcomed = false;
       setConnected(false);
       setOthers({});
@@ -394,7 +411,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       }
 
       switch (msg.type) {
+        case "serving_denied":
+        case "serving_changed":
+          receiveServing(msg);
+          break;
         case "welcome": {
+          resetSettings(msg.settings);
           patchLocal({ id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
           const guests = { ...msg.players };
           delete guests[msg.selfId];
@@ -484,7 +506,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close();
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, resetSettings, receiveServing]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -565,7 +587,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const switchRoom = useCallback(
     (slug: string) => {
       const destination = rooms.find((candidate) => candidate.slug === slug);
-      if (!destination || destination === room) return;
+      if (!destination || destination === room || pending.current) return;
       enterRoom(destination);
       // A reload in place must not follow a stale deep link back to the
       // first room. Preserve unrelated parameters such as the cafe style.
@@ -576,7 +598,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         window.history.replaceState(window.history.state, "", url);
       }
     },
-    [rooms, room, enterRoom],
+    [rooms, room, enterRoom, pending],
   );
 
   // Annotate chat with 3D spatial distance & clarity
@@ -619,12 +641,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   );
   const collectOrder = useCallback(() => {
     if (!canCollect || !order || localPlayer.current.order !== order) return;
-    updateProfile({ heldItem: order.item, order: null });
-  }, [canCollect, localPlayer, order, updateProfile]);
+    moveServing({ type: "take_order", owner: selfId, id: order.id });
+  }, [canCollect, localPlayer, order, selfId, moveServing]);
 
   const { targets, primary, nearestInteractable } = useMemo(() => interactionTargets(
-    selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
-  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect]);
+    selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect, settings, tasting,
+  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, settings, tasting]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt) return;
@@ -646,11 +668,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       case "object":
         setActiveInteractableSlug(target.item.slug);
         break;
-      case "pickup":
-        collectOrder();
+      case "station":
+        setActiveInteractableSlug("bar-counter", target.section);
+        break;
+      case "serving":
+        if (target.action) moveServing(target.action);
         break;
     }
-  }, [activeInteractableSlug, activePortalPrompt, collectOrder, floor, localPlayer, setActiveInteractableSlug, sit, stand, switchRoom]);
+  }, [activeInteractableSlug, activePortalPrompt, moveServing, floor, localPlayer, setActiveInteractableSlug, sit, stand, switchRoom]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.
   if (!room) return null;

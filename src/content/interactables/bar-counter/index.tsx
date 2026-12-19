@@ -8,7 +8,6 @@ import {
   useRoomEvent,
   useRoomLiveState,
   useWorld,
-  type InteractableComponentProps,
   type InteractableOverlayProps,
   type Order,
   type PlayerState,
@@ -16,11 +15,10 @@ import {
 import { CoffeeBar } from "./CoffeeBar";
 import { obstacles, pickup, position, seats, workstation } from "./layout";
 import { MenuIllustration } from "./MenuIllustration";
-import { Serving, prepTime } from "./Serving";
+import { prepTime } from "./Serving";
 import { drinks, menu, pastries, type Recipe } from "./Treats";
 
 const NAMESPACE = "bar-counter";
-const traySlots = [pickup.x, pickup.x - 0.7, pickup.x + 0.7];
 
 interface BaristaClaim {
   playerId: string;
@@ -55,8 +53,8 @@ function atWorkstation({ position: [x, , z] }: PlayerState) {
   return x > position[0] - 3 && z < position[2] - 0.75;
 }
 
-function BarCounterMesh({ openOverlay, openSection }: InteractableComponentProps) {
-  const { selfPlayer, selfId, players, updateProfile } = useWorld();
+function BarCounterMesh() {
+  const { selfPlayer, selfId, updateProfile } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
   const recipe = ticketFor(selfPlayer)?.recipe;
   const baristaId = barista?.id;
@@ -67,8 +65,7 @@ function BarCounterMesh({ openOverlay, openSection }: InteractableComponentProps
     if (onDuty && !atWorkstation(selfPlayer)) toggle();
   }, [onDuty, selfPlayer, toggle, updateProfile]);
 
-  // Each order follows its guest. Concurrent orders cannot overwrite a shared
-  // queue, and leaving the room frees both a ticket and its place on the tray.
+  // Only the current barista can start a queued ticket.
   useRoomEvent<{ guestId: string; orderId: string }>(NAMESPACE, "order_served", (ticket, meta) => {
     if (meta.senderId !== barista?.id || ticket?.guestId !== selfId) return;
     if (order?.phase === "queued" && ticket.orderId === order.id) {
@@ -86,37 +83,14 @@ function BarCounterMesh({ openOverlay, openSection }: InteractableComponentProps
   useEffect(() => {
     if (order?.phase !== "preparing" || !recipe) return;
     const timer = window.setTimeout(() => {
-      updateProfile({ order: { ...order, phase: "ready" } });
+      updateProfile(order.direct
+        ? { order: null, heldItem: recipe.name }
+        : { order: { ...order, phase: "ready" } });
     }, prepTime(recipe));
     return () => window.clearTimeout(timer);
   }, [order, recipe, updateProfile]);
 
-  const tickets = ticketsFor(Object.values(players));
-  const tray = tickets
-    .filter(({ order }) => order.phase !== "queued")
-    .sort((a, b) => Number(b.guest.id === selfId) - Number(a.guest.id === selfId))
-    .slice(0, traySlots.length);
-
-  return (
-    <group
-      onClick={(e) => {
-        e.stopPropagation();
-        if (e.delta > 5 || !(e.nativeEvent.target instanceof HTMLCanvasElement)) return;
-        if (openSection && e.point.x > position[0] + 0.35 && e.point.z > position[2] - 0.6) {
-          openSection("pastries");
-        } else {
-          openOverlay();
-        }
-      }}
-    >
-      <CoffeeBar />
-      {tray.map(({ guest, order, recipe }, i) => (
-        <group key={guest.id + order.id} position={[traySlots[i], 1.298, pickup.z]}>
-          <Serving recipe={recipe} ready={order.phase === "ready"} />
-        </group>
-      ))}
-    </group>
-  );
+  return <CoffeeBar />;
 }
 
 const smallButton = "shrink-0 cursor-pointer rounded-full border border-[#b48d61]/50 bg-[#fff9ed] px-3 py-2 text-xs font-semibold text-[#71482d] transition hover:bg-white active:scale-95";
@@ -125,12 +99,13 @@ const serveButton = "shrink-0 cursor-pointer rounded-full bg-[#345644] px-3.5 py
 function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlayProps) {
   const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
-  const [showFood, setShowFood] = useState(section === "pastries");
+  const station = section === "machine" ? "Espresso machine" : section === "cupboard" ? "Pastry cupboard" : null;
+  const [showFood, setShowFood] = useState(section === "cupboard");
   const emit = useEmitRoomEvent(NAMESPACE);
   const stats = usePersistentState(NAMESPACE, "stats", { totalServed: 0 });
   const { order, heldItem } = selfPlayer;
   const queue = ticketsFor(Object.values(players)).filter(({ order }) => order.phase === "queued");
-  const takingOrders = onDuty && queue.length > 0;
+  const takingOrders = !station && onDuty && queue.length > 0;
 
   function countServing() {
     void stats.save({ totalServed: stats.value.totalServed + 1 });
@@ -138,11 +113,12 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
 
   function placeOrder(item: Recipe) {
     if (order || heldItem) return;
-    const queued = barista && !onDuty;
+    const queued = !station && barista && !onDuty;
     updateProfile({
       order: {
         id: Date.now().toString(36) + "-" + selfId.slice(0, 8),
         source: NAMESPACE,
+        direct: !!station,
         item: item.name,
         phase: queued ? "queued" : "preparing",
       },
@@ -159,14 +135,14 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
   }
 
   return (
-    <div role="dialog" aria-label="Winter menu" className="bg-[#fff7e8] p-3 text-[#513323] sm:pointer-fine:p-5">
+    <div role="dialog" aria-label={station ?? "Winter menu"} className="bg-[#fff7e8] p-3 text-[#513323] sm:pointer-fine:p-5">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="font-serif text-xl font-bold tracking-tight text-[#305340] sm:pointer-fine:text-2xl">
-            The Hearth &amp; Mug Bar
+            {station ?? "The Hearth & Mug Bar"}
           </h2>
           <p className="text-xs text-[#845936] wrap-anywhere">
-            {barista ? barista.name + " on duty" : "Self-service"} · {stats.value.totalServed} served
+            {station ? (showFood ? "Choose a pastry" : "Choose a drink") : barista ? barista.name + " on duty" : "Self-service"} · {stats.value.totalServed} served
           </p>
         </div>
         <button aria-label="Close" type="button" onClick={onClose} className="grid size-10 cursor-pointer place-items-center rounded-full bg-[#f5e6cc] text-[#76482e] hover:bg-[#edd9b8]">
@@ -218,19 +194,21 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
         </div>
       ) : takingOrders ? null : (
         <>
-          <div className="mt-2 grid grid-cols-2 gap-1 rounded-full bg-[#f2e2c7] p-1 sm:pointer-fine:mt-3">
-            {["Drinks", "Pastries"].map((label, index) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setShowFood(index === 1)}
-                aria-pressed={showFood === (index === 1)}
-                className="cursor-pointer rounded-full py-2 text-sm font-semibold text-[#795239] transition aria-pressed:bg-[#345644] aria-pressed:text-[#fff7e5] aria-pressed:shadow-sm"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {!station && (
+            <div className="mt-2 grid grid-cols-2 gap-1 rounded-full bg-[#f2e2c7] p-1 sm:pointer-fine:mt-3">
+              {["Drinks", "Pastries"].map((label, index) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setShowFood(index === 1)}
+                  aria-pressed={showFood === (index === 1)}
+                  className="cursor-pointer rounded-full py-2 text-sm font-semibold text-[#795239] transition aria-pressed:bg-[#345644] aria-pressed:text-[#fff7e5] aria-pressed:shadow-sm"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mt-1 grid grid-cols-2 gap-x-1 sm:pointer-fine:grid-cols-1 sm:pointer-fine:divide-y sm:pointer-fine:divide-[#b48d61]/25">
             {(showFood ? pastries : drinks).map((item) => (
               <button
@@ -254,7 +232,7 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
         </>
       )}
 
-      {(!barista || onDuty) && (
+      {!station && (!barista || onDuty) && (
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#b48d61]/35 pt-3">
           <span className="text-xs text-[#73523e]">{onDuty ? (queue.length ? "Taking orders" : "No orders yet") : "Serve other guests"}</span>
           <button
