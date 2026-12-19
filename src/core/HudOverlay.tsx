@@ -29,9 +29,7 @@ export function HudOverlay() {
   const [nameDraft, setNameDraft] = useState(selfPlayer.name);
 
   const playerCount = Object.keys(players).length;
-  const activeInteractable = roomInteractables.find(
-    (i) => i.slug === activeInteractableSlug,
-  );
+  const activeInteractable = roomInteractables.find((i) => i.slug === activeInteractableSlug);
   const ActiveOverlay = activeInteractable?.Overlay;
 
   const handleChatSubmit = (e: React.FormEvent) => {
@@ -50,29 +48,39 @@ export function HudOverlay() {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 flex flex-col justify-between p-4">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="pointer-events-auto rounded-2xl border border-amber-200/20 bg-stone-950/80 px-4 py-2.5 text-amber-50 shadow-xl backdrop-blur">
-          <div className="flex items-center gap-2.5">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                connected ? "bg-emerald-400" : "bg-amber-400"
-              }`}
-              title={connected ? "Connected to PartyKit" : "Local preview mode"}
-            />
-            <h1 className="text-sm font-semibold tracking-tight">
-              {activeRoom.title}
-            </h1>
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-200">
+    <div className="pointer-events-none fixed inset-0 z-50 flex flex-col justify-between p-3 text-[#452d21] sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex max-w-full flex-col items-start gap-2">
+          <div
+            title={activeRoom.description}
+            className="pointer-events-auto flex w-fit max-w-full items-center gap-2.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-4 pl-1.5 shadow-lg backdrop-blur"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#325545] text-[#fff4d9]">
+              <svg
+                aria-hidden="true"
+                width="23"
+                height="23"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 10h13v4a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 10h1a3 3 0 0 1 0 6h-1M8 7c1.5-2-2-2 0-4M13 7c1.5-2-2-2 0-4" />
+              </svg>
+            </span>
+            <h1 className="font-serif text-base font-bold tracking-tight sm:text-lg">{activeRoom.title}</h1>
+            <span className="flex items-center gap-1.5 border-l border-[#714027]/20 pl-2.5 text-xs font-medium">
+              <span
+                className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
+                title={connected ? "Connected to PartyKit" : "Local preview mode"}
+              />
               {playerCount} {playerCount === 1 ? "guest" : "guests"}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-stone-400">
-            {activeRoom.description}
-          </p>
           {rooms.length > 1 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="pointer-events-auto flex flex-wrap gap-1.5">
               {rooms.map((r) => (
                 <button
                   key={r.slug}
@@ -89,10 +97,45 @@ export function HudOverlay() {
               ))}
             </div>
           )}
+          <a
+            href="https://github.com/eambutu/living-xmas-cozy-cafe"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-2xl border border-white/60 bg-[#fff6e4]/90 px-3 py-1.5 text-xs text-[#452d21] shadow-md backdrop-blur transition hover:bg-[#fff6e4] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e4b579] sm:rounded-full"
+          >
+            <svg
+              aria-hidden="true"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="shrink-0 text-[#325545]"
+            >
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+            </svg>
+            <span className="leading-snug">
+              <span className="font-semibold text-[#325545]">Open world</span>
+              {" — anyone can modify this space via PR"}
+            </span>
+            <svg
+              aria-hidden="true"
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0 text-[#8b4931]"
+            >
+              <path d="M7 17 17 7M9 7h8v8" />
+            </svg>
+          </a>
         </div>
 
         {/* Profile & Controls */}
-        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-amber-200/20 bg-stone-950/80 px-3.5 py-2 text-xs text-amber-50 shadow-xl backdrop-blur">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 px-2 py-1.5 text-sm font-medium shadow-lg backdrop-blur">
           {editingName ? (
             <form onSubmit={handleNameSave} className="flex items-center gap-1.5">
               <input
@@ -100,11 +143,12 @@ export function HudOverlay() {
                 onChange={(e) => setNameDraft(e.target.value)}
                 maxLength={24}
                 autoFocus
-                className="w-28 rounded-lg border border-amber-300/30 bg-stone-900 px-2 py-1 text-xs text-amber-50 outline-none focus:border-amber-400"
+                aria-label="Display name"
+                className="w-28 rounded-lg border border-[#976542] px-2 py-1 text-xs"
               />
               <button
                 type="submit"
-                className="cursor-pointer rounded-lg bg-amber-500 px-2 py-1 font-medium text-stone-950"
+                className="cursor-pointer rounded-lg bg-[#385340] px-2 py-1 font-medium text-[#fff6e4]"
               >
                 Save
               </button>
@@ -116,21 +160,36 @@ export function HudOverlay() {
                 setNameDraft(selfPlayer.name);
                 setEditingName(true);
               }}
-              className="cursor-pointer rounded-lg px-2 py-1 hover:bg-stone-800"
+              className="cursor-pointer flex items-center gap-2 rounded-full px-2 py-1.5 hover:bg-[#ebdcc4]"
               title="Click to rename"
             >
-              {selfPlayer.name}
+              <span
+                className="size-3 rounded-full border border-black/10"
+                style={{ backgroundColor: selfPlayer.color }}
+              />
+              <span className="max-w-44 truncate">{selfPlayer.name}</span>
+              <svg
+                aria-hidden="true"
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4" />
+              </svg>
             </button>
           )}
-          <span className="text-stone-600">|</span>
-          <span className="text-stone-400">WASD / Arrows to walk</span>
         </div>
       </div>
 
       {/* Center Interaction Modal (Interactable Overlay or Portal PR Prompt) */}
-      <div className="flex flex-1 items-center justify-center">
+      <div className="flex min-h-0 flex-1 items-center justify-center">
         {ActiveOverlay && activeInteractable && (
-          <div className="pointer-events-auto w-full max-w-md">
+          <div className="pointer-events-auto max-h-full w-full max-w-md overflow-y-auto">
             <ModuleErrorBoundary moduleSlug={activeInteractable.slug} mode="ui">
               <ActiveOverlay
                 slug={activeInteractable.slug}
@@ -141,30 +200,27 @@ export function HudOverlay() {
         )}
 
         {activePortalPrompt && !ActiveOverlay && (
-          <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-amber-300/30 bg-stone-950/95 p-5 text-amber-50 shadow-2xl backdrop-blur">
+          <div className="pointer-events-auto max-h-full w-full max-w-md overflow-y-auto rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
             <div className="flex items-start justify-between gap-2">
-              <h2 className="text-base font-semibold">
-                {activePortalPrompt.label} — Unbuilt Room
-              </h2>
+              <h2 className="font-serif text-xl font-bold">{activePortalPrompt.label} — Unbuilt Room</h2>
               <button
                 type="button"
                 onClick={() => setActivePortalPrompt(null)}
-                className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-stone-400 hover:bg-stone-800 hover:text-amber-100"
+                className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
               >
                 Close
               </button>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-stone-300">
+            <p className="mt-2 text-xs leading-relaxed wrap-anywhere">
               This doorway leads to{" "}
-              <code className="rounded bg-stone-800 px-1.5 py-0.5 text-amber-300">
+              <code className="rounded bg-[#f3e2c8] px-1.5 py-0.5 text-[#396049]">
                 src/content/rooms/{activePortalPrompt.targetRoomSlug}/index.tsx
               </code>
-              . Open a PR with your favorite coding agent to build it and it
-              will auto-deploy live!
+              . Open a PR with your favorite coding agent to build it and it will auto-deploy live!
             </p>
             {activePortalPrompt.comingSoonPrompt && (
-              <div className="mt-3 rounded-xl border border-amber-200/15 bg-stone-900/90 p-3 text-xs text-amber-100">
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-amber-400">
+              <div className="mt-3 rounded-xl border border-amber-200/15 bg-[#f3e2c8] p-3 text-xs text-[#583322] wrap-anywhere">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#375743]">
                   Starter Agent Prompt
                 </p>
                 <p>{activePortalPrompt.comingSoonPrompt}</p>
@@ -174,61 +230,92 @@ export function HudOverlay() {
         )}
       </div>
 
-      {/* Bottom Row: Spatial Text Chat + Nearby Interactable Prompt */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        {/* Spatial Chat Box */}
-        <div className="pointer-events-auto flex w-full max-w-sm flex-col rounded-2xl border border-amber-200/20 bg-stone-950/80 p-3 shadow-xl backdrop-blur">
-          <div className="mb-1.5 flex items-center justify-between text-[11px] text-stone-400">
-            <span>Spatial Chat (within {hearingRadius}m)</span>
-          </div>
-          <div className="mb-2 flex max-h-36 flex-col gap-1 overflow-y-auto pr-1 text-xs">
-            {spatialChat.length === 0 ? (
-              <p className="text-stone-500">
-                Say hello—nearby guests see your speech bubble in 3D.
-              </p>
-            ) : (
-              spatialChat.slice(-12).map((m) => (
+      {nearestInteractable && !activeInteractableSlug && (
+        <button
+          type="button"
+          onClick={() => setActiveInteractableSlug(nearestInteractable.slug)}
+          className="pointer-events-auto mb-3 self-center cursor-pointer rounded-full border border-[#f3d39c] bg-[#345042] px-4 py-2.5 text-sm font-medium whitespace-nowrap text-[#fff3d9] shadow-lg hover:bg-[#416b55] lg:absolute lg:bottom-6 lg:left-1/2 lg:mb-0 lg:-translate-x-1/2"
+        >
+          <kbd className="mr-1 rounded bg-[#fff1d8] px-1.5 py-0.5 text-[#345042]">E</kbd>{" "}
+          {nearestInteractable.promptLabel ?? nearestInteractable.title}
+        </button>
+      )}
+      <div className="flex min-h-0 items-end justify-between gap-3">
+        <div className="pointer-events-auto flex max-h-full w-full max-w-[320px] flex-col gap-2">
+          {spatialChat.length > 0 && (
+            <div className="flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-y-auto rounded-2xl bg-[#fff5e2]/95 px-4 py-3 text-xs shadow-lg backdrop-blur">
+              <span className="text-[11px] font-semibold text-[#446348]">Nearby · {hearingRadius}m</span>
+              {spatialChat.slice(-12).map((m) => (
                 <div
                   key={m.id}
                   style={{ opacity: Math.max(0.35, m.clarity) }}
-                  className="leading-snug text-amber-50"
+                  className="leading-snug wrap-anywhere"
                 >
-                  <span className="font-semibold text-amber-300">
-                    {m.senderName}:{" "}
-                  </span>
-                  <span>{m.text}</span>
+                  <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
+                  {m.text}
                 </div>
-              ))
-            )}
-          </div>
-          <form onSubmit={handleChatSubmit} className="flex gap-1.5">
+              ))}
+            </div>
+          )}
+          <form
+            onSubmit={handleChatSubmit}
+            title={`Spatial Chat (within ${hearingRadius}m)`}
+            className="flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-1.5 pl-4 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
+          >
+            <svg
+              aria-hidden="true"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#8d6343"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 11.5a9 8.5 0 0 1-12 8L3 21l1.5-5A9 8.5 0 1 1 21 11.5ZM8 11.5h.5m3.25 0h.5m3.25 0h.5" />
+            </svg>
             <input
               type="text"
+              aria-label="Spatial chat"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               maxLength={180}
               placeholder="Say something cozy..."
-              className="flex-1 rounded-xl border border-amber-200/20 bg-stone-900/90 px-3 py-1.5 text-xs text-amber-50 placeholder-stone-500 outline-none focus:border-amber-400"
+              className="min-w-0 flex-1 text-sm placeholder:text-[#866a52] focus:outline-none"
             />
             <button
               type="submit"
-              className="cursor-pointer rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 hover:bg-amber-400"
+              aria-label="Send"
+              className="grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
             >
-              Send
+              <svg
+                aria-hidden="true"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21 3 3 10l8 3 3 8zM11 13 21 3" />
+              </svg>
             </button>
           </form>
         </div>
-
-        {/* Nearby Interactable Prompt */}
-        {nearestInteractable && !activeInteractableSlug && (
-          <button
-            type="button"
-            onClick={() => setActiveInteractableSlug(nearestInteractable.slug)}
-            className="pointer-events-auto cursor-pointer rounded-full border border-amber-300/40 bg-amber-500/95 px-4 py-2 text-xs font-semibold text-stone-950 shadow-xl hover:bg-amber-400"
-          >
-            [E] {nearestInteractable.promptLabel ?? nearestInteractable.title}
-          </button>
-        )}
+        <div className="hidden items-center gap-1.5 rounded-full border border-white/20 bg-[#382318]/75 px-4 py-2.5 text-xs font-medium text-[#fff2d9] shadow-lg backdrop-blur md:flex">
+          {["W", "A", "S", "D"].map((key) => (
+            <kbd
+              key={key}
+              className="rounded-md border border-white/50 px-1.5 py-0.5 font-sans text-xs font-bold"
+            >
+              {key}
+            </kbd>
+          ))}
+          <span className="ml-1">or arrows to walk</span>
+        </div>
       </div>
     </div>
   );

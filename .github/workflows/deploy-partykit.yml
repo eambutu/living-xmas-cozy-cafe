@@ -1,11 +1,11 @@
-name: Deploy PartyKit Server
+name: Deploy PartyServer Worker
 
 on:
   push:
     branches: [main]
     paths:
       - "party/**"
-      - "partykit.json"
+      - "wrangler.toml"
   workflow_dispatch:
 
 jobs:
@@ -26,10 +26,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Deploy to Cloudflare via PartyKit
+      - name: Deploy to Cloudflare Workers via Wrangler
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PARTYKIT_LOGIN: ${{ secrets.PARTYKIT_LOGIN }}
-          PARTYKIT_TOKEN: ${{ secrets.PARTYKIT_TOKEN }}
-        run: pnpm exec partykit deploy
+        run: pnpm exec wrangler deploy

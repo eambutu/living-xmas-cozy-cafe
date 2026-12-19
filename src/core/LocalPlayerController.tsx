@@ -18,7 +18,7 @@ export function LocalPlayerController() {
     setActiveInteractableSlug,
   } = useWorldContext();
 
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const keysRef = useRef<Set<string>>(new Set());
   const posRef = useRef<Vec3>([...selfPlayer.position]);
   const rotRef = useRef<number>(selfPlayer.rotationY);
@@ -102,11 +102,16 @@ export function LocalPlayerController() {
       moveLocalPlayer(posRef.current, nextRot);
     }
 
-    // Gentle cozy third-person camera follow
+    // Track the floor with a fixed pitch so the horizon stays steady when walking.
     const [px, py, pz] = posRef.current;
-    camTarget.current.set(px, py + 7.2, pz + 8.5);
-    camera.position.lerp(camTarget.current, Math.min(1, delta * 5));
-    camera.lookAt(px, py + 0.8, pz);
+    const aspect = size.width / size.height;
+    const depth = THREE.MathUtils.clamp(1.78 / aspect, 0.94, 1.2);
+    // Leave some room in front of the player at the sides of wide rooms.
+    const centerX = (activeRoom.bounds.minX + activeRoom.bounds.maxX) / 2;
+    const offset = THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
+    camTarget.current.set(px - offset, py + 8.4 * depth, pz + 14.65 * depth);
+    camera.position.lerp(camTarget.current, 1 - Math.exp(-delta * 6));
+    camera.rotation.set(-0.395, 0, 0);
   });
 
   return null;
