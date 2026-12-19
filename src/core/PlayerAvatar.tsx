@@ -9,8 +9,6 @@ import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, EmoteMotion, isEmote } from "./avatars/emotes";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
-import { useRoomLiveState } from "@sdk";
-import { initialCandles } from "../../party/candles";
 import { SceneLabels } from "./SceneLabels";
 
 interface PlayerAvatarProps {
@@ -19,9 +17,10 @@ interface PlayerAvatarProps {
   bubble?: SpatialChatEntry;
   seat?: Seat;
   item?: Consumable;
+  lighterSpark?: number;
 }
 
-export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvatarProps) {
+export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark }: PlayerAvatarProps) {
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
@@ -30,8 +29,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
   const [motion] = useState<Motion>(() => ({
     phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, emote: new EmoteMotion(),
   }));
-  const { subscribeNamespaceEvent, candleTimes } = useWorldContext();
-  const [candles] = useRoomLiveState("tavern", "candles", initialCandles);
+  const { subscribeNamespaceEvent } = useWorldContext();
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -119,7 +117,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
-            lighterSpark={candles.holder === player.id ? candleTimes.spark ?? -Infinity : undefined}
+            lighterSpark={lighterSpark}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}

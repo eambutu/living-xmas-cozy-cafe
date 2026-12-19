@@ -218,7 +218,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     Record<string, Record<string, unknown>>
   >({});
   const [candleTimes, setCandleTimes] = useState<Record<string, number>>({});
-  const candles = (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles;
+  const candles = activeRoom.slug === "tavern"
+    ? (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles
+    : undefined;
   const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
   const [overlaySection, setOverlaySection] = useState<string>();
   const setActiveInteractableSlug = useCallback((slug: string | null, section?: string) => {
@@ -401,7 +403,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       setConnected(false);
       if (!welcomed) return;
       welcomed = false;
-      setRoomState((prev) => {
+      if (room.slug === "tavern") setRoomState((prev) => {
         const state = prev.tavern?.candles as CandleState | undefined;
         if (!state?.holder) return prev;
         return { ...prev, tavern: { ...prev.tavern, candles: { ...state, holder: null } } };
@@ -652,7 +654,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const { targets, primary, nearestInteractable } = useMemo(() => interactionTargets(
     selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
-    activeRoom.slug === "tavern" ? candles : undefined, fireplace,
+    candles, fireplace,
   ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, candles, fireplace]);
 
   const interact = useCallback((target: Target) => {
@@ -662,7 +664,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       case "candle":
       case "lighter": {
         const { action } = target;
-        if (!action) return;
+        if (!action || !candles) return;
         if (socketRef.current?.readyState === WebSocket.OPEN) {
           sendSocket({ type: "candle", action });
         } else {

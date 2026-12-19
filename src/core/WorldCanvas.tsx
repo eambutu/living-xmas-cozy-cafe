@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import { useRoomLiveState } from "@sdk";
+import { initialCandles } from "../../party/candles";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
@@ -116,16 +118,32 @@ function TargetModel({ target }: { target: Target }) {
   }
 }
 
-function SceneContent() {
-  const {
-    activeRoom,
-    players,
-    selfId,
-    latestBubbleByPlayer,
-    floor,
-    consumables,
-  } = useWorldContext();
+function TavernPlayers() {
+  const [candles] = useRoomLiveState("tavern", "candles", initialCandles);
+  return <Players holder={candles.holder} />;
+}
 
+function Players({ holder }: { holder?: string | null }) {
+  const { activeRoom, players, selfId, latestBubbleByPlayer, floor, consumables, candleTimes } = useWorldContext();
+  return (
+    <group name={`players:${activeRoom.slug}`}>
+      {Object.values(players).map((player) => (
+        <PlayerAvatar
+          key={player.id === selfId ? "self" : player.id}
+          player={player}
+          lighterSpark={holder === player.id ? candleTimes.spark ?? -Infinity : undefined}
+          seat={floor.seats.find((seat) => seat.id === player.seatId)}
+          item={player.heldItem ? consumables.get(player.heldItem) : undefined}
+          isSelf={player.id === selfId}
+          bubble={latestBubbleByPlayer[player.id]}
+        />
+      ))}
+    </group>
+  );
+}
+
+function SceneContent() {
+  const { activeRoom } = useWorldContext();
   const style = useCafeStyle();
   const evening = activeRoom.slug === "tavern" && style === "evening";
   const morning = activeRoom.slug === "tavern" && style === "morning";
@@ -164,19 +182,7 @@ function SceneContent() {
 
       <WorldTargets>{(target) => <TargetModel target={target} />}</WorldTargets>
 
-      {/* Multiplayer Avatars */}
-      <group name={`players:${activeRoom.slug}`}>
-        {Object.values(players).map((player) => (
-          <PlayerAvatar
-            key={player.id === selfId ? "self" : player.id}
-            player={player}
-            seat={floor.seats.find((seat) => seat.id === player.seatId)}
-            item={player.heldItem ? consumables.get(player.heldItem) : undefined}
-            isSelf={player.id === selfId}
-            bubble={latestBubbleByPlayer[player.id]}
-          />
-        ))}
-      </group>
+      {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
 
       <LocalPlayerController />
     </Textures>
