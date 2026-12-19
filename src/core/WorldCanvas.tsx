@@ -50,20 +50,29 @@ function TargetModel({ target }: { target: Target }) {
       return <PortalMarker targetExists={target.built} />;
     case "seat": {
       const { height } = target.seat;
+      const radius = height < 0.75 ? 0.66 : 0.36;
       // Room furniture is instanced. Give each cushion its own hit volume.
       return (
         <mesh position={[0, height - 0.08, 0]}>
-          <cylinderGeometry args={[height < 0.75 ? 0.66 : 0.36, height < 0.75 ? 0.66 : 0.36, 0.24, 12]} />
+          <cylinderGeometry args={[radius, radius, 0.24, 12]} />
           <meshBasicMaterial visible={false} />
         </mesh>
       );
     }
     case "pickup":
+      // The local ticket is always in the middle slot. Only the tray surface
+      // spans the other two slots, leaving guests' plates above it exposed.
       return (
-        <mesh position={[0, 1.54, 0]}>
-          <boxGeometry args={[2.22, 0.5, 0.83]} />
-          <meshBasicMaterial visible={false} />
-        </mesh>
+        <>
+          <mesh position={[0, 1.28, 0]}>
+            <boxGeometry args={[2.16, 0.04, 0.78]} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
+          <mesh position={[0, 1.62, 0]}>
+            <cylinderGeometry args={[0.33, 0.33, 0.66, 20]} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
+        </>
       );
     case "object": {
       const { item } = target;

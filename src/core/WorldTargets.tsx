@@ -36,7 +36,7 @@ function placement(target: Target): { anchor: Vec3; radii: [number, number]; hei
     case "portal":
       return { anchor: [0, 2.84, 0.25], radii: [1.27, 0.92] };
     case "pickup":
-      return { anchor: [0, 2.24, 0], radii: [1.08, 0.42], height: 1.31 };
+      return { anchor: [0, 2.24, 0], radii: [0.39, 0.39], height: 1.31 };
   }
 }
 
