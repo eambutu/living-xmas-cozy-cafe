@@ -119,6 +119,8 @@ export function Scenery({ build }: { build: (model: Model) => void }) {
           ? new THREE.MeshBasicMaterial()
           : new THREE.MeshLambertMaterial();
       const batch = new THREE.InstancedMesh(shapes[shape](), material, parts.length);
+      // Let pointer hits pass through shadows and light halos to the props below.
+      if (overlay) batch.raycast = () => {};
       batch.castShadow = batch.receiveShadow = !overlay && !lit;
       parts.forEach(({ matrix, color }, index) => {
         batch.setMatrixAt(index, matrix);
