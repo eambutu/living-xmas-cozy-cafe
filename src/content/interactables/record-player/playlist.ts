@@ -50,7 +50,6 @@ export interface QueueTrack {
 export interface RecordPlaybackState {
   currentTrackId: string;
   isPlaying: boolean;
-  replayNonce: number;
   updatedBy: string | null;
 }
 
@@ -90,7 +89,6 @@ export const INITIAL_QUEUE_TRACKS: QueueTrack[] = [...DEFAULT_PLAYLIST];
 export const INITIAL_PLAYBACK_STATE: RecordPlaybackState = {
   currentTrackId: DEFAULT_PLAYLIST[0].id,
   isPlaying: false,
-  replayNonce: 0,
   updatedBy: null,
 };
 
@@ -225,18 +223,11 @@ export function sanitizePlaybackState(
   const currentTrackId = tracks.some((t) => t.id === rawTrackId)
     ? rawTrackId
     : fallbackId;
-  const replayNonce =
-    typeof candidate.replayNonce === "number" &&
-    Number.isInteger(candidate.replayNonce) &&
-    candidate.replayNonce >= 0
-      ? candidate.replayNonce
-      : 0;
 
   return {
     currentTrackId,
     isPlaying:
       typeof candidate.isPlaying === "boolean" ? candidate.isPlaying : false,
-    replayNonce,
     updatedBy:
       typeof candidate.updatedBy === "string"
         ? candidate.updatedBy.slice(0, MAX_ADDED_BY_LENGTH)

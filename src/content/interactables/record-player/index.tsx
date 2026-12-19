@@ -683,7 +683,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
     setRoomPlayback({
       currentTrackId: nextTrack.id,
       isPlaying: true,
-      replayNonce: playback.replayNonce + 1,
       updatedBy: actorName,
     });
   };
@@ -691,10 +690,10 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const handleSelectQueueTrack = (index: number) => {
     const target = tracks[index];
     if (!target) return;
+    if (target.id === currentTrack.id && playback.isPlaying) return;
     setRoomPlayback({
       currentTrackId: target.id,
       isPlaying: true,
-      replayNonce: playback.replayNonce + 1,
       updatedBy: actorName,
     });
   };
@@ -709,7 +708,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       setRoomPlayback({
         ...playback,
         currentTrackId: nextTrack.id,
-        replayNonce: playback.replayNonce + 1,
         updatedBy: actorName,
       });
     }
@@ -959,7 +957,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
           {embedUrl ? (
             <div className="mt-3 overflow-hidden rounded-xl border border-[#dfc79f] bg-[#1c191b] shadow-inner">
               <iframe
-                key={`${currentTrack.videoId}-${playback.replayNonce}`}
+                key={currentTrack.videoId}
                 src={embedUrl}
                 title={currentTrack.title}
                 className="h-44 w-full border-0"
