@@ -295,7 +295,11 @@ export function HudOverlay(props: StyleControl) {
       <div className="flex min-h-0 flex-col-reverse items-center justify-between gap-2 sm:flex-row sm:items-end">
         <div className="pointer-events-auto flex max-h-full w-full max-w-[320px] flex-col gap-2">
           {spatialChat.length > 0 && (
-            <div className="flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-y-auto rounded-2xl bg-[#fff5e2]/95 px-4 py-3 text-xs shadow-lg backdrop-blur">
+            <div
+              role="log"
+              aria-label="Nearby spatial chat"
+              className="flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-y-auto rounded-2xl bg-[#fff5e2]/95 px-4 py-3 text-xs shadow-lg backdrop-blur"
+            >
               <span className="text-[11px] font-semibold text-[#446348]">Nearby · {hearingRadius}m</span>
               {spatialChat.slice(-12).map((m) => (
                 <div

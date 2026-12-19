@@ -4,7 +4,7 @@ This repository hosts **Living Xmas Cozy Cafe**, an open multiplayer 3D winter t
 
 ## Architecture Boundaries
 - **Open plugin zone (auto-approvable)**: `src/content/rooms/<slug>/**` and `src/content/interactables/<slug>/**`.
-- **Locked infrastructure (human maintainer required)**: `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `package.json`, `pnpm-lock.yaml`, and root config files.
+- **Locked infrastructure (human maintainer required)**: `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `tests/`, `package.json`, `pnpm-lock.yaml`, and root config files.
 
 ## What CI Already Enforces
 Do not waste review noise re-checking rules already verified by green `fast-checks` (`pnpm verify`) and `build-and-smoke`:
@@ -19,6 +19,7 @@ Focus findings strictly on real bugs, security/griefing risks, or theme violatio
 2. **Namespace Isolation**: Calls to `useRoomLiveState`, `useRoomEvent`, `useEmitRoomEvent`, and `usePersistentState` use the module's own folder slug (even if constructed dynamically).
 3. **Runtime Safety & Anti-Griefing**: No infinite loops, no per-frame object allocations inside `useFrame` (e.g., `new THREE.Vector3()` every tick), no leaked `setInterval`/`addEventListener` without cleanup, no trapping players out of bounds, no chat/event spam loops.
 4. **Cozy Winter Tavern Spirit**: Warm, welcoming holiday vibe. Flag jump scares, strobing/flashing lights, unsolicited loud audio, NSFW content, ads, or crypto/promo spam.
+5. **Test Maintenance & Selector Hygiene (Core / Feature PRs)**: For PRs touching `src/core/`, `party/`, `src/sdk/`, `src/app/`, or `tests/`, verify thoughtful Playwright/unit test updates cover new or changed behavior. Flag weakened or deleted assertions meant only to silence CI, and flag brittle bare `getByText(...)` locators in `tests/` (prefer `getByRole`, `getByLabel`, or `data-testid`).
 
 ## Do Not Flag (Avoid False Positives)
 - Procedural low-poly artistic choices (colors, coordinates, mesh proportions, helper file splits inside `src/content/<kind>/<slug>/`).

@@ -12,7 +12,7 @@ Only add or edit files inside **`src/content/`** for auto-approved community PRs
 Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** need to edit a central registry file—`pnpm generate:content` auto-discovers every module before `dev`, `typecheck`, and `build`.
 
 ### Locked Paths (Require Human Maintainer Approval)
-Do **not** edit `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `package.json`, or root config files unless explicitly asked by the maintainer.
+Do **not** edit `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `tests/`, `package.json`, or root config files unless explicitly asked by the maintainer.
 
 ## 2. World SDK (`@sdk`)
 
@@ -58,3 +58,9 @@ pnpm screenshot:content --changed
 # Or target specific modules:
 pnpm screenshot:content --room=<your-slug> --interactable=<your-slug>
 ```
+
+## 6. Test Reliability & Maintenance
+
+* **Core / feature PRs** (`src/core/`, `party/`, `src/sdk/`, `src/app/`): MUST update or add focused Playwright or unit tests covering the new or changed behavior. Never silence or delete failing assertions just to make CI green—understand and fix the root cause, or update the expectation thoughtfully to reflect an intentional UX change.
+* **Selector hygiene**: Always prefer `getByRole`, `getByLabel`, or `data-testid` over bare `getByText(...)` so adding new rooms or interactables never triggers Playwright strict-mode collisions.
+* **Community content PRs** (`src/content/**`): Automatically validated by `pnpm test:content` + WebGL smoke boot; do not edit `tests/` (locked path).

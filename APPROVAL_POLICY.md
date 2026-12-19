@@ -3,7 +3,7 @@
 ## Safe to Auto-Approve
 Approve automatically when **all** of the following hold:
 1. **Content-only diff**: Every added or modified file is under `src/content/rooms/**` or `src/content/interactables/**`.
-2. **No locked files touched**: Zero changes to `package.json`, `pnpm-lock.yaml`, `.github/**`, `src/core/**`, `src/sdk/**`, `src/app/**`, `party/**`, `scripts/**`, `supabase/**`, or root config files.
+2. **No locked files touched**: Zero changes to `package.json`, `pnpm-lock.yaml`, `.github/**`, `src/core/**`, `src/sdk/**`, `src/app/**`, `party/**`, `scripts/**`, `supabase/**`, `tests/**`, or root config files.
 3. **CI guardrails pass**: `fast-checks` (`pnpm verify`: content contract, typecheck, lint) and `build-and-smoke` (production build + Playwright WebGL smoke test) are green.
 4. **Allowed imports & isolated namespace**: Uses only `@sdk`, `react`, `react-dom`, `three`, `@react-three/fiber`, `@react-three/drei`, or relative files inside `src/content/`, and writes state/events only to its own slug namespace.
 5. **Safe & on-theme**: Truthful to the PR description, no security/griefing/memory-leak bugs (e.g., per-frame `useFrame` allocations, leaked timers, chat spam), and fits the cozy winter tavern spirit.
