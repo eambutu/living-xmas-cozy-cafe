@@ -36,6 +36,13 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
       actions.sort((a, b) => Number(b.hasAttribute("aria-keyshortcuts")) - Number(a.hasAttribute("aria-keyshortcuts")));
       for (const button of actions) {
         const anchor = button.parentElement!.getBoundingClientRect();
+        // Keep the unshifted wrapper measurable so the cue can reappear
+        // when the camera pans back to the target.
+        const offscreen = anchor.right < view.left || anchor.left > view.right ||
+          anchor.bottom < view.top || anchor.top > view.bottom;
+        const visibility = offscreen ? "hidden" : "";
+        if (button.style.visibility !== visibility) button.style.visibility = visibility;
+        if (offscreen) continue;
         const { width, height } = anchor;
         const left = Math.max(8, Math.min(anchor.left, view.width - width - 8));
         const top = Math.max(70, Math.min(anchor.top, view.height - height - 8));
