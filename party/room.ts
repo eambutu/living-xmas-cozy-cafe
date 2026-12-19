@@ -401,6 +401,23 @@ export class CozyRoomServer extends Server<Env> {
           return;
         }
         let bucket = this.roomState.get(msg.namespace);
+        if (msg.value === undefined) {
+          if (bucket) {
+            delete bucket[msg.key];
+            if (Object.keys(bucket).length === 0) {
+              this.roomState.delete(msg.namespace);
+            }
+          }
+          this.broadcastMessage({
+            type: "ns_state_updated",
+            namespace: msg.namespace,
+            key: msg.key,
+            value: msg.value,
+            senderId: sender.id,
+          });
+          await this.persistRoomStateKey(msg.namespace, msg.key, msg.value);
+          break;
+        }
         if (!bucket) {
           if (this.roomState.size >= MAX_NAMESPACES) {
             this.send(sender, {
@@ -424,11 +441,7 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
-        if (msg.value === undefined) {
-          delete bucket[msg.key];
-        } else {
-          bucket[msg.key] = msg.value;
-        }
+        bucket[msg.key] = msg.value;
         this.broadcastMessage({
           type: "ns_state_updated",
           namespace: msg.namespace,
