@@ -19,7 +19,20 @@ export function addHat(head: Shapes, id: AvatarId, hat: HatId, tint: string) {
   const y = frog ? 0.39 : pointed ? 0.426 : 0.354;
   const z = frog ? -0.17 : 0;
   const radius = tallEars || frog ? 0.31 : pointed ? 0.37 : 0.45;
-  if (hat === "earmuffs") {
+  if (hat === "bow") {
+    const x = frog ? 0 : -0.282;
+    const height = frog ? 0.421 : 0.429;
+    for (const side of sides) {
+      head.oval(berry, [x + side * 0.095, height, 0.23], [0.085, 0.103, 0.055], side * 0.34);
+    }
+    head.bead(gold, [x, height, 0.269], 0.056);
+  } else if (hat === "yuzu") {
+    const height = frog ? 0.531 : 0.651;
+    head.oval("#ffa50f", [0, height, z], [0.211, 0.182, 0.208]);
+    head.bead("#fee58c", [-0.091, height + 0.049, z + 0.177], 0.023);
+    head.oval("#29705a", [0.097, height + 0.2, z], [0.119, 0.044, 0.068], 0.407);
+    head.oval("#675528", [0, height + 0.174, z], [0.022, 0.056, 0.022], 0.16);
+  } else if (hat === "earmuffs") {
     const color = id === "polar-bear" ? "#5489b6" : id === "mochi-penguin" ? "#eb5144" : tint;
     const x = frog || id === "cinnamon-red-panda" ? 0.664 : 0.608;
     head.curve(color, 0.045, [
@@ -78,12 +91,15 @@ export function addTop(body: Shapes, top: TopId, tint: string, accessory: Access
       const angle = i * Math.PI / 9;
       body.bead(snow, [0.441 * Math.sin(angle), 0.622, 0.325 * Math.cos(angle)], 0.084);
     }
-    if (accessory !== "bowtie") body.bead(gold, [0, 0.795, 0.383], 0.061);
+    if (accessory !== "bowtie" && accessory !== "bell") body.bead(gold, [0, 0.795, 0.383], 0.061);
   }
 }
 
 export function addNeckwear(body: Shapes, accessory: AccessoryId, tint: string, trim: string) {
-  if (accessory === "scarf") {
+  if (accessory === "bell") {
+    body.ring(berry, [0, 0.855, 0], 0.348, 0.049, Math.PI / 2);
+    body.bead(gold, [0, 0.777, 0.39], 0.082);
+  } else if (accessory === "scarf") {
     body.oval(tint, [0, 0.911, 0], [0.431, 0.142, 0.415]);
     body.oval((_, y) => {
       const stripe = Math.abs(y + 0.64) < 0.09 || Math.abs(y + 0.36) < 0.09;

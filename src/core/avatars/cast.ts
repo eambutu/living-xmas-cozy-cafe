@@ -118,12 +118,6 @@ function mochiBunny(c: Character) {
     c.head.oval("#ffb1ac", [side * 0.322, 0.638, 0.087], [0.094, 0.339, 0.057], roll);
   }
   c.head.oval(snow, [0.511, 0.813, 0.128], [0.16, 0.204, 0.131], 0.4);
-  if (c.outfit.hat === "none") {
-    for (const side of sides) {
-      c.head.oval(berry, [-0.282 + side * 0.095, 0.429, 0.23], [0.085, 0.103, 0.055], side * 0.34);
-    }
-    c.head.bead(gold, [-0.282, 0.429, 0.269], 0.056);
-  }
   c.gaze(0.239);
   c.blush(0.368);
   c.muzzle("#b4565b", 0.158);
@@ -152,10 +146,6 @@ function matchaCalico(c: Character) {
   const soot = "#4d3940";
   const apricot = "#ea883c";
   c.sweater("#8da756", vanilla);
-  if (c.outfit.top === "sweater" && c.outfit.accessory === "none") {
-    c.body.ring(berry, [0, 0.855, 0], 0.314, 0.049, Math.PI / 2);
-    c.body.bead(gold, [0, 0.777, 0.35], 0.082);
-  }
   c.body.curve(soot, 0.078, [[0.12, 0.413, -0.224], [0.6, 0.46, -0.299], [0.72, 0.75, -0.32], [0.586, 0.856, -0.3]]);
   c.body.bead(apricot, [0.563, 0.843, -0.3], 0.089);
   c.head.oval((x, y, z) => {
@@ -299,12 +289,6 @@ function yuzuCapybara(c: Character) {
   }
   c.head.oval(espresso, [0, -0.211, 0.624], [0.078, 0.011, 0.014]);
   c.blush(0.401, -0.072);
-  if (c.outfit.hat === "none") {
-    c.head.oval("#ffa50f", [0, 0.651, 0], [0.211, 0.182, 0.208]);
-    c.head.bead("#fee58c", [-0.091, 0.7, 0.177], 0.023);
-    c.head.oval(pine, [0.097, 0.851, 0], [0.119, 0.044, 0.068], 0.407);
-    c.head.oval("#675528", [0, 0.825, 0], [0.022, 0.056, 0.022], 0.16);
-  }
 }
 
 function keroFrog(c: Character) {
