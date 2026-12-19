@@ -517,8 +517,15 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const emitNamespaceEvent = useCallback(
     (namespace: string, event: string, payload: unknown) => {
       if (socketRef.current?.readyState === WebSocket.OPEN) {
+        const emote = namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT;
+        // A walk uses undefined until its final, unthrottled move sends
+        // null. Flush any pending step first so observers see it in order.
+        if (emote && localPlayer.current.seatId === undefined) {
+          const { position, rotationY } = localPlayer.current;
+          sendSocket({ type: "move", position, rotationY });
+        }
         sendSocket({ type: "ns_event", namespace, event, payload });
-        if (namespace !== EMOTE_NAMESPACE || event !== EMOTE_EVENT) return;
+        if (!emote) return;
       }
       const listeners = eventListenersRef.current.get(`${namespace}:${event}`);
       if (listeners) {
