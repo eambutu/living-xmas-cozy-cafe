@@ -25,6 +25,7 @@ const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
 const CANDLE_COOLDOWN_MS = 800;
+const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
 const MAX_EVENT_BYTES = 4096;
 const MAX_STATE_BYTES = 8192;
@@ -133,6 +134,7 @@ export interface Env {
 
 export class CozyRoomServer extends Server<Env> {
   private candles = initialCandles;
+  private lighterReturn?: ReturnType<typeof setTimeout>;
   private nextCandleUse = new Map<string, number>();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
@@ -247,6 +249,14 @@ export class CozyRoomServer extends Server<Env> {
       this.nextCandleUse.set(prop, now + CANDLE_COOLDOWN_MS);
     }
     this.candles = next;
+    if (action.kind !== "blow") {
+      clearTimeout(this.lighterReturn);
+      if (next.holder) {
+        this.lighterReturn = setTimeout(() => {
+          this.handleCandle(senderId, { kind: "return" });
+        }, LIGHTER_IDLE_MS);
+      }
+    }
     this.broadcastMessage({
       type: "ns_state_updated", namespace: "tavern", key: "candles",
       senderId, value: next,
