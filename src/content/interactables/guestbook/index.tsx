@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useWorldLabel } from "../../rooms/tavern/style";
 import { Html } from "@react-three/drei";
@@ -14,6 +14,10 @@ import {
   type InteractableComponentProps,
   type InteractableOverlayProps,
 } from "@sdk";
+import { readStrokes, type Stroke } from "./ink";
+import { InkCanvas, SketchPad } from "./SketchPad";
+import { Cocoa, Holly, Quill } from "./Ornaments";
+import styles from "./book.module.css";
 
 const NAMESPACE = "guestbook";
 const STATE_KEY = "entries";
@@ -31,6 +35,7 @@ interface GuestbookEntry {
   authorId?: string;
   name: string;
   message: string;
+  strokes?: Stroke[];
   timestamp: number;
 }
 
@@ -46,16 +51,26 @@ const INITIAL_GUESTBOOK: GuestbookState = {
 
 function sanitizeEntries(raw: unknown): GuestbookEntry[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((item): item is GuestbookEntry => {
-    if (!item || typeof item !== "object") return false;
-    const candidate = item as Record<string, unknown>;
-    return (
-      typeof candidate.id === "string" &&
-      typeof candidate.name === "string" &&
-      typeof candidate.message === "string" &&
-      typeof candidate.timestamp === "number"
-    );
-  });
+  const entries: GuestbookEntry[] = [];
+  for (const item of raw.slice(0, MAX_ENTRIES)) {
+    if (!item || typeof item !== "object") continue;
+    const { id, authorId, name, message, timestamp } = item;
+    if (
+      typeof id !== "string" || typeof name !== "string" ||
+      typeof message !== "string" || !Number.isFinite(timestamp)
+    ) continue;
+    const strokes = readStrokes(item.strokes);
+    if (!message.trim() && !strokes.length) continue;
+    entries.push({
+      id,
+      authorId: typeof authorId === "string" ? authorId : undefined,
+      name: name.slice(0, MAX_NAME_LENGTH),
+      message: message.slice(0, MAX_MESSAGE_LENGTH),
+      strokes: strokes.length ? strokes : undefined,
+      timestamp,
+    });
+  }
+  return entries;
 }
 
 function isSameVisitor(
@@ -67,24 +82,21 @@ function isSameVisitor(
   return entry.name.trim().toLowerCase() === normalizedName;
 }
 
-function capGuestbookState(state: GuestbookState): GuestbookState {
+function capGuestbookState(state: GuestbookState): GuestbookState | null {
   const encoder = new TextEncoder();
   const entries = state.entries.slice(0, MAX_ENTRIES);
 
-  while (entries.length > 1) {
+  while (entries.length) {
     const payload = JSON.stringify({
       value: { entries, totalSigned: state.totalSigned },
     });
     if (encoder.encode(payload).length <= MAX_PAYLOAD_BYTES) {
-      break;
+      return { entries, totalSigned: state.totalSigned };
     }
     entries.pop();
   }
 
-  return {
-    entries,
-    totalSigned: state.totalSigned,
-  };
+  return null;
 }
 
 function formatTimestamp(timestamp: number): string {
@@ -104,9 +116,13 @@ function GuestbookMesh({ openOverlay }: InteractableComponentProps) {
   const label = useWorldLabel();
   const flameRef = useRef<THREE.Mesh>(null);
   const flameMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const leafRef = useRef<THREE.Group>(null);
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
+    if (leafRef.current) {
+      leafRef.current.rotation.z = 0.11 + 0.04 * Math.sin(t * 1.6);
+    }
     const flicker = 0.9 + Math.sin(t * 9.5) * 0.08 + Math.cos(t * 15) * 0.05;
     if (flameRef.current) {
       flameRef.current.scale.set(1, flicker, 1);
@@ -203,10 +219,25 @@ function GuestbookMesh({ openOverlay }: InteractableComponentProps) {
           <meshStandardMaterial color="#f5d9af" roughness={0.82} />
         </mesh>
 
-        {/* Vermilion silk ribbon bookmark */}
-        <mesh position={[0.02, 0.069, 0.12]}>
-          <boxGeometry args={[0.022, 0.006, 0.16]} />
+        <group ref={leafRef} position={[0.017, 0.063, 0]}>
+          <mesh position={[0.116, 0, 0]}>
+            <boxGeometry args={[0.232, 0.004, 0.316]} />
+            <meshStandardMaterial color="#fff3d7" roughness={0.9} />
+          </mesh>
+        </group>
+
+        {/* Silk bookmark draped over the lectern's brass ledge */}
+        <mesh position={[0.01, 0.075, 0.115]}>
+          <boxGeometry args={[0.034, 0.006, 0.32]} />
           <meshStandardMaterial color="#b13d35" roughness={0.58} />
+        </mesh>
+        <mesh position={[0.01, 0.005, 0.28]} rotation={[-0.08, 0, 0]}>
+          <boxGeometry args={[0.034, 0.14, 0.006]} />
+          <meshStandardMaterial color="#b13d35" roughness={0.58} />
+        </mesh>
+        <mesh position={[0.01, -0.063, 0.286]}>
+          <boxGeometry args={[0.038, 0.016, 0.009]} />
+          <meshStandardMaterial color="#ddaa58" roughness={0.38} metalness={0.5} />
         </mesh>
 
         {/* Lacquered inkwell with brass collar & cream feather quill */}
@@ -331,9 +362,20 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
 
   const [nameInput, setNameInput] = useState(selfPlayer.name);
   const [messageInput, setMessageInput] = useState("");
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [page, setPage] = useState(0);
+  const [writing, setWriting] = useState(false);
+  const [drawing, setDrawing] = useState(false);
   const [justSigned, setJustSigned] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const signedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The SDK publishes optimistic writes, even if the first PUT fails and
+  // refreshing an empty book returns null. Keep the last real page for retries.
+  const [write, setWrite] = useState<{
+    previous: GuestbookState;
+    next: GuestbookState;
+  } | null>(null);
+  const state = write && guestbook.value === write.next ? write.previous : guestbook.value;
   const pendingSaveRef = useRef(false);
 
   useEffect(() => {
@@ -348,19 +390,22 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   }, []);
 
   useEffect(() => {
-    if (!pendingSaveRef.current || guestbook.saving) return;
+    if (!pendingSaveRef.current || guestbook.saving || !write || guestbook.value !== write.next) return;
     pendingSaveRef.current = false;
 
     if (guestbook.error) {
-      setJustSigned(false);
-      setSubmitError(guestbook.error);
+      setSubmitError("Couldn’t save your page. Your draft is still here.");
       void refresh();
       return;
     }
 
     setSubmitError(null);
+    setWrite(null);
     emit("signed", { senderId: selfId });
     setMessageInput("");
+    setStrokes([]);
+    setPage(0);
+    setWriting(false);
     setJustSigned(true);
     if (signedTimerRef.current) {
       clearTimeout(signedTimerRef.current);
@@ -368,18 +413,21 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     signedTimerRef.current = setTimeout(() => {
       setJustSigned(false);
     }, 3000);
-  }, [guestbook.saving, guestbook.error, emit, selfId, refresh]);
+  }, [write, guestbook.saving, guestbook.value, guestbook.error, emit, selfId, refresh]);
 
-  const entries = sanitizeEntries(guestbook.value?.entries);
+  const entries = useMemo(() => sanitizeEntries(state?.entries), [state?.entries]);
   const totalSigned =
-    typeof guestbook.value?.totalSigned === "number"
-      ? guestbook.value.totalSigned
+    Number.isSafeInteger(state?.totalSigned) && state.totalSigned >= 0
+      ? state.totalSigned
       : entries.length;
+
+  const busy = guestbook.loading || guestbook.saving || drawing;
+  const canSign = !busy && !guestbook.error && (messageInput.trim() || strokes.length);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedMessage = messageInput.trim().slice(0, MAX_MESSAGE_LENGTH);
-    if (!trimmedMessage || guestbook.loading || guestbook.saving) return;
+    if (!canSign) return;
 
     const trimmedName =
       nameInput.trim().slice(0, MAX_NAME_LENGTH) ||
@@ -403,7 +451,8 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       }
       if (
         latestFromVisitor.message.trim().toLowerCase() ===
-        trimmedMessage.toLowerCase()
+        trimmedMessage.toLowerCase() &&
+        JSON.stringify(latestFromVisitor.strokes ?? []) === JSON.stringify(strokes)
       ) {
         setSubmitError("You already left that exact note in the guestbook.");
         return;
@@ -415,6 +464,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       authorId: selfId,
       name: trimmedName,
       message: trimmedMessage,
+      strokes: strokes.length ? strokes : undefined,
       timestamp: now,
     };
 
@@ -434,156 +484,130 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       totalSigned: totalSigned + 1,
     });
 
+    if (!nextState) {
+      setSubmitError("This page is too large. Try a shorter note or fewer strokes.");
+      return;
+    }
+
     if (remoteRefreshTimerRef.current) {
       clearTimeout(remoteRefreshTimerRef.current);
       remoteRefreshTimerRef.current = null;
     }
     setJustSigned(false);
     setSubmitError(null);
+    setWrite({ previous: state, next: nextState });
     pendingSaveRef.current = true;
     void guestbook.save(nextState);
   };
 
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const book = dialog.current!;
+    book.showModal();
+    return () => book.close();
+  }, []);
+  const current = Math.min(page, Math.max(entries.length - 1, 0));
+  const entry = entries[current];
+  const [forward, setForward] = useState(true);
+  function turn(delta: number) {
+    setForward(delta > 0);
+    setPage(current + delta);
+    setJustSigned(false);
+  }
+
   return (
-    <div className="rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="font-serif text-xl font-bold">Tavern Guestbook</h2>
-          <p className="text-xs text-[#755d4d]">
-            {totalSigned} {totalSigned === 1 ? "signature" : "signatures"} in
-            the hearth ledger
-          </p>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => void guestbook.refresh()}
-            disabled={guestbook.loading}
-            className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4] disabled:opacity-50"
-          >
-            Refresh
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-
-      {/* Sign the guestbook form */}
-      <form
-        onSubmit={handleSubmit}
-        className="mt-3 flex flex-col gap-2 rounded-xl border border-[#dfc79f] bg-[#f3e2c8] p-3"
-      >
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="guestbook-name"
-            className="text-[11px] font-medium text-[#5c3c28]"
-          >
-            Name
-          </label>
-          <input
-            id="guestbook-name"
-            type="text"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            maxLength={MAX_NAME_LENGTH}
-            placeholder={selfPlayer.name}
-            className="flex-1 rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-1 text-xs text-[#432b21] placeholder-[#9b8270] outline-none focus:border-[#396049]"
-          />
-        </div>
-
-        <textarea
-          value={messageInput}
-          onChange={(e) => setMessageInput(e.target.value)}
-          maxLength={MAX_MESSAGE_LENGTH}
-          rows={2}
-          placeholder="Leave a cozy note for future guests..."
-          className="resize-none rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-1.5 text-xs text-[#432b21] placeholder-[#9b8270] outline-none focus:border-[#396049]"
-        />
-
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[#755d4d]">
-            {justSigned ? (
-              <span className="font-medium text-[#396049]">
-                Signed in the ledger!
-              </span>
+    <dialog
+      ref={dialog} aria-label="Tavern Guestbook" className={styles.dialog}
+      onCancel={onClose}
+    >
+      <div className={styles.cover} data-writing={writing}>
+        <button className={styles.close} type="button" aria-label="Close guestbook" onClick={onClose}>
+          <svg viewBox="0 0 20 20" width="18" aria-hidden="true">
+            <path d="m4 4 12 12M4 16 16 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
+        <div className={styles.ribbon} aria-hidden="true">✦</div>
+        <section className={styles.left} aria-label="Guest signatures">
+          <header>
+            <div className={styles.imprint}><Holly />Hearth &amp; Mug<Holly /></div>
+            <h2>Guestbook</h2>
+            <button
+              type="button" className={styles.refresh} onClick={() => void refresh()}
+              disabled={busy} aria-label="Refresh signatures" title="Refresh signatures"
+            >
+              {totalSigned} {totalSigned === 1 ? "signature" : "signatures"}
+              <svg width="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M21 4v7h-7M20 10a8.5 8.5 0 1 0 0 6" />
+              </svg>
+            </button>
+          </header>
+          <div className={styles.leaf} aria-live="polite">
+            {entry ? (
+              <article key={entry.id} className={forward ? styles.forward : styles.back}>
+                {entry.strokes && (
+                  <InkCanvas strokes={entry.strokes} role="img" aria-label={`Sketch by ${entry.name}`} />
+                )}
+                {entry.message && <p dir="auto">{entry.message}</p>}
+                <footer>
+                  <strong dir="auto">{entry.name}</strong>
+                  <time>{formatTimestamp(entry.timestamp)}</time>
+                </footer>
+              </article>
             ) : (
-              `${messageInput.length}/${MAX_MESSAGE_LENGTH}`
-            )}
-          </span>
-          <button
-            type="submit"
-            disabled={
-              guestbook.loading ||
-              guestbook.saving ||
-              messageInput.trim().length === 0
-            }
-            className="cursor-pointer rounded-lg bg-[#345042] px-3 py-1 text-xs font-semibold text-[#fff3da] transition hover:bg-[#45674f] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {guestbook.saving
-              ? "Signing..."
-              : guestbook.loading
-                ? "Loading..."
-                : "Sign Guestbook"}
-          </button>
-        </div>
-
-        {(submitError ?? guestbook.error) && (
-          <p className="text-[11px] text-[#a6362e]">
-            {submitError ?? guestbook.error}
-          </p>
-        )}
-      </form>
-
-      {/* Signed entries list */}
-      <div className="mt-3 border-t border-[#e5cda8] pt-3">
-        <div className="mb-1.5 flex items-center justify-between">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
-            Recent Signatures ({entries.length})
-          </p>
-          {entries.length >= MAX_ENTRIES && (
-            <span className="text-[10px] text-[#8a705f]">
-              Showing latest {MAX_ENTRIES}
-            </span>
-          )}
-        </div>
-
-        {guestbook.loading && entries.length === 0 ? (
-          <p className="py-4 text-center text-xs text-[#755d4d]">
-            Opening the leather-bound ledger...
-          </p>
-        ) : entries.length === 0 ? (
-          <p className="py-4 text-center text-xs text-[#755d4d]">
-            No signatures yet—be the first traveler to sign!
-          </p>
-        ) : (
-          <div className="flex max-h-52 flex-col gap-1.5 overflow-y-auto pr-1">
-            {entries.map((entry) => (
-              <div
-                key={entry.id}
-                className="rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-2 text-xs"
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <strong className="truncate text-[#794326]">
-                    {entry.name}
-                  </strong>
-                  <span className="shrink-0 text-[10px] text-[#8a705f]">
-                    {formatTimestamp(entry.timestamp)}
-                  </span>
-                </div>
-                <p className="mt-0.5 break-words leading-snug text-[#432b21]">
-                  {entry.message}
-                </p>
+              <div className={styles.empty}>
+                <Cocoa />
+                <p>{guestbook.loading ? "Opening the book…" : "Be the first to sign!"}</p>
               </div>
-            ))}
+            )}
           </div>
-        )}
+          {guestbook.error && <p role="alert">Couldn’t sync the book. Refresh to try again.</p>}
+          {justSigned && <p role="status">Signed in the guestbook!</p>}
+          <nav aria-label="Guestbook pages">
+            <button type="button" disabled={current === 0} onClick={() => turn(-1)}>
+              <span aria-hidden="true">‹</span> Prev
+            </button>
+            <span>Page {current + 1} of {entries.length || 1}</span>
+            <button type="button" disabled={current + 1 >= entries.length} onClick={() => turn(1)}>
+              Next <span aria-hidden="true">›</span>
+            </button>
+          </nav>
+          <button className={styles.primary} type="button" onClick={() => setWriting(true)}>
+            <Quill /> Sign &amp; Draw
+          </button>
+        </section>
+
+        <form className={styles.right} onSubmit={handleSubmit}>
+          <button type="button" className={styles.read} disabled={drawing} onClick={() => setWriting(false)}>
+            ‹ Guestbook
+          </button>
+          <h2>Sign &amp; Draw</h2>
+          <fieldset disabled={guestbook.saving}>
+            <div className={styles.note}>
+              <textarea
+                aria-label="Your note" dir="auto" rows={2} maxLength={MAX_MESSAGE_LENGTH}
+                value={messageInput} onChange={(e) => setMessageInput(e.target.value)}
+                placeholder="Leave a little note…"
+              />
+              <span>{messageInput.length}/{MAX_MESSAGE_LENGTH}</span>
+            </div>
+            <SketchPad strokes={strokes} onChange={setStrokes} onDrawing={setDrawing} disabled={guestbook.saving} />
+            <label className={styles.signature}>
+              Signed by
+              <input
+                type="text" dir="auto" maxLength={MAX_NAME_LENGTH} placeholder={selfPlayer.name}
+                value={nameInput} onChange={(e) => setNameInput(e.target.value)}
+              />
+            </label>
+            {guestbook.error ? (
+              <button type="button" role="alert" onClick={() => void refresh()}>Couldn’t sync. Tap to refresh.</button>
+            ) : submitError && <p role="alert">{submitError}</p>}
+            <button className={styles.primary} type="submit" disabled={!canSign}>
+              <Quill /> {guestbook.saving ? "Signing…" : "Sign Guestbook"}
+            </button>
+          </fieldset>
+        </form>
       </div>
-    </div>
+    </dialog>
   );
 }
 
