@@ -71,7 +71,7 @@ Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** edit a central regist
 
 ## World SDK (`@sdk`)
 
-Community modules import everything from `@sdk` (never `@/core/*`) and pass their own folder slug as `namespace` so modules stay isolated:
+Community modules import everything from `@sdk` (never `@/core/*`) and pass a unique `namespace` matching their folder slug (avoid reusing the same slug across both `rooms/` and `interactables/`):
 
 | Export | What it does |
 | --- | --- |
