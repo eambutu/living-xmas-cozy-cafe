@@ -19,6 +19,8 @@ const PURR_DURATION_MS = 2600;
 const PET_COOLDOWN_MS = 1500;
 const MAX_PETTER_NAME_LENGTH = 40;
 
+let lastLocalPetAt = -Infinity;
+
 type PetStyle = "head-pat" | "ear-scritch" | "chin-rub";
 
 interface CatPetEvent {
@@ -421,15 +423,24 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
 
   const [lastEvent, setLastEvent] = useState<CatPetEvent | null>(null);
   const [liveTotal, setLiveTotal] = useState<number>(0);
-  const [coolingDown, setCoolingDown] = useState(false);
+  const [coolingDown, setCoolingDown] = useState(
+    () => performance.now() - lastLocalPetAt < PET_COOLDOWN_MS,
+  );
   const latestTotalRef = useRef<number>(0);
-  const lastPetAtRef = useRef<number>(-Infinity);
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const displayedTotal = Math.max(petStats.value.totalPets, liveTotal);
   latestTotalRef.current = displayedTotal;
 
   useEffect(() => {
+    const remaining = PET_COOLDOWN_MS - (performance.now() - lastLocalPetAt);
+    if (remaining > 0) {
+      setCoolingDown(true);
+      cooldownTimerRef.current = setTimeout(() => {
+        setCoolingDown(false);
+        cooldownTimerRef.current = null;
+      }, remaining);
+    }
     return () => {
       if (cooldownTimerRef.current) {
         clearTimeout(cooldownTimerRef.current);
@@ -449,8 +460,8 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
   const handlePet = (style: PetStyle) => {
     if (petStats.loading) return;
     const now = performance.now();
-    if (now - lastPetAtRef.current < PET_COOLDOWN_MS) return;
-    lastPetAtRef.current = now;
+    if (now - lastLocalPetAt < PET_COOLDOWN_MS) return;
+    lastLocalPetAt = now;
     setCoolingDown(true);
     if (cooldownTimerRef.current) {
       clearTimeout(cooldownTimerRef.current);
