@@ -80,15 +80,28 @@ function assignShards(specFiles, shardTotal) {
   return buckets;
 }
 
+const SPEC_FILE_RE = /\.(spec|test)\.(?:[cm]?[jt]sx?)$/;
+
+function discoverSpecFiles(dir, prefix = "") {
+  const found = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? path.posix.join(prefix, entry.name) : entry.name;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...discoverSpecFiles(full, rel));
+    } else if (entry.isFile() && SPEC_FILE_RE.test(entry.name)) {
+      found.push(rel);
+    }
+  }
+  return found.sort();
+}
+
 const { shardIndex, shardTotal, dryRun, passthrough } = parseArgs(
   process.argv.slice(2),
 );
 
 const testsDir = path.join(process.cwd(), "tests");
-const specFiles = fs
-  .readdirSync(testsDir)
-  .filter((name) => name.endsWith(".spec.ts"))
-  .sort();
+const specFiles = discoverSpecFiles(testsDir);
 
 const buckets = assignShards(specFiles, shardTotal);
 const assigned = buckets[shardIndex - 1].files.map((name) =>
