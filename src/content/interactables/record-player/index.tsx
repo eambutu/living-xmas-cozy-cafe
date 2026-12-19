@@ -704,7 +704,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
     const nextTracks = tracks.filter((_, i) => i !== index);
     setRoomTracks(nextTracks);
     if (removed && removed.id === currentTrack.id) {
-      const nextTrack = nextTracks[Math.min(index, nextTracks.length - 1)] ?? nextTracks[0];
+      const nextTrack = nextTracks[index % nextTracks.length] ?? nextTracks[0];
       setRoomPlayback({
         ...playback,
         currentTrackId: nextTrack.id,
