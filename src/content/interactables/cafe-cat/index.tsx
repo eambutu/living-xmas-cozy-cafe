@@ -1,0 +1,479 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useFrame } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
+import * as THREE from "three";
+import {
+  defineInteractable,
+  useEmitRoomEvent,
+  usePersistentState,
+  useRoomEvent,
+  useWorld,
+  type InteractableComponentProps,
+  type InteractableOverlayProps,
+} from "@sdk";
+
+const NAMESPACE = "cafe-cat";
+const PURR_DURATION_MS = 2600;
+
+type PetStyle = "head-pat" | "ear-scritch" | "chin-rub";
+
+interface CatPetEvent {
+  petterName: string;
+  style: PetStyle;
+  totalPets: number;
+}
+
+interface CafeCatStats {
+  totalPets: number;
+}
+
+const PET_ACTIONS: {
+  style: PetStyle;
+  label: string;
+  detail: string;
+  reaction: string;
+}[] = [
+  {
+    style: "head-pat",
+    label: "Gentle Head Pat",
+    detail: "Soft pats between the ears",
+    reaction: "lets out a warm, rumbling purr",
+  },
+  {
+    style: "ear-scritch",
+    label: "Ear Scritches",
+    detail: "Cozy scratches behind the ears",
+    reaction: "leans into the scritches and wiggles",
+  },
+  {
+    style: "chin-rub",
+    label: "Warm Chin Rub",
+    detail: "Tiny tickles under the whiskers",
+    reaction: "curls up tighter with happy purrs",
+  },
+];
+
+function getReactionText(style: PetStyle): string {
+  return (
+    PET_ACTIONS.find((action) => action.style === style)?.reaction ??
+    "purrs softly by the fire"
+  );
+}
+
+function FloatingHeart({
+  groupRef,
+}: {
+  groupRef: React.RefObject<THREE.Group | null>;
+}) {
+  return (
+    <group ref={groupRef} visible={false} position={[0, 0.72, 0]}>
+      <mesh position={[-0.045, 0.04, 0]}>
+        <sphereGeometry args={[0.055, 8, 8]} />
+        <meshStandardMaterial
+          color="#fb7185"
+          emissive="#f43f5e"
+          emissiveIntensity={0.85}
+          roughness={0.35}
+        />
+      </mesh>
+      <mesh position={[0.045, 0.04, 0]}>
+        <sphereGeometry args={[0.055, 8, 8]} />
+        <meshStandardMaterial
+          color="#fb7185"
+          emissive="#f43f5e"
+          emissiveIntensity={0.85}
+          roughness={0.35}
+        />
+      </mesh>
+      <mesh position={[0, -0.035, 0]} rotation={[Math.PI, 0, 0]}>
+        <coneGeometry args={[0.095, 0.13, 6]} />
+        <meshStandardMaterial
+          color="#fb7185"
+          emissive="#f43f5e"
+          emissiveIntensity={0.85}
+          roughness={0.35}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
+  const catBodyRef = useRef<THREE.Group>(null);
+  const headRef = useRef<THREE.Group>(null);
+  const tailRef = useRef<THREE.Group>(null);
+  const heartRef = useRef<THREE.Group>(null);
+  const purrStartRef = useRef<number>(-Infinity);
+  const purrTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [purrBanner, setPurrBanner] = useState<string | null>(null);
+
+  const handlePetEvent = useCallback((payload: CatPetEvent) => {
+    purrStartRef.current = performance.now();
+    setPurrBanner(`Purr... (${payload.petterName})`);
+
+    if (purrTimerRef.current) {
+      clearTimeout(purrTimerRef.current);
+    }
+    purrTimerRef.current = setTimeout(() => {
+      setPurrBanner(null);
+      purrTimerRef.current = null;
+    }, PURR_DURATION_MS);
+  }, []);
+
+  useRoomEvent<CatPetEvent>(NAMESPACE, "pet", handlePetEvent);
+
+  useEffect(() => {
+    return () => {
+      if (purrTimerRef.current) {
+        clearTimeout(purrTimerRef.current);
+      }
+    };
+  }, []);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    const elapsedSincePurr = performance.now() - purrStartRef.current;
+    const isPurring =
+      elapsedSincePurr >= 0 && elapsedSincePurr < PURR_DURATION_MS;
+    const purrProgress = isPurring ? elapsedSincePurr / PURR_DURATION_MS : 1;
+    const purrStrength = isPurring ? Math.sin(purrProgress * Math.PI) : 0;
+
+    // Gentle sleeping breath + cozy purring wiggle when petted
+    if (catBodyRef.current) {
+      const breath = Math.sin(t * 1.65) * 0.025;
+      const wiggleZ = isPurring ? Math.sin(t * 22) * 0.055 * purrStrength : 0;
+      const bounceY = isPurring
+        ? Math.abs(Math.sin(t * 14)) * 0.02 * purrStrength
+        : 0;
+
+      catBodyRef.current.scale.set(
+        1 - breath * 0.4,
+        1 + breath + purrStrength * 0.03,
+        1 - breath * 0.4,
+      );
+      catBodyRef.current.rotation.z = wiggleZ;
+      catBodyRef.current.position.y = 0.18 + bounceY;
+    }
+
+    if (headRef.current) {
+      const nuzzle = isPurring ? Math.sin(t * 12) * 0.14 * purrStrength : 0;
+      headRef.current.rotation.z = -0.06 + nuzzle;
+      headRef.current.rotation.x = 0.08 + Math.sin(t * 1.65) * 0.02;
+    }
+
+    if (tailRef.current) {
+      const idleTwitch = Math.sin(t * 0.9) > 0.92 ? Math.sin(t * 10) * 0.08 : 0;
+      const happyWag = isPurring ? Math.sin(t * 16) * 0.22 * purrStrength : 0;
+      tailRef.current.rotation.y = idleTwitch + happyWag;
+    }
+
+    if (heartRef.current) {
+      heartRef.current.visible = isPurring;
+      if (isPurring) {
+        const scale = Math.max(0.01, Math.sin(purrProgress * Math.PI) * 1.15);
+        heartRef.current.position.set(
+          Math.sin(t * 4) * 0.08,
+          0.72 + purrProgress * 0.65,
+          0.08,
+        );
+        heartRef.current.rotation.y = t * 2.4;
+        heartRef.current.scale.setScalar(scale);
+      }
+    }
+  });
+
+  return (
+    <group
+      rotation={[0, 0.55, 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        openOverlay();
+      }}
+    >
+      {/* Cozy round fireside cushion */}
+      <mesh position={[0, 0.09, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.56, 0.62, 0.14, 16]} />
+        <meshStandardMaterial color="#14532d" roughness={0.92} />
+      </mesh>
+      <mesh position={[0, 0.165, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.48, 0.54, 0.04, 16]} />
+        <meshStandardMaterial color="#881337" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 0.15, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.55, 0.026, 8, 20]} />
+        <meshStandardMaterial color="#d97706" roughness={0.75} />
+      </mesh>
+
+      {/* Curled-up sleeping cat */}
+      <group ref={catBodyRef} position={[0, 0.18, 0]}>
+        {/* Plump curled ginger body */}
+        <mesh
+          position={[-0.05, 0.13, -0.03]}
+          scale={[1.22, 0.72, 1.05]}
+          castShadow
+          receiveShadow
+        >
+          <sphereGeometry args={[0.25, 12, 10]} />
+          <meshStandardMaterial color="#d97706" roughness={0.85} />
+        </mesh>
+
+        {/* Cream chest tuft */}
+        <mesh position={[0.14, 0.09, 0.1]} scale={[0.9, 0.75, 0.85]}>
+          <sphereGeometry args={[0.13, 10, 8]} />
+          <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+        </mesh>
+
+        {/* Subtle tabby back stripes */}
+        {[-0.14, -0.04, 0.06].map((x, idx) => (
+          <mesh
+            key={idx}
+            position={[x, 0.275, -0.04]}
+            rotation={[0, 0.15, -0.1 * (idx - 1)]}
+          >
+            <boxGeometry args={[0.045, 0.025, 0.24]} />
+            <meshStandardMaterial color="#9a3412" roughness={0.9} />
+          </mesh>
+        ))}
+
+        {/* Festive holiday collar and tiny gold bell */}
+        <mesh position={[0.15, 0.16, 0.08]} rotation={[0.45, -0.35, 0.2]}>
+          <torusGeometry args={[0.115, 0.018, 8, 14]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.6} />
+        </mesh>
+        <mesh position={[0.24, 0.12, 0.16]}>
+          <sphereGeometry args={[0.026, 8, 8]} />
+          <meshStandardMaterial
+            color="#facc15"
+            emissive="#ca8a04"
+            emissiveIntensity={0.35}
+            roughness={0.3}
+            metalness={0.5}
+          />
+        </mesh>
+
+        {/* Resting head */}
+        <group ref={headRef} position={[0.2, 0.21, 0.12]} rotation={[0.08, 0.25, -0.06]}>
+          <mesh scale={[1.08, 0.94, 1]} castShadow>
+            <sphereGeometry args={[0.155, 12, 10]} />
+            <meshStandardMaterial color="#ea8c2e" roughness={0.85} />
+          </mesh>
+
+          {/* Ears */}
+          <mesh position={[-0.095, 0.13, -0.01]} rotation={[0.1, 0, 0.35]} castShadow>
+            <coneGeometry args={[0.052, 0.105, 4]} />
+            <meshStandardMaterial color="#d97706" roughness={0.85} />
+          </mesh>
+          <mesh position={[-0.092, 0.125, 0.012]} rotation={[0.15, 0, 0.35]}>
+            <coneGeometry args={[0.028, 0.065, 4]} />
+            <meshStandardMaterial color="#fda4af" roughness={0.8} />
+          </mesh>
+          <mesh position={[0.095, 0.13, -0.01]} rotation={[0.1, 0, -0.35]} castShadow>
+            <coneGeometry args={[0.052, 0.105, 4]} />
+            <meshStandardMaterial color="#d97706" roughness={0.85} />
+          </mesh>
+          <mesh position={[0.092, 0.125, 0.012]} rotation={[0.15, 0, -0.35]}>
+            <coneGeometry args={[0.028, 0.065, 4]} />
+            <meshStandardMaterial color="#fda4af" roughness={0.8} />
+          </mesh>
+
+          {/* Cheeks & pink nose */}
+          <mesh position={[-0.04, -0.035, 0.13]}>
+            <sphereGeometry args={[0.042, 8, 8]} />
+            <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+          </mesh>
+          <mesh position={[0.04, -0.035, 0.13]}>
+            <sphereGeometry args={[0.042, 8, 8]} />
+            <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, -0.015, 0.155]}>
+            <sphereGeometry args={[0.022, 8, 8]} />
+            <meshStandardMaterial color="#fb7185" roughness={0.6} />
+          </mesh>
+
+          {/* Happy closed sleeping eyes */}
+          <mesh position={[-0.055, 0.025, 0.142]} rotation={[0, -0.15, -0.15]}>
+            <boxGeometry args={[0.048, 0.012, 0.012]} />
+            <meshStandardMaterial color="#292524" roughness={0.9} />
+          </mesh>
+          <mesh position={[0.055, 0.025, 0.142]} rotation={[0, 0.15, 0.15]}>
+            <boxGeometry args={[0.048, 0.012, 0.012]} />
+            <meshStandardMaterial color="#292524" roughness={0.9} />
+          </mesh>
+
+          {/* Whiskers */}
+          <mesh position={[-0.12, -0.025, 0.11]} rotation={[0, 0.25, 0.08]}>
+            <boxGeometry args={[0.1, 0.006, 0.006]} />
+            <meshStandardMaterial color="#fef3c7" />
+          </mesh>
+          <mesh position={[-0.12, -0.045, 0.11]} rotation={[0, 0.25, -0.08]}>
+            <boxGeometry args={[0.095, 0.006, 0.006]} />
+            <meshStandardMaterial color="#fef3c7" />
+          </mesh>
+          <mesh position={[0.12, -0.025, 0.11]} rotation={[0, -0.25, -0.08]}>
+            <boxGeometry args={[0.1, 0.006, 0.006]} />
+            <meshStandardMaterial color="#fef3c7" />
+          </mesh>
+          <mesh position={[0.12, -0.045, 0.11]} rotation={[0, -0.25, 0.08]}>
+            <boxGeometry args={[0.095, 0.006, 0.006]} />
+            <meshStandardMaterial color="#fef3c7" />
+          </mesh>
+        </group>
+
+        {/* Tucked front paws */}
+        <mesh position={[0.26, 0.045, 0.22]} scale={[1.1, 0.65, 1.3]} castShadow>
+          <sphereGeometry args={[0.055, 8, 8]} />
+          <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+        </mesh>
+        <mesh position={[0.11, 0.045, 0.27]} scale={[1.1, 0.65, 1.3]} castShadow>
+          <sphereGeometry args={[0.055, 8, 8]} />
+          <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+        </mesh>
+
+        {/* Curled tail with cream tip */}
+        <group ref={tailRef} position={[-0.08, 0.06, 0.02]}>
+          <mesh rotation={[Math.PI / 2, 0, 2.35]} castShadow>
+            <torusGeometry args={[0.29, 0.042, 8, 16, Math.PI * 1.15]} />
+            <meshStandardMaterial color="#d97706" roughness={0.85} />
+          </mesh>
+          <mesh position={[0.02, 0, 0.29]}>
+            <sphereGeometry args={[0.046, 8, 8]} />
+            <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+          </mesh>
+        </group>
+      </group>
+
+      {/* Floating 3D heart shown to everyone when petted */}
+      <FloatingHeart groupRef={heartRef} />
+
+      {/* Purr status bubble + interaction label */}
+      {purrBanner && (
+        <Html position={[0, 1.32, 0]} center distanceFactor={10} zIndexRange={[2, 0]}>
+          <div className="pointer-events-none whitespace-nowrap rounded-full border border-rose-300/60 bg-rose-950/90 px-3 py-1 text-xs font-medium text-rose-100 shadow-lg backdrop-blur">
+            &hearts; {purrBanner}
+          </div>
+        </Html>
+      )}
+
+      <Html position={[0, 0.92, 0]} center distanceFactor={10} zIndexRange={[1, 0]}>
+        <button
+          type="button"
+          onClick={openOverlay}
+          className={`cursor-pointer whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium shadow-lg backdrop-blur transition ${
+            isNear
+              ? "border-amber-300 bg-amber-500 text-stone-950"
+              : "border-amber-200/30 bg-stone-950/85 text-amber-100 hover:bg-stone-900"
+          }`}
+        >
+          Cinnamon the Cafe Cat
+          {purrBanner ? " · Purring" : " · Napping"}
+        </button>
+      </Html>
+    </group>
+  );
+}
+
+function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
+  const { selfPlayer } = useWorld();
+  const emit = useEmitRoomEvent(NAMESPACE);
+  const petStats = usePersistentState<CafeCatStats>(NAMESPACE, "stats", {
+    totalPets: 0,
+  });
+
+  const [lastEvent, setLastEvent] = useState<CatPetEvent | null>(null);
+  const [liveTotal, setLiveTotal] = useState<number>(0);
+  const latestTotalRef = useRef<number>(0);
+
+  const displayedTotal = Math.max(petStats.value.totalPets, liveTotal);
+  latestTotalRef.current = displayedTotal;
+
+  const handleRoomPet = useCallback((payload: CatPetEvent) => {
+    setLastEvent(payload);
+    setLiveTotal((prev) => Math.max(prev, payload.totalPets));
+  }, []);
+
+  useRoomEvent<CatPetEvent>(NAMESPACE, "pet", handleRoomPet);
+
+  const handlePet = (style: PetStyle) => {
+    const nextTotal = latestTotalRef.current + 1;
+    latestTotalRef.current = nextTotal;
+    setLiveTotal(nextTotal);
+    emit("pet", {
+      petterName: selfPlayer.name,
+      style,
+      totalPets: nextTotal,
+    } satisfies CatPetEvent);
+    void petStats.save({ totalPets: nextTotal });
+  };
+
+  return (
+    <div className="rounded-2xl border border-amber-300/30 bg-stone-950/95 p-5 text-amber-50 shadow-2xl backdrop-blur">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold">Cinnamon the Cafe Cat</h2>
+          <p className="text-xs text-stone-400">
+            {displayedTotal.toLocaleString()}{" "}
+            {displayedTotal === 1 ? "pet" : "pets"} all-time by the hearth
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-stone-400 hover:bg-stone-800 hover:text-amber-100"
+        >
+          Close
+        </button>
+      </div>
+
+      {/* Live mood banner */}
+      <div className="mt-3 rounded-xl border border-amber-200/15 bg-stone-900/90 px-3 py-2.5 text-xs text-amber-100">
+        {lastEvent ? (
+          <span>
+            <strong className="text-rose-300">{lastEvent.petterName}</strong>{" "}
+            petted Cinnamon — she {getReactionText(lastEvent.style)}!
+          </span>
+        ) : (
+          <span className="text-stone-300">
+            Curled up on a warm cushion by the fireplace, snoozing softly.
+          </span>
+        )}
+      </div>
+
+      {/* Pet actions */}
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {PET_ACTIONS.map((action) => (
+          <button
+            key={action.style}
+            type="button"
+            onClick={() => handlePet(action.style)}
+            className="cursor-pointer rounded-xl border border-amber-200/15 bg-stone-900/80 p-2.5 text-left transition hover:border-rose-400/60 hover:bg-stone-800/90"
+          >
+            <div className="text-xs font-semibold text-amber-100">
+              {action.label}
+            </div>
+            <div className="mt-0.5 text-[11px] text-stone-400">
+              {action.detail}
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <p className="mt-3 text-[11px] text-stone-400">
+        Everyone in the tavern sees Cinnamon wiggle and purr when you pet her.
+      </p>
+    </div>
+  );
+}
+
+export default defineInteractable({
+  slug: "cafe-cat",
+  roomSlug: "tavern",
+  title: "Sleeping Cafe Cat",
+  promptLabel: "Pet the sleeping cat",
+  position: [-4.8, 0, -2.1],
+  interactionRadius: 2.6,
+  Component: CafeCatMesh,
+  Overlay: CafeCatOverlay,
+});
