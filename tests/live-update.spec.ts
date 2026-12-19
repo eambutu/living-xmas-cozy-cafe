@@ -60,7 +60,9 @@ test("live update notice collapses rapid deploys and reloads player in place", a
   await page.clock.install();
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
-  await expect(page.getByText("The Hearth & Mug Tavern")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "The Hearth & Mug Tavern" }),
+  ).toBeVisible();
   await expect
     .poll(() => versionCallCount, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
