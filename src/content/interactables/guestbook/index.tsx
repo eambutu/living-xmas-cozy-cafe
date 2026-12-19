@@ -17,6 +17,8 @@ import {
 const NAMESPACE = "guestbook";
 const STATE_KEY = "entries";
 const MAX_ENTRIES = 40;
+const MAX_ENTRIES_PER_VISITOR = 3;
+const SIGN_COOLDOWN_MS = 15_000;
 const MAX_NAME_LENGTH = 32;
 const MAX_MESSAGE_LENGTH = 160;
 /** Stay well below the 16 KB /api/state payload limit even with multi-byte UTF-8. */
@@ -24,6 +26,7 @@ const MAX_PAYLOAD_BYTES = 12 * 1024;
 
 interface GuestbookEntry {
   id: string;
+  authorId?: string;
   name: string;
   message: string;
   timestamp: number;
@@ -38,6 +41,29 @@ const INITIAL_GUESTBOOK: GuestbookState = {
   entries: [],
   totalSigned: 0,
 };
+
+function sanitizeEntries(raw: unknown): GuestbookEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is GuestbookEntry => {
+    if (!item || typeof item !== "object") return false;
+    const candidate = item as Record<string, unknown>;
+    return (
+      typeof candidate.id === "string" &&
+      typeof candidate.name === "string" &&
+      typeof candidate.message === "string" &&
+      typeof candidate.timestamp === "number"
+    );
+  });
+}
+
+function isSameVisitor(
+  entry: GuestbookEntry,
+  authorId: string,
+  normalizedName: string,
+): boolean {
+  if (entry.authorId && entry.authorId === authorId) return true;
+  return entry.name.trim().toLowerCase() === normalizedName;
+}
 
 function capGuestbookState(state: GuestbookState): GuestbookState {
   const encoder = new TextEncoder();
@@ -277,9 +303,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     }, 3000);
   }, [guestbook.saving, guestbook.error, emit, selfId, refresh]);
 
-  const entries = Array.isArray(guestbook.value?.entries)
-    ? guestbook.value.entries
-    : [];
+  const entries = sanitizeEntries(guestbook.value?.entries);
   const totalSigned =
     typeof guestbook.value?.totalSigned === "number"
       ? guestbook.value.totalSigned
@@ -294,16 +318,52 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       nameInput.trim().slice(0, MAX_NAME_LENGTH) ||
       selfPlayer.name.slice(0, MAX_NAME_LENGTH) ||
       "Winter Traveler";
+    const normalizedName = trimmedName.toLowerCase();
+    const now = Date.now();
+
+    const visitorEntries = entries.filter((entry) =>
+      isSameVisitor(entry, selfId, normalizedName),
+    );
+    const latestFromVisitor = visitorEntries[0];
+    if (latestFromVisitor) {
+      const elapsed = now - latestFromVisitor.timestamp;
+      if (elapsed < SIGN_COOLDOWN_MS) {
+        const waitSeconds = Math.ceil((SIGN_COOLDOWN_MS - elapsed) / 1000);
+        setSubmitError(
+          `Please wait ${waitSeconds}s before signing again so everyone has space.`,
+        );
+        return;
+      }
+      if (
+        latestFromVisitor.message.trim().toLowerCase() ===
+        trimmedMessage.toLowerCase()
+      ) {
+        setSubmitError("You already left that exact note in the guestbook.");
+        return;
+      }
+    }
 
     const nextEntry: GuestbookEntry = {
-      id: `${Date.now()}-${selfId.slice(0, 6)}`,
+      id: `${now}-${selfId.slice(0, 6)}`,
+      authorId: selfId,
       name: trimmedName,
       message: trimmedMessage,
-      timestamp: Date.now(),
+      timestamp: now,
     };
 
+    // Keep at most MAX_ENTRIES_PER_VISITOR slots per visitor so repeat posts cannot crowd out others.
+    let keptForVisitor = 1;
+    const filteredEntries = entries.filter((entry) => {
+      if (!isSameVisitor(entry, selfId, normalizedName)) return true;
+      if (keptForVisitor < MAX_ENTRIES_PER_VISITOR) {
+        keptForVisitor += 1;
+        return true;
+      }
+      return false;
+    });
+
     const nextState = capGuestbookState({
-      entries: [nextEntry, ...entries],
+      entries: [nextEntry, ...filteredEntries],
       totalSigned: totalSigned + 1,
     });
 
