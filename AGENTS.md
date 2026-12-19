@@ -45,9 +45,16 @@ Inside `src/content/**`:
 
 ## 5. Before Opening Your PR
 
-Run locally and verify all pass with zero errors:
+Run the fast verification suite (~3 seconds) and production build:
 ```bash
-pnpm typecheck
-pnpm lint
+pnpm verify            # Runs generate:content, test:content, typecheck, and lint in parallel
 pnpm build
+pnpm test:smoke        # WebGL smoke test (auto-uses .next build, or dev server if unbuilt)
+```
+
+To capture clean screenshots of your new room or interactable for your PR description:
+```bash
+pnpm screenshot:content --changed
+# Or target specific modules:
+pnpm screenshot:content --room=<your-slug> --interactable=<your-slug>
 ```

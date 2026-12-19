@@ -1,0 +1,114 @@
+name: Auto-Merge Content PRs
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge-guard:
+    if: github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate content-only eligibility and toggle squash auto-merge
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const pull_number = pr.number;
+
+            // Fetch every changed file via GitHub API (never check out untrusted PR code)
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number,
+              per_page: 100,
+            });
+
+            const CONTENT_RE = /^src\/content\/(rooms|interactables)\//;
+            const nonContentFiles = files.filter((f) => !CONTENT_RE.test(f.filename));
+            const isContentOnly = files.length > 0 && nonContentFiles.length === 0;
+
+            if (!isContentOnly || pr.draft) {
+              core.info(
+                pr.draft
+                  ? "PR is a draft — skipping auto-merge."
+                  : `PR modifies locked path(s) outside src/content/ (${nonContentFiles.map((f) => f.filename).join(", ")}) — human maintainer review required.`
+              );
+
+              // If auto-merge was previously enabled before a locked file was pushed, disable it
+              if (pr.auto_merge) {
+                try {
+                  await github.graphql(
+                    `mutation($id: ID!) {
+                      disablePullRequestAutoMerge(input: { pullRequestId: $id }) {
+                        pullRequest { number }
+                      }
+                    }`,
+                    { id: pr.node_id }
+                  );
+                  core.info("Disabled previously enabled auto-merge.");
+                } catch (err) {
+                  core.warning(`Could not disable auto-merge: ${err.message}`);
+                }
+              }
+
+              // Remove content-pr label if present
+              try {
+                await github.rest.issues.removeLabel({
+                  owner,
+                  repo,
+                  issue_number: pull_number,
+                  name: "content-pr",
+                });
+              } catch {
+                // Label wasn't present
+              }
+              return;
+            }
+
+            // Ensure content-pr label exists and apply it
+            try {
+              await github.rest.issues.createLabel({
+                owner,
+                repo,
+                name: "content-pr",
+                color: "2e7d5b",
+                description: "Safe src/content/** community PR eligible for Autoapprover & auto-merge",
+              });
+            } catch {
+              // Label already exists
+            }
+
+            await github.rest.issues.addLabels({
+              owner,
+              repo,
+              issue_number: pull_number,
+              labels: ["content-pr"],
+            });
+
+            if (pr.auto_merge) {
+              core.info("Squash auto-merge is already enabled on this content-only PR.");
+              return;
+            }
+
+            // Enable native GitHub squash auto-merge (GitHub waits for required CI + Devin Review approval)
+            try {
+              await github.graphql(
+                `mutation($id: ID!) {
+                  enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) {
+                    pullRequest { number autoMergeRequest { mergeMethod } }
+                  }
+                }`,
+                { id: pr.node_id }
+              );
+              core.info("Enabled GitHub squash auto-merge for this content-only PR.");
+            } catch (err) {
+              core.notice(
+                `Could not enable auto-merge automatically (${err.message}). Ensure "Allow auto-merge" is enabled in repo Settings -> General and branch protection requires CI + review.`
+              );
+            }

@@ -11,6 +11,15 @@ pnpm dev:all   # Starts Next.js (port 3000) + PartyKit multiplayer (port 1999)
 
 Open `http://localhost:3000` (open two tabs to test multiplayer + spatial chat).
 
+### Fast Verification & Screenshots
+
+```bash
+pnpm verify                         # Fast parallel content validation, typecheck & lint (~3s)
+pnpm test:content                   # Validate src/content/** contracts & light budget (<1s)
+pnpm test:smoke                     # Playwright WebGL smoke test (dev or prod)
+pnpm screenshot:content --changed   # Capture PNGs of your new rooms/interactables
+```
+
 ## Starter Prompts for Your Coding Agent
 
 Copy-paste any of these into your agent after cloning:
