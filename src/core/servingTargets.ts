@@ -20,6 +20,10 @@ const trayPositions: Vec3[] = [0, -0.7, 0.7].map((offset) =>
   [position[0] + pickup.x + offset, 1.298, position[2] + pickup.z],
 );
 
+const worktop: Vec3[] = [-0.95, -0.25, 0.45].map((offset) =>
+  [position[0] + offset, 1.196, position[2] - 2.51],
+);
+
 export function servingTargets(
   player: PlayerState,
   others: PlayerState[],
@@ -33,15 +37,17 @@ export function servingTargets(
   const canPlace = !tasting && menu.some((recipe) => recipe.name === player.heldItem);
   const inReach = ([sx, , sz]: Vec3) => Math.hypot(sx - x, sz - z) <= 1.85;
 
-  // Keep the local ticket centered for the camera and F shortcut. Other
-  // guests' tickets and unattended dishes use the remaining tray spaces.
+  // Placed dishes always keep their spots. A busy barista can stage
+  // tickets along the clear section of the worktop behind the tray.
+  const freeSpots = trayPositions.filter((_, i) => !settings[traySlots[i]]);
+  const ticketSpots = [...freeSpots, ...worktop];
   let index = 0;
   for (const guest of [player, ...others]) {
     const { order } = guest;
     if (order?.source !== "bar-counter" || order.direct || order.phase === "queued") continue;
     const recipe = menu.find((recipe) => recipe.name === order.item);
     if (!recipe) continue;
-    const spot = trayPositions[index++];
+    const spot = ticketSpots[index++];
     if (!spot) break;
     const own = guest === player;
     const preparing = order.phase === "preparing";
@@ -71,11 +77,9 @@ export function servingTargets(
     });
   }
 
-  for (const slot of traySlots) {
-    if (settings[slot] && trayPositions[index]) addSetting(slot, trayPositions[index++]);
+  for (const [i, slot] of traySlots.entries()) {
+    if (settings[slot] || trayPositions[i] === freeSpots[index]) addSetting(slot, trayPositions[i]);
   }
-  const free = traySlots.find((slot) => !settings[slot]);
-  if (free && trayPositions[index]) addSetting(free, trayPositions[index]);
   for (const [slot, spot] of Object.entries(servingSpots)) addSetting(slot, spot);
   return targets;
 }

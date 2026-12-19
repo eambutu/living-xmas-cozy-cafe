@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { PlayerState, Vec3 } from "../party/protocol";
-import { initialSettings, transfer } from "../party/servings";
+import { initialSettings, leaveOrder, transfer, traySlots } from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { haloOpacity, observeWorld, project } from "./world";
 
@@ -106,4 +106,18 @@ test("only one guest gets a serving and stale clicks cannot claim a replacement"
   const collect = { type: "take_order", owner: owner.id, id: "ticket" } as const;
   expect(transfer(collect, settings, player, owner)?.heldItem).toBe("Cinnamon Roll");
   expect(transfer(collect, settings, player, { ...owner, order: null })).toBeUndefined();
+});
+
+test("a full tray replenishes its next free spot with a departing guest's ticket", () => {
+  let settings = initialSettings();
+  for (const id of [...traySlots, "last"]) {
+    settings = leaveOrder(settings, { id, item: "Espresso", source: "bar-counter", phase: "ready" });
+  }
+  const guest: PlayerState = {
+    id: "pip", heldItem: null, role: null, position: [3, 0, -5], rotationY: 0,
+    name: "Pip", color: "#333333", hatColor: "#333333", joinedAt: 0,
+  };
+  const result = transfer({ type: "take_dish", slot: "tray", id: "tray" }, settings, guest)!;
+  expect(result.settings.tray?.id).toBe("last");
+  expect(result.settings["tray-left"]?.id).toBe("tray-left");
 });

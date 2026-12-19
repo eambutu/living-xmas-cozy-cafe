@@ -18,6 +18,17 @@ export type Settings = Record<string, Dish | null>;
 
 export const traySlots = ["tray", "tray-left", "tray-right"];
 
+// Keep abandoned servings on the tray in arrival order. Refill its front
+// three places from the same bounded room inventory as guests collect them.
+export function leaveOrder(settings: Settings, order: Order): Settings {
+  let slot = traySlots.find((slot) => !settings[slot]);
+  if (!slot) {
+    const backlog = Object.keys(settings).filter((key) => key.startsWith("waiting-"));
+    slot = backlog.length < 24 ? "waiting-" + crypto.randomUUID() : Object.keys(settings).find((key) => !settings[key]);
+  }
+  return slot ? { ...settings, [slot]: { id: order.id, item: order.item } } : settings;
+}
+
 export function initialSettings(): Settings {
   const settings: Settings = {
     "coffee-left": { id: "tea", item: "Matcha Latte" },
@@ -58,13 +69,19 @@ export function transfer(
     return { settings, heldItem: order.item, portionsLeft: undefined };
   }
   if (typeof action.slot !== "string" || !Object.hasOwn(settings, action.slot)) return;
+  if (action.slot.startsWith("waiting-")) return;
   const dish = settings[action.slot];
   if (action.type === "take_dish") {
     if (!dish || dish.id !== action.id || player.heldItem) return;
-    return {
-      settings: { ...settings, [action.slot]: null },
-      heldItem: dish.item, portionsLeft: dish.portionsLeft,
-    };
+    const next = { ...settings, [action.slot]: null };
+    if (traySlots.includes(action.slot)) {
+      const waiting = Object.keys(next).find((key) => key.startsWith("waiting-"));
+      if (waiting) {
+        next[action.slot] = next[waiting];
+        delete next[waiting];
+      }
+    }
+    return { settings: next, heldItem: dish.item, portionsLeft: dish.portionsLeft };
   }
 
   if (dish || !player.heldItem || !menu.has(player.heldItem)) return;

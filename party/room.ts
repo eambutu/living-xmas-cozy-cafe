@@ -1,4 +1,4 @@
-import { initialSettings, readyOrder, transfer, traySlots } from "./servings";
+import { initialSettings, leaveOrder, readyOrder, transfer } from "./servings";
 import {
   Server,
   routePartykitRequest,
@@ -257,11 +257,8 @@ export class CozyRoomServer extends Server<Env> {
   onClose(conn: Connection) {
     const order = readyOrder(this.players.get(conn.id)?.order);
     if (order && this.name === "tavern") {
-      const slot = traySlots.find((slot) => !this.settings[slot]);
-      if (slot) {
-        this.settings[slot] = { id: order.id, item: order.item };
-        this.broadcastMessage({ type: "serving_changed", settings: this.settings });
-      }
+      this.settings = leaveOrder(this.settings, order);
+      this.broadcastMessage({ type: "serving_changed", settings: this.settings });
     }
     if (this.players.delete(conn.id)) {
       this.broadcastMessage({ type: "player_left", id: conn.id });
