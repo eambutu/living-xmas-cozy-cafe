@@ -52,8 +52,8 @@ function TargetModel({ target }: { target: Target }) {
       const { height } = target.seat;
       // Room furniture is instanced. Give each cushion its own hit volume.
       return (
-        <mesh position={[0, height / 2, 0]}>
-          <cylinderGeometry args={[height < 0.75 ? 0.66 : 0.46, 0.4, height + 0.12, 12]} />
+        <mesh position={[0, height - 0.08, 0]}>
+          <cylinderGeometry args={[height < 0.75 ? 0.66 : 0.36, height < 0.75 ? 0.66 : 0.36, 0.24, 12]} />
           <meshBasicMaterial visible={false} />
         </mesh>
       );
