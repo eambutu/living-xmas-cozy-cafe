@@ -199,7 +199,7 @@ export function HudOverlay() {
         <button
           type="button"
           onClick={() => setActiveInteractableSlug(nearestInteractable.slug)}
-          className="pointer-events-auto absolute bottom-20 left-1/2 -translate-x-1/2 cursor-pointer rounded-full border border-[#f3d39c] bg-[#345042] px-4 py-2.5 text-sm font-medium whitespace-nowrap text-[#fff3d9] shadow-lg hover:bg-[#416b55] lg:bottom-6"
+          className="pointer-events-auto mb-3 self-center cursor-pointer rounded-full border border-[#f3d39c] bg-[#345042] px-4 py-2.5 text-sm font-medium whitespace-nowrap text-[#fff3d9] shadow-lg hover:bg-[#416b55] lg:absolute lg:bottom-6 lg:left-1/2 lg:mb-0 lg:-translate-x-1/2"
         >
           <kbd className="mr-1 rounded bg-[#fff1d8] px-1.5 py-0.5 text-[#345042]">E</kbd>{" "}
           {nearestInteractable.promptLabel ?? nearestInteractable.title}
