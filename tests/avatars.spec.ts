@@ -45,7 +45,8 @@ test("switch characters live, see another guest switch, and keep the selection o
   await expect(pip).toHaveAttribute("data-avatar-id", "honey-bear", { timeout: 15_000 });
   await expect.poll(() => isAvatarId(joins[0])).toBe(true);
   await expect(guest).toHaveAttribute("data-avatar-id", joins[0]!);
-  await page.getByRole("button", { name: /change character/ }).click();
+  await page.getByRole("button", { name: /change character/ }).press("Enter");
+  await expect(page.getByLabel("Display name")).toBeFocused();
   const picker = page.getByRole("group", { name: "Choose your character" });
   await expect(picker.getByRole("button")).toHaveCount(avatars.length);
 

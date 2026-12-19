@@ -22,7 +22,8 @@ function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
 export function CharacterPicker() {
   const { selfPlayer, updateProfile } = useWorldContext();
   const selected = resolveAvatar(selfPlayer.avatarId);
-  const [open, setOpen] = useState(false);
+  const [openedBy, setOpenedBy] = useState<"keyboard" | "pointer" | null>(null);
+  const open = openedBy !== null;
   const [name, setName] = useState("");
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,11 +31,11 @@ export function CharacterPicker() {
   useEffect(() => {
     if (!open) return;
     function dismiss(event: PointerEvent) {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+      if (!panel.current?.contains(event.target as Node)) setOpenedBy(null);
     }
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setOpen(false);
+        setOpenedBy(null);
         trigger.current?.focus();
       }
     }
@@ -54,9 +55,9 @@ export function CharacterPicker() {
         title="Click to rename"
         aria-label={`Rename ${selfPlayer.name} or change character`}
         aria-expanded={open}
-        onClick={() => {
+        onClick={(event) => {
           setName(selfPlayer.name);
-          setOpen(!open);
+          setOpenedBy(open ? null : event.detail === 0 ? "keyboard" : "pointer");
         }}
         className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3.5 pl-1.5 font-semibold shadow-lg backdrop-blur hover:bg-[#ffefd0]"
       >
@@ -73,11 +74,12 @@ export function CharacterPicker() {
             onSubmit={(event) => {
               event.preventDefault();
               if (name.trim() && name.trim() !== selfPlayer.name) updateProfile({ name: name.trim() });
-              setOpen(false);
+              setOpenedBy(null);
               trigger.current?.focus();
             }}
           >
             <input
+              autoFocus={openedBy === "keyboard"}
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={24}
