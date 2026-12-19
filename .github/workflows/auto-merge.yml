@@ -45,7 +45,10 @@ jobs:
                 !CONTENT_RE.test(f.filename) ||
                 (f.previous_filename && !CONTENT_RE.test(f.previous_filename)),
             );
-            const isContentOnly = files.length > 0 && nonContentFiles.length === 0;
+            const isContentOnly =
+              files.length > 0 &&
+              files.length === pr.changed_files &&
+              nonContentFiles.length === 0;
             const hadContentLabel = (pr.labels || []).some(
               (l) => l.name === "content-pr",
             );
