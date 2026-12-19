@@ -115,19 +115,19 @@ function GuestbookMesh({ isNear, openOverlay }: InteractableComponentProps) {
   });
 
   return (
-    <group
-      rotation={[0, -0.18, 0]}
-      onClick={(e) => {
-        e.stopPropagation();
-        openOverlay();
-      }}
-    >
-      {/* Soft grounded floor shadow matching the cafe furniture */}
+    <group rotation={[0, -0.18, 0]}>
+      {/* Soft grounded floor shadow matching the cafe furniture (non-interactive) */}
       <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.62, 18]} />
         <meshBasicMaterial color="#3c2218" transparent opacity={0.22} depthWrite={false} />
       </mesh>
 
+      <group
+        onClick={(e) => {
+          e.stopPropagation();
+          openOverlay();
+        }}
+      >
       {/* Stepped walnut base plinth with warm brass trim */}
       <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.74, 0.08, 0.62]} />
@@ -264,6 +264,7 @@ function GuestbookMesh({ isNear, openOverlay }: InteractableComponentProps) {
           Tavern Guestbook
         </button>
       </Html>
+      </group>
     </group>
   );
 }
