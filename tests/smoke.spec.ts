@@ -69,9 +69,9 @@ test("tavern 3D world boots cleanly with spatial chat and bar interaction", asyn
   const chatInput = page.getByLabel("Spatial chat");
   await chatInput.fill("Happy holidays from CI!");
   await chatInput.press("Enter");
-  await expect(
-    page.getByRole("log", { name: "Nearby spatial chat" }),
-  ).toContainText("Happy holidays from CI!");
+  const chatLog = page.getByRole("log", { name: "Nearby spatial chat" });
+  await expect(chatLog).toBeVisible();
+  await expect(chatLog.getByText("Happy holidays from CI!")).toBeVisible();
 
   // Wait for WebGL to paint a couple frames before screenshot
   await page.evaluate(

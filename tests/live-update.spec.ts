@@ -78,13 +78,13 @@ test("live update notice collapses rapid deploys and reloads player in place", a
   await page.clock.fastForward(30_000);
   const status = page.getByRole("status");
   await expect(status).toBeVisible();
-  await expect(status).toContainText("New in the cafe");
-  await expect(status).toContainText("Add snowy lantern patio");
+  await expect(status.getByText("New in the cafe")).toBeVisible();
+  await expect(status.getByText("Add snowy lantern patio")).toBeVisible();
 
   // Trigger a second rapid deploy poll (30s) and verify it collapses cleanly
   await page.clock.fastForward(30_000);
-  await expect(status).toContainText("Warm up cocoa steam");
-  await expect(status).not.toContainText("Add snowy lantern patio");
+  await expect(status.getByText("Warm up cocoa steam")).toBeVisible();
+  await expect(status.getByText("Add snowy lantern patio")).toHaveCount(0);
   await expect(
     status.getByRole("button", { name: "Reload in place" }),
   ).toHaveCount(1);
