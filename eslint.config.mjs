@@ -13,6 +13,7 @@ const eslintConfig = [
   {
     ignores: [
       ".next/**",
+      ".wrangler/**",
       ".partykit/**",
       "node_modules/**",
       "playwright-report/**",

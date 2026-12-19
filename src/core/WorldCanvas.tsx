@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Vector3 } from "three";
 import { Canvas } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { useWorldContext } from "./WorldProvider";
@@ -11,6 +12,7 @@ import type { PortalDefinition } from "@/sdk/types";
 
 function PortalMarker({ portal }: { portal: PortalDefinition }) {
   const { rooms, switchRoom, setActivePortalPrompt } = useWorldContext();
+  const projected = React.useMemo(() => new Vector3(), []);
   const targetExists = rooms.some((r) => r.slug === portal.targetRoomSlug);
 
   const handleClick = () => {
@@ -30,41 +32,54 @@ function PortalMarker({ portal }: { portal: PortalDefinition }) {
         handleClick();
       }}
     >
-      {/* Wooden doorway arch */}
-      <mesh position={[-0.9, 1.35, 0]} castShadow>
-        <boxGeometry args={[0.2, 2.7, 0.25]} />
-        <meshStandardMaterial color="#451a03" roughness={0.9} />
+      <mesh position={[0, 1.35, 0]} castShadow>
+        <boxGeometry args={[2.04, 2.86, 0.22]} />
+        <meshStandardMaterial color="#643622" />
       </mesh>
-      <mesh position={[0.9, 1.35, 0]} castShadow>
-        <boxGeometry args={[0.2, 2.7, 0.25]} />
-        <meshStandardMaterial color="#451a03" roughness={0.9} />
+      <mesh position={[0, 1.29, 0.12]}>
+        <boxGeometry args={[1.76, 2.58, 0.08]} />
+        <meshStandardMaterial color="#466350" />
       </mesh>
-      <mesh position={[0, 2.65, 0]} castShadow>
-        <boxGeometry args={[2.0, 0.22, 0.3]} />
-        <meshStandardMaterial color="#451a03" roughness={0.9} />
+      {[-1, 1].map((side) => (
+        <group key={side} position={[side * 0.374, 0, 0.169]}>
+          <mesh position={[0, 0.451, 0]}>
+            <boxGeometry args={[0.63, 0.57, 0.045]} />
+            <meshStandardMaterial color="#324d42" />
+          </mesh>
+          {[1.227, 2.036].map((y) => (
+            <mesh key={y} position={[0, y, 0]}>
+              <boxGeometry args={[0.669, 0.714, 0.026]} />
+              <meshStandardMaterial color="#96b3be" emissive={targetExists ? "#b47533" : "#3c4562"} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      <mesh position={[-0.73, 1.08, 0.24]}>
+        <sphereGeometry args={[0.091, 12, 8]} />
+        <meshStandardMaterial color="#e7b95e" />
       </mesh>
-      <mesh position={[0, 1.3, 0]}>
-        <planeGeometry args={[1.6, 2.4]} />
-        <meshStandardMaterial
-          color={targetExists ? "#f59e0b" : "#1e293b"}
-          emissive={targetExists ? "#b45309" : "#0f172a"}
-          emissiveIntensity={targetExists ? 0.5 : 0.25}
-          transparent
-          opacity={0.75}
-        />
-      </mesh>
-      <Html position={[0, 2.2, 0.2]} center distanceFactor={11} zIndexRange={[1, 0]}>
+      <Html
+        position={[0, 1.58, 0.25]}
+        center
+        zIndexRange={[3, 2]}
+        calculatePosition={(anchor, camera, size) => {
+          const point = projected.setFromMatrixPosition(anchor.matrixWorld).project(camera);
+          const x = ((point.x + 1) * size.width) / 2;
+          // Keep labels inside the frame while their door is still visible.
+          const visible = Math.abs(point.x) <= 1.06;
+          return [
+            visible ? Math.max(76, Math.min(size.width - 76, x)) : x + Math.sign(point.x) * 76,
+            ((1 - point.y) * size.height) / 2,
+          ];
+        }}
+      >
         <button
           type="button"
           onClick={handleClick}
-          className="cursor-pointer rounded-full border border-amber-300/40 bg-stone-950/90 px-3 py-1 text-xs font-medium text-amber-100 shadow-lg backdrop-blur hover:bg-amber-900/80 whitespace-nowrap"
+          title={targetExists ? portal.label : "Open PR prompt for " + portal.label}
+          className="cursor-pointer rounded-full border border-[#ffe4b4]/60 bg-[#41291e]/90 px-3 py-1.5 text-[11px] font-semibold text-[#fff3d9] shadow-lg transition hover:bg-[#78503a] whitespace-nowrap"
         >
-          {portal.label}
-          {!targetExists && (
-            <span className="ml-1.5 text-[10px] text-amber-400">
-              (Open PR)
-            </span>
-          )}
+          {portal.label} <span aria-hidden="true">↗</span>
         </button>
       </Html>
     </group>
@@ -84,18 +99,30 @@ function SceneContent() {
   } = useWorldContext();
 
   const RoomComp = activeRoom.Component;
+  // Let the canvas connect its event target before Drei attaches the DOM labels.
+  // Otherwise the first label can be lost when Html changes its portal target.
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
 
   return (
     <>
       <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
-      <ambientLight intensity={0.65} color={activeRoom.ambientColor ?? "#fde68a"} />
+      <ambientLight intensity={0.55} color={activeRoom.ambientColor ?? "#fde68a"} />
+      <hemisphereLight args={["#fff4e9", "#e7a882", 1.31]} />
       <directionalLight
-        position={[6, 12, 8]}
-        intensity={0.9}
-        color="#fffbeb"
+        position={[-5, 10, 4]}
+        intensity={1.52}
+        color="#ffe5bf"
+        shadow-camera-left={-10}
+        shadow-camera-right={10}
+        shadow-camera-top={10}
+        shadow-camera-bottom={-10}
+        shadow-normalBias={0.025}
+        shadow-bias={-0.0003}
         castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={1536}
+        shadow-mapSize-height={1536}
       />
 
       {/* Community / Seed Room */}
@@ -146,13 +173,10 @@ function SceneContent() {
 export function WorldCanvas() {
   return (
     <div className="h-full w-full" data-testid="world-canvas">
-      <Canvas
-        shadows
-        dpr={[1, 2]}
-        camera={{ position: [0, 7.2, 11.5], fov: 48 }}
-      >
+      <Canvas shadows="soft" flat dpr={[1, 1.5]} camera={{ position: [0, 8.4, 15.3], near: 0.5, fov: 27 }}>
         <SceneContent />
       </Canvas>
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(45,18,22,0.41)_100%)]" />
     </div>
   );
 }
