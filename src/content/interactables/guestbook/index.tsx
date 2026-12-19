@@ -116,127 +116,149 @@ function GuestbookMesh({ isNear, openOverlay }: InteractableComponentProps) {
 
   return (
     <group
-      rotation={[0, -0.45, 0]}
+      rotation={[0, -0.18, 0]}
       onClick={(e) => {
         e.stopPropagation();
         openOverlay();
       }}
     >
-      {/* Stepped oak base plinth */}
+      {/* Soft grounded floor shadow matching the cafe furniture */}
+      <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.62, 18]} />
+        <meshBasicMaterial color="#3c2218" transparent opacity={0.22} depthWrite={false} />
+      </mesh>
+
+      {/* Stepped walnut base plinth with warm brass trim */}
       <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.74, 0.08, 0.62]} />
-        <meshStandardMaterial color="#3b1f0b" roughness={0.9} />
+        <meshStandardMaterial color="#633827" roughness={0.86} />
       </mesh>
       <mesh position={[0, 0.11, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.56, 0.06, 0.46]} />
-        <meshStandardMaterial color="#4a2511" roughness={0.88} />
+        <meshStandardMaterial color="#7b4630" roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 0.145, 0]}>
+        <boxGeometry args={[0.58, 0.018, 0.48]} />
+        <meshStandardMaterial color="#ddaa58" roughness={0.4} metalness={0.45} />
       </mesh>
 
-      {/* Central wooden podium post & decorative collars */}
+      {/* Central walnut podium post with honey-wood collars */}
       <mesh position={[0, 0.56, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.24, 0.86, 0.22]} />
-        <meshStandardMaterial color="#5c2d0e" roughness={0.85} />
+        <boxGeometry args={[0.24, 0.84, 0.22]} />
+        <meshStandardMaterial color="#633827" roughness={0.82} />
       </mesh>
       <mesh position={[0, 0.2, 0]} castShadow>
         <boxGeometry args={[0.3, 0.05, 0.28]} />
-        <meshStandardMaterial color="#78350f" roughness={0.75} />
+        <meshStandardMaterial color="#965334" roughness={0.72} />
       </mesh>
-      <mesh position={[0, 0.96, 0]} castShadow>
+      <mesh position={[0, 0.95, 0]} castShadow>
         <boxGeometry args={[0.32, 0.06, 0.3]} />
-        <meshStandardMaterial color="#78350f" roughness={0.75} />
+        <meshStandardMaterial color="#cb8b51" roughness={0.65} />
       </mesh>
 
-      {/* Slanted wooden lectern & open leather-bound guestbook */}
+      {/* Slanted honey-chestnut lectern & open leather-bound guestbook */}
       <group position={[-0.04, 1.07, 0.02]} rotation={[0.26, 0, 0]}>
         {/* Lectern board */}
         <mesh castShadow receiveShadow>
-          <boxGeometry args={[0.76, 0.05, 0.54]} />
-          <meshStandardMaterial color="#78350f" roughness={0.65} />
+          <boxGeometry args={[0.78, 0.05, 0.54]} />
+          <meshStandardMaterial color="#cb8b51" roughness={0.6} />
         </mesh>
-        {/* Bottom book ledge */}
+        {/* Walnut frame trim & brass bottom book ledge */}
+        <mesh position={[0, -0.022, 0]} castShadow>
+          <boxGeometry args={[0.74, 0.025, 0.5]} />
+          <meshStandardMaterial color="#633827" roughness={0.8} />
+        </mesh>
         <mesh position={[0, 0.04, 0.25]} castShadow>
-          <boxGeometry args={[0.76, 0.04, 0.035]} />
-          <meshStandardMaterial color="#451a03" roughness={0.75} />
+          <boxGeometry args={[0.78, 0.036, 0.035]} />
+          <meshStandardMaterial color="#633827" roughness={0.72} />
+        </mesh>
+        <mesh position={[0, 0.06, 0.25]}>
+          <boxGeometry args={[0.78, 0.012, 0.038]} />
+          <meshStandardMaterial color="#ddaa58" roughness={0.38} metalness={0.5} />
         </mesh>
 
-        {/* Leather-bound guestbook cover & spine */}
+        {/* Deep pine leather-bound guestbook cover & walnut spine */}
         <mesh position={[-0.145, 0.038, 0]} rotation={[0, 0, -0.05]} castShadow>
           <boxGeometry args={[0.26, 0.018, 0.36]} />
-          <meshStandardMaterial color="#6b1d1d" roughness={0.7} />
+          <meshStandardMaterial color="#305944" roughness={0.68} />
         </mesh>
         <mesh position={[0.145, 0.038, 0]} rotation={[0, 0, 0.05]} castShadow>
           <boxGeometry args={[0.26, 0.018, 0.36]} />
-          <meshStandardMaterial color="#6b1d1d" roughness={0.7} />
+          <meshStandardMaterial color="#305944" roughness={0.68} />
         </mesh>
         <mesh position={[0, 0.034, 0]}>
           <boxGeometry args={[0.04, 0.02, 0.36]} />
-          <meshStandardMaterial color="#451a03" roughness={0.75} />
+          <meshStandardMaterial color="#633827" roughness={0.75} />
         </mesh>
 
-        {/* Open parchment pages */}
+        {/* Open cream washi-parchment pages */}
         <mesh position={[-0.135, 0.055, 0]} rotation={[0, 0, -0.06]} castShadow>
           <boxGeometry args={[0.23, 0.024, 0.32]} />
-          <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+          <meshStandardMaterial color="#fff3d7" roughness={0.82} />
         </mesh>
         <mesh position={[0.135, 0.055, 0]} rotation={[0, 0, 0.06]} castShadow>
           <boxGeometry args={[0.23, 0.024, 0.32]} />
-          <meshStandardMaterial color="#fde68a" roughness={0.85} />
+          <meshStandardMaterial color="#f5d9af" roughness={0.82} />
         </mesh>
 
-        {/* Red silk ribbon bookmark */}
+        {/* Vermilion silk ribbon bookmark */}
         <mesh position={[0.02, 0.069, 0.12]}>
           <boxGeometry args={[0.022, 0.006, 0.16]} />
-          <meshStandardMaterial color="#b91c1c" roughness={0.6} />
+          <meshStandardMaterial color="#b13d35" roughness={0.58} />
         </mesh>
 
-        {/* Small inkwell & feather quill */}
+        {/* Lacquered inkwell with brass collar & cream feather quill */}
         <mesh position={[0.31, 0.05, 0.14]} castShadow>
-          <cylinderGeometry args={[0.024, 0.03, 0.045, 8]} />
-          <meshStandardMaterial color="#1c1917" roughness={0.4} metalness={0.3} />
+          <cylinderGeometry args={[0.024, 0.03, 0.045, 10]} />
+          <meshStandardMaterial color="#342021" roughness={0.35} metalness={0.25} />
         </mesh>
-        <mesh position={[0.33, 0.13, 0.12]} rotation={[0.2, 0, -0.35]}>
+        <mesh position={[0.31, 0.074, 0.14]}>
+          <cylinderGeometry args={[0.026, 0.026, 0.01, 10]} />
+          <meshStandardMaterial color="#ddaa58" roughness={0.35} metalness={0.55} />
+        </mesh>
+        <mesh position={[0.33, 0.135, 0.12]} rotation={[0.2, 0, -0.35]}>
           <cylinderGeometry args={[0.005, 0.007, 0.18, 6]} />
-          <meshStandardMaterial color="#f5f5f4" roughness={0.7} />
+          <meshStandardMaterial color="#fff3d7" roughness={0.65} />
         </mesh>
       </group>
 
-      {/* Level side candle shelf & small flickering candle */}
-      <group position={[0.42, 0.99, -0.14]}>
+      {/* Level honey-wood side shelf & brass-saucer lantern candle */}
+      <group position={[0.43, 0.99, -0.14]}>
         <mesh castShadow receiveShadow>
-          <boxGeometry args={[0.2, 0.04, 0.2]} />
-          <meshStandardMaterial color="#5c2d0e" roughness={0.8} />
+          <boxGeometry args={[0.21, 0.04, 0.21]} />
+          <meshStandardMaterial color="#965334" roughness={0.75} />
         </mesh>
-        {/* Brass saucer */}
+        {/* Warm brass saucer */}
         <mesh position={[0, 0.03, 0]} castShadow>
-          <cylinderGeometry args={[0.07, 0.06, 0.02, 10]} />
-          <meshStandardMaterial color="#b45309" roughness={0.4} metalness={0.5} />
+          <cylinderGeometry args={[0.072, 0.06, 0.02, 12]} />
+          <meshStandardMaterial color="#ddaa58" roughness={0.38} metalness={0.5} />
         </mesh>
-        {/* Wax pillar */}
+        {/* Cream wax pillar */}
         <mesh position={[0, 0.11, 0]} castShadow>
           <cylinderGeometry args={[0.034, 0.038, 0.14, 10]} />
-          <meshStandardMaterial color="#fef3c7" roughness={0.7} />
+          <meshStandardMaterial color="#fff3d7" roughness={0.68} />
         </mesh>
-        {/* Glowing flame (emissive only, keeping tavern dynamic pointLights < 3) */}
+        {/* Glowing lantern-warm flame (emissive only, keeping tavern dynamic pointLights < 3) */}
         <mesh ref={flameRef} position={[0, 0.21, 0]}>
           <coneGeometry args={[0.024, 0.065, 7]} />
           <meshStandardMaterial
             ref={flameMatRef}
-            color="#fde047"
-            emissive="#f59e0b"
+            color="#fff5bf"
+            emissive="#ffb24e"
             emissiveIntensity={1.5}
             roughness={0.3}
           />
         </mesh>
       </group>
 
-      <Html position={[0, 1.85, 0]} center distanceFactor={10} zIndexRange={[1, 0]}>
+      <Html position={[0, 1.85, 0]} center zIndexRange={[4, 3]}>
         <button
           type="button"
           onClick={openOverlay}
-          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium shadow-lg backdrop-blur whitespace-nowrap transition ${
+          className={`cursor-pointer rounded-lg border px-3 py-1.5 font-serif text-sm font-semibold shadow-md whitespace-nowrap transition ${
             isNear
-              ? "border-amber-300 bg-amber-500 text-stone-950"
-              : "border-amber-200/30 bg-stone-950/85 text-amber-100 hover:bg-stone-900"
+              ? "border-white bg-[#fff3d6] text-[#513526]"
+              : "border-[#dbaa76] bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"
           }`}
         >
           Tavern Guestbook
@@ -423,11 +445,11 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   return (
-    <div className="rounded-2xl border border-amber-300/30 bg-stone-950/95 p-5 text-amber-50 shadow-2xl backdrop-blur">
+    <div className="rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold">Tavern Guestbook</h2>
-          <p className="text-xs text-stone-400">
+          <h2 className="font-serif text-xl font-bold">Tavern Guestbook</h2>
+          <p className="text-xs text-[#755d4d]">
             {totalSigned} {totalSigned === 1 ? "signature" : "signatures"} in
             the hearth ledger
           </p>
@@ -437,14 +459,14 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
             type="button"
             onClick={() => void guestbook.refresh()}
             disabled={guestbook.loading}
-            className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-stone-400 hover:bg-stone-800 hover:text-amber-100 disabled:opacity-50"
+            className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4] disabled:opacity-50"
           >
             Refresh
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-stone-400 hover:bg-stone-800 hover:text-amber-100"
+            className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
           >
             Close
           </button>
@@ -454,12 +476,12 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       {/* Sign the guestbook form */}
       <form
         onSubmit={handleSubmit}
-        className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-200/15 bg-stone-900/90 p-3"
+        className="mt-3 flex flex-col gap-2 rounded-xl border border-[#dfc79f] bg-[#f3e2c8] p-3"
       >
         <div className="flex items-center gap-2">
           <label
             htmlFor="guestbook-name"
-            className="text-[11px] font-medium text-amber-200/90"
+            className="text-[11px] font-medium text-[#5c3c28]"
           >
             Name
           </label>
@@ -470,7 +492,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
             onChange={(e) => setNameInput(e.target.value)}
             maxLength={MAX_NAME_LENGTH}
             placeholder={selfPlayer.name}
-            className="flex-1 rounded-lg border border-amber-200/20 bg-stone-950/90 px-2.5 py-1 text-xs text-amber-50 placeholder-stone-500 outline-none focus:border-amber-400"
+            className="flex-1 rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-1 text-xs text-[#432b21] placeholder-[#9b8270] outline-none focus:border-[#396049]"
           />
         </div>
 
@@ -480,13 +502,15 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
           maxLength={MAX_MESSAGE_LENGTH}
           rows={2}
           placeholder="Leave a cozy note for future guests..."
-          className="resize-none rounded-lg border border-amber-200/20 bg-stone-950/90 px-2.5 py-1.5 text-xs text-amber-50 placeholder-stone-500 outline-none focus:border-amber-400"
+          className="resize-none rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-1.5 text-xs text-[#432b21] placeholder-[#9b8270] outline-none focus:border-[#396049]"
         />
 
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-stone-400">
+          <span className="text-[11px] text-[#755d4d]">
             {justSigned ? (
-              <span className="text-emerald-300">Signed in the ledger!</span>
+              <span className="font-medium text-[#396049]">
+                Signed in the ledger!
+              </span>
             ) : (
               `${messageInput.length}/${MAX_MESSAGE_LENGTH}`
             )}
@@ -498,7 +522,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
               guestbook.saving ||
               messageInput.trim().length === 0
             }
-            className="cursor-pointer rounded-lg bg-amber-500 px-3 py-1 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="cursor-pointer rounded-lg bg-[#345042] px-3 py-1 text-xs font-semibold text-[#fff3da] transition hover:bg-[#45674f] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {guestbook.saving
               ? "Signing..."
@@ -509,31 +533,31 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
         </div>
 
         {(submitError ?? guestbook.error) && (
-          <p className="text-[11px] text-rose-300">
+          <p className="text-[11px] text-[#a6362e]">
             {submitError ?? guestbook.error}
           </p>
         )}
       </form>
 
       {/* Signed entries list */}
-      <div className="mt-3 border-t border-amber-200/10 pt-3">
+      <div className="mt-3 border-t border-[#e5cda8] pt-3">
         <div className="mb-1.5 flex items-center justify-between">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
             Recent Signatures ({entries.length})
           </p>
           {entries.length >= MAX_ENTRIES && (
-            <span className="text-[10px] text-stone-500">
+            <span className="text-[10px] text-[#8a705f]">
               Showing latest {MAX_ENTRIES}
             </span>
           )}
         </div>
 
         {guestbook.loading && entries.length === 0 ? (
-          <p className="py-4 text-center text-xs text-stone-400">
+          <p className="py-4 text-center text-xs text-[#755d4d]">
             Opening the leather-bound ledger...
           </p>
         ) : entries.length === 0 ? (
-          <p className="py-4 text-center text-xs text-stone-400">
+          <p className="py-4 text-center text-xs text-[#755d4d]">
             No signatures yet—be the first traveler to sign!
           </p>
         ) : (
@@ -541,17 +565,17 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
             {entries.map((entry) => (
               <div
                 key={entry.id}
-                className="rounded-lg border border-amber-200/10 bg-stone-900/80 px-2.5 py-2 text-xs"
+                className="rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-2 text-xs"
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <strong className="truncate text-amber-200">
+                  <strong className="truncate text-[#794326]">
                     {entry.name}
                   </strong>
-                  <span className="shrink-0 text-[10px] text-stone-500">
+                  <span className="shrink-0 text-[10px] text-[#8a705f]">
                     {formatTimestamp(entry.timestamp)}
                   </span>
                 </div>
-                <p className="mt-0.5 break-words leading-snug text-amber-50/90">
+                <p className="mt-0.5 break-words leading-snug text-[#432b21]">
                   {entry.message}
                 </p>
               </div>
@@ -568,8 +592,8 @@ export default defineInteractable({
   roomSlug: "tavern",
   title: "Tavern Guestbook",
   promptLabel: "Sign the guestbook",
-  position: [5.2, 0, -1.8],
-  interactionRadius: 2.6,
+  position: [0.35, 0, 3.05],
+  interactionRadius: 2.2,
   Component: GuestbookMesh,
   Overlay: GuestbookOverlay,
 });
