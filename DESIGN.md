@@ -8,7 +8,7 @@ This document describes the **House Style** of **Living Xmas Cozy Cafe**: the pr
 
 `DESIGN.md` is **soft guidance**, not a set of strict constraints.
 
-* **Hard guardrails live in [`AGENTS.md`](./AGENTS.md)**: locked paths, `@sdk`-only imports, security bans, slug rules, and `< 3` dynamic `pointLight`s per room (enforced by ESLint, `pnpm test:content`, and CI), plus anti-griefing and cozy-spirit rules (enforced in code review per [`REVIEW.md`](./REVIEW.md)).
+* **Hard guardrails live in [`AGENTS.md`](./AGENTS.md)** (checked by ESLint, `pnpm test:content`, CI, and code review per [`REVIEW.md`](./REVIEW.md)): locked paths, no `@/core/*` imports (use `@sdk`, allowlisted packages, or relative `src/content/` helpers), security bans, slug rules, `< 3` dynamic `pointLight`s per room, and anti-griefing / cozy-spirit rules.
 * **House Style lives here**: use these defaults so new props, rooms, and overlays blend naturally with the Hearth & Mug Tavern—and bend or break them deliberately when a room has its own identity (a glowing retro **Backroom Arcade**, a crisp **Snowy Town Square**, a quiet greenhouse, etc.).
 * **Aim for warmth and readability** over realism. Every room should feel inviting within two seconds of stepping through its doorway.
 
