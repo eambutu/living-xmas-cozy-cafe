@@ -19,7 +19,7 @@ flowchart LR
 
 - **Safe content PRs** touching only `src/content/rooms/**` or `src/content/interactables/**` are eligible for automated approval by Devin Review (`Cozy Vibe & Safety` + Autoapprover) once CI passes.
 - **Core engine & server paths** are locked via `CODEOWNERS` and require human maintainer review.
-- **Runtime resilience**: Every community module is wrapped in a 3D error boundary and can be toggled off instantly via the `/api/kill-switch` mechanism without redeploying.
+- **Runtime resilience**: Every community module is wrapped in a 3D error boundary and can be disabled for new/reloaded sessions via `DISABLED_CONTENT_SLUGS` (`/api/kill-switch`) without redeploying.
 
 ---
 
