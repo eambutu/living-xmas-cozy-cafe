@@ -70,7 +70,7 @@ const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-cent
 
 export function PlayerActions() {
   const {
-    selfPlayer, primary, interact, stand, seatWalk, nearestInteractable, activeInteractableSlug,
+    selfPlayer, primary, stand, seatWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
@@ -93,8 +93,14 @@ export function PlayerActions() {
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if (key === "e" && primary) interact(primary);
-      else if (key === "e" && seatId) stand();
+      if (key === "e" && primary) {
+        // The projected prompt can leave a narrow viewport before its
+        // target leaves proximity. Only dispatch E to a visible action.
+        const action = document.querySelector<HTMLButtonElement>('button[data-target][aria-keyshortcuts="E"]');
+        if (action?.dataset.target !== primary.id || !action.getClientRects().length ||
+          getComputedStyle(action).visibility !== "visible") return;
+        action.click();
+      } else if (key === "e" && seatId) stand();
       else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "f" && item) taste(item);
       else if (key === "f" && canCollect) collectOrder();
@@ -105,7 +111,7 @@ export function PlayerActions() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, collectOrder, item, nearestInteractable,
-    primary, interact, seatId, seatWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
+    primary, seatId, seatWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;

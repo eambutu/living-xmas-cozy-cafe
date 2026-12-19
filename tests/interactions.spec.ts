@@ -77,6 +77,20 @@ test("click a distant stool to walk over and sit with cocoa", async ({ page }) =
   await expect(stand).toBeHidden();
 });
 
+test("E only enters the arcade when its nearby doorway prompt is visible", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const world = await visit(page, [4.36, 0, -0.05]);
+  const door = world.locator('button[data-target="portal:to-arcade"]');
+  await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(door).toBeHidden();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(door).toBeInViewport();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+});
+
 for (const width of [1280, 390, 320]) {
   test.describe(width + "px", () => {
     const touch = width < 640;
