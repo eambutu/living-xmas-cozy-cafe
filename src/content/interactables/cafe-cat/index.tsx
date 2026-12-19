@@ -26,7 +26,6 @@ type PetStyle = "head-pat" | "ear-scritch" | "chin-rub";
 interface CatPetEvent {
   petterName: string;
   style: PetStyle;
-  totalPets: number;
 }
 
 const VALID_PET_STYLES = new Set<PetStyle>([
@@ -47,17 +46,9 @@ function parseCatPetEvent(payload: unknown): CatPetEvent | null {
   ) {
     return null;
   }
-  if (
-    typeof record.totalPets !== "number" ||
-    !Number.isFinite(record.totalPets) ||
-    record.totalPets < 0
-  ) {
-    return null;
-  }
   return {
     petterName,
     style: record.style as PetStyle,
-    totalPets: Math.floor(record.totalPets),
   };
 }
 
@@ -415,22 +406,19 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
 }
 
 function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
-  const { selfPlayer } = useWorld();
+  const { selfId, selfPlayer } = useWorld();
   const emit = useEmitRoomEvent(NAMESPACE);
   const petStats = usePersistentState<CafeCatStats>(NAMESPACE, "stats", {
     totalPets: 0,
   });
 
   const [lastEvent, setLastEvent] = useState<CatPetEvent | null>(null);
-  const [liveTotal, setLiveTotal] = useState<number>(0);
   const [coolingDown, setCoolingDown] = useState(
     () => performance.now() - lastLocalPetAt < PET_COOLDOWN_MS,
   );
-  const latestTotalRef = useRef<number>(0);
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const displayedTotal = Math.max(petStats.value.totalPets, liveTotal);
-  latestTotalRef.current = displayedTotal;
+  const displayedTotal = petStats.value.totalPets;
 
   useEffect(() => {
     const remaining = PET_COOLDOWN_MS - (performance.now() - lastLocalPetAt);
@@ -448,12 +436,17 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
     };
   }, []);
 
-  const handleRoomPet = useCallback((rawPayload: unknown) => {
-    const payload = parseCatPetEvent(rawPayload);
-    if (!payload) return;
-    setLastEvent(payload);
-    setLiveTotal((prev) => Math.max(prev, payload.totalPets));
-  }, []);
+  const handleRoomPet = useCallback(
+    (rawPayload: unknown, meta: { senderId: string; timestamp: number }) => {
+      const payload = parseCatPetEvent(rawPayload);
+      if (!payload) return;
+      setLastEvent(payload);
+      if (meta.senderId !== selfId) {
+        void petStats.refresh();
+      }
+    },
+    [selfId, petStats],
+  );
 
   useRoomEvent<unknown>(NAMESPACE, "pet", handleRoomPet);
 
@@ -471,13 +464,10 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
       cooldownTimerRef.current = null;
     }, PET_COOLDOWN_MS);
 
-    const nextTotal = latestTotalRef.current + 1;
-    latestTotalRef.current = nextTotal;
-    setLiveTotal(nextTotal);
+    const nextTotal = petStats.value.totalPets + 1;
     emit("pet", {
       petterName: selfPlayer.name,
       style,
-      totalPets: nextTotal,
     } satisfies CatPetEvent);
     void petStats.save({ totalPets: nextTotal });
   };
