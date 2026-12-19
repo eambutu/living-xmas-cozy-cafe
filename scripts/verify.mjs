@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+
+function runStep(name, command, args) {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: process.platform === "win32",
+      env: process.env,
+    });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+
+    child.on("close", (code) => {
+      const elapsedMs = Math.round(performance.now() - start);
+      resolve({
+        name,
+        ok: code === 0,
+        code: code ?? 1,
+        elapsedMs,
+        stdout: stdout.trim(),
+        stderr: stderr.trim(),
+      });
+    });
+  });
+}
+
+async function main() {
+  const totalStart = performance.now();
+
+  // Step 1: Regenerate content registry before parallel static checks
+  const gen = await runStep("generate:content", process.execPath, [
+    "scripts/generate-content-registry.mjs",
+  ]);
+  if (!gen.ok) {
+    console.error(`FAIL  ${gen.name} (${gen.elapsedMs}ms)`);
+    if (gen.stdout) console.error(gen.stdout);
+    if (gen.stderr) console.error(gen.stderr);
+    process.exit(gen.code);
+  }
+  if (gen.stdout) console.log(gen.stdout);
+
+  // Step 2: Run fast checks in parallel
+  const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  const checks = [
+    runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
+    runStep("typecheck:web", pnpmBin, ["exec", "tsc", "--noEmit"]),
+    runStep("typecheck:party", pnpmBin, [
+      "exec",
+      "tsc",
+      "-p",
+      "party/tsconfig.json",
+      "--noEmit",
+    ]),
+    runStep("lint", pnpmBin, ["exec", "eslint", "."]),
+  ];
+
+  const results = await Promise.all(checks);
+  const totalMs = Math.round(performance.now() - totalStart);
+
+  let failed = false;
+  for (const res of results) {
+    const tag = res.ok ? "PASS" : "FAIL";
+    console.log(`${tag}  ${res.name} (${res.elapsedMs}ms)`);
+    if (!res.ok) {
+      failed = true;
+      if (res.stdout) console.error(res.stdout);
+      if (res.stderr) console.error(res.stderr);
+    }
+  }
+
+  if (failed) {
+    console.error(`\n[verify] FAILED in ${(totalMs / 1000).toFixed(2)}s.`);
+    process.exit(1);
+  }
+
+  console.log(`\n[verify] All checks passed in ${(totalMs / 1000).toFixed(2)}s.`);
+}
+
+main();

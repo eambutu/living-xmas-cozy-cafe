@@ -24,6 +24,7 @@ import type {
   SpatialChatEntry,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
+import { consumeReloadSnapshot, saveReloadSnapshot } from "./reloadSnapshot";
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
@@ -56,6 +57,12 @@ type EventHandler = (
   meta: { senderId: string; timestamp: number },
 ) => void;
 
+export interface SpawnPose {
+  roomSlug: string;
+  position: Vec3;
+  rotationY: number;
+}
+
 export interface WorldContextValue {
   roomSlug: string;
   activeRoom: RoomDefinition;
@@ -64,6 +71,7 @@ export interface WorldContextValue {
   disabledSlugs: Set<string>;
   selfId: string;
   selfPlayer: PlayerState;
+  spawnPose: SpawnPose;
   players: Record<string, PlayerState>;
   connected: boolean;
   spatialChat: SpatialChatEntry[];
@@ -76,6 +84,7 @@ export interface WorldContextValue {
   setActivePortalPrompt: (portal: PortalDefinition | null) => void;
   nearestInteractable: InteractableDefinition | null;
   switchRoom: (slug: string) => void;
+  reloadInPlace: () => void;
   moveLocalPlayer: (position: Vec3, rotationY: number) => void;
   updateProfile: (patch: {
     name?: string;
@@ -152,19 +161,32 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   const [selfId, setSelfId] = useState<string>("local-guest");
   const [connected, setConnected] = useState(false);
 
-  const profileRef = useRef({
+  const localPlayerRef = useRef({
     name: "Guest",
     color: SWEATER_COLORS[0],
     hatColor: HAT_COLORS[0],
+    position: (activeRoom?.spawnPosition ?? [0, 0, 3]) as Vec3,
+    rotationY: 0,
+    heldItem: null as string | null,
+    role: null as string | null,
   });
+
+  const restoredPoseRef = useRef<SpawnPose | null>(null);
+  const didInitMountRef = useRef(false);
+
+  const [spawnPose, setSpawnPose] = useState<SpawnPose>(() => ({
+    roomSlug: defaultRoom?.slug ?? "tavern",
+    position: [...(defaultRoom?.spawnPosition ?? ([0, 0, 3] as Vec3))],
+    rotationY: 0,
+  }));
 
   const [players, setPlayers] = useState<Record<string, PlayerState>>(() => ({
     "local-guest": {
       id: "local-guest",
-      name: profileRef.current.name,
-      color: profileRef.current.color,
-      hatColor: profileRef.current.hatColor,
-      position: activeRoom?.spawnPosition ?? [0, 0, 3],
+      name: localPlayerRef.current.name,
+      color: localPlayerRef.current.color,
+      hatColor: localPlayerRef.current.hatColor,
+      position: localPlayerRef.current.position,
       rotationY: 0,
       heldItem: null,
       role: null,
@@ -172,12 +194,74 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     },
   }));
 
-  // Assign a friendly random guest handle & winter colors on client mount (avoids SSR hydration mismatch)
+  // Restore reload-in-place snapshot if present, otherwise assign a random guest handle & winter colors
   useEffect(() => {
+    if (didInitMountRef.current) return;
+    didInitMountRef.current = true;
+
+    const restored = consumeReloadSnapshot();
+    if (restored) {
+      const targetRoom =
+        ALL_ROOMS.find((r) => r.slug === restored.roomSlug) ?? defaultRoom;
+      const bounds = targetRoom?.bounds;
+      const clampedPos: Vec3 = bounds
+        ? [
+            Math.max(bounds.minX, Math.min(bounds.maxX, restored.position[0])),
+            restored.position[1],
+            Math.max(bounds.minZ, Math.min(bounds.maxZ, restored.position[2])),
+          ]
+        : [...restored.position];
+      const targetSlug = targetRoom?.slug ?? "tavern";
+      const pose: SpawnPose = {
+        roomSlug: targetSlug,
+        position: clampedPos,
+        rotationY: restored.rotationY,
+      };
+
+      localPlayerRef.current = {
+        name: restored.name,
+        color: restored.color,
+        hatColor: restored.hatColor,
+        position: [...clampedPos],
+        rotationY: restored.rotationY,
+        heldItem: restored.heldItem,
+        role: restored.role,
+      };
+      restoredPoseRef.current = pose;
+      setSpawnPose(pose);
+      if (targetSlug !== roomSlug) {
+        setRoomSlug(targetSlug);
+      }
+      setPlayers((prev) => {
+        const cur = prev["local-guest"];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          "local-guest": {
+            ...cur,
+            name: restored.name,
+            color: restored.color,
+            hatColor: restored.hatColor,
+            position: clampedPos,
+            rotationY: restored.rotationY,
+            heldItem: restored.heldItem,
+            role: restored.role,
+            joinedAt: Date.now(),
+          },
+        };
+      });
+      return;
+    }
+
     const nextName = `Guest-${Math.floor(100 + Math.random() * 900)}`;
     const nextColor = randomFrom(SWEATER_COLORS);
     const nextHat = randomFrom(HAT_COLORS);
-    profileRef.current = { name: nextName, color: nextColor, hatColor: nextHat };
+    localPlayerRef.current = {
+      ...localPlayerRef.current,
+      name: nextName,
+      color: nextColor,
+      hatColor: nextHat,
+    };
     setPlayers((prev) => {
       const cur = prev["local-guest"];
       if (!cur) return prev;
@@ -192,6 +276,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         },
       };
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [rawChat, setRawChat] = useState<SpatialChatMessage[]>([]);
@@ -207,6 +292,39 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   const socketRef = useRef<PartySocket | null>(null);
   const lastMoveSentRef = useRef<number>(0);
   const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
+  const pendingInteractableRef = useRef<{
+    slug: string;
+    roomSlug: string;
+  } | null>(null);
+
+  // Support deep-linking via ?room=<slug>&interactable=<slug> for testing & screenshot capture
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedInteractable = params.get("interactable");
+    const requestedRoom = params.get("room");
+
+    if (requestedInteractable) {
+      const target = ALL_INTERACTABLES.find(
+        (item) => item.slug === requestedInteractable,
+      );
+      if (target) {
+        pendingInteractableRef.current = {
+          slug: target.slug,
+          roomSlug: target.roomSlug,
+        };
+        if (target.roomSlug !== roomSlug) {
+          setRoomSlug(target.roomSlug);
+        }
+        return;
+      }
+    }
+
+    if (requestedRoom && ALL_ROOMS.some((r) => r.slug === requestedRoom)) {
+      setRoomSlug(requestedRoom);
+    }
+    // Intentionally run once on client mount to honor initial query params
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Fetch runtime kill-switch once on mount
   useEffect(() => {
@@ -215,7 +333,11 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { disabled?: string[] } | null) => {
         if (active && data?.disabled) {
-          setDisabledSlugs(new Set(data.disabled));
+          const disabled = new Set(data.disabled);
+          setDisabledSlugs(disabled);
+          setActiveInteractableSlug((cur) =>
+            cur && disabled.has(cur) ? null : cur,
+          );
         }
       })
       .catch(() => {
@@ -235,8 +357,30 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
   // Connect to PartyKit room whenever roomSlug changes
   useEffect(() => {
-    const spawn = activeRoom?.spawnPosition ?? ([0, 0, 3] as Vec3);
-    setActiveInteractableSlug(null);
+    const restoredForRoom =
+      restoredPoseRef.current?.roomSlug === activeRoom.slug
+        ? restoredPoseRef.current
+        : null;
+    if (restoredForRoom) {
+      restoredPoseRef.current = null;
+    }
+    const spawn: Vec3 = restoredForRoom
+      ? ([...restoredForRoom.position] as Vec3)
+      : ([...(activeRoom?.spawnPosition ?? ([0, 0, 3] as Vec3))] as Vec3);
+    const initialRotationY = restoredForRoom?.rotationY ?? 0;
+
+    localPlayerRef.current = {
+      ...localPlayerRef.current,
+      position: spawn,
+      rotationY: initialRotationY,
+    };
+    const pendingInteractable = pendingInteractableRef.current;
+    if (pendingInteractable && pendingInteractable.roomSlug === activeRoom.slug) {
+      pendingInteractableRef.current = null;
+      setActiveInteractableSlug(pendingInteractable.slug);
+    } else {
+      setActiveInteractableSlug(null);
+    }
     setActivePortalPrompt(null);
     setRawChat([]);
     setRoomState({});
@@ -250,13 +394,17 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
     sock.addEventListener("open", () => {
       setConnected(true);
+      const current = localPlayerRef.current;
       sock.send(
         JSON.stringify({
           type: "join",
-          name: profileRef.current.name,
-          color: profileRef.current.color,
-          hatColor: profileRef.current.hatColor,
-          position: spawn,
+          name: current.name,
+          color: current.color,
+          hatColor: current.hatColor,
+          position: current.position,
+          rotationY: current.rotationY,
+          heldItem: current.heldItem,
+          role: current.role,
         } satisfies ClientMessage),
       );
     });
@@ -277,20 +425,31 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         case "welcome": {
           setSelfId(msg.selfId);
           setPlayers((prev) => {
+            const current = localPlayerRef.current;
             const selfFallback: PlayerState = prev[msg.selfId] ?? {
               id: msg.selfId,
-              name: profileRef.current.name,
-              color: profileRef.current.color,
-              hatColor: profileRef.current.hatColor,
-              position: spawn,
-              rotationY: 0,
-              heldItem: null,
-              role: null,
+              name: current.name,
+              color: current.color,
+              hatColor: current.hatColor,
+              position: current.position,
+              rotationY: current.rotationY,
+              heldItem: current.heldItem,
+              role: current.role,
               joinedAt: Date.now(),
             };
             return { ...msg.players, [msg.selfId]: msg.players[msg.selfId] ?? selfFallback };
           });
-          setRawChat(msg.recentChat);
+          setRawChat(() => {
+            const seen = new Set<string>();
+            const deduped: SpatialChatMessage[] = [];
+            for (const entry of msg.recentChat) {
+              if (!seen.has(entry.id)) {
+                seen.add(entry.id);
+                deduped.push(entry);
+              }
+            }
+            return deduped;
+          });
           setRoomState(msg.roomState);
           break;
         }
@@ -311,7 +470,10 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           break;
         }
         case "chat": {
-          setRawChat((prev) => [...prev.slice(-29), msg.message]);
+          setRawChat((prev) => {
+            if (prev.some((m) => m.id === msg.message.id)) return prev;
+            return [...prev.slice(-29), msg.message];
+          });
           break;
         }
         case "ns_state_updated": {
@@ -347,33 +509,37 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   }, [activeRoom.slug, activeRoom.spawnPosition]);
 
   const selfPlayer: PlayerState = useMemo(() => {
+    const current = localPlayerRef.current;
     return (
       players[selfId] ?? {
         id: selfId,
-        name: profileRef.current.name,
-        color: profileRef.current.color,
-        hatColor: profileRef.current.hatColor,
-        position: activeRoom.spawnPosition,
-        rotationY: 0,
-        heldItem: null,
-        role: null,
+        name: current.name,
+        color: current.color,
+        hatColor: current.hatColor,
+        position: current.position,
+        rotationY: current.rotationY,
+        heldItem: current.heldItem,
+        role: current.role,
         joinedAt: Date.now(),
       }
     );
-  }, [players, selfId, activeRoom.spawnPosition]);
+  }, [players, selfId]);
 
   const moveLocalPlayer = useCallback(
     (position: Vec3, rotationY: number) => {
+      localPlayerRef.current.position = [...position];
+      localPlayerRef.current.rotationY = rotationY;
       setPlayers((prev) => {
+        const current = localPlayerRef.current;
         const cur = prev[selfId] ?? {
           id: selfId,
-          name: profileRef.current.name,
-          color: profileRef.current.color,
-          hatColor: profileRef.current.hatColor,
+          name: current.name,
+          color: current.color,
+          hatColor: current.hatColor,
           position,
           rotationY,
-          heldItem: null,
-          role: null,
+          heldItem: current.heldItem,
+          role: current.role,
           joinedAt: Date.now(),
         };
         return {
@@ -393,8 +559,14 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = useCallback(
     (patch: { name?: string; heldItem?: string | null; role?: string | null }) => {
-      if (patch.name) {
-        profileRef.current.name = patch.name.trim().slice(0, 24) || "Guest";
+      if (patch.name !== undefined) {
+        localPlayerRef.current.name = patch.name.trim().slice(0, 24) || "Guest";
+      }
+      if (patch.heldItem !== undefined) {
+        localPlayerRef.current.heldItem = patch.heldItem;
+      }
+      if (patch.role !== undefined) {
+        localPlayerRef.current.role = patch.role;
       }
       setPlayers((prev) => {
         const cur = prev[selfId];
@@ -403,7 +575,8 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           [selfId]: {
             ...cur,
-            name: patch.name !== undefined ? profileRef.current.name : cur.name,
+            name:
+              patch.name !== undefined ? localPlayerRef.current.name : cur.name,
             heldItem:
               patch.heldItem !== undefined ? patch.heldItem : cur.heldItem,
             role: patch.role !== undefined ? patch.role : cur.role,
@@ -488,12 +661,32 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
   const switchRoom = useCallback(
     (slug: string) => {
-      if (rooms.some((r) => r.slug === slug)) {
-        setRoomSlug(slug);
-      }
+      const target = rooms.find((r) => r.slug === slug);
+      if (!target) return;
+      restoredPoseRef.current = null;
+      setSpawnPose({
+        roomSlug: target.slug,
+        position: [...target.spawnPosition],
+        rotationY: 0,
+      });
+      setRoomSlug(slug);
     },
     [rooms],
   );
+
+  const reloadInPlace = useCallback(() => {
+    saveReloadSnapshot({
+      roomSlug: activeRoom.slug,
+      position: selfPlayer.position,
+      rotationY: selfPlayer.rotationY,
+      name: selfPlayer.name,
+      color: selfPlayer.color,
+      hatColor: selfPlayer.hatColor,
+      heldItem: selfPlayer.heldItem,
+      role: selfPlayer.role,
+    });
+    window.location.reload();
+  }, [activeRoom.slug, selfPlayer]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -554,6 +747,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     disabledSlugs,
     selfId,
     selfPlayer,
+    spawnPose,
     players,
     connected,
     spatialChat,
@@ -566,6 +760,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     setActivePortalPrompt,
     nearestInteractable,
     switchRoom,
+    reloadInPlace,
     moveLocalPlayer,
     updateProfile,
     sendChat,

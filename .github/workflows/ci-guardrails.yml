@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ci-guardrails-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   path-guardrail:
     if: github.event_name == 'pull_request'
@@ -25,17 +29,21 @@ jobs:
           FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
           echo "Changed files:"
           echo "$FILES"
-          NON_CONTENT=$(echo "$FILES" | grep -Ev '^src/content/(rooms|interactables)/' || true)
+          if [ -z "$FILES" ]; then
+            echo "content_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NON_CONTENT=$(echo "$FILES" | grep -Ev '^src/content/(rooms|interactables)/[a-z0-9-]{2,48}/' || true)
           if [ -n "$NON_CONTENT" ]; then
             echo "content_only=false" >> "$GITHUB_OUTPUT"
             echo "::notice::PR modifies locked files outside src/content/ — human maintainer review required."
             echo "$NON_CONTENT"
           else
             echo "content_only=true" >> "$GITHUB_OUTPUT"
-            echo "All changes are inside src/content/ (eligible for Autoapprover)."
+            echo "All changes are inside src/content/ (eligible for Autoapprover & auto-merge)."
           fi
 
-  build-and-smoke:
+  fast-checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,17 +60,57 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
-        run: pnpm typecheck
+      - name: Content contract, Typecheck & Lint (parallel)
+        run: pnpm verify
 
-      - name: Security & Code Lint
-        run: pnpm lint
+  build-and-smoke:
+    needs: [fast-checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
 
       - name: Production Build
         run: pnpm build
 
+      - name: Read Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
       - name: Install Playwright Chromium
-        run: pnpm exec playwright install chromium --with-deps
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm exec playwright install chromium --with-deps
+          else
+            pnpm exec playwright install-deps chromium
+          fi
 
       - name: WebGL Smoke Test
         run: pnpm test:smoke
@@ -73,4 +121,5 @@ jobs:
         with:
           name: tavern-smoke-screenshot
           path: smoke-screenshots/
+          retention-days: 7
           if-no-files-found: ignore

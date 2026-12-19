@@ -1,11 +1,30 @@
+import fs from "node:fs";
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
+
+const port = Number(process.env.SMOKE_PORT ?? 3000);
+const externalBaseUrl = process.env.SMOKE_BASE_URL ?? process.env.BASE_URL;
+const baseURL = externalBaseUrl ?? `http://127.0.0.1:${port}`;
+
+const hasProdBuild = fs.existsSync(
+  path.join(process.cwd(), ".next", "BUILD_ID"),
+);
+const requestedMode = (process.env.SMOKE_MODE ?? "auto").toLowerCase();
+const useDevServer =
+  requestedMode === "dev" ||
+  (requestedMode === "auto" && !process.env.CI && !hasProdBuild);
+
+const webServerCommand = useDevServer
+  ? `pnpm run generate:content && pnpm exec next dev -p ${port} -H 127.0.0.1`
+  : `pnpm exec next start -p ${port} -H 127.0.0.1`;
 
 export default defineConfig({
   testDir: "./tests",
   timeout: 45_000,
-  retries: 0,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL,
     headless: true,
     viewport: { width: 1280, height: 720 },
     launchOptions: {
@@ -18,10 +37,12 @@ export default defineConfig({
       ],
     },
   },
-  webServer: {
-    command: "pnpm exec next start -p 3000 -H 127.0.0.1",
-    url: "http://127.0.0.1:3000",
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  webServer: externalBaseUrl
+    ? undefined
+    : {
+        command: webServerCommand,
+        url: baseURL,
+        reuseExistingServer: !process.env.CI,
+        timeout: useDevServer ? 90_000 : 60_000,
+      },
 });

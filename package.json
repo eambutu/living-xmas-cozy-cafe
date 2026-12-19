@@ -11,7 +11,11 @@
     "typecheck": "pnpm run generate:content && tsc --noEmit && tsc -p party/tsconfig.json --noEmit",
     "lint": "eslint .",
     "generate:content": "node scripts/generate-content-registry.mjs",
-    "test:smoke": "playwright test"
+    "test:content": "node scripts/validate-content.mjs",
+    "verify": "node scripts/verify.mjs",
+    "test:smoke": "playwright test",
+    "test:smoke:dev": "SMOKE_MODE=dev playwright test",
+    "screenshot:content": "node scripts/capture-content-screenshots.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.6",
