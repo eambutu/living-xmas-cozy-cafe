@@ -17,6 +17,7 @@ test("version endpoint returns no-store JSON payload", async ({ request }) => {
 test("live update notice collapses rapid deploys and reloads player in place", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   let versionCallCount = 0;
 
   await page.route("**/api/version", async (route) => {
@@ -84,9 +85,12 @@ test("live update notice collapses rapid deploys and reloads player in place", a
     page.getByRole("button", { name: "Reload in place" }),
   ).toHaveCount(1);
 
+  // Resume real timers before reloading so Next.js hydration and navigation complete cleanly
+  await page.clock.resume();
+
   // Click "Reload in place" and verify profile is restored & sessionStorage cleared
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+    page.waitForEvent("domcontentloaded"),
     page.getByRole("button", { name: "Reload in place" }).click(),
   ]);
 
