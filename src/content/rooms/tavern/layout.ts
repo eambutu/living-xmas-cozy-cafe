@@ -37,7 +37,7 @@ export function origin({ x, z }: { x: number; z: number }): Vec3 {
   return [x, 0, z];
 }
 
-function offset(center: { x: number; z: number; rotationY: number }, right: number, front: number) {
+export function offset(center: { x: number; z: number; rotationY: number }, right: number, front: number) {
   const cos = Math.cos(center.rotationY);
   const sin = Math.sin(center.rotationY);
   return { x: center.x + cos * right + sin * front, z: center.z - sin * right + cos * front };

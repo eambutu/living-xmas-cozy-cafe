@@ -1,4 +1,5 @@
-export type Sound = "arrival" | "chat" | "door" | "brew" | "serve" | "pickup" | "sit" | "stand" | "sip" | "bite";
+export type Sound = "arrival" | "chat" | "door" | "brew" | "serve" | "pickup" | "sit" | "stand" | "sip" | "bite"
+  | "blow" | "brass" | "light";
 
 // Bake the embers and irregular bursts into one reusable loop. No timers or
 // per-crackle nodes, even when the browser throttles background tabs.
@@ -206,6 +207,22 @@ export function createSoundEffects() {
           break;
         case "pickup":
           clink(0.007);
+          break;
+        case "blow":
+          rustle(660, 0, 0.58, 0.075, 0.09);
+          rustle(1430, 0.04, 0.34, 0.034, 0.06);
+          rustle(4250, 0.21, 0.23, 0.014);
+          break;
+        case "brass":
+          note(920, 0, 0.38, 0.011);
+          note(2310, 0, 0.19, 0.005);
+          note(1410, 0.04, 0.28, 0.006);
+          break;
+        case "light":
+          rustle(3950, 0, 0.06, 0.043, 0.002);
+          note(1700, 0.025, 0.065, 0.01, 900);
+          rustle(870, 0.05, 0.32, 0.056, 0.04);
+          rustle(310, 0.08, 0.63, 0.09, 0.09);
           break;
         case "sit":
           rustle(420, 0, 0.43, 0.065, 0.08);

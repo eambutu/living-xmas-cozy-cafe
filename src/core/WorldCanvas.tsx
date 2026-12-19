@@ -6,6 +6,7 @@ import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
+import { Candle, CandleTextures, LighterStand } from "@/content/rooms/tavern/Candles";
 import { useCafeStyle } from "@/content/rooms/tavern/style";
 import { WorldTargets } from "./WorldTargets";
 import type { Target } from "./interactions";
@@ -44,8 +45,12 @@ function PortalMarker({ targetExists }: { targetExists: boolean }) {
 }
 
 function TargetModel({ target }: { target: Target }) {
-  const { nearestInteractable, activeInteractableSlug, activePortalPrompt, setActiveInteractableSlug } = useWorldContext();
+  const { candleTimes, nearestInteractable, activeInteractableSlug, activePortalPrompt, setActiveInteractableSlug } = useWorldContext();
   switch (target.kind) {
+    case "candle":
+      return <Candle height={target.height} burning={target.burning} changedAt={candleTimes[target.wick]} />;
+    case "lighter":
+      return <LighterStand available={target.available} />;
     case "portal":
       return <PortalMarker targetExists={target.built} />;
     case "seat": {
@@ -126,13 +131,14 @@ function SceneContent() {
   const morning = activeRoom.slug === "tavern" && style === "morning";
   const holiday = activeRoom.slug === "tavern" && style === "holiday";
   const RoomComp = activeRoom.Component;
+  const Textures = activeRoom.slug === "tavern" ? CandleTextures : React.Fragment;
   // Let the canvas connect its event target before Drei attaches the DOM labels.
   // Otherwise the first label can be lost when Html changes its portal target.
   const eventTarget = useThree((state) => state.events.connected);
   if (!eventTarget) return null;
 
   return (
-    <>
+    <Textures>
       <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
       <ambientLight intensity={morning ? 0.78 : 0.55} color={morning ? "#fffdf3" : activeRoom.ambientColor ?? "#fde68a"} />
       <hemisphereLight args={morning ? ["#f1fcff", "#ffdcb3", 1.6] : ["#fff4e9", "#e7a882", holiday || evening ? 0.92 : 1.31]} />
@@ -173,7 +179,7 @@ function SceneContent() {
       </group>
 
       <LocalPlayerController />
-    </>
+    </Textures>
   );
 }
 

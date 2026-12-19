@@ -92,13 +92,6 @@ export function wreath(m: Model) {
   m.add("ball", brass, [0, -0.5, 0.24], [0.095, 0.092, 0.08]);
 }
 
-export function candle(m: Model, x: number, y: number, z: number, h: number) {
-  m.add("drum", brass, [x, y + 0.02, z], [0.14, 0.04, 0.14]);
-  m.add("drum", cream, [x, y + h / 2, z], [0.09, h, 0.09]);
-  m.add("bulb", "#fffabf", [x, y + h + 0.08, z], [0.042, 0.094, 0.042]);
-  m.add("haze", "#ff9934", [x, y + h + 0.1, z + 0.05], [0.94, 1.1, 1], [-0.395, 0, 0]);
-}
-
 export function fireplace(m: Model) {
   m.shadow(0, 0, 4.2, 2.4);
   m.add("box", "#662b25", [0, 1.22, -0.25], [2.53, 2.44, 0.86]);
@@ -123,8 +116,6 @@ export function fireplace(m: Model) {
   m.add("box", honey, [0, 2.453, 0.12], [2.9, 0.061, 1.34]);
   m.group([0, 3.39, 0.44], 0, () => wreath(m));
   for (const sign of [-1, 1]) {
-    candle(m, sign * 1.13, 2.49, 0.41, 0.45);
-    candle(m, sign * 0.855, 2.49, 0.53, 0.29);
     m.rod(walnut, [sign * 0.68, 0.31, 0.82], [-sign * 0.51, 0.51, 0.47], 0.126);
   }
   for (let i = -3; i <= 3; i++) {

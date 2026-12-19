@@ -34,6 +34,7 @@ import { useTavernAudio } from "./useTavernAudio";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
+import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useLocalPlayer } from "./useLocalPlayer";
 
 const HEARING_RADIUS = 12;
@@ -109,6 +110,7 @@ export interface WorldContextValue {
   nowTick: number;
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
+  candleTimes: Record<string, number>;
   roomState: Record<string, Record<string, unknown>>;
   activeInteractableSlug: string | null;
   overlaySection?: string;
@@ -215,6 +217,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const [roomState, setRoomState] = useState<
     Record<string, Record<string, unknown>>
   >({});
+  const [candleTimes, setCandleTimes] = useState<Record<string, number>>({});
+  const candles = (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles;
   const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
   const [overlaySection, setOverlaySection] = useState<string>();
   const setActiveInteractableSlug = useCallback((slug: string | null, section?: string) => {
@@ -279,6 +283,20 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     roomSlug: room?.slug, fireplace, soundMuted, selfPlayer, others, tasting, consumables,
   });
 
+  // Time effects from receipt, independent of server clock and latency.
+  // Welcome snapshots restore the wicks silently, without replaying smoke.
+  const candleEffect = useCallback((action: CandleAction, sender: string) => {
+    const now = performance.now();
+    if (action.kind === "light" || action.kind === "blow") {
+      setCandleTimes((prev) => ({ ...prev, [action.id]: now, spark: action.kind === "light" ? now : prev.spark }));
+    } else {
+      setCandleTimes((prev) => ({ ...prev, spark: -Infinity }));
+    }
+    if (sender === localPlayer.current.id) {
+      sounds.current?.play(action.kind === "light" || action.kind === "blow" ? action.kind : "brass");
+    }
+  }, [localPlayer, sounds]);
+
   // Apply preferences after local defaults (including the legacy avatar key)
   // and before enterRoom restores any one-shot reload snapshot or joins.
   useEffect(() => {
@@ -331,6 +349,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setActivePortalPrompt(null);
     setRawChat([]);
     setRoomState({});
+    setCandleTimes({});
     setConnected(false);
   }, [disabledSlugs, resetRoom, setActiveInteractableSlug]);
 
@@ -379,8 +398,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
-      welcomed = false;
       setConnected(false);
+      if (!welcomed) return;
+      welcomed = false;
+      setRoomState((prev) => {
+        const state = prev.tavern?.candles as CandleState | undefined;
+        if (!state?.holder) return prev;
+        return { ...prev, tavern: { ...prev.tavern, candles: { ...state, holder: null } } };
+      });
       setOthers({});
     });
 
@@ -408,6 +433,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           });
           setRawChat(history);
           welcomed = true;
+          setCandleTimes({});
           setRoomState(msg.roomState);
           break;
         }
@@ -452,6 +478,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           break;
         }
         case "ns_state_updated": {
+          if (msg.candleAction) candleEffect(msg.candleAction, msg.senderId);
           setRoomState((prev) => ({
             ...prev,
             [msg.namespace]: {
@@ -484,7 +511,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close();
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, candleEffect]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -510,6 +537,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
+      if (namespace === "tavern" && key === "candles") return;
       // Optimistic local update
       setRoomState((prev) => ({
         ...prev,
@@ -624,12 +652,28 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const { targets, primary, nearestInteractable } = useMemo(() => interactionTargets(
     selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
-  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect]);
+    activeRoom.slug === "tavern" ? candles : undefined, fireplace,
+  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, candles, fireplace]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt) return;
     seatWalk.current = null;
     switch (target.kind) {
+      case "candle":
+      case "lighter": {
+        const { action } = target;
+        if (!action) return;
+        if (socketRef.current?.readyState === WebSocket.OPEN) {
+          sendSocket({ type: "candle", action });
+        } else {
+          // A solo, offline visit uses the same rules until the next welcome.
+          const next = changeCandles(candles, selfId, action);
+          if (next === candles) return;
+          setRoomState((prev) => ({ ...prev, tavern: { ...prev.tavern, candles: next } }));
+          candleEffect(action, selfId);
+        }
+        break;
+      }
       case "seat": {
         if (target.occupied) return;
         if (localPlayer.current.seatId) stand();
@@ -650,7 +694,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         collectOrder();
         break;
     }
-  }, [activeInteractableSlug, activePortalPrompt, collectOrder, floor, localPlayer, setActiveInteractableSlug, sit, stand, switchRoom]);
+  }, [
+    activeInteractableSlug, activePortalPrompt, collectOrder, floor, localPlayer, setActiveInteractableSlug,
+    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect,
+  ]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.
   if (!room) return null;
@@ -672,6 +719,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     soundMuted,
     setSoundMuted,
     roomState,
+    candleTimes,
     activeInteractableSlug,
     overlaySection,
     panelOnLeft: selfPlayer.position[0] > (floor.bounds.minX + floor.bounds.maxX) / 2,

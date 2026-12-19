@@ -12,6 +12,7 @@ import type {
   SpatialChatMessage,
   Vec3,
 } from "./protocol";
+import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
@@ -130,6 +131,7 @@ export interface Env {
 }
 
 export class CozyRoomServer extends Server<Env> {
+  private candles = initialCandles;
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
@@ -231,6 +233,19 @@ export class CozyRoomServer extends Server<Env> {
     return true;
   }
 
+  private handleCandle(senderId: string, action: CandleAction) {
+    const next = changeCandles(this.candles, senderId, action);
+    if (next === this.candles) return;
+    this.candles = next;
+    this.broadcastMessage({
+      type: "ns_state_updated", namespace: "tavern", key: "candles",
+      senderId, value: next,
+      candleAction: action.kind === "blow" || action.kind === "light"
+        ? { kind: action.kind, id: action.id }
+        : { kind: action.kind },
+    });
+  }
+
   onConnect(conn: Connection) {
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) {
@@ -240,6 +255,11 @@ export class CozyRoomServer extends Server<Env> {
     const roomStateObj: Record<string, Record<string, unknown>> = {};
     for (const [ns, data] of this.roomState.entries()) {
       roomStateObj[ns] = data;
+    }
+
+    // Publish through room live state, but never persist a connection ID.
+    if (this.name === "tavern") {
+      roomStateObj.tavern = { ...roomStateObj.tavern, candles: this.candles };
     }
 
     this.send(conn, {
@@ -252,6 +272,7 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   onClose(conn: Connection) {
+    if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" });
     if (this.players.delete(conn.id)) {
       this.broadcastMessage({ type: "player_left", id: conn.id });
     }
@@ -447,7 +468,14 @@ export class CozyRoomServer extends Server<Env> {
         break;
       }
 
+      case "candle": {
+        if (this.name !== "tavern" || !this.players.has(sender.id) || !this.checkEventRateLimit(sender.id)) return;
+        this.handleCandle(sender.id, msg.action);
+        break;
+      }
+
       case "ns_state_set": {
+        if (msg.namespace === "tavern" && msg.key === "candles") return;
         if (!this.checkEventRateLimit(sender.id)) return;
         if (
           typeof msg.namespace !== "string" ||

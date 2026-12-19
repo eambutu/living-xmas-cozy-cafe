@@ -56,7 +56,7 @@ export function usePainting(create: () => THREE.Texture) {
   return texture;
 }
 
-function falloff() {
+export function falloff() {
   return paint(128, 128, (c) => {
     const light = c.createRadialGradient(64, 64, 0, 64, 64, 64);
     light.addColorStop(0, "#fff");

@@ -1,4 +1,6 @@
 import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Vec3 } from "@/sdk/types";
+import { candleTargets, type CandleTarget } from "./candleTargets";
+import type { CandleState } from "../../party/candles";
 import { SEAT_REACH } from "./floor";
 
 export type Target = {
@@ -11,6 +13,7 @@ export type Target = {
   | { kind: "portal"; portal: PortalDefinition; built: boolean }
   | { kind: "object"; item: InteractableDefinition }
   | { kind: "pickup" }
+  | CandleTarget
 );
 
 function objectLabel(item: InteractableDefinition, player: PlayerState, guests: PlayerState[]) {
@@ -35,6 +38,8 @@ export function interactionTargets(
   rooms: { slug: string }[],
   items: InteractableDefinition[],
   canCollect: boolean,
+  candles: CandleState | undefined,
+  hearth: boolean,
 ) {
   const targets: Target[] = [];
   let primary: Target | null = null;
@@ -42,11 +47,11 @@ export function interactionTargets(
   let nearestInteractable: InteractableDefinition | null = null;
   let closestObject = Infinity;
   const [x, y, z] = player.position;
-  function add(target: Target) {
+  function add(target: Target, floorDistance?: number) {
     targets.push(target);
     if (!target.nearby) return;
     const [tx, ty, tz] = target.position;
-    const distance = Math.hypot(tx - x, ty - y, tz - z);
+    const distance = floorDistance ?? Math.hypot(tx - x, ty - y, tz - z);
     if (distance < closest) {
       closest = distance;
       primary = target;
@@ -94,6 +99,16 @@ export function interactionTargets(
         position: [ix + (item.pickup?.x ?? 0), iy, iz + (item.pickup?.z ?? 0)],
         label: "Pick up · " + player.order.item,
       });
+    }
+  }
+  if (candles) {
+    for (const prop of candleTargets(items, hearth, candles, player.id)) {
+      // Rank a wick by its footprint, even on a high mantel.
+      const distance = Math.hypot(prop.position[0] - x, prop.position[2] - z);
+      // Once picked up the HUD handles returns. Keep the empty stand
+      // clickable, without letting its prompt cover the neighboring wick.
+      const emptyStand = prop.kind === "lighter" && !prop.available;
+      add({ ...prop, nearby: !emptyStand && distance <= 1.85 }, distance);
     }
   }
   return { targets, primary, nearestInteractable };

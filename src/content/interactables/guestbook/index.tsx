@@ -121,21 +121,12 @@ function formatTimestamp(timestamp: number): string {
 }
 
 function GuestbookMesh() {
-  const flameRef = useRef<THREE.Mesh>(null);
-  const flameMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const leafRef = useRef<THREE.Group>(null);
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     if (leafRef.current) {
       leafRef.current.rotation.z = 0.11 + 0.04 * Math.sin(t * 1.6);
-    }
-    const flicker = 0.9 + Math.sin(t * 9.5) * 0.08 + Math.cos(t * 15) * 0.05;
-    if (flameRef.current) {
-      flameRef.current.scale.set(1, flicker, 1);
-    }
-    if (flameMatRef.current) {
-      flameMatRef.current.emissiveIntensity = 1.5 * flicker;
     }
   });
 
@@ -259,29 +250,8 @@ function GuestbookMesh() {
       {/* Level honey-wood side shelf & brass-saucer lantern candle */}
       <group position={[0.43, 0.99, -0.14]}>
         <mesh castShadow receiveShadow>
-          <boxGeometry args={[0.21, 0.04, 0.21]} />
+          <boxGeometry args={[0.31, 0.04, 0.31]} />
           <meshStandardMaterial color="#965334" roughness={0.75} />
-        </mesh>
-        {/* Warm brass saucer */}
-        <mesh position={[0, 0.03, 0]} castShadow>
-          <cylinderGeometry args={[0.072, 0.06, 0.02, 12]} />
-          <meshStandardMaterial color="#ddaa58" roughness={0.38} metalness={0.5} />
-        </mesh>
-        {/* Cream wax pillar */}
-        <mesh position={[0, 0.11, 0]} castShadow>
-          <cylinderGeometry args={[0.034, 0.038, 0.14, 10]} />
-          <meshStandardMaterial color="#fff3d7" roughness={0.68} />
-        </mesh>
-        {/* Glowing lantern-warm flame (emissive only, keeping tavern dynamic pointLights < 3) */}
-        <mesh ref={flameRef} position={[0, 0.21, 0]}>
-          <coneGeometry args={[0.024, 0.065, 7]} />
-          <meshStandardMaterial
-            ref={flameMatRef}
-            color="#fff5bf"
-            emissive="#ffb24e"
-            emissiveIntensity={1.5}
-            roughness={0.3}
-          />
         </mesh>
       </group>
     </group>

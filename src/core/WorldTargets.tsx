@@ -26,6 +26,10 @@ function paintHalo() {
 
 function placement(target: Target): { anchor: Vec3; radii: [number, number]; height?: number } {
   switch (target.kind) {
+    case "candle":
+      return { anchor: [0, target.height + (target.burning ? 0.68 : 1.37), 0], radii: [0.24, 0.24] };
+    case "lighter":
+      return { anchor: [0, target.available ? 1.46 : 0.6, 0], radii: [0.3, 0.3] };
     case "object":
       return target.item.cue ?? { anchor: [0, 1.5, 0], radii: [0.8, 0.8] };
     case "seat": {
@@ -74,9 +78,10 @@ export function WorldTargets({ children }: { children: (target: Target) => React
     }
     const { anchor, radii, height = 0.05 } = placement(target);
     const promoted = hover === id;
-    const ownsKey = target === primary;
+    const hint = (kind === "candle" || kind === "lighter") && !target.action;
+    const ownsKey = target === primary && !hint;
     const lit = !paused && (target.nearby || promoted);
-    const bright = promoted || ownsKey;
+    const bright = promoted || target === primary;
     const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
     return (
       <group
@@ -91,7 +96,11 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         onPointerOut={() => leave(id)}
         onClick={(e) => {
           e.stopPropagation();
-          if (e.nativeEvent.target === canvas && e.delta <= 5) interact(target);
+          if (paused || e.nativeEvent.target !== canvas || e.delta > 5) return;
+          if (hint) {
+            promote(id);
+            timer.current = window.setTimeout(() => setHover(null), 2200);
+          } else interact(target);
         }}
       >
         {children(target)}
@@ -112,6 +121,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
             <button
               type="button"
               data-target={id}
+              disabled={hint}
               aria-keyshortcuts={ownsKey ? "E" : undefined}
               onPointerEnter={(e) => { if (e.pointerType === "mouse") promote(id); }}
               onPointerLeave={() => leave(id)}
@@ -120,7 +130,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
                 e.stopPropagation();
                 interact(target);
               }}
-              className="pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm transition-colors select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11 motion-reduce:transition-none"
+              className="pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm transition-colors select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11 motion-reduce:transition-none"
             >
               {ownsKey && (
                 <kbd aria-hidden="true" className="-ml-1 grid size-5 shrink-0 place-items-center rounded-md bg-[#395944] font-sans text-xs text-[#fff6e4] pointer-coarse:hidden">E</kbd>

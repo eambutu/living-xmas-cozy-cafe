@@ -1,3 +1,4 @@
+import type { CandleAction } from "./candles";
 import type { Outfit } from "../src/core/avatars/outfits";
 
 export type Vec3 = [number, number, number];
@@ -46,6 +47,7 @@ export interface SpatialChatMessage {
 }
 
 export type ClientMessage =
+  | { type: "candle"; action: CandleAction }
   | {
       type: "join";
       name: string;
@@ -117,6 +119,7 @@ export type ServerMessage =
     }
   | {
       type: "ns_state_updated";
+      candleAction?: CandleAction;
       namespace: string;
       key: string;
       value: unknown;
