@@ -40,10 +40,10 @@ export interface QueueTrack {
   accentColor: string;
 }
 
-export interface RecordQueueState {
-  tracks: QueueTrack[];
-  currentIndex: number;
+export interface RecordPlaybackState {
+  currentTrackId: string;
   isPlaying: boolean;
+  replayNonce: number;
   updatedBy: string | null;
 }
 
@@ -78,10 +78,12 @@ export const DEFAULT_PLAYLIST: readonly QueueTrack[] = [
   },
 ];
 
-export const INITIAL_QUEUE_STATE: RecordQueueState = {
-  tracks: [...DEFAULT_PLAYLIST],
-  currentIndex: 0,
+export const INITIAL_QUEUE_TRACKS: QueueTrack[] = [...DEFAULT_PLAYLIST];
+
+export const INITIAL_PLAYBACK_STATE: RecordPlaybackState = {
+  currentTrackId: DEFAULT_PLAYLIST[0].id,
   isPlaying: false,
+  replayNonce: 0,
   updatedBy: null,
 };
 
@@ -152,14 +154,15 @@ function isSafeHexColor(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
-export function sanitizeQueueState(raw: unknown): RecordQueueState {
-  if (!raw || typeof raw !== "object") return INITIAL_QUEUE_STATE;
-  const candidate = raw as Record<string, unknown>;
-
-  const rawTracks = Array.isArray(candidate.tracks) ? candidate.tracks : [];
+export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
+  const rawTracks = Array.isArray(raw) ? raw : [];
   const validTracks: QueueTrack[] = [];
 
-  for (let i = 0; i < rawTracks.length && validTracks.length < MAX_QUEUE_LENGTH; i++) {
+  for (
+    let i = 0;
+    i < rawTracks.length && validTracks.length < MAX_QUEUE_LENGTH;
+    i++
+  ) {
     const item = rawTracks[i];
     if (!item || typeof item !== "object") continue;
     const record = item as Record<string, unknown>;
@@ -196,23 +199,49 @@ export function sanitizeQueueState(raw: unknown): RecordQueueState {
     });
   }
 
-  const tracks =
-    validTracks.length > 0 ? validTracks : [...DEFAULT_PLAYLIST];
-  const rawIndex =
-    typeof candidate.currentIndex === "number" &&
-    Number.isInteger(candidate.currentIndex)
-      ? candidate.currentIndex
+  return validTracks.length > 0 ? validTracks : [...DEFAULT_PLAYLIST];
+}
+
+export function sanitizePlaybackState(
+  raw: unknown,
+  tracks: QueueTrack[],
+): RecordPlaybackState {
+  const fallbackId = tracks[0]?.id ?? DEFAULT_PLAYLIST[0].id;
+  if (!raw || typeof raw !== "object") {
+    return { ...INITIAL_PLAYBACK_STATE, currentTrackId: fallbackId };
+  }
+  const candidate = raw as Record<string, unknown>;
+  const rawTrackId =
+    typeof candidate.currentTrackId === "string"
+      ? candidate.currentTrackId
+      : fallbackId;
+  const currentTrackId = tracks.some((t) => t.id === rawTrackId)
+    ? rawTrackId
+    : fallbackId;
+  const replayNonce =
+    typeof candidate.replayNonce === "number" &&
+    Number.isInteger(candidate.replayNonce) &&
+    candidate.replayNonce >= 0
+      ? candidate.replayNonce
       : 0;
-  const currentIndex = Math.max(0, Math.min(tracks.length - 1, rawIndex));
 
   return {
-    tracks,
-    currentIndex,
+    currentTrackId,
     isPlaying:
       typeof candidate.isPlaying === "boolean" ? candidate.isPlaying : false,
+    replayNonce,
     updatedBy:
       typeof candidate.updatedBy === "string"
         ? candidate.updatedBy.slice(0, MAX_ADDED_BY_LENGTH)
         : null,
   };
+}
+
+export function resolveCurrentTrack(
+  tracks: QueueTrack[],
+  currentTrackId: string,
+): { track: QueueTrack; index: number } {
+  const idx = tracks.findIndex((t) => t.id === currentTrackId);
+  const safeIndex = idx >= 0 ? idx : 0;
+  return { track: tracks[safeIndex] ?? DEFAULT_PLAYLIST[0], index: safeIndex };
 }

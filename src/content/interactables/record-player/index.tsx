@@ -19,19 +19,23 @@ import {
   type TrackId,
 } from "./audio";
 import {
-  INITIAL_QUEUE_STATE,
+  INITIAL_PLAYBACK_STATE,
+  INITIAL_QUEUE_TRACKS,
   MAX_QUEUE_LENGTH,
   MAX_TITLE_LENGTH,
   buildYouTubeEmbedUrl,
   parseYouTubeVideoId,
   pickPaletteForIndex,
-  sanitizeQueueState,
+  resolveCurrentTrack,
+  sanitizePlaybackState,
+  sanitizeQueueTracks,
   type QueueTrack,
-  type RecordQueueState,
+  type RecordPlaybackState,
 } from "./playlist";
 
 const NAMESPACE = "record-player";
 const QUEUE_KEY = "queue";
+const PLAYBACK_KEY = "playback";
 const DEFAULT_VOLUME = 0.25;
 
 type AudioSourceMode = "youtube" | "music-box";
@@ -198,13 +202,22 @@ function RecordPlayerMesh({
   isNear,
   openOverlay,
 }: InteractableComponentProps) {
-  const [rawQueue] = useRoomLiveState<RecordQueueState>(
+  const [rawTracks] = useRoomLiveState<QueueTrack[]>(
     NAMESPACE,
     QUEUE_KEY,
-    INITIAL_QUEUE_STATE,
+    INITIAL_QUEUE_TRACKS,
   );
-  const queue = sanitizeQueueState(rawQueue);
-  const currentQueueTrack = queue.tracks[queue.currentIndex] ?? queue.tracks[0];
+  const [rawPlayback] = useRoomLiveState<RecordPlaybackState>(
+    NAMESPACE,
+    PLAYBACK_KEY,
+    INITIAL_PLAYBACK_STATE,
+  );
+  const tracks = sanitizeQueueTracks(rawTracks);
+  const playback = sanitizePlaybackState(rawPlayback, tracks);
+  const { track: currentQueueTrack } = resolveCurrentTrack(
+    tracks,
+    playback.currentTrackId,
+  );
   const { listening, source, musicBoxTrackId, volume } = useLocalAudioPrefs();
   const activeMusicBoxTrack = getTrackById(musicBoxTrackId);
 
@@ -227,17 +240,17 @@ function RecordPlayerMesh({
   const note0Ref = useRef<THREE.Group>(null);
   const note1Ref = useRef<THREE.Group>(null);
   const note2Ref = useRef<THREE.Group>(null);
-  const isPlayingRef = useRef(queue.isPlaying);
-  isPlayingRef.current = queue.isPlaying;
+  const isPlayingRef = useRef(playback.isPlaying);
+  isPlayingRef.current = playback.isPlaying;
 
   // Keep local Built-in Music Box Web Audio synchronized with room state when opted in.
   useEffect(() => {
-    if (listening && source === "music-box" && queue.isPlaying) {
+    if (listening && source === "music-box" && playback.isPlaying) {
       getOrCreateAudioEngine().start(activeMusicBoxTrack, volume);
     } else {
       sharedAudioEngine?.stop();
     }
-  }, [listening, source, queue.isPlaying, activeMusicBoxTrack, volume]);
+  }, [listening, source, playback.isPlaying, activeMusicBoxTrack, volume]);
 
   // Dispose Web Audio cleanly when leaving the tavern room or unmounting.
   useEffect(() => {
@@ -537,7 +550,7 @@ function RecordPlayerMesh({
               ref={ledMatRef}
               color="#ffd68a"
               emissive="#ff9f33"
-              emissiveIntensity={queue.isPlaying ? 1.4 : 0.15}
+              emissiveIntensity={playback.isPlaying ? 1.4 : 0.15}
               roughness={0.25}
             />
           </mesh>
@@ -604,7 +617,7 @@ function RecordPlayerMesh({
             }`}
           >
             Vinyl Record Player
-            {queue.isPlaying
+            {playback.isPlaying
               ? ` · ${shortLabelTitle}${listening ? " (Listening)" : ""}`
               : " · Paused"}
           </button>
@@ -616,13 +629,22 @@ function RecordPlayerMesh({
 
 function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const { selfPlayer } = useWorld();
-  const [rawQueue, setRoomQueue] = useRoomLiveState<RecordQueueState>(
+  const [rawTracks, setRoomTracks] = useRoomLiveState<QueueTrack[]>(
     NAMESPACE,
     QUEUE_KEY,
-    INITIAL_QUEUE_STATE,
+    INITIAL_QUEUE_TRACKS,
   );
-  const queue = sanitizeQueueState(rawQueue);
-  const currentTrack = queue.tracks[queue.currentIndex] ?? queue.tracks[0];
+  const [rawPlayback, setRoomPlayback] = useRoomLiveState<RecordPlaybackState>(
+    NAMESPACE,
+    PLAYBACK_KEY,
+    INITIAL_PLAYBACK_STATE,
+  );
+  const tracks = sanitizeQueueTracks(rawTracks);
+  const playback = sanitizePlaybackState(rawPlayback, tracks);
+  const { track: currentTrack, index: currentIndex } = resolveCurrentTrack(
+    tracks,
+    playback.currentTrackId,
+  );
   const { listening, source, musicBoxTrackId, volume } = useLocalAudioPrefs();
   const activeMusicBoxTrack = getTrackById(musicBoxTrackId);
 
@@ -633,9 +655,10 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const actorName = selfPlayer.name.slice(0, 32) || "Cafe Guest";
 
   const handleTogglePlay = () => {
-    const nextPlaying = !queue.isPlaying;
-    setRoomQueue({
-      ...queue,
+    const nextPlaying = !playback.isPlaying;
+    setRoomPlayback({
+      ...playback,
+      currentTrackId: currentTrack.id,
       isPlaying: nextPlaying,
       updatedBy: actorName,
     });
@@ -647,49 +670,49 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   const handleStepTrack = (delta: number) => {
-    if (queue.tracks.length === 0) return;
-    const nextIndex =
-      (queue.currentIndex + delta + queue.tracks.length) % queue.tracks.length;
-    setRoomQueue({
-      ...queue,
-      currentIndex: nextIndex,
+    if (tracks.length === 0) return;
+    const nextIndex = (currentIndex + delta + tracks.length) % tracks.length;
+    const nextTrack = tracks[nextIndex] ?? currentTrack;
+    setRoomPlayback({
+      currentTrackId: nextTrack.id,
       isPlaying: true,
+      replayNonce: playback.replayNonce + 1,
       updatedBy: actorName,
     });
   };
 
   const handleSelectQueueTrack = (index: number) => {
-    if (index < 0 || index >= queue.tracks.length) return;
-    setRoomQueue({
-      ...queue,
-      currentIndex: index,
+    const target = tracks[index];
+    if (!target) return;
+    setRoomPlayback({
+      currentTrackId: target.id,
       isPlaying: true,
+      replayNonce: playback.replayNonce + 1,
       updatedBy: actorName,
     });
   };
 
   const handleRemoveQueueTrack = (index: number) => {
-    if (queue.tracks.length <= 1) return;
-    const nextTracks = queue.tracks.filter((_, i) => i !== index);
-    let nextIndex = queue.currentIndex;
-    if (index < queue.currentIndex) {
-      nextIndex = Math.max(0, queue.currentIndex - 1);
-    } else if (nextIndex >= nextTracks.length) {
-      nextIndex = 0;
+    if (tracks.length <= 1) return;
+    const removed = tracks[index];
+    const nextTracks = tracks.filter((_, i) => i !== index);
+    setRoomTracks(nextTracks);
+    if (removed && removed.id === currentTrack.id) {
+      const nextTrack = nextTracks[Math.min(index, nextTracks.length - 1)] ?? nextTracks[0];
+      setRoomPlayback({
+        ...playback,
+        currentTrackId: nextTrack.id,
+        replayNonce: playback.replayNonce + 1,
+        updatedBy: actorName,
+      });
     }
-    setRoomQueue({
-      ...queue,
-      tracks: nextTracks,
-      currentIndex: nextIndex,
-      updatedBy: actorName,
-    });
   };
 
   const handleAddYouTube = (e: React.FormEvent) => {
     e.preventDefault();
     setQueueError(null);
 
-    if (queue.tracks.length >= MAX_QUEUE_LENGTH) {
+    if (tracks.length >= MAX_QUEUE_LENGTH) {
       setQueueError(
         `The record crate is full (${MAX_QUEUE_LENGTH} tracks). Remove one to add another.`,
       );
@@ -704,15 +727,15 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       return;
     }
 
-    if (queue.tracks.some((t) => t.videoId === videoId)) {
+    if (tracks.some((t) => t.videoId === videoId)) {
       setQueueError("That YouTube record is already in the room queue.");
       return;
     }
 
     const cleanTitle =
       titleInput.trim().slice(0, MAX_TITLE_LENGTH) ||
-      `YouTube Vinyl #${queue.tracks.length + 1}`;
-    const palette = pickPaletteForIndex(queue.tracks.length);
+      `YouTube Vinyl #${tracks.length + 1}`;
+    const palette = pickPaletteForIndex(tracks.length);
 
     const newTrack: QueueTrack = {
       id: `yt-${videoId}-${Date.now()}`,
@@ -722,12 +745,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       ...palette,
     };
 
-    setRoomQueue({
-      tracks: [...queue.tracks, newTrack],
-      currentIndex: queue.currentIndex,
-      isPlaying: queue.isPlaying,
-      updatedBy: actorName,
-    });
+    setRoomTracks([...tracks, newTrack]);
     setUrlInput("");
     setTitleInput("");
   };
@@ -737,9 +755,10 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       updateLocalAudioPrefs({ listening: false }, false);
       return;
     }
-    if (!queue.isPlaying) {
-      setRoomQueue({
-        ...queue,
+    if (!playback.isPlaying) {
+      setRoomPlayback({
+        ...playback,
+        currentTrackId: currentTrack.id,
         isPlaying: true,
         updatedBy: actorName,
       });
@@ -748,13 +767,14 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   const handleSwitchSource = (nextSource: AudioSourceMode) => {
-    updateLocalAudioPrefs({ source: nextSource }, queue.isPlaying);
+    updateLocalAudioPrefs({ source: nextSource }, playback.isPlaying);
   };
 
   const handleSelectMusicBoxTrack = (track: TrackDefinition) => {
-    if (!queue.isPlaying) {
-      setRoomQueue({
-        ...queue,
+    if (!playback.isPlaying) {
+      setRoomPlayback({
+        ...playback,
+        currentTrackId: currentTrack.id,
         isPlaying: true,
         updatedBy: actorName,
       });
@@ -769,7 +789,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   const embedUrl =
-    source === "youtube" && listening && queue.isPlaying
+    source === "youtube" && listening && playback.isPlaying
       ? buildYouTubeEmbedUrl(currentTrack.videoId, true)
       : null;
 
@@ -805,7 +825,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               : "text-[#5c3c28] hover:bg-[#e8d2b1]"
           }`}
         >
-          YouTube Jukebox ({queue.tracks.length})
+          YouTube Jukebox ({tracks.length})
         </button>
         <button
           type="button"
@@ -838,7 +858,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
             </span>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold text-[#432b21]">
-                {queue.isPlaying ? "Now spinning: " : "On the platter: "}
+                {playback.isPlaying ? "Now spinning: " : "On the platter: "}
                 <span className="text-[#b13d35]">
                   {source === "music-box"
                     ? activeMusicBoxTrack.title
@@ -849,7 +869,9 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
                 {source === "music-box"
                   ? `${activeMusicBoxTrack.subtitle} · offline Web Audio`
                   : `Added by ${currentTrack.addedBy}${
-                      queue.updatedBy ? ` · last updated by ${queue.updatedBy}` : ""
+                      playback.updatedBy
+                        ? ` · last updated by ${playback.updatedBy}`
+                        : ""
                     }`}
               </div>
             </div>
@@ -870,7 +892,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
             >
               {listening
                 ? "Mute Local Audio"
-                : queue.isPlaying
+                : playback.isPlaying
                   ? "Listen Locally"
                   : "Play & Listen"}
             </button>
@@ -880,7 +902,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               onClick={handleTogglePlay}
               className="cursor-pointer rounded-lg border border-[#c9ab80] bg-[#fffdf6] px-2.5 py-1.5 text-xs font-semibold text-[#513526] transition hover:bg-[#f9e6cc]"
             >
-              {queue.isPlaying ? "Pause" : "Spin"}
+              {playback.isPlaying ? "Pause" : "Spin"}
             </button>
           </div>
 
@@ -889,7 +911,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               <button
                 type="button"
                 onClick={() => handleStepTrack(-1)}
-                disabled={queue.tracks.length <= 1}
+                disabled={tracks.length <= 1}
                 className="cursor-pointer rounded-lg border border-[#c9ab80] bg-[#fffdf6] px-2.5 py-1.5 text-xs font-semibold text-[#513526] transition hover:bg-[#f9e6cc] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Prev
@@ -897,7 +919,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               <button
                 type="button"
                 onClick={() => handleStepTrack(1)}
-                disabled={queue.tracks.length <= 1}
+                disabled={tracks.length <= 1}
                 className="cursor-pointer rounded-lg border border-[#c9ab80] bg-[#fffdf6] px-2.5 py-1.5 text-xs font-semibold text-[#513526] transition hover:bg-[#f9e6cc] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Skip / Next
@@ -930,7 +952,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
           {embedUrl ? (
             <div className="mt-3 overflow-hidden rounded-xl border border-[#dfc79f] bg-[#1c191b] shadow-inner">
               <iframe
-                key={currentTrack.videoId}
+                key={`${currentTrack.videoId}-${playback.replayNonce}`}
                 src={embedUrl}
                 title={currentTrack.title}
                 className="h-44 w-full border-0"
@@ -941,7 +963,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
             </div>
           ) : (
             <div className="mt-3 rounded-xl border border-dashed border-[#d8bd94] bg-[#fbf0db] px-3 py-2.5 text-xs text-[#634838]">
-              {listening && !queue.isPlaying
+              {listening && !playback.isPlaying
                 ? "Turntable is paused—click Spin or pick a record below to resume."
                 : "Audio starts muted for every guest. Click Listen Locally to load the YouTube player, or switch to Cozy Music Box for instant built-in winter tunes."}
             </div>
@@ -980,7 +1002,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
                 type="submit"
                 disabled={
                   urlInput.trim().length === 0 ||
-                  queue.tracks.length >= MAX_QUEUE_LENGTH
+                  tracks.length >= MAX_QUEUE_LENGTH
                 }
                 className="cursor-pointer shrink-0 rounded-lg bg-[#345042] px-3 py-1.5 text-xs font-semibold text-[#fff3da] transition hover:bg-[#45674f] disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -996,15 +1018,15 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
           <div className="mt-3 border-t border-[#e5cda8] pt-3">
             <div className="mb-1.5 flex items-center justify-between">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
-                Shared Record Crate ({queue.tracks.length}/{MAX_QUEUE_LENGTH})
+                Shared Record Crate ({tracks.length}/{MAX_QUEUE_LENGTH})
               </p>
               <span className="text-[10px] text-[#8a705f]">
                 Click any record to spin it for the room
               </span>
             </div>
             <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
-              {queue.tracks.map((track, idx) => {
-                const isCurrent = idx === queue.currentIndex;
+              {tracks.map((track, idx) => {
+                const isCurrent = idx === currentIndex;
                 return (
                   <div
                     key={track.id}
@@ -1026,7 +1048,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold text-[#395b41]">
-                          {isCurrent && queue.isPlaying ? "♪ " : ""}
+                          {isCurrent && playback.isPlaying ? "♪ " : ""}
                           {track.title}
                         </span>
                         <span className="block truncate text-[10px] text-[#755d4d]">
@@ -1034,7 +1056,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
                         </span>
                       </span>
                     </button>
-                    {queue.tracks.length > 1 && (
+                    {tracks.length > 1 && (
                       <button
                         type="button"
                         onClick={() => handleRemoveQueueTrack(idx)}
