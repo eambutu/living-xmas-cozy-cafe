@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
+import { EMOTE_EVENT, EMOTE_NAMESPACE, EmoteMotion, isEmote } from "./avatars/emotes";
+import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { SceneLabels } from "./SceneLabels";
 
@@ -22,15 +24,31 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
   const start = useRef(player.position);
-  const target = useMemo(() => new THREE.Vector3(), []);
-  const motion = useRef<Motion>({ phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0 }).current;
+  const [target] = useState(() => new THREE.Vector3(...player.position));
+  const [motion] = useState<Motion>(() => ({
+    phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, emote: new EmoteMotion(),
+  }));
+  const { subscribeNamespaceEvent } = useWorldContext();
+  useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
+    if (senderId !== player.id || !isEmote(payload)) return;
+    motion.emoteOrigin = position;
+    motion.emote.play(payload, performance.now());
+  }), [subscribeNamespaceEvent, player.id, motion]);
+
   const puffs = useRef<THREE.Group>(null);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
   useFrame(({ clock }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
     const actor = root.current;
-    target.set(...player.position);
+    // The final step and a wave can arrive between frames. Ignore the
+    // destination already known when the wave arrived, even if React
+    // commits that position one frame later.
+    const moved = target.x !== player.position[0] || target.z !== player.position[2];
+    target.fromArray(player.position);
+    const origin = motion.emoteOrigin;
+    const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
+    motion.emote.update(performance.now(), moved && !seat && !atOrigin);
     const transitioning = seat || motion.sit > 0.01;
     // A change of station is a jump across the bar. Interpolating that jump
     // would drag the guest through the counter, especially for other guests.
@@ -44,6 +62,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
     if (seat) height.current = seat.height;
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - 0.26) + Math.sin(pose * Math.PI) * 0.18;
+    figure.current.position.y += motion.emote.pose.hop * (1 - pose);
+    figure.current.rotation.y = motion.emote.pose.spin;
     // Drive both local and interpolated guests from actual floor travel.
     // A seat hop or a jump behind the bar must never count as a stride.
     const travel = seat || pose > 0.15 || changedStation ? 0 : distance;

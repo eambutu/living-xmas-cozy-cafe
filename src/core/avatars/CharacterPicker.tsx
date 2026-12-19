@@ -4,6 +4,7 @@ import type { PlayerState } from "@/sdk/types";
 import { useWorldContext } from "../WorldProvider";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
 import { CharacterModel } from "./CharacterModels";
+import { EmoteMotion } from "./emotes";
 import { accessories, hats, resolveOutfit, tops } from "./outfits";
 import portraits from "./portraits.webp";
 
@@ -23,7 +24,7 @@ function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
   );
 }
 
-const still = { phase: 0, walk: 0, bank: 0, sit: 0 };
+const still = { phase: 0, walk: 0, bank: 0, sit: 0, emote: new EmoteMotion() };
 const slots = [
   { key: "hat", label: "Hat", options: hats },
   { key: "top", label: "Top", options: tops },
