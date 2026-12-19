@@ -2,6 +2,25 @@ import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
+test("cafe styles switch in place and keep the chat draft and URL", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?style=1&visit=winter#cafe");
+  await expect(page.getByText("Tavern Bar")).toBeVisible({ timeout: 15_000 });
+  const slider = page.getByRole("slider", { name: "Cafe style" });
+  await expect(slider).toHaveAttribute("aria-valuetext", "Sunlit Botanical Cafe, Morning");
+  const draft = page.getByLabel("Spatial chat");
+  await draft.fill("A table by the window");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Festive Hearth & Bakery, Twilight");
+  await expect(page).toHaveURL(/\?style=2&visit=winter#cafe$/);
+  await page.getByRole("button", { name: "Lantern" }).click();
+  await expect(slider).toHaveAttribute("aria-valuetext", "Lantern Kissaten, Evening");
+  await expect(page).toHaveURL(/\?style=0&visit=winter#cafe$/);
+  await expect(draft).toHaveValue("A table by the window");
+  expect(errors).toEqual([]);
+});
+
 test("tavern 3D world boots cleanly with spatial chat and bar interaction", async ({
   page,
 }) => {

@@ -11,7 +11,7 @@ function brush(seed: number) {
 export function parquet() {
   return paint(2048, 2048, (c) => {
     const rand = brush(72);
-    c.fillStyle = "#733f2e";
+    c.fillStyle = "#b18767";
     c.fillRect(0, 0, 2048, 2048);
     c.save();
     c.translate(1024, 1024);
@@ -28,7 +28,7 @@ export function parquet() {
           c.translate(unit, 0);
           c.rotate(Math.PI / 2);
         }
-        c.fillStyle = ["#af7050", "#c0835e", "#ba7958", "#aa694f", "#b87958", "#c38761"][
+        c.fillStyle = ["#e5c299", "#f2d4af", "#efcfa6", "#dfbb93", "#ebcaa7", "#f6dab4"][
           Math.floor(rand() * 6)
         ];
         c.fillRect(0, 0, length - 1, unit - 1);
@@ -51,8 +51,8 @@ export function parquet() {
     // Falloff at the skirting and a soft pool of warm light along the aisle.
     const light = c.createRadialGradient(1024, 679, 91, 1024, 679, 997);
     light.addColorStop(0, "#ffce8c0c");
-    light.addColorStop(0.6, "#48141632");
-    light.addColorStop(1, "#3c19208c");
+    light.addColorStop(0.6, "#48141623");
+    light.addColorStop(1, "#3c192074");
     c.fillStyle = light;
     c.fillRect(0, 0, 2048, 2048);
     const shade = c.createLinearGradient(0, 0, 0, 322);
@@ -66,12 +66,12 @@ export function parquet() {
 export function bricks() {
   return paint(1536, 768, (c) => {
     const rand = brush(28);
-    c.fillStyle = "#c09272";
+    c.fillStyle = "#d1b9a2";
     c.fillRect(0, 0, 1536, 768);
     for (let row = 0; row < 32; row++) {
       for (let x = -(row % 2) * 32; x < 1536; x += 64) {
         const y = row * 24;
-        c.fillStyle = ["#e6c29c", "#dbad8b", "#efcaa3", "#e4b793"][Math.floor(rand() * 4)];
+        c.fillStyle = ["#faf3dc", "#efdfc9", "#fff9ed", "#f6e9d8"][Math.floor(rand() * 4)];
         c.beginPath();
         c.roundRect(x, y, 62, 22, 3);
         c.fill();
@@ -146,13 +146,13 @@ export function kilim() {
   });
 }
 
-export function winterStreet() {
+function street(day: boolean) {
   return paint(1536, 768, (c) => {
     const rand = brush(24);
     const sky = c.createLinearGradient(0, 0, 0, 680);
-    sky.addColorStop(0, "#36517e");
-    sky.addColorStop(0.57, "#9cacca");
-    sky.addColorStop(0.85, "#ffcfac");
+    sky.addColorStop(0, day ? "#83d4ed" : "#1e315b");
+    sky.addColorStop(0.57, day ? "#fff7c9" : "#788dbd");
+    sky.addColorStop(0.85, day ? "#ffec9d" : "#ffcfac");
     sky.addColorStop(1, "#c0cde2");
     c.fillStyle = sky;
     c.fillRect(0, 0, 1536, 768);
@@ -178,12 +178,13 @@ export function winterStreet() {
       c.restore();
     }
 
-    for (let i = 0; i < 100; i++) pine(rand() * 1536, 490, 90 + rand() * 230, "#7e92b6", "#acbdd5");
+    for (let i = 0; i < 100; i++) pine(rand() * 1536, 490, 90 + rand() * 230,
+      day ? "#9ac787" : "#7e92b6", day ? "#dce9aa" : "#acbdd5");
     for (let x = -60; x < 1600; x += 210) {
       const y = 395 + rand() * 75;
-      c.fillStyle = "#546384";
+      c.fillStyle = day ? "#ffe7b4" : "#49587a";
       c.fillRect(x, y, 192, 210);
-      c.fillStyle = "#48536e";
+      c.fillStyle = day ? "#b77053" : "#48536e";
       c.fillRect(x + 20, y - 94, 27, 76);
       c.beginPath();
       c.moveTo(x - 20, y);
@@ -197,7 +198,7 @@ export function winterStreet() {
       c.stroke();
       for (let i = 0; i < 4; i++) {
         const px = x + i * 41 + 21;
-        c.fillStyle = rand() < 0.8 ? "#ffd797" : "#8799b6";
+        c.fillStyle = day ? "#7bb5bb" : rand() < 0.8 ? "#ffdf94" : "#8799b6";
         c.shadowColor = "#ffb347";
         c.shadowBlur = 22;
         c.fillRect(px, y + 28, 25, 44);
@@ -207,10 +208,19 @@ export function winterStreet() {
         c.fillRect(px, y + 44, 25, 3);
       }
     }
-    c.fillStyle = "#d2dced";
+    c.fillStyle = day ? "#accc8e" : "#d2dced";
     c.fillRect(0, 582, 1536, 186);
     for (const x of [50, 255, 556, 658, 879, 1280, 1470])
-      pine(x, 590, 310 + rand() * 225, "#355572", "#dbeaf9");
+      pine(x, 590, 310 + rand() * 225, day ? "#84b368" : "#355572", day ? "#c1db74" : "#dbeaf9");
+    if (day) {
+      const sun = c.createRadialGradient(562, 193, 30, 562, 193, 570);
+      sun.addColorStop(0, "#fffefa");
+      sun.addColorStop(0.3, "#fffec1aa");
+      sun.addColorStop(1, "#fff4a200");
+      c.fillStyle = sun;
+      c.fillRect(0, 0, 1536, 768);
+      return;
+    }
     for (let i = 0; i < 90; i++) pine(rand() * 1536, 790, 55 + rand() * 180, "#54708b", "#eff6ff");
     for (let i = 0; i < 520; i++) {
       c.fillStyle = "#ffffff99";
@@ -220,3 +230,6 @@ export function winterStreet() {
     }
   });
 }
+
+export const morningStreet = () => street(true);
+export const winterStreet = () => street(false);

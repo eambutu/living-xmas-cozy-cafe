@@ -37,7 +37,10 @@ export function LocalPlayerController() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      // The range owns arrow keys, but WASD and bar shortcuts still work.
+      if (e.target instanceof HTMLInputElement && e.target.type === "range") {
+        if (e.key.startsWith("Arrow")) return;
+      } else if (isTypingTarget(e.target)) return;
       const key = e.key.toLowerCase();
 
       if (key === "e" && nearestInteractable && !activeInteractableSlug) {
@@ -111,7 +114,7 @@ export function LocalPlayerController() {
     const offset = THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
     camTarget.current.set(px - offset, py + 8.4 * depth, pz + 14.65 * depth);
     camera.position.lerp(camTarget.current, 1 - Math.exp(-delta * 6));
-    camera.rotation.set(-0.395, 0, 0);
+    camera.rotation.set(activeRoom.slug === "tavern" && aspect > 1 ? -0.368 : -0.395, 0, 0);
   });
 
   return null;

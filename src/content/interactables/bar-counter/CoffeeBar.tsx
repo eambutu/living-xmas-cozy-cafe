@@ -1,5 +1,6 @@
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, cup, honey, pine, plant, red, stool, walnut } from "../../rooms/tavern/props";
+import { candle, sprig, wreath } from "../../rooms/tavern/decor";
 
 const enamel = "#d4e1c8",
   steel = "#433935";
@@ -23,6 +24,8 @@ function espresso(m: Model) {
 }
 
 function pastryCase(m: Model) {
+  for (const y of [0.33, 0.84])
+    m.add("haze", "#ff923b", [0, y, 0.45], [3.45, 1.1, 1], [-0.395, 0, 0]);
   m.add("box", steel, [0, 0.56, -0.332], [2.23, 1.082, 0.093]);
   for (const y of [0.074, 0.556, 1.049]) {
     m.add("box", walnut, [0, y, 0], [2.306, 0.082, 0.878]);
@@ -67,6 +70,16 @@ function barista(m: Model) {
   }
   for (let i = -1; i <= 1; i++)
     m.add("ball", "#c67436", [i * 0.106, 2.297, 0.35], [0.036, 0.121, 0.051], [-0.71, 0, 0]);
+
+  if (m.style === "holiday") {
+    m.add("cone", "#c82c34", [0.025, 2.67, 0], [0.389, 0.56, 0.36], [0, 0, -0.19]);
+    m.add("ball", cream, [0.078, 2.963, 0], [0.113, 0.112, 0.112]);
+    m.add("ring", cream, [0, 2.418, 0], [0.347, 0.337, 0.63], [Math.PI / 2, 0, 0]);
+  } else if (m.style === "morning") {
+    m.rod(pine, [0, 2.42, 0], [0, 2.62, 0], 0.023);
+    for (const side of [-1, 1])
+      m.add("ball", side > 0 ? "#90bd37" : "#508d40", [side * 0.114, 2.649, 0], [0.153, 0.069, 0.095], [0, 0, side * 0.47]);
+  }
 }
 
 function shelving(m: Model) {
@@ -104,13 +117,33 @@ function shelving(m: Model) {
 }
 
 function counter(m: Model) {
+  const oak = m.style === "morning";
+  const panel = {
+    evening: ["#bb7848", "#c68250"],
+    morning: ["#edce97", "#dfb984"],
+    holiday: ["#2d5747", "#43674b"],
+  }[m.style];
   m.shadow(0, 0, 8.33, 2.673);
   for (let x = -2.5; x <= 2.5; x += 1) m.shadow(x, 0.484, 2.4, 1.07);
   m.add("box", walnut, [0, 0.574, 0], [5.642, 1.13, 1.035]);
   for (let i = -19; i <= 19; i++)
-    m.add("box", i % 3 ? "#bb7848" : "#c68250", [i * 0.142, 0.591, 0.542], [0.122, 0.883, 0.106]);
+    m.add("box", panel[i % 3 ? 0 : 1], [i * 0.142, 0.591, 0.542], [0.122, 0.883, 0.106]);
   m.add("box", "#70402c", [0, 1.098, 0], [5.887, 0.179, 1.248]);
-  m.add("box", honey, [0, 1.184, 0], [5.942, 0.071, 1.262]);
+  m.add("box", oak ? cream : honey, [0, 1.184, 0], [5.942, 0.071, 1.262]);
+  if (!oak) {
+    m.add("glow", "#ffdb8b", [0, 1.001, 0.62], [5.69, 0.028, 0.04]);
+    m.add("haze", "#ff9537", [0, 0.94, 0.68], [8.3, 0.65, 1], [-0.395, 0, 0]);
+    m.add("haze", "#ffb646", [-2, 1.67, -1.73], [2.13, 1.26, 1], [-0.395, 0, 0]);
+  }
+  if (m.style === "holiday") {
+    m.group([0.25, 0.61, 0.73], 0, () => wreath(m), 0.58);
+    for (let i = -7; i <= 7; i++) {
+      const x = 1.52 + i * 0.14;
+      sprig(m, [x, 2.35, 0.29], 0);
+      if (i % 2 === 0) m.lamp([x, 2.37, 0.44], 0.036);
+    }
+    for (const x of [0.81, 2.15]) candle(m, x, 2.315, -0.057, 0.36);
+  }
   m.add("box", brass, [0, 0.982, 0.61], [5.68, 0.03, 0.07]);
   m.rod(brass, [-2.628, 0.221, 0.738], [2.628, 0.221, 0.738], 0.036);
   for (const x of [-2.613, 0, 2.613]) m.rod(brass, [x, 0.221, 0.738], [x, 0.221, 0.531], 0.035);
@@ -119,8 +152,8 @@ function counter(m: Model) {
   plant(m, -2.58, 1.221, -0.048, 0.493, "#ac573c");
   cup(m, -1.821, 1.221, 0.123);
   cup(m, -0.682, 1.221, 0.163, pine);
-  stool(m, -1.969, 1.284, red);
-  stool(m, -0.608, 1.284, red);
+  stool(m, -1.969, 1.284, oak ? "#769969" : red);
+  stool(m, -0.608, 1.284, oak ? "#769969" : red);
   shelving(m);
 }
 

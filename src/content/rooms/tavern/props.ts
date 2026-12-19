@@ -11,8 +11,11 @@ export function cup(m: Model, x: number, y: number, z: number, color = cream) {
   m.add("drum", cream, [x, y + 0.021, z], [0.218, 0.038, 0.218]);
   m.add("pot", color, [x, y + 0.132, z], [0.131, 0.2, 0.131]);
   m.add("ring", color, [x + 0.127, y + 0.15, z], [0.066, 0.064, 0.12]);
-  m.add("drum", "#502816", [x, y + 0.234, z], [0.112, 0.009, 0.112]);
+  m.add("drum", m.style === "morning" ? "#bb7643" : "#502816", [x, y + 0.234, z], [0.112, 0.009, 0.112]);
   m.add("ring", "#e7c795", [x, y + 0.239, z], [0.056, 0.056, 0.067], [Math.PI / 2, 0, 0]);
+  for (let i = 0; i < 3; i++) {
+    m.add("steam", "#fff9ec", [x, y + 0.25, z], [0.153, 0.31, 1], [-0.395, 0, 0]);
+  }
   m.shadow(x, z, 0.69, 0.63, y + 0.004);
 }
 

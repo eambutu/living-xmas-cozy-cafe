@@ -3,7 +3,10 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Vec3 } from "@sdk";
 import { Model, Scenery, usePainting } from "./model";
-import { bricks, parquet, winterStreet } from "./textiles";
+import { bricks, morningStreet, parquet, winterStreet } from "./textiles";
+import { useCafeStyle } from "./style";
+import { sprig, wreath } from "./decor";
+import { Sunlight } from "./Sunlight";
 
 const walnut = "#633826";
 const chestnut = "#965334";
@@ -26,6 +29,12 @@ function windows(m: Model) {
   for (const x of [-6.1, -3.2]) m.add("box", walnut, [x, 3, -6.78], [0.075, 4.3, 0.11]);
   for (const y of [1.04, 2.45, 4.02, 5.1]) m.add("box", walnut, [-4.65, y, -6.76], [5.88, 0.09, 0.14]);
   m.add("box", chestnut, [-4.65, 1.16, -6.68], [6, 0.14, 0.54]);
+  if (m.style === "holiday") {
+    for (const y of [1.25, 2.5, 4.07]) {
+      for (let i = 0; i < 32; i++)
+        m.add("bulb", "#dfebff", [-7.45 + i * 0.18, y, -6.71], [0.15, 0.04 + 0.04 * Math.cos(i), 0.06]);
+    }
+  }
   for (const x of [-7.365, -4.65, -1.917]) {
     for (let i = -3; i <= 3; i++) {
       m.add(
@@ -45,6 +54,13 @@ function pendant(m: Model, x: number, y: number, z: number, scale: number) {
     0,
     () => {
       m.add("drum", "#403026", [0, 2, 0], [0.019, 4, 0.019]);
+      if (m.style === "morning") {
+        m.add("cone", "#fff5dc", [0, 0, 0], [0.66, 0.56, 0.66]);
+        m.add("drum", bronze, [0, 0.251, 0], [0.135, 0.22, 0.135]);
+        m.add("drum", "#e1a351", [0, -0.28, 0], [0.661, 0.034, 0.661]);
+        m.lamp([0, -0.286, 0], 0.132);
+        return;
+      }
       m.add("bulb", "#ffdc91", [0, 0, 0], [0.4, 0.51, 0.4]);
       m.add("bulb", "#fff5bf", [0, -0.045, 0], [0.394, 0.435, 0.394]);
       for (let i = -5; i <= 5; i++) {
@@ -52,6 +68,11 @@ function pendant(m: Model, x: number, y: number, z: number, scale: number) {
         m.add("ring", "#f5c277", [0, i * 0.082, 0], [r, r, 0.055], [Math.PI / 2, 0, 0]);
       }
       for (const sign of [-1, 1]) m.add("drum", walnut, [0, sign * 0.49, 0], [0.18, 0.085, 0.18]);
+      if (m.style === "evening") {
+        m.add("drum", bronze, [0, -0.62, 0], [0.013, 0.24, 0.013]);
+        m.add("ball", "#c73523", [0, -0.74, 0], [0.057, 0.062, 0.057]);
+        m.add("cone", "#bd3426", [0, -0.86, 0], [0.055, 0.22, 0.055]);
+      }
       m.add("haze", "#ffb24e", [0, 0.16, 0.43], [2.8, 2.8, 1], [-0.395, 0, 0]);
     },
     scale,
@@ -65,15 +86,25 @@ function garland(m: Model, x: number, y: number, z: number, width: number, sag: 
     const height = y - sag * Math.sin(t * Math.PI);
     const next: Vec3 = [x + width * t, height, z];
     m.rod("#493124", last, next, 0.014);
-    const drop = i % 4 === 2 ? 0.27 : 0.08;
-    m.rod(walnut, next, [next[0], height - drop, z], 0.012);
-    m.lamp([next[0], height - drop, z], 0.048, 0.54);
+    const drop = i % 4 === 2 ? 0.28 : 0.09;
+    const lamp: Vec3 = [next[0], height - drop, z + 0.19];
+    m.rod(walnut, next, lamp, 0.012);
+    m.lamp(lamp, 0.048, 0.68);
+    if (m.style === "holiday") {
+      sprig(m, next, 0);
+      sprig(m, [(last[0] + next[0]) / 2, (last[1] + next[1]) / 2, z], 0);
+      if (i % 2 === 0) m.add("ball", "#c33735", [next[0], height, z + 0.09], [0.087, 0.087, 0.087]);
+    }
     last = next;
   }
 }
 
 function doorway(m: Model) {
   m.group([-0.4, 0, -6.244], 0, () => {
+    if (m.style === "holiday") {
+      m.group([0, 3.49, 0], 0, () => wreath(m), 1.05);
+      return;
+    }
     // Split noren with a porcelain cup and a pair of coffee beans.
     m.rod(walnut, [-1.34, 3.83, 0], [1.34, 3.83, 0], 0.054);
     for (let i = -1; i <= 1; i++) {
@@ -131,11 +162,21 @@ function architecture(m: Model) {
   ivy(m, 6.945, 3.854, -6.3);
   for (const x of [-7.85, -1.5, 0.7, 7.82]) m.add("box", walnut, [x, 3, -6.78], [0.24, 6, 0.26]);
   m.add("box", walnut, [0, 5.25, -6.8], [16, 0.3, 0.4]);
-  garland(m, -7.8, 4.9, -5.95, 6.2, 0.82);
-  garland(m, -1.6, 4.9, -5.95, 4.6, 0.61);
-  garland(m, 3, 4.9, -5.95, 4.8, 0.87);
-  pendant(m, -5.8, 3.4, -4.2, 1);
-  pendant(m, -4.52, 3.78, -4.25, 0.72);
+  if (m.style === "morning") {
+    for (const x of [-6.46, -3.64, 0.66, 5.41, 7.02]) {
+      const y = 3.83 + Math.sin(x * 7) * 0.34;
+      m.group([x, y, -4.97], 0, () => {
+        for (const sign of [-1, 1]) m.rod(bronze, [0, 1.8, 0], [sign * 0.19, 0.05, 0], 0.012);
+        ivy(m, 0, 0, 0);
+      }, 1.29);
+    }
+  } else {
+    garland(m, -7.8, 5.07, -5.95, 6.2, 0.82);
+    garland(m, -1.6, 5.07, -5.95, 4.6, 0.61);
+    garland(m, 3, 5.07, -5.95, 4.8, 0.87);
+  }
+  if (m.style !== "holiday") pendant(m, -5.8, 3.4, -4.2, 1);
+  if (m.style !== "morning") pendant(m, -4.52, 3.72, -4.25, 0.72);
   pendant(m, 1.68, 3.537, -3.5, 0.87);
   pendant(m, 6.01, 3.537, -3.5, 0.87);
 }
@@ -170,33 +211,38 @@ function Snowfall() {
 }
 
 export function Interior() {
+  const style = useCafeStyle();
+  const morning = style === "morning";
+  const holiday = style === "holiday";
+  const wall = morning ? "#fff9ed" : holiday ? "#ca8366" : "#f5c9b1";
   const wood = usePainting(parquet);
   const brick = usePainting(bricks);
-  const street = usePainting(winterStreet);
+  const street = usePainting(morning ? morningStreet : winterStreet);
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
         <planeGeometry args={[18, 18]} />
-        <meshStandardMaterial map={wood} roughness={0.74} />
+        <meshStandardMaterial map={wood} color={morning ? "#fffefa" : holiday ? "#a67568" : "#ca9a86"} roughness={0.74} />
       </mesh>
       <mesh position={[0, 4, -7]} receiveShadow>
         <planeGeometry args={[16, 8]} />
-        <meshStandardMaterial map={brick} />
+        <meshStandardMaterial map={brick} color={wall} />
       </mesh>
       {[-1, 1].map((sign) => (
         <mesh key={sign} position={[sign * 8, 4, 3]} rotation={[0, (-sign * Math.PI) / 2, 0]} receiveShadow>
           <planeGeometry args={[20, 8]} />
-          <meshStandardMaterial map={brick} />
+          <meshStandardMaterial map={brick} color={wall} />
         </mesh>
       ))}
       <mesh position={[-4.65, 3.1, -6.9]}>
         <planeGeometry args={[5.8, 4.15]} />
-        <meshBasicMaterial map={street} color="#c0d4f3" />
+        <meshBasicMaterial map={street} />
       </mesh>
-      <Snowfall />
+      {morning ? <Sunlight /> : <Snowfall />}
       <Scenery build={architecture} />
-      <pointLight position={[-4.4, 3.1, -1.9]} intensity={9} color="#ffbb67" distance={7} />
-      <pointLight position={[3.7, 3.2, -3.5]} intensity={9.4} color="#ffc06f" distance={7} />
+      <pointLight position={holiday ? [-2.71, 1.27, -2.71] : [-4.4, 3.1, -1.9]}
+        intensity={holiday ? 12 : morning ? 4 : 15} color={holiday ? "#ff9d4e" : "#ffbb67"} distance={7} />
+      <pointLight position={[3.7, 3.2, -3.5]} intensity={morning ? 5 : 12} color="#ffc06f" distance={7} />
     </>
   );
 }

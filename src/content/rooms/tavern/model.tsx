@@ -1,7 +1,9 @@
 import { useEffect, useMemo } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Vec3 } from "@sdk";
+import { useCafeStyle, type CafeStyle } from "./style";
 
 const shapes = {
   box: () => new THREE.BoxGeometry(),
@@ -12,7 +14,20 @@ const shapes = {
   cone: () => new THREE.CylinderGeometry(0.08, 1, 1, 20),
   ring: () => new THREE.TorusGeometry(1, 0.12, 6, 24),
   bulb: () => new THREE.SphereGeometry(1, 10, 8),
+  flame: () => {
+    const geometry = new THREE.SphereGeometry(1, 10, 10);
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      const taper = 0.8 - y * 0.69;
+      p.setX(i, p.getX(i) * taper + 0.29 * Math.sin(y * 4));
+      p.setZ(i, p.getZ(i) * taper);
+    }
+    return geometry;
+  },
+  glow: () => new THREE.BoxGeometry(),
   haze: () => new THREE.PlaneGeometry(),
+  steam: () => new THREE.PlaneGeometry(),
   shade: () => new THREE.PlaneGeometry(),
 };
 type Shape = keyof typeof shapes;
@@ -49,6 +64,8 @@ function falloff() {
 // Build in local furniture coordinates, then batch all copies of each shape
 // together, including small details like pine needles and shelf contents.
 export class Model {
+  constructor(readonly style: CafeStyle) {}
+
   parts = new Map<Shape, Part[]>();
   private parent = new THREE.Matrix4();
 
@@ -100,19 +117,20 @@ export class Model {
 }
 
 export function Scenery({ build }: { build: (model: Model) => void }) {
+  const style = useCafeStyle();
   const fade = usePainting(falloff);
   const batches = useMemo(() => {
-    const model = new Model();
+    const model = new Model(style);
     build(model);
     return Array.from(model.parts, ([shape, parts]) => {
-      const lit = shape === "bulb";
-      const overlay = shape === "haze" || shape === "shade";
+      const lit = shape === "bulb" || shape === "glow" || shape === "flame";
+      const overlay = shape === "haze" || shape === "shade" || shape === "steam";
       const material = overlay
         ? new THREE.MeshBasicMaterial({
             map: fade,
             transparent: true,
             depthWrite: false,
-            opacity: shape === "haze" ? 0.52 : 0.84,
+            opacity: shape === "shade" ? 0.84 : 0.52,
             blending: shape === "haze" ? THREE.AdditiveBlending : THREE.NormalBlending,
           })
         : lit
@@ -126,13 +144,38 @@ export function Scenery({ build }: { build: (model: Model) => void }) {
         batch.setMatrixAt(index, matrix);
         batch.setColorAt(index, color);
       });
-      return batch;
+      return { shape, batch, parts };
     });
-  }, [build, fade]);
+  }, [build, fade, style]);
+
+  const transform = useMemo(() => new THREE.Matrix4(), []);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    for (const { shape, batch, parts } of batches) {
+      if (shape !== "steam" && shape !== "flame" && !(shape === "haze" && style === "holiday")) continue;
+      parts.forEach(({ matrix }, i) => {
+        if (shape === "steam") {
+          const rise = (t * 0.56 + i * 0.37) % 1;
+          const size = Math.sin(rise * Math.PI);
+          transform.makeScale(size, size, 1);
+          transform.setPosition(0.28 * Math.sin(7 * rise + t), rise * 1.6, 0);
+        } else if (shape === "flame") {
+          const flicker = 0.16 * Math.sin(i * 4 + t * 5) + 0.07 * Math.sin(i + t * 8);
+          transform.makeScale(1, 1 + flicker, 1);
+          transform.setPosition(flicker, flicker, 0);
+        } else {
+          const size = 1 + 0.32 * Math.sin(i * 43 + t * 2.7);
+          transform.makeScale(size, size, 1);
+        }
+        batch.setMatrixAt(i, transform.premultiply(matrix));
+      });
+      batch.instanceMatrix.needsUpdate = true;
+    }
+  });
 
   useEffect(
     () => () =>
-      batches.forEach((batch) => {
+      batches.forEach(({ batch }) => {
         batch.geometry.dispose();
         batch.material.dispose();
         batch.dispose();
@@ -142,7 +185,7 @@ export function Scenery({ build }: { build: (model: Model) => void }) {
 
   return (
     <>
-      {batches.map((batch) => (
+      {batches.map(({ batch }) => (
         <primitive key={batch.uuid} object={batch} />
       ))}
     </>

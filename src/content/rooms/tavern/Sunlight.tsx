@@ -1,0 +1,65 @@
+import { AdditiveBlending } from "three";
+import { paint, usePainting } from "./model";
+
+function curtains() {
+  return paint(768, 512, (c) => {
+    for (let x = 0; x < 768; x++) {
+      const fold = Math.cos(x * 0.22);
+      c.fillStyle = `rgba(255,253,235,${0.26 + fold * 0.16})`;
+      c.fillRect(x, 0, 1, 482 + fold * 4);
+      c.fillRect(x, 469 + fold * 4, 1, 6);
+    }
+  });
+}
+
+function rays() {
+  return paint(1024, 512, (c) => {
+    const light = c.createLinearGradient(0, 0, 0, 512);
+    light.addColorStop(0, "#fff6bfaa");
+    light.addColorStop(0.65, "#ffe19742");
+    light.addColorStop(1, "#ffedc000");
+    c.fillStyle = light;
+    c.transform(1, 0, 0.97, 1, 0, 0);
+    c.filter = "blur(5px)";
+    for (const [x, w] of [[35, 28], [74, 46], [132, 10], [153, 66], [255, 92], [384, 14], [410, 43]])
+      c.fillRect(x, 0, w, 512);
+  });
+}
+
+function reflection() {
+  return paint(1024, 512, (c) => {
+    const light = c.createLinearGradient(0, 0, 0, 512);
+    light.addColorStop(0, "#ffdb7600");
+    light.addColorStop(0.5, "#ffdf88a1");
+    light.addColorStop(1, "#ffe39333");
+    c.fillStyle = light;
+    c.transform(1, 0, 1, 1, 0, 0);
+    c.filter = "blur(4px)";
+    for (let col = 0; col < 4; col++) {
+      for (let row = 0; row < 3; row++)
+        c.fillRect(23 + col * 118, 16 + row * 164, 106, 151);
+    }
+  });
+}
+
+export function Sunlight() {
+  const voile = usePainting(curtains);
+  const shafts = usePainting(rays);
+  const panes = usePainting(reflection);
+  return (
+    <group>
+      <mesh position={[-4.65, 3.15, -6.58]}>
+        <planeGeometry args={[5.66, 4.02]} />
+        <meshBasicMaterial map={voile} transparent depthWrite={false} />
+      </mesh>
+      <mesh position={[-1.33, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
+        <planeGeometry args={[13.1, 10.34]} />
+        <meshBasicMaterial map={shafts} transparent opacity={0.45} depthWrite={false} blending={AdditiveBlending} />
+      </mesh>
+      <mesh position={[-1.3, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[13.1, 10]} />
+        <meshBasicMaterial map={panes} transparent opacity={0.43} depthWrite={false} blending={AdditiveBlending} />
+      </mesh>
+    </group>
+  );
+}

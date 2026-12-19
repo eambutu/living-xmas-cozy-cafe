@@ -9,6 +9,7 @@ import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
 import type { PortalDefinition } from "@/sdk/types";
+import { useCafeStyle } from "@/content/rooms/tavern/style";
 
 function PortalMarker({ portal }: { portal: PortalDefinition }) {
   const { rooms, switchRoom, setActivePortalPrompt } = useWorldContext();
@@ -98,6 +99,10 @@ function SceneContent() {
     setActiveInteractableSlug,
   } = useWorldContext();
 
+  const style = useCafeStyle();
+  const evening = activeRoom.slug === "tavern" && style === "evening";
+  const morning = activeRoom.slug === "tavern" && style === "morning";
+  const holiday = activeRoom.slug === "tavern" && style === "holiday";
   const RoomComp = activeRoom.Component;
   // Let the canvas connect its event target before Drei attaches the DOM labels.
   // Otherwise the first label can be lost when Html changes its portal target.
@@ -108,12 +113,12 @@ function SceneContent() {
   return (
     <>
       <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
-      <ambientLight intensity={0.55} color={activeRoom.ambientColor ?? "#fde68a"} />
-      <hemisphereLight args={["#fff4e9", "#e7a882", 1.31]} />
+      <ambientLight intensity={morning ? 0.78 : 0.55} color={morning ? "#fffdf3" : activeRoom.ambientColor ?? "#fde68a"} />
+      <hemisphereLight args={morning ? ["#f1fcff", "#ffdcb3", 1.6] : ["#fff4e9", "#e7a882", holiday || evening ? 0.92 : 1.31]} />
       <directionalLight
-        position={[-5, 10, 4]}
-        intensity={1.52}
-        color="#ffe5bf"
+        position={morning ? [-7, 9, -5] : [-5, 10, 4]}
+        intensity={morning ? 1.9 : 1.52}
+        color={morning ? "#fff1cb" : evening ? "#f4e1ef" : "#ffe5bf"}
         shadow-camera-left={-10}
         shadow-camera-right={10}
         shadow-camera-top={10}
@@ -171,12 +176,15 @@ function SceneContent() {
 }
 
 export function WorldCanvas() {
+  const { activeRoom } = useWorldContext();
+  const style = useCafeStyle();
+  const morning = activeRoom.slug === "tavern" && style === "morning";
   return (
     <div className="h-full w-full" data-testid="world-canvas">
       <Canvas shadows="soft" flat dpr={[1, 1.5]} camera={{ position: [0, 8.4, 15.3], near: 0.5, fov: 27 }}>
         <SceneContent />
       </Canvas>
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(45,18,22,0.41)_100%)]" />
+      <div className={`pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(45,18,22,0.41)_100%)] transition-opacity ${morning ? "opacity-30" : ""}`} />
     </div>
   );
 }
