@@ -242,7 +242,9 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   const [nameInput, setNameInput] = useState(selfPlayer.name);
   const [messageInput, setMessageInput] = useState("");
   const [justSigned, setJustSigned] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const signedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -252,6 +254,29 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!pendingSaveRef.current || guestbook.saving) return;
+    pendingSaveRef.current = false;
+
+    if (guestbook.error) {
+      setJustSigned(false);
+      setSubmitError(guestbook.error);
+      void refresh();
+      return;
+    }
+
+    setSubmitError(null);
+    emit("signed", { senderId: selfId });
+    setMessageInput("");
+    setJustSigned(true);
+    if (signedTimerRef.current) {
+      clearTimeout(signedTimerRef.current);
+    }
+    signedTimerRef.current = setTimeout(() => {
+      setJustSigned(false);
+    }, 3000);
+  }, [guestbook.saving, guestbook.error, emit, selfId, refresh]);
+
   const entries = Array.isArray(guestbook.value?.entries)
     ? guestbook.value.entries
     : [];
@@ -260,7 +285,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       ? guestbook.value.totalSigned
       : entries.length;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedMessage = messageInput.trim().slice(0, MAX_MESSAGE_LENGTH);
     if (!trimmedMessage || guestbook.loading || guestbook.saving) return;
@@ -282,16 +307,10 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       totalSigned: totalSigned + 1,
     });
 
-    await guestbook.save(nextState);
-    emit("signed", { senderId: selfId });
-    setMessageInput("");
-    setJustSigned(true);
-    if (signedTimerRef.current) {
-      clearTimeout(signedTimerRef.current);
-    }
-    signedTimerRef.current = setTimeout(() => {
-      setJustSigned(false);
-    }, 3000);
+    setJustSigned(false);
+    setSubmitError(null);
+    pendingSaveRef.current = true;
+    void guestbook.save(nextState);
   };
 
   return (
@@ -325,7 +344,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
 
       {/* Sign the guestbook form */}
       <form
-        onSubmit={(e) => void handleSubmit(e)}
+        onSubmit={handleSubmit}
         className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-200/15 bg-stone-900/90 p-3"
       >
         <div className="flex items-center gap-2">
@@ -380,8 +399,10 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
           </button>
         </div>
 
-        {guestbook.error && (
-          <p className="text-[11px] text-rose-300">{guestbook.error}</p>
+        {(submitError ?? guestbook.error) && (
+          <p className="text-[11px] text-rose-300">
+            {submitError ?? guestbook.error}
+          </p>
         )}
       </form>
 
