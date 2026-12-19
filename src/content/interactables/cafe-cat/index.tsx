@@ -84,7 +84,7 @@ const PET_ACTIONS: {
 function getReactionText(style: PetStyle): string {
   return (
     PET_ACTIONS.find((action) => action.style === style)?.reaction ??
-    "purrs softly by the fire"
+    "purrs softly under the lantern glow"
   );
 }
 
@@ -98,27 +98,27 @@ function FloatingHeart({
       <mesh position={[-0.045, 0.04, 0]}>
         <sphereGeometry args={[0.055, 8, 8]} />
         <meshStandardMaterial
-          color="#fb7185"
-          emissive="#f43f5e"
-          emissiveIntensity={0.85}
+          color="#d96b63"
+          emissive="#b13d35"
+          emissiveIntensity={0.8}
           roughness={0.35}
         />
       </mesh>
       <mesh position={[0.045, 0.04, 0]}>
         <sphereGeometry args={[0.055, 8, 8]} />
         <meshStandardMaterial
-          color="#fb7185"
-          emissive="#f43f5e"
-          emissiveIntensity={0.85}
+          color="#d96b63"
+          emissive="#b13d35"
+          emissiveIntensity={0.8}
           roughness={0.35}
         />
       </mesh>
       <mesh position={[0, -0.035, 0]} rotation={[Math.PI, 0, 0]}>
         <coneGeometry args={[0.095, 0.13, 6]} />
         <meshStandardMaterial
-          color="#fb7185"
-          emissive="#f43f5e"
-          emissiveIntensity={0.85}
+          color="#d96b63"
+          emissive="#b13d35"
+          emissiveIntensity={0.8}
           roughness={0.35}
         />
       </mesh>
@@ -198,7 +198,7 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
         1 - breath * 0.4,
       );
       catBodyRef.current.rotation.z = wiggleZ;
-      catBodyRef.current.position.y = 0.18 + bounceY;
+      catBodyRef.current.position.y = 0.175 + bounceY;
     }
 
     if (headRef.current) {
@@ -230,29 +230,46 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
 
   return (
     <group
-      rotation={[0, 0.55, 0]}
+      rotation={[0, 0.95, 0]}
       onClick={(e) => {
         e.stopPropagation();
         openOverlay();
       }}
     >
-      {/* Cozy round fireside cushion */}
-      <mesh position={[0, 0.09, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.56, 0.62, 0.14, 16]} />
-        <meshStandardMaterial color="#14532d" roughness={0.92} />
-      </mesh>
-      <mesh position={[0, 0.165, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.48, 0.54, 0.04, 16]} />
-        <meshStandardMaterial color="#881337" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 0.15, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.55, 0.026, 8, 20]} />
-        <meshStandardMaterial color="#d97706" roughness={0.75} />
+      {/* Soft contact shadow on the kilim rug */}
+      <mesh position={[0, 0.021, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.62, 20]} />
+        <meshBasicMaterial color="#3c2216" transparent opacity={0.28} depthWrite={false} />
       </mesh>
 
-      {/* Curled-up sleeping cat */}
-      <group ref={catBodyRef} position={[0, 0.18, 0]}>
-        {/* Plump curled ginger body */}
+      {/* Round Japanese cafe floor cushion (zabuton) in noren indigo & warm terracotta */}
+      <mesh position={[0, 0.087, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.49, 0.54, 0.13, 18]} />
+        <meshStandardMaterial color="#324752" roughness={0.92} />
+      </mesh>
+      <mesh position={[0, 0.155, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.43, 0.48, 0.036, 18]} />
+        <meshStandardMaterial color="#b13d35" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 0.145, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.485, 0.024, 8, 22]} />
+        <meshStandardMaterial color="#edd09a" roughness={0.78} />
+      </mesh>
+      {/* Decorative corner tassels */}
+      {[0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2].map((angle, idx) => (
+        <mesh
+          key={idx}
+          position={[Math.cos(angle) * 0.53, 0.075, Math.sin(angle) * 0.53]}
+          rotation={[0, -angle, 0.4]}
+        >
+          <cylinderGeometry args={[0.016, 0.024, 0.075, 6]} />
+          <meshStandardMaterial color="#ddaa58" roughness={0.75} />
+        </mesh>
+      ))}
+
+      {/* Curled-up sleeping cafe cat */}
+      <group ref={catBodyRef} position={[0, 0.175, 0]}>
+        {/* Plump curled warm honey-ginger body */}
         <mesh
           position={[-0.05, 0.13, -0.03]}
           scale={[1.22, 0.72, 1.05]}
@@ -260,16 +277,16 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
           receiveShadow
         >
           <sphereGeometry args={[0.25, 12, 10]} />
-          <meshStandardMaterial color="#d97706" roughness={0.85} />
+          <meshStandardMaterial color="#cb7d3c" roughness={0.85} />
         </mesh>
 
         {/* Cream chest tuft */}
         <mesh position={[0.14, 0.09, 0.1]} scale={[0.9, 0.75, 0.85]}>
           <sphereGeometry args={[0.13, 10, 8]} />
-          <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+          <meshStandardMaterial color="#fff3d7" roughness={0.85} />
         </mesh>
 
-        {/* Subtle tabby back stripes */}
+        {/* Warm walnut tabby back stripes */}
         {[-0.14, -0.04, 0.06].map((x, idx) => (
           <mesh
             key={idx}
@@ -277,113 +294,133 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
             rotation={[0, 0.15, -0.1 * (idx - 1)]}
           >
             <boxGeometry args={[0.045, 0.025, 0.24]} />
-            <meshStandardMaterial color="#9a3412" roughness={0.9} />
+            <meshStandardMaterial color="#7c4124" roughness={0.9} />
           </mesh>
         ))}
 
-        {/* Festive holiday collar and tiny gold bell */}
+        {/* Red silk collar and brass maneki-neko bell */}
         <mesh position={[0.15, 0.16, 0.08]} rotation={[0.45, -0.35, 0.2]}>
           <torusGeometry args={[0.115, 0.018, 8, 14]} />
-          <meshStandardMaterial color="#dc2626" roughness={0.6} />
+          <meshStandardMaterial color="#b13d35" roughness={0.62} />
         </mesh>
         <mesh position={[0.24, 0.12, 0.16]}>
-          <sphereGeometry args={[0.026, 8, 8]} />
+          <sphereGeometry args={[0.028, 8, 8]} />
           <meshStandardMaterial
-            color="#facc15"
-            emissive="#ca8a04"
-            emissiveIntensity={0.35}
-            roughness={0.3}
+            color="#ddaa58"
+            emissive="#c48a34"
+            emissiveIntensity={0.3}
+            roughness={0.32}
             metalness={0.5}
           />
         </mesh>
 
         {/* Resting head */}
-        <group ref={headRef} position={[0.2, 0.21, 0.12]} rotation={[0.08, 0.25, -0.06]}>
+        <group
+          ref={headRef}
+          position={[0.2, 0.21, 0.12]}
+          rotation={[0.08, 0.25, -0.06]}
+        >
           <mesh scale={[1.08, 0.94, 1]} castShadow>
             <sphereGeometry args={[0.155, 12, 10]} />
-            <meshStandardMaterial color="#ea8c2e" roughness={0.85} />
+            <meshStandardMaterial color="#d88c48" roughness={0.85} />
           </mesh>
 
           {/* Ears */}
-          <mesh position={[-0.095, 0.13, -0.01]} rotation={[0.1, 0, 0.35]} castShadow>
+          <mesh
+            position={[-0.095, 0.13, -0.01]}
+            rotation={[0.1, 0, 0.35]}
+            castShadow
+          >
             <coneGeometry args={[0.052, 0.105, 4]} />
-            <meshStandardMaterial color="#d97706" roughness={0.85} />
+            <meshStandardMaterial color="#cb7d3c" roughness={0.85} />
           </mesh>
           <mesh position={[-0.092, 0.125, 0.012]} rotation={[0.15, 0, 0.35]}>
             <coneGeometry args={[0.028, 0.065, 4]} />
-            <meshStandardMaterial color="#fda4af" roughness={0.8} />
+            <meshStandardMaterial color="#f9ad97" roughness={0.8} />
           </mesh>
-          <mesh position={[0.095, 0.13, -0.01]} rotation={[0.1, 0, -0.35]} castShadow>
+          <mesh
+            position={[0.095, 0.13, -0.01]}
+            rotation={[0.1, 0, -0.35]}
+            castShadow
+          >
             <coneGeometry args={[0.052, 0.105, 4]} />
-            <meshStandardMaterial color="#d97706" roughness={0.85} />
+            <meshStandardMaterial color="#cb7d3c" roughness={0.85} />
           </mesh>
           <mesh position={[0.092, 0.125, 0.012]} rotation={[0.15, 0, -0.35]}>
             <coneGeometry args={[0.028, 0.065, 4]} />
-            <meshStandardMaterial color="#fda4af" roughness={0.8} />
+            <meshStandardMaterial color="#f9ad97" roughness={0.8} />
           </mesh>
 
-          {/* Cheeks & pink nose */}
+          {/* Cream cheeks, rosy blush & nose */}
           <mesh position={[-0.04, -0.035, 0.13]}>
             <sphereGeometry args={[0.042, 8, 8]} />
-            <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+            <meshStandardMaterial color="#fff3d7" roughness={0.85} />
           </mesh>
           <mesh position={[0.04, -0.035, 0.13]}>
             <sphereGeometry args={[0.042, 8, 8]} />
-            <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+            <meshStandardMaterial color="#fff3d7" roughness={0.85} />
+          </mesh>
+          <mesh position={[-0.095, -0.01, 0.11]} scale={[1.1, 0.6, 0.5]}>
+            <sphereGeometry args={[0.028, 8, 8]} />
+            <meshStandardMaterial color="#f49986" roughness={0.85} />
+          </mesh>
+          <mesh position={[0.095, -0.01, 0.11]} scale={[1.1, 0.6, 0.5]}>
+            <sphereGeometry args={[0.028, 8, 8]} />
+            <meshStandardMaterial color="#f49986" roughness={0.85} />
           </mesh>
           <mesh position={[0, -0.015, 0.155]}>
             <sphereGeometry args={[0.022, 8, 8]} />
-            <meshStandardMaterial color="#fb7185" roughness={0.6} />
+            <meshStandardMaterial color="#d97268" roughness={0.6} />
           </mesh>
 
           {/* Happy closed sleeping eyes */}
           <mesh position={[-0.055, 0.025, 0.142]} rotation={[0, -0.15, -0.15]}>
             <boxGeometry args={[0.048, 0.012, 0.012]} />
-            <meshStandardMaterial color="#292524" roughness={0.9} />
+            <meshStandardMaterial color="#342021" roughness={0.9} />
           </mesh>
           <mesh position={[0.055, 0.025, 0.142]} rotation={[0, 0.15, 0.15]}>
             <boxGeometry args={[0.048, 0.012, 0.012]} />
-            <meshStandardMaterial color="#292524" roughness={0.9} />
+            <meshStandardMaterial color="#342021" roughness={0.9} />
           </mesh>
 
           {/* Whiskers */}
           <mesh position={[-0.12, -0.025, 0.11]} rotation={[0, 0.25, 0.08]}>
             <boxGeometry args={[0.1, 0.006, 0.006]} />
-            <meshStandardMaterial color="#fef3c7" />
+            <meshStandardMaterial color="#fff3d7" />
           </mesh>
           <mesh position={[-0.12, -0.045, 0.11]} rotation={[0, 0.25, -0.08]}>
             <boxGeometry args={[0.095, 0.006, 0.006]} />
-            <meshStandardMaterial color="#fef3c7" />
+            <meshStandardMaterial color="#fff3d7" />
           </mesh>
           <mesh position={[0.12, -0.025, 0.11]} rotation={[0, -0.25, -0.08]}>
             <boxGeometry args={[0.1, 0.006, 0.006]} />
-            <meshStandardMaterial color="#fef3c7" />
+            <meshStandardMaterial color="#fff3d7" />
           </mesh>
           <mesh position={[0.12, -0.045, 0.11]} rotation={[0, -0.25, 0.08]}>
             <boxGeometry args={[0.095, 0.006, 0.006]} />
-            <meshStandardMaterial color="#fef3c7" />
+            <meshStandardMaterial color="#fff3d7" />
           </mesh>
         </group>
 
         {/* Tucked front paws */}
         <mesh position={[0.26, 0.045, 0.22]} scale={[1.1, 0.65, 1.3]} castShadow>
           <sphereGeometry args={[0.055, 8, 8]} />
-          <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+          <meshStandardMaterial color="#fff3d7" roughness={0.85} />
         </mesh>
         <mesh position={[0.11, 0.045, 0.27]} scale={[1.1, 0.65, 1.3]} castShadow>
           <sphereGeometry args={[0.055, 8, 8]} />
-          <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+          <meshStandardMaterial color="#fff3d7" roughness={0.85} />
         </mesh>
 
         {/* Curled tail with cream tip */}
         <group ref={tailRef} position={[-0.08, 0.06, 0.02]}>
           <mesh rotation={[Math.PI / 2, 0, 2.35]} castShadow>
             <torusGeometry args={[0.29, 0.042, 8, 16, Math.PI * 1.15]} />
-            <meshStandardMaterial color="#d97706" roughness={0.85} />
+            <meshStandardMaterial color="#cb7d3c" roughness={0.85} />
           </mesh>
           <mesh position={[0.02, 0, 0.29]}>
             <sphereGeometry args={[0.046, 8, 8]} />
-            <meshStandardMaterial color="#fef3c7" roughness={0.85} />
+            <meshStandardMaterial color="#fff3d7" roughness={0.85} />
           </mesh>
         </group>
       </group>
@@ -391,23 +428,23 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
       {/* Floating 3D heart shown to everyone when petted */}
       <FloatingHeart groupRef={heartRef} />
 
-      {/* Purr status bubble + interaction label */}
+      {/* Purr status bubble + cafe-styled interaction label */}
       {purrBanner && (
-        <Html position={[0, 1.32, 0]} center distanceFactor={10} zIndexRange={[2, 0]}>
-          <div className="pointer-events-none whitespace-nowrap rounded-full border border-rose-300/60 bg-rose-950/90 px-3 py-1 text-xs font-medium text-rose-100 shadow-lg backdrop-blur">
+        <Html position={[0, 1.28, 0]} center zIndexRange={[5, 4]}>
+          <div className="pointer-events-none whitespace-nowrap rounded-lg border border-[#efd4af] bg-[#b13d35] px-3 py-1 font-serif text-xs font-semibold text-[#fff6e4] shadow-md">
             &hearts; {purrBanner}
           </div>
         </Html>
       )}
 
-      <Html position={[0, 0.92, 0]} center distanceFactor={10} zIndexRange={[1, 0]}>
+      <Html position={[0, 0.88, 0]} center zIndexRange={[4, 3]}>
         <button
           type="button"
           onClick={openOverlay}
-          className={`cursor-pointer whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium shadow-lg backdrop-blur transition ${
+          className={`cursor-pointer whitespace-nowrap rounded-lg border px-3 py-1.5 font-serif text-sm font-semibold shadow-md transition ${
             isNear
-              ? "border-amber-300 bg-amber-500 text-stone-950"
-              : "border-amber-200/30 bg-stone-950/85 text-amber-100 hover:bg-stone-900"
+              ? "border-white bg-[#fff3d6] text-[#513526]"
+              : "border-[#dbaa76] bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"
           }`}
         >
           Cinnamon the Cafe Cat
@@ -492,35 +529,35 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   return (
-    <div className="rounded-2xl border border-amber-300/30 bg-stone-950/95 p-5 text-amber-50 shadow-2xl backdrop-blur">
+    <div className="rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold">Cinnamon the Cafe Cat</h2>
-          <p className="text-xs text-stone-400">
+          <h2 className="font-serif text-xl font-bold">Cinnamon the Cafe Cat</h2>
+          <p className="text-xs text-[#755d4d]">
             {petStats.loading
               ? "Loading all-time pets..."
-              : `${displayedTotal.toLocaleString()} ${displayedTotal === 1 ? "pet" : "pets"} all-time by the hearth`}
+              : `${displayedTotal.toLocaleString()} ${displayedTotal === 1 ? "pet" : "pets"} all-time in the reading nook`}
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-stone-400 hover:bg-stone-800 hover:text-amber-100"
+          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
         >
           Close
         </button>
       </div>
 
       {/* Live mood banner */}
-      <div className="mt-3 rounded-xl border border-amber-200/15 bg-stone-900/90 px-3 py-2.5 text-xs text-amber-100">
+      <div className="mt-3 rounded-xl border border-[#dfc79f] bg-[#f3e2c8] px-3 py-2.5 text-xs text-[#432b21]">
         {lastEvent ? (
           <span>
-            <strong className="text-rose-300">{lastEvent.petterName}</strong>{" "}
+            <strong className="text-[#b13d35]">{lastEvent.petterName}</strong>{" "}
             petted Cinnamon — she {getReactionText(lastEvent.style)}!
           </span>
         ) : (
-          <span className="text-stone-300">
-            Curled up on a warm cushion by the fireplace, snoozing softly.
+          <span className="text-[#634838]">
+            Curled up on her indigo zabuton cushion on the kilim rug, snoozing under the paper lanterns.
           </span>
         )}
       </div>
@@ -533,20 +570,20 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
             type="button"
             disabled={petStats.loading || coolingDown}
             onClick={() => handlePet(action.style)}
-            className="cursor-pointer rounded-xl border border-amber-200/15 bg-stone-900/80 p-2.5 text-left transition hover:border-rose-400/60 hover:bg-stone-800/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="cursor-pointer rounded-xl border border-[#dfc79f] bg-[#fffdf6] p-2.5 text-left transition hover:border-[#a67d54] hover:bg-[#f9e6cc] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <div className="text-xs font-semibold text-amber-100">
+            <div className="text-sm font-semibold text-[#395b41]">
               {action.label}
             </div>
-            <div className="mt-0.5 text-[11px] text-stone-400">
+            <div className="mt-0.5 text-[11px] text-[#755d4d]">
               {action.detail}
             </div>
           </button>
         ))}
       </div>
 
-      <p className="mt-3 text-[11px] text-stone-400">
-        Everyone in the tavern sees Cinnamon wiggle and purr when you pet her.
+      <p className="mt-3 text-[11px] text-[#755d4d]">
+        Everyone in the cafe sees Cinnamon wiggle and purr when you pet her.
       </p>
     </div>
   );
@@ -557,8 +594,8 @@ export default defineInteractable({
   roomSlug: "tavern",
   title: "Sleeping Cafe Cat",
   promptLabel: "Pet the sleeping cat",
-  position: [-4.8, 0, -2.1],
-  interactionRadius: 2.6,
+  position: [-2.3, 0, -0.45],
+  interactionRadius: 2.4,
   Component: CafeCatMesh,
   Overlay: CafeCatOverlay,
 });
