@@ -177,11 +177,11 @@ export class CozyRoomServer extends Server<Env> {
         let bucket = this.roomState.get(namespace);
         if (!bucket) {
           if (this.roomState.size >= MAX_NAMESPACES) continue;
-          bucket = {};
+          bucket = Object.create(null) as Record<string, unknown>;
           this.roomState.set(namespace, bucket);
         }
         if (
-          !(key in bucket) &&
+          !Object.hasOwn(bucket, key) &&
           Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE
         ) {
           continue;
@@ -427,11 +427,11 @@ export class CozyRoomServer extends Server<Env> {
             });
             return;
           }
-          bucket = {};
+          bucket = Object.create(null) as Record<string, unknown>;
           this.roomState.set(msg.namespace, bucket);
         }
         if (
-          !(msg.key in bucket) &&
+          !Object.hasOwn(bucket, msg.key) &&
           Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE
         ) {
           this.send(sender, {
