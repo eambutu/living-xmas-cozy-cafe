@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execSync, spawn } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "@playwright/test";
@@ -52,7 +52,12 @@ function detectChangedContent() {
       { cwd: ROOT, encoding: "utf8" },
     );
     for (const rawLine of out.split("\n")) {
-      const line = rawLine.trim().replace(/^[A-Z?]{1,2}\s+/, "");
+      const line =
+        rawLine
+          .trim()
+          .replace(/^[A-Z?]{1,2}\s+/, "")
+          .split(" -> ")
+          .pop() ?? "";
       const mRoom = line.match(/^src\/content\/rooms\/([^/]+)\//);
       if (mRoom) rooms.add(mRoom[1]);
       const mInt = line.match(/^src\/content\/interactables\/([^/]+)\//);
@@ -85,6 +90,16 @@ async function waitForServer(url, timeoutMs) {
 function startLocalServer(port, forceDev) {
   const hasProdBuild = fs.existsSync(path.join(ROOT, ".next", "BUILD_ID"));
   const useDev = forceDev || !hasProdBuild;
+  if (useDev) {
+    const gen = spawnSync(
+      process.execPath,
+      ["scripts/generate-content-registry.mjs"],
+      { cwd: ROOT, stdio: "inherit" },
+    );
+    if (gen.status !== 0) {
+      throw new Error("Failed to generate content registry before next dev.");
+    }
+  }
   const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   const args = useDev
     ? ["exec", "next", "dev", "-p", String(port), "-H", "127.0.0.1"]
