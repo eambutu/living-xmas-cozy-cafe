@@ -28,7 +28,8 @@ export function Hearth() {
     const time = clock.elapsedTime;
     const burst = Math.sin(Math.PI * THREE.MathUtils.clamp(sinceLanding / 1.8, 0, 1));
     const energy = level + 0.36 * burst;
-    fire.current.scale.y = 0.09 + 0.94 * energy;
+    fire.current.visible = energy > 0;
+    fire.current.scale.y = 1.03 * energy;
     glow.current.opacity = 0.23 + (0.34 + 0.04 * Math.sin(time * 5)) * energy;
 
     // Toss from the stack, then settle diagonally across the grate.

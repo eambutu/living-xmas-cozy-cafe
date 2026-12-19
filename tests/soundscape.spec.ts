@@ -103,7 +103,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   await page.waitForFunction(() => !!window.cafeScene);
   await expect(prompt).toHaveAttribute("aria-keyshortcuts", "E");
   expect(await haloOpacity(page, "firewood")).toBe(1);
-  await expect.poll(height).toBeLessThan(0.1);
+  await expect.poll(height).toBe(0);
   expect(await light()).toBe(4);
   expect(await trace()).toMatchObject({ loops: 0, active: 0 });
   await page.screenshot({ path: "smoke-screenshots/hearth-embers.png" });
@@ -124,9 +124,9 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
 
   await advance(150_530);
   expect(fireLevel(hearth, now)).toBe(0.5);
-  await expect.poll(height).toBeCloseTo(0.56);
+  await expect.poll(height).toBeCloseTo(0.515);
   await advance(150_000);
-  await expect.poll(height).toBeLessThan(0.1);
+  await expect.poll(height).toBe(0);
   await expect.poll(async () => (await trace()).level).toBe(quiet);
   await menu.click();
   await toggle.click();
@@ -138,7 +138,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
 
   // A second guest rekindles the hearth while this tab is muted.
   await advance(302_000);
-  await expect.poll(height).toBeLessThan(0.1);
+  await expect.poll(height).toBe(0);
   addLog();
   await expect.poll(() => page.evaluate(() =>
     window.cafeScene.getObjectByName("hearth-log")?.position.x)).toBeGreaterThan(1);
