@@ -35,6 +35,8 @@ export default defineConfig({
         "--enable-unsafe-swiftshader",
         "--enable-webgl",
         "--ignore-gpu-blocklist",
+        "--disable-dev-shm-usage",
+        "--mute-audio",
       ],
     },
   },

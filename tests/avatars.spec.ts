@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { ClientMessage, PlayerState } from "../party/protocol";
 import { avatars, isAvatarId } from "../src/core/avatars/catalog";
 
+// Smaller 16:9 canvas cuts SwiftShader CPU pixel work without changing layout.
+test.use({ viewport: { width: 960, height: 540 } });
+
 test("switch characters live, see another guest switch, and keep the selection on reload", async ({ page }) => {
   test.setTimeout(90_000);
   const errors: string[] = [];
@@ -39,7 +42,7 @@ test("switch characters live, see another guest switch, and keep the selection o
     });
   });
 
-  await page.goto("/");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
   const guest = page.locator("[data-avatar-id]").filter({ hasText: "Guest-" });
   const pip = page.locator("[data-avatar-id]").filter({ hasText: "Pip" });
   await expect(pip).toHaveAttribute("data-avatar-id", "honey-bear", { timeout: 15_000 });
@@ -61,7 +64,7 @@ test("switch characters live, see another guest switch, and keep the selection o
   await expect(pip).toContainText("Hot Cocoa");
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
-  await page.reload();
+  await page.reload({ waitUntil: "domcontentloaded" });
   await expect(guest).toHaveAttribute("data-avatar-id", "polar-bear", { timeout: 15_000 });
   await expect.poll(() => joins[1]).toBe("polar-bear");
   expect(errors).toEqual([]);
