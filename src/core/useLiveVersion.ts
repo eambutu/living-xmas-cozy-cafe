@@ -66,7 +66,12 @@ export function useLiveVersion(): {
           return;
         }
 
-        if (version === "dev" || version === initialVersionRef.current) {
+        if (version === "dev") {
+          return;
+        }
+
+        if (version === initialVersionRef.current) {
+          setUpdateNotice(null);
           return;
         }
 
