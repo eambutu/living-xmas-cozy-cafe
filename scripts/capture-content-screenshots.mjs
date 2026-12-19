@@ -96,6 +96,7 @@ function startLocalServer(port, forceDev) {
   const child = spawn(pnpmBin, args, {
     cwd: ROOT,
     stdio: ["ignore", "pipe", "pipe"],
+    shell: process.platform === "win32",
     env: process.env,
   });
   return { child, useDev };

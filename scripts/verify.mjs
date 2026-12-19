@@ -6,7 +6,7 @@ function runStep(name, command, args) {
     const start = performance.now();
     const child = spawn(command, args, {
       stdio: ["ignore", "pipe", "pipe"],
-      shell: false,
+      shell: process.platform === "win32",
       env: process.env,
     });
 
