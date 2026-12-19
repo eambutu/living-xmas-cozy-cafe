@@ -1,25 +1,73 @@
 # Contributing to Living Xmas Cozy Cafe
 
-Anyone on the internet can expand this 3D winter tavern! Open a PR with your favorite coding agent (Devin, Claude Code, Cursor, Codex, etc.) and once CI + Devin Review approve it, your creation deploys live automatically.
+Anyone on the Internet can expand **[living-xmas-cozy-cafe.vercel.app](https://living-xmas-cozy-cafe.vercel.app)**! Point your favorite coding agent (**Devin, Claude Code, Cursor, Codex, etc.**) at this repo, add a new 3D room or interactable inside `src/content/`, and open a PR. Safe content PRs pass CI guardrails + Devin Review (`Cozy Vibe & Safety` + Autoapprover) and deploy live automatically.
 
-## 2-Minute Local Setup
+---
+
+## The 2-Minute Contributor Workflow
+
+### 1. Run the world locally
 
 ```bash
 pnpm install
-pnpm dev:all   # Starts Next.js (port 3000) + PartyKit multiplayer (port 1999)
+pnpm dev:all   # Next.js on http://localhost:3000 + PartyKit on :1999
 ```
 
-Open `http://localhost:3000` (open two tabs to test multiplayer + spatial chat).
+Open `http://localhost:3000` in two browser tabs to test real-time multiplayer, WASD movement, spatial chat, and interactables. No Supabase credentials are required locally—`usePersistentState` falls back to an in-memory store automatically.
 
-## Starter Prompts for Your Coding Agent
+### 2. Add a room or interactable inside `src/content/`
 
-Copy-paste any of these into your agent after cloning:
+Create a new folder using a lowercase slug matching `^[a-z0-9-]{2,48}$`:
 
-1. **Tavern Guestbook**:
-   > Read `AGENTS.md`. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room. Use `usePersistentState("guestbook", "entries", [])` so guests can leave short winter notes that persist across visits.
-2. **Snowy Town Square**:
-   > Read `AGENTS.md`. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` with snow-covered pines, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`.
-3. **Backroom Arcade**:
-   > Read `AGENTS.md`. Build the `arcade` room at `src/content/rooms/arcade/index.tsx` with a portal back to `tavern`, plus a playable retro mini-game interactable with a persistent top-5 leaderboard using `usePersistentState`.
-4. **Sleeping Tavern Cat**:
-   > Read `AGENTS.md`. Add a low-poly sleeping cat interactable near the fireplace in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs/emits a cozy floating heart when guests pet it.
+- **New 3D Room**: `src/content/rooms/<your-slug>/index.tsx` (`export default defineRoom(...)`)
+- **New 3D Interactable**: `src/content/interactables/<your-slug>/index.tsx` (`export default defineInteractable(...)`)
+
+You **never** need to edit a central registry file—`pnpm generate:content` auto-discovers every module in `src/content/` before `dev`, `typecheck`, and `build`.
+
+> **Tip:** The starter winter cafe room's slug is `tavern`, and it already has "coming soon" portals pointing to `town-square` and `arcade`.
+
+### 3. Verify locally before opening your PR
+
+```bash
+pnpm typecheck
+pnpm lint
+pnpm build
+```
+
+All three commands must pass with zero errors. (CI also runs `pnpm test:smoke`, a Playwright WebGL smoke test.)
+
+### 4. Open a Pull Request
+
+Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass and Devin Review approves, your creation merges and auto-deploys live.
+
+---
+
+## Copy-Paste Starter Prompts for Coding Agents
+
+Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex:
+
+1. **Cafe Guestbook (Interactable + Persistent State)**
+   > Read `AGENTS.md`. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can leave short winter notes that persist across visits. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+
+2. **Snowy Town Square (New Room Connected to Portal)**
+   > Read `AGENTS.md`. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pines, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3 and run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+
+3. **Backroom Arcade (New Room + Playable Mini-Game)**
+   > Read `AGENTS.md`. Build the `arcade` room at `src/content/rooms/arcade/index.tsx` with a portal back to `tavern`, plus a playable retro mini-game interactable under `src/content/interactables/` with a persistent top-5 leaderboard using `usePersistentState`. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+
+4. **Sleeping Cafe Cat (Micro-Interaction + Room Events)**
+   > Read `AGENTS.md`. Add a low-poly sleeping cat interactable near the hearth in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs and emits a cozy floating heart via `useEmitRoomEvent` / `useRoomEvent` when guests pet it. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+
+---
+
+## Rules for Auto-Approval
+
+To qualify for automatic approval under [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md) and [`REVIEW.md`](./REVIEW.md), follow these rules (also summarized in [`AGENTS.md`](./AGENTS.md)):
+
+- **Stay in the Open Plugin Zone**: Only add or edit files under `src/content/rooms/**` or `src/content/interactables/**`. Modifying locked paths (`party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `package.json`, or root config files) requires human maintainer review.
+- **Use `@sdk` & Allowed Libraries Only**: Import world hooks and builders from `@sdk` (never `@/core/*`), alongside `react`, `three`, `@react-three/fiber`, and `@react-three/drei`. Do not add new npm dependencies.
+- **Isolate Your Namespace**: Always pass your own folder slug as the `namespace` argument to `useRoomLiveState`, `useRoomEvent`, `useEmitRoomEvent`, and `usePersistentState`. Never read or overwrite another module's state.
+- **Procedural Low-Poly & Lightweight**: Build props with Three.js / R3F primitives instead of external CDN URLs or large binary assets. Keep `< 3` dynamic `pointLight`s per room, keep spawn points clear inside `bounds`, and avoid unbounded allocations in `useFrame`.
+- **Hard Security Rules (Enforced by ESLint + CI)**: No `eval`, `new Function`, `dangerouslySetInnerHTML`, direct `fetch`/`XMLHttpRequest`/`WebSocket`, `document.cookie`, `window.location` redirects, or `localStorage`.
+- **Cozy Winter Spirit**: Keep creations warm, playful, and welcoming. No jump scares, flashing strobes, unsolicited loud audio, NSFW content, ads/spam, or griefing mechanics (trapping players, chat spam).
+- **Respect Existing Creations**: Don't modify or delete another contributor's room or interactable unless fixing a clear bug.

@@ -1,28 +1,119 @@
 # Living Xmas Cozy Cafe
 
-An open, agent-assisted multiplayer 3D winter tavern built with **Next.js**, **React Three Fiber**, **PartyKit**, and **Supabase**. Anyone can open a PR with a coding agent to add new rooms or interactables—safe PRs in `src/content/` pass automated guardrails + Devin Review and auto-deploy live.
+**Try it live:** **[living-xmas-cozy-cafe.vercel.app](https://living-xmas-cozy-cafe.vercel.app)**
 
-## Quickstart
+A cozy, multiplayer 3D winter cafe and open social experiment—**"Vercel for virtual worlds."** Drop in to hang out, chat spatially with nearby guests, or hop behind the bar counter to serve hot cocoa. Then point any coding agent (**Devin, Claude Code, Cursor, Codex, etc.**) at this repo, open a PR with a new 3D room, interactable, or micro-interaction, and watch it pass automated CI guardrails + Devin Review and deploy live to the world.
 
-```bash
-pnpm install
-pnpm dev:all   # Next.js on :3000 + PartyKit on :1999
+---
+
+## How the Living World Works
+
+Every room and interactive prop lives in an isolated plugin folder under `src/content/`. Contributors never touch shared registries or engine code, so dozens of PRs can land with zero merge conflicts.
+
+```mermaid
+flowchart LR
+    A["1. Open a PR\nAdd src/content/rooms/<slug>/\nor src/content/interactables/<slug>/"] --> B["2. CI Guardrails\nPath check, typecheck, ESLint,\nNext.js build & Playwright WebGL smoke"]
+    B --> C["3. Devin Review\nCozy Vibe & Safety check\n+ Autoapprover (REVIEW.md)"]
+    C --> D["4. Auto-Deploy Live\nVercel builds main -> live at\nliving-xmas-cozy-cafe.vercel.app"]
 ```
 
-Open `http://localhost:3000` in two browser tabs to test real-time 3D multiplayer, spatial text chat, and the claimable Tavern Bar counter.
+- **Safe content PRs** touching only `src/content/rooms/**` or `src/content/interactables/**` are eligible for automated approval by Devin Review (`Cozy Vibe & Safety` + Autoapprover) once CI passes.
+- **Core engine & server paths** are locked via `CODEOWNERS` and require human maintainer review.
+- **Runtime resilience**: Every community module is wrapped in a 3D error boundary and can be toggled off instantly via the `/api/kill-switch` mechanism without redeploying.
 
-## Architecture
+---
 
-- **`src/content/` (Open Plugin Zone)**: Auto-discovered `rooms/<slug>/index.tsx` and `interactables/<slug>/index.tsx`. Zero shared-file edits required.
-- **`src/sdk/` (Locked Contributor API)**: `defineRoom`, `defineInteractable`, `useWorld`, `useSpatialChat`, `useRoomLiveState`, `useRoomEvent`, `usePersistentState`.
-- **`src/core/` (Locked 3D Engine)**: R3F scene, WASD movement, spatial chat attenuation, per-module 3D error boundaries, and runtime kill-switch.
-- **`party/` (Locked Multiplayer Server)**: Generic PartyKit room server on Cloudflare Durable Objects (presence, spatial chat, rate-limited namespaced live state/events).
-- **`src/app/api/` + `supabase/schema.sql`**: Sandboxed Supabase KV persistence (`/api/state/[namespace]/[key]`) and runtime module kill-switch (`/api/kill-switch`).
+## Contribute in 2 Minutes
 
-## Deployment
+1. **Fork & clone** the repo, then start the local world:
+   ```bash
+   pnpm install
+   pnpm dev:all   # Next.js on http://localhost:3000 + PartyKit on :1999
+   ```
+   Open `http://localhost:3000` in two browser tabs to test real-time multiplayer, WASD movement, spatial chat, and the claimable bar counter.
 
-1. **Vercel**: Import this GitHub repo into Vercel and set:
-   - `NEXT_PUBLIC_PARTYKIT_HOST` (your deployed PartyKit host)
-   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (after running `supabase/schema.sql`)
-2. **PartyKit (Cloudflare)**: Add `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (or `PARTYKIT_LOGIN` + `PARTYKIT_TOKEN`) to GitHub Actions secrets. Pushes to `main` touching `party/` auto-deploy via `.github/workflows/deploy-partykit.yml`.
-3. **Devin Review**: Enable Auto-Review, Code owners, and Autoapprover (start in Shadow mode) in Devin Settings > Review—it reads `REVIEW.md`, `APPROVAL_POLICY.md`, and `CODEOWNERS` directly from this repo.
+2. **Paste a starter prompt into your coding agent** (Devin, Claude Code, Cursor, Codex, etc.):
+
+   **Add a cozy interactable (Guestbook):**
+   > Read `AGENTS.md`. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can sign short winter notes that persist across visits. Verify `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass.
+
+   **Build a new room connected to a portal (Snowy Town Square):**
+   > Read `AGENTS.md`. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pine trees, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3 and verify `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass.
+
+   **Add a playful micro-interaction (Sleeping Cafe Cat):**
+   > Read `AGENTS.md`. Add a low-poly sleeping cat interactable near the hearth in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs and emits a floating heart via `useEmitRoomEvent` / `useRoomEvent` whenever a guest pets it. Verify `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass.
+
+3. **Verify & open a PR:**
+   ```bash
+   pnpm typecheck
+   pnpm lint
+   pnpm build
+   ```
+   Push your branch and open a pull request. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) for the full checklist.
+
+---
+
+## Open Content Zone vs. Locked Infrastructure
+
+| Path | Ownership | Purpose |
+| --- | --- | --- |
+| `src/content/rooms/<slug>/index.tsx` | **Open (Auto-Approved)** | Community 3D rooms (`default export defineRoom(...)`). Starter room is `tavern`, with portals ready for `town-square` and `arcade`. |
+| `src/content/interactables/<slug>/index.tsx` | **Open (Auto-Approved)** | Community 3D props, mini-games, and overlays (`default export defineInteractable(...)`). Example: `bar-counter`. |
+| `src/sdk/` | **Locked** | Contributor API (`@sdk`) with typed room/interactable builders and multiplayer/persistence hooks. |
+| `src/core/` | **Locked** | React Three Fiber 3D engine, WASD controls, spatial chat attenuation, per-module error boundaries, and HUD. |
+| `party/` | **Locked** | PartyKit / PartyServer multiplayer WebSocket server (presence, spatial chat, rate-limited namespaced state & events). |
+| `src/app/` & `supabase/` | **Locked** | Next.js App Router pages, sandboxed Supabase KV API (`/api/state/[namespace]/[key]`), and runtime kill-switch (`/api/kill-switch`). |
+| `scripts/`, `.github/`, `package.json` | **Locked** | Auto-discovery registry generator (`pnpm generate:content`), CI guardrails, and deployment workflows. |
+
+Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** edit a central registry—`pnpm generate:content` automatically discovers every module in `src/content/` before `dev`, `typecheck`, and `build`.
+
+---
+
+## World SDK (`@sdk`)
+
+Community modules import everything from `@sdk` (never `@/core/*`) and pass their own folder slug as `namespace` so modules stay isolated:
+
+| Export | What it does |
+| --- | --- |
+| `defineRoom(config)` | Registers a 3D room (`slug`, `title`, `description`, `spawnPosition`, `bounds`, `portals`, `Component`). |
+| `defineInteractable(config)` | Registers a 3D prop + optional 2D UI modal (`slug`, `roomSlug`, `title`, `promptLabel`, `position`, `interactionRadius`, `Component`, `Overlay`). |
+| `useWorld()` | Access `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`. |
+| `useSpatialChat()` | Access proximity-attenuated chat `{ messages, sendChat, hearingRadius }`. |
+| `useRoomLiveState<T>(ns, key, init)` | Real-time ephemeral room state via PartyKit (e.g., bartender claims, live orders, game turns). |
+| `useRoomEvent<T>(ns, event, fn)` / `useEmitRoomEvent(ns)` | Broadcast and subscribe to real-time PartyKit room events (e.g., reactions, chimes, serving drinks). |
+| `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). |
+
+---
+
+## Local Development Commands
+
+| Command | Description |
+| --- | --- |
+| `pnpm install` | Install dependencies |
+| `pnpm dev:all` | Run Next.js (`:3000`) and PartyKit (`:1999`) together |
+| `pnpm dev` | Run Next.js web app only (auto-runs `generate:content`) |
+| `pnpm dev:party` | Run PartyKit multiplayer server only |
+| `pnpm typecheck` | Regenerate content manifest and run `tsc --noEmit` |
+| `pnpm lint` | Run ESLint including `src/content/**` security rules |
+| `pnpm build` | Regenerate content manifest and run production Next.js build |
+| `pnpm test:smoke` | Run Playwright WebGL smoke test |
+
+Copy `.env.example` to `.env.local` if you want to connect local dev to Supabase; without it, `usePersistentState` automatically falls back to an in-memory store.
+
+---
+
+## Architecture & Deployment
+
+- **Frontend & API (Vercel)**: Next.js 15 + React Three Fiber + Three.js + Tailwind CSS. Pushes to `main` deploy automatically to `https://living-xmas-cozy-cafe.vercel.app`. Configure `NEXT_PUBLIC_PARTYKIT_HOST`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `DISABLED_CONTENT_SLUGS`.
+- **Multiplayer (PartyKit / Cloudflare Durable Objects)**: `party/` runs room presence, spatial chat, and namespaced live state/events. Pushes to `main` touching `party/` auto-deploy via `.github/workflows/deploy-partykit.yml` (using `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, or `PARTYKIT_LOGIN` + `PARTYKIT_TOKEN`).
+- **Persistence (Supabase)**: Run `supabase/schema.sql` to back `/api/state/[namespace]/[key]` with durable JSON storage.
+- **Automated Review (Devin Review)**: Reads [`REVIEW.md`](./REVIEW.md), [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md), and [`CODEOWNERS`](./CODEOWNERS) directly from the repo to run `Cozy Vibe & Safety` checks and Autoapprover on safe community PRs.
+
+---
+
+## Docs
+
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — 2-minute contributor workflow, starter prompts, and PR checklist
+- [`AGENTS.md`](./AGENTS.md) — Technical reference for coding agents building inside `src/content/`
+- [`REVIEW.md`](./REVIEW.md) — What Devin Review checks on every PR
+- [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md) — Autoapprover criteria vs. human maintainer review
