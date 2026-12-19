@@ -22,7 +22,11 @@ const CHAT_COOLDOWN_MS = 600;
 const MAX_EVENT_BYTES = 4096;
 const MAX_STATE_BYTES = 8192;
 const MAX_KEYS_PER_NAMESPACE = 32;
+const MAX_NAMESPACES = 64;
 const WORLD_BOUND = 200;
+
+const STORAGE_CHAT_KEY = "chat_history";
+const STORAGE_STATE_PREFIX = "state:";
 
 function clamp(n: number, min: number, max: number): number {
   if (!Number.isFinite(n)) return 0;
@@ -48,9 +52,49 @@ function sanitizeColor(color: unknown, fallback: string): string {
   return typeof color === "string" && COLOR_RE.test(color) ? color : fallback;
 }
 
+function sanitizeOptionalString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim().slice(0, maxLength);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
+  if (!entry || typeof entry !== "object") return null;
+  const raw = entry as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.length === 0 || raw.id.length > 64) {
+    return null;
+  }
+  if (
+    typeof raw.senderId !== "string" ||
+    raw.senderId.length === 0 ||
+    raw.senderId.length > 128
+  ) {
+    return null;
+  }
+  if (typeof raw.text !== "string") return null;
+  const text = raw.text
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, MAX_CHAT_LENGTH);
+  if (!text) return null;
+  if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    senderId: raw.senderId,
+    senderName: sanitizeName(raw.senderName),
+    text,
+    position: sanitizeVec3(raw.position),
+    timestamp: raw.timestamp,
+  };
+}
+
 function jsonByteLength(value: unknown): number {
   try {
-    return new TextEncoder().encode(JSON.stringify(value)).length;
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) return 0;
+    return new TextEncoder().encode(serialized).length;
   } catch {
     return Number.POSITIVE_INFINITY;
   }
@@ -73,6 +117,80 @@ export class CozyRoomServer extends Server<Env> {
 
   private broadcastMessage(msg: ServerMessage, exclude?: string[]) {
     this.broadcast(JSON.stringify(msg), exclude);
+  }
+
+  private async persistChatHistory(): Promise<void> {
+    try {
+      await this.ctx.storage.put(STORAGE_CHAT_KEY, this.recentChat);
+    } catch {
+      // Keep live room running if storage write fails
+    }
+  }
+
+  private async persistRoomStateKey(
+    namespace: string,
+    key: string,
+    value: unknown,
+  ): Promise<void> {
+    const storageKey = `${STORAGE_STATE_PREFIX}${namespace}:${key}`;
+    try {
+      if (value === undefined) {
+        await this.ctx.storage.delete(storageKey);
+      } else {
+        await this.ctx.storage.put(storageKey, value);
+      }
+    } catch {
+      // Keep live room running if storage write fails
+    }
+  }
+
+  async onStart(): Promise<void> {
+    try {
+      const storedChat = await this.ctx.storage.get(STORAGE_CHAT_KEY);
+      if (Array.isArray(storedChat)) {
+        const hydratedChat: SpatialChatMessage[] = [];
+        for (const item of storedChat) {
+          const sanitized = sanitizeChatEntry(item);
+          if (sanitized) hydratedChat.push(sanitized);
+        }
+        this.recentChat = hydratedChat.slice(-MAX_CHAT_HISTORY);
+      }
+    } catch {
+      this.recentChat = [];
+    }
+
+    try {
+      const entries = await this.ctx.storage.list({
+        prefix: STORAGE_STATE_PREFIX,
+      });
+      this.roomState.clear();
+      for (const [storageKey, value] of entries) {
+        if (!storageKey.startsWith(STORAGE_STATE_PREFIX)) continue;
+        const remainder = storageKey.slice(STORAGE_STATE_PREFIX.length);
+        const parts = remainder.split(":");
+        if (parts.length !== 2) continue;
+        const [namespace, key] = parts;
+        if (!NAMESPACE_RE.test(namespace) || !KEY_RE.test(key)) continue;
+        if (value === undefined || jsonByteLength(value) > MAX_STATE_BYTES) {
+          continue;
+        }
+        let bucket = this.roomState.get(namespace);
+        if (!bucket) {
+          if (this.roomState.size >= MAX_NAMESPACES) continue;
+          bucket = {};
+          this.roomState.set(namespace, bucket);
+        }
+        if (
+          !(key in bucket) &&
+          Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE
+        ) {
+          continue;
+        }
+        bucket[key] = value;
+      }
+    } catch {
+      this.roomState.clear();
+    }
   }
 
   private checkEventRateLimit(connId: string): boolean {
@@ -115,7 +233,7 @@ export class CozyRoomServer extends Server<Env> {
     this.eventWindow.delete(conn.id);
   }
 
-  onMessage(sender: Connection, raw: WSMessage) {
+  async onMessage(sender: Connection, raw: WSMessage) {
     if (typeof raw !== "string") {
       this.send(sender, {
         type: "error",
@@ -147,9 +265,12 @@ export class CozyRoomServer extends Server<Env> {
           color: sanitizeColor(msg.color, "#c2410c"),
           hatColor: sanitizeColor(msg.hatColor, "#b91c1c"),
           position: sanitizeVec3(msg.position, [0, 0, 3]),
-          rotationY: 0,
-          heldItem: null,
-          role: null,
+          rotationY:
+            typeof msg.rotationY === "number" && Number.isFinite(msg.rotationY)
+              ? msg.rotationY
+              : 0,
+          heldItem: sanitizeOptionalString(msg.heldItem, 40),
+          role: sanitizeOptionalString(msg.role, 32),
           joinedAt: Date.now(),
         };
         this.players.set(sender.id, player);
@@ -178,16 +299,10 @@ export class CozyRoomServer extends Server<Env> {
           existing.name = sanitizeName(msg.name);
         }
         if (msg.heldItem !== undefined) {
-          existing.heldItem =
-            typeof msg.heldItem === "string"
-              ? msg.heldItem.trim().slice(0, 40) || null
-              : null;
+          existing.heldItem = sanitizeOptionalString(msg.heldItem, 40);
         }
         if (msg.role !== undefined) {
-          existing.role =
-            typeof msg.role === "string"
-              ? msg.role.trim().slice(0, 32) || null
-              : null;
+          existing.role = sanitizeOptionalString(msg.role, 32);
         }
         this.broadcastMessage({ type: "player_updated", player: existing });
         break;
@@ -224,6 +339,7 @@ export class CozyRoomServer extends Server<Env> {
           this.recentChat.shift();
         }
         this.broadcastMessage({ type: "chat", message: chatMsg });
+        await this.persistChatHistory();
         break;
       }
 
@@ -276,6 +392,14 @@ export class CozyRoomServer extends Server<Env> {
         }
         let bucket = this.roomState.get(msg.namespace);
         if (!bucket) {
+          if (this.roomState.size >= MAX_NAMESPACES) {
+            this.send(sender, {
+              type: "error",
+              code: "NAMESPACE_FULL",
+              message: "Room namespace limit reached",
+            });
+            return;
+          }
           bucket = {};
           this.roomState.set(msg.namespace, bucket);
         }
@@ -290,7 +414,11 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
-        bucket[msg.key] = msg.value;
+        if (msg.value === undefined) {
+          delete bucket[msg.key];
+        } else {
+          bucket[msg.key] = msg.value;
+        }
         this.broadcastMessage({
           type: "ns_state_updated",
           namespace: msg.namespace,
@@ -298,6 +426,7 @@ export class CozyRoomServer extends Server<Env> {
           value: msg.value,
           senderId: sender.id,
         });
+        await this.persistRoomStateKey(msg.namespace, msg.key, msg.value);
         break;
       }
     }
