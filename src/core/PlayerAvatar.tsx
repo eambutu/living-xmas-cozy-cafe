@@ -73,7 +73,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
           item={item}
         />
         <Html position={[0, 2.68, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
-          <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full bg-[#40281f]/80 px-2.5 py-1 text-[11px] font-semibold text-[#fff4dd] shadow-sm whitespace-nowrap select-none">
+          <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
             {bubble && (
               <div
                 className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"

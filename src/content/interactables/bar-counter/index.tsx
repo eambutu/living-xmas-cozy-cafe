@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useWorldLabel } from "../../rooms/tavern/style";
 import { Html } from "@react-three/drei";
 import {
   defineInteractable,
@@ -56,7 +57,8 @@ function atWorkstation({ position: [x, , z] }: PlayerState) {
   return x > position[0] - 3 && z < position[2] - 0.75;
 }
 
-function BarCounterMesh({ isNear, isOpen, openOverlay, openSection }: InteractableComponentProps) {
+function BarCounterMesh({ isOpen, openOverlay, openSection }: InteractableComponentProps) {
+  const label = useWorldLabel();
   const { selfPlayer, selfId, players, updateProfile, canCollect, collectOrder } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
   const recipe = ticketFor(selfPlayer)?.recipe;
@@ -120,12 +122,12 @@ function BarCounterMesh({ isNear, isOpen, openOverlay, openSection }: Interactab
           />
         </group>
       ))}
-      {(!isNear || (onDuty && waiting > 0)) && !isOpen && (
+      {!isOpen && (
         <Html position={[1.48, 2.65, 0.47]} center zIndexRange={[4, 3]}>
           <button
             type="button"
             onClick={openOverlay}
-            className="cursor-pointer rounded-lg border border-[#dbaa76] bg-[#345042] px-3 py-1.5 font-serif text-sm font-semibold whitespace-nowrap text-[#fff3da] shadow-md transition hover:bg-[#45674f]"
+            {...label}
           >
             {onDuty ? waiting + (waiting === 1 ? " order" : " orders") : "Tavern Bar"}
           </button>
@@ -294,7 +296,7 @@ export default defineInteractable({
   slug: NAMESPACE,
   roomSlug: "tavern",
   title: "Tavern Bar",
-  promptLabel: "Menu",
+  promptLabel: "Bar menu",
   position,
   workstation,
   pickup,

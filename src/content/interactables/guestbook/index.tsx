@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useWorldLabel } from "../../rooms/tavern/style";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
@@ -99,7 +100,8 @@ function formatTimestamp(timestamp: number): string {
   }
 }
 
-function GuestbookMesh({ isNear, openOverlay }: InteractableComponentProps) {
+function GuestbookMesh({ openOverlay }: InteractableComponentProps) {
+  const label = useWorldLabel();
   const flameRef = useRef<THREE.Mesh>(null);
   const flameMatRef = useRef<THREE.MeshStandardMaterial>(null);
 
@@ -256,11 +258,7 @@ function GuestbookMesh({ isNear, openOverlay }: InteractableComponentProps) {
           type="button"
           onClick={openOverlay}
           aria-label="Tavern Guestbook"
-          className={`cursor-pointer rounded-lg border px-2.5 py-1 font-serif text-xs font-semibold shadow-md whitespace-nowrap transition ${
-            isNear
-              ? "border-white bg-[#fff3d6] text-[#513526]"
-              : "border-[#dbaa76]/65 bg-[#345042]/90 text-[#fff3da] hover:bg-[#45674f]"
-          }`}
+          {...label}
         >
           Guestbook
         </button>

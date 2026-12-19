@@ -8,12 +8,40 @@ import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
-import type { PortalDefinition } from "@/sdk/types";
-import { useCafeStyle } from "@/content/rooms/tavern/style";
+import type { PortalDefinition, Vec3 } from "@/sdk/types";
+import { LabelStrength, useCafeStyle, useWorldLabel } from "@/content/rooms/tavern/style";
+
+function LabeledObject({ position, radius, children }: {
+  position: Vec3;
+  radius: number;
+  children: React.ReactNode;
+}) {
+  const { selfPlayer, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const [hovered, setHovered] = React.useState(false);
+  const distance = Math.hypot(position[0] - selfPlayer.position[0], position[2] - selfPlayer.position[2]);
+  const proximity = 1 - MathUtils.smoothstep(distance, radius * 0.55, radius);
+  const paused = activeInteractableSlug || activePortalPrompt;
+  return (
+    <group
+      position={position}
+      onPointerOver={(event) => {
+        if (event.pointerType !== "mouse") return;
+        event.stopPropagation();
+        setHovered(true);
+      }}
+      onPointerOut={() => setHovered(false)}
+    >
+      <LabelStrength.Provider value={paused ? 0 : hovered ? 1 : proximity}>
+        {children}
+      </LabelStrength.Provider>
+    </group>
+  );
+}
 
 function PortalMarker({ portal }: { portal: PortalDefinition }) {
   const { rooms, switchRoom, setActivePortalPrompt, selfPlayer, activeInteractableSlug, activePortalPrompt } = useWorldContext();
   const paused = !!(activeInteractableSlug || activePortalPrompt);
+  const label = useWorldLabel();
   const projected = React.useMemo(() => new Vector3(), []);
   const targetExists = rooms.some((r) => r.slug === portal.targetRoomSlug);
   // Slide the label up to the lintel as a guest approaches. An edge-clamped
@@ -35,7 +63,6 @@ function PortalMarker({ portal }: { portal: PortalDefinition }) {
 
   return (
     <group
-      position={portal.position}
       rotation={[0, portal.rotationY ?? 0, 0]}
       onClick={(e) => {
         e.stopPropagation();
@@ -76,9 +103,7 @@ function PortalMarker({ portal }: { portal: PortalDefinition }) {
           const point = projected.setFromMatrixPosition(anchor.matrixWorld).project(camera);
           const x = ((point.x + 1) * size.width) / 2;
           const y = ((1 - point.y) * size.height) / 2;
-          // On a landscape phone the room switcher and profile occupy the
-          // same height as the tops of the doors.
-          const belowHeader = x < size.width / 2 ? 106 : 78;
+          const belowHeader = 78;
           // Keep labels inside the frame while their door is still visible.
           const visible = Math.abs(point.x) <= 1.06;
           return [
@@ -92,7 +117,7 @@ function PortalMarker({ portal }: { portal: PortalDefinition }) {
           hidden={paused}
           onClick={handleClick}
           title={targetExists ? portal.label : "Open PR prompt for " + portal.label}
-          className="cursor-pointer rounded-full border border-[#ffe4b4]/60 bg-[#41291e]/90 px-3 py-1.5 text-[11px] font-semibold text-[#fff3d9] shadow-lg transition hover:bg-[#78503a] whitespace-nowrap"
+          {...label}
         >
           {portal.label} <span aria-hidden="true">↗</span>
         </button>
@@ -154,7 +179,9 @@ function SceneContent() {
 
       {/* Expansion Portals */}
       {(activeRoom.portals ?? []).map((portal) => (
-        <PortalMarker key={portal.id} portal={portal} />
+        <LabeledObject key={portal.id} position={portal.position} radius={4.2}>
+          <PortalMarker portal={portal} />
+        </LabeledObject>
       ))}
 
       {/* Room Interactables */}
@@ -163,7 +190,7 @@ function SceneContent() {
         const isNear = nearestInteractable?.slug === item.slug;
         const isOpen = activeInteractableSlug === item.slug;
         return (
-          <group key={item.slug} position={item.position}>
+          <LabeledObject key={item.slug} position={item.position} radius={item.interactionRadius ?? 2.8}>
             <ModuleErrorBoundary moduleSlug={item.slug} mode="3d">
               <ItemComp
                 slug={item.slug}
@@ -174,7 +201,7 @@ function SceneContent() {
                 closeOverlay={() => setActiveInteractableSlug(null)}
               />
             </ModuleErrorBoundary>
-          </group>
+          </LabeledObject>
         );
       })}
 
@@ -215,9 +242,10 @@ export function WorldCanvas() {
   const style = useCafeStyle();
   const morning = activeRoom.slug === "tavern" && style === "morning";
   return (
-    <div className="h-full w-full [&_button[data-clipped]]:invisible" data-testid="world-canvas">
+    <div className="h-full w-full [&_button[data-clipped]]:invisible!" data-testid="world-canvas">
       {/* Offscreen 3D labels must never scroll the canvas out of view on focus. */}
       <Canvas
+        eventPrefix="client"
         style={{ overflow: "clip" }}
         shadows="soft"
         flat

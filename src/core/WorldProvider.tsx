@@ -29,11 +29,54 @@ import type {
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 import { buildFloor, findSeat, type Floor } from "./floor";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
+import { createChimes } from "./soundEffects";
+import { isAvatarId } from "./avatars/catalog";
 import { useLocalPlayer } from "./useLocalPlayer";
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
+const AUDIBILITY_THRESHOLD = 0.05;
 const PARTY_NAME = "cozy-room-server";
+
+const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
+
+function newVisitorId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  // randomUUID requires a secure context. LAN phone previews can use HTTP.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+function readGuestProfile() {
+  let stored: Record<string, unknown> = {};
+  try {
+    const data = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "null");
+    if (data && typeof data === "object") stored = data;
+  } catch {
+    // Keep playing with an in-memory profile when storage is blocked or corrupt.
+  }
+  const { visitorId, name, avatarId, color, hatColor, soundMuted } = stored;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const hex = /^#[0-9a-f]{6}$/i;
+  const appearance: Partial<PlayerState> = {};
+  if (typeof name === "string" && name.trim()) appearance.name = name.trim().slice(0, 24);
+  if (isAvatarId(avatarId)) appearance.avatarId = avatarId;
+  if (typeof color === "string" && hex.test(color)) appearance.color = color;
+  if (typeof hatColor === "string" && hex.test(hatColor)) appearance.hatColor = hatColor;
+  return {
+    visitorId: typeof visitorId === "string" && uuid.test(visitorId) ? visitorId : newVisitorId(),
+    soundMuted: soundMuted === true,
+    appearance,
+  };
+}
+
+function chatClarity(distance: number) {
+  const fade = (distance - FULL_CLARITY_RADIUS) / (HEARING_RADIUS - FULL_CLARITY_RADIUS);
+  return Math.max(0, Math.min(1, 1 - fade));
+}
 
 function distance3D(a: Vec3, b: Vec3): number {
   const dx = a[0] - b[0];
@@ -60,6 +103,9 @@ export interface WorldContextValue {
   spatialChat: SpatialChatEntry[];
   latestBubbleByPlayer: Record<string, SpatialChatEntry>;
   hearingRadius: number;
+  nowTick: number;
+  soundMuted: boolean;
+  setSoundMuted: (muted: boolean) => void;
   roomState: Record<string, Record<string, unknown>>;
   activeInteractableSlug: string | null;
   overlaySection?: string;
@@ -210,6 +256,36 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   const reloadInPlace = useCallback(() => reload(activeRoom.slug), [activeRoom.slug, reload]);
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
 
+  const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
+  const [soundMuted, setSoundMuted] = useState(false);
+  const chimes = useRef<ReturnType<typeof createChimes> | null>(null);
+
+  // Apply preferences after local defaults (including the legacy avatar key)
+  // and before enterRoom restores any one-shot reload snapshot or joins.
+  useEffect(() => {
+    const guest = profile.current ??= readGuestProfile();
+    patchLocal(guest.appearance);
+    setSoundMuted(guest.soundMuted);
+    const effects = createChimes();
+    chimes.current = effects;
+    return () => {
+      chimes.current = null;
+      effects.dispose();
+    };
+  }, [patchLocal]);
+
+  const { name, avatarId, color, hatColor } = selfPlayer;
+  useEffect(() => {
+    if (!room || !profile.current) return;
+    profile.current.soundMuted = soundMuted;
+    const { visitorId } = profile.current;
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId, name, avatarId, color, hatColor, soundMuted }));
+    } catch {
+      // Storage is optional. Keep the current preferences for this visit.
+    }
+  }, [room, name, avatarId, color, hatColor, soundMuted]);
+
   const nearestSeat = useMemo(() => {
     if (selfPlayer.seatId) return null;
     const occupied = new Set(Object.values(others).map((p) => p.seatId));
@@ -266,6 +342,9 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       room: room.slug,
     });
     socketRef.current = sock;
+    let welcomed = false;
+    let present = new Map<string, PlayerState>();
+    let recentIds = new Set<string>();
 
     sock.addEventListener("open", () => {
       if (socketRef.current !== sock) return;
@@ -275,6 +354,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
+      welcomed = false;
       setConnected(false);
       setOthers({});
     });
@@ -294,17 +374,15 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           const guests = { ...msg.players };
           delete guests[msg.selfId];
           setOthers(guests);
-          setRawChat(() => {
-            const seen = new Set<string>();
-            const deduped: SpatialChatMessage[] = [];
-            for (const entry of msg.recentChat) {
-              if (!seen.has(entry.id)) {
-                seen.add(entry.id);
-                deduped.push(entry);
-              }
-            }
-            return deduped;
+          present = new Map(Object.entries(guests));
+          recentIds = new Set();
+          const history = msg.recentChat.filter(({ id }) => {
+            if (recentIds.has(id)) return false;
+            recentIds.add(id);
+            return true;
           });
+          setRawChat(history);
+          welcomed = true;
           setRoomState(msg.roomState);
           break;
         }
@@ -313,6 +391,10 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           // The local client predicts motion and gestures. A delayed profile
           // echo must never rewind a walk, seat transition or bite.
           if (msg.player.id !== localPlayer.current.id) {
+            if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id) && !profile.current?.soundMuted) {
+              chimes.current?.play("arrival");
+            }
+            present.set(msg.player.id, msg.player);
             setOthers((prev) => ({ ...prev, [msg.player.id]: msg.player }));
           }
           break;
@@ -322,6 +404,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           break;
         }
         case "player_left": {
+          present.delete(msg.id);
           setOthers((prev) => {
             const next = { ...prev };
             delete next[msg.id];
@@ -330,10 +413,17 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           break;
         }
         case "chat": {
-          setRawChat((prev) => {
-            if (prev.some((m) => m.id === msg.message.id)) return prev;
-            return [...prev.slice(-29), msg.message];
-          });
+          const message = msg.message;
+          if (recentIds.has(message.id)) break;
+          recentIds.add(message.id);
+          if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
+          const listener = localPlayer.current;
+          const speaker = present.get(message.senderId)?.position ?? message.position;
+          if (welcomed && message.senderId !== listener.id && !profile.current?.soundMuted &&
+              chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
+            chimes.current?.play("chat");
+          }
+          setRawChat((prev) => [...prev.slice(-29), message]);
           break;
         }
         case "ns_state_updated": {
@@ -462,18 +552,9 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       .map((m) => {
         const senderPos = players[m.senderId]?.position ?? m.position;
         const dist = distance3D(selfPlayer.position, senderPos);
-        let clarity = 1;
-        if (dist > FULL_CLARITY_RADIUS) {
-          clarity = Math.max(
-            0,
-            1 -
-              (dist - FULL_CLARITY_RADIUS) /
-                (HEARING_RADIUS - FULL_CLARITY_RADIUS),
-          );
-        }
-        return { ...m, distance: dist, clarity };
+        return { ...m, distance: dist, clarity: chatClarity(dist) };
       })
-      .filter((m) => m.clarity > 0.05 || m.senderId === selfId);
+      .filter((m) => m.clarity > AUDIBILITY_THRESHOLD || m.senderId === selfId);
   }, [rawChat, players, selfPlayer.position, selfId]);
 
   // Latest bubble per player (expires after 8s)
@@ -538,6 +619,9 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     spatialChat,
     latestBubbleByPlayer,
     hearingRadius: HEARING_RADIUS,
+    nowTick,
+    soundMuted,
+    setSoundMuted,
     roomState,
     activeInteractableSlug,
     overlaySection,

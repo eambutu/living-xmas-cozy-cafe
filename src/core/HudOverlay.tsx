@@ -1,62 +1,172 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
-import { cafeStyles } from "@/content/rooms/tavern/style";
+import { cafeStyles, useCafeStyle } from "@/content/rooms/tavern/style";
 import { useLiveVersion } from "./useLiveVersion";
 import { PlayerActions, WalkStick } from "./PlayerActions";
 
 interface StyleControl {
-  styleIndex: number;
-  selectStyle: (index: number) => void;
+  override: number | null;
+  selectStyle: (index: number | null) => void;
 }
 
-function StyleSlider({ styleIndex, selectStyle }: StyleControl) {
-  const style = cafeStyles[styleIndex];
+const repo = "eambutu/living-xmas-cozy-cafe";
+const repoUrl = "https://github.com/" + repo;
+
+function RoomMenu({ override, selectStyle }: StyleControl) {
+  const { activeRoom, rooms, players, connected, switchRoom, soundMuted, setSoundMuted } = useWorldContext();
+  const [open, setOpen] = useState(false);
+  const [copyLabel, setCopyLabel] = useState("Copy");
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const playerCount = Object.keys(players).length;
+  const style = useCafeStyle();
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: Event) {
+      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  async function copyRepo() {
+    try {
+      await navigator.clipboard.writeText(repoUrl);
+      setCopyLabel("Copied");
+    } catch {
+      setCopyLabel("Select link to copy");
+    }
+  }
+
   return (
-    <div className="pointer-events-auto col-start-2 row-start-2 w-full max-w-72 justify-self-end rounded-3xl border border-white/60 bg-[#fff6e4]/95 px-3 py-1 shadow-lg backdrop-blur sm:col-start-3 sm:row-start-1 md:px-4 md:pt-2 md:pb-1.5">
-      <div className="hidden items-center justify-between gap-2 lg:flex">
-        <span className="font-serif text-base font-bold tracking-tight">{style.name}</span>
-        <span className="text-[10px] font-bold tracking-widest text-[#526246] uppercase">{style.time}</span>
+    <div ref={panel} className="relative z-20 w-fit max-w-[calc(100vw-108px)] sm:max-w-[55vw]">
+      <div
+        title={activeRoom.description}
+        className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5"
+      >
+        <button
+          ref={trigger}
+          type="button"
+          aria-label="Menu"
+          title="Menu"
+          aria-expanded={open}
+          aria-controls="cafe-menu"
+          onClick={() => {
+            setOpen(!open);
+            setCopyLabel("Copy");
+          }}
+          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] hover:bg-[#416b55]"
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
+          </svg>
+        </button>
+        <h1 className="truncate font-serif text-base font-bold tracking-tight sm:text-lg max-[360px]:whitespace-normal max-[360px]:text-[13px] max-[360px]:leading-tight">{activeRoom.title}</h1>
+        <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium sm:pl-3">
+          <span
+            className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
+            title={connected ? "Connected to PartyKit" : "Local preview mode"}
+          />
+          <span>{playerCount}<span className="max-sm:sr-only"> {playerCount === 1 ? "guest" : "guests"}</span></span>
+        </span>
       </div>
-      <div className="relative mx-4 flex h-6 items-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#325545] has-[:focus-visible]:ring-offset-2">
-        <div className="mx-1 flex h-1 flex-1 items-center justify-between rounded-full bg-[#d8bf9e]">
-          {cafeStyles.map(({ id }) => (
-            <span key={id} className="size-2 rounded-full bg-[#b58d61]" />
-          ))}
-        </div>
-        <span
-          className="absolute size-4 rounded-full border-2 border-[#fff8e7] bg-[#325545] shadow ring-1 ring-[#325545] transition-[left] motion-reduce:transition-none"
-          style={{ left: `calc(${styleIndex * 50}% - ${styleIndex * 8}px)` }}
-        />
-        <input
-          type="range"
-          min="0"
-          max={cafeStyles.length - 1}
-          step="1"
-          value={styleIndex}
-          aria-label="Cafe style"
-          aria-valuetext={`${style.name}, ${style.time}`}
-          onChange={(e) => selectStyle(e.target.valueAsNumber)}
-          onPointerUp={(e) => e.currentTarget.blur()}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-        />
-      </div>
-      <div className="flex justify-between text-[11px] font-semibold">
-        {cafeStyles.map(({ label }, i) => (
-          <button
-            type="button"
-            key={label}
-            aria-pressed={i === styleIndex}
-            className="cursor-pointer px-1 py-1 text-[#826044] hover:underline aria-pressed:text-[#285a41]"
-            onClick={() => selectStyle(i)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {open && (
+        <section
+          id="cafe-menu"
+          aria-label="Cafe menu"
+          className="pointer-events-auto absolute top-full left-0 mt-2 max-h-[calc(100dvh-96px)] w-[min(328px,calc(100vw-24px))] space-y-3 overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-4 text-sm shadow-xl backdrop-blur"
+        >
+          <nav aria-label="Switch room">
+            <h2 className="mb-2 font-serif text-lg font-bold">Rooms</h2>
+            {rooms.map((room) => (
+              <button
+                key={room.slug}
+                type="button"
+                aria-current={room.slug === activeRoom.slug ? "location" : undefined}
+                onClick={() => {
+                  switchRoom(room.slug);
+                  setOpen(false);
+                  trigger.current?.focus();
+                }}
+                className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-left font-semibold hover:bg-[#f4e4ca] aria-current:bg-[#325545] aria-current:text-[#fff6e4]"
+              >
+                {room.title}
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={room.slug === activeRoom.slug ? "M4 12l5 5L20 6" : "M9 6l6 6-6 6"} />
+                </svg>
+              </button>
+            ))}
+          </nav>
+          <div className="border-y border-[#714027]/15 py-2">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!soundMuted}
+              title={soundMuted ? "Unmute chimes" : "Mute chimes"}
+              onClick={() => setSoundMuted(!soundMuted)}
+              className="group flex h-10 w-full cursor-pointer items-center justify-between font-medium"
+            >
+              Notification chimes
+              <span className="w-10 rounded-full bg-[#bba48f] p-0.5 group-aria-checked:bg-[#325545]">
+                <span className="block size-5 rounded-full bg-white shadow transition-transform group-aria-checked:translate-x-4" />
+              </span>
+            </button>
+            {activeRoom.slug === "tavern" && (
+              <label className="flex items-center justify-between gap-2 py-1 font-medium max-[360px]:flex-col max-[360px]:items-stretch">
+                Cafe style
+                <select
+                  value={override ?? "auto"}
+                  onChange={(event) => selectStyle(event.target.value === "auto" ? null : Number(event.target.value))}
+                  className="min-w-0 max-w-[68%] cursor-pointer max-[360px]:max-w-full rounded-lg border border-[#cfb693] bg-white/50 px-1 py-2 text-xs"
+                >
+                  <option value="auto">Auto (CT){override === null && " · " + cafeStyles.find((s) => s.id === style)?.label}</option>
+                  {cafeStyles.map(({ id, name, time }, i) => (
+                    <option key={id} value={i}>{name}, {time}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          <div>
+            <h2 className="mb-1 font-serif text-lg font-bold">Controls</h2>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs leading-5">
+              <dt>WASD / arrows</dt><dd>Walk</dd>
+              <dt>E / B</dt><dd>Sit or interact / open object</dd>
+              <dt>F</dt><dd>Pick up, sip or eat</dd>
+              <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
+            </dl>
+          </div>
+          <div className="rounded-2xl bg-[#f2e4ca] px-3 py-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#295440] hover:underline">
+                Open-world repo on GitHub <span aria-hidden="true">↗</span>
+              </a>
+              <button type="button" onClick={copyRepo} aria-live="polite" className="cursor-pointer rounded-lg bg-[#fff8e9] px-2.5 py-1.5 font-semibold text-[#295440] hover:bg-white">
+                {copyLabel}
+              </button>
+            </div>
+            <p className="mt-1 leading-relaxed">Point your coding agent at <code className="block select-all wrap-anywhere">{repo}</code></p>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
@@ -64,10 +174,8 @@ function StyleSlider({ styleIndex, selectStyle }: StyleControl) {
 export function HudOverlay(props: StyleControl) {
   const {
     activeRoom,
-    rooms,
     roomInteractables,
-    players,
-    connected,
+    nowTick,
     spatialChat,
     hearingRadius,
     overlaySection,
@@ -76,7 +184,6 @@ export function HudOverlay(props: StyleControl) {
     setActiveInteractableSlug,
     activePortalPrompt,
     setActivePortalPrompt,
-    switchRoom,
     reloadInPlace,
     setWorking,
     sendChat,
@@ -85,8 +192,14 @@ export function HudOverlay(props: StyleControl) {
   const { updateNotice, dismissUpdate } = useLiveVersion();
 
   const [chatInput, setChatInput] = useState("");
+  const chatLog = useRef<HTMLDivElement>(null);
+  const lastMessage = spatialChat.at(-1)?.id;
+  function showLatest() {
+    const log = chatLog.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+  useEffect(showLatest, [lastMessage]);
 
-  const playerCount = Object.keys(players).length;
   const activeInteractable = roomInteractables.find((i) => i.slug === activeInteractableSlug);
   const ActiveOverlay = activeInteractable?.Overlay;
   const overlayOpen = !!(ActiveOverlay || activePortalPrompt);
@@ -99,95 +212,8 @@ export function HudOverlay(props: StyleControl) {
   };
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)_auto] p-3 text-[#452d21] sm:p-5 [@media(max-height:500px)]:p-2">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 max-w-full flex-1 flex-col items-start gap-2">
-          <div
-            title={activeRoom.description}
-            className="pointer-events-auto flex w-fit max-w-full items-center gap-2.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-4 pl-1.5 shadow-lg backdrop-blur max-sm:max-w-[calc(100vw-108px)] max-[360px]:gap-1.5 max-[360px]:pr-3"
-          >
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#325545] text-[#fff4d9] max-[360px]:size-7">
-              <svg
-                aria-hidden="true"
-                width="23"
-                height="23"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4 10h13v4a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 10h1a3 3 0 0 1 0 6h-1M8 7c1.5-2-2-2 0-4M13 7c1.5-2-2-2 0-4" />
-              </svg>
-            </span>
-            <h1 className="truncate font-serif text-base font-bold tracking-tight sm:text-lg max-[360px]:text-sm">{activeRoom.title}</h1>
-            <span data-testid="guest-count" className="flex items-center gap-1.5 border-l border-[#714027]/20 pl-2.5 text-xs font-medium max-sm:sr-only">
-              <span
-                className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
-                title={connected ? "Connected to PartyKit" : "Local preview mode"}
-              />
-              {playerCount} {playerCount === 1 ? "guest" : "guests"}
-            </span>
-          </div>
-          <div className="flex max-w-full flex-wrap items-center gap-1.5 sm:flex-col sm:items-start">
-            {rooms.length > 1 && (
-              <nav aria-label="Switch room" className="pointer-events-auto flex flex-wrap gap-1.5">
-                {rooms.map((r) => (
-                  <button
-                    key={r.slug}
-                    type="button"
-                    aria-current={r.slug === activeRoom.slug ? "location" : undefined}
-                    onClick={() => switchRoom(r.slug)}
-                    className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] transition ${
-                      r.slug === activeRoom.slug
-                        ? "bg-amber-500 text-stone-950 font-medium"
-                        : "bg-stone-800/90 text-stone-300 hover:bg-stone-700"
-                    }`}
-                  >
-                    {r.title}
-                  </button>
-                ))}
-              </nav>
-            )}
-            <a
-              href="https://github.com/eambutu/living-xmas-cozy-cafe"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/90 p-1.5 text-xs text-[#452d21] shadow-md backdrop-blur transition hover:bg-[#fff6e4] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e4b579] sm:px-3 [@media(max-height:500px)]:hidden"
-            >
-              <svg
-                aria-hidden="true"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="shrink-0 text-[#325545]"
-              >
-                <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-              </svg>
-              <span className="leading-snug max-sm:sr-only">
-                <span className="block font-semibold text-[#325545]">Edit this living cafe on GitHub</span>
-                <span className="hidden lg:inline">Point your coding agent at this repo to contribute.</span>
-              </span>
-              <svg
-                aria-hidden="true"
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="hidden shrink-0 text-[#8b4931] sm:block"
-              >
-                <path d="M7 17 17 7M9 7h8v8" />
-              </svg>
-            </a>
-          </div>
-        </div>
-      </div>
+    <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] p-3 text-[#452d21] sm:p-5 [@media(max-height:500px)]:p-2">
+      <RoomMenu {...props} />
       <CharacterPicker />
 
       {/* Live Deploy Update Pill */}
@@ -293,30 +319,35 @@ export function HudOverlay(props: StyleControl) {
       <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)]">
         <PlayerActions />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
-        <div className={`group pointer-events-auto col-span-2 row-start-3 flex min-w-0 flex-col gap-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[320px] ${overlayOpen ? "" : "sm:pointer-coarse:ml-20"}`}>
+        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] ${overlayOpen ? "" : "sm:pointer-coarse:ml-20"}`}>
           {spatialChat.length > 0 && (
             <div
+              ref={chatLog}
               role="log"
               aria-label="Nearby spatial chat"
-              className={`hidden max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-y-auto rounded-2xl bg-[#fff5e2]/95 px-4 py-3 text-xs shadow-lg backdrop-blur group-focus-within:flex ${overlayOpen ? "" : "md:pointer-fine:flex"}`}
+              className={`absolute bottom-full mb-2 flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-focus-within:pointer-events-auto group-focus-within:flex group-focus-within:overflow-y-auto group-focus-within:rounded-2xl group-focus-within:bg-[#fff5e2]/95 group-focus-within:p-3 ${overlayOpen ? "hidden" : "max-sm:mb-21"}`}
             >
-              <span className="text-[11px] font-semibold text-[#446348]">Nearby · {hearingRadius}m</span>
-              {spatialChat.slice(-12).map((m) => (
-                <div
-                  key={m.id}
-                  style={{ opacity: Math.max(0.35, m.clarity) }}
-                  className="leading-snug wrap-anywhere"
-                >
-                  <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
-                  {m.text}
-                </div>
-              ))}
+              <span className="hidden font-semibold text-[#446348] group-focus-within:block">Nearby · {hearingRadius}m</span>
+              {spatialChat.slice(-12).map((m, i, messages) => {
+                const age = nowTick - m.timestamp;
+                const recent = i >= messages.length - 2 && age < 9000;
+                return (
+                  <div
+                    key={m.id}
+                    style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
+                    className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-focus-within:block group-focus-within:bg-transparent group-focus-within:p-0 group-focus-within:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                  >
+                    <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
+                    {m.text}
+                  </div>
+                );
+              })}
             </div>
           )}
           <form
             onSubmit={handleChatSubmit}
             title={`Spatial Chat (within ${hearingRadius}m)`}
-            className="@container relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-1.5 pl-4 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
+            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1 pr-1 pl-4 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
             <svg
               aria-hidden="true"
@@ -335,10 +366,11 @@ export function HudOverlay(props: StyleControl) {
             <input
               type="text"
               aria-label="Spatial chat"
+              onFocus={showLatest}
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               maxLength={180}
-              placeholder="Say something cozy..."
+              placeholder="Spatial chat…"
               className="peer min-w-0 flex-1 text-sm placeholder:text-[#866a52] focus:outline-none @max-[14rem]:placeholder:text-transparent"
             />
             {!chatInput && (
@@ -367,7 +399,6 @@ export function HudOverlay(props: StyleControl) {
             </button>
           </form>
         </div>
-        {activeRoom.slug === "tavern" && !overlayOpen && <StyleSlider {...props} />}
       </div>
     </div>
   );

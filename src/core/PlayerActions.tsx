@@ -108,18 +108,8 @@ export function PlayerActions() {
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatAction && !nearestInteractable && !order && !item) {
-    return (
-      <div className="col-start-2 row-start-1 hidden items-center gap-1.5 rounded-full border border-white/20 bg-[#382318]/75 px-4 py-2.5 text-xs font-medium text-[#fff2d9] shadow-lg backdrop-blur lg:flex lg:pointer-coarse:hidden">
-        {["W", "A", "S", "D"].map((key) => (
-          <kbd key={key} className="rounded-md border border-white/50 px-1.5 py-0.5 font-sans text-xs font-bold">
-            {key}
-          </kbd>
-        ))}
-        <span className="ml-1">or arrows to walk</span>
-      </div>
-    );
-  }
+  if (!seatAction && !nearestInteractable && !item && !canCollect) return null;
+  const showOrder = order && (canCollect || nearestInteractable?.slug === order.source);
   return (
     <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-1.5 self-center sm:justify-center">
       {seatAction && (
@@ -127,7 +117,7 @@ export function PlayerActions() {
           <Key>E</Key> {seatId ? "Stand" : "Sit"}
         </button>
       )}
-      {nearestInteractable && !order && (
+      {nearestInteractable && !showOrder && (
         <button
           type="button"
           className={actionStyle + " min-w-0"}
@@ -156,7 +146,7 @@ export function PlayerActions() {
           </span>
         </button>
       )}
-      {order && (
+      {showOrder && (
         <button
           type="button"
           className={actionStyle + " min-w-0"}

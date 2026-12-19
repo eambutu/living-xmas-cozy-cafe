@@ -93,6 +93,7 @@ test("a deep link, corner walk and seated room change land at spawn on the first
   }
 
   async function switchTo(room: RoomDefinition) {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("navigation", { name: "Switch room" })
       .getByRole("button", { name: room.title, exact: true }).click();
     await expect(page.getByRole("heading", { name: room.title })).toBeVisible();

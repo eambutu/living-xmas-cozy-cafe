@@ -4,33 +4,51 @@ import React from "react";
 import { WorldProvider } from "./WorldProvider";
 import { WorldCanvas } from "./WorldCanvas";
 import { HudOverlay } from "./HudOverlay";
-import { CafeStyleContext, cafeStyles } from "@/content/rooms/tavern/style";
+import { CafeStyleContext, cafeStyles, scheduledStyle } from "@/content/rooms/tavern/style";
 
 export function TavernApp() {
-  const [style, setStyle] = React.useState(0);
+  const [override, setOverride] = React.useState<number | null>(null);
+  const [automatic, setAutomatic] = React.useState(1);
+
   React.useEffect(() => {
     function readStyle() {
       const query = new URLSearchParams(window.location.search).get("style");
-      setStyle(Math.max(0, cafeStyles.findIndex((_, i) => String(i) === query)));
+      const index = cafeStyles.findIndex((_, i) => String(i) === query);
+      setOverride(index < 0 ? null : index);
+    }
+    let timer: number;
+    function syncClock() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setAutomatic(scheduledStyle(now));
+      timer = window.setTimeout(syncClock, 60_000 - (now.getTime() % 60_000));
     }
     readStyle();
+    syncClock();
     window.addEventListener("popstate", readStyle);
-    return () => window.removeEventListener("popstate", readStyle);
+    document.addEventListener("visibilitychange", syncClock);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", readStyle);
+      document.removeEventListener("visibilitychange", syncClock);
+    };
   }, []);
 
-  function selectStyle(index: number) {
-    setStyle(index);
+  function selectStyle(index: number | null) {
+    setOverride(index);
     const url = new URL(window.location.href);
-    url.searchParams.set("style", String(index));
+    if (index === null) url.searchParams.delete("style");
+    else url.searchParams.set("style", String(index));
     window.history.replaceState(window.history.state, "", url);
   }
 
+  const style = cafeStyles[override ?? automatic];
   return (
     <WorldProvider>
-      <CafeStyleContext.Provider value={cafeStyles[style].id}>
-        <main className="relative h-dvh w-screen overflow-hidden bg-stone-950">
+      <CafeStyleContext.Provider value={style.id}>
+        <main data-cafe-style={style.id} className="relative h-dvh w-screen overflow-hidden bg-stone-950">
           <WorldCanvas />
-          <HudOverlay styleIndex={style} selectStyle={selectStyle} />
+          <HudOverlay override={override} selectStyle={selectStyle} />
         </main>
       </CafeStyleContext.Provider>
     </WorldProvider>

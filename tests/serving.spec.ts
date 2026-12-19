@@ -16,7 +16,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.goto("/?interactable=bar-counter", { waitUntil: "domcontentloaded" });
   const menu = page.getByRole("dialog", { name: "Winter menu" });
   await menu.getByRole("button", { name: "Work the counter" }).click();
-  const openMenu = page.getByRole("button", { name: /Menu$/ });
+  const openMenu = page.getByRole("button", { name: /Bar menu$/ });
   await openMenu.click();
   await menu.getByRole("button", { name: "Pastries" }).click();
   await menu.getByRole("button", { name: "Strawberry Shortcake" }).click();
@@ -41,6 +41,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.getByRole("button", { name: "Sip Hot Cocoa, 3 sips left" }).click();
   const remaining = page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" });
   await expect(remaining).toBeEnabled();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();

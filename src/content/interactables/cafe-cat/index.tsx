@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useWorldLabel } from "../../rooms/tavern/style";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
@@ -126,7 +127,8 @@ function FloatingHeart({
   );
 }
 
-function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
+function CafeCatMesh({ openOverlay }: InteractableComponentProps) {
+  const label = useWorldLabel();
   const { selfId, selfPlayer, players } = useWorld();
   const worldRef = useRef({ selfId, selfName: selfPlayer.name, players });
   worldRef.current = { selfId, selfName: selfPlayer.name, players };
@@ -441,14 +443,11 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
         <button
           type="button"
           onClick={openOverlay}
-          className={`cursor-pointer whitespace-nowrap rounded-lg border px-3 py-1.5 font-serif text-sm font-semibold shadow-md transition ${
-            isNear
-              ? "border-white bg-[#fff3d6] text-[#513526]"
-              : "border-[#dbaa76] bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"
-          }`}
+          aria-label="Cinnamon the Cafe Cat"
+          title={purrBanner ? "Purring" : "Napping"}
+          {...label}
         >
-          Cinnamon the Cafe Cat
-          {purrBanner ? " · Purring" : " · Napping"}
+          Cinnamon
         </button>
       </Html>
     </group>

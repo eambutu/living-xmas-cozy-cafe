@@ -1,0 +1,128 @@
+import { expect, test } from "@playwright/test";
+import { scheduledStyle } from "../src/content/rooms/tavern/style";
+
+test("Chicago opening and closing hours follow standard and daylight time", () => {
+  for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {
+    const opening = Date.parse(`${day}T${openingHour}:00:00Z`);
+    const closing = opening + 10 * 60 * 60 * 1000;
+    expect(scheduledStyle(new Date(opening - 1))).toBe(2);
+    expect(scheduledStyle(new Date(opening))).toBe(1);
+    expect(scheduledStyle(new Date(closing - 1))).toBe(1);
+    expect(scheduledStyle(new Date(closing))).toBe(2);
+  }
+});
+
+test("automatic style changes at 5pm CT while URL overrides stay fixed", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-07-15T21:59:00Z") });
+  const world = page.getByRole("main");
+  await page.goto("/");
+  await expect(world).toHaveAttribute("data-cafe-style", "morning");
+  await page.clock.fastForward(60_000);
+  await expect(world).toHaveAttribute("data-cafe-style", "holiday");
+  await page.clock.resume();
+  for (const [index, style] of ["evening", "morning", "holiday"].entries()) {
+    await page.goto("/?style=" + index);
+    await expect(world).toHaveAttribute("data-cafe-style", style);
+  }
+});
+
+test("menu, profile and chime preferences survive a fresh visit", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const readProfile = () => page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!));
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  const chimes = panel.getByRole("switch", { name: "Notification chimes" });
+  await page.goto("/?style=1");
+  await expect(menu).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect.poll(readProfile).toMatchObject({
+    visitorId: expect.stringMatching(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/),
+    color: expect.stringMatching(/^#[a-f0-9]{6}$/i),
+    hatColor: expect.stringMatching(/^#[a-f0-9]{6}$/i),
+    soundMuted: false,
+  });
+  const initial = await readProfile();
+  await page.getByRole("button", { name: /change character/ }).click();
+  await page.getByLabel("Display name").fill("Maple");
+  await page.getByRole("button", { name: "Snow Fox" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  const repo = "https://github.com/eambutu/living-xmas-cozy-cafe";
+  await expect(panel.getByRole("link", { name: /GitHub/ })).toHaveAttribute("href", repo);
+  await panel.getByRole("button", { name: "Copy" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(repo);
+  const rooms = panel.getByRole("navigation", { name: "Switch room" });
+  await expect(rooms.getByRole("button", { name: "The Hearth & Mug Tavern" })).toHaveAttribute("aria-current", "location");
+  await expect(rooms.getByRole("button", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(chimes).toBeChecked();
+  await chimes.click();
+  await expect(chimes).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(menu).toBeFocused();
+
+  const saved = { ...initial, name: "Maple", avatarId: "snow-fox", soundMuted: true };
+  await expect.poll(readProfile).toEqual(saved);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Rename Maple/ })).toBeVisible();
+  await expect(page.locator('[data-avatar-id="snow-fox"]')).toHaveText("Maple", { timeout: 20_000 });
+  await menu.click();
+  await expect(chimes).not.toBeChecked();
+  expect(await readProfile()).toEqual(saved);
+  await page.screenshot({ path: "smoke-screenshots/menu-desktop.png" });
+  await chimes.click();
+  await expect.poll(readProfile).toEqual({ ...saved, soundMuted: false });
+  await page.getByLabel("Spatial chat").click();
+  await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("phone HUD and menu fit both narrow widths and walking away hides nearby labels", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?style=1");
+  await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  const profile = page.getByRole("button", { name: /change character/ });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  const world = page.getByTestId("world-canvas");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await expect(profile).toBeInViewport({ ratio: 1 });
+    await expect(chat).toBeInViewport({ ratio: 1 });
+    await expect(world.getByRole("button")).toHaveCount(0);
+    await page.screenshot({ path: `smoke-screenshots/phone-${width}.png` });
+    await menu.click();
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `smoke-screenshots/menu-${width}.png` });
+    await menu.click();
+    await expect(panel).toBeHidden();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Restore a precise approach so WebGL frame rate cannot carry the guest
+  // past Cinnamon or put the label behind their head before the assertion.
+  await page.evaluate(() => {
+    sessionStorage.setItem("cozy-cafe:reload-snapshot:v1", JSON.stringify({
+      roomSlug: "tavern", position: [-1.02, 0, 0.47], rotationY: 0, name: "Maple",
+      color: "#387779", hatColor: "#365f4d", avatarId: "honey-bear", savedAt: Date.now(),
+    }));
+  });
+  await page.reload();
+  const cat = world.getByRole("button", { name: /Cinnamon the Cafe Cat/ });
+  await expect(cat).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /Pet the sleeping cat/ })).toBeVisible();
+  await expect(cat).toBeInViewport();
+  await expect(cat).not.toHaveAttribute("data-clipped", "");
+  await expect.poll(() => cat.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.8);
+  await page.screenshot({ path: "smoke-screenshots/proximity.png" });
+  await page.keyboard.down("d");
+  await expect(page.getByRole("button", { name: /Pet the sleeping cat/ })).toBeHidden();
+  await page.keyboard.up("d");
+  await expect(cat).toBeHidden();
+});

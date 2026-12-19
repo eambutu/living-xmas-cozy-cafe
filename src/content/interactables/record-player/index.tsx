@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useWorldLabel } from "../../rooms/tavern/style";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
@@ -203,9 +204,9 @@ function animateFloatingNote(
 }
 
 function RecordPlayerMesh({
-  isNear,
   openOverlay,
 }: InteractableComponentProps) {
+  const label = useWorldLabel();
   const [rawTracks] = useRoomLiveState<QueueTrack[]>(
     NAMESPACE,
     QUEUE_KEY,
@@ -300,11 +301,6 @@ function RecordPlayerMesh({
     source === "music-box" && listening
       ? activeMusicBoxTrack.title
       : currentQueueTrack.title;
-  const shortLabelTitle =
-    displayTitle.length > 26
-      ? `${displayTitle.slice(0, 25)}…`
-      : displayTitle;
-
   return (
     <group rotation={[0, 0.34, 0]}>
       {/* Soft grounded floor contact shadow */}
@@ -617,16 +613,10 @@ function RecordPlayerMesh({
           <button
             type="button"
             onClick={openOverlay}
-            className={`cursor-pointer whitespace-nowrap rounded-lg border px-3 py-1.5 font-serif text-sm font-semibold shadow-md transition ${
-              isNear
-                ? "border-white bg-[#fff3d6] text-[#513526]"
-                : "border-[#dbaa76] bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"
-            }`}
+            title={playback.isPlaying ? displayTitle : "Paused"}
+            {...label}
           >
             Vinyl Record Player
-            {playback.isPlaying
-              ? ` · ${shortLabelTitle}${listening ? " (Listening)" : ""}`
-              : " · Paused"}
           </button>
         </Html>
       </group>

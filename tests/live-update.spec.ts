@@ -94,7 +94,10 @@ test("live update notice collapses rapid deploys and reloads player in place", a
   await page.clock.resume();
 
   // Isolate snapshot restoration from the ordinary localStorage preference.
-  await page.evaluate(() => localStorage.setItem("cozy-cafe:avatar", "snow-fox"));
+  await page.evaluate(() => {
+    localStorage.setItem("cozy-cafe:avatar", "snow-fox");
+    localStorage.removeItem("cozy-cafe:guest-profile:v1");
+  });
 
   // Click "Reload in place" and verify profile is restored & sessionStorage cleared
   await Promise.all([
