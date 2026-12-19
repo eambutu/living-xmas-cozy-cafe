@@ -165,7 +165,7 @@ jobs:
         if: needs.path-guardrail.outputs.ci_image != ''
         uses: actions/cache@v6
         with:
-          path: /root/.local/share/pnpm/store
+          path: /pnpm-store
           key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
             pnpm-container-${{ runner.os }}-
@@ -231,7 +231,7 @@ jobs:
         if: needs.path-guardrail.outputs.ci_image != ''
         uses: actions/cache@v6
         with:
-          path: /root/.local/share/pnpm/store
+          path: /pnpm-store
           key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
             pnpm-container-${{ runner.os }}-
