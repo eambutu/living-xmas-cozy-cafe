@@ -345,7 +345,12 @@ export class CozyRoomServer extends Server<Env> {
 
       case "ns_event": {
         if (!this.checkEventRateLimit(sender.id)) return;
-        if (!NAMESPACE_RE.test(msg.namespace) || !KEY_RE.test(msg.event)) {
+        if (
+          typeof msg.namespace !== "string" ||
+          typeof msg.event !== "string" ||
+          !NAMESPACE_RE.test(msg.namespace) ||
+          !KEY_RE.test(msg.event)
+        ) {
           this.send(sender, {
             type: "error",
             code: "INVALID_NAMESPACE",
@@ -374,7 +379,12 @@ export class CozyRoomServer extends Server<Env> {
 
       case "ns_state_set": {
         if (!this.checkEventRateLimit(sender.id)) return;
-        if (!NAMESPACE_RE.test(msg.namespace) || !KEY_RE.test(msg.key)) {
+        if (
+          typeof msg.namespace !== "string" ||
+          typeof msg.key !== "string" ||
+          !NAMESPACE_RE.test(msg.namespace) ||
+          !KEY_RE.test(msg.key)
+        ) {
           this.send(sender, {
             type: "error",
             code: "INVALID_NAMESPACE",
