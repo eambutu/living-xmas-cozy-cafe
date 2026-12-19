@@ -90,6 +90,8 @@ test("only one guest gets a serving and stale clicks cannot claim a replacement"
     name: "Pip", avatarId: "honey-bear", color: "#333333", hatColor: "#333333", joinedAt: 0,
   };
   const settings = initialSettings();
+  expect(transfer({ type: "set_down", slot: "east-front" }, settings,
+    { ...player, heldItem: "Old souvenir" })).toBeUndefined();
   const take = { type: "take_dish", slot: "east-left", id: "cocoa" } as const;
   const first = transfer(take, settings, player)!;
   expect(first.heldItem).toBe("Hot Cocoa");

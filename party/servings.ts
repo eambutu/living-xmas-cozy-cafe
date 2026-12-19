@@ -1,5 +1,13 @@
 import type { Order, PlayerState } from "./protocol";
 
+// Profiles may still carry legacy props. Only actual café recipes may
+// enter the shared pool, where everyone needs a model and a taste action.
+const menu = new Set([
+  "Hot Cocoa", "Matcha Latte", "Espresso", "Mulled Cider",
+  "Butter Croissant", "Strawberry Shortcake", "Matcha Scone",
+  "Chestnut Mont Blanc", "Matcha Roll", "Gingerbread", "Cinnamon Roll",
+]);
+
 interface Dish {
   id: string;
   item: string;
@@ -32,7 +40,7 @@ export type Transfer =
   | { type: "take_order"; owner: string; id: string };
 
 export function readyOrder(order?: Order | null) {
-  return order?.source === "bar-counter" && !order.direct && order.phase === "ready" ? order : null;
+  return order?.source === "bar-counter" && !order.direct && order.phase === "ready" && menu.has(order.item) ? order : null;
 }
 
 // Run synchronously in the room, or locally when previewing offline. Match
@@ -59,7 +67,8 @@ export function transfer(
     };
   }
 
-  if (dish || !player.heldItem || player.portionsLeft === 0) return;
+  if (dish || !player.heldItem || !menu.has(player.heldItem)) return;
+  if (player.portionsLeft !== undefined && (player.portionsLeft < 1 || player.portionsLeft > 3)) return;
   const placed = { id: crypto.getRandomValues(new Uint32Array(3)).join("-"), item: player.heldItem, portionsLeft: player.portionsLeft };
   return { settings: { ...settings, [action.slot]: placed }, heldItem: null, portionsLeft: undefined };
 }
