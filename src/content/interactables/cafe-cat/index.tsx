@@ -16,6 +16,7 @@ import {
 
 const NAMESPACE = "cafe-cat";
 const PURR_DURATION_MS = 2600;
+const PET_COOLDOWN_MS = 1500;
 const MAX_PETTER_NAME_LENGTH = 40;
 
 type PetStyle = "head-pat" | "ear-scritch" | "chin-rub";
@@ -420,10 +421,21 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
 
   const [lastEvent, setLastEvent] = useState<CatPetEvent | null>(null);
   const [liveTotal, setLiveTotal] = useState<number>(0);
+  const [coolingDown, setCoolingDown] = useState(false);
   const latestTotalRef = useRef<number>(0);
+  const lastPetAtRef = useRef<number>(-Infinity);
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const displayedTotal = Math.max(petStats.value.totalPets, liveTotal);
   latestTotalRef.current = displayedTotal;
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimerRef.current) {
+        clearTimeout(cooldownTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleRoomPet = useCallback((rawPayload: unknown) => {
     const payload = parseCatPetEvent(rawPayload);
@@ -435,6 +447,18 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
   useRoomEvent<unknown>(NAMESPACE, "pet", handleRoomPet);
 
   const handlePet = (style: PetStyle) => {
+    const now = performance.now();
+    if (now - lastPetAtRef.current < PET_COOLDOWN_MS) return;
+    lastPetAtRef.current = now;
+    setCoolingDown(true);
+    if (cooldownTimerRef.current) {
+      clearTimeout(cooldownTimerRef.current);
+    }
+    cooldownTimerRef.current = setTimeout(() => {
+      setCoolingDown(false);
+      cooldownTimerRef.current = null;
+    }, PET_COOLDOWN_MS);
+
     const nextTotal = latestTotalRef.current + 1;
     latestTotalRef.current = nextTotal;
     setLiveTotal(nextTotal);
@@ -485,8 +509,9 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
           <button
             key={action.style}
             type="button"
+            disabled={coolingDown}
             onClick={() => handlePet(action.style)}
-            className="cursor-pointer rounded-xl border border-amber-200/15 bg-stone-900/80 p-2.5 text-left transition hover:border-rose-400/60 hover:bg-stone-800/90"
+            className="cursor-pointer rounded-xl border border-amber-200/15 bg-stone-900/80 p-2.5 text-left transition hover:border-rose-400/60 hover:bg-stone-800/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <div className="text-xs font-semibold text-amber-100">
               {action.label}
