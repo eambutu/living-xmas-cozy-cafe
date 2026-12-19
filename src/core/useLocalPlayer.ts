@@ -7,7 +7,6 @@ import { canStand, restorePosition, type Floor } from "./floor";
 import { saveReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { defaultAvatar, resolveAvatar } from "./avatars/catalog";
 import { initialAvatar, saveAvatar } from "./avatars/preference";
-import { sanitizeOutfit } from "./avatars/outfits";
 
 const SWEATERS = ["#b84137", "#3e6955", "#486785", "#dc9042", "#97435a", "#387779"];
 const HATS = ["#b33732", "#365f4d", "#d78d37", "#576786", "#a63946"];
@@ -135,7 +134,6 @@ export function useLocalPlayer(
 
   const updateProfile = useCallback((patch: ProfilePatch) => {
     const next = { ...patch };
-    if (next.outfit !== undefined) next.outfit = sanitizeOutfit(next.outfit, current.current.outfit);
     if (next.avatarId !== undefined) {
       const avatarId = resolveAvatar(next.avatarId);
       next.avatarId = avatarId;

@@ -251,13 +251,24 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const {
     player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
-    reload, sit, stand, setWorking, taste, tasting, updateProfile, join,
+    reload, sit, stand, setWorking, taste, tasting, updateProfile: applyProfile, join,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
   const reloadInPlace = useCallback(() => reload(activeRoom.slug), [activeRoom.slug, reload]);
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
 
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
+  const updateProfile = useCallback((patch: ProfilePatch) => {
+    if (patch.outfit === undefined) return applyProfile(patch);
+    // Merge the edited slot with the latest guest preferences before the
+    // preview, room and storage receive the complete outfit.
+    const player = localPlayer.current;
+    const saved = readGuestProfile(profile.current?.visitorId).appearance.outfit;
+    const avatar = resolveAvatar(patch.avatarId ?? player.avatarId);
+    const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
+    applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
+  }, [applyProfile, localPlayer]);
+
   const [soundMuted, setSoundMuted] = useState(false);
   const sounds = useTavernAudio({
     roomSlug: room?.slug, fireplace, soundMuted, selfPlayer, others, tasting, consumables,
@@ -287,18 +298,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         next[key] = stored;
       }
     }
-    const storedOutfit = saved.appearance.outfit;
-    if (outfit === previous.appearance.outfit) {
-      next.outfit = storedOutfit ?? outfit;
-    } else if (outfit && storedOutfit) {
-      // The picker sends the complete look, including untouched signature
-      // pieces on the first edit. Only save slots changed in this tab.
-      const before = resolveOutfit(resolveAvatar(avatarId), previous.appearance.outfit);
-      next.outfit = { ...outfit };
-      if (outfit.hat === before.hat) next.outfit.hat = storedOutfit.hat ?? outfit.hat;
-      if (outfit.top === before.top) next.outfit.top = storedOutfit.top ?? outfit.top;
-      if (outfit.accessory === before.accessory) next.outfit.accessory = storedOutfit.accessory ?? outfit.accessory;
-    }
+    if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
     if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
     profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
     try {

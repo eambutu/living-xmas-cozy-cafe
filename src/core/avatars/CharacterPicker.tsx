@@ -131,7 +131,7 @@ export function CharacterPicker() {
                   {label}
                   <select
                     value={outfit[key]}
-                    onChange={(event) => updateProfile({ outfit: { ...outfit, [key]: event.target.value } })}
+                    onChange={(event) => updateProfile({ outfit: { [key]: event.target.value } })}
                     className="h-9 min-w-0 cursor-pointer rounded-xl border border-[#cfb693] bg-white/60 px-1.5 font-medium focus:outline-[#325545]"
                   >
                     {Object.entries(options).map(([id, name]) => <option key={id} value={id}>{name}</option>)}

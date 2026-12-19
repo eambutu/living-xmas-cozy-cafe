@@ -89,7 +89,9 @@ test("changing each outfit slot dresses the model live and rejoins in the saved 
     localStorage.setItem(key, JSON.stringify(saved));
   });
   await slot("Top").selectOption("cardigan");
+  const combined = { hat: "beret", top: "cardigan", accessory: "glasses" };
+  await expect(slot("Hat")).toHaveValue("beret");
+  await expect.poll(() => updates.at(-1)).toEqual(combined);
   await expect.poll(() => page.evaluate(() =>
-    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).outfit))
-    .toEqual({ hat: "beret", top: "cardigan", accessory: "glasses" });
+    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).outfit)).toEqual(combined);
 });
