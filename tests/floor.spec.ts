@@ -106,3 +106,11 @@ test("a long frame cannot cut across a rounded furniture corner", () => {
   expect(followRoute(start, route, 0.34, corner)).toEqual(detour);
   expect(followRoute(detour, route, 0.34, corner)).toEqual(end);
 });
+
+test("a guest touching Cinnamon's cushion can walk away toward the bar", () => {
+  const angle = Math.PI / 8;
+  const contact: Vec3 = [-2.3 + 0.99 * Math.cos(angle), 0, -0.45 + 0.99 * Math.sin(angle)];
+  expect(canStand(contact, floor)).toBe(true);
+  const stool = floor.seats.find((seat) => seat.id === "bar-counter.stool-0")!;
+  expect(seatRoute(contact, stool, floor)).not.toBeNull();
+});

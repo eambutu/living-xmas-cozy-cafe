@@ -127,25 +127,29 @@ export function walk(position: Vec3, dx: number, dz: number, floor: Floor): Vec3
   return next;
 }
 
-// Two clear waypoints can still straddle a rounded corner. Project both
-// endpoints onto the outward normal at the midpoint's closest obstacle
-// point. The whole segment must stay on the clear side of that tangent.
+// Both endpoints are clear and a frame travels less than PLAYER_RADIUS.
+// Such a short segment cannot cross the box itself. Its closest approach
+// is at an endpoint or the projection of a rounded corner onto the segment.
+// A circle is the same test with one corner at the center.
 function clearSegment(start: Vec3, end: Vec3, floor: Floor) {
-  const hx = (end[0] - start[0]) / 2;
-  const hz = (end[2] - start[2]) / 2;
-  const halfLength = Math.hypot(hx, hz);
+  const dx = end[0] - start[0];
+  const dz = end[2] - start[2];
+  const lengthSq = dx * dx + dz * dz;
+  if (lengthSq === 0) return true;
+  const length = Math.sqrt(lengthSq);
   for (const { x, z, cos, sin, halfWidth, halfDepth, radius } of floor.obstacles) {
-    const dx = start[0] + hx - x;
-    const dz = start[2] + hz - z;
-    const u = cos * dx - sin * dz;
-    const v = sin * dx + cos * dz;
-    const du = u - clamp(u, -halfWidth, halfWidth);
-    const dv = v - clamp(v, -halfDepth, halfDepth);
-    const distanceSq = du * du + dv * dv;
-    if (distanceSq >= (radius + halfLength) ** 2) continue;
-    if (distanceSq < radius * radius - EPSILON) return false;
-    const projection = du * (cos * hx - sin * hz) + dv * (sin * hx + cos * hz);
-    if (distanceSq - Math.abs(projection) < radius * Math.sqrt(distanceSq) - EPSILON) return false;
+    const u = cos * (start[0] - x) - sin * (start[2] - z);
+    const v = sin * (start[0] - x) + cos * (start[2] - z);
+    if (Math.abs(u) > halfWidth + radius + length || Math.abs(v) > halfDepth + radius + length) continue;
+    const du = cos * dx - sin * dz;
+    const dv = sin * dx + cos * dz;
+    const corners = halfWidth || halfDepth ? 4 : 1;
+    for (let i = 0; i < corners; i++) {
+      const a = u + (i & 1 ? halfWidth : -halfWidth);
+      const b = v + (i & 2 ? halfDepth : -halfDepth);
+      const t = clamp(-(a * du + b * dv) / lengthSq, 0, 1);
+      if ((a + t * du) ** 2 + (b + t * dv) ** 2 < radius * radius - EPSILON) return false;
+    }
   }
   return true;
 }
@@ -171,9 +175,13 @@ export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
       const point: Vec3 = [x + dx * spacing, y, z + dz * spacing];
       const cell = Math.round((point[0] - start[0]) / spacing) + "," + Math.round((point[2] - start[2]) / spacing);
       if (seen.has(cell)) continue;
+      if (!canStand(point, floor)) {
+        seen.add(cell);
+        continue;
+      }
       if (!clearSegment(step.point, point, floor)) continue;
       seen.add(cell);
-      if (canStand(point, floor)) queue.push({ point, previous: step });
+      queue.push({ point, previous: step });
     }
   }
   return null;
