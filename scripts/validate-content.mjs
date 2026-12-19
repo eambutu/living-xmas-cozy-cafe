@@ -359,7 +359,12 @@ function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
         node.arguments.length > 0
       ) {
         const ns = resolveStringExpr(node.arguments[0], stringConsts);
-        if (ns !== null && ns !== slug) {
+        if (ns === null) {
+          fail(
+            scope,
+            `${relFile}: ${node.expression.text}() namespace must be a static string literal (or top-level const) matching "${slug}"`,
+          );
+        } else if (ns !== slug) {
           fail(
             scope,
             `${relFile}: ${node.expression.text}("${ns}", ...) must use module slug "${slug}" as its namespace`,
@@ -493,6 +498,13 @@ function main() {
     }
 
     const spawn = resolveVec3(getObjectProp(defObj, "spawnPosition"));
+    if (!spawn) {
+      fail(
+        scope,
+        `defineRoom() must specify a static numeric 3-tuple "spawnPosition" (e.g. [0, 0, 0]).`,
+      );
+    }
+
     const boundsExpr = getObjectProp(defObj, "bounds");
     let bounds = null;
     if (boundsExpr && ts.isObjectLiteralExpression(boundsExpr)) {
@@ -501,11 +513,16 @@ function main() {
       const minZ = resolveNumberExpr(getObjectProp(boundsExpr, "minZ"));
       const maxZ = resolveNumberExpr(getObjectProp(boundsExpr, "maxZ"));
       if (
-        minX !== null &&
-        maxX !== null &&
-        minZ !== null &&
-        maxZ !== null
+        minX === null ||
+        maxX === null ||
+        minZ === null ||
+        maxZ === null
       ) {
+        fail(
+          scope,
+          `defineRoom() "bounds" must specify static numeric literals for minX, maxX, minZ, and maxZ.`,
+        );
+      } else {
         bounds = { minX, maxX, minZ, maxZ };
         if (!(minX < maxX) || !(minZ < maxZ)) {
           fail(
@@ -714,9 +731,9 @@ function main() {
       .reduce((sum, i) => sum + i.pointLightCount, 0);
     const totalLights = meta.pointLightCount + interactableLights;
     if (totalLights > MAX_DYNAMIC_POINT_LIGHTS_PER_ROOM) {
-      warn(
+      fail(
         scope,
-        `Room + interactables total ${totalLights} dynamic pointLight(s) (target < 3 for smooth WebGL performance).`,
+        `Combined performance budget exceeded: room + interactables total ${totalLights} dynamic pointLight(s) (must be < 3 per room).`,
       );
     }
   }
