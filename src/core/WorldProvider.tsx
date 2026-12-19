@@ -50,7 +50,7 @@ function newVisitorId() {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
-function readGuestProfile() {
+function readGuestProfile(fallbackId?: string) {
   let stored: Record<string, unknown> = {};
   try {
     const data = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "null");
@@ -67,8 +67,8 @@ function readGuestProfile() {
   if (typeof color === "string" && hex.test(color)) appearance.color = color;
   if (typeof hatColor === "string" && hex.test(hatColor)) appearance.hatColor = hatColor;
   return {
-    visitorId: typeof visitorId === "string" && uuid.test(visitorId) ? visitorId : newVisitorId(),
-    soundMuted: soundMuted === true,
+    visitorId: typeof visitorId === "string" && uuid.test(visitorId) ? visitorId : fallbackId ?? newVisitorId(),
+    soundMuted: typeof soundMuted === "boolean" ? soundMuted : undefined,
     appearance,
   };
 }
@@ -265,7 +265,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const guest = profile.current ??= readGuestProfile();
     patchLocal(guest.appearance);
-    setSoundMuted(guest.soundMuted);
+    setSoundMuted(guest.soundMuted ?? false);
     const effects = createChimes();
     chimes.current = effects;
     return () => {
@@ -275,16 +275,29 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   }, [patchLocal]);
 
   const { name, avatarId, color, hatColor } = selfPlayer;
+  const roomReady = room !== null;
   useEffect(() => {
-    if (!room || !profile.current) return;
-    profile.current.soundMuted = soundMuted;
-    const { visitorId } = profile.current;
+    const previous = profile.current;
+    if (!roomReady || !previous) return;
+    // Only replace preferences changed in this tab. Another tab may have
+    // saved a different name or character since this one last rendered.
+    const saved = readGuestProfile(previous.visitorId);
+    const appearance = { name, avatarId, color, hatColor };
+    const next = { ...appearance, soundMuted };
+    for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
+      const stored = saved.appearance[key];
+      if (stored !== undefined && appearance[key] === previous.appearance[key]) {
+        next[key] = stored;
+      }
+    }
+    if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
+    profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
     try {
-      localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId, name, avatarId, color, hatColor, soundMuted }));
+      localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId: saved.visitorId, ...next }));
     } catch {
       // Storage is optional. Keep the current preferences for this visit.
     }
-  }, [room, name, avatarId, color, hatColor, soundMuted]);
+  }, [roomReady, name, avatarId, color, hatColor, soundMuted]);
 
   const nearestSeat = useMemo(() => {
     if (selfPlayer.seatId) return null;

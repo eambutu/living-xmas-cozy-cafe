@@ -81,6 +81,31 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   expect(errors).toEqual([]);
 });
 
+test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const key = "cozy-cafe:guest-profile:v1";
+  const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
+  await page.goto("/");
+  await expect.poll(readProfile).toMatchObject({ soundMuted: false });
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.getByRole("button", { name: /change character/ }).click();
+  await other.getByLabel("Display name").fill("Juniper");
+  await other.getByRole("button", { name: "Save" }).click();
+  await expect.poll(readProfile).toMatchObject({ name: "Juniper" });
+  const saved = await readProfile();
+  await other.close();
+
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  await page.getByRole("button", { name: "Backroom Arcade" }).click();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  expect(await readProfile()).toEqual(saved);
+  await menu.click();
+  await page.getByRole("switch", { name: "Notification chimes" }).click();
+  await expect.poll(readProfile).toEqual({ ...saved, soundMuted: true });
+});
+
 test("phone HUD and menu fit both narrow widths and walking away hides nearby labels", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
