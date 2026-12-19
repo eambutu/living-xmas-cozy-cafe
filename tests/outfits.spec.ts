@@ -3,6 +3,8 @@ import type { Mesh, Scene } from "three";
 import type { ClientMessage } from "../party/protocol";
 import { sanitizeOutfit, type Outfit } from "../src/core/avatars/outfits";
 
+test.use({ viewport: { width: 1024, height: 576 } });
+
 test("outfit patches accept only known slot values and keep other selections", () => {
   expect(sanitizeOutfit(null)).toBeUndefined();
   expect(sanitizeOutfit({ hat: "constructor", top: [], accessory: 1 })).toBeUndefined();
@@ -52,10 +54,11 @@ test("changing each outfit slot dresses the model live and rejoins in the saved 
   const profile = page.getByRole("button", { name: /change character/ });
   const slot = (name: string) => page.getByRole("combobox", { name, exact: true });
   await page.goto("/");
-  await profile.click();
   await expect(page.locator('[data-avatar-id="holly-reindeer"]')).toBeVisible({ timeout: 20_000 });
-  await expect.poll(vertices).toHaveLength(2);
+  // The HUD can mount before WebGL has finished drawing the local player.
+  await expect.poll(vertices, { timeout: 20_000 }).toHaveLength(2);
   const [body, head] = await vertices();
+  await profile.click();
   await slot("Hat").selectOption("santa");
   await expect.poll(async () => (await vertices())[1]).toBeGreaterThan(head);
   const capped = await vertices();
