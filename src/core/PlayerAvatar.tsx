@@ -59,7 +59,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
     const now = clock.elapsedTime;
     if (landed !== step && motion.walk > 0.45 && speed > 1) {
       const slot = landed % puffTimes.length;
-      const heel = landed % 2 ? 1 : -1;
+      // Boot lowers the left foot (-X) at odd crossings and the right (+X) at even ones.
+      const heel = landed % 2 ? -1 : 1;
       puffTimes[slot] = now;
       puffs.current.children[slot].position
         .set(heel * 0.2, 0, -0.37).applyQuaternion(actor.quaternion).add(actor.position);

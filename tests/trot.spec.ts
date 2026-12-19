@@ -11,6 +11,7 @@ declare global {
       freePaw: number;
       carryingPaw: number;
       puff: boolean;
+      freshPuffSide: number;
     }[];
   }
 }
@@ -28,18 +29,24 @@ test("trotting alternates boots, keeps the cocoa paw steady and settles after re
     observer.addEventListener("observe", (event) => {
       const scene = (event as CustomEvent<Scene>).detail;
       if (!scene.isScene) return;
+      let lastPuffZ = -Infinity;
       scene.onAfterRender = () => {
         const guest = scene.getObjectByName("local-player");
         if (!guest) return;
         const left = guest.getObjectByName("left-boot")!.position;
         const right = guest.getObjectByName("right-boot")!.position;
+        // Walking straight along +Z, each new puff is ahead of all earlier ones.
+        const puffs = guest.parent!.getObjectByName("heel-puffs")!.children;
+        const fresh = puffs.find((puff) => puff.visible && puff.position.z > lastPuffZ);
+        if (fresh) lastPuffZ = fresh.position.z;
         window.strides.push({
           z: guest.position.z,
           lift: left.y - right.y,
           reach: left.z - right.z,
           freePaw: guest.getObjectByName("left-paw")!.position.z,
           carryingPaw: guest.getObjectByName("right-paw")!.position.z,
-          puff: guest.parent!.getObjectByName("heel-puffs")!.children.some((puff) => puff.visible),
+          puff: puffs.some((puff) => puff.visible),
+          freshPuffSide: fresh ? Math.sign(fresh.position.x - guest.position.x) : 0,
         });
       };
     });
@@ -55,9 +62,12 @@ test("trotting alternates boots, keeps the cocoa paw steady and settles after re
     expect(walking.some(({ lift }) => side * lift > 0.08)).toBe(true);
     expect(walking.some(({ reach }) => side * reach > 0.15)).toBe(true);
     expect(walking.some(({ freePaw }) => side * (freePaw - 0.083) > 0.1)).toBe(true);
+    // The landing boot is forward. Left has negative X and positive left-minus-right reach.
+    const landings = walking.filter(({ freshPuffSide }) => freshPuffSide === side);
+    expect(landings.length).toBeGreaterThan(0);
+    expect(landings.every(({ reach }) => side * reach < 0)).toBe(true);
   }
   expect(walking.every(({ carryingPaw }) => Math.abs(carryingPaw - 0.423) < 0.005)).toBe(true);
-  expect(walking.some(({ puff }) => puff)).toBe(true);
   await page.waitForFunction(() => {
     const last = window.strides.at(-1)!;
     return !last.puff && Math.abs(last.lift) + Math.abs(last.reach) < 0.001 &&
