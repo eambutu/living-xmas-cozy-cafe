@@ -44,7 +44,7 @@ export function TavernApp() {
 
   const style = cafeStyles[override ?? automatic];
   return (
-    <WorldProvider>
+    <WorldProvider fireplace={style.id === "holiday"}>
       <CafeStyleContext.Provider value={style.id}>
         <main data-cafe-style={style.id} className="relative h-dvh w-screen overflow-hidden bg-stone-950">
           <WorldCanvas />
