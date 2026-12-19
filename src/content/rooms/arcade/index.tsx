@@ -1,15 +1,36 @@
 "use client";
 
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { defineRoom } from "@sdk";
+import {
+  createArcadeFloorTexture,
+  createArcadeRugTexture,
+  createGlowHaloTexture,
+  createWarmPlasterBrickTexture,
+  createWinterAlleyTexture,
+} from "./textures";
+
+const WALNUT = "#633826";
+const CHESTNUT = "#965334";
+const BRONZE = "#a27342";
+const CREAM = "#fff3d9";
+const INDIGO = "#324752";
+const TERRACOTTA = "#ac5038";
+const SAGE = "#496243";
+const SAGE_LIGHT = "#708747";
+
+function useManagedTexture(factory: () => THREE.CanvasTexture) {
+  const texture = useMemo(factory, [factory]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
+}
 
 interface ArcadeCabinetProps {
   position: [number, number, number];
   rotationY?: number;
   bodyColor: string;
-  trimColor: string;
   screenColor: string;
   marqueeColor: string;
   phaseOffset?: number;
@@ -19,7 +40,6 @@ function ArcadeCabinet({
   position,
   rotationY = 0,
   bodyColor,
-  trimColor,
   screenColor,
   marqueeColor,
   phaseOffset = 0,
@@ -35,72 +55,80 @@ function ArcadeCabinet({
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Main lower cabinet body */}
+      {/* Walnut & themed body base */}
       <mesh position={[0, 0.52, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.96, 1.04, 0.86]} />
         <meshStandardMaterial color={bodyColor} roughness={0.78} />
       </mesh>
 
       {/* Upper cabinet housing */}
-      <mesh position={[0, 1.48, -0.08]} castShadow receiveShadow>
-        <boxGeometry args={[0.96, 0.92, 0.7]} />
+      <mesh position={[0, 1.5, -0.08]} castShadow receiveShadow>
+        <boxGeometry args={[0.96, 0.96, 0.7]} />
         <meshStandardMaterial color={bodyColor} roughness={0.78} />
       </mesh>
 
-      {/* Side trim rails */}
-      {([-0.49, 0.49] as const).map((x, idx) => (
-        <mesh key={idx} position={[x, 1.0, -0.02]} castShadow>
-          <boxGeometry args={[0.04, 1.98, 0.86]} />
-          <meshStandardMaterial color={trimColor} roughness={0.6} />
-        </mesh>
+      {/* Warm walnut side cheeks with bronze edge molding */}
+      {([-0.5, 0.5] as const).map((x, idx) => (
+        <group key={idx} position={[x, 1.02, -0.02]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.06, 2.04, 0.88]} />
+            <meshStandardMaterial color={WALNUT} roughness={0.75} />
+          </mesh>
+          <mesh position={[0, 0, 0.445]}>
+            <boxGeometry args={[0.065, 2.02, 0.03]} />
+            <meshStandardMaterial color={BRONZE} roughness={0.45} metalness={0.35} />
+          </mesh>
+        </group>
       ))}
 
-      {/* Control deck */}
-      <mesh position={[0, 1.03, 0.34]} rotation={[0.18, 0, 0]} castShadow>
-        <boxGeometry args={[0.92, 0.12, 0.44]} />
-        <meshStandardMaterial color="#1c1917" roughness={0.7} />
+      {/* Control deck with warm chestnut wrist rest */}
+      <mesh position={[0, 1.04, 0.34]} rotation={[0.18, 0, 0]} castShadow>
+        <boxGeometry args={[0.94, 0.12, 0.44]} />
+        <meshStandardMaterial color="#2b1e19" roughness={0.72} />
+      </mesh>
+      <mesh position={[0, 1.01, 0.55]} castShadow>
+        <boxGeometry args={[0.94, 0.11, 0.07]} />
+        <meshStandardMaterial color={CHESTNUT} roughness={0.75} />
       </mesh>
 
-      {/* Joystick */}
-      <group position={[-0.22, 1.13, 0.38]}>
-        <mesh position={[0, 0.04, 0]}>
+      {/* Brass-shaft joystick */}
+      <group position={[-0.22, 1.14, 0.37]}>
+        <mesh position={[0, 0.045, 0]}>
           <cylinderGeometry args={[0.015, 0.015, 0.09, 8]} />
-          <meshStandardMaterial color="#d6d3d1" metalness={0.5} roughness={0.3} />
+          <meshStandardMaterial color={BRONZE} metalness={0.5} roughness={0.3} />
         </mesh>
-        <mesh position={[0, 0.1, 0]}>
-          <sphereGeometry args={[0.038, 8, 8]} />
-          <meshStandardMaterial color="#ef4444" roughness={0.4} />
+        <mesh position={[0, 0.105, 0]}>
+          <sphereGeometry args={[0.04, 8, 8]} />
+          <meshStandardMaterial color="#c9493b" roughness={0.4} />
         </mesh>
       </group>
 
-      {/* Arcade buttons */}
+      {/* Tactile arcade buttons */}
       {(
         [
-          [0.08, "#facc15"],
-          [0.2, "#38bdf8"],
-          [0.32, "#4ade80"],
+          [0.08, "#fcd34d"],
+          [0.2, "#7dd3fc"],
+          [0.32, "#86efac"],
         ] as const
       ).map(([bx, color], idx) => (
-        <mesh key={idx} position={[bx, 1.1, 0.38]}>
-          <cylinderGeometry args={[0.032, 0.036, 0.03, 8]} />
+        <mesh key={idx} position={[bx, 1.11, 0.38]}>
+          <cylinderGeometry args={[0.033, 0.037, 0.032, 8]} />
           <meshStandardMaterial
             color={color}
             emissive={color}
-            emissiveIntensity={0.35}
+            emissiveIntensity={0.4}
             roughness={0.4}
           />
         </mesh>
       ))}
 
-      {/* Recessed CRT bezel */}
-      <mesh position={[0, 1.46, 0.28]} rotation={[-0.22, 0, 0]}>
-        <boxGeometry args={[0.8, 0.62, 0.05]} />
-        <meshStandardMaterial color="#0c0a09" roughness={0.8} />
+      {/* Recessed CRT bezel & glowing screen */}
+      <mesh position={[0, 1.48, 0.28]} rotation={[-0.22, 0, 0]}>
+        <boxGeometry args={[0.82, 0.64, 0.05]} />
+        <meshStandardMaterial color="#1f1612" roughness={0.8} />
       </mesh>
-
-      {/* Glowing CRT screen */}
-      <mesh position={[0, 1.46, 0.31]} rotation={[-0.22, 0, 0]}>
-        <planeGeometry args={[0.68, 0.5]} />
+      <mesh position={[0, 1.48, 0.312]} rotation={[-0.22, 0, 0]}>
+        <planeGeometry args={[0.7, 0.52]} />
         <meshStandardMaterial
           ref={screenMatRef}
           color={screenColor}
@@ -110,9 +138,13 @@ function ArcadeCabinet({
         />
       </mesh>
 
-      {/* Illuminated marquee header */}
-      <mesh position={[0, 1.9, 0.27]} castShadow>
-        <boxGeometry args={[0.9, 0.22, 0.16]} />
+      {/* Illuminated marquee header framed in walnut */}
+      <mesh position={[0, 1.94, 0.25]} castShadow>
+        <boxGeometry args={[0.98, 0.26, 0.2]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.78} />
+      </mesh>
+      <mesh position={[0, 1.94, 0.355]}>
+        <planeGeometry args={[0.86, 0.18]} />
         <meshStandardMaterial
           color={marqueeColor}
           emissive={marqueeColor}
@@ -121,27 +153,21 @@ function ArcadeCabinet({
         />
       </mesh>
 
-      {/* Coin door */}
+      {/* Brass-accent coin door */}
       <mesh position={[0, 0.45, 0.44]}>
-        <boxGeometry args={[0.38, 0.42, 0.03]} />
-        <meshStandardMaterial color="#292524" metalness={0.4} roughness={0.6} />
+        <boxGeometry args={[0.4, 0.44, 0.03]} />
+        <meshStandardMaterial color="#2c1d17" metalness={0.3} roughness={0.6} />
       </mesh>
-      <mesh position={[-0.07, 0.5, 0.46]}>
-        <boxGeometry args={[0.06, 0.08, 0.02]} />
-        <meshStandardMaterial
-          color="#fb923c"
-          emissive="#ea580c"
-          emissiveIntensity={0.9}
-        />
-      </mesh>
-      <mesh position={[0.07, 0.5, 0.46]}>
-        <boxGeometry args={[0.06, 0.08, 0.02]} />
-        <meshStandardMaterial
-          color="#fb923c"
-          emissive="#ea580c"
-          emissiveIntensity={0.9}
-        />
-      </mesh>
+      {([-0.075, 0.075] as const).map((cx, idx) => (
+        <mesh key={idx} position={[cx, 0.5, 0.46]}>
+          <boxGeometry args={[0.06, 0.085, 0.02]} />
+          <meshStandardMaterial
+            color="#ffb85c"
+            emissive="#f59e0b"
+            emissiveIntensity={0.95}
+          />
+        </mesh>
+      ))}
     </group>
   );
 }
@@ -158,19 +184,23 @@ function WinterClawMachine({
   useFrame(({ clock }) => {
     if (!clawRef.current) return;
     const t = clock.getElapsedTime();
-    clawRef.current.position.x = Math.sin(t * 0.6) * 0.24;
-    clawRef.current.position.z = Math.cos(t * 0.45) * 0.18;
+    clawRef.current.position.x = Math.sin(t * 0.55) * 0.24;
+    clawRef.current.position.z = Math.cos(t * 0.42) * 0.18;
   });
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Base */}
+      {/* Terracotta & walnut timber base */}
       <mesh position={[0, 0.45, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.15, 0.9, 1.05]} />
-        <meshStandardMaterial color="#991b1b" roughness={0.75} />
+        <boxGeometry args={[1.16, 0.9, 1.06]} />
+        <meshStandardMaterial color={TERRACOTTA} roughness={0.78} />
+      </mesh>
+      <mesh position={[0, 0.9, 0]} castShadow>
+        <boxGeometry args={[1.22, 0.08, 1.12]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.8} />
       </mesh>
 
-      {/* Corner pillars */}
+      {/* Walnut corner pillars */}
       {(
         [
           [-0.52, -0.47],
@@ -179,62 +209,66 @@ function WinterClawMachine({
           [0.52, 0.47],
         ] as const
       ).map(([px, pz], idx) => (
-        <mesh key={idx} position={[px, 1.4, pz]} castShadow>
-          <boxGeometry args={[0.09, 1.05, 0.09]} />
-          <meshStandardMaterial color="#b45309" roughness={0.6} />
+        <mesh key={idx} position={[px, 1.44, pz]} castShadow>
+          <boxGeometry args={[0.09, 1.06, 0.09]} />
+          <meshStandardMaterial color={WALNUT} roughness={0.75} />
         </mesh>
       ))}
 
       {/* Translucent glass enclosure */}
-      <mesh position={[0, 1.4, 0]}>
-        <boxGeometry args={[1.02, 0.96, 0.92]} />
+      <mesh position={[0, 1.44, 0]}>
+        <boxGeometry args={[1.02, 0.98, 0.92]} />
         <meshStandardMaterial
-          color="#bae6fd"
+          color="#e0f2fe"
           transparent
           opacity={0.22}
           roughness={0.15}
         />
       </mesh>
 
-      {/* Glowing canopy */}
-      <mesh position={[0, 2.02, 0]} castShadow>
-        <boxGeometry args={[1.2, 0.22, 1.1]} />
+      {/* Glowing lantern-gold canopy */}
+      <mesh position={[0, 2.05, 0]} castShadow>
+        <boxGeometry args={[1.24, 0.22, 1.14]} />
         <meshStandardMaterial
-          color="#fbbf24"
-          emissive="#d97706"
+          color="#ffdc91"
+          emissive="#f59e0b"
           emissiveIntensity={0.7}
           roughness={0.35}
         />
       </mesh>
+      <mesh position={[0, 2.18, 0]} castShadow>
+        <boxGeometry args={[1.28, 0.07, 1.18]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.78} />
+      </mesh>
 
-      {/* Animated claw */}
-      <group ref={clawRef} position={[0, 1.66, 0]}>
+      {/* Animated brass claw */}
+      <group ref={clawRef} position={[0, 1.7, 0]}>
         <mesh position={[0, 0.12, 0]}>
           <cylinderGeometry args={[0.02, 0.02, 0.24, 6]} />
-          <meshStandardMaterial color="#e7e5e4" metalness={0.6} roughness={0.3} />
+          <meshStandardMaterial color={BRONZE} metalness={0.5} roughness={0.3} />
         </mesh>
         <mesh position={[0, -0.02, 0]}>
           <coneGeometry args={[0.1, 0.14, 6]} />
-          <meshStandardMaterial color="#d6d3d1" metalness={0.6} roughness={0.3} />
+          <meshStandardMaterial color="#e7c69a" metalness={0.4} roughness={0.35} />
         </mesh>
       </group>
 
-      {/* Low-poly winter plushies inside */}
-      <mesh position={[-0.25, 1.02, 0.15]}>
+      {/* Low-poly winter plushies & gifts inside */}
+      <mesh position={[-0.24, 1.04, 0.16]}>
         <sphereGeometry args={[0.14, 8, 8]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.85} />
+        <meshStandardMaterial color={CREAM} roughness={0.85} />
       </mesh>
-      <mesh position={[0.22, 1.03, -0.1]}>
+      <mesh position={[0.22, 1.06, -0.1]}>
         <boxGeometry args={[0.22, 0.22, 0.22]} />
-        <meshStandardMaterial color="#22c55e" roughness={0.7} />
+        <meshStandardMaterial color={SAGE_LIGHT} roughness={0.75} />
       </mesh>
-      <mesh position={[0.0, 1.01, -0.22]}>
+      <mesh position={[0.0, 1.03, -0.22]}>
         <sphereGeometry args={[0.13, 8, 8]} />
-        <meshStandardMaterial color="#f59e0b" roughness={0.8} />
+        <meshStandardMaterial color="#d97706" roughness={0.8} />
       </mesh>
-      <mesh position={[0.26, 1.0, 0.22]}>
+      <mesh position={[0.26, 1.03, 0.22]}>
         <sphereGeometry args={[0.12, 8, 8]} />
-        <meshStandardMaterial color="#f472b6" roughness={0.8} />
+        <meshStandardMaterial color="#c9493b" roughness={0.8} />
       </mesh>
     </group>
   );
@@ -243,26 +277,126 @@ function WinterClawMachine({
 function TokenDispenser({ position }: { position: [number, number, number] }) {
   return (
     <group position={position} rotation={[0, Math.PI / 2, 0]}>
-      <mesh position={[0, 0.72, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.72, 1.44, 0.45]} />
-        <meshStandardMaterial color="#78350f" roughness={0.8} />
+      <mesh position={[0, 0.74, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.74, 1.48, 0.46]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.8} />
       </mesh>
-      <mesh position={[0, 1.24, 0.23]}>
+      <mesh position={[0, 1.5, 0]} castShadow>
+        <boxGeometry args={[0.8, 0.08, 0.52]} />
+        <meshStandardMaterial color={CHESTNUT} roughness={0.75} />
+      </mesh>
+      <mesh position={[0, 1.26, 0.24]}>
         <boxGeometry args={[0.56, 0.2, 0.04]} />
         <meshStandardMaterial
-          color="#fde047"
-          emissive="#eab308"
+          color="#ffe2a3"
+          emissive="#f59e0b"
           emissiveIntensity={0.85}
         />
       </mesh>
-      <mesh position={[0, 0.85, 0.23]}>
+      <mesh position={[0, 0.86, 0.24]}>
         <boxGeometry args={[0.42, 0.34, 0.04]} />
-        <meshStandardMaterial color="#292524" metalness={0.4} roughness={0.5} />
+        <meshStandardMaterial color="#2c1d17" metalness={0.35} roughness={0.5} />
       </mesh>
-      {/* Token tray */}
-      <mesh position={[0, 0.48, 0.25]}>
+      <mesh position={[0, 0.48, 0.26]}>
         <boxGeometry args={[0.32, 0.14, 0.08]} />
-        <meshStandardMaterial color="#1c1917" roughness={0.6} />
+        <meshStandardMaterial color={BRONZE} metalness={0.4} roughness={0.45} />
+      </mesh>
+    </group>
+  );
+}
+
+function PaperLanternPendant({
+  position,
+  scale = 1,
+  haloTexture,
+}: {
+  position: [number, number, number];
+  scale?: number;
+  haloTexture: THREE.Texture;
+}) {
+  return (
+    <group position={position} scale={scale}>
+      {/* Suspension cord */}
+      <mesh position={[0, 1.8, 0]}>
+        <cylinderGeometry args={[0.018, 0.018, 3.6, 8]} />
+        <meshStandardMaterial color="#403026" roughness={0.8} />
+      </mesh>
+      {/* Glowing washi paper globe */}
+      <mesh scale={[0.38, 0.48, 0.38]}>
+        <sphereGeometry args={[1, 14, 10]} />
+        <meshBasicMaterial color="#ffdc91" />
+      </mesh>
+      <mesh position={[0, -0.04, 0]} scale={[0.37, 0.4, 0.37]}>
+        <sphereGeometry args={[1, 12, 8]} />
+        <meshBasicMaterial color="#fff5bf" />
+      </mesh>
+      {/* Bamboo ribs */}
+      {([-0.32, -0.16, 0, 0.16, 0.32] as const).map((ry, idx) => {
+        const radius = Math.sqrt(Math.max(0.1, 1 - (ry / 0.48) ** 2)) * 0.375;
+        return (
+          <mesh key={idx} position={[0, ry, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[radius, 0.012, 6, 20]} />
+            <meshStandardMaterial color="#d89f55" roughness={0.7} />
+          </mesh>
+        );
+      })}
+      {/* Walnut caps */}
+      {([-0.46, 0.46] as const).map((cy, idx) => (
+        <mesh key={idx} position={[0, cy, 0]}>
+          <cylinderGeometry args={[0.16, 0.16, 0.08, 12]} />
+          <meshStandardMaterial color={WALNUT} roughness={0.8} />
+        </mesh>
+      ))}
+      {/* Soft warm additive glow halo */}
+      <mesh position={[0, 0.12, 0.42]} rotation={[-0.395, 0, 0]}>
+        <planeGeometry args={[2.5, 2.5]} />
+        <meshBasicMaterial
+          map={haloTexture}
+          color="#ffb24e"
+          transparent
+          opacity={0.48}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+function TavernDoorNoren() {
+  return (
+    <group position={[-7.28, 0, -1.75]} rotation={[0, Math.PI / 2, 0]}>
+      {/* Walnut curtain rod */}
+      <mesh position={[0, 3.65, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.04, 0.04, 2.48, 10]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.8} />
+      </mesh>
+      {/* Split indigo noren panels with cream trim & pixel-diamond motifs */}
+      {([-0.74, 0, 0.74] as const).map((x, idx) => (
+        <group key={idx} position={[x, 3.24, 0]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.7, 0.84, 0.035]} />
+            <meshStandardMaterial color={INDIGO} roughness={0.9} />
+          </mesh>
+          <mesh position={[0, -0.34, 0.022]}>
+            <boxGeometry args={[0.7, 0.025, 0.015]} />
+            <meshStandardMaterial color="#edd09a" roughness={0.8} />
+          </mesh>
+          {/* Retro pixel diamond emblem */}
+          <mesh position={[0, 0.04, 0.024]} rotation={[0, 0, Math.PI / 4]}>
+            <boxGeometry args={[0.18, 0.18, 0.015]} />
+            <meshStandardMaterial color={CREAM} roughness={0.75} />
+          </mesh>
+        </group>
+      ))}
+      {/* Slatted wooden entrance mat */}
+      <mesh position={[0, 0.02, 0.48]} receiveShadow>
+        <boxGeometry args={[2.06, 0.025, 0.88]} />
+        <meshStandardMaterial color="#6e3e2a" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.035, 0.48]} receiveShadow>
+        <boxGeometry args={[1.9, 0.016, 0.74]} />
+        <meshStandardMaterial color="#bc814f" roughness={0.82} />
       </mesh>
     </group>
   );
@@ -277,36 +411,47 @@ function CozyLoungeSofa({
 }) {
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Wooden frame */}
-      <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.5, 0.24, 0.96]} />
-        <meshStandardMaterial color="#451a03" roughness={0.88} />
+      {/* Walnut base & legs */}
+      <mesh position={[0, 0.24, 0]} castShadow receiveShadow>
+        <boxGeometry args={[2.8, 0.16, 1.08]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.82} />
       </mesh>
-      {/* Velvet seat cushions */}
-      <mesh position={[0, 0.38, 0.04]} castShadow receiveShadow>
-        <boxGeometry args={[2.24, 0.24, 0.82]} />
-        <meshStandardMaterial color="#7f1d1d" roughness={0.92} />
-      </mesh>
-      {/* Backrest */}
-      <mesh position={[0, 0.72, -0.34]} castShadow receiveShadow>
-        <boxGeometry args={[2.3, 0.62, 0.26]} />
-        <meshStandardMaterial color="#7f1d1d" roughness={0.92} />
-      </mesh>
-      {/* Armrests */}
-      {([-1.16, 1.16] as const).map((x, idx) => (
-        <mesh key={idx} position={[x, 0.54, 0]} castShadow>
-          <boxGeometry args={[0.24, 0.52, 0.94]} />
-          <meshStandardMaterial color="#6b1d1d" roughness={0.9} />
+      {(
+        [
+          [-1.24, -0.4],
+          [1.24, -0.4],
+          [-1.24, 0.4],
+          [1.24, 0.4],
+        ] as const
+      ).map(([lx, lz], idx) => (
+        <mesh key={idx} position={[lx, 0.12, lz]} castShadow>
+          <cylinderGeometry args={[0.055, 0.055, 0.24, 10]} />
+          <meshStandardMaterial color={WALNUT} roughness={0.85} />
         </mesh>
       ))}
-      {/* Throw pillows */}
-      <mesh position={[-0.78, 0.64, -0.12]} rotation={[0.15, 0.22, -0.12]} castShadow>
-        <boxGeometry args={[0.38, 0.34, 0.16]} />
-        <meshStandardMaterial color="#d97706" roughness={0.9} />
+      {/* Sage green plush cushions matching tavern lounge */}
+      <mesh position={[0, 0.44, 0.06]} castShadow receiveShadow>
+        <boxGeometry args={[2.46, 0.28, 0.94]} />
+        <meshStandardMaterial color={SAGE_LIGHT} roughness={0.92} />
       </mesh>
-      <mesh position={[0.76, 0.64, -0.12]} rotation={[0.15, -0.25, 0.1]} castShadow>
-        <boxGeometry args={[0.36, 0.34, 0.16]} />
-        <meshStandardMaterial color="#166534" roughness={0.9} />
+      <mesh position={[0, 0.84, -0.38]} rotation={[-0.12, 0, 0]} castShadow>
+        <boxGeometry args={[2.56, 0.74, 0.3]} />
+        <meshStandardMaterial color={SAGE} roughness={0.92} />
+      </mesh>
+      {([-1.32, 1.32] as const).map((x, idx) => (
+        <mesh key={idx} position={[x, 0.58, 0]} castShadow>
+          <boxGeometry args={[0.26, 0.62, 1.08]} />
+          <meshStandardMaterial color={SAGE} roughness={0.9} />
+        </mesh>
+      ))}
+      {/* Terracotta & honey throw pillows */}
+      <mesh position={[-0.86, 0.74, -0.1]} rotation={[0.14, 0.28, -0.14]} castShadow>
+        <boxGeometry args={[0.44, 0.42, 0.18]} />
+        <meshStandardMaterial color="#e8b664" roughness={0.9} />
+      </mesh>
+      <mesh position={[0.86, 0.74, -0.1]} rotation={[0.14, -0.28, 0.14]} castShadow>
+        <boxGeometry args={[0.44, 0.42, 0.18]} />
+        <meshStandardMaterial color="#cc623c" roughness={0.9} />
       </mesh>
     </group>
   );
@@ -314,94 +459,119 @@ function CozyLoungeSofa({
 
 function CoffeeTableWithCocoa({
   position,
+  rotationY = 0,
 }: {
   position: [number, number, number];
+  rotationY?: number;
 }) {
   return (
-    <group position={position}>
-      {/* Tabletop */}
-      <mesh position={[0, 0.44, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.92, 0.08, 1.48]} />
-        <meshStandardMaterial color="#78350f" roughness={0.78} />
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Warm honey-chestnut tabletop */}
+      <mesh position={[0, 0.52, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.96, 0.08, 1.62]} />
+        <meshStandardMaterial color="#c3834c" roughness={0.74} />
       </mesh>
-      {/* Legs */}
+      <mesh position={[0, 0.46, 0]} castShadow>
+        <boxGeometry args={[0.92, 0.08, 1.56]} />
+        <meshStandardMaterial color={CHESTNUT} roughness={0.8} />
+      </mesh>
+      {/* Lower shelf & legs */}
+      <mesh position={[0, 0.22, 0]} castShadow>
+        <boxGeometry args={[0.74, 0.06, 1.32]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.85} />
+      </mesh>
       {(
         [
-          [-0.36, -0.6],
-          [0.36, -0.6],
-          [-0.36, 0.6],
-          [0.36, 0.6],
+          [-0.38, -0.66],
+          [0.38, -0.66],
+          [-0.38, 0.66],
+          [0.38, 0.66],
         ] as const
       ).map(([lx, lz], idx) => (
-        <mesh key={idx} position={[lx, 0.22, lz]} castShadow>
-          <boxGeometry args={[0.08, 0.44, 0.08]} />
-          <meshStandardMaterial color="#451a03" roughness={0.9} />
+        <mesh key={idx} position={[lx, 0.26, lz]} castShadow>
+          <cylinderGeometry args={[0.04, 0.04, 0.52, 8]} />
+          <meshStandardMaterial color={WALNUT} roughness={0.85} />
         </mesh>
       ))}
-      {/* Two cocoa mugs */}
-      <mesh position={[-0.14, 0.56, -0.28]} castShadow>
-        <cylinderGeometry args={[0.07, 0.06, 0.16, 10]} />
-        <meshStandardMaterial color="#fef3c7" roughness={0.5} />
+      {/* Porcelain mugs */}
+      <mesh position={[-0.14, 0.64, -0.34]} castShadow>
+        <cylinderGeometry args={[0.075, 0.065, 0.16, 10]} />
+        <meshStandardMaterial color={CREAM} roughness={0.45} />
       </mesh>
-      <mesh position={[0.16, 0.56, 0.18]} castShadow>
-        <cylinderGeometry args={[0.07, 0.06, 0.16, 10]} />
-        <meshStandardMaterial color="#dc2626" roughness={0.5} />
+      <mesh position={[0.16, 0.64, 0.28]} castShadow>
+        <cylinderGeometry args={[0.075, 0.065, 0.16, 10]} />
+        <meshStandardMaterial color={TERRACOTTA} roughness={0.45} />
       </mesh>
-      {/* Tabletop lantern */}
-      <mesh position={[0.05, 0.58, -0.02]}>
-        <cylinderGeometry args={[0.07, 0.08, 0.2, 8]} />
+      {/* Warm tabletop paper lantern */}
+      <mesh position={[0.04, 0.68, -0.02]}>
+        <cylinderGeometry args={[0.085, 0.095, 0.24, 10]} />
         <meshStandardMaterial
-          color="#fde68a"
+          color="#ffeaad"
           emissive="#f59e0b"
-          emissiveIntensity={1.3}
+          emissiveIntensity={1.25}
         />
       </mesh>
     </group>
   );
 }
 
-function ArcadeHighTop({ position }: { position: [number, number, number] }) {
+function ArcadeBistroTable({
+  position,
+}: {
+  position: [number, number, number];
+}) {
   return (
     <group position={position}>
-      {/* Tabletop */}
-      <mesh position={[0, 0.92, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.72, 0.72, 0.09, 14]} />
-        <meshStandardMaterial color="#78350f" roughness={0.78} />
+      {/* Round honey-wood bistro top */}
+      <mesh position={[0, 0.96, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.84, 0.84, 0.09, 16]} />
+        <meshStandardMaterial color="#d18e57" roughness={0.72} />
       </mesh>
-      {/* Pedestal */}
-      <mesh position={[0, 0.46, 0]} castShadow>
-        <cylinderGeometry args={[0.1, 0.2, 0.92, 10]} />
-        <meshStandardMaterial color="#3b2314" roughness={0.88} />
+      <mesh position={[0, 0.9, 0]} castShadow>
+        <cylinderGeometry args={[0.8, 0.8, 0.08, 16]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.85} />
       </mesh>
-      {/* Glowing table candle */}
-      <mesh position={[0, 1.04, 0]}>
-        <cylinderGeometry args={[0.045, 0.045, 0.16, 8]} />
-        <meshStandardMaterial color="#fef3c7" />
+      <mesh position={[0, 0.48, 0]} castShadow>
+        <cylinderGeometry args={[0.1, 0.1, 0.88, 10]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.85} />
       </mesh>
-      <mesh position={[0, 1.15, 0]}>
-        <sphereGeometry args={[0.04, 8, 8]} />
+      <mesh position={[0, 0.05, 0]} castShadow>
+        <cylinderGeometry args={[0.42, 0.46, 0.09, 14]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.85} />
+      </mesh>
+      {/* Table candle & pastry plate */}
+      <mesh position={[0, 1.09, 0]}>
+        <cylinderGeometry args={[0.05, 0.05, 0.17, 8]} />
+        <meshStandardMaterial color={CREAM} />
+      </mesh>
+      <mesh position={[0, 1.2, 0]}>
+        <sphereGeometry args={[0.042, 8, 8]} />
         <meshStandardMaterial
           color="#fde047"
           emissive="#f59e0b"
           emissiveIntensity={1.5}
         />
       </mesh>
-      {/* Bar stools */}
+      <mesh position={[0.32, 1.03, 0.18]}>
+        <cylinderGeometry args={[0.2, 0.18, 0.03, 12]} />
+        <meshStandardMaterial color={CREAM} roughness={0.4} />
+      </mesh>
+      {/* Warm cafe stools */}
       {(
         [
-          [-0.95, 0.1],
-          [0.95, -0.1],
-          [0, 0.96],
+          [-1.08, 0.1],
+          [1.08, -0.1],
+          [0, 1.08],
         ] as const
       ).map(([sx, sz], idx) => (
         <group key={idx} position={[sx, 0, sz]}>
           <mesh position={[0, 0.32, 0]} castShadow>
-            <cylinderGeometry args={[0.06, 0.12, 0.64, 8]} />
-            <meshStandardMaterial color="#451a03" roughness={0.88} />
+            <cylinderGeometry args={[0.055, 0.12, 0.64, 8]} />
+            <meshStandardMaterial color={WALNUT} roughness={0.85} />
           </mesh>
           <mesh position={[0, 0.66, 0]} castShadow>
-            <cylinderGeometry args={[0.22, 0.22, 0.08, 10]} />
-            <meshStandardMaterial color="#991b1b" roughness={0.85} />
+            <cylinderGeometry args={[0.24, 0.24, 0.09, 12]} />
+            <meshStandardMaterial color={TERRACOTTA} roughness={0.85} />
           </mesh>
         </group>
       ))}
@@ -409,52 +579,48 @@ function ArcadeHighTop({ position }: { position: [number, number, number] }) {
   );
 }
 
-function TabletopMiniTree({ position }: { position: [number, number, number] }) {
+function FestiveMiniTree({ position }: { position: [number, number, number] }) {
   return (
     <group position={position}>
-      {/* Wooden crate stand */}
-      <mesh position={[0, 0.32, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.78, 0.64, 0.78]} />
-        <meshStandardMaterial color="#5c3a21" roughness={0.9} />
+      {/* Walnut planter crate */}
+      <mesh position={[0, 0.3, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.76, 0.6, 0.76]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.88} />
       </mesh>
-      {/* Trunk */}
-      <mesh position={[0, 0.76, 0]} castShadow>
-        <cylinderGeometry args={[0.1, 0.14, 0.28, 8]} />
-        <meshStandardMaterial color="#451a03" roughness={0.9} />
+      <mesh position={[0, 0.72, 0]} castShadow>
+        <cylinderGeometry args={[0.1, 0.13, 0.26, 8]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.9} />
       </mesh>
-      {/* Pine tiers */}
-      <mesh position={[0, 1.28, 0]} castShadow>
-        <coneGeometry args={[0.68, 0.92, 9]} />
-        <meshStandardMaterial color="#14532d" roughness={0.9} />
+      <mesh position={[0, 1.24, 0]} castShadow>
+        <coneGeometry args={[0.72, 0.96, 10]} />
+        <meshStandardMaterial color="#214736" roughness={0.88} />
       </mesh>
-      <mesh position={[0, 1.82, 0]} castShadow>
-        <coneGeometry args={[0.5, 0.78, 9]} />
-        <meshStandardMaterial color="#166534" roughness={0.9} />
+      <mesh position={[0, 1.78, 0]} castShadow>
+        <coneGeometry args={[0.54, 0.8, 10]} />
+        <meshStandardMaterial color="#28533c" roughness={0.88} />
       </mesh>
-      <mesh position={[0, 2.26, 0]} castShadow>
-        <coneGeometry args={[0.32, 0.56, 9]} />
-        <meshStandardMaterial color="#15803d" roughness={0.9} />
+      <mesh position={[0, 2.24, 0]} castShadow>
+        <coneGeometry args={[0.36, 0.58, 10]} />
+        <meshStandardMaterial color="#3c6041" roughness={0.88} />
       </mesh>
-      {/* Star topper */}
-      <mesh position={[0, 2.62, 0]}>
-        <octahedronGeometry args={[0.12, 0]} />
+      <mesh position={[0, 2.6, 0]}>
+        <octahedronGeometry args={[0.13, 0]} />
         <meshStandardMaterial
-          color="#fde047"
-          emissive="#facc15"
+          color="#ffdd75"
+          emissive="#f59e0b"
           emissiveIntensity={1.4}
         />
       </mesh>
-      {/* Warm ornaments */}
       {(
         [
-          [0.34, 1.2, 0.22, "#fbbf24"],
-          [-0.32, 1.32, 0.24, "#ef4444"],
-          [0.2, 1.78, -0.22, "#38bdf8"],
-          [-0.22, 1.88, 0.18, "#fde047"],
+          [0.36, 1.18, 0.24, "#ffe19b"],
+          [-0.34, 1.32, 0.24, TERRACOTTA],
+          [0.22, 1.76, -0.22, BRONZE],
+          [-0.22, 1.88, 0.2, "#ffe19b"],
         ] as const
       ).map(([ox, oy, oz, color], idx) => (
         <mesh key={idx} position={[ox, oy, oz]}>
-          <sphereGeometry args={[0.06, 8, 8]} />
+          <sphereGeometry args={[0.065, 8, 8]} />
           <meshStandardMaterial
             color={color}
             emissive={color}
@@ -466,106 +632,90 @@ function TabletopMiniTree({ position }: { position: [number, number, number] }) 
   );
 }
 
-function FairyLightGarland() {
+function FairyLightGarland({ haloTexture }: { haloTexture: THREE.Texture }) {
   const bulbs = useMemo(() => {
-    const palette = ["#fef08a", "#fbbf24", "#fca5a5", "#86efac", "#fde68a"];
-    const items: { pos: [number, number, number]; color: string }[] = [];
-
-    // Back wall draped string
-    const backCount = 15;
-    for (let i = 0; i < backCount; i++) {
-      const u = i / (backCount - 1);
-      const x = -6.8 + u * 13.6;
-      const sag = Math.sin(u * Math.PI * 3) * 0.22;
-      items.push({
-        pos: [x, 3.65 - Math.abs(sag), -6.58],
-        color: palette[i % palette.length],
-      });
+    const items: [number, number, number][] = [];
+    const spans: [number, number, number][] = [
+      [-7.4, 5.4, 0.72],
+      [-2.0, 4.6, 0.58],
+      [2.6, 4.8, 0.72],
+    ];
+    for (const [startX, width, sag] of spans) {
+      const steps = 8;
+      for (let i = 1; i < steps; i++) {
+        const u = i / steps;
+        const x = startX + width * u;
+        const y = 4.65 - sag * Math.sin(u * Math.PI);
+        items.push([x, y, -6.1]);
+      }
     }
-
-    // Left wall draped string
-    const sideCount = 8;
-    for (let i = 0; i < sideCount; i++) {
-      const u = i / (sideCount - 1);
-      const z = -5.6 + u * 9.8;
-      const sag = Math.sin(u * Math.PI * 2) * 0.18;
-      items.push({
-        pos: [-7.72, 3.55 - Math.abs(sag), z],
-        color: palette[(i + 1) % palette.length],
-      });
-    }
-
-    // Right wall draped string
-    for (let i = 0; i < sideCount; i++) {
-      const u = i / (sideCount - 1);
-      const z = -5.6 + u * 9.8;
-      const sag = Math.sin(u * Math.PI * 2) * 0.18;
-      items.push({
-        pos: [7.72, 3.55 - Math.abs(sag), z],
-        color: palette[(i + 2) % palette.length],
-      });
-    }
-
     return items;
   }, []);
 
   return (
     <group>
-      {bulbs.map((bulb, idx) => (
-        <mesh key={idx} position={bulb.pos}>
-          <sphereGeometry args={[0.065, 8, 8]} />
-          <meshStandardMaterial
-            color={bulb.color}
-            emissive={bulb.color}
-            emissiveIntensity={1.55}
-          />
-        </mesh>
+      {bulbs.map((pos, idx) => (
+        <group key={idx} position={pos}>
+          <mesh>
+            <sphereGeometry args={[0.055, 8, 8]} />
+            <meshBasicMaterial color="#fff7ce" />
+          </mesh>
+          <mesh rotation={[-0.395, 0, 0]}>
+            <planeGeometry args={[0.56, 0.56]} />
+            <meshBasicMaterial
+              map={haloTexture}
+              color="#ff9d36"
+              transparent
+              opacity={0.48}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </mesh>
+        </group>
       ))}
     </group>
   );
 }
 
-function RetroWallSign() {
+function RetroWoodSign() {
   return (
-    <group position={[-0.3, 3.05, -6.56]}>
-      {/* Wooden sign backing */}
+    <group position={[-0.3, 3.25, -6.68]}>
+      {/* Walnut & bronze plaque */}
       <mesh castShadow>
-        <boxGeometry args={[3.4, 0.72, 0.12]} />
-        <meshStandardMaterial color="#29150b" roughness={0.85} />
+        <boxGeometry args={[3.5, 0.78, 0.14]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.82} />
       </mesh>
-      {/* Glowing warm neon border bars */}
-      <mesh position={[0, 0.31, 0.07]}>
-        <boxGeometry args={[3.24, 0.05, 0.04]} />
+      <mesh position={[0, 0.34, 0.08]}>
+        <boxGeometry args={[3.34, 0.045, 0.04]} />
         <meshStandardMaterial
-          color="#fbbf24"
+          color="#ffdc91"
           emissive="#f59e0b"
-          emissiveIntensity={1.4}
+          emissiveIntensity={1.2}
         />
       </mesh>
-      <mesh position={[0, -0.31, 0.07]}>
-        <boxGeometry args={[3.24, 0.05, 0.04]} />
+      <mesh position={[0, -0.34, 0.08]}>
+        <boxGeometry args={[3.34, 0.045, 0.04]} />
         <meshStandardMaterial
-          color="#fbbf24"
+          color="#ffdc91"
           emissive="#f59e0b"
-          emissiveIntensity={1.4}
+          emissiveIntensity={1.2}
         />
       </mesh>
-      {/* Center glowing retro pixel emblem bars */}
       {(
         [
-          [-1.1, "#f472b6", 0.38],
-          [-0.55, "#38bdf8", 0.52],
-          [0, "#fde047", 0.62],
-          [0.55, "#34d399", 0.52],
-          [1.1, "#fb923c", 0.38],
+          [-1.12, "#86efac", 0.38],
+          [-0.56, "#7dd3fc", 0.52],
+          [0, "#fde68a", 0.64],
+          [0.56, "#fca5a5", 0.52],
+          [1.12, "#fdba74", 0.38],
         ] as const
       ).map(([x, color, w], idx) => (
-        <mesh key={idx} position={[x, 0, 0.08]}>
+        <mesh key={idx} position={[x, 0, 0.09]}>
           <boxGeometry args={[w, 0.18, 0.04]} />
           <meshStandardMaterial
             color={color}
             emissive={color}
-            emissiveIntensity={1.25}
+            emissiveIntensity={1.15}
           />
         </mesh>
       ))}
@@ -573,204 +723,255 @@ function RetroWallSign() {
   );
 }
 
-function WarmPendantLights() {
-  const arcadeGlowRef = useRef<THREE.PointLight>(null);
+function WindowSnowfall() {
+  const snowRef = useRef<THREE.Points>(null);
+  const positions = useMemo(
+    () =>
+      Float32Array.from({ length: 240 }, (_, i) => {
+        if (i % 3 === 0) return 0;
+        if (i % 3 === 1) return Math.cos(i * 2.13) * 1.15;
+        return Math.sin(i * 31.4) * 1.55;
+      }),
+    [],
+  );
 
-  useFrame(({ clock }) => {
-    if (!arcadeGlowRef.current) return;
-    const t = clock.getElapsedTime();
-    arcadeGlowRef.current.intensity = 1.9 + Math.sin(t * 1.2) * 0.14;
+  useFrame((_, delta) => {
+    if (!snowRef.current) return;
+    for (let i = 1; i < positions.length; i += 3) {
+      positions[i] -= delta * (0.2 + (i % 5) * 0.045);
+      if (positions[i] < -1.15) positions[i] = 1.15;
+    }
+    snowRef.current.geometry.attributes.position.needsUpdate = true;
   });
 
   return (
-    <group>
-      {/* Overhead lounge pendant fixture (PointLight #1 of 2) */}
-      <group position={[0, 3.85, 1.4]}>
-        <mesh position={[0, 0.3, 0]}>
-          <cylinderGeometry args={[0.025, 0.025, 0.6, 8]} />
-          <meshStandardMaterial color="#292524" roughness={0.7} />
-        </mesh>
-        <mesh position={[0, 0, 0]}>
-          <coneGeometry args={[0.42, 0.28, 12]} />
-          <meshStandardMaterial color="#78350f" roughness={0.7} />
-        </mesh>
-        <mesh position={[0, -0.1, 0]}>
-          <sphereGeometry args={[0.12, 10, 10]} />
-          <meshStandardMaterial
-            color="#fef3c7"
-            emissive="#fbbf24"
-            emissiveIntensity={1.8}
-          />
-        </mesh>
-        <pointLight
-          position={[0, -0.35, 0]}
-          color="#fbbf24"
-          intensity={2.2}
-          distance={13}
-        />
-      </group>
+    <points ref={snowRef} position={[7.82, 2.75, -1.75]}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial size={0.045} transparent opacity={0.85} depthWrite={false} />
+    </points>
+  );
+}
 
-      {/* Soft warm accent light along arcade cabinet row (PointLight #2 of 2) */}
-      <pointLight
-        ref={arcadeGlowRef}
-        position={[0.2, 2.55, -4.3]}
-        color="#f59e0b"
-        intensity={1.9}
-        distance={11}
-      />
+function WallPaneling({
+  position,
+  rotationY = 0,
+  width,
+}: {
+  position: [number, number, number];
+  rotationY?: number;
+  width: number;
+}) {
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      <mesh position={[0, 0.56, 0]} receiveShadow>
+        <boxGeometry args={[width, 1.12, 0.08]} />
+        <meshStandardMaterial color={CHESTNUT} roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 0.12, 0.05]}>
+        <boxGeometry args={[width, 0.16, 0.14]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 1.1, 0.05]}>
+        <boxGeometry args={[width, 0.14, 0.14]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 1.19, 0.06]}>
+        <boxGeometry args={[width, 0.04, 0.16]} />
+        <meshStandardMaterial color={BRONZE} roughness={0.5} metalness={0.3} />
+      </mesh>
     </group>
   );
 }
 
 function BackroomArcadeRoom() {
+  const floorTexture = useManagedTexture(createArcadeFloorTexture);
+  const wallTexture = useManagedTexture(createWarmPlasterBrickTexture);
+  const rugTexture = useManagedTexture(createArcadeRugTexture);
+  const windowTexture = useManagedTexture(createWinterAlleyTexture);
+  const haloTexture = useManagedTexture(createGlowHaloTexture);
+
   return (
     <group>
-      {/* Warm dark timber floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[16, 13.6]} />
-        <meshStandardMaterial color="#4a2e1b" roughness={0.9} />
+      {/* Warm herringbone parquet floor */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
+        <planeGeometry args={[18, 18]} />
+        <meshStandardMaterial map={floorTexture} roughness={0.74} />
       </mesh>
 
-      {/* Cozy lounge rug under the sofa & coffee table */}
+      {/* Woven Japanese geometric rug under lounge seating */}
       <mesh
-        position={[-4.2, 0.015, 3.2]}
+        position={[-3.7, 0.018, 2.2]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
       >
-        <planeGeometry args={[4.6, 3.8]} />
-        <meshStandardMaterial color="#581c87" roughness={0.95} />
+        <planeGeometry args={[4.8, 3.6]} />
+        <meshStandardMaterial map={rugTexture} roughness={0.92} />
       </mesh>
+
+      {/* Arcade runner rug along cabinet row */}
       <mesh
-        position={[-4.2, 0.02, 3.2]}
+        position={[-0.3, 0.018, -4.15]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
       >
-        <planeGeometry args={[3.9, 3.1]} />
-        <meshStandardMaterial color="#7f1d1d" roughness={0.95} />
+        <planeGeometry args={[10.2, 1.9]} />
+        <meshStandardMaterial color={INDIGO} roughness={0.95} />
       </mesh>
 
-      {/* Arcade row runner rug */}
+      {/* Tall 8m warm plaster-brick walls (matching tavern height for fov=27 camera) */}
+      <mesh position={[0, 4, -7]} receiveShadow>
+        <planeGeometry args={[16, 8]} />
+        <meshStandardMaterial map={wallTexture} roughness={0.9} />
+      </mesh>
       <mesh
-        position={[-0.3, 0.015, -3.9]}
-        rotation={[-Math.PI / 2, 0, 0]}
+        position={[-8, 4, 3]}
+        rotation={[0, Math.PI / 2, 0]}
         receiveShadow
       >
-        <planeGeometry args={[10.4, 2.2]} />
-        <meshStandardMaterial color="#312e81" roughness={0.95} />
+        <planeGeometry args={[20, 8]} />
+        <meshStandardMaterial map={wallTexture} roughness={0.9} />
+      </mesh>
+      <mesh
+        position={[8, 4, 3]}
+        rotation={[0, -Math.PI / 2, 0]}
+        receiveShadow
+      >
+        <planeGeometry args={[20, 8]} />
+        <meshStandardMaterial map={wallTexture} roughness={0.9} />
       </mesh>
 
-      {/* Back & side timber walls (front +Z kept open for camera) */}
-      <mesh position={[0, 2.2, -6.8]} receiveShadow>
-        <boxGeometry args={[16, 4.4, 0.3]} />
-        <meshStandardMaterial color="#321d12" roughness={0.92} />
-      </mesh>
-      <mesh position={[-8, 2.2, 0]} receiveShadow>
-        <boxGeometry args={[0.3, 4.4, 13.6]} />
-        <meshStandardMaterial color="#321d12" roughness={0.92} />
-      </mesh>
-      <mesh position={[8, 2.2, 0]} receiveShadow>
-        <boxGeometry args={[0.3, 4.4, 13.6]} />
-        <meshStandardMaterial color="#321d12" roughness={0.92} />
-      </mesh>
-
-      {/* Warm wood wainscoting trim */}
-      <mesh position={[0, 1.15, -6.63]}>
-        <boxGeometry args={[15.7, 0.1, 0.06]} />
-        <meshStandardMaterial color="#6b3e26" roughness={0.85} />
-      </mesh>
-      <mesh position={[-7.83, 1.15, 0]}>
-        <boxGeometry args={[0.06, 0.1, 13.3]} />
-        <meshStandardMaterial color="#6b3e26" roughness={0.85} />
-      </mesh>
-      <mesh position={[7.83, 1.15, 0]}>
-        <boxGeometry args={[0.06, 0.1, 13.3]} />
-        <meshStandardMaterial color="#6b3e26" roughness={0.85} />
+      {/* Chestnut wainscoting & walnut structural pillars */}
+      <WallPaneling position={[0, 0, -6.94]} width={16} />
+      <WallPaneling
+        position={[-7.94, 0, 3]}
+        rotationY={Math.PI / 2}
+        width={20}
+      />
+      <WallPaneling
+        position={[7.94, 0, 3]}
+        rotationY={-Math.PI / 2}
+        width={20}
+      />
+      {([-7.85, -2.9, 2.3, 7.82] as const).map((x, idx) => (
+        <mesh key={idx} position={[x, 3, -6.78]} castShadow>
+          <boxGeometry args={[0.24, 6, 0.26]} />
+          <meshStandardMaterial color={WALNUT} roughness={0.85} />
+        </mesh>
+      ))}
+      <mesh position={[0, 5.25, -6.8]}>
+        <boxGeometry args={[16, 0.3, 0.4]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.85} />
       </mesh>
 
-      {/* Frosted winter night window on right wall */}
-      <group position={[7.82, 2.4, 0.2]} rotation={[0, -Math.PI / 2, 0]}>
+      {/* Frosted winter alley window on right wall */}
+      <group position={[7.86, 2.75, -1.75]} rotation={[0, -Math.PI / 2, 0]}>
         <mesh>
-          <planeGeometry args={[2.8, 1.6]} />
-          <meshStandardMaterial
-            color="#0f172a"
-            emissive="#1e3a8a"
-            emissiveIntensity={0.48}
-          />
+          <planeGeometry args={[3.4, 2.4]} />
+          <meshBasicMaterial map={windowTexture} color="#c8dcf5" />
         </mesh>
-        {/* Window muntins */}
-        <mesh position={[0, 0, 0.02]}>
-          <boxGeometry args={[0.08, 1.6, 0.04]} />
-          <meshStandardMaterial color="#451a03" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 0, 0.02]}>
-          <boxGeometry args={[2.8, 0.08, 0.04]} />
-          <meshStandardMaterial color="#451a03" roughness={0.9} />
-        </mesh>
-        {/* Sill */}
-        <mesh position={[0, -0.84, 0.08]}>
-          <boxGeometry args={[3.0, 0.12, 0.2]} />
-          <meshStandardMaterial color="#5c3a21" roughness={0.85} />
+        {/* Walnut window mullions */}
+        {([-1.7, 0, 1.7] as const).map((wx, idx) => (
+          <mesh key={idx} position={[wx, 0, 0.04]}>
+            <boxGeometry args={[0.1, 2.5, 0.12]} />
+            <meshStandardMaterial color={WALNUT} roughness={0.85} />
+          </mesh>
+        ))}
+        {([-1.2, 0, 1.2] as const).map((wy, idx) => (
+          <mesh key={idx} position={[0, wy, 0.04]}>
+            <boxGeometry args={[3.5, 0.1, 0.12]} />
+            <meshStandardMaterial color={WALNUT} roughness={0.85} />
+          </mesh>
+        ))}
+        <mesh position={[0, -1.26, 0.14]}>
+          <boxGeometry args={[3.7, 0.14, 0.34]} />
+          <meshStandardMaterial color={CHESTNUT} roughness={0.8} />
         </mesh>
       </group>
+      <WindowSnowfall />
 
-      {/* Row of 4 procedural low-poly arcade cabinets along back wall */}
+      {/* Split noren curtain & slatted mat framing the Tavern return portal */}
+      <TavernDoorNoren />
+
+      {/* 4 Japanese winter cafe themed retro arcade cabinets */}
       <ArcadeCabinet
-        position={[-4.2, 0, -5.65]}
-        bodyColor="#92400e"
-        trimColor="#f59e0b"
-        screenColor="#38bdf8"
-        marqueeColor="#fbbf24"
+        position={[-4.2, 0, -5.7]}
+        bodyColor="#466350"
+        screenColor="#5eead4"
+        marqueeColor="#fcd34d"
         phaseOffset={0}
       />
       <ArcadeCabinet
-        position={[-1.6, 0, -5.65]}
-        bodyColor="#991b1b"
-        trimColor="#fca5a5"
+        position={[-1.6, 0, -5.7]}
+        bodyColor="#a63d32"
         screenColor="#fbbf24"
-        marqueeColor="#f97316"
+        marqueeColor="#fb923c"
         phaseOffset={1.3}
       />
       <ArcadeCabinet
-        position={[1.0, 0, -5.65]}
-        bodyColor="#166534"
-        trimColor="#86efac"
-        screenColor="#34d399"
-        marqueeColor="#4ade80"
+        position={[1.0, 0, -5.7]}
+        bodyColor={INDIGO}
+        screenColor="#7dd3fc"
+        marqueeColor="#fde68a"
         phaseOffset={2.6}
       />
       <ArcadeCabinet
-        position={[3.6, 0, -5.65]}
-        bodyColor="#581c87"
-        trimColor="#f472b6"
-        screenColor="#e879f9"
-        marqueeColor="#f472b6"
+        position={[3.6, 0, -5.7]}
+        bodyColor={CHESTNUT}
+        screenColor="#f9a8d4"
+        marqueeColor="#f59e0b"
         phaseOffset={3.9}
       />
 
-      {/* Winter prize claw machine in back-right corner */}
-      <WinterClawMachine position={[6.15, 0, -4.9]} rotationY={-Math.PI / 5} />
+      {/* Winter prize claw machine & token changer */}
+      <WinterClawMachine position={[6.1, 0, -5.0]} rotationY={-Math.PI / 5} />
+      <TokenDispenser position={[-7.3, 0, -4.5]} />
+      <FestiveMiniTree position={[-6.35, 0, -5.5]} />
 
-      {/* Token changer next to the tavern doorway */}
-      <TokenDispenser position={[-7.35, 0, -2.4]} />
+      {/* Cozy lounge seating (spawn [0, 0, 1.4] and portal path stay wide open) */}
+      <CozyLoungeSofa position={[-5.1, 0, 2.2]} rotationY={Math.PI / 2 - 0.15} />
+      <CoffeeTableWithCocoa position={[-3.25, 0, 2.25]} rotationY={-0.1} />
+      <ArcadeBistroTable position={[4.6, 0, 1.8]} />
 
-      {/* Festive mini pine tree in back-left corner */}
-      <TabletopMiniTree position={[-6.5, 0, -5.4]} />
-
-      {/* Cozy lounge seating (spawn [0, 0, 3.2] stays wide open) */}
-      <CozyLoungeSofa position={[-5.4, 0, 3.2]} rotationY={Math.PI / 2} />
-      <CoffeeTableWithCocoa position={[-3.5, 0, 3.2]} />
-      <ArcadeHighTop position={[4.8, 0, 2.5]} />
-
-      {/* Cozy knitted pouf near the winter window */}
-      <mesh position={[5.8, 0.24, -1.2]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.48, 0.54, 0.48, 12]} />
-        <meshStandardMaterial color="#b45309" roughness={0.95} />
+      {/* Knitted winter pouf near the snowy window */}
+      <mesh position={[5.9, 0.24, -0.25]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.48, 0.54, 0.48, 14]} />
+        <meshStandardMaterial color="#c3834c" roughness={0.94} />
       </mesh>
 
-      {/* Warm fairy lights, retro neon sign, and 2 dynamic point lights */}
-      <FairyLightGarland />
-      <RetroWallSign />
-      <WarmPendantLights />
+      {/* Washi paper lantern pendants, fairy light garlands & retro wooden sign */}
+      <PaperLanternPendant
+        position={[-4.5, 3.6, -3.5]}
+        scale={0.85}
+        haloTexture={haloTexture}
+      />
+      <PaperLanternPendant
+        position={[0.2, 3.7, -3.6]}
+        scale={0.92}
+        haloTexture={haloTexture}
+      />
+      <PaperLanternPendant
+        position={[4.6, 3.55, -3.4]}
+        scale={0.85}
+        haloTexture={haloTexture}
+      />
+      <FairyLightGarland haloTexture={haloTexture} />
+      <RetroWoodSign />
+
+      {/* Strictly 2 dynamic pointLights (< 3 budget per AGENTS.md), matching tavern warmth */}
+      <pointLight
+        position={[-3.2, 3.2, -1.6]}
+        intensity={8.8}
+        color="#ffbb67"
+        distance={8}
+      />
+      <pointLight
+        position={[3.4, 3.2, -3.4]}
+        intensity={9.2}
+        color="#ffc06f"
+        distance={8}
+      />
     </group>
   );
 }
@@ -779,16 +980,16 @@ export default defineRoom({
   slug: "arcade",
   title: "Backroom Arcade",
   description:
-    "A warm winter backroom arcade lounge with glowing retro cabinets, a prize claw machine, fairy lights, and cozy seating.",
-  spawnPosition: [0, 0, 3.2],
-  bounds: { minX: -6.8, maxX: 6.8, minZ: -5.2, maxZ: 5.2 },
-  ambientColor: "#fde68a",
-  skyColor: "#0b0f1e",
+    "A lantern-lit Japanese winter backroom arcade lounge with wooden retro cabinets, a prize claw machine, fairy lights, and cozy seating.",
+  spawnPosition: [0, 0, 1.4],
+  bounds: { minX: -6.8, maxX: 6.8, minZ: -5.2, maxZ: 4.6 },
+  ambientColor: "#ffe3ce",
+  skyColor: "#633826",
   portals: [
     {
       id: "to-tavern",
       label: "Back to Tavern",
-      position: [-7.6, 0, 0.5],
+      position: [-7.6, 0, -1.75],
       rotationY: Math.PI / 2,
       targetRoomSlug: "tavern",
     },
