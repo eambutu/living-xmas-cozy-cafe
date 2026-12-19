@@ -83,12 +83,16 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
   test.setTimeout(90_000);
+  // Limit software WebGL work while both tabs render the tavern.
+  const viewport = { width: 768, height: 540 };
+  await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
   const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
   await page.goto("/");
   await expect.poll(readProfile).toMatchObject({ soundMuted: false });
   const original = await readProfile();
   const other = await context.newPage();
+  await other.setViewportSize(viewport);
   await other.goto("/");
   await other.getByRole("button", { name: /change character/ }).click();
   await other.getByLabel("Display name").fill("Juniper");
