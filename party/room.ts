@@ -24,6 +24,7 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
+const CANDLE_COOLDOWN_MS = 800;
 const EMOTE_JITTER_MS = 200;
 const MAX_EVENT_BYTES = 4096;
 const MAX_STATE_BYTES = 8192;
@@ -132,6 +133,7 @@ export interface Env {
 
 export class CozyRoomServer extends Server<Env> {
   private candles = initialCandles;
+  private nextCandleUse = new Map<string, number>();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
@@ -236,6 +238,14 @@ export class CozyRoomServer extends Server<Env> {
   private handleCandle(senderId: string, action: CandleAction) {
     const next = changeCandles(this.candles, senderId, action);
     if (next === this.candles) return;
+    // Limit repeated cycles on one prop across the room. Relighting and
+    // putting down the lighter always work, including disconnect cleanup.
+    if (action.kind === "blow" || action.kind === "take") {
+      const prop = action.kind === "blow" ? action.id : "lighter";
+      const now = Date.now();
+      if (now < (this.nextCandleUse.get(prop) ?? 0)) return;
+      this.nextCandleUse.set(prop, now + CANDLE_COOLDOWN_MS);
+    }
     this.candles = next;
     this.broadcastMessage({
       type: "ns_state_updated", namespace: "tavern", key: "candles",
