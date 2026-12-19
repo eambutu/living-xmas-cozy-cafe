@@ -11,6 +11,19 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   await page.addInitScript(() => {
     const notes: number[] = [];
     Object.assign(window, { notes });
+    const outputs = new Set<WaveShaperNode>();
+    AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
+      apply(connect, source, args) {
+        if (source instanceof GainNode && args[0] instanceof WaveShaperNode) {
+          outputs.add(args[0]);
+          Object.assign(window, {
+            mixers: outputs.size,
+            peak: Math.max(...Array.from(args[0].curve ?? [], Math.abs)),
+          });
+        }
+        return Reflect.apply(connect, source, args);
+      },
+    });
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (at) {
       notes.push(this.frequency.value);
@@ -46,10 +59,20 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   await expect.poll(notes).toHaveLength(5);
   const both = await notes();
   expect(both.slice(3)).not.toEqual(bell.slice(0, 2));
+  // A burst still plays all the notes, through one bounded output.
+  for (let i = 0; i < 5; i++) send({ type: "chat", message: { ...chat, id: "burst-" + i } });
+  await expect.poll(notes).toHaveLength(15);
+  const burst = await notes();
+  const output = await page.evaluate(() => {
+    const { mixers, peak } = window as Window & { mixers: number; peak: number };
+    return { mixers, peak };
+  });
+  expect(output.mixers).toBe(1);
+  expect(output.peak).toBeCloseTo(0.05);
 
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   send({ type: "chat", message: { ...chat, id: "muted" } });
   send({ type: "player_joined", player: { ...guest, id: "moss" } });
   await expect(page.getByTestId("guest-count")).toHaveText("4 guests");
-  expect(await notes()).toEqual(both);
+  expect(await notes()).toEqual(burst);
 });

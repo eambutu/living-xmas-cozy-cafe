@@ -2,11 +2,23 @@
 // an initially denied resume can recover without queuing old notifications.
 export function createChimes() {
   let context: AudioContext | undefined;
+  let output: WaveShaperNode | undefined;
 
   function unlock() {
     try {
-      context ??= new AudioContext();
-      if (context.state === "suspended") void context.resume().catch(() => {});
+      if (!output) {
+        context ??= new AudioContext();
+        // Soft-limit the combined signal so simultaneous bells and chat pops
+        // stay below 5% of full scale, with near-unity gain on quiet tails.
+        const limit = 0.05;
+        const curve = Float32Array.from({ length: 257 }, (_, i) =>
+          limit * Math.tanh((i / 128 - 1) / limit),
+        );
+        const mixer = new WaveShaperNode(context, { curve });
+        mixer.connect(context.destination);
+        output = mixer;
+      }
+      if (context?.state === "suspended") void context.resume().catch(() => {});
     } catch {
       // Web Audio may be unavailable or blocked by the browser.
     }
@@ -17,8 +29,9 @@ export function createChimes() {
   window.addEventListener("touchend", unlock, true);
 
   function play(kind: "arrival" | "chat") {
-    if (context?.state !== "running") return;
-    const audio = context;
+    if (output?.context.state !== "running") return;
+    const mixer = output;
+    const audio = mixer.context;
     const start = audio.currentTime;
 
     function note(frequency: number, delay: number, duration: number, volume: number) {
@@ -29,7 +42,7 @@ export function createChimes() {
       gain.gain.setValueAtTime(0, at);
       gain.gain.linearRampToValueAtTime(volume, at + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
-      oscillator.connect(gain).connect(audio.destination);
+      oscillator.connect(gain).connect(mixer);
       oscillator.start(at);
       oscillator.stop(at + duration);
     }
