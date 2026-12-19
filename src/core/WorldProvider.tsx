@@ -168,6 +168,11 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   });
 
   const restoredPoseRef = useRef<SpawnPose | null>(null);
+  const livePoseRef = useRef<SpawnPose>({
+    roomSlug: defaultRoom?.slug ?? "tavern",
+    position: [...(defaultRoom?.spawnPosition ?? ([0, 0, 3] as Vec3))],
+    rotationY: 0,
+  });
   const didInitMountRef = useRef(false);
 
   const [spawnPose, setSpawnPose] = useState<SpawnPose>(() => ({
@@ -222,6 +227,11 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         role: restored.role,
       };
       restoredPoseRef.current = pose;
+      livePoseRef.current = {
+        roomSlug: targetSlug,
+        position: [...clampedPos],
+        rotationY: restored.rotationY,
+      };
       setSpawnPose(pose);
       if (targetSlug !== roomSlug) {
         setRoomSlug(targetSlug);
@@ -319,9 +329,29 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       restoredPoseRef.current?.roomSlug === activeRoom.slug
         ? restoredPoseRef.current
         : null;
-    const spawn =
-      restoredForRoom?.position ?? activeRoom?.spawnPosition ?? ([0, 0, 3] as Vec3);
+    if (restoredForRoom) {
+      restoredPoseRef.current = null;
+    }
+    const defaultSpawn = activeRoom?.spawnPosition ?? ([0, 0, 3] as Vec3);
+    const initialPosition = restoredForRoom?.position ?? defaultSpawn;
     const initialRotationY = restoredForRoom?.rotationY ?? 0;
+
+    if (livePoseRef.current.roomSlug !== activeRoom.slug) {
+      livePoseRef.current = {
+        roomSlug: activeRoom.slug,
+        position: [...initialPosition],
+        rotationY: initialRotationY,
+      };
+    }
+
+    const getCurrentPose = () =>
+      livePoseRef.current.roomSlug === activeRoom.slug
+        ? livePoseRef.current
+        : {
+            roomSlug: activeRoom.slug,
+            position: initialPosition,
+            rotationY: initialRotationY,
+          };
 
     setActiveInteractableSlug(null);
     setActivePortalPrompt(null);
@@ -335,6 +365,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     socketRef.current = sock;
 
     sock.addEventListener("open", () => {
+      const currentPose = getCurrentPose();
       setConnected(true);
       sock.send(
         JSON.stringify({
@@ -342,15 +373,15 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           name: profileRef.current.name,
           color: profileRef.current.color,
           hatColor: profileRef.current.hatColor,
-          position: spawn,
+          position: currentPose.position,
         } satisfies ClientMessage),
       );
-      if (initialRotationY !== 0) {
+      if (currentPose.rotationY !== 0) {
         sock.send(
           JSON.stringify({
             type: "move",
-            position: spawn,
-            rotationY: initialRotationY,
+            position: currentPose.position,
+            rotationY: currentPose.rotationY,
           } satisfies ClientMessage),
         );
       }
@@ -382,6 +413,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
       switch (msg.type) {
         case "welcome": {
+          const currentPose = getCurrentPose();
           setSelfId(msg.selfId);
           setPlayers((prev) => {
             const selfFallback: PlayerState = prev[msg.selfId] ?? {
@@ -389,8 +421,8 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
               name: profileRef.current.name,
               color: profileRef.current.color,
               hatColor: profileRef.current.hatColor,
-              position: spawn,
-              rotationY: initialRotationY,
+              position: [...currentPose.position],
+              rotationY: currentPose.rotationY,
               heldItem: profileRef.current.heldItem,
               role: profileRef.current.role,
               joinedAt: Date.now(),
@@ -402,13 +434,14 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           break;
         }
         case "player_joined": {
+          const currentPose = getCurrentPose();
           setPlayers((prev) => {
             const isSelf = msg.player.id === sock.id;
             const existingSelf = isSelf ? prev[msg.player.id] : undefined;
             const nextPlayer = isSelf
               ? {
                   ...msg.player,
-                  rotationY: existingSelf?.rotationY ?? initialRotationY,
+                  rotationY: existingSelf?.rotationY ?? currentPose.rotationY,
                   heldItem:
                     existingSelf?.heldItem ?? profileRef.current.heldItem,
                   role: existingSelf?.role ?? profileRef.current.role,
@@ -490,6 +523,11 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
   const moveLocalPlayer = useCallback(
     (position: Vec3, rotationY: number) => {
+      livePoseRef.current = {
+        roomSlug: activeRoom.slug,
+        position: [...position],
+        rotationY,
+      };
       setPlayers((prev) => {
         const cur = prev[selfId] ?? {
           id: selfId,
@@ -514,7 +552,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         sendSocket({ type: "move", position, rotationY });
       }
     },
-    [selfId, sendSocket],
+    [activeRoom.slug, selfId, sendSocket],
   );
 
   const updateProfile = useCallback(
@@ -623,11 +661,13 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       const target = rooms.find((r) => r.slug === slug);
       if (!target) return;
       restoredPoseRef.current = null;
-      setSpawnPose({
+      const nextPose: SpawnPose = {
         roomSlug: target.slug,
         position: [...target.spawnPosition],
         rotationY: 0,
-      });
+      };
+      livePoseRef.current = nextPose;
+      setSpawnPose(nextPose);
       setRoomSlug(slug);
     },
     [rooms],
