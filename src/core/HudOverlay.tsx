@@ -326,10 +326,11 @@ export function HudOverlay(props: StyleControl) {
             <div
               ref={chatLog}
               role="log"
+              tabIndex={0}
               aria-label="Nearby spatial chat"
-              className={`absolute bottom-full mb-2 flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-has-[input:focus]:pointer-events-auto group-has-[input:focus]:flex group-has-[input:focus]:overflow-y-auto group-has-[input:focus]:rounded-2xl group-has-[input:focus]:bg-[#fff5e2]/95 group-has-[input:focus]:p-3 ${overlayOpen ? "hidden" : "max-sm:mb-21"}`}
+              className={`chat-focus absolute bottom-full mb-2 flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : "max-sm:mb-21"}`}
             >
-              <span className="hidden font-semibold text-[#446348] group-has-[input:focus]:block">Nearby · {hearingRadius}m</span>
+              <span className="hidden font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:block">Nearby · {hearingRadius}m</span>
               {spatialChat.slice(-12).map((m, i, messages) => {
                 const age = nowTick - m.timestamp;
                 const recent = i >= messages.length - 2 && age < 9000;
@@ -337,7 +338,7 @@ export function HudOverlay(props: StyleControl) {
                   <div
                     key={m.id}
                     style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                    className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[input:focus]:block group-has-[input:focus]:bg-transparent group-has-[input:focus]:p-0 group-has-[input:focus]:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                    className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                   >
                     <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
                     {m.text}
@@ -360,7 +361,7 @@ export function HudOverlay(props: StyleControl) {
               onChange={(e) => setChatInput(e.target.value)}
               maxLength={180}
               placeholder="Spatial chat…"
-              className="peer min-w-0 flex-1 text-sm placeholder:text-[#866a52] focus:outline-none @max-[14rem]:placeholder:text-transparent"
+              className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-[#866a52] focus:outline-none @max-[14rem]:placeholder:text-transparent"
             />
             {!chatInput && (
               <span aria-hidden="true" className="pointer-events-none absolute left-12 text-sm text-[#866a52] peer-focus:hidden @min-[14rem]:hidden">
@@ -370,7 +371,7 @@ export function HudOverlay(props: StyleControl) {
             <button
               type="submit"
               aria-label="Send"
-              className="grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
+              className="chat-focus grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
             >
               <svg
                 aria-hidden="true"

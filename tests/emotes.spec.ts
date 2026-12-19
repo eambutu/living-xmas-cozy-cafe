@@ -91,6 +91,13 @@ test("the picker animates the free paw, walking cancels early and room events ta
     performance.now = () => start + (window.gestures.length - firstFrame) * 60;
   });
   await page.getByLabel("Spatial chat").press("2");
+  send({ type: "chat", message: {
+    id: "greeting", senderName: "Jun", senderId: "jun", text: "Hi!",
+    position: [2, 0, 1], timestamp: Date.now(),
+  } });
+  const log = page.getByRole("log");
+  await log.focus();
+  await expect(log).toHaveCSS("overflow-y", "auto");
   const trigger = page.getByRole("button", { name: "Emotes", exact: true });
   await trigger.click();
   const bar = page.getByRole("group", { name: "Choose an emote" });
