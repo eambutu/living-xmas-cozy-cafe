@@ -12,6 +12,7 @@ export function LocalPlayerController() {
   const {
     activeRoom,
     selfPlayer,
+    spawnPose,
     moveLocalPlayer,
     nearestInteractable,
     activeInteractableSlug,
@@ -23,11 +24,11 @@ export function LocalPlayerController() {
   const posRef = useRef<Vec3>([...selfPlayer.position]);
   const rotRef = useRef<number>(selfPlayer.rotationY);
 
-  // Reset position when switching rooms
+  // Sync position when switching rooms or restoring a reload-in-place snapshot
   useEffect(() => {
-    posRef.current = [...activeRoom.spawnPosition];
-    rotRef.current = 0;
-  }, [activeRoom.slug, activeRoom.spawnPosition]);
+    posRef.current = [...spawnPose.position];
+    rotRef.current = spawnPose.rotationY;
+  }, [spawnPose]);
 
   useEffect(() => {
     const isTypingTarget = (el: EventTarget | null) => {
