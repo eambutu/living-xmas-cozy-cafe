@@ -10,7 +10,8 @@ export const INKS = [
 ];
 export const SIZES = [2, 4, 8];
 export const MAX_STROKES = 48;
-export const MAX_POINTS = 512;
+// Leave room for 48 stroke headers and a full note in a visitor's 6 KiB share.
+export const MAX_POINTS = 384;
 
 export interface Stroke {
   color: number;

@@ -82,21 +82,32 @@ function isSameVisitor(
   return entry.name.trim().toLowerCase() === normalizedName;
 }
 
-function capGuestbookState(state: GuestbookState): GuestbookState | null {
+function appendEntry(
+  entry: GuestbookEntry & { authorId: string },
+  previous: GuestbookEntry[],
+  totalSigned: number,
+): GuestbookState | null {
   const encoder = new TextEncoder();
-  const entries = state.entries.slice(0, MAX_ENTRIES);
-
-  while (entries.length) {
-    const payload = JSON.stringify({
-      value: { entries, totalSigned: state.totalSigned },
-    });
-    if (encoder.encode(payload).length <= MAX_PAYLOAD_BYTES) {
-      return { entries, totalSigned: state.totalSigned };
+  const byteLength = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+  const normalizedName = entry.name.trim().toLowerCase();
+  const entries: GuestbookEntry[] = [];
+  // Reserve half the space after the SDK envelope for other guests.
+  let available = MAX_PAYLOAD_BYTES - byteLength({ value: { entries, totalSigned } });
+  let visitorBytes = Math.floor(available / 2);
+  let visitorPages = MAX_ENTRIES_PER_VISITOR;
+  for (const candidate of [entry, ...previous]) {
+    if (entries.length >= MAX_ENTRIES) break;
+    const bytes = byteLength(candidate) + 1; // Include a separating comma.
+    if (bytes > available) continue;
+    if (isSameVisitor(candidate, entry.authorId, normalizedName)) {
+      if (!visitorPages || bytes > visitorBytes) continue;
+      visitorPages--;
+      visitorBytes -= bytes;
     }
-    entries.pop();
+    entries.push(candidate);
+    available -= bytes;
   }
-
-  return null;
+  return entries[0] === entry ? { entries, totalSigned } : null;
 }
 
 function formatTimestamp(timestamp: number): string {
@@ -459,7 +470,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       }
     }
 
-    const nextEntry: GuestbookEntry = {
+    const nextEntry = {
       id: `${now}-${selfId.slice(0, 6)}`,
       authorId: selfId,
       name: trimmedName,
@@ -468,21 +479,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       timestamp: now,
     };
 
-    // Keep at most MAX_ENTRIES_PER_VISITOR slots per visitor so repeat posts cannot crowd out others.
-    let keptForVisitor = 1;
-    const filteredEntries = entries.filter((entry) => {
-      if (!isSameVisitor(entry, selfId, normalizedName)) return true;
-      if (keptForVisitor < MAX_ENTRIES_PER_VISITOR) {
-        keptForVisitor += 1;
-        return true;
-      }
-      return false;
-    });
-
-    const nextState = capGuestbookState({
-      entries: [nextEntry, ...filteredEntries],
-      totalSigned: totalSigned + 1,
-    });
+    const nextState = appendEntry(nextEntry, entries, totalSigned + 1);
 
     if (!nextState) {
       setSubmitError("This page is too large. Try a shorter note or fewer strokes.");
