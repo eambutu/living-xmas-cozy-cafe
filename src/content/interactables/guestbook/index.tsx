@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
   defineInteractable,
+  useEmitRoomEvent,
   usePersistentState,
+  useRoomEvent,
   useWorld,
   type InteractableComponentProps,
   type InteractableOverlayProps,
@@ -224,6 +226,18 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     STATE_KEY,
     INITIAL_GUESTBOOK,
   );
+  const emit = useEmitRoomEvent(NAMESPACE);
+
+  const { refresh } = guestbook;
+  const handleRemoteSigned = useCallback(
+    (payload: { senderId: string }) => {
+      if (payload.senderId !== selfId) {
+        void refresh();
+      }
+    },
+    [selfId, refresh],
+  );
+  useRoomEvent<{ senderId: string }>(NAMESPACE, "signed", handleRemoteSigned);
 
   const [nameInput, setNameInput] = useState(selfPlayer.name);
   const [messageInput, setMessageInput] = useState("");
@@ -249,7 +263,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedMessage = messageInput.trim().slice(0, MAX_MESSAGE_LENGTH);
-    if (!trimmedMessage || guestbook.saving) return;
+    if (!trimmedMessage || guestbook.loading || guestbook.saving) return;
 
     const trimmedName =
       nameInput.trim().slice(0, MAX_NAME_LENGTH) ||
@@ -269,6 +283,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     });
 
     await guestbook.save(nextState);
+    emit("signed", { senderId: selfId });
     setMessageInput("");
     setJustSigned(true);
     if (signedTimerRef.current) {
@@ -350,10 +365,18 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
           </span>
           <button
             type="submit"
-            disabled={guestbook.saving || messageInput.trim().length === 0}
+            disabled={
+              guestbook.loading ||
+              guestbook.saving ||
+              messageInput.trim().length === 0
+            }
             className="cursor-pointer rounded-lg bg-amber-500 px-3 py-1 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {guestbook.saving ? "Signing..." : "Sign Guestbook"}
+            {guestbook.saving
+              ? "Signing..."
+              : guestbook.loading
+                ? "Loading..."
+                : "Sign Guestbook"}
           </button>
         </div>
 
