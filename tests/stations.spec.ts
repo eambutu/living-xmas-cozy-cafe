@@ -86,13 +86,14 @@ for (const { name, position, verb, portion } of [
 
 test("only one guest gets a serving and stale clicks cannot claim a replacement", () => {
   const player: PlayerState = {
-    id: "pip", heldItem: null, role: null, position: [0, 0, 0], rotationY: 0,
+    id: "pip", heldItem: null, role: null, position: [1.42, 0, 1.84], rotationY: 0,
     name: "Pip", avatarId: "honey-bear", color: "#333333", hatColor: "#333333", joinedAt: 0,
   };
   const settings = initialSettings();
   expect(transfer({ type: "set_down", slot: "east-front" }, settings,
     { ...player, heldItem: "Old souvenir" })).toBeUndefined();
   const take = { type: "take_dish", slot: "east-left", id: "cocoa" } as const;
+  expect(transfer(take, settings, { ...player, position: [-4, 0, -2] })).toBeUndefined();
   const first = transfer(take, settings, player)!;
   expect(first.heldItem).toBe("Hot Cocoa");
   expect(transfer(take, first.settings, player)).toBeUndefined();
@@ -104,6 +105,8 @@ test("only one guest gets a serving and stale clicks cannot claim a replacement"
     id: "ticket", source: "bar-counter", item: "Cinnamon Roll", phase: "ready",
   } };
   const collect = { type: "take_order", owner: owner.id, id: "ticket" } as const;
+  expect(transfer(collect, settings, player, owner)).toBeUndefined();
+  player.position = [3, 0, -5];
   expect(transfer(collect, settings, player, owner)?.heldItem).toBe("Cinnamon Roll");
   expect(transfer(collect, settings, player, { ...owner, order: null })).toBeUndefined();
 });

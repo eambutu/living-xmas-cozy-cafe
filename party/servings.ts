@@ -54,6 +54,18 @@ export function readyOrder(order?: Order | null) {
   return order?.source === "bar-counter" && !order.direct && order.phase === "ready" && menu.has(order.item) ? order : null;
 }
 
+// The client checks the exact plate. Use the furniture footprint here
+// with a little slack for throttled movement and rotating table layouts.
+function withinReach(player: PlayerState, slot: string) {
+  const [x, , z] = player.position;
+  if (traySlots.includes(slot)) return Math.hypot(x - 3.94, z + 3.7) <= 3.85;
+  if (slot.startsWith("east-")) return Math.hypot(x - 2.72, z - 2.73) <= 2.7;
+  if (slot.startsWith("west-")) return Math.hypot(x + 4.35, z - 4.25) <= 2.7;
+  if (slot.startsWith("coffee-")) return Math.hypot(x + 4.47, z - 1.4) <= 3.05;
+  if (slot.startsWith("window-")) return Math.hypot(x + 5.21, z + 5.78) <= 2.9;
+  return false;
+}
+
 // Run synchronously in the room, or locally when previewing offline. Match
 // the exact dish a guest saw, even if the same spot has since been refilled.
 export function transfer(
@@ -64,12 +76,13 @@ export function transfer(
 ) {
   if (player.order?.direct) return;
   if (action.type === "take_order") {
+    if (!withinReach(player, "tray")) return;
     const order = readyOrder(owner?.order);
     if (!order || owner?.id !== action.owner || order.id !== action.id || player.heldItem) return;
     return { settings, heldItem: order.item, portionsLeft: undefined };
   }
   if (typeof action.slot !== "string" || !Object.hasOwn(settings, action.slot)) return;
-  if (action.slot.startsWith("waiting-")) return;
+  if (!withinReach(player, action.slot)) return;
   const dish = settings[action.slot];
   if (action.type === "take_dish") {
     if (!dish || dish.id !== action.id || player.heldItem) return;

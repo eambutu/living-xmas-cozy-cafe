@@ -51,13 +51,13 @@ export function servingTargets(
     if (!spot) break;
     const own = guest === player;
     const preparing = order.phase === "preparing";
-    const available = !preparing && handsFree;
+    const available = !preparing && handsFree && (own ? canCollect : inReach(spot));
     targets.push({
       kind: "serving", position: spot, recipe, preparing,
       id: own ? "pickup:bar-counter" : "pickup:" + guest.id + ":" + order.id,
       action: available ? { type: "take_order", owner: guest.id, id: order.id } : undefined,
       label: "Pick up " + recipe.name,
-      nearby: available && (own ? canCollect : inReach(spot)),
+      nearby: available,
     });
   }
 
@@ -67,7 +67,7 @@ export function servingTargets(
     const near = inReach(spot);
     if (!dish && !(near && canPlace)) return;
     let action: Transfer | undefined;
-    if (dish && handsFree) action = { type: "take_dish", slot, id: dish.id };
+    if (dish && handsFree && near) action = { type: "take_dish", slot, id: dish.id };
     if (!dish) action = { type: "set_down", slot };
     targets.push({
       kind: "serving", id: "setting:" + slot, position: spot,
