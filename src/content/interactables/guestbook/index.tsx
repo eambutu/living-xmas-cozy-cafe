@@ -62,7 +62,7 @@ function isSameVisitor(
   authorId: string,
   normalizedName: string,
 ): boolean {
-  if (entry.authorId && entry.authorId === authorId) return true;
+  if (entry.authorId) return entry.authorId === authorId;
   return entry.name.trim().toLowerCase() === normalizedName;
 }
 
