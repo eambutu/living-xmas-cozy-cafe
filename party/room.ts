@@ -402,11 +402,12 @@ export class CozyRoomServer extends Server<Env> {
         }
         let bucket = this.roomState.get(msg.namespace);
         if (msg.value === undefined) {
-          if (bucket) {
-            delete bucket[msg.key];
-            if (Object.keys(bucket).length === 0) {
-              this.roomState.delete(msg.namespace);
-            }
+          if (!bucket || !Object.hasOwn(bucket, msg.key)) {
+            break;
+          }
+          delete bucket[msg.key];
+          if (Object.keys(bucket).length === 0) {
+            this.roomState.delete(msg.namespace);
           }
           this.broadcastMessage({
             type: "ns_state_updated",
