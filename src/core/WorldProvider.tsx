@@ -30,8 +30,8 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 import { buildFloor, findSeat, type Floor } from "./floor";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { createChimes } from "./soundEffects";
-import { isAvatarId } from "./avatars/catalog";
-import { sanitizeOutfit } from "./avatars/outfits";
+import { isAvatarId, resolveAvatar } from "./avatars/catalog";
+import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { useLocalPlayer } from "./useLocalPlayer";
 
 const HEARING_RADIUS = 12;
@@ -291,7 +291,18 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         next[key] = stored;
       }
     }
-    if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
+    const storedOutfit = saved.appearance.outfit;
+    if (outfit === previous.appearance.outfit) {
+      next.outfit = storedOutfit ?? outfit;
+    } else if (outfit && storedOutfit) {
+      // The picker sends the complete look, including untouched signature
+      // pieces on the first edit. Only save slots changed in this tab.
+      const before = resolveOutfit(resolveAvatar(avatarId), previous.appearance.outfit);
+      next.outfit = { ...outfit };
+      if (outfit.hat === before.hat) next.outfit.hat = storedOutfit.hat ?? outfit.hat;
+      if (outfit.top === before.top) next.outfit.top = storedOutfit.top ?? outfit.top;
+      if (outfit.accessory === before.accessory) next.outfit.accessory = storedOutfit.accessory ?? outfit.accessory;
+    }
     if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
     profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
     try {
