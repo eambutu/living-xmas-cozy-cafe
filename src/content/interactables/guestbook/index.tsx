@@ -259,17 +259,36 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   const loadingRef = useRef(guestbook.loading);
   loadingRef.current = guestbook.loading;
   const lastRemoteRefreshAtRef = useRef(0);
+  const remoteRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   const handleRemoteSigned = useCallback(
     (_payload: unknown, meta?: { senderId?: string }) => {
       if (!meta?.senderId || meta.senderId === selfId) return;
-      if (loadingRef.current) return;
-      const now = Date.now();
-      if (now - lastRemoteRefreshAtRef.current < REMOTE_REFRESH_MIN_INTERVAL_MS) {
+
+      const elapsed = Date.now() - lastRemoteRefreshAtRef.current;
+      const delay = loadingRef.current
+        ? REMOTE_REFRESH_MIN_INTERVAL_MS
+        : Math.max(0, REMOTE_REFRESH_MIN_INTERVAL_MS - elapsed);
+
+      if (delay === 0) {
+        if (remoteRefreshTimerRef.current) {
+          clearTimeout(remoteRefreshTimerRef.current);
+          remoteRefreshTimerRef.current = null;
+        }
+        lastRemoteRefreshAtRef.current = Date.now();
+        void refresh();
         return;
       }
-      lastRemoteRefreshAtRef.current = now;
-      void refresh();
+
+      if (!remoteRefreshTimerRef.current) {
+        remoteRefreshTimerRef.current = setTimeout(() => {
+          remoteRefreshTimerRef.current = null;
+          lastRemoteRefreshAtRef.current = Date.now();
+          void refresh();
+        }, delay);
+      }
     },
     [selfId, refresh],
   );
@@ -286,6 +305,9 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     return () => {
       if (signedTimerRef.current) {
         clearTimeout(signedTimerRef.current);
+      }
+      if (remoteRefreshTimerRef.current) {
+        clearTimeout(remoteRefreshTimerRef.current);
       }
     };
   }, []);
