@@ -91,3 +91,18 @@ test("click routes reach every cushion from spawn without crossing furniture", (
     expect(findSeat(point, { ...floor, seats: [seat] })).toBe(seat);
   }
 });
+
+test("a long frame cannot cut across a rounded furniture corner", () => {
+  const corner = buildFloor({
+    ...tavern, obstacles: [{ x: 0, z: 0, radius: 0.55 }],
+  }, []);
+  const start: Vec3 = [-0.09, 0, 0.997];
+  const end: Vec3 = [0.09, 0, 0.997];
+  const detour: Vec3 = [0, 0, 1.1];
+  expect(canStand(start, corner)).toBe(true);
+  expect(canStand(end, corner)).toBe(true);
+  expect(canStand([0, 0, 0.997], corner)).toBe(false);
+  const route = [end, detour];
+  expect(followRoute(start, route, 0.34, corner)).toEqual(detour);
+  expect(followRoute(detour, route, 0.34, corner)).toEqual(end);
+});

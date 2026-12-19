@@ -127,6 +127,29 @@ export function walk(position: Vec3, dx: number, dz: number, floor: Floor): Vec3
   return next;
 }
 
+// Two clear waypoints can still straddle a rounded corner. Project both
+// endpoints onto the outward normal at the midpoint's closest obstacle
+// point. The whole segment must stay on the clear side of that tangent.
+function clearSegment(start: Vec3, end: Vec3, floor: Floor) {
+  const hx = (end[0] - start[0]) / 2;
+  const hz = (end[2] - start[2]) / 2;
+  const halfLength = Math.hypot(hx, hz);
+  for (const { x, z, cos, sin, halfWidth, halfDepth, radius } of floor.obstacles) {
+    const dx = start[0] + hx - x;
+    const dz = start[2] + hz - z;
+    const u = cos * dx - sin * dz;
+    const v = sin * dx + cos * dz;
+    const du = u - clamp(u, -halfWidth, halfWidth);
+    const dv = v - clamp(v, -halfDepth, halfDepth);
+    const distanceSq = du * du + dv * dv;
+    if (distanceSq >= (radius + halfLength) ** 2) continue;
+    if (distanceSq < radius * radius - EPSILON) return false;
+    const projection = du * (cos * hx - sin * hz) + dv * (sin * hx + cos * hz);
+    if (distanceSq - Math.abs(projection) < radius * Math.sqrt(distanceSq) - EPSILON) return false;
+  }
+  return true;
+}
+
 // Plan only on click. Search for a clear approach to the cushion, never a
 // path through its collider. Keep the route in reverse order for pop().
 export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
@@ -148,6 +171,7 @@ export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
       const point: Vec3 = [x + dx * spacing, y, z + dz * spacing];
       const cell = Math.round((point[0] - start[0]) / spacing) + "," + Math.round((point[2] - start[2]) / spacing);
       if (seen.has(cell)) continue;
+      if (!clearSegment(step.point, point, floor)) continue;
       seen.add(cell);
       if (canStand(point, floor)) queue.push({ point, previous: step });
     }
@@ -164,7 +188,11 @@ export function followRoute(start: Vec3, route: Vec3[], remaining: number, floor
     const x = point[0] - next[0];
     const z = point[2] - next[2];
     const distance = Math.hypot(x, z);
-    if (distance > remaining) return walk(next, x * remaining / distance, z * remaining / distance, floor);
+    const destination = distance > remaining
+      ? walk(next, x * remaining / distance, z * remaining / distance, floor)
+      : point;
+    if (next !== start && !clearSegment(start, destination, floor)) return next;
+    if (distance > remaining) return destination;
     next = point;
     remaining -= distance;
     route.pop();
