@@ -20,6 +20,7 @@ jobs:
     outputs:
       content_only: ${{ steps.check.outputs.content_only }}
       docs_only: ${{ steps.check.outputs.docs_only }}
+      ci_image: ${{ steps.ci-image.outputs.ci_image }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,6 +59,19 @@ jobs:
             echo "All changes are inside src/content/ (eligible for Autoapprover & auto-merge)."
           fi
 
+      - name: Detect pre-baked GHCR CI image
+        id: ci-image
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE="ghcr.io/${OWNER}/living-xmas-cozy-cafe-ci:latest"
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "ci_image=$IMAGE" >> "$GITHUB_OUTPUT"
+            echo "Using pre-baked GHCR CI image: $IMAGE"
+          else
+            echo "ci_image=" >> "$GITHUB_OUTPUT"
+            echo "Pre-baked GHCR CI image not yet published — using native ubuntu-latest runner."
+          fi
+
   fast-checks:
     runs-on: ubuntu-latest
     steps:
@@ -80,7 +94,7 @@ jobs:
 
   build:
     needs: [path-guardrail]
-    if: always() && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: always() && !cancelled() && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -106,8 +120,10 @@ jobs:
             nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             nextjs-${{ runner.os }}-
 
-      - name: Production Build
-        run: pnpm build
+      - name: Production Build (checks already run in fast-checks)
+        env:
+          CI_SKIP_NEXT_CHECKS: "1"
+        run: pnpm build:ci
 
       - name: Upload Next.js build artifact
         uses: actions/upload-artifact@v7
@@ -122,8 +138,11 @@ jobs:
           retention-days: 1
 
   smoke-test:
-    needs: [build]
+    needs: [path-guardrail, build]
+    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true'))
     runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.path-guardrail.outputs.ci_image }}
     strategy:
       fail-fast: false
       matrix:
@@ -132,13 +151,24 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
+        if: needs.path-guardrail.outputs.ci_image == ''
         with:
           version: 10
 
       - uses: actions/setup-node@v7
+        if: needs.path-guardrail.outputs.ci_image == ''
         with:
           node-version: 22
           cache: pnpm
+
+      - name: Cache pnpm store (container)
+        if: needs.path-guardrail.outputs.ci_image != ''
+        uses: actions/cache@v6
+        with:
+          path: /root/.local/share/pnpm/store
+          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-container-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -149,10 +179,12 @@ jobs:
           name: next-build
 
       - name: Read Playwright version
+        if: needs.path-guardrail.outputs.ci_image == ''
         id: pw-version
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image == ''
         id: pw-cache
         uses: actions/cache@v6
         with:
@@ -160,7 +192,7 @@ jobs:
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
       - name: Install Playwright Chromium Headless Shell
-        if: steps.pw-cache.outputs.cache-hit != 'true'
+        if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
       - name: WebGL Smoke Test (shard ${{ matrix.shard }}/3)
@@ -175,8 +207,74 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  smoke-test-content:
+    needs: [path-guardrail, build]
+    if: always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.path-guardrail.outputs.ci_image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        if: needs.path-guardrail.outputs.ci_image == ''
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        if: needs.path-guardrail.outputs.ci_image == ''
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Cache pnpm store (container)
+        if: needs.path-guardrail.outputs.ci_image != ''
+        uses: actions/cache@v6
+        with:
+          path: /root/.local/share/pnpm/store
+          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-container-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build
+
+      - name: Read Playwright version
+        if: needs.path-guardrail.outputs.ci_image == ''
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image == ''
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: WebGL Smoke Test (content subset)
+        run: node scripts/run-smoke-shard.mjs --subset=content
+
+      - name: Upload Smoke Screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tavern-smoke-screenshot
+          path: smoke-screenshots/
+          retention-days: 7
+          if-no-files-found: ignore
+
   build-and-smoke:
-    needs: [path-guardrail, fast-checks, build, smoke-test]
+    needs: [path-guardrail, fast-checks, build, smoke-test, smoke-test-content]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -190,8 +288,20 @@ jobs:
             echo "Docs/markdown-only PR — build and WebGL smoke shards skipped."
             exit 0
           fi
-          if [ "${{ needs.build.result }}" != "success" ] || [ "${{ needs.smoke-test.result }}" != "success" ]; then
-            echo "build=${{ needs.build.result }}, smoke-test=${{ needs.smoke-test.result }}"
+          if [ "${{ needs.build.result }}" != "success" ]; then
+            echo "build=${{ needs.build.result }}"
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.content_only }}" = "true" ]; then
+            if [ "${{ needs.smoke-test-content.result }}" != "success" ]; then
+              echo "smoke-test-content=${{ needs.smoke-test-content.result }}"
+              exit 1
+            fi
+            echo "Production build and content-PR WebGL smoke subset passed."
+            exit 0
+          fi
+          if [ "${{ needs.smoke-test.result }}" != "success" ]; then
+            echo "smoke-test=${{ needs.smoke-test.result }}"
             exit 1
           fi
           echo "Production build and all 3 WebGL smoke shards passed."

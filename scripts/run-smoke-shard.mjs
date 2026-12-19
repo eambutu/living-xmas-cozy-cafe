@@ -6,18 +6,26 @@ import { spawnSync } from "node:child_process";
 // Relative CI duration weights (seconds) for LPT bin-packing across shards.
 // Any newly added tests/*.spec.ts file is auto-discovered and given DEFAULT_WEIGHT.
 const SPEC_WEIGHTS = {
-  "room-switch.spec.ts": 55,
-  "live-update.spec.ts": 54,
-  "serving.spec.ts": 34,
-  "avatars.spec.ts": 30,
-  "smoke.spec.ts": 20,
+  "hud.spec.ts": 100,
+  "smoke.spec.ts": 59,
+  "room-switch.spec.ts": 37,
+  "serving.spec.ts": 35,
+  "live-update.spec.ts": 33,
+  "trot.spec.ts": 25,
+  "avatars.spec.ts": 24,
+  "chimes.spec.ts": 14,
   "floor.spec.ts": 1,
 };
 const DEFAULT_WEIGHT = 25;
 
+// Targeted smoke subset for content-only PRs (src/content/**):
+// verifies boot, style switching, room/interactable rendering, and collision/floor integrity.
+const CONTENT_SUBSET_SPECS = ["smoke.spec.ts", "floor.spec.ts"];
+
 function parseArgs(argv) {
   let shardIndex = 1;
   let shardTotal = 1;
+  let subset = "full";
   let dryRun = false;
   const passthrough = [];
 
@@ -25,6 +33,14 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--dry-run") {
       dryRun = true;
+      continue;
+    }
+    if (arg.startsWith("--subset=")) {
+      subset = arg.slice("--subset=".length);
+      if (subset !== "full" && subset !== "content") {
+        console.error(`Invalid --subset value: ${arg} (expected full or content)`);
+        process.exit(2);
+      }
       continue;
     }
     if (arg.startsWith("--shard=")) {
@@ -51,7 +67,7 @@ function parseArgs(argv) {
     process.exit(2);
   }
 
-  return { shardIndex, shardTotal, dryRun, passthrough };
+  return { shardIndex, shardTotal, subset, dryRun, passthrough };
 }
 
 function assignShards(specFiles, shardTotal) {
@@ -96,12 +112,22 @@ function discoverSpecFiles(dir, prefix = "") {
   return found.sort();
 }
 
-const { shardIndex, shardTotal, dryRun, passthrough } = parseArgs(
+const { shardIndex, shardTotal, subset, dryRun, passthrough } = parseArgs(
   process.argv.slice(2),
 );
 
 const testsDir = path.join(process.cwd(), "tests");
-const specFiles = discoverSpecFiles(testsDir);
+const discoveredSpecs = discoverSpecFiles(testsDir);
+const specFiles =
+  subset === "content"
+    ? CONTENT_SUBSET_SPECS.filter((name) => {
+        if (!discoveredSpecs.includes(name)) {
+          console.error(`Missing required content subset spec: tests/${name}`);
+          process.exit(2);
+        }
+        return true;
+      })
+    : discoveredSpecs;
 
 const buckets = assignShards(specFiles, shardTotal);
 const assigned = buckets[shardIndex - 1].files.map((name) =>
@@ -109,7 +135,7 @@ const assigned = buckets[shardIndex - 1].files.map((name) =>
 );
 
 console.log(
-  `[smoke-shard] Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}): ${assigned.join(", ") || "(none)"}`,
+  `[smoke-shard] Subset=${subset} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}): ${assigned.join(", ") || "(none)"}`,
 );
 
 if (dryRun || assigned.length === 0) {
