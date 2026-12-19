@@ -11,6 +11,7 @@ import type {
   SpatialChatMessage,
   Vec3,
 } from "./protocol";
+import { resolveAvatar } from "../src/core/avatars/catalog";
 
 const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
 const KEY_RE = /^[a-zA-Z0-9._-]{1,64}$/;
@@ -263,6 +264,7 @@ export class CozyRoomServer extends Server<Env> {
           id: sender.id,
           name: sanitizeName(msg.name),
           color: sanitizeColor(msg.color, "#c2410c"),
+          avatarId: resolveAvatar(msg.avatarId),
           hatColor: sanitizeColor(msg.hatColor, "#b91c1c"),
           position: sanitizeVec3(msg.position, [0, 0, 3]),
           rotationY:
@@ -295,6 +297,9 @@ export class CozyRoomServer extends Server<Env> {
       case "update_profile": {
         const existing = this.players.get(sender.id);
         if (!existing) return;
+        if (msg.avatarId !== undefined) {
+          existing.avatarId = resolveAvatar(msg.avatarId);
+        }
         if (msg.name !== undefined) {
           existing.name = sanitizeName(msg.name);
         }

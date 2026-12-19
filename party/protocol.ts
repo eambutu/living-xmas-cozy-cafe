@@ -5,6 +5,7 @@ export interface PlayerState {
   name: string;
   color: string;
   hatColor: string;
+  avatarId?: string;
   position: Vec3;
   rotationY: number;
   heldItem: string | null;
@@ -27,6 +28,7 @@ export type ClientMessage =
       name: string;
       color: string;
       hatColor: string;
+      avatarId?: string;
       position?: Vec3;
       rotationY?: number;
       heldItem?: string | null;
@@ -40,6 +42,7 @@ export type ClientMessage =
   | {
       type: "update_profile";
       name?: string;
+      avatarId?: string;
       heldItem?: string | null;
       role?: string | null;
     }

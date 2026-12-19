@@ -25,6 +25,10 @@ import type {
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 import { consumeReloadSnapshot, saveReloadSnapshot } from "./reloadSnapshot";
+import { defaultAvatar, resolveAvatar, type AvatarId } from "./avatars/catalog";
+import { initialAvatar, saveAvatar } from "./avatars/preference";
+
+type ProfilePatch = Omit<Extract<ClientMessage, { type: "update_profile" }>, "type">;
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
@@ -86,11 +90,7 @@ export interface WorldContextValue {
   switchRoom: (slug: string) => void;
   reloadInPlace: () => void;
   moveLocalPlayer: (position: Vec3, rotationY: number) => void;
-  updateProfile: (patch: {
-    name?: string;
-    heldItem?: string | null;
-    role?: string | null;
-  }) => void;
+  updateProfile: (patch: ProfilePatch) => void;
   sendChat: (text: string) => void;
   setNamespaceState: (namespace: string, key: string, value: unknown) => void;
   emitNamespaceEvent: (
@@ -163,6 +163,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
   const localPlayerRef = useRef({
     name: "Guest",
+    avatarId: defaultAvatar as AvatarId,
     color: SWEATER_COLORS[0],
     hatColor: HAT_COLORS[0],
     position: (activeRoom?.spawnPosition ?? [0, 0, 3]) as Vec3,
@@ -183,13 +184,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   const [players, setPlayers] = useState<Record<string, PlayerState>>(() => ({
     "local-guest": {
       id: "local-guest",
-      name: localPlayerRef.current.name,
-      color: localPlayerRef.current.color,
-      hatColor: localPlayerRef.current.hatColor,
-      position: localPlayerRef.current.position,
-      rotationY: 0,
-      heldItem: null,
-      role: null,
+      ...localPlayerRef.current,
       joinedAt: 0,
     },
   }));
@@ -200,6 +195,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     didInitMountRef.current = true;
 
     const restored = consumeReloadSnapshot();
+    const avatarId = initialAvatar(restored?.avatarId);
     if (restored) {
       const targetRoom =
         ALL_ROOMS.find((r) => r.slug === restored.roomSlug) ?? defaultRoom;
@@ -218,15 +214,17 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         rotationY: restored.rotationY,
       };
 
-      localPlayerRef.current = {
+      const profile = {
         name: restored.name,
+        avatarId,
         color: restored.color,
         hatColor: restored.hatColor,
-        position: [...clampedPos],
+        position: clampedPos,
         rotationY: restored.rotationY,
         heldItem: restored.heldItem,
         role: restored.role,
       };
+      localPlayerRef.current = profile;
       restoredPoseRef.current = pose;
       setSpawnPose(pose);
       if (targetSlug !== roomSlug) {
@@ -239,13 +237,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           "local-guest": {
             ...cur,
-            name: restored.name,
-            color: restored.color,
-            hatColor: restored.hatColor,
-            position: clampedPos,
-            rotationY: restored.rotationY,
-            heldItem: restored.heldItem,
-            role: restored.role,
+            ...profile,
             joinedAt: Date.now(),
           },
         };
@@ -253,15 +245,13 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const nextName = `Guest-${Math.floor(100 + Math.random() * 900)}`;
-    const nextColor = randomFrom(SWEATER_COLORS);
-    const nextHat = randomFrom(HAT_COLORS);
-    localPlayerRef.current = {
-      ...localPlayerRef.current,
-      name: nextName,
-      color: nextColor,
-      hatColor: nextHat,
+    const profile = {
+      name: `Guest-${Math.floor(100 + Math.random() * 900)}`,
+      avatarId,
+      color: randomFrom(SWEATER_COLORS),
+      hatColor: randomFrom(HAT_COLORS),
     };
+    localPlayerRef.current = { ...localPlayerRef.current, ...profile };
     setPlayers((prev) => {
       const cur = prev["local-guest"];
       if (!cur) return prev;
@@ -269,9 +259,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         "local-guest": {
           ...cur,
-          name: nextName,
-          color: nextColor,
-          hatColor: nextHat,
+          ...profile,
           joinedAt: Date.now(),
         },
       };
@@ -398,13 +386,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       sock.send(
         JSON.stringify({
           type: "join",
-          name: current.name,
-          color: current.color,
-          hatColor: current.hatColor,
-          position: current.position,
-          rotationY: current.rotationY,
-          heldItem: current.heldItem,
-          role: current.role,
+          ...current,
         } satisfies ClientMessage),
       );
     });
@@ -413,6 +395,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       setConnected(false);
     });
 
+    let connectionId: string | undefined;
     sock.addEventListener("message", (evt) => {
       let msg: ServerMessage;
       try {
@@ -423,21 +406,20 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
       switch (msg.type) {
         case "welcome": {
+          connectionId = msg.selfId;
           setSelfId(msg.selfId);
           setPlayers((prev) => {
             const current = localPlayerRef.current;
             const selfFallback: PlayerState = prev[msg.selfId] ?? {
               id: msg.selfId,
-              name: current.name,
-              color: current.color,
-              hatColor: current.hatColor,
-              position: current.position,
-              rotationY: current.rotationY,
-              heldItem: current.heldItem,
-              role: current.role,
+              ...current,
               joinedAt: Date.now(),
             };
-            return { ...msg.players, [msg.selfId]: msg.players[msg.selfId] ?? selfFallback };
+            const self = msg.players[msg.selfId] ?? selfFallback;
+            return {
+              ...msg.players,
+              [msg.selfId]: { ...self, avatarId: current.avatarId },
+            };
           });
           setRawChat(() => {
             const seen = new Set<string>();
@@ -457,7 +439,10 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         case "player_updated": {
           setPlayers((prev) => ({
             ...prev,
-            [msg.player.id]: msg.player,
+            // An earlier echo (or an older server) can omit the latest selection.
+            [msg.player.id]: msg.player.id === connectionId
+              ? { ...msg.player, avatarId: localPlayerRef.current.avatarId }
+              : msg.player,
           }));
           break;
         }
@@ -513,13 +498,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     return (
       players[selfId] ?? {
         id: selfId,
-        name: current.name,
-        color: current.color,
-        hatColor: current.hatColor,
-        position: current.position,
-        rotationY: current.rotationY,
-        heldItem: current.heldItem,
-        role: current.role,
+        ...current,
         joinedAt: Date.now(),
       }
     );
@@ -533,13 +512,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         const current = localPlayerRef.current;
         const cur = prev[selfId] ?? {
           id: selfId,
-          name: current.name,
-          color: current.color,
-          hatColor: current.hatColor,
-          position,
-          rotationY,
-          heldItem: current.heldItem,
-          role: current.role,
+          ...current,
           joinedAt: Date.now(),
         };
         return {
@@ -558,7 +531,13 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateProfile = useCallback(
-    (patch: { name?: string; heldItem?: string | null; role?: string | null }) => {
+    (patch: ProfilePatch) => {
+      if (patch.avatarId !== undefined) {
+        const avatarId = resolveAvatar(patch.avatarId);
+        localPlayerRef.current.avatarId = avatarId;
+        saveAvatar(avatarId);
+        patch = { ...patch, avatarId };
+      }
       if (patch.name !== undefined) {
         localPlayerRef.current.name = patch.name.trim().slice(0, 24) || "Guest";
       }
@@ -575,6 +554,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           [selfId]: {
             ...cur,
+            avatarId: patch.avatarId ?? cur.avatarId,
             name:
               patch.name !== undefined ? localPlayerRef.current.name : cur.name,
             heldItem:
@@ -680,6 +660,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       position: selfPlayer.position,
       rotationY: selfPlayer.rotationY,
       name: selfPlayer.name,
+      avatarId: selfPlayer.avatarId,
       color: selfPlayer.color,
       hatColor: selfPlayer.hatColor,
       heldItem: selfPlayer.heldItem,

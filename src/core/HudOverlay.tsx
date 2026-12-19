@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useWorldContext } from "./WorldProvider";
+import { CharacterPicker } from "./avatars/CharacterPicker";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles } from "@/content/rooms/tavern/style";
 import { useLiveVersion } from "./useLiveVersion";
@@ -65,7 +66,6 @@ export function HudOverlay(props: StyleControl) {
     rooms,
     roomInteractables,
     players,
-    selfPlayer,
     connected,
     spatialChat,
     hearingRadius,
@@ -76,15 +76,12 @@ export function HudOverlay(props: StyleControl) {
     setActivePortalPrompt,
     switchRoom,
     reloadInPlace,
-    updateProfile,
     sendChat,
   } = useWorldContext();
 
   const { updateNotice, dismissUpdate } = useLiveVersion();
 
   const [chatInput, setChatInput] = useState("");
-  const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState(selfPlayer.name);
 
   const playerCount = Object.keys(players).length;
   const activeInteractable = roomInteractables.find((i) => i.slug === activeInteractableSlug);
@@ -95,14 +92,6 @@ export function HudOverlay(props: StyleControl) {
     if (!chatInput.trim()) return;
     sendChat(chatInput);
     setChatInput("");
-  };
-
-  const handleNameSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (nameDraft.trim()) {
-      updateProfile({ name: nameDraft.trim() });
-    }
-    setEditingName(false);
   };
 
   return (
@@ -192,57 +181,7 @@ export function HudOverlay(props: StyleControl) {
           </a>
         </div>
 
-        {/* Profile & Controls */}
-        <div className={`pointer-events-auto flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 px-2 py-1.5 text-sm font-medium shadow-lg backdrop-blur ${editingName ? "" : "max-sm:absolute max-sm:top-3 max-sm:right-3"}`}>
-          {editingName ? (
-            <form onSubmit={handleNameSave} className="flex items-center gap-1.5">
-              <input
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                maxLength={24}
-                autoFocus
-                aria-label="Display name"
-                className="w-28 rounded-lg border border-[#976542] px-2 py-1 text-xs"
-              />
-              <button
-                type="submit"
-                className="cursor-pointer rounded-lg bg-[#385340] px-2 py-1 font-medium text-[#fff6e4]"
-              >
-                Save
-              </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setNameDraft(selfPlayer.name);
-                setEditingName(true);
-              }}
-              className="cursor-pointer flex items-center gap-2 rounded-full px-2 py-1.5 hover:bg-[#ebdcc4]"
-              title="Click to rename"
-              aria-label={`Rename ${selfPlayer.name}`}
-            >
-              <span
-                className="size-3 rounded-full border border-black/10"
-                style={{ backgroundColor: selfPlayer.color }}
-              />
-              <span className="hidden max-w-44 truncate sm:inline">{selfPlayer.name}</span>
-              <svg
-                aria-hidden="true"
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4" />
-              </svg>
-            </button>
-          )}
-        </div>
+        <CharacterPicker />
       </div>
 
       {/* Live Deploy Update Pill */}

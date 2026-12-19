@@ -1,4 +1,5 @@
 import type { Vec3 } from "../../party/protocol";
+import { isAvatarId } from "./avatars/catalog";
 
 export const RELOAD_SNAPSHOT_KEY = "cozy-cafe:reload-snapshot:v1";
 export const RELOAD_SNAPSHOT_TTL_MS = 60_000;
@@ -10,6 +11,7 @@ export interface ReloadSnapshot {
   name: string;
   color: string;
   hatColor: string;
+  avatarId?: string;
   heldItem: string | null;
   role: string | null;
   savedAt: number;
@@ -97,6 +99,7 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
       name,
       color: obj.color,
       hatColor: obj.hatColor,
+      avatarId: isAvatarId(obj.avatarId) ? obj.avatarId : undefined,
       heldItem,
       role,
       savedAt: obj.savedAt,
