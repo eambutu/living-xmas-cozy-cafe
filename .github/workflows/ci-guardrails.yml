@@ -202,7 +202,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: tavern-smoke-screenshot
+          name: tavern-smoke-screenshot-shard-${{ matrix.shard }}
           path: smoke-screenshots/
           retention-days: 7
           if-no-files-found: ignore
