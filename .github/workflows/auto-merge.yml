@@ -26,13 +26,14 @@ jobs:
             const run = context.payload.workflow_run;
             const headSha = run.head_sha;
 
-            let pullNumbers = (run.pull_requests || [])
+            const reportedPrs = run.pull_requests || [];
+            let pullNumbers = reportedPrs
               .filter((p) => p.base?.ref === "main")
               .map((p) => p.number);
 
-            if (pullNumbers.length === 0) {
+            if (reportedPrs.length === 0) {
               // Fork PRs often have an empty workflow_run.pull_requests array;
-              // fall back to looking up open PRs targeting main matching this head SHA.
+              // fall back to looking up open PRs targeting main matching this head repo, branch, and SHA.
               const openPrs = await github.paginate(github.rest.pulls.list, {
                 owner,
                 repo,
@@ -41,7 +42,12 @@ jobs:
                 per_page: 100,
               });
               pullNumbers = openPrs
-                .filter((p) => p.head?.sha === headSha)
+                .filter(
+                  (p) =>
+                    p.head?.sha === headSha &&
+                    p.head?.ref === run.head_branch &&
+                    p.head?.repo?.full_name === run.head_repository?.full_name,
+                )
                 .map((p) => p.number);
             }
 
