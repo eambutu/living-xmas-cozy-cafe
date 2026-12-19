@@ -93,6 +93,9 @@ function updateLocalAudioPrefs(
     localAudioPrefs.source === "music-box"
   ) {
     getOrCreateAudioEngine().start(activeMusicBox, localAudioPrefs.volume);
+  } else if (!localAudioPrefs.listening || localAudioPrefs.source !== "music-box") {
+    sharedAudioEngine?.dispose();
+    sharedAudioEngine = null;
   } else {
     sharedAudioEngine?.stop();
   }
@@ -247,6 +250,9 @@ function RecordPlayerMesh({
   useEffect(() => {
     if (listening && source === "music-box" && playback.isPlaying) {
       getOrCreateAudioEngine().start(activeMusicBoxTrack, volume);
+    } else if (!listening || source !== "music-box") {
+      sharedAudioEngine?.dispose();
+      sharedAudioEngine = null;
     } else {
       sharedAudioEngine?.stop();
     }
