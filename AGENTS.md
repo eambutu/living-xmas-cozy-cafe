@@ -2,6 +2,8 @@
 
 Welcome to **Living Xmas Cozy Cafe**, an open multiplayer 3D winter tavern where anyone can open a PR with a coding agent and see their creation auto-deployed live.
 
+> **House Style Guide**: Read [**`DESIGN.md`**](./DESIGN.md) for scale & proportions, color palette, lighting themes, calm HUD/overlay patterns, 2-tier 3D labels, motion, and sound guidance. `DESIGN.md` is soft guidance (not hard rules)—hard security, path, and performance guardrails remain in this file.
+
 ## 1. Where You May Edit (Zero-Conflict Plugin Architecture)
 
 Only add or edit files inside **`src/content/`** for auto-approved community PRs:
@@ -29,6 +31,8 @@ Import everything from `@sdk` (never import from `@/core/*`):
 Always pass your own folder slug as `namespace` so modules never overwrite each other's state.
 
 ## 3. 3D & Cozy Design Conventions
+
+For detailed House Style guidance (exact proportions, warm matte palette, Chicago CT day/night themes, parchment overlays, 2-tier 3D labels, motion, and gentle audio), see [**`DESIGN.md`**](./DESIGN.md).
 
 * **Coordinate System**: Y-up, floor at `y = 0`, 1 unit ≈ 1 meter. Keep player spawn points clear of obstacles.
 * **Procedural Low-Poly First**: Build 3D props with Three.js / React Three Fiber primitives (`boxGeometry`, `cylinderGeometry`, `coneGeometry`, `sphereGeometry`, etc.). Do not rely on external CDN URLs or large binary assets.

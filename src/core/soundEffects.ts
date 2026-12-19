@@ -1,64 +1,246 @@
-// One context per visit. Keep listening for gestures so a suspended tab or
-// an initially denied resume can recover without queuing old notifications.
-export function createChimes() {
-  let context: AudioContext | undefined;
-  // Coalesce bursts while the same chime is playing. A bell and a chat
-  // pop can still sound together, with at most five oscillators in total.
-  const busyUntil = { arrival: 0, chat: 0 };
+export type Sound = "arrival" | "chat" | "door" | "brew" | "serve" | "pickup" | "sit" | "stand" | "sip" | "bite";
 
-  function unlock() {
+// Bake the embers and irregular bursts into one reusable loop. No timers or
+// per-crackle nodes, even when the browser throttles background tabs.
+function fireplaceBuffer(audio: AudioContext) {
+  const rate = 22050;
+  const buffer = audio.createBuffer(1, rate * 18, rate);
+  const data = buffer.getChannelData(0);
+  let brown = 0;
+  let pop = 0;
+  let nextPop = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (i >= nextPop) {
+      pop = 0.12 + Math.random() * 0.22;
+      nextPop = i + rate * (0.1 + Math.random() ** 2 * 1.6);
+    }
+    // Leaky integration rolls off the highs and prevents DC drift.
+    const white = 2 * Math.random() - 1;
+    brown = 0.973 * brown + 0.046 * white;
+    const fade = Math.min(1, i / 512, (data.length - 1 - i) / 512);
+    data[i] = fade * (brown + pop * white);
+    pop *= 0.993;
+  }
+  return buffer;
+}
+
+function noiseBuffer(audio: AudioContext) {
+  const buffer = audio.createBuffer(1, 24000 * 3, 24000);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = 2 * Math.random() - 1;
+  return buffer;
+}
+
+export function createSoundEffects() {
+  let context: AudioContext | undefined;
+  let noise: AudioBuffer | undefined;
+  let embers: AudioBuffer | undefined;
+  let fire: { gain: GainNode; stop: () => void } | undefined;
+  let distance: number | null = null;
+  let muted = true;
+  const active = new Set<() => void>();
+  const busyUntil = new Map<Sound, number>();
+
+  function startSource(
+    source: AudioScheduledSourceNode, gain: GainNode, at: number, end?: number, filter?: BiquadFilterNode,
+  ) {
+    function release() {
+      source.onended = null;
+      source.disconnect();
+      filter?.disconnect();
+      gain.disconnect();
+      active.delete(stop);
+    }
+    function stop() {
+      source.stop();
+      release();
+    }
+    source.onended = release;
+    if (filter) source.connect(filter).connect(gain);
+    else source.connect(gain);
+    gain.connect(source.context.destination);
     try {
-      context ??= new AudioContext();
-      if (context.state === "suspended") void context.resume().catch(() => {});
+      source.start(at);
+      active.add(stop);
+      if (end !== undefined) source.stop(end);
+    } catch (error) {
+      if (active.has(stop)) stop();
+      else release();
+      throw error;
+    }
+    return stop;
+  }
+
+  function stopAll() {
+    for (const stop of active) stop();
+    fire = undefined;
+    busyUntil.clear();
+  }
+
+  function audible() {
+    return !muted && !document.hidden && context?.state === "running";
+  }
+
+  function syncFire() {
+    if (!audible() || !context) {
+      stopAll();
+      return;
+    }
+    if (distance === null) {
+      fire?.stop();
+      fire = undefined;
+      return;
+    }
+    try {
+      if (!fire) {
+        embers ??= fireplaceBuffer(context);
+        const source = context.createBufferSource();
+        source.buffer = embers;
+        source.loop = true;
+        const gain = context.createGain();
+        gain.gain.value = 0;
+        fire = { gain, stop: startSource(source, gain, context.currentTime) };
+      }
+      const level = 0.07 / (1 + (distance / 3) ** 2);
+      fire.gain.gain.setTargetAtTime(level, context.currentTime, 0.12);
+    } catch {
+      // Audio can become unavailable during an interruption.
+      fire?.stop();
+      fire = undefined;
+    }
+  }
+
+  function setScene(soundMuted: boolean, hearthDistance: number | null) {
+    muted = soundMuted;
+    distance = hearthDistance;
+    syncFire();
+  }
+
+  // Keep listening so a denied resume or interrupted context can recover on
+  // the next gesture. Never queue interactions for later playback.
+  function unlock(event: Event) {
+    if (!event.isTrusted || document.hidden) return;
+    try {
+      if (!context) {
+        context = new AudioContext();
+        context.onstatechange = syncFire;
+        syncFire();
+      }
+      if (context.state !== "running") void context.resume().catch(() => {});
     } catch {
       // Web Audio may be unavailable or blocked by the browser.
     }
   }
 
-  window.addEventListener("pointerdown", unlock, true);
-  window.addEventListener("keydown", unlock, true);
-  window.addEventListener("touchend", unlock, true);
+  const gestures = ["pointerdown", "keydown", "touchend"];
+  for (const event of gestures) window.addEventListener(event, unlock, true);
+  document.addEventListener("visibilitychange", syncFire);
 
-  function play(kind: "arrival" | "chat") {
-    if (context?.state !== "running") return;
+  function play(kind: Sound) {
+    if (!audible() || !context) return;
     const audio = context;
     const start = audio.currentTime;
-    if (start < busyUntil[kind]) return;
+    if (start < (busyUntil.get(kind) ?? 0)) return;
 
-    function note(frequency: number, delay: number, duration: number, volume: number) {
-      const oscillator = audio.createOscillator();
+    function envelope(delay: number, duration: number, volume: number, attack: number) {
       const gain = audio.createGain();
       const at = start + delay;
-      oscillator.frequency.value = frequency;
+      const end = at + duration;
       gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(volume, at + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
-      oscillator.connect(gain).connect(audio.destination);
-      oscillator.start(at);
-      oscillator.stop(at + duration);
-      busyUntil[kind] = Math.max(busyUntil[kind], at + duration);
+      gain.gain.linearRampToValueAtTime(volume, at + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+      busyUntil.set(kind, Math.max(busyUntil.get(kind) ?? 0, end));
+      return { gain, at, end };
+    }
+
+    function note(frequency: number, delay: number, duration: number, volume: number, to = frequency) {
+      const { gain, at, end } = envelope(delay, duration, volume, 0.008);
+      const oscillator = audio.createOscillator();
+      oscillator.frequency.value = frequency;
+      if (to !== frequency) oscillator.frequency.exponentialRampToValueAtTime(to, end);
+      startSource(oscillator, gain, at, end);
+    }
+
+    function rustle(hz: number, delay: number, duration: number, volume: number, attack = 0.01) {
+      noise ??= noiseBuffer(audio);
+      const { gain, at, end } = envelope(delay, duration, volume, attack);
+      const source = audio.createBufferSource();
+      source.buffer = noise;
+      const filter = audio.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = hz;
+      filter.Q.value = 0.85;
+      startSource(source, gain, at, end, filter);
+    }
+
+    function clink(volume: number) {
+      note(1280, 0, 0.32, volume);
+      note(2085, 0.012, 0.19, volume * 0.42);
+      note(850, 0.048, 0.14, volume * 0.6);
     }
 
     try {
-      if (kind === "arrival") {
-        note(659, 0, 0.56, 0.017);
-        note(988, 0.1, 0.72, 0.012);
-        note(1318, 0, 0.12, 0.004);
-      } else {
-        note(523, 0, 0.26, 0.013);
-        note(1570, 0, 0.07, 0.003);
+      switch (kind) {
+        case "arrival":
+          note(659, 0, 0.56, 0.017);
+          note(988, 0.1, 0.72, 0.012);
+          note(1318, 0, 0.12, 0.004);
+          break;
+        case "chat":
+          note(523, 0, 0.26, 0.013);
+          note(1570, 0, 0.07, 0.003);
+          break;
+        case "door":
+          rustle(1450, 0, 0.1, 0.045);
+          note(415, 0.025, 0.12, 0.011, 260);
+          note(184, 0.09, 0.53, 0.009, 310);
+          rustle(430, 0.54, 0.19, 0.075);
+          note(125, 0.55, 0.28, 0.022, 82);
+          break;
+        case "brew":
+          rustle(2350, 0, 2.6, 0.027, 0.48);
+          for (let i = 0; i < 5; i++) rustle(620 + 70 * i, 0.25 + i * 0.38, 0.58, 0.041, 0.15);
+          break;
+        case "serve":
+          clink(0.011);
+          break;
+        case "pickup":
+          clink(0.007);
+          break;
+        case "sit":
+          rustle(420, 0, 0.43, 0.065, 0.08);
+          note(168, 0.04, 0.33, 0.015, 94);
+          break;
+        case "stand":
+          rustle(780, 0, 0.24, 0.029, 0.04);
+          note(160, 0, 0.22, 0.007, 215);
+          break;
+        case "sip":
+          clink(0.006);
+          rustle(820, 0.21, 0.61, 0.046, 0.17);
+          note(345, 0.49, 0.2, 0.006, 195);
+          break;
+        case "bite":
+          rustle(1800, 0.19, 0.14, 0.045);
+          rustle(3200, 0.24, 0.12, 0.024);
+          rustle(950, 0.31, 0.2, 0.038);
+          break;
       }
     } catch {
-      // A context can be interrupted while scheduling a note.
+      // An interrupted context must never block the corresponding action.
     }
   }
 
   function dispose() {
-    window.removeEventListener("pointerdown", unlock, true);
-    window.removeEventListener("keydown", unlock, true);
-    window.removeEventListener("touchend", unlock, true);
-    void context?.close().catch(() => {});
+    for (const event of gestures) window.removeEventListener(event, unlock, true);
+    document.removeEventListener("visibilitychange", syncFire);
+    stopAll();
+    if (context) {
+      context.onstatechange = null;
+      void context.close().catch(() => {});
+      context = undefined;
+    }
   }
 
-  return { play, dispose };
+  return { play, setScene, stopAll, dispose };
 }
