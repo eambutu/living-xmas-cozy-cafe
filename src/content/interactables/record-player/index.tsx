@@ -24,6 +24,7 @@ import {
   MAX_QUEUE_LENGTH,
   MAX_TITLE_LENGTH,
   buildYouTubeEmbedUrl,
+  fitsQueuePayloadBudget,
   parseYouTubeVideoId,
   pickPaletteForIndex,
   resolveCurrentTrack,
@@ -751,7 +752,15 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       ...palette,
     };
 
-    setRoomTracks([...tracks, newTrack]);
+    const nextTracks = [...tracks, newTrack];
+    if (!fitsQueuePayloadBudget(nextTracks)) {
+      setQueueError(
+        "Queue size limit reached—remove an older record or use a shorter title.",
+      );
+      return;
+    }
+
+    setRoomTracks(nextTracks);
     setUrlInput("");
     setTitleInput("");
   };

@@ -3,6 +3,13 @@
 export const MAX_QUEUE_LENGTH = 20;
 export const MAX_TITLE_LENGTH = 64;
 export const MAX_ADDED_BY_LENGTH = 32;
+/** Stay well below PartyKit's 8 KB room-state message limit even with multibyte UTF-8. */
+export const MAX_QUEUE_PAYLOAD_BYTES = 6 * 1024;
+
+export function fitsQueuePayloadBudget(tracks: readonly QueueTrack[]): boolean {
+  const bytes = new TextEncoder().encode(JSON.stringify(tracks)).length;
+  return bytes <= MAX_QUEUE_PAYLOAD_BYTES;
+}
 
 const YOUTUBE_VIDEO_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
 
