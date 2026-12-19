@@ -1,5 +1,6 @@
 "use client";
 
+import { CoffeeBar } from "./CoffeeBar";
 import React, { useCallback } from "react";
 import { Html } from "@react-three/drei";
 import {
@@ -36,11 +37,7 @@ interface BartenderClaim {
 }
 
 function BarCounterMesh({ isNear, openOverlay }: InteractableComponentProps) {
-  const [bartender] = useRoomLiveState<BartenderClaim | null>(
-    NAMESPACE,
-    "bartender",
-    null,
-  );
+  const [bartender] = useRoomLiveState<BartenderClaim | null>(NAMESPACE, "bartender", null);
   const { selfId, updateProfile } = useWorld();
 
   // Listen for a bartender serving us our ordered drink
@@ -52,11 +49,7 @@ function BarCounterMesh({ isNear, openOverlay }: InteractableComponentProps) {
     },
     [selfId, updateProfile],
   );
-  useRoomEvent<{ guestId: string; item: string }>(
-    NAMESPACE,
-    "order_served",
-    handleServed,
-  );
+  useRoomEvent<{ guestId: string; item: string }>(NAMESPACE, "order_served", handleServed);
 
   return (
     <group
@@ -65,42 +58,15 @@ function BarCounterMesh({ isNear, openOverlay }: InteractableComponentProps) {
         openOverlay();
       }}
     >
-      {/* Main oak counter */}
-      <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
-        <boxGeometry args={[4.4, 1.1, 1.0]} />
-        <meshStandardMaterial color="#451a03" roughness={0.85} />
-      </mesh>
-      {/* Polished counter top */}
-      <mesh position={[0, 1.13, 0]} castShadow receiveShadow>
-        <boxGeometry args={[4.6, 0.1, 1.18]} />
-        <meshStandardMaterial color="#78350f" roughness={0.55} />
-      </mesh>
-      {/* Warm mugs on the counter */}
-      {[-1.3, -0.4, 0.9].map((x, idx) => (
-        <mesh key={idx} position={[x, 1.26, 0.15]} castShadow>
-          <cylinderGeometry args={[0.08, 0.07, 0.18, 10]} />
-          <meshStandardMaterial color="#fef3c7" roughness={0.6} />
-        </mesh>
-      ))}
-      {/* Warm overhead pendant glow */}
-      <pointLight
-        position={[0, 2.3, 0.2]}
-        color="#fcd34d"
-        intensity={1.8}
-        distance={7}
-      />
-      <Html position={[0, 2.05, 0]} center distanceFactor={10} zIndexRange={[1, 0]}>
+      <CoffeeBar />
+      <Html position={[1.48, 0.628, 0.65]} center zIndexRange={[4, 3]}>
         <button
           type="button"
           onClick={openOverlay}
-          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium shadow-lg backdrop-blur whitespace-nowrap transition ${
-            isNear
-              ? "border-amber-300 bg-amber-500 text-stone-950"
-              : "border-amber-200/30 bg-stone-950/85 text-amber-100 hover:bg-stone-900"
-          }`}
+          className={`cursor-pointer rounded-lg border px-3 py-1.5 font-serif text-sm font-semibold shadow-md whitespace-nowrap transition ${isNear ? "border-white bg-[#fff3d6] text-[#513526]" : "border-[#dbaa76] bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"}`}
         >
           Tavern Bar
-          {bartender ? ` · ${bartender.playerName} on duty` : " · Open"}
+          {bartender && ` · ${bartender.playerName} on duty`}
         </button>
       </Html>
     </group>
@@ -109,24 +75,12 @@ function BarCounterMesh({ isNear, openOverlay }: InteractableComponentProps) {
 
 function BarCounterOverlay({ onClose }: InteractableOverlayProps) {
   const { selfId, selfPlayer, updateProfile } = useWorld();
-  const [bartender, setBartender] = useRoomLiveState<BartenderClaim | null>(
-    NAMESPACE,
-    "bartender",
-    null,
-  );
-  const [orders, setOrders] = useRoomLiveState<BarOrder[]>(
-    NAMESPACE,
-    "orders",
-    [],
-  );
+  const [bartender, setBartender] = useRoomLiveState<BartenderClaim | null>(NAMESPACE, "bartender", null);
+  const [orders, setOrders] = useRoomLiveState<BarOrder[]>(NAMESPACE, "orders", []);
   const emit = useEmitRoomEvent(NAMESPACE);
 
   // Durable lifetime counter backed by Supabase (or in-memory dev fallback)
-  const servedStats = usePersistentState<{ totalServed: number }>(
-    NAMESPACE,
-    "stats",
-    { totalServed: 0 },
-  );
+  const servedStats = usePersistentState<{ totalServed: number }>(NAMESPACE, "stats", { totalServed: 0 });
 
   const isBartender = bartender?.playerId === selfId;
 
@@ -164,35 +118,35 @@ function BarCounterOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   return (
-    <div className="rounded-2xl border border-amber-300/30 bg-stone-950/95 p-5 text-amber-50 shadow-2xl backdrop-blur">
+    <div className="rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold">The Hearth &amp; Mug Bar</h2>
-          <p className="text-xs text-stone-400">
+          <h2 className="font-serif text-xl font-bold">The Hearth &amp; Mug Bar</h2>
+          <p className="text-xs text-[#755d4d]">
             {servedStats.value.totalServed} warm treats served all-time
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-stone-400 hover:bg-stone-800 hover:text-amber-100"
+          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
         >
           Close
         </button>
       </div>
 
       {/* Bartender Role Toggle */}
-      <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-200/15 bg-stone-900/90 px-3 py-2 text-xs">
+      <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-200/15 bg-[#f3e2c8] px-3 py-2 text-xs">
         <span>
           Bartender:{" "}
-          <strong className="text-amber-300">
+          <strong className="text-[#396049]">
             {bartender ? bartender.playerName : "Nobody on duty (self-serve)"}
           </strong>
         </span>
         <button
           type="button"
           onClick={toggleBartender}
-          className="cursor-pointer rounded-lg bg-amber-500/20 px-2.5 py-1 font-medium text-amber-200 hover:bg-amber-500/30"
+          className="cursor-pointer rounded-lg bg-[#fff7ea] px-2.5 py-1 font-medium text-[#794326] hover:bg-[#fffdf7]"
         >
           {isBartender ? "Step Down" : "Work the Counter"}
         </button>
@@ -205,14 +159,10 @@ function BarCounterOverlay({ onClose }: InteractableOverlayProps) {
             key={entry.id}
             type="button"
             onClick={() => placeOrder(entry.id)}
-            className="cursor-pointer rounded-xl border border-amber-200/15 bg-stone-900/80 p-2.5 text-left transition hover:border-amber-400/50 hover:bg-stone-800/90"
+            className="cursor-pointer rounded-xl border border-[#dfc79f] bg-[#fffdf6] p-2.5 text-left transition hover:border-[#a67d54] hover:bg-[#f9e6cc]"
           >
-            <div className="text-xs font-semibold text-amber-100">
-              {entry.id}
-            </div>
-            <div className="mt-0.5 text-[11px] text-stone-400">
-              {entry.description}
-            </div>
+            <div className="text-sm font-semibold text-[#395b41]">{entry.id}</div>
+            <div className="mt-0.5 text-[11px] text-[#755d4d]">{entry.description}</div>
           </button>
         ))}
       </div>
@@ -220,18 +170,17 @@ function BarCounterOverlay({ onClose }: InteractableOverlayProps) {
       {/* Live Order Queue (visible when orders exist) */}
       {orders.length > 0 && (
         <div className="mt-3 border-t border-amber-200/10 pt-3">
-          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
             Active Orders ({orders.length})
           </p>
           <div className="flex flex-col gap-1.5">
             {orders.map((order) => (
               <div
                 key={order.id}
-                className="flex items-center justify-between rounded-lg bg-stone-900 px-2.5 py-1.5 text-xs"
+                className="flex items-center justify-between rounded-lg bg-[#f3e2c8] px-2.5 py-1.5 text-xs"
               >
                 <span>
-                  <strong className="text-amber-200">{order.guestName}</strong>{" "}
-                  ordered {order.item}
+                  <strong className="text-[#794326]">{order.guestName}</strong> ordered {order.item}
                 </span>
                 {isBartender && (
                   <button
@@ -256,7 +205,7 @@ export default defineInteractable({
   roomSlug: "tavern",
   title: "Tavern Bar",
   promptLabel: "Order or work the bar",
-  position: [1.8, 0, -4.4],
+  position: [3.94, 0, -3.7],
   interactionRadius: 3.4,
   Component: BarCounterMesh,
   Overlay: BarCounterOverlay,

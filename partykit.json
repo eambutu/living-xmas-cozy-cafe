@@ -1,6 +1,0 @@
-{
-  "$schema": "https://www.partykit.io/schema.json",
-  "name": "living-xmas-cozy-cafe",
-  "main": "party/room.ts",
-  "compatibilityDate": "2025-01-01"
-}

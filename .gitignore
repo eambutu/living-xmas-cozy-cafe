@@ -6,7 +6,8 @@ node_modules/
 .next/
 out/
 
-# PartyKit
+# Wrangler / PartyServer
+.wrangler/
 .partykit/
 
 # Generated content registry (rebuilt automatically before dev/build/typecheck)

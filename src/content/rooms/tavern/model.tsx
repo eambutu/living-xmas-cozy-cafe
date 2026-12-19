@@ -1,0 +1,150 @@
+import { useEffect, useMemo } from "react";
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import type { Vec3 } from "@sdk";
+
+const shapes = {
+  box: () => new THREE.BoxGeometry(),
+  cushion: () => new RoundedBoxGeometry(1, 1, 1, 1, 0.19),
+  ball: () => new THREE.SphereGeometry(1, 12, 8),
+  drum: () => new THREE.CylinderGeometry(1, 1, 1, 16),
+  pot: () => new THREE.CylinderGeometry(1, 0.74, 1, 16),
+  cone: () => new THREE.CylinderGeometry(0.08, 1, 1, 20),
+  ring: () => new THREE.TorusGeometry(1, 0.12, 6, 24),
+  bulb: () => new THREE.SphereGeometry(1, 10, 8),
+  haze: () => new THREE.PlaneGeometry(),
+  shade: () => new THREE.PlaneGeometry(),
+};
+type Shape = keyof typeof shapes;
+type Part = { matrix: THREE.Matrix4; color: THREE.Color };
+
+export function paint(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext("2d")!);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+export function usePainting(create: () => THREE.Texture) {
+  const texture = useMemo(create, [create]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
+}
+
+function falloff() {
+  return paint(128, 128, (c) => {
+    const light = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    light.addColorStop(0, "#fff");
+    light.addColorStop(0.35, "#ffffff80");
+    light.addColorStop(1, "#ffffff00");
+    c.fillStyle = light;
+    c.fillRect(0, 0, 128, 128);
+  });
+}
+
+// Build in local furniture coordinates, then batch all copies of each shape
+// together, including small details like pine needles and shelf contents.
+export class Model {
+  parts = new Map<Shape, Part[]>();
+  private parent = new THREE.Matrix4();
+
+  group(at: Vec3, angle: number, draw: () => void, scale = 1) {
+    const previous = this.parent;
+    const local = new THREE.Matrix4().makeRotationY(angle);
+    local.setPosition(...at).scale(new THREE.Vector3(scale, scale, scale));
+    this.parent = previous.clone().multiply(local);
+    draw();
+    this.parent = previous;
+  }
+
+  add(shape: Shape, color: string, at: Vec3, size: Vec3, rotation: Vec3 = [0, 0, 0]) {
+    const matrix = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rotation));
+    matrix
+      .setPosition(...at)
+      .scale(new THREE.Vector3(...size))
+      .premultiply(this.parent);
+    if (!this.parts.has(shape)) this.parts.set(shape, []);
+    this.parts.get(shape)!.push({ matrix, color: new THREE.Color(color) });
+  }
+
+  rod(color: string, from: Vec3, to: Vec3, radius: number) {
+    const start = new THREE.Vector3(...from);
+    const end = new THREE.Vector3(...to);
+    const direction = end.clone().sub(start);
+    const rotation = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      direction.clone().normalize(),
+    );
+    const { x, y, z } = new THREE.Euler().setFromQuaternion(rotation);
+    this.add(
+      "drum",
+      color,
+      start.lerp(end, 0.5).toArray(),
+      [radius, direction.length(), radius],
+      [x, y, z],
+    );
+  }
+
+  shadow(x: number, z: number, width: number, depth: number, y = 0.012) {
+    this.add("shade", "#301311", [x, y, z], [width, depth, 1], [-Math.PI / 2, 0, 0]);
+  }
+
+  lamp(at: Vec3, radius: number, glow = radius * 10) {
+    this.add("bulb", "#fff7ce", at, [radius, radius, radius]);
+    this.add("haze", "#ff9d36", at, [glow, glow, 1], [-0.395, 0, 0]);
+  }
+}
+
+export function Scenery({ build }: { build: (model: Model) => void }) {
+  const fade = usePainting(falloff);
+  const batches = useMemo(() => {
+    const model = new Model();
+    build(model);
+    return Array.from(model.parts, ([shape, parts]) => {
+      const lit = shape === "bulb";
+      const overlay = shape === "haze" || shape === "shade";
+      const material = overlay
+        ? new THREE.MeshBasicMaterial({
+            map: fade,
+            transparent: true,
+            depthWrite: false,
+            opacity: shape === "haze" ? 0.52 : 0.84,
+            blending: shape === "haze" ? THREE.AdditiveBlending : THREE.NormalBlending,
+          })
+        : lit
+          ? new THREE.MeshBasicMaterial()
+          : new THREE.MeshLambertMaterial();
+      const batch = new THREE.InstancedMesh(shapes[shape](), material, parts.length);
+      // Let pointer hits pass through shadows and light halos to the props below.
+      if (overlay) batch.raycast = () => {};
+      batch.castShadow = batch.receiveShadow = !overlay && !lit;
+      parts.forEach(({ matrix, color }, index) => {
+        batch.setMatrixAt(index, matrix);
+        batch.setColorAt(index, color);
+      });
+      return batch;
+    });
+  }, [build, fade]);
+
+  useEffect(
+    () => () =>
+      batches.forEach((batch) => {
+        batch.geometry.dispose();
+        batch.material.dispose();
+        batch.dispose();
+      }),
+    [batches],
+  );
+
+  return (
+    <>
+      {batches.map((batch) => (
+        <primitive key={batch.uuid} object={batch} />
+      ))}
+    </>
+  );
+}

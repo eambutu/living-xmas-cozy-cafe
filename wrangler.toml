@@ -1,0 +1,12 @@
+name = "living-xmas-cozy-cafe"
+main = "party/room.ts"
+compatibility_date = "2025-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "CozyRoomServer", class_name = "CozyRoomServer" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CozyRoomServer"]
