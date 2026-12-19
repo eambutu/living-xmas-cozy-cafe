@@ -28,6 +28,9 @@ export type ClientMessage =
       color: string;
       hatColor: string;
       position?: Vec3;
+      rotationY?: number;
+      heldItem?: string | null;
+      role?: string | null;
     }
   | {
       type: "move";
