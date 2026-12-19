@@ -771,20 +771,12 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   const handleSelectMusicBoxTrack = (track: TrackDefinition) => {
-    if (!playback.isPlaying) {
-      setRoomPlayback({
-        ...playback,
-        currentTrackId: currentTrack.id,
-        isPlaying: true,
-        updatedBy: actorName,
-      });
-    }
     updateLocalAudioPrefs(
       {
         source: "music-box",
         musicBoxTrackId: track.id,
       },
-      true,
+      playback.isPlaying,
     );
   };
 
