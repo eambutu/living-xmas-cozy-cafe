@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
-import { CharacterModel } from "./avatars/CharacterModels";
+import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { resolveAvatar } from "./avatars/catalog";
 import { SceneLabels } from "./SceneLabels";
 
@@ -20,19 +20,18 @@ interface PlayerAvatarProps {
 export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvatarProps) {
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
-  const seated = useRef(seat ? 1 : 0);
   const height = useRef(0);
-  const body = useRef<THREE.Group>(null);
-  const feet = useRef<THREE.Group>(null);
   const start = useRef(player.position);
   const target = useMemo(() => new THREE.Vector3(), []);
-  const stride = useRef(0);
+  const motion = useRef<Motion>({ phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0 }).current;
+  const puffs = useRef<THREE.Group>(null);
+  const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
   useFrame(({ clock }, delta) => {
-    if (!root.current || !figure.current || !body.current || !feet.current) return;
+    if (!root.current || !figure.current || !puffs.current) return;
     const actor = root.current;
     target.set(...player.position);
-    const transitioning = seat || seated.current > 0.01;
+    const transitioning = seat || motion.sit > 0.01;
     // A change of station is a jump across the bar. Interpolating that jump
     // would drag the guest through the counter, especially for other guests.
     const changedStation = actor.position.distanceToSquared(target) > 4;
@@ -40,53 +39,86 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
     const distance = actor.position.distanceTo(target) * follow;
     actor.position.lerp(target, follow);
     const angle = player.rotationY - actor.rotation.y;
-    actor.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-delta * 16));
+    const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+    actor.rotation.y += turn * (1 - Math.exp(-delta * 16));
     if (seat) height.current = seat.height;
-    seated.current = THREE.MathUtils.damp(seated.current, seat ? 1 : 0, 10, delta);
-    const pose = seated.current;
+    const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - 0.26) + Math.sin(pose * Math.PI) * 0.18;
-    stride.current += distance * 5;
-    const step = !transitioning && distance > 0.002 ? Math.sin(stride.current) : 0;
-    body.current.position.y = 0.015 * Math.sin(clock.elapsedTime * 2.4) + Math.abs(step) * 0.065;
-    body.current.rotation.z = step * 0.055 + Math.sin(clock.elapsedTime * 1.96) * pose * 0.024;
-    feet.current.position.set(0, 0.38 + pose * 0.058, pose * 0.108);
-    feet.current.rotation.x = -pose * 1.48 + Math.sin(clock.elapsedTime * 2.7) * pose * 0.045;
-    feet.current.rotation.y = step * 0.7;
-  });
+    // Drive both local and interpolated guests from actual floor travel.
+    // A seat hop or a jump behind the bar must never count as a stride.
+    const travel = seat || pose > 0.15 || changedStation ? 0 : distance;
+    const speed = travel / Math.max(0.001, Math.min(delta, 0.075));
+    const step = Math.floor(motion.phase / Math.PI);
+    motion.sit = pose;
+    motion.phase += travel * Math.PI / 0.96;
+    motion.walk = THREE.MathUtils.damp(motion.walk, THREE.MathUtils.smoothstep(speed, 0.1, 3.5), 16, delta);
+    motion.bank = THREE.MathUtils.damp(motion.bank, THREE.MathUtils.clamp(turn, -1, 1) * motion.walk, 12, delta);
+
+    // Leave the snow in room space as the guest turns away from it.
+    const landed = Math.floor(motion.phase / Math.PI);
+    const now = clock.elapsedTime;
+    if (landed !== step && motion.walk > 0.45 && speed > 1) {
+      const slot = landed % puffTimes.length;
+      // Boot lowers the left foot (-X) at odd crossings and the right (+X) at even ones.
+      const heel = landed % 2 ? -1 : 1;
+      puffTimes[slot] = now;
+      puffs.current.children[slot].position
+        .set(heel * 0.2, 0, -0.37).applyQuaternion(actor.quaternion).add(actor.position);
+    }
+    for (let i = 0; i < puffTimes.length; i++) {
+      const puff = puffs.current.children[i] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      const age = (now - puffTimes[i]) / 0.36;
+      puff.visible = age < 1;
+      if (!puff.visible) continue;
+      const size = 0.04 + 0.09 * Math.sqrt(age);
+      puff.position.y = actor.position.y + 0.055 + 0.14 * age;
+      puff.scale.set(size, size * 0.72, size);
+      puff.material.opacity = 0.55 * (1 - age) ** 2;
+    }
+  }, -0.5);
 
   return (
-    <group ref={root} name={isSelf ? "local-player" : player.id} position={start.current}>
-      <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.456, 32]} />
-        <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
-      </mesh>
-      <group ref={figure} name="pose">
-        {isSelf && <SceneLabels pose={figure} />}
-        <CharacterModel
-          body={body}
-          feet={feet}
-          avatarId={player.avatarId}
-          color={player.color}
-          hatColor={player.hatColor}
-          heldItem={player.heldItem}
-          portionsLeft={player.portionsLeft}
-          item={item}
-        />
-        <Html position={[0, 2.68, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
-          <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
-            {bubble && (
-              <div
-                className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
-                style={{ opacity: Math.max(0.25, bubble.clarity) }}
-              >
-                {bubble.text}
-              </div>
-            )}
-            <span className="max-w-[28vw] truncate">{player.name}</span>
-            {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
-            {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
-          </div>
-        </Html>
+    <group>
+      <group ref={puffs} name="heel-puffs">
+        {puffTimes.map((_, i) => (
+          <mesh key={i} visible={false}>
+            <icosahedronGeometry args={[1, 1]} />
+            <meshBasicMaterial color="#fff6e6" transparent depthWrite={false} />
+          </mesh>
+        ))}
+      </group>
+      <group ref={root} name={isSelf ? "local-player" : player.id} position={start.current}>
+        <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.456, 32]} />
+          <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
+        </mesh>
+        <group ref={figure} name="pose">
+          {isSelf && <SceneLabels pose={figure} />}
+          <CharacterModel
+            motion={motion}
+            avatarId={player.avatarId}
+            color={player.color}
+            hatColor={player.hatColor}
+            heldItem={player.heldItem}
+            portionsLeft={player.portionsLeft}
+            item={item}
+          />
+          <Html position={[0, 2.68, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
+            <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
+              {bubble && (
+                <div
+                  className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
+                  style={{ opacity: Math.max(0.25, bubble.clarity) }}
+                >
+                  {bubble.text}
+                </div>
+              )}
+              <span className="max-w-[28vw] truncate">{player.name}</span>
+              {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
+              {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
+            </div>
+          </Html>
+        </group>
       </group>
     </group>
   );

@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { ClientMessage } from "../party/protocol";
 
+// Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
+test.use({ viewport: { width: 1024, height: 576 } });
+
 test("a guest can eat a pastry and carry a partly finished cup into the arcade", async ({ page }) => {
   test.setTimeout(90_000);
   const joins: ClientMessage[] = [];

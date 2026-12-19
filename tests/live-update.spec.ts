@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+// Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
+test.use({ viewport: { width: 1024, height: 576 } });
+
 test("version endpoint returns no-store JSON payload", async ({ request }) => {
   const res = await request.get("/api/version");
   expect(res.ok()).toBeTruthy();

@@ -10,14 +10,18 @@ concurrency:
   group: ci-guardrails-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
 jobs:
   path-guardrail:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       content_only: ${{ steps.check.outputs.content_only }}
+      docs_only: ${{ steps.check.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -26,13 +30,24 @@ jobs:
         run: |
           BASE_SHA="${{ github.event.pull_request.base.sha }}"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
-          FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          FILES=$(git diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA")
           echo "Changed files:"
           echo "$FILES"
           if [ -z "$FILES" ]; then
             echo "content_only=false" >> "$GITHUB_OUTPUT"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          NON_DOCS=$(echo "$FILES" | grep -Ev '(^docs/|\.md$)' || true)
+          CODE_PATHS=$(echo "$FILES" | grep -E '^(src|party|tests|scripts|supabase|\.github)/' || true)
+          if [ -z "$NON_DOCS" ] && [ -z "$CODE_PATHS" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Docs/markdown-only PR — build and WebGL smoke shards can be skipped."
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
           NON_CONTENT=$(echo "$FILES" | grep -Ev '^src/content/(rooms|interactables)/[a-z0-9-]{2,48}/' || true)
           if [ -n "$NON_CONTENT" ]; then
             echo "content_only=false" >> "$GITHUB_OUTPUT"
@@ -46,13 +61,13 @@ jobs:
   fast-checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -63,17 +78,18 @@ jobs:
       - name: Content contract, Typecheck & Lint (parallel)
         run: pnpm verify
 
-  build-and-smoke:
-    needs: [fast-checks]
+  build:
+    needs: [path-guardrail]
+    if: always() && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -82,7 +98,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Cache Next.js build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
@@ -93,33 +109,89 @@ jobs:
       - name: Production Build
         run: pnpm build
 
+      - name: Upload Next.js build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-build
+          include-hidden-files: true
+          path: |
+            .next/
+            !.next/cache/
+            !.next/trace
+            src/core/generated-content.ts
+          retention-days: 1
+
+  smoke-test:
+    needs: [build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build
+
       - name: Read Playwright version
         id: pw-version
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright Chromium
+      - name: Cache Playwright Chromium Headless Shell
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
-      - name: Install Playwright Chromium
-        run: |
-          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
-            pnpm exec playwright install chromium --with-deps
-          else
-            pnpm exec playwright install-deps chromium
-          fi
+      - name: Install Playwright Chromium Headless Shell
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
 
-      - name: WebGL Smoke Test
-        run: pnpm test:smoke
+      - name: WebGL Smoke Test (shard ${{ matrix.shard }}/3)
+        run: node scripts/run-smoke-shard.mjs --shard=${{ matrix.shard }}/3
 
       - name: Upload Smoke Screenshot
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tavern-smoke-screenshot
           path: smoke-screenshots/
           retention-days: 7
           if-no-files-found: ignore
+
+  build-and-smoke:
+    needs: [path-guardrail, fast-checks, build, smoke-test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify build and smoke shards
+        run: |
+          if [ "${{ needs.fast-checks.result }}" != "success" ]; then
+            echo "fast-checks=${{ needs.fast-checks.result }}"
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
+            echo "Docs/markdown-only PR — build and WebGL smoke shards skipped."
+            exit 0
+          fi
+          if [ "${{ needs.build.result }}" != "success" ] || [ "${{ needs.smoke-test.result }}" != "success" ]; then
+            echo "build=${{ needs.build.result }}, smoke-test=${{ needs.smoke-test.result }}"
+            exit 1
+          fi
+          echo "Production build and all 3 WebGL smoke shards passed."

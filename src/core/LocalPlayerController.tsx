@@ -16,6 +16,7 @@ export function LocalPlayerController() {
   } = useWorldContext();
   const { camera, size } = useThree();
   const keys = useMemo(() => new Set<string>(), []);
+  const velocity = useMemo(() => new THREE.Vector2(), []);
   const wasWalking = useRef(false);
   const camTarget = useMemo(() => new THREE.Vector3(), []);
   const pivot = useMemo(() => new THREE.Vector3(), []);
@@ -29,6 +30,7 @@ export function LocalPlayerController() {
   useEffect(() => {
     const stop = () => {
       keys.clear();
+      velocity.set(0, 0);
       walkInput.current.x = 0;
       walkInput.current.z = 0;
     };
@@ -61,7 +63,7 @@ export function LocalPlayerController() {
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
-  }, [keys, paused, selfPlayer.seatId, localPlayer, toggleSeat, walkInput]);
+  }, [keys, paused, selfPlayer.seatId, localPlayer, toggleSeat, walkInput, velocity]);
 
   useFrame((_, delta) => {
     let dx = walkInput.current.x;
@@ -72,17 +74,25 @@ export function LocalPlayerController() {
     if (keys.has("d") || keys.has("arrowright")) dx += 1;
 
     const player = localPlayer.current;
-    if (!paused && (dx !== 0 || dz !== 0)) {
-      if (player.seatId) {
-        toggleSeat();
-      } else {
-        const step = MOVE_SPEED * Math.min(delta, 0.075) / Math.max(1, Math.hypot(dx, dz));
-        const next = walk(player.position, dx * step, dz * step, floor);
-        const angle = Math.atan2(dx, dz);
-        if (next[0] !== player.position[0] || next[2] !== player.position[2] || angle !== player.rotationY) {
-          moveLocalPlayer(next, angle);
-          wasWalking.current = true;
-        }
+    const steering = dx !== 0 || dz !== 0;
+    const dt = Math.min(delta, 0.075);
+    if (paused || player.seatId) {
+      velocity.set(0, 0);
+      if (!paused && steering) toggleSeat();
+    } else {
+      const speed = MOVE_SPEED / Math.max(1, Math.hypot(dx, dz));
+      const response = steering ? 18 : 32;
+      velocity.x = THREE.MathUtils.damp(velocity.x, dx * speed, response, dt);
+      velocity.y = THREE.MathUtils.damp(velocity.y, dz * speed, response, dt);
+      if (!steering && velocity.lengthSq() < 0.001) velocity.set(0, 0);
+    }
+
+    if (velocity.lengthSq() > 0) {
+      const next = walk(player.position, velocity.x * dt, velocity.y * dt, floor);
+      const angle = steering ? Math.atan2(dx, dz) : player.rotationY;
+      if (next[0] !== player.position[0] || next[2] !== player.position[2] || angle !== player.rotationY) {
+        moveLocalPlayer(next, angle);
+        wasWalking.current = true;
       }
     } else if (wasWalking.current) {
       if (!player.seatId) moveLocalPlayer(player.position, player.rotationY, null);
