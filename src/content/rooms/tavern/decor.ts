@@ -127,14 +127,25 @@ export function fireplace(m: Model) {
     candle(m, sign * 0.855, 2.49, 0.53, 0.29);
     m.rod(walnut, [sign * 0.68, 0.31, 0.82], [-sign * 0.51, 0.51, 0.47], 0.126);
   }
-  for (let i = -3; i <= 3; i++) {
-    const h = 0.51 - Math.abs(i) * 0.056 + Math.cos(i * 5) * 0.101;
-    m.add("flame", "#ff7723", [i * 0.179, 0.49 + h, 0.58], [0.156, h, 0.13], [0, 0, i * 0.14]);
-    m.add("flame", "#ffeb7c", [i * 0.179, 0.49 + h * 0.66, 0.7], [0.13, h * 0.67, 0.11]);
+  // Coals keep radiating beneath the grate after the last flame recedes.
+  for (let i = 0; i < 26; i++) {
+    const color = ["#e83e15", "#ff9c24", "#ff5516", "#ad2413"][i % 4];
+    m.add("bulb", color, [(i % 13 - 6) * 0.105, 0.34 + 0.038 * Math.sin(i * 4), i < 13 ? 0.99 : 0.77],
+      [0.087, 0.063, 0.11]);
   }
-  for (let i = 0; i < 15; i++)
-    m.add("bulb", "#ffbe55", [0.63 * Math.sin(i * 12), 1.28 + 0.64 * Math.abs(Math.cos(i * 5)), 0.45],
-      [0.012, 0.022, 0.012]);
-  m.add("haze", "#ff812a", [0, 1.19, 1], [3.7, 3.6, 1], [-0.395, 0, 0]);
-  m.add("haze", "#ff9b32", [0, 0.024, 1.24], [3.8, 4.1, 1], [-Math.PI / 2, 0, 0]);
+  // Brass-bound rack on the right-hand hearthstone, cut ends facing out.
+  for (const x of [0.77, 1.41]) {
+    m.add("box", "#432527", [x, 0.47, 0.94], [0.06, 0.42, 0.49]);
+    m.add("box", "#e4a353", [x, 0.68, 0.94], [0.075, 0.065, 0.51]);
+  }
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 3 - row; i++) {
+      const x = 1.09 + (i - 1 + row / 2) * 0.201;
+      const y = 0.37 + row * 0.178;
+      const z = 1.22 + 0.038 * Math.sin(i + 4 * row);
+      m.rod(walnut, [x, y, 0.66], [x, y, z], 0.101);
+      m.rod("#ffcd83", [x, y, z], [x, y, z + 0.01], 0.084);
+      m.rod(honey, [x, y, z + 0.01], [x, y, z + 0.02], 0.044);
+    }
+  }
 }

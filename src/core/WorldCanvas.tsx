@@ -7,6 +7,7 @@ import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
 import { useCafeStyle } from "@/content/rooms/tavern/style";
+import { Hearth } from "@/content/rooms/tavern/Hearth";
 import { WorldTargets } from "./WorldTargets";
 import type { Target } from "./interactions";
 
@@ -46,6 +47,8 @@ function PortalMarker({ targetExists }: { targetExists: boolean }) {
 function TargetModel({ target }: { target: Target }) {
   const { nearestInteractable, activeInteractableSlug, activePortalPrompt, setActiveInteractableSlug } = useWorldContext();
   switch (target.kind) {
+    case "firewood":
+      return <Hearth />;
     case "portal":
       return <PortalMarker targetExists={target.built} />;
     case "seat": {

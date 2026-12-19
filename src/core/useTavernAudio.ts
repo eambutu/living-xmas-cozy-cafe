@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Order, PlayerState } from "../../party/protocol";
+import type { Hearth } from "../../party/hearth";
 import { alcove } from "@/content/rooms/tavern/layout";
 import type { Consumable } from "@/sdk/types";
 import { createSoundEffects } from "./soundEffects";
@@ -7,6 +8,7 @@ import { createSoundEffects } from "./soundEffects";
 interface AudioScene {
   roomSlug?: string;
   fireplace: boolean;
+  hearth: Hearth;
   soundMuted: boolean;
   selfPlayer: PlayerState;
   others: Record<string, PlayerState>;
@@ -15,7 +17,7 @@ interface AudioScene {
 }
 
 export function useTavernAudio({
-  roomSlug, fireplace, soundMuted, selfPlayer, others, tasting, consumables,
+  roomSlug, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
 }: AudioScene) {
   const sounds = useRef<ReturnType<typeof createSoundEffects> | null>(null);
   useLayoutEffect(() => {
@@ -34,9 +36,9 @@ export function useTavernAudio({
     const changed = previousRoom.current && previousRoom.current !== roomSlug;
     previousRoom.current = roomSlug;
     if (changed) sounds.current?.stopAll();
-    sounds.current?.setScene(!roomSlug || soundMuted, distance);
+    sounds.current?.setScene(!roomSlug || soundMuted, distance, hearth);
     if (changed) sounds.current?.play("door");
-  }, [roomSlug, soundMuted, distance]);
+  }, [roomSlug, soundMuted, distance, hearth]);
 
   const { heldItem, order, role, seatId } = selfPlayer;
   const item = heldItem ? consumables.get(heldItem) : undefined;

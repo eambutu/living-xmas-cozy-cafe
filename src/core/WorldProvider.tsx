@@ -10,6 +10,8 @@ import React, {
   useState,
 } from "react";
 import PartySocket from "partysocket";
+import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
+import { HearthContext } from "@/content/rooms/tavern/Hearth";
 import type {
   ClientMessage,
   PlayerState,
@@ -275,8 +277,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [applyProfile, localPlayer]);
 
   const [soundMuted, setSoundMuted] = useState(false);
+  const [hearth, setHearth] = useState(initialHearth);
+  const readFire = useCallback(() => {
+    const now = Date.now();
+    const age = now - hearth.stokedAt;
+    return {
+      level: fireLevel(hearth, now),
+      flight: Math.min(1, Math.max(0, age / LANDING_MS)),
+      sinceLanding: (age - LANDING_MS) / 1000,
+    };
+  }, [hearth]);
   const sounds = useTavernAudio({
-    roomSlug: room?.slug, fireplace, soundMuted, selfPlayer, others, tasting, consumables,
+    roomSlug: room?.slug, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
   });
 
   // Apply preferences after local defaults (including the legacy avatar key)
@@ -368,6 +380,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
+    let clockOffset = 0;
     let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
 
@@ -408,7 +421,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           });
           setRawChat(history);
           welcomed = true;
+          if (msg.hearth && msg.serverTime !== undefined) {
+            // Preserve the server's burn age even on a guest's skewed clock.
+            clockOffset = Date.now() - msg.serverTime;
+            setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + clockOffset });
+          }
           setRoomState(msg.roomState);
+          break;
+        }
+        case "hearth_stoked": {
+          if (!welcomed) break;
+          const stokedAt = msg.hearth.stokedAt + clockOffset;
+          setHearth({ ...msg.hearth, stokedAt });
+          if (Date.now() - stokedAt < LANDING_MS) sounds.current?.play("stoke");
           break;
         }
         case "player_joined":
@@ -622,14 +647,30 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     updateProfile({ heldItem: order.item, order: null });
   }, [canCollect, localPlayer, order, updateProfile]);
 
+  const addFirewood = useCallback(() => {
+    if (socketRef.current?.readyState === WebSocket.OPEN) {
+      sendSocket({ type: "stoke" });
+      return;
+    }
+    const next = stoke(hearth, Date.now());
+    if (next) {
+      setHearth(next);
+      sounds.current?.play("stoke");
+    }
+  }, [hearth, sendSocket, sounds]);
+
   const { targets, primary, nearestInteractable } = useMemo(() => interactionTargets(
     selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
-  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect]);
+    fireplace && activeRoom.slug === "tavern",
+  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, fireplace]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt) return;
     seatWalk.current = null;
     switch (target.kind) {
+      case "firewood":
+        addFirewood();
+        break;
       case "seat": {
         if (target.occupied) return;
         if (localPlayer.current.seatId) stand();
@@ -650,7 +691,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         collectOrder();
         break;
     }
-  }, [activeInteractableSlug, activePortalPrompt, collectOrder, floor, localPlayer, setActiveInteractableSlug, sit, stand, switchRoom]);
+  }, [activeInteractableSlug, activePortalPrompt, addFirewood, collectOrder, floor, localPlayer, setActiveInteractableSlug, sit, stand, switchRoom]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.
   if (!room) return null;
@@ -704,6 +745,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   };
 
   return (
-    <WorldContext.Provider value={value}>{children}</WorldContext.Provider>
+    <WorldContext.Provider value={value}>
+      <HearthContext.Provider value={readFire}>{children}</HearthContext.Provider>
+    </WorldContext.Provider>
   );
 }

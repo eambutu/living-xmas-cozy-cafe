@@ -26,6 +26,8 @@ function paintHalo() {
 
 function placement(target: Target): { anchor: Vec3; radii: [number, number]; height?: number } {
   switch (target.kind) {
+    case "firewood":
+      return { anchor: [1.63, 1.52, 0.68], radii: [1.52, 1.08] };
     case "object":
       return target.item.cue ?? { anchor: [0, 1.5, 0], radii: [0.8, 0.8] };
     case "seat": {

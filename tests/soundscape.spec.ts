@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { fireLevel, stoke } from "../party/hearth";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { haloOpacity, observeWorld, project } from "./world";
 
@@ -10,19 +11,18 @@ declare global {
 
 test.use({ viewport: { width: 1024, height: 576 } });
 
-async function visit(page: Page) {
+async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.routeWebSocket("**/parties/cozy-room-server/**", hearthRoom ?? (() => {}));
   await page.route("**/api/state/bar-counter/stats", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript((key) => {
-    // Start within reach of both a stool and the tray.
+  await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position: [1.97, 0, -1.3], rotationY: 0, name: "Pip",
+      roomSlug: "tavern", position, rotationY: 0, name: "Pip",
       color: "#3e6955", hatColor: "#97435a", savedAt: Date.now(),
     }));
 
@@ -51,11 +51,13 @@ async function visit(page: Page) {
       trace.level = value;
       return target.call(this, value, at, timeConstant);
     };
-  }, RELOAD_SNAPSHOT_KEY);
+  }, { key: RELOAD_SNAPSHOT_KEY, position: hearthRoom ? [-4.17, 0, -2.7] : [1.97, 0, -1.3] });
   await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible();
+  const prompt = page.getByRole("button", { name: hearthRoom ? "Add firewood" : /Sit$/ });
+  await expect(prompt).toBeVisible({ timeout: 20_000 });
   return {
+    prompt,
     errors,
     trace: () => page.evaluate(() => window.soundTrace),
     menu: page.getByRole("button", { name: "Menu", exact: true }),
@@ -66,7 +68,89 @@ async function visit(page: Page) {
   };
 }
 
+test("the room shares a five-minute burn and cooldown while mute stays personal", async ({ page }) => {
+  let now = Date.now();
+  let hearth = { stokedAt: now - 302_000, fromLevel: 1 };
+  let connection: WebSocketRoute;
+  let requests = 0;
+  function addLog() {
+    const next = stoke(hearth, now);
+    if (!next) return;
+    hearth = next;
+    connection.send(JSON.stringify({ type: "hearth_stoked", hearth }));
+  }
+  const advance = async (ms: number) => {
+    now += ms;
+    // The guest clock trails the server by ten minutes.
+    await page.evaluate((time) => { Date.now = () => time; }, now - 600_000);
+  };
+  const height = () => page.evaluate(() => window.cafeScene.getObjectByName("hearth-flames")?.scale.y);
+  const light = () => page.evaluate(() =>
+    (window.cafeScene.getObjectByName("lounge-light") as import("three").PointLight).intensity);
+  await page.addInitScript((time) => { Date.now = () => time; }, now - 600_000);
+  const { trace, errors, menu, toggle, prompt } = await visit(page, (socket) => {
+    connection = socket;
+    socket.send(JSON.stringify({
+      type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {}, serverTime: now, hearth,
+    }));
+    socket.onMessage((data) => {
+      if (JSON.parse(String(data)).type === "stoke") {
+        requests++;
+        addLog();
+      }
+    });
+  });
+  await page.waitForFunction(() => !!window.cafeScene);
+  await expect(prompt).toHaveAttribute("aria-keyshortcuts", "E");
+  expect(await haloOpacity(page, "firewood")).toBe(1);
+  await expect.poll(height).toBeLessThan(0.1);
+  expect(await light()).toBe(4);
+  expect(await trace()).toMatchObject({ loops: 0, active: 0 });
+  await page.screenshot({ path: "smoke-screenshots/hearth-embers.png" });
+
+  await page.keyboard.press("e");
+  await expect.poll(trace).toMatchObject({ loops: 1, tones: 2, bursts: 8 });
+  const quiet = (await trace()).level;
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectByName("hearth-log")?.position.x)).toBeGreaterThan(1);
+  await advance(1450);
+  await expect.poll(height).toBeGreaterThan(1);
+  await expect.poll(light).toBeGreaterThan(8);
+  await expect.poll(async () => (await trace()).level).toBeGreaterThan(quiet * 2);
+  await page.screenshot({ path: "smoke-screenshots/hearth-stoked.png" });
+  await prompt.click();
+  await expect.poll(() => requests).toBe(2);
+  expect(hearth.stokedAt).toBe(now - 1450);
+
+  await advance(150_530);
+  expect(fireLevel(hearth, now)).toBe(0.5);
+  await expect.poll(height).toBeCloseTo(0.56);
+  await advance(150_000);
+  await expect.poll(height).toBeLessThan(0.1);
+  await expect.poll(async () => (await trace()).level).toBe(quiet);
+  await menu.click();
+  await toggle.click();
+  await menu.click();
+  const rack = await project(page, [-1.48, 0.66, -4.32]);
+  await page.getByTestId("world-canvas").locator("canvas").click({ position: rack });
+  await expect.poll(() => requests).toBe(3);
+  expect(hearth.stokedAt).toBe(now);
+
+  // A second guest rekindles the hearth while this tab is muted.
+  await advance(302_000);
+  await expect.poll(height).toBeLessThan(0.1);
+  addLog();
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectByName("hearth-log")?.position.x)).toBeGreaterThan(1);
+  await advance(2000);
+  await expect.poll(height).toBeGreaterThan(1);
+  expect(await trace()).toMatchObject({ loops: 1, tones: 2, bursts: 8, active: 0 });
+  expect(errors).toEqual([]);
+});
+
 test("one hearth follows distance and visibility, seats and doors release their sources", async ({ page }) => {
+  // Isolate distance attenuation from the five-minute decay.
+  await page.addInitScript((time) => { Date.now = () => time; }, Date.now());
   const { trace, errors, menu, toggle, arcade } = await visit(page);
   expect(await trace()).toMatchObject({ loops: 0, active: 0 });
   await page.keyboard.press("Shift");

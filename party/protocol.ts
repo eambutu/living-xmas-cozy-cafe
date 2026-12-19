@@ -1,4 +1,5 @@
 import type { Outfit } from "../src/core/avatars/outfits";
+import type { Hearth } from "./hearth";
 
 export type Vec3 = [number, number, number];
 
@@ -46,6 +47,7 @@ export interface SpatialChatMessage {
 }
 
 export type ClientMessage =
+  | { type: "stoke" }
   | {
       type: "join";
       name: string;
@@ -84,12 +86,15 @@ export type ClientMessage =
     };
 
 export type ServerMessage =
+  | { type: "hearth_stoked"; hearth: Hearth }
   | {
       type: "welcome";
       selfId: string;
       players: Record<string, PlayerState>;
       recentChat: SpatialChatMessage[];
       roomState: Record<string, Record<string, unknown>>;
+      hearth?: Hearth;
+      serverTime?: number;
     }
   | {
       type: "player_joined";

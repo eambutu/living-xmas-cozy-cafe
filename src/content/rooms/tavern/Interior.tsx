@@ -1,4 +1,5 @@
-import { useMemo, useRef } from "react";
+import { useContext, useMemo, useRef } from "react";
+import { HearthContext } from "./Hearth";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Vec3 } from "@sdk";
@@ -216,6 +217,13 @@ export function Interior() {
   const morning = style === "morning";
   const holiday = style === "holiday";
   const wall = morning ? "#fff9ed" : holiday ? "#ca8366" : "#f5c9b1";
+  const light = useRef<THREE.PointLight>(null);
+  const readFire = useContext(HearthContext);
+  useFrame(({ clock }) => {
+    if (!holiday || !light.current) return;
+    const { level } = readFire();
+    light.current.intensity = 4 + level * (8 + 0.65 * Math.sin(5 * clock.elapsedTime));
+  });
   const wood = usePainting(parquet);
   const brick = usePainting(bricks);
   const street = usePainting(morning ? morningStreet : winterStreet);
@@ -241,7 +249,7 @@ export function Interior() {
       </mesh>
       {morning ? <Sunlight /> : <Snowfall />}
       <Scenery build={architecture} />
-      <pointLight position={holiday ? [-2.71, 1.27, -2.71] : [-4.4, 3.1, -1.9]}
+      <pointLight ref={light} name="lounge-light" position={holiday ? [-2.71, 1.27, -2.71] : [-4.4, 3.1, -1.9]}
         intensity={holiday ? 12 : morning ? 4 : 15} color={holiday ? "#ff9d4e" : "#ffbb67"} distance={7} />
       <pointLight position={[3.7, 3.2, -3.5]} intensity={morning ? 5 : 12} color="#ffc06f" distance={7} />
     </>

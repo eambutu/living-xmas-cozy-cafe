@@ -15,6 +15,7 @@ import type {
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
+import { initialHearth, stoke, type Hearth } from "./hearth";
 
 const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
 const KEY_RE = /^[a-zA-Z0-9._-]{1,64}$/;
@@ -31,6 +32,7 @@ const MAX_NAMESPACES = 64;
 const WORLD_BOUND = 200;
 
 const STORAGE_CHAT_KEY = "chat_history";
+const STORAGE_HEARTH_KEY = "tavern_hearth";
 const STORAGE_STATE_PREFIX = "state:";
 
 function clamp(n: number, min: number, max: number): number {
@@ -130,6 +132,7 @@ export interface Env {
 }
 
 export class CozyRoomServer extends Server<Env> {
+  private hearth = initialHearth();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
@@ -171,6 +174,15 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   async onStart(): Promise<void> {
+    if (this.name === "tavern") {
+      try {
+        const saved = await this.ctx.storage.get<Hearth>(STORAGE_HEARTH_KEY);
+        if (saved) this.hearth = saved;
+        else await this.ctx.storage.put(STORAGE_HEARTH_KEY, this.hearth);
+      } catch {
+        // Keep the initial fire if storage is temporarily unavailable.
+      }
+    }
     try {
       const storedChat = await this.ctx.storage.get(STORAGE_CHAT_KEY);
       if (Array.isArray(storedChat)) {
@@ -248,6 +260,8 @@ export class CozyRoomServer extends Server<Env> {
       players: playersObj,
       recentChat: this.recentChat,
       roomState: roomStateObj,
+      hearth: this.name === "tavern" ? this.hearth : undefined,
+      serverTime: Date.now(),
     });
   }
 
@@ -285,6 +299,20 @@ export class CozyRoomServer extends Server<Env> {
     if (!msg || typeof msg.type !== "string") return;
 
     switch (msg.type) {
+      case "stoke": {
+        if (this.name !== "tavern" || !this.players.has(sender.id)) return;
+        // Check and commit synchronously so simultaneous clicks share a cooldown.
+        const next = stoke(this.hearth, Date.now());
+        if (!next) return;
+        this.hearth = next;
+        this.broadcastMessage({ type: "hearth_stoked", hearth: next });
+        try {
+          await this.ctx.storage.put(STORAGE_HEARTH_KEY, next);
+        } catch {
+          // The live room can still share this burn.
+        }
+        break;
+      }
       case "join": {
         const heldItem = sanitizeOptionalString(msg.heldItem, 40);
         const player: PlayerState = {

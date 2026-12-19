@@ -1,5 +1,6 @@
 import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Vec3 } from "@/sdk/types";
 import { SEAT_REACH } from "./floor";
+import { alcove, origin } from "@/content/rooms/tavern/layout";
 
 export type Target = {
   id: string;
@@ -11,6 +12,7 @@ export type Target = {
   | { kind: "portal"; portal: PortalDefinition; built: boolean }
   | { kind: "object"; item: InteractableDefinition }
   | { kind: "pickup" }
+  | { kind: "firewood" }
 );
 
 function objectLabel(item: InteractableDefinition, player: PlayerState, guests: PlayerState[]) {
@@ -35,6 +37,7 @@ export function interactionTargets(
   rooms: { slug: string }[],
   items: InteractableDefinition[],
   canCollect: boolean,
+  fireplace: boolean,
 ) {
   const targets: Target[] = [];
   let primary: Target | null = null;
@@ -54,6 +57,12 @@ export function interactionTargets(
   }
 
   const guests = Object.values(others);
+  if (fireplace) {
+    add({
+      kind: "firewood", id: "firewood", label: "Add firewood", position: origin(alcove),
+      nearby: Math.hypot(x - alcove.x, z - alcove.z) <= 3.1,
+    });
+  }
   const occupied = new Set(guests.map((guest) => guest.seatId));
   for (const seat of seats) {
     const taken = occupied.has(seat.id) || seat.id === player.seatId;
