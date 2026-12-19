@@ -14,7 +14,7 @@ Every room and interactive prop lives in an isolated plugin folder under `src/co
 flowchart LR
     A["1. Open a PR\nAdd src/content/rooms/<slug>/\nor src/content/interactables/<slug>/"] --> B["2. CI Guardrails\nPath check, typecheck, ESLint,\nNext.js build & Playwright WebGL smoke"]
     B --> C["3. Devin Review\nCozy Vibe & Safety check\n+ Autoapprover (REVIEW.md)"]
-    C --> D["4. Auto-Deploy Live\nVercel builds main -> live at\nliving-xmas-cozy-cafe.vercel.app"]
+    C --> D["4. Merge & Auto-Deploy\nMerge to main -> Vercel deploys live at\nliving-xmas-cozy-cafe.vercel.app"]
 ```
 
 - **Safe content PRs** touching only `src/content/rooms/**` or `src/content/interactables/**` are eligible for automated approval by Devin Review (`Cozy Vibe & Safety` + Autoapprover) once CI passes.

@@ -1,6 +1,6 @@
 # Contributing to Living Xmas Cozy Cafe
 
-Anyone on the Internet can expand **[living-xmas-cozy-cafe.vercel.app](https://living-xmas-cozy-cafe.vercel.app)**! Point your favorite coding agent (**Devin, Claude Code, Cursor, Codex, etc.**) at this repo, add a new 3D room or interactable inside `src/content/`, and open a PR. Safe content PRs pass CI guardrails + Devin Review (`Cozy Vibe & Safety` + Autoapprover) and deploy live automatically.
+Anyone on the Internet can expand **[living-xmas-cozy-cafe.vercel.app](https://living-xmas-cozy-cafe.vercel.app)**! Point your favorite coding agent (**Devin, Claude Code, Cursor, Codex, etc.**) at this repo, add a new 3D room or interactable inside `src/content/`, and open a PR. Safe content PRs pass CI guardrails + Devin Review (`Cozy Vibe & Safety` + Autoapprover) and deploy live automatically once merged to `main`.
 
 ---
 
