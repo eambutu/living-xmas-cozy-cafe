@@ -213,9 +213,7 @@ function mochiPenguin(c: Character) {
     c.body.ring("#e7594e", [0, 0.9, 0], 0.339, 0.086, Math.PI / 2);
   }
   c.head.oval(ink, [0, 0, 0], [0.598, 0.568, 0.535]);
-  for (const side of sides) {
-    c.head.oval(snow, [side * 0.191, -0.091, 0.373], [0.297, 0.379, 0.181], -side * 0.22, side * 0.28);
-  }
+  c.head.oval(snow, [0, -0.06, 0.375], [0.46, 0.38, 0.2]);
   c.gaze(0.207, 0.545);
   c.blush(0.345, -0.094, 0.514);
   c.head.oval(mango, [0, -0.106, 0.556], [0.122, 0.067, 0.102]);
