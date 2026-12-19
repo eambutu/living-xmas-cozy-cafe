@@ -15,9 +15,7 @@ permissions:
 
 jobs:
   auto-merge-guard:
-    if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate content-only eligibility and toggle squash auto-merge
@@ -142,6 +140,13 @@ jobs:
                     // Label already removed
                   }
                 }
+                continue;
+              }
+
+              if (run.conclusion !== "success") {
+                core.info(
+                  `CI Guardrails concluded with '${run.conclusion}' on PR #${pull_number} — skipping auto-merge enablement.`,
+                );
                 continue;
               }
 
