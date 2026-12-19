@@ -205,10 +205,10 @@ export function HudOverlay() {
           {nearestInteractable.promptLabel ?? nearestInteractable.title}
         </button>
       )}
-      <div className="flex items-end justify-between gap-3">
-        <div className="pointer-events-auto flex w-full max-w-[320px] flex-col gap-2">
+      <div className="flex min-h-0 items-end justify-between gap-3">
+        <div className="pointer-events-auto flex max-h-full w-full max-w-[320px] flex-col gap-2">
           {spatialChat.length > 0 && (
-            <div className="flex max-h-36 flex-col gap-1 overflow-y-auto rounded-2xl bg-[#fff5e2]/95 px-4 py-3 text-xs shadow-lg backdrop-blur">
+            <div className="flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-y-auto rounded-2xl bg-[#fff5e2]/95 px-4 py-3 text-xs shadow-lg backdrop-blur">
               <span className="text-[11px] font-semibold text-[#446348]">Nearby · {hearingRadius}m</span>
               {spatialChat.slice(-12).map((m) => (
                 <div
