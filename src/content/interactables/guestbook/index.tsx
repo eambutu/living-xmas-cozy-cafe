@@ -389,8 +389,8 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
         <div>
           <h2 className="text-base font-semibold">Tavern Guestbook</h2>
           <p className="text-xs text-stone-400">
-            {totalSigned} {totalSigned === 1 ? "traveler has" : "travelers have"}{" "}
-            signed the hearth ledger
+            {totalSigned} {totalSigned === 1 ? "signature" : "signatures"} in
+            the hearth ledger
           </p>
         </div>
         <div className="flex items-center gap-1">
