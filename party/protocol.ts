@@ -1,3 +1,5 @@
+import type { Outfit } from "../src/core/avatars/outfits";
+
 export type Vec3 = [number, number, number];
 
 export interface Order {
@@ -10,6 +12,7 @@ export interface Order {
 export interface ProfilePatch {
   name?: string;
   avatarId?: string;
+  outfit?: Outfit;
   heldItem?: string | null;
   role?: string | null;
   portionsLeft?: number;
@@ -22,6 +25,7 @@ export interface PlayerState {
   color: string;
   hatColor: string;
   avatarId?: string;
+  outfit?: Outfit;
   position: Vec3;
   rotationY: number;
   heldItem: string | null;
@@ -48,6 +52,7 @@ export type ClientMessage =
       color: string;
       hatColor: string;
       avatarId?: string;
+      outfit?: Outfit;
       position?: Vec3;
       rotationY?: number;
       heldItem?: string | null;

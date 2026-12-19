@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { Canvas } from "@react-three/fiber";
+import type { PlayerState } from "@/sdk/types";
 import { useWorldContext } from "../WorldProvider";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
+import { CharacterModel } from "./CharacterModels";
+import { accessories, hats, resolveOutfit, tops } from "./outfits";
 import portraits from "./portraits.webp";
 
-// A single 4 × 3 sprite sheet rendered from the models keeps WebGL in the room.
+// The grid and header use a single 4 × 3 sprite sheet.
 function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
   const index = avatars.findIndex((avatar) => avatar.id === id);
   return (
     <span
       aria-hidden="true"
-      className={small ? "size-9" : "size-[min(17vw,68px)] [@media(max-height:500px)]:size-12"}
+      className={small ? "size-9" : "size-[min(16vw,58px)] [@media(max-height:700px)]:size-12"}
       style={{
         backgroundImage: `url(${portraits.src})`,
         backgroundSize: "400% 300%",
@@ -19,9 +23,35 @@ function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
   );
 }
 
+const still = { phase: 0, walk: 0, bank: 0, sit: 0 };
+const slots = [
+  { key: "hat", label: "Hat", options: hats },
+  { key: "top", label: "Top", options: tops },
+  { key: "accessory", label: "Accessory", options: accessories },
+] as const;
+
+// Only render the preview when the open picker changes appearance.
+const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avatarId" | "outfit" | "color" | "hatColor">) {
+  return (
+    <div role="img" aria-label="Outfit preview" className="relative h-32 overflow-hidden rounded-2xl bg-[#e0e9d5]">
+      <div className="absolute inset-x-1/4 bottom-1.5 h-2 rounded-[50%] bg-[#325545]/15" />
+      <Canvas frameloop="demand" flat camera={{ position: [0, 0, 6.1], fov: 25 }}>
+        <hemisphereLight intensity={1.9} groundColor="#ffe0c5" />
+        <directionalLight position={[-3, 5, 4]} intensity={2.1} />
+        <group rotation={[0.19, -0.12, 0]}>
+          <group position={[0, -1.17, 0]}>
+            <CharacterModel {...props} motion={still} heldItem={null} preview />
+          </group>
+        </group>
+      </Canvas>
+    </div>
+  );
+});
+
 export function CharacterPicker() {
   const { selfPlayer, updateProfile } = useWorldContext();
   const selected = resolveAvatar(selfPlayer.avatarId);
+  const outfit = resolveOutfit(selected, selfPlayer.outfit);
   const [openedBy, setOpenedBy] = useState<"keyboard" | "pointer" | null>(null);
   const open = openedBy !== null;
   const [name, setName] = useState("");
@@ -92,6 +122,24 @@ export function CharacterPicker() {
               Save
             </button>
           </form>
+          <fieldset className="mt-3 grid grid-cols-[36%_1fr] items-center gap-3 max-[360px]:grid-cols-[30%_1fr] max-[360px]:gap-2">
+            <legend className="sr-only">Outfit</legend>
+            <OutfitPreview avatarId={selected} outfit={selfPlayer.outfit} color={selfPlayer.color} hatColor={selfPlayer.hatColor} />
+            <div className="grid gap-1.5">
+              {slots.map(({ key, label, options }) => (
+                <label key={key} className="grid grid-cols-[1fr_55%] items-center text-[13px] font-semibold">
+                  {label}
+                  <select
+                    value={outfit[key]}
+                    onChange={(event) => updateProfile({ outfit: { ...outfit, [key]: event.target.value } })}
+                    className="h-9 min-w-0 cursor-pointer rounded-xl border border-[#cfb693] bg-white/60 px-1.5 font-medium focus:outline-[#325545]"
+                  >
+                    {Object.entries(options).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <fieldset className="mt-3">
             <legend className="mb-2 font-serif text-lg font-bold">Choose your character</legend>
             <div className="grid grid-cols-4 gap-1.5">

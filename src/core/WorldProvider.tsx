@@ -31,6 +31,7 @@ import { buildFloor, findSeat, type Floor } from "./floor";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { createChimes } from "./soundEffects";
 import { isAvatarId } from "./avatars/catalog";
+import { sanitizeOutfit } from "./avatars/outfits";
 import { useLocalPlayer } from "./useLocalPlayer";
 
 const HEARING_RADIUS = 12;
@@ -61,7 +62,7 @@ function readGuestProfile(fallbackId?: string) {
   const { visitorId, name, avatarId, color, hatColor, soundMuted } = stored;
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const hex = /^#[0-9a-f]{6}$/i;
-  const appearance: Partial<PlayerState> = {};
+  const appearance: Partial<PlayerState> = { outfit: sanitizeOutfit(stored.outfit) };
   if (typeof name === "string" && name.trim()) appearance.name = name.trim().slice(0, 24);
   if (isAvatarId(avatarId)) appearance.avatarId = avatarId;
   if (typeof color === "string" && hex.test(color)) appearance.color = color;
@@ -274,7 +275,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     };
   }, [patchLocal]);
 
-  const { name, avatarId, color, hatColor } = selfPlayer;
+  const { name, avatarId, outfit, color, hatColor } = selfPlayer;
   const roomReady = room !== null;
   useEffect(() => {
     const previous = profile.current;
@@ -282,7 +283,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     // Only replace preferences changed in this tab. Another tab may have
     // saved a different name or character since this one last rendered.
     const saved = readGuestProfile(previous.visitorId);
-    const appearance = { name, avatarId, color, hatColor };
+    const appearance = { name, avatarId, outfit, color, hatColor };
     const next = { ...appearance, soundMuted };
     for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
       const stored = saved.appearance[key];
@@ -290,6 +291,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
         next[key] = stored;
       }
     }
+    if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
     if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
     profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
     try {
@@ -297,7 +299,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Storage is optional. Keep the current preferences for this visit.
     }
-  }, [roomReady, name, avatarId, color, hatColor, soundMuted]);
+  }, [roomReady, name, avatarId, outfit, color, hatColor, soundMuted]);
 
   const nearestSeat = useMemo(() => {
     if (selfPlayer.seatId) return null;
@@ -345,8 +347,8 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     if (snapshot && profile.current) {
       // A restored appearance belongs to this tab. Treat it as the starting
       // point for edits so it cannot replace newer settings from another tab.
-      const { name, avatarId, color, hatColor } = localPlayer.current;
-      profile.current.appearance = { name, avatarId, color, hatColor };
+      const { name, avatarId, outfit, color, hatColor } = localPlayer.current;
+      profile.current.appearance = { name, avatarId, outfit, color, hatColor };
     }
     if (target?.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       setActiveInteractableSlug(target.slug);

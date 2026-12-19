@@ -152,19 +152,22 @@ function Arm({ side, model, lift, carrying, motion }: {
   );
 }
 
-type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "heldItem" | "portionsLeft"> & {
+type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft"> & {
   motion: Motion;
   item?: Consumable;
+  preview?: boolean;
 };
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, avatarId, color, hatColor, heldItem, portionsLeft, item,
+  motion, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview,
 }: CharacterProps) {
   const [blinkOffset] = useState(() => Math.random() * 5.7);
+  // A remote move delivers a fresh outfit object with the same slot IDs.
+  const { hat, top, accessory } = outfit ?? {};
   const model = useMemo(
-    () => rigCharacter(createCharacter(resolveAvatar(avatarId), color, hatColor)),
-    [avatarId, color, hatColor],
+    () => rigCharacter(createCharacter(resolveAvatar(avatarId), color, hatColor, { hat, top, accessory })),
+    [avatarId, color, hatColor, hat, top, accessory],
   );
   useEffect(() => () => {
     model.body.dispose();
@@ -204,7 +207,8 @@ export const CharacterModel = memo(function CharacterModel({
     const happy = Math.sin(Math.PI * THREE.MathUtils.smoothstep(t, 0.3, 1));
     const sip = item?.kind === "drink";
     const { phase, walk, sit, bank } = motion;
-    const time = clock.elapsedTime + blinkOffset;
+    // An on-demand portrait should never freeze in the middle of a blink.
+    const time = preview ? 0 : clock.elapsedTime + blinkOffset;
     const idle = (1 - walk) * (1 - lift.current);
     const breath = Math.sin(time * 2.3) * idle;
     const glance = Math.sin(time * 0.85) * THREE.MathUtils.smoothstep(Math.sin(time * 1.36), 0, 0.85) * idle;

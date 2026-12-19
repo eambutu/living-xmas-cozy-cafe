@@ -1,0 +1,83 @@
+import { expect, test } from "@playwright/test";
+import type { Mesh, Scene } from "three";
+import type { ClientMessage } from "../party/protocol";
+import { sanitizeOutfit, type Outfit } from "../src/core/avatars/outfits";
+
+test("outfit patches accept only known slot values and keep other selections", () => {
+  expect(sanitizeOutfit(null)).toBeUndefined();
+  expect(sanitizeOutfit({ hat: "constructor", top: [], accessory: 1 })).toBeUndefined();
+  expect(sanitizeOutfit({ hat: "none", top: "invalid", extra: true }, {
+    hat: "earmuffs", top: "capelet", accessory: "bowtie",
+  })).toEqual({ hat: "none", top: "capelet", accessory: "bowtie" });
+});
+
+test("changing each outfit slot dresses the model live and rejoins in the saved outfit", async ({ page }) => {
+  test.setTimeout(90_000);
+  const joins: (Outfit | undefined)[] = [];
+  const updates: Outfit[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "join") joins.push(message.outfit);
+      if (message.type === "update_profile" && message.outfit) updates.push(message.outfit);
+    });
+  });
+
+  // Inspect the actual batched meshes in the room, independent of the controls.
+  await page.addInitScript(() => {
+    localStorage.setItem("cozy-cafe:avatar", "holly-reindeer");
+    const observer = new EventTarget();
+    Object.assign(window, { __THREE_DEVTOOLS__: observer });
+    observer.addEventListener("observe", (event) => {
+      const scene = (event as CustomEvent<Scene>).detail;
+      if (!scene.isScene) return;
+      scene.onAfterRender = () => {
+        const torso = scene.getObjectByName("local-player")?.getObjectByName("torso");
+        if (!torso) return;
+        // Replacing geometry can reorder siblings. Identify each by its pivot.
+        const counts: number[] = [];
+        torso.traverse((part) => {
+          const mesh = part as Mesh;
+          if (mesh.morphTargetInfluences?.length) {
+            counts[mesh.parent === torso ? 0 : 1] = mesh.geometry.attributes.position.count;
+          }
+        });
+        Object.assign(window, { outfitVertices: counts });
+      };
+    });
+  });
+  const vertices = () => page.evaluate(() =>
+    (window as Window & { outfitVertices?: number[] }).outfitVertices ?? []);
+  const profile = page.getByRole("button", { name: /change character/ });
+  const slot = (name: string) => page.getByRole("combobox", { name, exact: true });
+  await page.goto("/");
+  await profile.click();
+  await expect(page.locator('[data-avatar-id="holly-reindeer"]')).toBeVisible({ timeout: 20_000 });
+  await expect.poll(vertices).toHaveLength(2);
+  const [body, head] = await vertices();
+  await slot("Hat").selectOption("santa");
+  await expect.poll(async () => (await vertices())[1]).toBeGreaterThan(head);
+  const capped = await vertices();
+  await slot("Top").selectOption("apron");
+  await expect.poll(async () => (await vertices())[0]).toBeGreaterThan(body);
+  await slot("Accessory").selectOption("glasses");
+  await expect.poll(async () => (await vertices())[1]).toBeGreaterThan(capped[1]);
+  const dressed = await vertices();
+  const outfit = { hat: "santa", top: "apron", accessory: "glasses" };
+  await expect.poll(() => updates).toEqual([
+    { hat: "santa", top: "sweater", accessory: "scarf" },
+    { ...outfit, accessory: "scarf" },
+    outfit,
+  ]);
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).outfit)).toEqual(outfit);
+  await page.reload();
+  await expect.poll(() => joins[1]).toEqual(outfit);
+  await expect.poll(vertices, { timeout: 20_000 }).toEqual(dressed);
+  await profile.click();
+  await page.getByRole("button", { name: "Mochi Bunny" }).click();
+  await expect(slot("Hat")).toHaveValue("santa");
+  await expect(slot("Top")).toHaveValue("apron");
+  await expect(slot("Accessory")).toHaveValue("glasses");
+});

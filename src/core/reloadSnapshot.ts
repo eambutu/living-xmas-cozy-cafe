@@ -1,5 +1,6 @@
 import type { Vec3 } from "../../party/protocol";
 import { isAvatarId } from "./avatars/catalog";
+import { sanitizeOutfit, type Outfit } from "./avatars/outfits";
 
 export const RELOAD_SNAPSHOT_KEY = "cozy-cafe:reload-snapshot:v1";
 export const RELOAD_SNAPSHOT_TTL_MS = 60_000;
@@ -12,6 +13,7 @@ export interface ReloadSnapshot {
   color: string;
   hatColor: string;
   avatarId?: string;
+  outfit?: Outfit;
   heldItem: string | null;
   portionsLeft?: number;
   seatId?: string | null;
@@ -102,6 +104,7 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
       color: obj.color,
       hatColor: obj.hatColor,
       avatarId: isAvatarId(obj.avatarId) ? obj.avatarId : undefined,
+      outfit: sanitizeOutfit(obj.outfit),
       heldItem,
       portionsLeft:
         heldItem && typeof obj.portionsLeft === "number" && Number.isInteger(obj.portionsLeft)
