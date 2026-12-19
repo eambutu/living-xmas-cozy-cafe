@@ -258,9 +258,27 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   const { refresh } = guestbook;
   const loadingRef = useRef(guestbook.loading);
   loadingRef.current = guestbook.loading;
+  const savingRef = useRef(guestbook.saving);
+  savingRef.current = guestbook.saving;
   const lastRemoteRefreshAtRef = useRef(0);
   const remoteRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
+  );
+
+  const scheduleRemoteRefresh = useCallback(
+    (delay: number) => {
+      if (remoteRefreshTimerRef.current) return;
+      remoteRefreshTimerRef.current = setTimeout(() => {
+        remoteRefreshTimerRef.current = null;
+        if (savingRef.current || loadingRef.current) {
+          scheduleRemoteRefresh(REMOTE_REFRESH_MIN_INTERVAL_MS);
+          return;
+        }
+        lastRemoteRefreshAtRef.current = Date.now();
+        void refresh();
+      }, delay);
+    },
+    [refresh],
   );
 
   const handleRemoteSigned = useCallback(
@@ -268,9 +286,10 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       if (!meta?.senderId || meta.senderId === selfId) return;
 
       const elapsed = Date.now() - lastRemoteRefreshAtRef.current;
-      const delay = loadingRef.current
-        ? REMOTE_REFRESH_MIN_INTERVAL_MS
-        : Math.max(0, REMOTE_REFRESH_MIN_INTERVAL_MS - elapsed);
+      const delay =
+        loadingRef.current || savingRef.current
+          ? REMOTE_REFRESH_MIN_INTERVAL_MS
+          : Math.max(0, REMOTE_REFRESH_MIN_INTERVAL_MS - elapsed);
 
       if (delay === 0) {
         if (remoteRefreshTimerRef.current) {
@@ -282,15 +301,9 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
         return;
       }
 
-      if (!remoteRefreshTimerRef.current) {
-        remoteRefreshTimerRef.current = setTimeout(() => {
-          remoteRefreshTimerRef.current = null;
-          lastRemoteRefreshAtRef.current = Date.now();
-          void refresh();
-        }, delay);
-      }
+      scheduleRemoteRefresh(delay);
     },
-    [selfId, refresh],
+    [selfId, refresh, scheduleRemoteRefresh],
   );
   useRoomEvent(NAMESPACE, "signed", handleRemoteSigned);
 
@@ -399,6 +412,10 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       totalSigned: totalSigned + 1,
     });
 
+    if (remoteRefreshTimerRef.current) {
+      clearTimeout(remoteRefreshTimerRef.current);
+      remoteRefreshTimerRef.current = null;
+    }
     setJustSigned(false);
     setSubmitError(null);
     pendingSaveRef.current = true;
