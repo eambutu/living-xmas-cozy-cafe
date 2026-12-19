@@ -116,40 +116,63 @@ function resolveStringExpr(node, stringConsts) {
   return null;
 }
 
-function resolveNumberExpr(node) {
+function collectTopLevelConsts(sourceFile) {
+  const map = new Map();
+  for (const stmt of sourceFile.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    if (!(stmt.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.initializer) {
+        map.set(decl.name.text, decl.initializer);
+      }
+    }
+  }
+  return map;
+}
+
+function resolveNumberExpr(node, consts = new Map(), seen = new Set()) {
   if (!node) return null;
+  if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
+    return resolveNumberExpr(node.expression, consts, seen);
+  }
   if (ts.isNumericLiteral(node)) {
     return Number(node.text);
   }
-  if (
-    ts.isPrefixUnaryExpression(node) &&
-    node.operator === ts.SyntaxKind.MinusToken &&
-    ts.isNumericLiteral(node.operand)
-  ) {
-    return -Number(node.operand.text);
+  if (ts.isIdentifier(node) && consts.has(node.text) && !seen.has(node.text)) {
+    seen.add(node.text);
+    return resolveNumberExpr(consts.get(node.text), consts, seen);
   }
   if (
     ts.isPrefixUnaryExpression(node) &&
-    node.operator === ts.SyntaxKind.PlusToken &&
-    ts.isNumericLiteral(node.operand)
+    node.operator === ts.SyntaxKind.MinusToken
   ) {
-    return Number(node.operand.text);
+    const val = resolveNumberExpr(node.operand, consts, seen);
+    return val === null ? null : -val;
+  }
+  if (
+    ts.isPrefixUnaryExpression(node) &&
+    node.operator === ts.SyntaxKind.PlusToken
+  ) {
+    return resolveNumberExpr(node.operand, consts, seen);
   }
   if (ts.isParenthesizedExpression(node)) {
-    return resolveNumberExpr(node.expression);
+    return resolveNumberExpr(node.expression, consts, seen);
   }
   return null;
 }
 
-function resolveVec3(node) {
+function resolveVec3(node, consts = new Map()) {
   if (!node) return null;
   if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
-    return resolveVec3(node.expression);
+    return resolveVec3(node.expression, consts);
+  }
+  if (ts.isIdentifier(node) && consts.has(node.text)) {
+    return resolveVec3(consts.get(node.text), consts);
   }
   if (!ts.isArrayLiteralExpression(node) || node.elements.length !== 3) {
     return null;
   }
-  const nums = node.elements.map(resolveNumberExpr);
+  const nums = node.elements.map((el) => resolveNumberExpr(el, consts));
   if (nums.some((n) => n === null || !Number.isFinite(n))) return null;
   return nums;
 }
@@ -358,17 +381,24 @@ function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
         NAMESPACE_HOOKS.has(node.expression.text) &&
         node.arguments.length > 0
       ) {
-        const ns = resolveStringExpr(node.arguments[0], stringConsts);
-        if (ns === null) {
-          fail(
-            scope,
-            `${relFile}: ${node.expression.text}() namespace must be a static string literal (or top-level const) matching "${slug}"`,
-          );
-        } else if (ns !== slug) {
-          fail(
-            scope,
-            `${relFile}: ${node.expression.text}("${ns}", ...) must use module slug "${slug}" as its namespace`,
-          );
+        const arg0 = node.arguments[0];
+        const isCoreSlugProp =
+          ts.isIdentifier(arg0) &&
+          (arg0.text === "slug" ||
+            (kind === "rooms" && arg0.text === "roomSlug"));
+        if (!isCoreSlugProp) {
+          const ns = resolveStringExpr(arg0, stringConsts);
+          if (ns === null) {
+            fail(
+              scope,
+              `${relFile}: ${node.expression.text}() namespace must be a static string literal, top-level const, or the module's slug prop matching "${slug}"`,
+            );
+          } else if (ns !== slug) {
+            fail(
+              scope,
+              `${relFile}: ${node.expression.text}("${ns}", ...) must use module slug "${slug}" as its namespace`,
+            );
+          }
         }
       }
 
@@ -438,6 +468,7 @@ function main() {
     const scope = `rooms/${mod.slug}`;
     const sf = parseSource(mod.entryFile);
     const stringConsts = collectTopLevelStringConsts(sf);
+    const topConsts = collectTopLevelConsts(sf);
     const defObj = findDefinitionCall(sf, "defineRoom");
 
     if (!defObj) {
@@ -497,7 +528,7 @@ function main() {
       fail(scope, `defineRoom() must specify a "Component" property.`);
     }
 
-    const spawn = resolveVec3(getObjectProp(defObj, "spawnPosition"));
+    const spawn = resolveVec3(getObjectProp(defObj, "spawnPosition"), topConsts);
     if (!spawn) {
       fail(
         scope,
@@ -505,13 +536,16 @@ function main() {
       );
     }
 
-    const boundsExpr = getObjectProp(defObj, "bounds");
+    let boundsExpr = getObjectProp(defObj, "bounds");
+    if (boundsExpr && ts.isIdentifier(boundsExpr) && topConsts.has(boundsExpr.text)) {
+      boundsExpr = topConsts.get(boundsExpr.text);
+    }
     let bounds = null;
     if (boundsExpr && ts.isObjectLiteralExpression(boundsExpr)) {
-      const minX = resolveNumberExpr(getObjectProp(boundsExpr, "minX"));
-      const maxX = resolveNumberExpr(getObjectProp(boundsExpr, "maxX"));
-      const minZ = resolveNumberExpr(getObjectProp(boundsExpr, "minZ"));
-      const maxZ = resolveNumberExpr(getObjectProp(boundsExpr, "maxZ"));
+      const minX = resolveNumberExpr(getObjectProp(boundsExpr, "minX"), topConsts);
+      const maxX = resolveNumberExpr(getObjectProp(boundsExpr, "maxX"), topConsts);
+      const minZ = resolveNumberExpr(getObjectProp(boundsExpr, "minZ"), topConsts);
+      const maxZ = resolveNumberExpr(getObjectProp(boundsExpr, "maxZ"), topConsts);
       if (
         minX === null ||
         maxX === null ||
