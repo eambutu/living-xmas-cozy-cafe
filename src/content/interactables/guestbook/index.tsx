@@ -19,6 +19,7 @@ const STATE_KEY = "entries";
 const MAX_ENTRIES = 40;
 const MAX_ENTRIES_PER_VISITOR = 3;
 const SIGN_COOLDOWN_MS = 15_000;
+const REMOTE_REFRESH_MIN_INTERVAL_MS = 3_000;
 const MAX_NAME_LENGTH = 32;
 const MAX_MESSAGE_LENGTH = 160;
 /** Stay well below the 16 KB /api/state payload limit even with multi-byte UTF-8. */
@@ -255,15 +256,24 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   const emit = useEmitRoomEvent(NAMESPACE);
 
   const { refresh } = guestbook;
+  const loadingRef = useRef(guestbook.loading);
+  loadingRef.current = guestbook.loading;
+  const lastRemoteRefreshAtRef = useRef(0);
+
   const handleRemoteSigned = useCallback(
-    (payload: { senderId: string }) => {
-      if (payload.senderId !== selfId) {
-        void refresh();
+    (_payload: unknown, meta?: { senderId?: string }) => {
+      if (!meta?.senderId || meta.senderId === selfId) return;
+      if (loadingRef.current) return;
+      const now = Date.now();
+      if (now - lastRemoteRefreshAtRef.current < REMOTE_REFRESH_MIN_INTERVAL_MS) {
+        return;
       }
+      lastRemoteRefreshAtRef.current = now;
+      void refresh();
     },
     [selfId, refresh],
   );
-  useRoomEvent<{ senderId: string }>(NAMESPACE, "signed", handleRemoteSigned);
+  useRoomEvent(NAMESPACE, "signed", handleRemoteSigned);
 
   const [nameInput, setNameInput] = useState(selfPlayer.name);
   const [messageInput, setMessageInput] = useState("");
