@@ -1,4 +1,9 @@
-import type * as Party from "partykit/server";
+import {
+  Server,
+  routePartykitRequest,
+  type Connection,
+  type WSMessage,
+} from "partyserver";
 import type {
   ClientMessage,
   PlayerState,
@@ -51,21 +56,23 @@ function jsonByteLength(value: unknown): number {
   }
 }
 
-export default class CozyRoomServer implements Party.Server {
+export interface Env {
+  CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
+}
+
+export class CozyRoomServer extends Server<Env> {
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
   private lastChatAt = new Map<string, number>();
   private eventWindow = new Map<string, { count: number; resetAt: number }>();
 
-  constructor(readonly room: Party.Room) {}
-
-  private send(conn: Party.Connection, msg: ServerMessage) {
+  private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
   }
 
-  private broadcast(msg: ServerMessage, exclude?: string[]) {
-    this.room.broadcast(JSON.stringify(msg), exclude);
+  private broadcastMessage(msg: ServerMessage, exclude?: string[]) {
+    this.broadcast(JSON.stringify(msg), exclude);
   }
 
   private checkEventRateLimit(connId: string): boolean {
@@ -80,7 +87,7 @@ export default class CozyRoomServer implements Party.Server {
     return true;
   }
 
-  onConnect(conn: Party.Connection) {
+  onConnect(conn: Connection) {
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) {
       playersObj[id] = p;
@@ -100,15 +107,24 @@ export default class CozyRoomServer implements Party.Server {
     });
   }
 
-  onClose(conn: Party.Connection) {
+  onClose(conn: Connection) {
     if (this.players.delete(conn.id)) {
-      this.broadcast({ type: "player_left", id: conn.id });
+      this.broadcastMessage({ type: "player_left", id: conn.id });
     }
     this.lastChatAt.delete(conn.id);
     this.eventWindow.delete(conn.id);
   }
 
-  onMessage(raw: string, sender: Party.Connection) {
+  onMessage(sender: Connection, raw: WSMessage) {
+    if (typeof raw !== "string") {
+      this.send(sender, {
+        type: "error",
+        code: "INVALID_JSON",
+        message: "Malformed message",
+      });
+      return;
+    }
+
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw) as ClientMessage;
@@ -137,7 +153,7 @@ export default class CozyRoomServer implements Party.Server {
           joinedAt: Date.now(),
         };
         this.players.set(sender.id, player);
-        this.broadcast({ type: "player_joined", player });
+        this.broadcastMessage({ type: "player_joined", player });
         break;
       }
 
@@ -148,7 +164,7 @@ export default class CozyRoomServer implements Party.Server {
         existing.rotationY = Number.isFinite(msg.rotationY)
           ? msg.rotationY
           : existing.rotationY;
-        this.broadcast(
+        this.broadcastMessage(
           { type: "player_updated", player: existing },
           [sender.id],
         );
@@ -173,7 +189,7 @@ export default class CozyRoomServer implements Party.Server {
               ? msg.role.trim().slice(0, 32) || null
               : null;
         }
-        this.broadcast({ type: "player_updated", player: existing });
+        this.broadcastMessage({ type: "player_updated", player: existing });
         break;
       }
 
@@ -207,7 +223,7 @@ export default class CozyRoomServer implements Party.Server {
         if (this.recentChat.length > MAX_CHAT_HISTORY) {
           this.recentChat.shift();
         }
-        this.broadcast({ type: "chat", message: chatMsg });
+        this.broadcastMessage({ type: "chat", message: chatMsg });
         break;
       }
 
@@ -229,7 +245,7 @@ export default class CozyRoomServer implements Party.Server {
           });
           return;
         }
-        this.broadcast({
+        this.broadcastMessage({
           type: "ns_event",
           namespace: msg.namespace,
           event: msg.event,
@@ -275,7 +291,7 @@ export default class CozyRoomServer implements Party.Server {
           return;
         }
         bucket[msg.key] = msg.value;
-        this.broadcast({
+        this.broadcastMessage({
           type: "ns_state_updated",
           namespace: msg.namespace,
           key: msg.key,
@@ -288,4 +304,11 @@ export default class CozyRoomServer implements Party.Server {
   }
 }
 
-CozyRoomServer satisfies Party.Worker;
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    return (
+      (await routePartykitRequest(request, env)) ||
+      new Response("Not found", { status: 404 })
+    );
+  },
+} satisfies ExportedHandler<Env>;

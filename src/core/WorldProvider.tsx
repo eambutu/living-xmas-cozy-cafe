@@ -27,6 +27,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
+const PARTY_NAME = "cozy-room-server";
 
 const SWEATER_COLORS = [
   "#b91c1c",
@@ -235,6 +236,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
     const sock = new PartySocket({
       host: getPartyHost(),
+      party: PARTY_NAME,
       room: activeRoom.slug,
     });
     socketRef.current = sock;
