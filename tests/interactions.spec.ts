@@ -63,6 +63,10 @@ test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({
 
 test("click a distant stool to walk over and sit with cocoa", async ({ page }) => {
   const world = await visit(page, [0, 0, 0.65], true);
+  // The east chair's wooden top rail is above its cushion.
+  const backrest = await project(page, [4.33, 1.416, 1.65]);
+  await world.locator("canvas").hover({ position: backrest });
+  await expect(world.getByRole("button", { name: "Sit" })).toHaveAttribute("data-target", "seat:east-right");
   const stool = await project(page, [1.97, 0.8, -2.35]);
   await world.locator("canvas").click({ position: stool });
   const stand = page.getByRole("button", { name: /Stand up/ });

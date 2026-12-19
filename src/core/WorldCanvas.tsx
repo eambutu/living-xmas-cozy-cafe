@@ -49,14 +49,22 @@ function TargetModel({ target }: { target: Target }) {
     case "portal":
       return <PortalMarker targetExists={target.built} />;
     case "seat": {
-      const { height } = target.seat;
+      const { height, rotationY, backrest } = target.seat;
       const radius = height < 0.75 ? 0.66 : 0.36;
       // Room furniture is instanced. Give each cushion its own hit volume.
       return (
-        <mesh position={[0, height - 0.08, 0]}>
-          <cylinderGeometry args={[radius, radius, 0.24, 12]} />
-          <meshBasicMaterial visible={false} />
-        </mesh>
+        <group rotation={[0, backrest?.rotationY ?? rotationY, 0]}>
+          <mesh position={[0, height - 0.08, 0]}>
+            <cylinderGeometry args={[radius, radius, 0.24, 12]} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
+          {backrest && (
+            <mesh position={[0, height + backrest.height / 2, -backrest.setback]} rotation={[backrest.tilt, 0, 0]}>
+              <boxGeometry args={[backrest.width, backrest.height, backrest.depth]} />
+              <meshBasicMaterial visible={false} />
+            </mesh>
+          )}
+        </group>
       );
     }
     case "pickup":

@@ -23,6 +23,8 @@ export interface Seat {
   /** Top of the cushion, in meters above the floor. */
   height: number;
   rotationY: number;
+  /** Optional pointer target relative to the cushion top, facing along the seat's local Z axis. */
+  backrest?: { width: number; height: number; depth: number; setback: number; tilt: number; rotationY?: number };
   /** Optional side view for seats facing away from the camera. */
   viewAngle?: number;
 }

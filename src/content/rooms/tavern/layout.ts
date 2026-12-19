@@ -47,6 +47,7 @@ const chairs = tables.flatMap((table) =>
     ...offset(table, side * chairOffset, 0),
     height: 0.8,
     rotationY: table.rotationY - side * 1.47,
+    backrest: { width: 0.78, height: 0.73, depth: 0.12, setback: 0.32, tilt: -0.19 },
     viewAngle: -side * 0.35,
   })),
 );
@@ -60,6 +61,10 @@ export const seats: Seat[] = [
       ...offset(sofa, x, 0.32),
       height: 0.64,
       rotationY: sofa.rotationY - Math.sign(x) * 0.15,
+      backrest: {
+        width: sofa.cushionWidth, height: 0.97, depth: 0.419, setback: 0.703,
+        tilt: -0.155, rotationY: sofa.rotationY,
+      },
       viewAngle: sofa.viewAngle,
     })),
   ),
