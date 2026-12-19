@@ -1,0 +1,66 @@
+import { expect, test } from "@playwright/test";
+import type { Scene } from "three";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+
+declare global {
+  interface Window {
+    strides: {
+      z: number;
+      lift: number;
+      reach: number;
+      freePaw: number;
+      carryingPaw: number;
+      puff: boolean;
+    }[];
+  }
+}
+
+test("trotting alternates boots, keeps the cocoa paw steady and settles after release", async ({ page }) => {
+  await page.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
+  await page.addInitScript((key) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tavern", position: [0, 0, 0.65], rotationY: 0, name: "Pip",
+      avatarId: "mochi-bunny", color: "#3e6955", hatColor: "#97435a",
+      heldItem: "Hot Cocoa", portionsLeft: 3, role: null, savedAt: Date.now(),
+    }));
+    const observer = new EventTarget();
+    Object.assign(window, { __THREE_DEVTOOLS__: observer, strides: [] });
+    observer.addEventListener("observe", (event) => {
+      const scene = (event as CustomEvent<Scene>).detail;
+      if (!scene.isScene) return;
+      scene.onAfterRender = () => {
+        const guest = scene.getObjectByName("local-player");
+        if (!guest) return;
+        const left = guest.getObjectByName("left-boot")!.position;
+        const right = guest.getObjectByName("right-boot")!.position;
+        window.strides.push({
+          z: guest.position.z,
+          lift: left.y - right.y,
+          reach: left.z - right.z,
+          freePaw: guest.getObjectByName("left-paw")!.position.z,
+          carryingPaw: guest.getObjectByName("right-paw")!.position.z,
+          puff: guest.parent!.getObjectByName("heel-puffs")!.children.some((puff) => puff.visible),
+        });
+      };
+    });
+  }, RELOAD_SNAPSHOT_KEY);
+
+  await page.goto("/");
+  await page.waitForFunction(() => (window.strides.at(-1)?.carryingPaw ?? 0) > 0.42);
+  await page.keyboard.down("s");
+  await page.waitForFunction(() => window.strides.at(-1)!.z > 4.8);
+  await page.keyboard.up("s");
+  const walking = await page.evaluate(() => window.strides.filter((frame) => frame.z > 1));
+  for (const side of [-1, 1]) {
+    expect(walking.some(({ lift }) => side * lift > 0.08)).toBe(true);
+    expect(walking.some(({ reach }) => side * reach > 0.15)).toBe(true);
+    expect(walking.some(({ freePaw }) => side * (freePaw - 0.083) > 0.1)).toBe(true);
+  }
+  expect(walking.every(({ carryingPaw }) => Math.abs(carryingPaw - 0.423) < 0.005)).toBe(true);
+  expect(walking.some(({ puff }) => puff)).toBe(true);
+  await page.waitForFunction(() => {
+    const last = window.strides.at(-1)!;
+    return !last.puff && Math.abs(last.lift) + Math.abs(last.reach) < 0.001 &&
+      last.z === window.strides.at(-3)?.z;
+  });
+});

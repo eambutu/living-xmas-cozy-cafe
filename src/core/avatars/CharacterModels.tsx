@@ -9,11 +9,77 @@ import { TASTE_MS } from "../useLocalPlayer";
 import { resolveAvatar } from "./catalog";
 import { createCharacter } from "./cast";
 
-function Plush({ geometry }: { geometry: THREE.BufferGeometry }) {
+export interface Motion {
+  phase: number;
+  walk: number;
+  bank: number;
+  sit: number;
+}
+
+// Give the tips of ears, hats and tails some spring without unbatching
+// the stitched details. Only the morph influence changes during a frame.
+function addSpring(geometry: THREE.BufferGeometry, head: boolean) {
+  const vertices = geometry.getAttribute("position");
+  const offsets = new THREE.BufferAttribute(new Float32Array(vertices.count * 3), 3);
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i);
+    const y = vertices.getY(i);
+    const z = vertices.getZ(i);
+    if (head) {
+      const tip = THREE.MathUtils.smoothstep(y + 0.32 * Math.abs(x), 0.5, 1.06);
+      offsets.setXYZ(i, x * 0.08 * tip, -0.038 * tip, -0.075 * tip);
+    } else {
+      const tail = THREE.MathUtils.smoothstep(Math.max(-z, Math.abs(x) - 0.15), 0.36, 0.59);
+      offsets.setXYZ(i, 0.045 * tail, 0.085 * tail, 0);
+    }
+  }
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = [offsets];
+}
+
+function rigCharacter(model: ReturnType<typeof createCharacter>) {
+  // All pairs are symmetric, with the boots wholly on either side of x=0.
+  // Keep one boot and share it between two independent hip pivots.
+  const { feet } = model;
+  const vertices = feet.getAttribute("position");
+  const indices = feet.getIndex()!.array.filter((index) => vertices.getX(index) > 0);
+  feet.setIndex(new THREE.BufferAttribute(indices, 1));
+  feet.translate(-0.16, -0.38, 0);
+  addSpring(model.head, true);
+  addSpring(model.body, false);
+  return model;
+}
+
+function Plush({ geometry, meshRef }: {
+  geometry: THREE.BufferGeometry;
+  meshRef?: RefObject<THREE.Mesh | null>;
+}) {
   return (
-    <mesh geometry={geometry} castShadow>
+    <mesh ref={meshRef} args={[geometry]} castShadow>
       <meshStandardMaterial vertexColors roughness={0.93} />
     </mesh>
+  );
+}
+
+function Boot({ side, geometry, motion }: { side: number; geometry: THREE.BufferGeometry; motion: Motion }) {
+  const hip = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (!hip.current) return;
+    const { phase, walk, sit } = motion;
+    const swing = side * Math.cos(phase) * walk;
+    const lift = Math.max(0, -side * Math.sin(phase)) * walk;
+    const kick = Math.sin(clock.elapsedTime * 2.7) * sit * 0.085 * side;
+    hip.current.position.set(
+      side * 0.16,
+      0.38 + sit * 0.058 + lift * 0.15,
+      sit * 0.108 + swing * 0.15,
+    );
+    hip.current.rotation.x = -sit * 1.48 + kick - swing * 0.42 + lift * 0.22;
+  });
+  return (
+    <group ref={hip} name={side < 0 ? "left-boot" : "right-boot"}>
+      <Plush geometry={geometry} />
+    </group>
   );
 }
 
@@ -45,11 +111,12 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
 
 const up = new THREE.Vector3(0, 1, 0);
 
-function Arm({ side, model, lift, carrying }: {
+function Arm({ side, model, lift, carrying, motion }: {
   side: number;
   model: ReturnType<typeof createCharacter>;
   lift: RefObject<number>;
   carrying: boolean;
+  motion: Motion;
 }) {
   const sleeve = useRef<THREE.Group>(null);
   const paw = useRef<THREE.Group>(null);
@@ -59,12 +126,13 @@ function Arm({ side, model, lift, carrying }: {
     if (!sleeve.current || !paw.current) return;
     const t = lift.current;
     const hold = carrying && side > 0 ? 1 : t;
+    const swing = -side * Math.cos(motion.phase) * motion.walk * (1 - hold);
     const hand = paw.current.position;
     const reach = direction.current;
     reach.set(
       side * (0.446 - 0.18 * t) + (side > 0 ? 0.08 * hold : 0),
-      0.517 + 0.19 * hold + 0.4 * t,
-      0.083 + 0.34 * hold + 0.28 * t,
+      0.517 + 0.19 * hold + 0.4 * t + swing * swing * 0.12,
+      0.083 + 0.34 * hold + 0.28 * t + swing * 0.29,
     );
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
     sleeve.current.position.lerpVectors(shoulder.current, hand, 0.5);
@@ -77,7 +145,7 @@ function Arm({ side, model, lift, carrying }: {
       <group ref={sleeve}>
         <Plush geometry={model.sleeve} />
       </group>
-      <group ref={paw} position={[side * 0.446, 0.517, 0.083]}>
+      <group ref={paw} name={side < 0 ? "left-paw" : "right-paw"} position={[side * 0.446, 0.517, 0.083]}>
         {!model.flippers && <Plush geometry={model.paw} />}
       </group>
     </>
@@ -85,19 +153,17 @@ function Arm({ side, model, lift, carrying }: {
 }
 
 type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "heldItem" | "portionsLeft"> & {
-  body: RefObject<THREE.Group | null>;
-  feet: RefObject<THREE.Group | null>;
+  motion: Motion;
   item?: Consumable;
 };
 
-// Walking only changes the parent transforms. Character selection can change
-// the model without restarting an in-progress sip.
+// Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  body, feet, avatarId, color, hatColor, heldItem, portionsLeft, item,
+  motion, avatarId, color, hatColor, heldItem, portionsLeft, item,
 }: CharacterProps) {
   const [blinkOffset] = useState(() => Math.random() * 5.7);
   const model = useMemo(
-    () => createCharacter(resolveAvatar(avatarId), color, hatColor),
+    () => rigCharacter(createCharacter(resolveAvatar(avatarId), color, hatColor)),
     [avatarId, color, hatColor],
   );
   useEffect(() => () => {
@@ -110,6 +176,9 @@ export const CharacterModel = memo(function CharacterModel({
     model.feet.dispose();
   }, [model]);
 
+  const body = useRef<THREE.Group>(null);
+  const headMesh = useRef<THREE.Mesh>(null);
+  const bodyMesh = useRef<THREE.Mesh>(null);
   const eyes = useRef<THREE.Group>(null);
   const smile = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
@@ -127,25 +196,51 @@ export const CharacterModel = memo(function CharacterModel({
   }, [count, heldItem]);
 
   useFrame(({ clock }) => {
-    if (!eyes.current || !head.current || !smile.current) return;
+    if (!eyes.current || !head.current || !smile.current || !body.current) return;
     const t = Math.min(1, (performance.now() - started.current) / TASTE_MS);
     const rise = THREE.MathUtils.smoothstep(t, 0, 0.36);
     const lower = THREE.MathUtils.smoothstep(t, 0.57, 0.97);
     lift.current = rise - lower;
     const happy = Math.sin(Math.PI * THREE.MathUtils.smoothstep(t, 0.3, 1));
     const sip = item?.kind === "drink";
+    const { phase, walk, sit, bank } = motion;
+    const time = clock.elapsedTime + blinkOffset;
+    const idle = (1 - walk) * (1 - lift.current);
+    const breath = Math.sin(time * 2.3) * idle;
+    const glance = Math.sin(time * 0.85) * THREE.MathUtils.smoothstep(Math.sin(time * 1.36), 0, 0.85) * idle;
+    const sway = Math.sin(phase) * walk;
+    // Two hops per cycle. Compress at contact and relax at the apex.
+    const bounce = -Math.cos(phase * 2) * walk;
+    const squash = 0.024 * bounce + 0.009 * breath;
+    body.current.scale.set(1 - squash * 0.5, 1 + squash, 1 - squash * 0.5);
+    body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce);
+    body.current.rotation.set(
+      0.085 * walk,
+      Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09),
+      -0.053 * sway - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024,
+    );
+    const lag = Math.cos(phase * 2 - 1.1) * walk;
+    if (headMesh.current?.morphTargetInfluences) headMesh.current.morphTargetInfluences[0] = lag + 0.2 * breath;
+    if (bodyMesh.current?.morphTargetInfluences) bodyMesh.current.morphTargetInfluences[0] = 0.8 * sway + 0.24 * breath;
+
     eyes.current.visible = happy < 0.24;
-    eyes.current.scale.y = (clock.elapsedTime + blinkOffset) % 5.7 > 5.55 ? 0.1 : 1;
+    eyes.current.scale.y = 0.1 + 0.9 * THREE.MathUtils.smoothstep(Math.abs(time % 5.7 - 5.57), 0.04, 0.125);
     smile.current.visible = !eyes.current.visible;
-    head.current.rotation.x = -0.285 + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08);
-    head.current.rotation.z = happy * 0.095;
+    head.current.position.y = 1.389 - 0.021 * lag;
+    head.current.rotation.set(
+      -0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08),
+      0.19 * glance + 0.12 * bank,
+      0.07 * glance + 0.026 * sway + happy * 0.095,
+    );
     if (held.current) {
       held.current.position.set(
         0.325 - 0.27 * lift.current,
         0.77 + 0.45 * lift.current,
         0.52 + 0.25 * lift.current,
       );
-      held.current.rotation.x = sip ? -0.44 * lift.current : 0.25 + lift.current * 0.28;
+      // Level the cup through the lean, then layer the tasting gesture on top.
+      held.current.quaternion.copy(body.current.quaternion).invert();
+      held.current.rotateX(sip ? -0.44 * lift.current : 0.25 + lift.current * 0.28);
       held.current.scale.setScalar(count === 0 ? 1 - lower : 1);
     }
     if (sparks.current) {
@@ -154,21 +249,18 @@ export const CharacterModel = memo(function CharacterModel({
       sparks.current.position.y = 1.42 + (t - 0.3) * 1.05;
       sparks.current.rotation.z = 0.32 - t * 0.55;
     }
-  });
+  }, -0.25);
 
   return (
     <>
-      <group ref={feet} position={[0, 0.38, 0]}>
-        <group position={[0, -0.38, 0]}>
-          <Plush geometry={model.feet} />
-        </group>
-      </group>
-      <group ref={body}>
-        <Plush geometry={model.body} />
-        <Arm side={-1} model={model} carrying={!!heldItem} lift={lift} />
-        <Arm side={1} model={model} carrying={!!heldItem} lift={lift} />
+      <Boot side={-1} geometry={model.feet} motion={motion} />
+      <Boot side={1} geometry={model.feet} motion={motion} />
+      <group ref={body} name="torso">
+        <Plush geometry={model.body} meshRef={bodyMesh} />
+        <Arm side={-1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <group ref={head} position={[0, 1.389, 0]} rotation={[-0.285, 0, 0]}>
-          <Plush geometry={model.head} />
+          <Plush geometry={model.head} meshRef={headMesh} />
           <group ref={eyes} position={[0, model.eyeHeight, 0]}>
             <Plush geometry={model.eyes} />
           </group>
