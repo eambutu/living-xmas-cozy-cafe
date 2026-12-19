@@ -22,6 +22,7 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
+const EMOTE_JITTER_MS = 200;
 const MAX_EVENT_BYTES = 4096;
 const MAX_STATE_BYTES = 8192;
 const MAX_KEYS_PER_NAMESPACE = 32;
@@ -131,7 +132,7 @@ export class CozyRoomServer extends Server<Env> {
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
-  private lastEmoteAt = new Map<string, number>();
+  private nextEmoteAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
   private eventWindow = new Map<string, { count: number; resetAt: number }>();
 
@@ -253,7 +254,7 @@ export class CozyRoomServer extends Server<Env> {
     if (this.players.delete(conn.id)) {
       this.broadcastMessage({ type: "player_left", id: conn.id });
     }
-    this.lastEmoteAt.delete(conn.id);
+    this.nextEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
     this.eventWindow.delete(conn.id);
   }
@@ -416,8 +417,11 @@ export class CozyRoomServer extends Server<Env> {
         if (msg.namespace === EMOTE_NAMESPACE && msg.event === EMOTE_EVENT) {
           if (!this.players.has(sender.id) || !isEmote(msg.payload)) return;
           const now = Date.now();
-          if (now - (this.lastEmoteAt.get(sender.id) ?? -Infinity) < EMOTE_COOLDOWN_MS) return;
-          this.lastEmoteAt.set(sender.id, now);
+          // Allow a packet to arrive early but charge it against the next
+          // interval, preserving the sustained client rate.
+          const next = this.nextEmoteAt.get(sender.id) ?? now;
+          if (now < next - EMOTE_JITTER_MS) return;
+          this.nextEmoteAt.set(sender.id, Math.max(next, now) + EMOTE_COOLDOWN_MS);
         }
         if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
           this.send(sender, {
