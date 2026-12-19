@@ -96,6 +96,11 @@ test("the picker animates the free paw, walking cancels early and room events ta
   const log = page.getByRole("log");
   await log.focus();
   await expect(log).toHaveCSS("overflow-y", "auto");
+  // The walk handler prevents the browser's default arrow-key scrolling.
+  const canScroll = await log.evaluate((element) => element.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+  ));
+  expect(canScroll).toBe(true);
   const trigger = page.getByRole("button", { name: "Emotes", exact: true });
   await trigger.click();
   const bar = page.getByRole("group", { name: "Choose an emote" });
