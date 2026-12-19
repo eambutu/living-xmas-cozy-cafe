@@ -39,7 +39,7 @@ jobs:
               per_page: 100,
             });
 
-            const CONTENT_RE = /^src\/content\/(rooms|interactables)\//;
+            const CONTENT_RE = /^src\/content\/(rooms|interactables)\/[a-z0-9-]{2,48}\//;
             const nonContentFiles = files.filter(
               (f) =>
                 !CONTENT_RE.test(f.filename) ||
@@ -59,6 +59,7 @@ jobs:
 
               // Only revoke auto-merge if this workflow previously marked the PR as content-pr
               // so manually enabled maintainer auto-merge on locked PRs is preserved.
+              let revokeFailed = false;
               if (hadContentLabel && pr.auto_merge) {
                 try {
                   await github.graphql(
@@ -71,11 +72,13 @@ jobs:
                   );
                   core.info("Disabled previously enabled content auto-merge.");
                 } catch (err) {
+                  revokeFailed = true;
                   core.warning(`Could not disable auto-merge: ${err.message}`);
                 }
               }
 
-              if (hadContentLabel) {
+              // Keep content-pr label if revocation failed so the next run retries it
+              if (hadContentLabel && !revokeFailed) {
                 try {
                   await github.rest.issues.removeLabel({
                     owner,
