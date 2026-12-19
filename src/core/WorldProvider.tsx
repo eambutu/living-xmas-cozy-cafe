@@ -122,7 +122,14 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     [disabledSlugs],
   );
 
-  const defaultRoom = rooms[0] ?? ALL_ROOMS[0];
+  const defaultRoom = useMemo(
+    () =>
+      rooms.find((r) => r.slug === "tavern") ??
+      rooms[0] ??
+      ALL_ROOMS.find((r) => r.slug === "tavern") ??
+      ALL_ROOMS[0],
+    [rooms],
+  );
   const [roomSlug, setRoomSlug] = useState<string>(
     defaultRoom?.slug ?? "tavern",
   );
