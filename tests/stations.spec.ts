@@ -1,12 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
-import type { PlayerState, Vec3 } from "../party/protocol";
-import { initialSettings, leaveOrder, transfer, traySlots } from "../party/servings";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import type { ClientMessage, PlayerState, Vec3 } from "../party/protocol";
+import { beginHandoff, initialSettings, leaveOrder, transfer, traySlots } from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { haloOpacity, observeWorld, project } from "./world";
 
-async function visit(page: Page, position: Vec3) {
+async function visit(page: Page, position: Vec3, connect: (socket: WebSocketRoute) => void = () => {}) {
   await observeWorld(page);
-  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.routeWebSocket("**/parties/cozy-room-server/**", connect);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
@@ -123,4 +123,31 @@ test("a full tray replenishes its next free spot with a departing guest's ticket
   const result = transfer({ type: "take_dish", slot: "tray", id: "tray" }, settings, guest)!;
   expect(result.settings.tray?.id).toBe("last");
   expect(result.settings["tray-left"]?.id).toBe("tray-left");
+});
+
+test("a pickup survives losing the connection before its confirmation", async ({ page }) => {
+  const settings = initialSettings();
+  let takes = 0;
+  let confirmed = false;
+  await visit(page, [1.42, 0, 1.84], (socket) => {
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "join") {
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: "maple", players: {}, roomState: {}, recentChat: [], settings,
+        }));
+      }
+      if (message.type === "take_dish") {
+        takes++;
+        settings[message.slot] = null;
+        beginHandoff(settings, "maple", message.transferId, "Hot Cocoa", 2);
+        void socket.close();
+      }
+      if (message.type === "confirm_serving") confirmed = true;
+    });
+  });
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
+  await expect(page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" })).toBeEnabled({ timeout: 20_000 });
+  await expect.poll(() => confirmed).toBe(true);
+  expect(takes).toBe(1);
 });

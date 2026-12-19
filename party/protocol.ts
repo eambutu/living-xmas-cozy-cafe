@@ -48,7 +48,8 @@ export interface SpatialChatMessage {
 }
 
 export type ClientMessage =
-  | Transfer
+  | (Transfer & { transferId: string })
+  | { type: "confirm_serving"; transferId: string }
   | {
       type: "join";
       name: string;

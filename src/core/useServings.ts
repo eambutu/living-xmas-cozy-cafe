@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { ClientMessage, PlayerState, ProfilePatch, ServerMessage } from "../../party/protocol";
-import { initialSettings, transfer, type Settings, type Transfer } from "../../party/servings";
+import { handoffSlot, initialSettings, transfer, type Settings, type Transfer } from "../../party/servings";
 
 type ServingMessage = Extract<ServerMessage, { type: "serving_changed" | "serving_denied" }>;
 
@@ -12,33 +12,51 @@ export function useServings(
 ) {
   const [settings, setSettings] = useState(initialSettings);
   const shared = useRef(false);
-  const pending = useRef(false);
+  const pending = useRef<string | null>(null);
+
+  const confirm = useCallback(() => {
+    if (pending.current) send({ type: "confirm_serving", transferId: pending.current });
+    pending.current = null;
+  }, [send]);
 
   const resetSettings = useCallback((snapshot?: Settings) => {
+    const handoff = snapshot?.[handoffSlot(player.current.id)];
+    if (handoff && handoff.id === pending.current) {
+      // The server committed before we lost the reply. Correct the paw
+      // sent by join, including any remaining bites, without taking twice.
+      updateProfile({ heldItem: handoff.item || null, portionsLeft: handoff.portionsLeft });
+      confirm();
+    }
     shared.current = !!snapshot;
-    pending.current = false;
+    pending.current = null;
     setSettings(snapshot ?? initialSettings());
+  }, [confirm, player, updateProfile]);
+
+  const disconnectServings = useCallback(() => {
+    shared.current = false;
+    // Preserve the request until welcome can settle it. An unsuccessful
+    // pickup leaves the guest's original paw intact.
   }, []);
 
   const receiveServing = useCallback((msg: ServingMessage) => {
     if (msg.type === "serving_denied") {
-      pending.current = false;
+      pending.current = null;
       return;
     }
     setSettings(msg.settings);
     const { id, order } = player.current;
     if (msg.collected?.owner === id && order?.id === msg.collected.id) patchLocal({ order: null });
     if (msg.guestId === id && msg.heldItem !== undefined) {
-      pending.current = false;
+      confirm();
       patchLocal({ heldItem: msg.heldItem, portionsLeft: msg.portionsLeft });
     }
-  }, [patchLocal, player]);
+  }, [confirm, patchLocal, player]);
 
   const moveServing = useCallback((action: Transfer) => {
     if (pending.current) return;
     if (shared.current) {
-      pending.current = true;
-      send(action);
+      pending.current = crypto.getRandomValues(new Uint32Array(3)).join("-");
+      send({ ...action, transferId: pending.current });
       return;
     }
 
@@ -51,5 +69,5 @@ export function useServings(
     });
   }, [player, send, settings, updateProfile]);
 
-  return { settings, resetSettings, receiveServing, moveServing, pending };
+  return { settings, resetSettings, disconnectServings, receiveServing, moveServing, pending };
 }

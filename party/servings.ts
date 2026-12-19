@@ -29,6 +29,22 @@ export function leaveOrder(settings: Settings, order: Order): Settings {
   return slot ? { ...settings, [slot]: { id: order.id, item: order.item } } : settings;
 }
 
+// Keep a serving in transit until its guest confirms delivery. A welcome
+// after a dropped socket carries the same inventory, including the handoff.
+export function handoffSlot(guestId: string) {
+  return "handoff:" + guestId;
+}
+
+export function beginHandoff(
+  settings: Settings, guestId: string, transferId: string, item: string | null, portionsLeft?: number,
+) {
+  const slot = handoffSlot(guestId);
+  // Bound abandoned handoffs if a guest closes the tab mid-transfer.
+  const outstanding = Object.keys(settings).filter((key) => key.startsWith("handoff:"));
+  if (outstanding.length >= 64) delete settings[outstanding[0]];
+  settings[slot] = { id: transferId, item: item ?? "", portionsLeft };
+}
+
 export function initialSettings(): Settings {
   const settings: Settings = {
     "coffee-left": { id: "tea", item: "Matcha Latte" },

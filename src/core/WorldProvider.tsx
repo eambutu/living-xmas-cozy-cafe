@@ -262,13 +262,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const selfId = selfPlayer.id;
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
 
-  const { settings, resetSettings, receiveServing, moveServing, pending } = useServings(
+  const { settings, resetSettings, disconnectServings, receiveServing, moveServing, pending } = useServings(
     localPlayer, patchLocal, applyProfile, sendSocket,
   );
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
-    if (!pending.current) reload(activeRoom.slug);
-  }, [activeRoom.slug, pending, reload]);
+    if (!connected || !pending.current) reload(activeRoom.slug);
+  }, [activeRoom.slug, connected, pending, reload]);
   const taste = useCallback((item: Consumable) => {
     if (!pending.current) takeBite(item);
   }, [pending, takeBite]);
@@ -394,7 +394,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       if (socketRef.current !== sock) return;
       if (welcomed) {
         if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
-        resetSettings();
+        disconnectServings();
       }
       welcomed = false;
       setConnected(false);
@@ -506,7 +506,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close();
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, resetSettings, receiveServing]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, resetSettings, disconnectServings, receiveServing]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -587,7 +587,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const switchRoom = useCallback(
     (slug: string) => {
       const destination = rooms.find((candidate) => candidate.slug === slug);
-      if (!destination || destination === room || pending.current) return;
+      if (!destination || destination === room || (connected && pending.current)) return;
       enterRoom(destination);
       // A reload in place must not follow a stale deep link back to the
       // first room. Preserve unrelated parameters such as the cafe style.
@@ -598,7 +598,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         window.history.replaceState(window.history.state, "", url);
       }
     },
-    [rooms, room, enterRoom, pending],
+    [rooms, room, enterRoom, connected, pending],
   );
 
   // Annotate chat with 3D spatial distance & clarity

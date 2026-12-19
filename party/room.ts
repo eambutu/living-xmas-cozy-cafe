@@ -1,4 +1,4 @@
-import { initialSettings, leaveOrder, readyOrder, transfer } from "./servings";
+import { beginHandoff, handoffSlot, initialSettings, leaveOrder, readyOrder, transfer } from "./servings";
 import {
   Server,
   routePartykitRequest,
@@ -348,11 +348,17 @@ export class CozyRoomServer extends Server<Env> {
         break;
       }
 
+      case "confirm_serving": {
+        const slot = handoffSlot(sender.id);
+        if (this.settings[slot]?.id === msg.transferId) delete this.settings[slot];
+        break;
+      }
       case "set_down":
       case "take_order":
       case "take_dish": {
         const player = this.players.get(sender.id);
-        if (!player || this.name !== "tavern" || !this.checkEventRateLimit(sender.id)) {
+        if (!player || this.name !== "tavern" || !this.checkEventRateLimit(sender.id) ||
+            typeof msg.transferId !== "string" || !KEY_RE.test(msg.transferId)) {
           this.send(sender, { type: "serving_denied" });
           return;
         }
@@ -363,6 +369,7 @@ export class CozyRoomServer extends Server<Env> {
           return;
         }
         this.settings = result.settings;
+        beginHandoff(this.settings, sender.id, msg.transferId, result.heldItem, result.portionsLeft);
         player.heldItem = result.heldItem;
         player.portionsLeft = result.portionsLeft;
         if (owner) owner.order = null;
