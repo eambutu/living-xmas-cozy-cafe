@@ -176,12 +176,16 @@ jobs:
           if-no-files-found: ignore
 
   build-and-smoke:
-    needs: [path-guardrail, build, smoke-test]
+    needs: [path-guardrail, fast-checks, build, smoke-test]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Verify build and smoke shards
         run: |
+          if [ "${{ needs.fast-checks.result }}" != "success" ]; then
+            echo "fast-checks=${{ needs.fast-checks.result }}"
+            exit 1
+          fi
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
             echo "Docs/markdown-only PR — build and WebGL smoke shards skipped."
             exit 0
