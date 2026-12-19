@@ -1,0 +1,98 @@
+# DESIGN.md — House Style for Living Xmas Cozy Cafe
+
+This document describes the **House Style** of **Living Xmas Cozy Cafe**: the proportions, materials, lighting, UI patterns, motion, and sound cues that make community-built rooms and interactables feel like one warm, cohesive winter world.
+
+---
+
+## 1. Philosophy — Guidance, Not Hard Rules
+
+`DESIGN.md` is **soft guidance**, not a set of strict constraints.
+
+* **Hard guardrails live in [`AGENTS.md`](./AGENTS.md)** (and are enforced by ESLint, `pnpm test:content`, and CI): locked paths, `@sdk`-only imports, security bans, slug rules, `< 3` dynamic `pointLight`s per room, and anti-griefing rules.
+* **House Style lives here**: use these defaults so new props, rooms, and overlays blend naturally with the Hearth & Mug Tavern—and bend or break them deliberately when a room has its own identity (a glowing retro **Backroom Arcade**, a crisp **Snowy Town Square**, a quiet greenhouse, etc.).
+* **Aim for warmth and readability** over realism. Every room should feel inviting within two seconds of stepping through its doorway.
+
+---
+
+## 2. 3D Modeling & World Craft
+
+### Coordinate System, Camera & Scale
+
+The world is **Y-up**, floor at **`y = 0`**, **`1 unit ≈ 1 meter`**, viewed from an elevated 3rd-person telephoto camera (`fov: 27`, offset around `[0, 8.4, 15.3]`). Design silhouettes to read clearly from slightly above and in front.
+
+| Reference | Measurement | Source / Notes |
+| --- | --- | --- |
+| Guest collision radius | `0.45 m` | Keep main walkways `≥ 1.2–1.8 m` wide and keep `spawnPosition` clear |
+| Guest head pivot / full height | `1.39 m` / `~1.9–2.2 m` | Ears, beanies, and hats top out near `2.2 m`; nameplate sits at `y = 2.68 m` |
+| Sofa cushion seat height | `0.64 m` | `seats[].height` for plush lounge seating (`SEAT_REACH = 1.35 m`) |
+| Coffee table top | `0.70–0.73 m` | Low enough to keep seated guests' faces visible |
+| Bistro chair / bar & window stool | `0.80 m` | Standard upright seating height |
+| Bistro tabletop | `1.00–1.05 m` | Pairs with `0.80 m` chairs |
+| Window ledge / back shelving | `1.11–1.18 m` | Good height for potted plants, mugs, and books |
+| Bar counter top | `1.22 m` | Pickup tray sits at `1.25–1.29 m` |
+| Portal doorway (`PortalMarker`) | `2.04 m W × 2.86 m H` | Door leaf `1.76 m × 2.58 m`; room walls `~6–8 m`, beams `4.6–5.25 m`, pendants `3.4–3.7 m` |
+| Tavern walkable floorplan | `13.6 m × 11.9 m` | `bounds: { minX: -6.8, maxX: 6.8, minZ: -5.8, maxZ: 6.12 }`, spawn `[0, 0, 0.65]` |
+
+Register solid furniture in `obstacles` (circles or rotated boxes) and sittable cushions in `seats` so guests slide smoothly around corners and hop cleanly onto furniture.
+
+### Geometry Style
+
+* **Chunky, tactile primitives**: Think *Animal Crossing* meets a Japanese–Korean winter *kissaten*. Favor rounded cushions (`RoundedBoxGeometry`), tapered cylinders/pots, spheres, toruses, and simple `LatheGeometry` mugs over razor-sharp boxes or noisy micro-detail.
+* **Readable silhouettes**: Give props clear visual hierarchy at `fov: 27`—thick table edges, plush armrests, cozy cup-and-saucer pairs, chunky books, and layered pine foliage.
+* **Procedural & lightweight**: Build from Three.js / R3F primitives and small procedural `CanvasTexture`s (parquet, brick, rugs, chalkboards) instead of external CDNs or large binary meshes. Batch repeated small shapes with `InstancedMesh` (see `src/content/rooms/tavern/model.tsx`) and ground furniture with soft dark floor shadow planes (`#301311`, `depthWrite: false`).
+
+### Materials, Color Palette & Lighting
+
+Favor **warm matte surfaces** (`MeshLambertMaterial`, or `MeshStandardMaterial` with high roughness—e.g. `0.74` on waxed wood floors, `0.93` on plush characters). Avoid harsh plastic specular shine or stark `#000000` / `#ffffff`.
+
+| Role | Hex Swatches | Typical Use |
+| --- | --- | --- |
+| Warm Woods | `#633826` Walnut · `#965334` Chestnut · `#cb8b51` Honey/Cedar | Paneling, beams, tabletops, stools, frames |
+| Aged Metal | `#ddaa58` Brass · `#a27342` Bronze | Foot rails, pendant stems, picture trim, knobs |
+| Cream & Plaster | `#fff9ed` Sunlit · `#fff3d7` Cream · `#f5c9b1` Evening · `#ca8366` Hearth | Walls, ceramics, menus, curtains |
+| Botanical Greens | `#305944` Pine · `#618040` / `#81934d` Matcha-Moss · `#91a586` Sage | Foliage, upholstery, evergreen sprigs, wreaths |
+| Cozy Accents | `#b13d35` / `#bf4240` Cranberry · `#cc623c` Terracotta | Pillows, holiday cushions, ornaments, terracotta pots |
+| Warm Glow | `#ffdc91` Lantern · `#ffbb67` Warm Bulb · `#ff9d4e` Hearth | Pendants, fairy lights, pastry case, fireplace |
+
+* **Chicago CT Day/Night Themes (`tavern/style.ts`)**: The Tavern automatically shifts on Chicago time (`America/Chicago`):
+  * **Sunlit Botanical Cafe (`morning`, 07:00–17:00 CT)**: Bright cream plaster (`#fff9ed`), pale oak & sage cushions, soft sunlight shafts, gentler point lights (`intensity: 4–5`).
+  * **Festive Hearth & Bakery (`holiday`, 17:00–07:00 CT)**: Terracotta walls (`#ca8366`), cranberry upholstery, falling snow outside, hearth & fairy-light glow (`intensity: 12`).
+  * **Lantern Kissaten (`evening`, manual preset)**: Warm evening plaster (`#f5c9b1`), matcha-moss sofas, paper lanterns.
+* **Light budget craft**: Stay under the hard `< 3` dynamic `pointLight`s per room limit by pairing warm ambient/hemisphere fill with unlit `MeshBasicMaterial` bulbs and additive radial gradient haze sprites (`AdditiveBlending`, `depthWrite: false`) for fairy lights, candles, and lanterns.
+
+---
+
+## 3. UI, HUD & 3D Labels
+
+### Calm, Canvas-First HUD & Overlays
+
+The 3D cafe is the hero; UI should stay quiet and out of the way.
+
+* **Keep chrome minimal**: Core HUD anchors a single compact room pill top-left, profile picker top-right, and a fading spatial chat pill bottom-left. Secondary settings (room list, chimes switch, cafe style, controls) live tucked inside the Menu popover—follow the same pattern in interactable overlays instead of cluttering the canvas.
+* **Parchment & warm-glass tokens** (for interactable `Overlay` components):
+  * Surface: `bg-[#fff6e4]/95` (or `#fff6e4`) with `backdrop-blur`, soft borders (`border-white/60` or `border-[#efd4af]`), `rounded-3xl` panels and `rounded-full` pills.
+  * Typography: `font-serif` for titles/headings, clean sans for body; warm espresso ink (`#452d21`) and muted cocoa secondary text (`#755d4d`).
+  * Primary buttons: pine green (`bg-[#325545] text-[#fff4d9] hover:bg-[#416b55]`); subtle secondary surfaces in warm sand (`#f2e4ca` / `#f3e2c8`).
+* **Mobile-friendly widths**: `HudOverlay` mounts interactable overlays inside a responsive sheet (`max-h-[min(100%,45dvh)]` bottom-aligned on mobile, `sm:max-w-[min(50vw,24rem)]` side-aligned on desktop). Verify your overlay at **`320px` and `390px`** widths (and short landscape viewports `≤ 500px` high): keep tap targets comfortable (`min-h-10`), avoid horizontal overflow, and apply `wrap-anywhere` to user-generated strings.
+
+### 2-Tier 3D World Labels
+
+World labels follow a strict visual hierarchy so real guests always stand out over props:
+
+1. **Tier 1 — Real Players (Highest prominence)**: Warm espresso pill (`bg-[#432619]/95 border-[#ffdda2] text-[13px] font-bold text-[#fff5df]`, `zIndexRange={[8, 6]}`) anchored at `y = 2.68 m`, with cream spatial chat bubbles (`bg-[#fff7df]`) above.
+2. **Tier 2 — World Objects & Portals (Quiet until near or hovered)**: Smaller, softer pill (`bg-[#38251e]/90 border-[#ffe4b4]/40 text-[11px] font-medium text-[#fff3d9]`, `zIndexRange={[3, 2]}`). Reuse `useWorldLabel()` (from `src/content/rooms/tavern/style.ts`) inside interactables so labels stay invisible at a distance, fade (`0.28 → 1`) and scale (`0.78 → 1`) smoothly as a guest walks within `interactionRadius` (or `4.2 m` for portals) or hovers with a mouse, and hide automatically while an overlay is open or when `SceneLabels` detects overlap with the local guest or HUD controls.
+
+---
+
+## 4. Motion & Microinteraction Sound
+
+### Motion
+
+* **Bouncy, friendly, non-jarring**: Characters use damped velocity, a two-hop trot with gentle squash-and-stretch, springy ears/tails via morph targets, soft heel puffs, and slow idle breathing/blinking (`CharacterModels.tsx`, `PlayerAvatar.tsx`). Ambient scenery uses slow rising steam and gentle candle/hearth flicker (`tavern/model.tsx`).
+* **Frame-rate independent & allocation-free**: Use `THREE.MathUtils.damp` or `1 - Math.exp(-delta * k)` inside `useFrame`, and hoist `Vector3` / `Matrix4` refs outside the loop—never allocate new Three.js objects per tick.
+* **Respect reduced motion**: Add `motion-reduce:transition-none` on animated UI pills/labels and avoid rapid flashing or strobing.
+
+### Sound
+
+* **Soft, procedural Web Audio**: Core notification chimes (`src/core/soundEffects.ts`) unlock only after a user gesture (`pointerdown` / `keydown` / `touchend`), synthesize gentle sine-wave notes with tiny gains (`0.003–0.017`), `8 ms` attack, exponential decay, and burst coalescing so overlapping events never blare.
+* **Opt-in & mute-respecting**: Core chimes honor the global **Notification chimes** toggle in the Cafe menu (`soundMuted`). Any interactable that adds music or sound effects (such as `record-player`) must **never autoplay on load**, start silent until the guest explicitly opts in, default to a gentle volume, expose an obvious mute/stop control, and close/dispose its `AudioContext` on unmount.
