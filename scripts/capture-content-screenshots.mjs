@@ -161,6 +161,21 @@ async function main() {
     interactables = allInteractables;
   }
 
+  const missingRooms = rooms.filter((slug) => !allRooms.includes(slug));
+  if (missingRooms.length > 0) {
+    throw new Error(
+      `Unknown room slug(s): ${missingRooms.join(", ")}. Available rooms: ${allRooms.join(", ") || "(none)"}.`,
+    );
+  }
+  const missingInteractables = interactables.filter(
+    (slug) => !allInteractables.includes(slug),
+  );
+  if (missingInteractables.length > 0) {
+    throw new Error(
+      `Unknown interactable slug(s): ${missingInteractables.join(", ")}. Available interactables: ${allInteractables.join(", ") || "(none)"}.`,
+    );
+  }
+
   const baseUrl = opts.baseUrl ?? `http://127.0.0.1:${opts.port}`;
   let serverChild = null;
 
