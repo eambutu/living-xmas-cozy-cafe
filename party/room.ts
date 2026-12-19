@@ -250,7 +250,7 @@ export class CozyRoomServer extends Server<Env> {
     }
     this.candles = next;
     if (action.kind !== "blow") {
-      clearTimeout(this.lighterReturn);
+      if (this.lighterReturn !== undefined) clearTimeout(this.lighterReturn);
       if (next.holder) {
         this.lighterReturn = setTimeout(() => {
           this.handleCandle(senderId, { kind: "return" });
