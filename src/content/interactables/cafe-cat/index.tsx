@@ -16,6 +16,7 @@ import {
 
 const NAMESPACE = "cafe-cat";
 const PURR_DURATION_MS = 2600;
+const MAX_PETTER_NAME_LENGTH = 40;
 
 type PetStyle = "head-pat" | "ear-scritch" | "chin-rub";
 
@@ -23,6 +24,38 @@ interface CatPetEvent {
   petterName: string;
   style: PetStyle;
   totalPets: number;
+}
+
+const VALID_PET_STYLES = new Set<PetStyle>([
+  "head-pat",
+  "ear-scritch",
+  "chin-rub",
+]);
+
+function parseCatPetEvent(payload: unknown): CatPetEvent | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  if (typeof record.petterName !== "string") return null;
+  const petterName = record.petterName.trim().slice(0, MAX_PETTER_NAME_LENGTH);
+  if (!petterName) return null;
+  if (
+    typeof record.style !== "string" ||
+    !VALID_PET_STYLES.has(record.style as PetStyle)
+  ) {
+    return null;
+  }
+  if (
+    typeof record.totalPets !== "number" ||
+    !Number.isFinite(record.totalPets) ||
+    record.totalPets < 0
+  ) {
+    return null;
+  }
+  return {
+    petterName,
+    style: record.style as PetStyle,
+    totalPets: Math.floor(record.totalPets),
+  };
 }
 
 interface CafeCatStats {
@@ -110,7 +143,10 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
 
   const [purrBanner, setPurrBanner] = useState<string | null>(null);
 
-  const handlePetEvent = useCallback((payload: CatPetEvent) => {
+  const handlePetEvent = useCallback((rawPayload: unknown) => {
+    const payload = parseCatPetEvent(rawPayload);
+    if (!payload) return;
+
     purrStartRef.current = performance.now();
     setPurrBanner(`Purr... (${payload.petterName})`);
 
@@ -123,7 +159,7 @@ function CafeCatMesh({ isNear, openOverlay }: InteractableComponentProps) {
     }, PURR_DURATION_MS);
   }, []);
 
-  useRoomEvent<CatPetEvent>(NAMESPACE, "pet", handlePetEvent);
+  useRoomEvent<unknown>(NAMESPACE, "pet", handlePetEvent);
 
   useEffect(() => {
     return () => {
@@ -389,12 +425,14 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
   const displayedTotal = Math.max(petStats.value.totalPets, liveTotal);
   latestTotalRef.current = displayedTotal;
 
-  const handleRoomPet = useCallback((payload: CatPetEvent) => {
+  const handleRoomPet = useCallback((rawPayload: unknown) => {
+    const payload = parseCatPetEvent(rawPayload);
+    if (!payload) return;
     setLastEvent(payload);
     setLiveTotal((prev) => Math.max(prev, payload.totalPets));
   }, []);
 
-  useRoomEvent<CatPetEvent>(NAMESPACE, "pet", handleRoomPet);
+  useRoomEvent<unknown>(NAMESPACE, "pet", handleRoomPet);
 
   const handlePet = (style: PetStyle) => {
     const nextTotal = latestTotalRef.current + 1;
