@@ -50,10 +50,10 @@ export function HudOverlay() {
   return (
     <div className="pointer-events-none fixed inset-0 z-50 flex flex-col justify-between p-3 text-[#452d21] sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="pointer-events-auto flex max-w-full flex-col items-start gap-2">
+        <div className="flex max-w-full flex-col items-start gap-2">
           <div
             title={activeRoom.description}
-            className="flex w-fit max-w-full items-center gap-2.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-4 pl-1.5 shadow-lg backdrop-blur"
+            className="pointer-events-auto flex w-fit max-w-full items-center gap-2.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-4 pl-1.5 shadow-lg backdrop-blur"
           >
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#325545] text-[#fff4d9]">
               <svg
@@ -80,7 +80,7 @@ export function HudOverlay() {
             </span>
           </div>
           {rooms.length > 1 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="pointer-events-auto flex flex-wrap gap-1.5">
               {rooms.map((r) => (
                 <button
                   key={r.slug}
@@ -101,7 +101,7 @@ export function HudOverlay() {
             href="https://github.com/eambutu/living-xmas-cozy-cafe"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-white/60 bg-[#fff6e4]/90 px-3 py-1.5 text-xs text-[#452d21] shadow-md backdrop-blur transition hover:bg-[#fff6e4] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e4b579] sm:rounded-full"
+            className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-2xl border border-white/60 bg-[#fff6e4]/90 px-3 py-1.5 text-xs text-[#452d21] shadow-md backdrop-blur transition hover:bg-[#fff6e4] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e4b579] sm:rounded-full"
           >
             <svg
               aria-hidden="true"
