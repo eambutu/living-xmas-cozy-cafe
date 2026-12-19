@@ -67,7 +67,8 @@ test("click a distant stool to walk over and sit with cocoa", async ({ page }) =
   const backrest = await project(page, [4.33, 1.416, 1.65]);
   await world.locator("canvas").hover({ position: backrest });
   await expect(world.getByRole("button", { name: "Sit" })).toHaveAttribute("data-target", "seat:east-right");
-  const stool = await project(page, [1.97, 0.8, -2.35]);
+  // Select the brass footrest below the seat, in front of the bar.
+  const stool = await project(page, [1.97, 0.27, -2.045]);
   await world.locator("canvas").click({ position: stool });
   const stand = page.getByRole("button", { name: /Stand up/ });
   const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });

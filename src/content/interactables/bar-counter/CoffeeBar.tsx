@@ -1,7 +1,7 @@
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
-import { brass, cream, cup, honey, pine, plant, red, stool, walnut } from "../../rooms/tavern/props";
+import { brass, cream, cup, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
 import { candle, sprig, wreath } from "../../rooms/tavern/decor";
-import { pickup, seats } from "./layout";
+import { pickup } from "./layout";
 import { drinks, pastries } from "./Treats";
 
 const enamel = "#d4e1c8",
@@ -119,7 +119,6 @@ function counter(m: Model) {
   m.add("cushion", "#63291e", [pickup.x, 1.25, pickup.z], [2.22, 0.061, 0.828]);
   m.add("cushion", brass, [pickup.x, 1.28, pickup.z], [2.15, 0.016, 0.768]);
   m.add("cushion", "#863a27", [pickup.x, 1.29, pickup.z], [2.09, 0.016, 0.701]);
-  for (const seat of seats) stool(m, seat.x, seat.z, oak ? "#769969" : red);
   shelving(m);
 }
 

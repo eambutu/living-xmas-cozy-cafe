@@ -7,7 +7,7 @@ export type Target = {
   label: string;
   nearby: boolean;
 } & (
-  | { kind: "seat"; seat: Seat }
+  | { kind: "seat"; seat: Seat; occupied: boolean }
   | { kind: "portal"; portal: PortalDefinition; built: boolean }
   | { kind: "object"; item: InteractableDefinition }
   | { kind: "pickup" }
@@ -56,11 +56,11 @@ export function interactionTargets(
   const guests = Object.values(others);
   const occupied = new Set(guests.map((guest) => guest.seatId));
   for (const seat of seats) {
-    if (occupied.has(seat.id) || seat.id === player.seatId) continue;
+    const taken = occupied.has(seat.id) || seat.id === player.seatId;
     add({
-      kind: "seat", id: "seat:" + seat.id, seat, label: "Sit",
+      kind: "seat", id: "seat:" + seat.id, seat, occupied: taken, label: "Sit",
       position: [seat.x, 0, seat.z],
-      nearby: !player.seatId && Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH,
+      nearby: !taken && !player.seatId && Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH,
     });
   }
   for (const portal of portals) {

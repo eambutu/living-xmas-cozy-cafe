@@ -82,7 +82,7 @@ export function LocalPlayerController() {
     if (trip) {
       velocity.set(0, 0);
       // Recheck availability on every step. Another guest may have sat down.
-      const target = targets.find((target) => target.kind === "seat" && target.seat === trip.seat);
+      const target = targets.find((target) => target.kind === "seat" && !target.occupied && target.seat === trip.seat);
       if (!target) {
         seatWalk.current = null;
       } else if (target.nearby) {

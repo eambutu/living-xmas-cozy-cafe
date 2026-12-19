@@ -631,6 +631,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     seatWalk.current = null;
     switch (target.kind) {
       case "seat": {
+        if (target.occupied) return;
         if (localPlayer.current.seatId) stand();
         const route = seatRoute(localPlayer.current.position, target.seat, floor);
         if (!route) return;

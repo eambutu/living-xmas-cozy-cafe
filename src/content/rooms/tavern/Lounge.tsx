@@ -1,9 +1,9 @@
 import { Scenery, usePainting, type Model } from "./model";
 import { kilim } from "./textiles";
 import { bonsai, candle, ficus, fireplace, library } from "./decor";
-import { book, brass, cream, cup, honey, pine, plant, red, stool, walnut } from "./props";
+import { book, brass, cream, cup, honey, pine, plant, red, walnut } from "./props";
 import {
-  alcove, chairOffset, coffeeTable as lowTable, cornerPlant, ledge, origin, plants,
+  alcove, coffeeTable as lowTable, cornerPlant, ledge, origin, plants,
   sofas, tables, tree as fir, windowStools,
 } from "./layout";
 
@@ -79,14 +79,6 @@ function bistro(m: Model) {
       [0.111, 0.064, 0.13],
       [0, 0, -0.27],
     );
-  for (const sign of [-1, 1]) {
-    m.group([sign * chairOffset, 0, 0], -sign * 1.47, () => {
-      stool(m, 0, 0, m.style === "morning" ? "#739568" : red);
-      for (let i = -2; i <= 2; i++)
-        m.rod(walnut, [i * 0.132, 0.64, -0.224], [i * 0.14, 1.403, -0.369], 0.037);
-      m.add("cushion", "#895033", [0, 1.416, -0.37], [0.78, 0.226, 0.101]);
-    });
-  }
 }
 
 function tree(m: Model) {
@@ -160,10 +152,7 @@ function lounge(m: Model) {
   if (m.style === "morning") m.group([-6.67, 1.18, -5.75], 0, () => bonsai(m));
   if (m.style === "evening") plant(m, -6.834, 1.18, -5.75, 0.89);
   plant(m, -5.21, 1.18, -5.76, 0.418, "#bf6844");
-  for (const { x, z } of windowStools) {
-    cup(m, x, 1.18, -5.79);
-    stool(m, x, z, "#875331");
-  }
+  for (const { x } of windowStools) cup(m, x, 1.18, -5.79);
   for (let x = -6.65; x < -1.8; x += 0.094) {
     for (const z of [-1.965, 1.865]) m.add("box", "#e7c69a", [x, 0.02, z], [0.05, 0.013, 0.166]);
   }

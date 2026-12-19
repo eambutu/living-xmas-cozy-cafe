@@ -49,7 +49,14 @@ function TargetModel({ target }: { target: Target }) {
     case "portal":
       return <PortalMarker targetExists={target.built} />;
     case "seat": {
-      const { height, rotationY, backrest } = target.seat;
+      const { height, rotationY, backrest, Component } = target.seat;
+      if (Component) {
+        return (
+          <ModuleErrorBoundary moduleSlug={target.seat.id} mode="3d">
+            <group rotation={[0, rotationY, 0]}><Component /></group>
+          </ModuleErrorBoundary>
+        );
+      }
       const radius = height < 0.75 ? 0.66 : 0.36;
       // Room furniture is instanced. Give each cushion its own hit volume.
       return (

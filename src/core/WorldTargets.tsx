@@ -47,7 +47,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   const [hover, setHover] = useState<string | null>(null);
   const timer = useRef<number>(undefined);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
-  const hovering = !paused && !!hover && targets.some((target) => target.id === hover);
+  const hovering = !paused && !!hover && targets.some(
+    (target) => target.id === hover && (target.kind !== "seat" || !target.occupied),
+  );
 
   function promote(id: string) {
     window.clearTimeout(timer.current);
@@ -67,6 +69,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
 
   return targets.map((target) => {
     const { id, position, kind } = target;
+    if (target.kind === "seat" && target.occupied) {
+      return target.seat.Component ? <group key={id} position={position}>{children(target)}</group> : null;
+    }
     const { anchor, radii, height = 0.05 } = placement(target);
     const promoted = hover === id;
     const ownsKey = target === primary;

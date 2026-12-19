@@ -1,4 +1,5 @@
 import type { Footprint, Seat, Vec3 } from "@sdk";
+import { BistroChair, WindowStool } from "./Seating";
 
 // The same axes place the instanced scenery, cushions and collision shapes.
 export const sofas = [
@@ -23,6 +24,7 @@ export const tree = { x: -6.78, z: -3.09, radius: 0.94 };
 export const cornerPlant = { x: 6.92, z: 0.25, radius: 0.52 };
 export const ledge = { x: -5.61, z: -5.781, width: 3.52, depth: 0.917 };
 export const windowStools = [-5.92, -4.51].map((x, i) => ({
+  Component: WindowStool,
   id: "window-" + i, x, z: -4.63, height: 0.8, rotationY: Math.PI, viewAngle: 0.69,
 }));
 export const plants = [
@@ -47,7 +49,7 @@ const chairs = tables.flatMap((table) =>
     ...offset(table, side * chairOffset, 0),
     height: 0.8,
     rotationY: table.rotationY - side * 1.47,
-    backrest: { width: 0.78, height: 0.73, depth: 0.12, setback: 0.32, tilt: -0.19 },
+    Component: BistroChair,
     viewAngle: -side * 0.35,
   })),
 );
