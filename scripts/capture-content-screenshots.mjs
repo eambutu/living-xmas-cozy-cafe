@@ -148,8 +148,20 @@ async function main() {
 
   if (opts.changed) {
     const changed = detectChangedContent();
-    rooms = [...new Set([...rooms, ...changed.rooms])];
-    interactables = [...new Set([...interactables, ...changed.interactables])];
+    rooms = [
+      ...new Set([
+        ...rooms,
+        ...changed.rooms.filter((slug) => allRooms.includes(slug)),
+      ]),
+    ];
+    interactables = [
+      ...new Set([
+        ...interactables,
+        ...changed.interactables.filter((slug) =>
+          allInteractables.includes(slug),
+        ),
+      ]),
+    ];
     if (rooms.length === 0 && interactables.length === 0) {
       console.log(
         "[screenshot:content] No changed content modules detected; capturing default tavern room.",
@@ -161,19 +173,21 @@ async function main() {
     interactables = allInteractables;
   }
 
-  const missingRooms = rooms.filter((slug) => !allRooms.includes(slug));
-  if (missingRooms.length > 0) {
-    throw new Error(
-      `Unknown room slug(s): ${missingRooms.join(", ")}. Available rooms: ${allRooms.join(", ") || "(none)"}.`,
+  if (!opts.baseUrl) {
+    const missingRooms = rooms.filter((slug) => !allRooms.includes(slug));
+    if (missingRooms.length > 0) {
+      throw new Error(
+        `Unknown room slug(s): ${missingRooms.join(", ")}. Available rooms: ${allRooms.join(", ") || "(none)"}.`,
+      );
+    }
+    const missingInteractables = interactables.filter(
+      (slug) => !allInteractables.includes(slug),
     );
-  }
-  const missingInteractables = interactables.filter(
-    (slug) => !allInteractables.includes(slug),
-  );
-  if (missingInteractables.length > 0) {
-    throw new Error(
-      `Unknown interactable slug(s): ${missingInteractables.join(", ")}. Available interactables: ${allInteractables.join(", ") || "(none)"}.`,
-    );
+    if (missingInteractables.length > 0) {
+      throw new Error(
+        `Unknown interactable slug(s): ${missingInteractables.join(", ")}. Available interactables: ${allInteractables.join(", ") || "(none)"}.`,
+      );
+    }
   }
 
   const baseUrl = opts.baseUrl ?? `http://127.0.0.1:${opts.port}`;
@@ -233,7 +247,17 @@ async function main() {
     }
   } finally {
     if (serverChild) {
-      serverChild.kill("SIGTERM");
+      if (process.platform === "win32" && serverChild.pid) {
+        try {
+          execSync(`taskkill /pid ${serverChild.pid} /T /F`, {
+            stdio: "ignore",
+          });
+        } catch {
+          // Process already exited
+        }
+      } else {
+        serverChild.kill("SIGTERM");
+      }
     }
   }
 }
