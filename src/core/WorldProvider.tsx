@@ -257,7 +257,11 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { disabled?: string[] } | null) => {
         if (active && data?.disabled) {
-          setDisabledSlugs(new Set(data.disabled));
+          const disabled = new Set(data.disabled);
+          setDisabledSlugs(disabled);
+          setActiveInteractableSlug((cur) =>
+            cur && disabled.has(cur) ? null : cur,
+          );
         }
       })
       .catch(() => {
