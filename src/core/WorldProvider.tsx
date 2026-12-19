@@ -29,15 +29,15 @@ const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
 
 const SWEATER_COLORS = [
-  "#b91c1c",
-  "#15803d",
-  "#1d4ed8",
-  "#b45309",
-  "#7e22ce",
-  "#0f766e",
+  "#b84137",
+  "#3e6955",
+  "#486785",
+  "#dc9042",
+  "#97435a",
+  "#387779",
 ];
 
-const HAT_COLORS = ["#991b1b", "#166534", "#92400e", "#3730a3", "#be123c"];
+const HAT_COLORS = ["#b33732", "#365f4d", "#d78d37", "#576786", "#a63946"];
 
 function randomFrom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
