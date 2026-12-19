@@ -1,6 +1,6 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import type { Scene } from "three";
-import type { ClientMessage, ServerMessage } from "../party/protocol";
+import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, EmoteMotion, emotes } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 
@@ -75,13 +75,11 @@ test("the picker animates the free paw, walking cancels early and room events ta
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect.poll(() => !!connection).toBe(true);
-  send({
-    type: "welcome", selfId: "me", recentChat: [], roomState: {},
-    players: { jun: {
-      id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d", avatarId: "snow-fox",
-      position: [2, 0, 1], rotationY: 0, role: null, heldItem: null, joinedAt: 1,
-    } },
-  });
+  const jun: PlayerState = {
+    id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d", avatarId: "snow-fox",
+    position: [2, 0, 1], rotationY: 0, role: null, heldItem: null, joinedAt: 1,
+  };
+  send({ type: "welcome", selfId: "me", recentChat: [], roomState: {}, players: { jun } });
   await page.waitForFunction(() => window.gestures.length > 2);
   // Give software WebGL a fixed 60 ms per rendered frame. A slow runner
   // must not finish the whole stretch while Playwright sends the walk key.
@@ -119,6 +117,8 @@ test("the picker animates the free paw, walking cancels early and room events ta
   expect(lowered!.time - raised.time).toBeLessThan(1500);
 
   send({ ...event, payload: "yawn", senderId: "me", timestamp: Date.now() });
+  // Jun waves immediately after their final step, before the next render.
+  send({ type: "player_updated", player: { ...jun, position: [2, 0, 1.2] } });
   send({ ...event, payload: "wave", senderId: "jun", timestamp: Date.now() });
   await page.waitForFunction(() => window.gestures.some((frame) => frame.remote > 1));
   await page.waitForFunction(() => window.gestures.at(-1)!.remote < 0.6);

@@ -88,7 +88,7 @@ function distance3D(a: Vec3, b: Vec3): number {
 
 type EventHandler = (
   payload: unknown,
-  meta: { senderId: string; timestamp: number },
+  meta: { senderId: string; timestamp: number; position?: Vec3 },
 ) => void;
 
 export interface WorldContextValue {
@@ -466,6 +466,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
               fn(msg.payload, {
                 senderId: msg.senderId,
                 timestamp: msg.timestamp,
+                position: present.get(msg.senderId)?.position,
               });
             }
           }
@@ -526,11 +527,11 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       const listeners = eventListenersRef.current.get(`${namespace}:${event}`);
       if (listeners) {
         for (const fn of listeners) {
-          fn(payload, { senderId: selfId, timestamp: Date.now() });
+          fn(payload, { senderId: selfId, timestamp: Date.now(), position: localPlayer.current.position });
         }
       }
     },
-    [selfId, sendSocket],
+    [selfId, sendSocket, localPlayer],
   );
 
   const subscribeNamespaceEvent = useCallback(

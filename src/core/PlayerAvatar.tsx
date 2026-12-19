@@ -29,8 +29,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
     phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, emote: new EmoteMotion(),
   }));
   const { subscribeNamespaceEvent } = useWorldContext();
-  useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId }) => {
-    if (senderId === player.id && isEmote(payload)) motion.emote.play(payload, performance.now());
+  useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
+    if (senderId !== player.id || !isEmote(payload)) return;
+    motion.emoteOrigin = position;
+    motion.emote.play(payload, performance.now());
   }), [subscribeNamespaceEvent, player.id, motion]);
 
   const puffs = useRef<THREE.Group>(null);
@@ -39,11 +41,14 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
   useFrame(({ clock }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
     const actor = root.current;
-    // Compare destinations, not the remaining interpolation from a remote
-    // guest's last step. They can wave as soon as they stop.
+    // The final step and a wave can arrive between frames. Ignore the
+    // destination already known when the wave arrived, even if React
+    // commits that position one frame later.
     const moved = target.x !== player.position[0] || target.z !== player.position[2];
-    target.set(...player.position);
-    motion.emote.update(performance.now(), moved && !seat);
+    target.fromArray(player.position);
+    const origin = motion.emoteOrigin;
+    const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
+    motion.emote.update(performance.now(), moved && !seat && !atOrigin);
     const transitioning = seat || motion.sit > 0.01;
     // A change of station is a jump across the bar. Interpolating that jump
     // would drag the guest through the counter, especially for other guests.

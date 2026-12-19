@@ -16,6 +16,7 @@ export interface Motion {
   bank: number;
   sit: number;
   emote: EmoteMotion;
+  emoteOrigin?: PlayerState["position"];
 }
 
 // Give the tips of ears, hats and tails some spring without unbatching
