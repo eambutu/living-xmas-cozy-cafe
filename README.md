@@ -28,7 +28,7 @@ flowchart LR
 1. **Fork & clone** the repo, then start the local world:
    ```bash
    pnpm install
-   pnpm dev:all   # Next.js on http://localhost:3000 + PartyKit on :1999
+   pnpm dev:all   # Next.js on http://localhost:3000 + PartyServer (Wrangler) on :1999
    ```
    Open `http://localhost:3000` in two browser tabs to test real-time multiplayer, WASD movement, spatial chat, and the claimable bar counter.
 
@@ -61,7 +61,7 @@ flowchart LR
 | `src/content/interactables/<slug>/index.tsx` | **Open (Auto-Approve Eligible)** | Community 3D props, mini-games, and overlays (`default export defineInteractable(...)`). Example: `bar-counter`. |
 | `src/sdk/` | **Locked** | Contributor API (`@sdk`) with typed room/interactable builders and multiplayer/persistence hooks. |
 | `src/core/` | **Locked** | React Three Fiber 3D engine, WASD controls, spatial chat attenuation, per-module error boundaries, and HUD. |
-| `party/` | **Locked** | PartyKit / PartyServer multiplayer WebSocket server (presence, spatial chat, rate-limited namespaced state & events). |
+| `party/` & `wrangler.toml` | **Locked** | PartyServer multiplayer WebSocket server on Cloudflare Workers & Durable Objects (presence, spatial chat, rate-limited namespaced state & events). |
 | `src/app/` & `supabase/` | **Locked** | Next.js App Router pages, sandboxed Supabase KV API (`/api/state/[namespace]/[key]`), and runtime kill-switch (`/api/kill-switch`). |
 | `scripts/`, `.github/`, `package.json` | **Locked** | Auto-discovery registry generator (`pnpm generate:content`), CI guardrails, and deployment workflows. |
 
@@ -79,8 +79,8 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 | `defineInteractable(config)` | Registers a 3D prop + optional 2D UI modal (`slug`, `roomSlug`, `title`, `promptLabel`, `position`, `interactionRadius`, `Component`, `Overlay`). |
 | `useWorld()` | Access `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`. |
 | `useSpatialChat()` | Access proximity-attenuated chat `{ messages, sendChat, hearingRadius }`. |
-| `useRoomLiveState<T>(ns, key, init)` | Real-time ephemeral room state via PartyKit (e.g., bartender claims, live orders, game turns). |
-| `useRoomEvent<T>(ns, event, fn)` / `useEmitRoomEvent(ns)` | Broadcast and subscribe to real-time PartyKit room events (e.g., reactions, chimes, serving drinks). |
+| `useRoomLiveState<T>(ns, key, init)` | Real-time ephemeral room state via PartyServer (e.g., bartender claims, live orders, game turns). |
+| `useRoomEvent<T>(ns, event, fn)` / `useEmitRoomEvent(ns)` | Broadcast and subscribe to real-time PartyServer room events (e.g., reactions, chimes, serving drinks). |
 | `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). |
 
 ---
@@ -90,10 +90,10 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 | Command | Description |
 | --- | --- |
 | `pnpm install` | Install dependencies |
-| `pnpm dev:all` | Run Next.js (`:3000`) and PartyKit (`:1999`) together |
+| `pnpm dev:all` | Run Next.js (`:3000`) and PartyServer via Wrangler (`:1999`) together |
 | `pnpm dev` | Run Next.js web app only (auto-runs `generate:content`) |
-| `pnpm dev:party` | Run PartyKit multiplayer server only |
-| `pnpm typecheck` | Regenerate content manifest and run `tsc --noEmit` |
+| `pnpm dev:party` | Run PartyServer multiplayer worker locally (`wrangler dev --port 1999`) |
+| `pnpm typecheck` | Regenerate content manifest and typecheck both Next.js and `party/tsconfig.json` |
 | `pnpm lint` | Run ESLint including `src/content/**` security rules |
 | `pnpm build` | Regenerate content manifest and run production Next.js build |
 | `pnpm test:smoke` | Run Playwright WebGL smoke test |
@@ -104,8 +104,8 @@ Copy `.env.example` to `.env.local` if you want to connect local dev to Supabase
 
 ## Architecture & Deployment
 
-- **Frontend & API (Vercel)**: Next.js 15 + React Three Fiber + Three.js + Tailwind CSS. Pushes to `main` deploy automatically to `https://living-xmas-cozy-cafe.vercel.app`. Configure `NEXT_PUBLIC_PARTYKIT_HOST`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `DISABLED_CONTENT_SLUGS`.
-- **Multiplayer (PartyKit / Cloudflare Durable Objects)**: `party/` runs room presence, spatial chat, and namespaced live state/events. Pushes to `main` touching `party/` auto-deploy via `.github/workflows/deploy-partykit.yml` (using `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, or `PARTYKIT_LOGIN` + `PARTYKIT_TOKEN`).
+- **Frontend & API (Vercel)**: Next.js 15 + React Three Fiber + Three.js + Tailwind CSS. Pushes to `main` deploy automatically to `https://living-xmas-cozy-cafe.vercel.app`. Configure `NEXT_PUBLIC_PARTYKIT_HOST` (your deployed Cloudflare Worker host, e.g. `living-xmas-cozy-cafe.<your-subdomain>.workers.dev`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `DISABLED_CONTENT_SLUGS`.
+- **Multiplayer (PartyServer / Cloudflare Workers & Durable Objects)**: `party/` and `wrangler.toml` run room presence, spatial chat, and namespaced live state/events. Add `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` to GitHub Actions secrets; pushes to `main` touching `party/` or `wrangler.toml` auto-deploy via `.github/workflows/deploy-partykit.yml` (`wrangler deploy`).
 - **Persistence (Supabase)**: Run `supabase/schema.sql` to back `/api/state/[namespace]/[key]` with durable JSON storage.
 - **Automated Review (Devin Review)**: Reads [`REVIEW.md`](./REVIEW.md), [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md), and [`CODEOWNERS`](./CODEOWNERS) directly from the repo to run `Cozy Vibe & Safety` checks and Autoapprover on safe community PRs.
 

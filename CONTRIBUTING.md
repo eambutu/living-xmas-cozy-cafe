@@ -10,7 +10,7 @@ Anyone on the Internet can expand **[living-xmas-cozy-cafe.vercel.app](https://l
 
 ```bash
 pnpm install
-pnpm dev:all   # Next.js on http://localhost:3000 + PartyKit on :1999
+pnpm dev:all   # Next.js on http://localhost:3000 + PartyServer (Wrangler) on :1999
 ```
 
 Open `http://localhost:3000` in two browser tabs to test real-time multiplayer, WASD movement, spatial chat, and interactables. No Supabase credentials are required locally—`usePersistentState` falls back to an in-memory store automatically.

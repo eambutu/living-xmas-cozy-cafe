@@ -4,11 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "pnpm run generate:content && next dev --port 3000",
-    "dev:party": "partykit dev --port 1999",
+    "dev:party": "wrangler dev --port 1999",
     "dev:all": "concurrently -n web,party -c cyan,magenta \"pnpm dev\" \"pnpm dev:party\"",
     "build": "pnpm run generate:content && next build",
     "start": "next start",
-    "typecheck": "pnpm run generate:content && tsc --noEmit",
+    "typecheck": "pnpm run generate:content && tsc --noEmit && tsc -p party/tsconfig.json --noEmit",
     "lint": "eslint .",
     "generate:content": "node scripts/generate-content-registry.mjs",
     "test:smoke": "playwright test"
@@ -18,12 +18,14 @@
     "@react-three/fiber": "^9.1.2",
     "@supabase/supabase-js": "^2.49.4",
     "next": "^15.3.0",
+    "partyserver": "^0.5.10",
     "partysocket": "^1.0.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.174.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261216.1",
     "@eslint/eslintrc": "^3.3.7",
     "@playwright/test": "^1.51.1",
     "@tailwindcss/postcss": "^4.1.0",
@@ -34,8 +36,8 @@
     "concurrently": "^9.1.2",
     "eslint": "^9.23.0",
     "eslint-config-next": "^15.3.0",
-    "partykit": "^0.0.115",
     "tailwindcss": "^4.1.0",
-    "typescript": "^5.8.2"
+    "typescript": "^5.8.2",
+    "wrangler": "^4.176.0"
   }
 }

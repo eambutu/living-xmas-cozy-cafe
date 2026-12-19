@@ -27,6 +27,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
+const PARTY_NAME = "cozy-room-server";
 
 const SWEATER_COLORS = [
   "#b84137",
@@ -122,7 +123,14 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     [disabledSlugs],
   );
 
-  const defaultRoom = rooms[0] ?? ALL_ROOMS[0];
+  const defaultRoom = useMemo(
+    () =>
+      rooms.find((r) => r.slug === "tavern") ??
+      rooms[0] ??
+      ALL_ROOMS.find((r) => r.slug === "tavern") ??
+      ALL_ROOMS[0],
+    [rooms],
+  );
   const [roomSlug, setRoomSlug] = useState<string>(
     defaultRoom?.slug ?? "tavern",
   );
@@ -235,6 +243,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
     const sock = new PartySocket({
       host: getPartyHost(),
+      party: PARTY_NAME,
       room: activeRoom.slug,
     });
     socketRef.current = sock;
