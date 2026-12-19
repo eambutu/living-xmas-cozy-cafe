@@ -447,6 +447,7 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
   useRoomEvent<unknown>(NAMESPACE, "pet", handleRoomPet);
 
   const handlePet = (style: PetStyle) => {
+    if (petStats.loading) return;
     const now = performance.now();
     if (now - lastPetAtRef.current < PET_COOLDOWN_MS) return;
     lastPetAtRef.current = now;
@@ -476,8 +477,9 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
         <div>
           <h2 className="text-base font-semibold">Cinnamon the Cafe Cat</h2>
           <p className="text-xs text-stone-400">
-            {displayedTotal.toLocaleString()}{" "}
-            {displayedTotal === 1 ? "pet" : "pets"} all-time by the hearth
+            {petStats.loading
+              ? "Loading all-time pets..."
+              : `${displayedTotal.toLocaleString()} ${displayedTotal === 1 ? "pet" : "pets"} all-time by the hearth`}
           </p>
         </div>
         <button
@@ -509,7 +511,7 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
           <button
             key={action.style}
             type="button"
-            disabled={coolingDown}
+            disabled={petStats.loading || coolingDown}
             onClick={() => handlePet(action.style)}
             className="cursor-pointer rounded-xl border border-amber-200/15 bg-stone-900/80 p-2.5 text-left transition hover:border-rose-400/60 hover:bg-stone-800/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
