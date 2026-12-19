@@ -29,7 +29,7 @@ import type {
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 import { buildFloor, findSeat, type Floor } from "./floor";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
-import { createChimes } from "./soundEffects";
+import { useTavernAudio } from "./useTavernAudio";
 import { isAvatarId } from "./avatars/catalog";
 import { useLocalPlayer } from "./useLocalPlayer";
 
@@ -169,7 +169,7 @@ function interactablesFor(room: RoomDefinition, disabled: Set<string>) {
   );
 }
 
-export function WorldProvider({ children }: { children: React.ReactNode }) {
+export function WorldProvider({ children, fireplace }: { children: React.ReactNode; fireplace: boolean }) {
   const [disabledSlugs, setDisabledSlugs] = useState<Set<string>>(new Set());
   const rooms = useMemo(
     () => ALL_ROOMS.filter((r) => !disabledSlugs.has(r.slug)),
@@ -258,7 +258,9 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
 
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const [soundMuted, setSoundMuted] = useState(false);
-  const chimes = useRef<ReturnType<typeof createChimes> | null>(null);
+  const sounds = useTavernAudio({
+    roomSlug: room?.slug, fireplace, soundMuted, selfPlayer, others, tasting, consumables,
+  });
 
   // Apply preferences after local defaults (including the legacy avatar key)
   // and before enterRoom restores any one-shot reload snapshot or joins.
@@ -266,12 +268,6 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
     const guest = profile.current ??= readGuestProfile();
     patchLocal(guest.appearance);
     setSoundMuted(guest.soundMuted ?? false);
-    const effects = createChimes();
-    chimes.current = effects;
-    return () => {
-      chimes.current = null;
-      effects.dispose();
-    };
   }, [patchLocal]);
 
   const { name, avatarId, color, hatColor } = selfPlayer;
@@ -410,8 +406,8 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           // The local client predicts motion and gestures. A delayed profile
           // echo must never rewind a walk, seat transition or bite.
           if (msg.player.id !== localPlayer.current.id) {
-            if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id) && !profile.current?.soundMuted) {
-              chimes.current?.play("arrival");
+            if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id)) {
+              sounds.current?.play("arrival");
             }
             present.set(msg.player.id, msg.player);
             setOthers((prev) => ({ ...prev, [msg.player.id]: msg.player }));
@@ -438,9 +434,9 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
           if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
           const listener = localPlayer.current;
           const speaker = present.get(message.senderId)?.position ?? message.position;
-          if (welcomed && message.senderId !== listener.id && !profile.current?.soundMuted &&
+          if (welcomed && message.senderId !== listener.id &&
               chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
-            chimes.current?.play("chat");
+            sounds.current?.play("chat");
           }
           setRawChat((prev) => [...prev.slice(-29), message]);
           break;
@@ -475,7 +471,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }) {
       socketRef.current = null;
       sock.close();
     };
-  }, [room, join, localPlayer, patchLocal, stand]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds]);
 
   const sendChat = useCallback(
     (text: string) => {
