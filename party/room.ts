@@ -327,7 +327,7 @@ export class CozyRoomServer extends Server<Env> {
 
         this.lastChatAt.set(sender.id, now);
         const chatMsg: SpatialChatMessage = {
-          id: `${now}-${sender.id.slice(0, 6)}`,
+          id: crypto.randomUUID(),
           senderId: sender.id,
           senderName: existing.name,
           text,
