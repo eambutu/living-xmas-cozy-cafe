@@ -43,11 +43,13 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   // Playable cabinets sound the coin when the round starts.
   async function startRound(name: string) {
     const dialog = page.getByRole("dialog", { name });
-    const lobby = dialog.getByRole("region", { name: "Cabinet lobby" });
-    await lobby.getByRole("button", { name: "Join", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: /^(Join|Start)$/ }).first()).toBeVisible();
+    const join = dialog.getByRole("button", { name: "Join", exact: true }).first();
+    if (await join.isVisible()) await join.click();
     await dialog.getByRole("button", { name: "Start", exact: true }).click();
-    // Cocoa Catch waits four seconds for a second player before starting solo.
-    await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible({ timeout: 12_000 });
+    const startSolo = dialog.getByRole("button", { name: "Start Solo", exact: true });
+    if (await startSolo.isVisible()) await startSolo.click();
+    await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible();
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
     // The game panel pans the camera away from the next mesh target.
