@@ -122,7 +122,10 @@ test("handles empty report directory cleanly with --allow-empty", () => {
         "--allow-empty",
         tmpDir,
       ],
-      { encoding: "utf8" },
+      {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
+      },
     );
     expect(stdout).toBe("");
   } finally {
@@ -183,7 +186,10 @@ test("marks missing reports when fewer than --expected-reports are present", () 
         "--title=Partial Run",
         tmpDir,
       ],
-      { encoding: "utf8" },
+      {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
+      },
     );
     expect(partialOut).toContain("Expected 3 Playwright report(s), found 1");
     expect(partialOut).not.toContain("No failed or flaky tests.");
