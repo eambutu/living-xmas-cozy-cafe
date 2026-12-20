@@ -27,7 +27,11 @@ for (const target of targets) {
     const canvas = page.getByTestId("world-canvas").locator("canvas");
     await expect(canvas).toBeVisible();
     const names = ["room:" + room];
-    if (item) names.push("interactable:" + slug);
+    if (item?.stations?.length) {
+      for (const station of item.stations) names.push("station:" + slug + "." + station.id);
+    } else if (item) {
+      names.push("interactable:" + slug);
+    }
     await page.waitForFunction(expected => expected.every(name => {
       const model = window.cafeScene?.getObjectByName(name);
       return model && model.children.length > 0;

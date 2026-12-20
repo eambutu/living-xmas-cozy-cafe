@@ -88,7 +88,9 @@ function TargetModel({ target }: { target: Target }) {
     case "station":
       return (
         <ModuleErrorBoundary moduleSlug={target.item.slug} mode="3d">
-          <target.station.Component />
+          <group name={"station:" + target.id}>
+            <target.station.Component />
+          </group>
         </ModuleErrorBoundary>
       );
     case "serving":
