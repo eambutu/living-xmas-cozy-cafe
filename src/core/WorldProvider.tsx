@@ -434,9 +434,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         }
         case "hearth_stoked": {
           if (!welcomed || clockOffset === undefined) break;
-          const stokedAt = msg.hearth.stokedAt + clockOffset;
+          const now = Date.now();
+          const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset);
           setHearth({ ...msg.hearth, stokedAt });
-          if (Date.now() - stokedAt < LANDING_MS) sounds.current?.play("stoke");
+          const elapsed = now - stokedAt;
+          if (elapsed < LANDING_MS) sounds.current?.play("stoke", elapsed);
           break;
         }
         case "player_joined":

@@ -6,6 +6,7 @@ import { haloOpacity, observeWorld, project } from "./world";
 declare global {
   interface Window {
     soundTrace: { loops: number; tones: number; bursts: number; level: number; active: number };
+    firstToneDelay?: number;
   }
 }
 
@@ -30,6 +31,7 @@ async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) 
     const trace = window.soundTrace = { loops: 0, tones: 0, bursts: 0, level: 0, active: 0 };
     const tone = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (at) {
+      if (at !== undefined) window.firstToneDelay ??= at - this.context.currentTime;
       tone.call(this, at);
       trace.tones++;
       trace.active++;
@@ -73,8 +75,8 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   let hearth = { stokedAt: now - 302_000, fromLevel: 1 };
   let connection: WebSocketRoute;
   let requests = 0;
-  function addLog() {
-    const next = stoke(hearth, now);
+  function addLog(delay = 0) {
+    const next = stoke(hearth, now - delay);
     if (!next) return;
     hearth = next;
     connection.send(JSON.stringify({ type: "hearth_stoked", hearth }));
@@ -100,7 +102,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
       }
       if (msg.type === "stoke") {
         requests++;
-        addLog();
+        addLog(requests === 1 ? 240 : 0);
       }
     });
   });
@@ -115,9 +117,11 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   await page.keyboard.press("e");
   await expect.poll(trace).toMatchObject({ loops: 1, tones: 2, bursts: 8 });
   const quiet = (await trace()).level;
+  // The first update reached this guest halfway through the toss.
+  expect(await page.evaluate(() => window.firstToneDelay)).toBeCloseTo(0.24, 1);
   await expect.poll(() => page.evaluate(() =>
-    window.cafeScene.getObjectByName("hearth-log")?.position.x)).toBeGreaterThan(1);
-  await advance(1450);
+    window.cafeScene.getObjectByName("hearth-log")?.position.x)).toBeCloseTo(0.545);
+  await advance(1210);
   await expect.poll(height).toBeGreaterThan(1);
   await expect.poll(light).toBeGreaterThan(8);
   await expect.poll(async () => (await trace()).level).toBeGreaterThan(quiet * 2);

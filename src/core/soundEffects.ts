@@ -151,7 +151,7 @@ export function createSoundEffects() {
   for (const event of gestures) window.addEventListener(event, unlock, true);
   document.addEventListener("visibilitychange", syncFire);
 
-  function play(kind: Sound) {
+  function play(kind: Sound, elapsedMs = 0) {
     if (!audible() || !context) return;
     const audio = context;
     const start = audio.currentTime;
@@ -199,8 +199,8 @@ export function createSoundEffects() {
         case "stoke": {
           if (distance === null) return;
           const near = 1 / (1 + (distance / 5) ** 2);
-          const land = LANDING_MS / 1000;
-          rustle(680, 0, land, 0.036 * near, 0.17);
+          const land = (LANDING_MS - elapsedMs) / 1000;
+          rustle(680, 0, land, 0.036 * near, Math.min(0.17, land / 2));
           note(156, land, 0.26, 0.044 * near, 74);
           note(244, land + 0.085, 0.16, 0.019 * near, 145);
           rustle(360, land, 0.19, 0.11 * near);
