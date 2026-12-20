@@ -67,7 +67,8 @@ async function roadmap() {
 
 async function load(): Promise<WorldFeed> {
   const [pulls, issues] = await Promise.all([
-    list("pulls?state=all&per_page=15&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull)).catch(() => null),
+    // Fetch a wider window, since untriaged PRs from the public are skipped.
+    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull).slice(0, 15)).catch(() => null),
     roadmap(),
   ]);
   return {

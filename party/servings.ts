@@ -1,5 +1,4 @@
-import surfaces from "../src/content/rooms/tavern/surfaces.json";
-import { gapSpots, sideSlots } from "../src/content/rooms/tavern/workspaces";
+import { gapSpots, sideSlots, tavernSurfaces as surfaces } from "./tavern-layout";
 import type { Activity, Order, PlayerState } from "./protocol";
 
 // Profiles may still carry legacy props. Only actual café recipes may
