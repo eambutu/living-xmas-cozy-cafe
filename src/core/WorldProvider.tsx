@@ -275,6 +275,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const serverNow = useCallback(() => serverOrigin.current === undefined
     ? Date.now()
     : serverOrigin.current + performance.now(), []);
+  // A welcome or join echo queued before sleep can arrive after the tab
+  // refresh, even when the browser reports a short round trip.
+  const syncServerTime = useCallback((utc: number, elapsed = performance.now()) => {
+    const origin = utc - elapsed;
+    if (Number.isFinite(origin) && (serverOrigin.current === undefined || origin > serverOrigin.current)) {
+      serverOrigin.current = origin;
+    }
+  }, []);
 
   // Refresh on return to the tab and within one minute while visible.
   useEffect(() => {
@@ -292,7 +300,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         // the existing uncached response, allowing for whole-second HTTP dates.
         const responseTime = Date.parse(response.headers.get("Date") ?? "");
         if (serverOrigin.current !== undefined && responseTime > serverNow() + 1000) {
-          serverOrigin.current = responseTime - performance.now();
+          syncServerTime(responseTime);
         }
         const disabled = new Set<string>(data.disabled);
         setDisabledSlugs(previous => {
@@ -313,7 +321,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       document.removeEventListener("visibilitychange", refresh);
       inFlight?.abort();
     };
-  }, [serverNow]);
+  }, [serverNow, syncServerTime]);
 
   const sendSocket = useCallback((msg: ClientMessage) => {
     const sock = socketRef.current;
@@ -581,7 +589,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           setRawChat(history);
           welcomed = true;
           if (msg.serverTime !== undefined) {
-            serverOrigin.current = msg.serverTime - performance.now();
+            syncServerTime(msg.serverTime);
             if (msg.hearth) {
               hearthOffset = Date.now() - msg.serverTime;
               setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + hearthOffset });
@@ -616,7 +624,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
             // estimate. Only refine UTC on a sub-second round trip.
             const received = performance.now();
             if (received - joinStarted < 1000) {
-              serverOrigin.current = msg.player.joinedAt - (joinStarted + received) / 2;
+              syncServerTime(msg.player.joinedAt, (joinStarted + received) / 2);
             }
             if (hearthOffset !== undefined) {
               const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
@@ -714,7 +722,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (text: string) => {

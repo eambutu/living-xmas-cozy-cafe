@@ -58,11 +58,12 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
   }));
   await observeWorld(page);
   let connection: WebSocketRoute;
+  const welcome = JSON.stringify({
+    type: "welcome", serverTime, selfId: "guest", players: {}, recentChat: [], roomState: {},
+  });
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     connection = socket;
-    socket.send(JSON.stringify({
-      type: "welcome", serverTime, selfId: "guest", players: {}, recentChat: [], roomState: {},
-    }));
+    socket.send(welcome);
   });
   await page.goto("/?style=0");
   await page.getByRole("button", { name: "Menu", exact: true }).click();
@@ -90,6 +91,10 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
   await (await refreshed).finished();
   await page.clock.fastForward(2_000);
   await expect(hud).toHaveText(/^Starry Night · 23:\d{2}$/, { timeout: 15_000 });
+  // A pre-sleep timestamp arriving after the refresh cannot rewind the sky.
+  connection!.send(welcome);
+  await page.clock.fastForward(2_000);
+  await expect(hud).toHaveText(/^Starry Night · 23:\d{2}$/);
   await expect.poll(() => lighting(page), { timeout: 15_000 }).toMatchObject({ stars: 1, rays: 0 });
 });
 
