@@ -42,11 +42,11 @@ export function createSoundEffects() {
   let fire: { gain: GainNode; source: AudioBufferSourceNode; stop: () => void } | undefined;
   let distance: number | null = null;
   let muted = true;
-  const active = new Set<() => void>();
+  const active = new Map<() => void, Sound | undefined>();
   const busyUntil = new Map<Sound, number>();
 
   function startSource(
-    source: AudioScheduledSourceNode, gain: GainNode, at: number, end?: number, filter?: BiquadFilterNode,
+    source: AudioScheduledSourceNode, gain: GainNode, at: number, end?: number, kind?: Sound, filter?: BiquadFilterNode,
   ) {
     function release() {
       source.onended = null;
@@ -65,7 +65,7 @@ export function createSoundEffects() {
     gain.connect(source.context.destination);
     try {
       source.start(at);
-      active.add(stop);
+      active.set(stop, kind);
       if (end !== undefined) source.stop(end);
     } catch (error) {
       if (active.has(stop)) stop();
@@ -75,9 +75,11 @@ export function createSoundEffects() {
     return stop;
   }
 
-  function stopAll() {
+  function stopAll(except?: Sound) {
     fire?.stop();
-    for (const stop of active) stop();
+    for (const [stop, kind] of active) {
+      if (!except || kind !== except) stop();
+    }
     fire = undefined;
     busyUntil.clear();
   }
@@ -174,7 +176,7 @@ export function createSoundEffects() {
       const oscillator = audio.createOscillator();
       oscillator.frequency.value = frequency;
       if (to !== frequency) oscillator.frequency.exponentialRampToValueAtTime(to, end);
-      startSource(oscillator, gain, at, end);
+      startSource(oscillator, gain, at, end, kind);
     }
 
     function rustle(hz: number, delay: number, duration: number, volume: number, attack = 0.01) {
@@ -186,7 +188,7 @@ export function createSoundEffects() {
       filter.type = "bandpass";
       filter.frequency.value = hz;
       filter.Q.value = 0.85;
-      startSource(source, gain, at, end, filter);
+      startSource(source, gain, at, end, kind, filter);
     }
 
     function clink(volume: number) {

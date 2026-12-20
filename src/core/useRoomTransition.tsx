@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { PortalDefinition, RoomDefinition, Vec3 } from "@/sdk/types";
+import { clampPosition, walk, type Floor } from "./floor";
+
+const FADE_MS = 230;
+const APPROACH_MS = 330;
+const STEP_MS = 300;
+
+interface Stride {
+  dx: number;
+  dz: number;
+  rotationY: number;
+  start: number;
+  progress: number;
+}
+
+export interface Passage {
+  from: RoomDefinition;
+  to: RoomDefinition;
+  delay: number;
+}
+
+type Pose = { position: Vec3; rotationY: number };
+type Move = (position: Vec3, rotationY: number, seatId?: null) => void;
+
+// Use the same collision slide and networked movement as walking by hand.
+function advance(stride: Stride, duration: number, position: Vec3, floor: Floor, move: Move) {
+  const t = Math.min(1, Math.max(0, (performance.now() - stride.start) / duration));
+  const progress = t * t * (3 - 2 * t);
+  const delta = progress - stride.progress;
+  if (delta > 0) {
+    const next = walk(position, stride.dx * delta, stride.dz * delta, floor);
+    move(next, stride.rotationY, t === 1 ? null : undefined);
+    stride.progress = progress;
+  }
+  return t === 1;
+}
+
+export function useRoomTransition(
+  room: RoomDefinition,
+  player: RefObject<Pose>,
+  floor: Floor,
+  commit: (passage: Passage) => Pose | null | false,
+  move: Move,
+) {
+  const [passage, setPassage] = useState<Passage | null>(null);
+  const approach = useRef<Stride | null>(null);
+  const step = useRef<Stride | null>(null);
+  const committed = useRef(false);
+
+  const start = useCallback((to: RoomDefinition, seated: boolean, portal?: PortalDefinition) => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const standMs = seated && !reduced ? 120 : 0;
+    approach.current = null;
+    if (portal && !reduced) {
+      const [x, , z] = player.current.position;
+      const [targetX, , targetZ] = clampPosition(portal.position, floor);
+      approach.current = {
+        dx: targetX - x, dz: targetZ - z,
+        rotationY: Math.atan2(portal.position[0] - x, portal.position[2] - z),
+        start: performance.now() + standMs, progress: 0,
+      };
+    }
+    step.current = null;
+    committed.current = false;
+    setPassage({ from: room, to, delay: standMs + (approach.current ? 250 : 0) });
+  }, [room, floor, player]);
+
+  const cross = useCallback(() => {
+    if (!passage || committed.current) return;
+    committed.current = true;
+    // The compositor can finish the fade between two slow WebGL frames.
+    // Send the remaining stride before detaching the departing socket.
+    if (approach.current && passage.from === room) {
+      advance(approach.current, APPROACH_MS, player.current.position, floor, move);
+    }
+    const arrival = commit(passage);
+    if (arrival === false) setPassage(null);
+    if (arrival && approach.current) {
+      const { rotationY } = arrival;
+      step.current = {
+        dx: Math.sin(rotationY) * 0.96, dz: Math.cos(rotationY) * 0.96,
+        rotationY, start: 0, progress: 0,
+      };
+    }
+  }, [commit, passage, room, player, floor, move]);
+
+  const cancel = useCallback((arrivalOnly = false) => {
+    step.current = null;
+    if (!arrivalOnly && !committed.current) setPassage(null);
+  }, []);
+
+  useEffect(() => {
+    if (!passage) return;
+    // Recover if a hidden tab, disabled CSS transitions or a lost WebGL
+    // context prevents transitionend or the destination's first frame.
+    const timer = window.setTimeout(() => {
+      if (room === passage.from) cross();
+      else {
+        step.current = null;
+        setPassage(null);
+      }
+    }, room === passage.from ? passage.delay + FADE_MS + 150 : 1500);
+    return () => window.clearTimeout(timer);
+  }, [passage, cross, room]);
+
+  const drive = useCallback((steering: boolean) => {
+    const { position } = player.current;
+    if (passage && room === passage.from) {
+      if (!committed.current && approach.current) advance(approach.current, APPROACH_MS, position, floor, move);
+      return true;
+    }
+    if (steering) step.current = null;
+    if (passage) {
+      // Called from the newly mounted scene, so the first rendered frame
+      // already has the destination's camera and the guest on the mat.
+      setPassage(null);
+      if (step.current) step.current.start = performance.now();
+      return false;
+    }
+    if (!step.current) return false;
+    if (advance(step.current, STEP_MS, position, floor, move)) step.current = null;
+    return true;
+  }, [passage, room, move, floor, player]);
+
+  const veil = (
+    <div
+      aria-hidden="true"
+      data-testid="room-veil"
+      className="pointer-events-none fixed inset-0 z-[60] transition-opacity ease-in-out"
+      style={{
+        background: "radial-gradient(ellipse at 50% 55%, #b97643, #633826 60%, #321b18)",
+        transitionDuration: FADE_MS + "ms",
+        transitionDelay: (passage?.delay ?? 0) + "ms",
+        opacity: passage ? 1 : 0,
+      }}
+      onTransitionEnd={cross}
+    />
+  );
+  return { start, drive, cancel, veil, departing: !!passage && room === passage.from };
+}

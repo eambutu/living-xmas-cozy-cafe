@@ -11,7 +11,7 @@ const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowle
 
 export function LocalPlayerController() {
   const {
-    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, stand,
+    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, stand, driveTransition, cancelTransition,
     activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, seatWalk, targets, interact,
   } = useWorldContext();
   const { camera, size } = useThree();
@@ -46,6 +46,7 @@ export function LocalPlayerController() {
       const key = e.key.toLowerCase();
       if (!DIRECTIONS.has(key)) return;
       e.preventDefault();
+      cancelTransition(true);
       if (localPlayer.current.seatId) stand();
       keys.add(key);
     };
@@ -64,7 +65,7 @@ export function LocalPlayerController() {
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
-  }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, seatWalk]);
+  }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, seatWalk, cancelTransition]);
 
   useFrame((_, delta) => {
     let dx = walkInput.current.x;
@@ -79,7 +80,11 @@ export function LocalPlayerController() {
     const dt = Math.min(delta, 0.075);
     if (steering || paused) seatWalk.current = null;
     const trip = seatWalk.current;
-    if (trip) {
+    const crossing = driveTransition(steering || paused);
+    if (crossing) {
+      velocity.set(0, 0);
+      wasWalking.current = true;
+    } else if (trip) {
       velocity.set(0, 0);
       // Recheck availability on every step. Another guest may have sat down.
       const target = targets.find((target) => target.kind === "seat" && !target.occupied && target.seat === trip.seat);
@@ -112,7 +117,7 @@ export function LocalPlayerController() {
         moveLocalPlayer(next, angle);
         wasWalking.current = true;
       }
-    } else if (!trip && wasWalking.current) {
+    } else if (!trip && !crossing && wasWalking.current) {
       if (!player.seatId) moveLocalPlayer(player.position, player.rotationY, null);
       wasWalking.current = false;
     }

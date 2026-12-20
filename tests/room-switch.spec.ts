@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Scene } from "three";
 import type { ClientMessage, Vec3 } from "../party/protocol";
 import { ALL_ROOMS } from "../src/core/generated-content";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { RoomDefinition } from "../src/sdk/types";
 
 interface Frame {
@@ -13,6 +14,7 @@ interface Frame {
   camera: Vec3;
   yaw: number;
   pitch: number;
+  veil: number;
 }
 
 declare global {
@@ -24,11 +26,12 @@ declare global {
 // At this aspect the follow camera uses its unscaled height and distance.
 test.use({ viewport: { width: 890, height: 500 } });
 
-test("a deep link, corner walk and seated room change land at spawn on the first frame", async ({ page }) => {
-  test.setTimeout(90_000);
-  const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
-  const arcade = ALL_ROOMS.find((room) => room.slug === "arcade")!;
+const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
+const arcade = ALL_ROOMS.find((room) => room.slug === "arcade")!;
+const tavernMat: Vec3 = [7.6 - 0.9, 0, -1.75];
+const arcadeMat: Vec3 = [-7.6 + 0.9, 0, -1.75];
 
+test.beforeEach(async ({ page }) => {
   // Read the transforms Three actually rendered. A settled screenshot or
   // socket position alone misses a one-frame ghost, glide or seated pose.
   await page.addInitScript(() => {
@@ -50,11 +53,15 @@ test("a deep link, corner walk and seated room change land at spawn on the first
           camera: camera.position.toArray(),
           yaw: camera.rotation.y,
           pitch: camera.rotation.x,
+          veil: Number(getComputedStyle(document.querySelector('[data-testid="room-veil"]')!).opacity),
         });
       };
     });
   });
+});
 
+test("a deep link uses spawn and menu switches from a corner or seat land on the paired mat", async ({ page }) => {
+  test.setTimeout(90_000);
   // Populate the first tavern visit, then withhold welcome in both rooms.
   // Leaving must clear remote players without help from the next socket.
   const joins: Vec3[] = [];
@@ -72,16 +79,16 @@ test("a deep link, corner walk and seated room change land at spawn on the first
     });
   });
 
-  async function checkSpawn(room: RoomDefinition, withVisitor = false) {
+  async function checkSpawn(room: RoomDefinition, position: Vec3, withVisitor = false) {
     await page.waitForFunction((slug) => window.roomFrames.at(-3)?.room === slug, room.slug);
     const frames = await page.evaluate(() => window.roomFrames.splice(0));
     if (joins.length === 1) expect(frames[0].room).toBe(arcade.slug);
-    const [x, y, z] = room.spawnPosition;
+    const [x, y, z] = position;
     for (const frame of frames.filter((frame) => frame.room === room.slug)) {
-      expect(frame.position).toEqual(room.spawnPosition);
-      expect(frame.facing).toBe(0);
+      expect(frame.position).toEqual(position);
+      expect(frame.facing).toBeCloseTo(-Math.sign(x) * Math.PI / 2);
       expect(frame.lift).toBe(0);
-      expect(frame.camera[0]).toBeCloseTo(x, 6);
+      expect(frame.camera[0]).toBeCloseTo(x - Math.sign(x) * 1.78, 6);
       expect(frame.camera[1]).toBeCloseTo(y + 8.4, 6);
       expect(frame.camera[2]).toBeCloseTo(z + 14.65, 6);
       expect(frame.yaw).toBe(0);
@@ -100,9 +107,13 @@ test("a deep link, corner walk and seated room change land at spawn on the first
   }
 
   await page.goto("/?room=arcade&style=1", { waitUntil: "domcontentloaded" });
-  await checkSpawn(arcade);
+  await checkSpawn(arcade, arcade.spawnPosition);
   await switchTo(tavern);
-  await checkSpawn(tavern, true);
+  await checkSpawn(tavern, tavernMat, true);
+  // Cross the aisle first to clear the sofa along the east wall.
+  await page.keyboard.down("a");
+  await page.waitForFunction(() => window.roomFrames.at(-1)!.position[0] < 0.5);
+  await page.keyboard.up("a");
   await page.keyboard.down("s");
   await page.waitForFunction((z) => window.roomFrames.at(-1)?.position[2] === z, tavern.bounds.maxZ);
   await page.keyboard.up("s");
@@ -112,34 +123,94 @@ test("a deep link, corner walk and seated room change land at spawn on the first
     .toEqual([tavern.bounds.maxX, 0, tavern.bounds.maxZ]);
   // Switch with a direction held to catch input leaking into the next room.
   await switchTo(arcade);
-  await checkSpawn(arcade);
+  await checkSpawn(arcade, arcadeMat);
   await page.keyboard.up("d");
 
   await page.keyboard.down("s");
-  await page.waitForFunction((z) => (window.roomFrames.at(-1)?.position[2] ?? 0) > z, arcade.spawnPosition[2]);
+  await page.waitForFunction((z) => (window.roomFrames.at(-1)?.position[2] ?? z) > z, arcadeMat[2]);
   await page.keyboard.up("s");
   const firstStep = await page.evaluate((z) =>
-    window.roomFrames.find((frame) => frame.position[2] !== z)!.position, arcade.spawnPosition[2]);
-  expect(firstStep[0]).toBe(arcade.spawnPosition[0]);
-  expect(firstStep[2] - arcade.spawnPosition[2]).toBeGreaterThan(0);
-  expect(firstStep[2] - arcade.spawnPosition[2]).toBeLessThan(0.35);
+    window.roomFrames.find((frame) => frame.position[2] !== z)!.position, arcadeMat[2]);
+  expect(firstStep[0]).toBe(arcadeMat[0]);
+  expect(firstStep[2] - arcadeMat[2]).toBeGreaterThan(0);
+  expect(firstStep[2] - arcadeMat[2]).toBeLessThan(0.35);
   await switchTo(tavern);
-  await checkSpawn(tavern);
+  await checkSpawn(tavern, tavernMat);
 
-  // Approach the bar stools. The diagonal toward the bistro table
-  // also puts the guestbook candle in reach of E.
-  await page.keyboard.down("d");
-  await page.keyboard.down("w");
+  // The stools are directly west of the arcade door.
+  await page.keyboard.down("a");
   const sit = page.getByRole("button", { name: "Sit", exact: true });
   await expect(sit).toBeVisible({ timeout: 15_000 });
   await expect(sit).toHaveAttribute("aria-keyshortcuts", "E");
-  await page.keyboard.up("d");
-  await page.keyboard.up("w");
+  await page.keyboard.up("a");
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
   await switchTo(arcade);
-  await checkSpawn(arcade);
-  await expect.poll(() => joins).toEqual(
-    [arcade, tavern, arcade, tavern, arcade].map((room) => room.spawnPosition),
-  );
+  await checkSpawn(arcade, arcadeMat);
+  await expect.poll(() => joins).toEqual([arcade.spawnPosition, tavernMat, arcadeMat, tavernMat, arcadeMat]);
+});
+
+test("walk through both doors, joining on the return mat and stepping into each room", async ({ page }) => {
+  const errors: string[] = [];
+  const messages: ClientMessage[][] = [];
+  page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.routeWebSocket(/\/parties\/cozy-room-server\//, (socket) => {
+    const visit: ClientMessage[] = [];
+    messages.push(visit);
+    socket.onMessage((raw) => visit.push(JSON.parse(String(raw))));
+  });
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript((key) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tavern", position: [5.95, 0, -1.75], rotationY: 0, name: "Maple",
+      color: "#387779", hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
+    }));
+  }, RELOAD_SNAPSHOT_KEY);
+  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  const enter = page.getByRole("button", { name: "Enter Backroom Arcade" });
+  await expect(enter).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+  // Dispatch both keys together so even a very slow GPU cannot finish
+  // the transition between Playwright calls.
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  });
+  await expect(page.getByTestId("room-veil")).toHaveCSS("transition-delay", "0s");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0");
+  await expect(enter).toBeVisible();
+
+  async function checkArrival(room: RoomDefinition, mat: Vec3, visit: number) {
+    await expect(page.getByRole("heading", { name: room.title })).toBeVisible();
+    await page.waitForFunction((slug) => {
+      const last = window.roomFrames.at(-1);
+      return last?.room === slug && last.veil === 0 && Math.abs(last.position[0]) < 5.75;
+    }, room.slug, { timeout: 15_000 });
+    const frames = await page.evaluate(() => window.roomFrames.splice(0));
+    const departure = visit === 1 ? tavern.bounds.maxX : arcade.bounds.minX;
+    expect(messages[visit - 1].at(-1)).toMatchObject({
+      type: "move", position: [expect.closeTo(departure), 0, expect.closeTo(mat[2])],
+    });
+    const arrival = frames.filter((frame) => frame.room === room.slug);
+    expect(arrival[0].veil).toBe(1);
+    expect(arrival[0].position).toEqual(mat);
+    const rotationY = -Math.sign(mat[0]) * Math.PI / 2;
+    for (const frame of arrival) {
+      expect(frame.facing).toBeCloseTo(rotationY);
+      expect(frame.position[2]).toBeCloseTo(mat[2]);
+      expect(frame.position[0] * Math.sign(mat[0])).toBeGreaterThan(5.7);
+    }
+    expect(messages[visit][0]).toMatchObject({ type: "join", position: mat, rotationY });
+    await expect.poll(() => messages[visit].at(-1)).toMatchObject({
+      type: "move", rotationY, position: [expect.closeTo(Math.sign(mat[0]) * 5.74), 0, expect.closeTo(mat[2])],
+    });
+    await page.screenshot({ path: `smoke-screenshots/arrival-${room.slug}.png` });
+  }
+
+  await page.keyboard.press("e");
+  await checkArrival(arcade, arcadeMat, 1);
+  await page.getByRole("button", { name: "Enter Back to Tavern" }).click();
+  await checkArrival(tavern, tavernMat, 2);
+  expect(errors).toEqual([]);
 });

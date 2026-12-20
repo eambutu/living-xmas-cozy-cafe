@@ -2,11 +2,24 @@ import { expect, test } from "@playwright/test";
 import { tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
-import { buildFloor, canStand, findSeat, followRoute, seatRoute, restorePosition, walk } from "../src/core/floor";
+import { buildFloor, canStand, doorwayArrival, findSeat, followRoute, seatRoute, restorePosition, walk } from "../src/core/floor";
 import type { Vec3 } from "../src/sdk/types";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const floor = buildFloor(tavern, ALL_INTERACTABLES.filter((item) => item.roomSlug === tavern.slug));
+
+test("return doors infer their wall, avoid obstacles and fall back when missing or blocked", () => {
+  const portal = { id: "return", targetRoomSlug: "garden", label: "Garden", position: [0, 0, 7] as Vec3 };
+  const room = { ...tavern, portals: [portal], obstacles: [{ x: 0, z: 5.9, radius: 0.2 }] };
+  const layout = buildFloor(room, []);
+  const arrival = doorwayArrival(room, "garden", layout)!;
+  expect(arrival.rotationY).toBe(Math.PI);
+  expect(canStand(arrival.position, layout)).toBe(true);
+  expect(arrival.position[2]).toBeGreaterThan(5);
+  expect(doorwayArrival(room, "elsewhere", layout)).toBeNull();
+  const blocked = buildFloor({ ...room, obstacles: [{ x: 0, z: 5.9, radius: 2 }] }, []);
+  expect(doorwayArrival(room, "garden", blocked)).toBeNull();
+});
 
 test("the cat and record player occupy the floor only while their plugins are active", () => {
   const withoutPlugins = buildFloor(tavern, []);
