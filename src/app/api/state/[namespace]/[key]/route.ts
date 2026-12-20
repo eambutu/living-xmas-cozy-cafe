@@ -122,6 +122,11 @@ function nextValue(namespace: string, key: string, value: unknown, stored: unkno
   return (value as Record<string, unknown>)[field] === count + 1 ? { [field]: count + 1 } : undefined;
 }
 
+// A replayed guestbook save keeps its version so other guests' pending signatures stay valid.
+function unchanged(value: unknown, stored: unknown) {
+  return stored != null && JSON.stringify(value) === JSON.stringify(stored);
+}
+
 export async function PUT(req: Request, context: Context) {
   const { namespace, key } = await context.params;
   if (!validParams(namespace, key)) return failure(400, "Invalid namespace or key");
@@ -148,6 +153,7 @@ export async function PUT(req: Request, context: Context) {
       if ((current?.updatedAt ?? null) !== version) return conflict();
       const value = nextValue(namespace, key, body.value, current?.value ?? null);
       if (value === undefined) return failure(400, "Invalid state change");
+      if (guarded && unchanged(value, current?.value)) return snapshot(current!.value, version, "memory");
       if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
       return snapshot(value, updatedAt, "memory");
     }
@@ -163,6 +169,7 @@ export async function PUT(req: Request, context: Context) {
     // The update below still matches this version, so the checked row is the one replaced.
     const value = nextValue(namespace, key, body.value, stored);
     if (value === undefined) return failure(400, "Invalid state change");
+    if (guarded && unchanged(value, stored)) return snapshot(stored, version, "supabase");
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");

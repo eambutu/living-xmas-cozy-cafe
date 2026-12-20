@@ -94,6 +94,9 @@ test("the guestbook only accepts one new page on top of the stored book", async 
     expect((await put(forged, state.version)).status()).toBe(400);
   }
   expect((await put({ entries: [page("Stale"), ...entries].slice(0, 40), totalSigned: totalSigned + 1 }, null)).status()).toBe(409);
+  const replay = await put(state.value, state.version);
+  expect(replay.status()).toBe(200);
+  expect(await replay.json()).toMatchObject({ version: state.version });
   expect(await read()).toEqual(state);
   await sign(state, "Third");
 });
