@@ -316,23 +316,6 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout summary script
-        uses: actions/checkout@v7
-        with:
-          sparse-checkout: scripts/summarize-playwright-results.mjs
-          sparse-checkout-cone-mode: false
-
-      - name: Download Playwright results
-        uses: actions/download-artifact@v8
-        continue-on-error: true
-        with:
-          pattern: playwright-results-*
-          path: downloaded-playwright-results
-
-      - name: Publish Playwright flake & failure summary
-        continue-on-error: true
-        run: node scripts/summarize-playwright-results.mjs --allow-empty --title="CI Guardrails Playwright Summary" downloaded-playwright-results
-
       - name: Verify build and smoke shards
         run: |
           if [ "${{ needs.fast-checks.result }}" != "success" ]; then
@@ -360,3 +343,24 @@ jobs:
             exit 1
           fi
           echo "Production build and all 3 WebGL smoke shards passed."
+
+      - name: Checkout summary script
+        if: always()
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/summarize-playwright-results.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Download Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: playwright-results-*
+          path: downloaded-playwright-results
+
+      - name: Publish Playwright flake & failure summary
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --allow-empty --title="CI Guardrails Playwright Summary" downloaded-playwright-results
