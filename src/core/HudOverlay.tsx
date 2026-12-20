@@ -176,6 +176,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
 export function HudOverlay(props: StyleControl) {
   const {
     activeRoom,
+    recoveringServing,
     roomInteractables,
     nowTick,
     spatialChat,
@@ -218,8 +219,12 @@ export function HudOverlay(props: StyleControl) {
       <RoomMenu {...props} />
       <CharacterPicker />
 
-      {/* Live Deploy Update Pill */}
-      {updateNotice && (
+      {recoveringServing && (
+        <div role="status" className="row-start-2 mt-2 justify-self-center rounded-full bg-[#fff6e4] px-3 py-2 text-xs shadow-lg">
+          Reconnecting to confirm your treat before leaving…
+        </div>
+      )}
+      {!recoveringServing && updateNotice && (
         <div
           role="status"
           aria-live="polite"

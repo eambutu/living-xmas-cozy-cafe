@@ -104,6 +104,7 @@ export interface WorldContextValue {
   selfPlayer: PlayerState;
   players: Record<string, PlayerState>;
   connected: boolean;
+  recoveringServing: boolean;
   spatialChat: SpatialChatEntry[];
   latestBubbleByPlayer: Record<string, SpatialChatEntry>;
   hearingRadius: number;
@@ -267,8 +268,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   );
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
-    if (!connected || !pending.current) reload(activeRoom.slug);
-  }, [activeRoom.slug, connected, pending, reload]);
+    if (!pending.current) reload(activeRoom.slug);
+  }, [activeRoom.slug, pending, reload]);
   const taste = useCallback((item: Consumable) => {
     if (!pending.current) takeBite(item);
   }, [pending, takeBite]);
@@ -587,7 +588,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const switchRoom = useCallback(
     (slug: string) => {
       const destination = rooms.find((candidate) => candidate.slug === slug);
-      if (!destination || destination === room || (connected && pending.current)) return;
+      if (!destination || destination === room || pending.current) return;
       enterRoom(destination);
       // A reload in place must not follow a stale deep link back to the
       // first room. Preserve unrelated parameters such as the cafe style.
@@ -598,7 +599,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         window.history.replaceState(window.history.state, "", url);
       }
     },
-    [rooms, room, enterRoom, connected, pending],
+    [rooms, room, enterRoom, pending],
   );
 
   // Annotate chat with 3D spatial distance & clarity
@@ -690,6 +691,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     selfPlayer,
     players,
     connected,
+    recoveringServing: !connected && !!pending.current,
     spatialChat,
     latestBubbleByPlayer,
     hearingRadius: HEARING_RADIUS,
