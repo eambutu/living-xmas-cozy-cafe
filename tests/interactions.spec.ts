@@ -308,7 +308,7 @@ test("E only enters the arcade when its nearby doorway prompt is visible", async
   await page.clock.resume();
   await page.keyboard.press("e");
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setViewportSize({ width: 800, height: 450 });
   await expect(door).toBeInViewport();
   await expect(door).toHaveCSS("visibility", "visible");
   await expect(door).toHaveCSS("opacity", "1", { timeout: 15_000 });

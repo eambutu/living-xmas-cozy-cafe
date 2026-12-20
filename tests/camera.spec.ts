@@ -66,7 +66,7 @@ test("sit and stand ease the table into and out of frame, and both guests see th
       };
       return frames;
     }, table);
-    await page.locator('[data-target="seat:east-right"]').click();
+    await page.locator('[data-target="seat:east-right"]').press("Enter");
     await page.waitForFunction((frames) => (frames.at(-1)?.error ?? 1) < 0.003, samples);
     expect(await samples.evaluate((frames) => frames.splice(0).some((f) => f.error > 0.02 && f.error < 0.2))).toBe(true);
     await page.mouse.move(40, 160);
@@ -117,11 +117,12 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
   await visit(page);
   const stand = page.getByRole("button", { name: /Stand up/ });
   const label = page.locator('[data-target="seat:east-right"]');
+  const { x, y } = await project(page, [4.33, 1.416, 1.65]);
+  await page.mouse.move(x, y);
   await label.hover();
   const box = (await label.boundingBox())!;
   await drag(page, box.x + box.width / 2, box.y + box.height / 2, 8, 0);
   await expect(stand).toBeHidden();
-  const { x, y } = await project(page, [4.33, 1.416, 1.65]);
   for (const dismissMenu of [true, false]) {
     if (dismissMenu) await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.mouse.move(x, y);

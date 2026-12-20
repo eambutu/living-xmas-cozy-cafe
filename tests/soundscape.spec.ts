@@ -221,7 +221,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await page.reload();
-  await page.getByRole("button", { name: /Sit$/ }).click();
+  await page.getByRole("button", { name: /Sit$/ }).press("Enter");
   await page.getByRole("button", { name: /Stand up$/ }).click();
   await order();
   await pickup();

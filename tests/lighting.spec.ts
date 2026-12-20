@@ -92,7 +92,7 @@ test("the Arcade wall switch dims the default fill and custom lamps for late gue
     await connectToParty(peer, worker.port);
     await enterArcade(peer, [-6.58, 0, -0.2]);
     await expect.poll(() => levels(peer), { timeout: 15_000 }).toEqual([0.3, 0, 0]);
-    await peer.locator('[data-target="light-switch"]').click();
+    await peer.locator('[data-target="light-switch"]').press("Enter");
     await expect.poll(() => levels(page), { timeout: 15_000 }).toEqual([0.55, 8.8, 9.2]);
   } finally {
     await worker.stop();

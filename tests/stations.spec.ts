@@ -171,10 +171,11 @@ for (const { name, position, verb, portion, slot } of [
     // Both aisle approaches are closer to the back coaster than the vacated setting.
     const setDown = page.getByRole("button", { name: "Set down " + name });
     await expect(setDown).toHaveAttribute("data-target", "setting:east-back");
-    await setDown.click();
+    // The projected button can fade during the sip. Keyboard activation stays available.
+    await setDown.press("Enter");
     await expect(action).toBeHidden();
     await expect.poll(saucers).toEqual({ surface: 0, coaster: 1, held: 0 });
-    await pickup.click();
+    await pickup.press("Enter");
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
     await action.click();
     await expect(action).toBeEnabled();
@@ -247,7 +248,7 @@ test("a pickup survives losing the connection before its confirmation", async ({
       if (message.type === "confirm_serving") confirmed = true;
     });
   });
-  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).press("Enter");
   await expect(page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" })).toBeEnabled({ timeout: 20_000 });
   await expect.poll(() => confirmed).toBe(true);
   expect(takes).toBe(1);
@@ -269,7 +270,7 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
       }
     });
   });
-  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).press("Enter");
   await page.getByRole("button", { name: "Leave treat behind" }).click();
   await expect(page.getByRole("button", { name: "Pick up Hot Cocoa" })).toHaveCount(0);
   await page.getByRole("button", { name: "Menu", exact: true }).click();
