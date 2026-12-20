@@ -42,7 +42,7 @@ function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
         value={time ?? "live"}
         onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
       >
-        <option value="live">Live Cycle (24m)</option>
+        <option value="live">Live (Chicago CT)</option>
         {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
         {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
       </select>

@@ -1,11 +1,28 @@
 import { createContext, useContext, type RefObject } from "react";
 import { MathUtils } from "three";
 
-export const CYCLE_MS = 24 * 60 * 1000;
+export const WORLD_TIME_ZONE = "America/Chicago";
 
-/** Unix timestamps keep all guests on the same cycle, independent of time zone. */
+const centralTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: WORLD_TIME_ZONE,
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+  hourCycle: "h23",
+});
+
+/** US Central wall-clock hour (0..24), DST-aware, driven by synced UTC so every guest sees the same sky. */
 export function worldHour(now = Date.now()) {
-  return (now % CYCLE_MS) / 60_000;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const part of centralTime.formatToParts(now)) {
+    if (part.type === "hour") hour = Number(part.value) % 24;
+    else if (part.type === "minute") minute = Number(part.value);
+    else if (part.type === "second") second = Number(part.value);
+  }
+  const ms = ((Math.floor(now) % 1000) + 1000) % 1000;
+  return hour + (minute + (second + ms / 1000) / 60) / 60;
 }
 
 export function parseWorldTime(value: string | null) {
@@ -26,7 +43,7 @@ export function worldPhase(hour: number) {
 export function worldTimeLabel(hour: number) {
   const minutes = Math.floor(hour * 60);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${worldPhase(hour)} · ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+  return `${worldPhase(hour)} · ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)} CT`;
 }
 
 const { clamp, smoothstep } = MathUtils;
