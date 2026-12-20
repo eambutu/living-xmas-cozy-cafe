@@ -4,7 +4,7 @@ import { useEffect, useRef, type PointerEvent } from "react";
 import { useWorldContext } from "./WorldProvider";
 
 export function WalkStick() {
-  const { walkInput, cancelTransition } = useWorldContext();
+  const { walkInput, autoWalk, cancelTransition } = useWorldContext();
   const knob = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -29,7 +29,10 @@ export function WalkStick() {
     const scale = length > 4 ? 1 / Math.max(length, 23) : 0;
     const x = dx * scale;
     const z = dz * scale;
-    if (scale) cancelTransition(true);
+    if (scale) {
+      cancelTransition(true);
+      autoWalk.current = null;
+    }
     walkInput.current = { x, z };
     knob.current.style.transform = `translate(${x * 20}px, ${z * 20}px)`;
   }
@@ -71,7 +74,7 @@ const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-cent
 
 export function PlayerActions() {
   const {
-    selfPlayer, primary, targets, interact, stand, seatWalk, nearestInteractable, activeInteractableSlug,
+    selfPlayer, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug, cancelTransition,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
@@ -87,7 +90,7 @@ export function PlayerActions() {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === "Escape") {
         cancelTransition();
-        seatWalk.current = null;
+        autoWalk.current = null;
         setActiveInteractableSlug(null);
         setActivePortalPrompt(null);
         if (e.target instanceof HTMLElement) e.target.blur();
@@ -114,7 +117,7 @@ export function PlayerActions() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, collectOrder, item, nearestInteractable,
-    primary, seatId, seatWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand, cancelTransition,
+    primary, seatId, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand, cancelTransition,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;

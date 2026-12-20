@@ -4,20 +4,96 @@ import { beginHandoff, initialSettings, leaveOrder, transfer, traySlots } from "
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { haloOpacity, observeWorld, project } from "./world";
 
-async function visit(page: Page, position: Vec3, connect: (socket: WebSocketRoute) => void = () => {}) {
+type Move = Extract<ClientMessage, { type: "move" }>;
+
+function recordMoves(moves: Move[]) {
+  return (socket: WebSocketRoute) => socket.onMessage((raw) => {
+    const message = JSON.parse(String(raw)) as ClientMessage;
+    if (message.type === "move") moves.push(message);
+  });
+}
+
+async function visit(page: Page, position: Vec3, connect: (socket: WebSocketRoute) => void = () => {}, seatId?: string) {
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", connect);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, position }) => {
+  await page.addInitScript(({ key, position, seatId }) => {
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position, rotationY: 0, name: "Maple",
+      roomSlug: "tavern", position, seatId, rotationY: 0, name: "Maple",
       color: "#387779", hatColor: "#97435a", avatarId: "honey-bear",
       heldItem: null, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, position });
+  }, { key: RELOAD_SNAPSHOT_KEY, position, seatId });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
   return page.getByTestId("world-canvas").locator("canvas");
+}
+
+const machinePoint: Vec3 = [1.86, 2.1, -5.72];
+const cupboardPoint: Vec3 = [6, 1.78, -3.24];
+
+for (const { station, point, x, z, yaw, item, action } of [
+  { station: "Espresso machine", point: machinePoint, x: 2.03, z: -5.01, yaw: 0.13, item: "Hot Cocoa", action: "Sip" },
+  { station: "Pastry cupboard", point: cupboardPoint, x: 5.456, z: -1.9, yaw: 0, item: "Butter Croissant", action: "Eat" },
+]) {
+  test("walk from spawn and face the " + station + " before ordering", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 540 });
+    const moves: Move[] = [];
+    const canvas = await visit(page, [0, 0, 0.65], recordMoves(moves));
+    const menu = page.getByRole("dialog", { name: station });
+    await canvas.click({ position: await project(page, point) });
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 0);
+    await expect(menu).toBeHidden();
+    await expect(menu).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => moves.at(-1)?.seatId).toBeNull();
+    const final = moves.at(-1)!;
+    expect(moves.length).toBeGreaterThan(2);
+    expect(final.position[0]).toBeCloseTo(x, 2);
+    expect(final.position[2]).toBeCloseTo(z, 2);
+    expect(Math.cos(final.rotationY - yaw)).toBeCloseTo(-1);
+    await page.waitForFunction(({ x, z, yaw }) => {
+      const guest = window.cafeScene.getObjectByName("local-player")!;
+      return Math.hypot(guest.position.x - x, guest.position.z - z) < 0.01 &&
+        Math.cos(guest.rotation.y - yaw) < -0.99;
+    }, { x, z, yaw });
+    await menu.getByRole("button", { name: item }).click();
+    await expect(page.getByRole("button", { name: new RegExp("^" + action + " " + item) })).toBeVisible({ timeout: 10_000 });
+    expect(moves.at(-1)).toEqual(final);
+  });
+}
+
+test("leave a bar stool before walking to the cupboard", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  const moves: Move[] = [];
+  const seat = "bar-counter.stool-1";
+  const canvas = await visit(page, [2.6, 0, -1.4], recordMoves(moves), seat);
+  const stand = page.getByRole("button", { name: /Stand up/ });
+  await expect(stand).toBeVisible();
+  await canvas.click({ position: await project(page, cupboardPoint) });
+  await expect(stand).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Pastry cupboard" })).toBeVisible({ timeout: 20_000 });
+  expect(moves[0].seatId).toBe(seat);
+  expect(moves[1]).toMatchObject({ seatId: null, position: [2.6, 0, -1.4] });
+  expect(moves.length).toBeGreaterThan(3);
+});
+
+for (const key of ["w", "Escape"]) {
+  test(key + " cancels a walk to the machine", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 540 });
+    const moves: Move[] = [];
+    const canvas = await visit(page, [0, 0, 0.65], recordMoves(moves));
+    await canvas.click({ position: await project(page, machinePoint) });
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 0);
+    await page.keyboard.press(key);
+    await expect.poll(() => moves.at(-1)?.seatId).toBeNull();
+    const stopped = moves.at(-1)!;
+    expect(stopped.position[2]).toBeGreaterThan(-4);
+    await page.evaluate(async () => {
+      for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
+    });
+    expect(moves.at(-1)).toEqual(stopped);
+    await expect(page.getByRole("dialog", { name: "Espresso machine" })).toBeHidden();
+  });
 }
 
 test("the machine starts empty, brews on E and hands over a hot drink", async ({ page }) => {
@@ -44,7 +120,7 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
   await page.screenshot({ path: "smoke-screenshots/machine-brewing.png" });
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toBeVisible();
   await expect.poll(mug).toBe(false);
-  await canvas.click({ position: await project(page, [1.86, 2.1, -5.72]) });
+  await canvas.click({ position: await project(page, machinePoint) });
   await expect(menu).toBeVisible();
 });
 
@@ -52,7 +128,7 @@ test("the glass case opens on click and swings out to hand over a pastry", async
   const canvas = await visit(page, [5.01, 0, -2.15]);
   await expect(page.getByRole("button", { name: "Take pastry" })).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "pastry-cupboard")).toBe(1);
-  await canvas.click({ position: await project(page, [6, 1.78, -3.24]) });
+  await canvas.click({ position: await project(page, cupboardPoint) });
   const menu = page.getByRole("dialog", { name: "Pastry cupboard" });
   await expect(menu.getByRole("button", { name: "Matcha Scone" })).toBeVisible();
   await expect(menu.getByRole("button", { name: "Chestnut Mont Blanc" })).toBeVisible();
@@ -64,23 +140,37 @@ test("the glass case opens on click and swings out to hand over a pastry", async
   await page.waitForFunction(() => window.cafeScene.getObjectByName("cupboard-door")!.rotation.x === 0);
 });
 
-for (const { name, position, verb, portion } of [
-  { name: "Butter Croissant", position: [2.94, 0, 1.21], verb: "Eat", portion: "bites" },
-  { name: "Hot Cocoa", position: [1.42, 0, 1.84], verb: "Sip", portion: "sips" },
+for (const { name, position, verb, portion, slot } of [
+  { name: "Butter Croissant", position: [2.94, 0, 1.21], verb: "Eat", portion: "bites", slot: "east-right" },
+  { name: "Hot Cocoa", position: [1.42, 0, 1.84], verb: "Sip", portion: "sips", slot: "east-left" },
 ] as const) {
   test("pick up, taste and set down " + name, async ({ page }) => {
     await visit(page, [...position]);
+    const saucers = () => page.evaluate((slot) => {
+      const count = (id: string) => window.cafeScene.getObjectByName(id)?.getObjectsByProperty("name", "saucer").length ?? 0;
+      return { surface: count("setting:" + slot), held: count("local-player") };
+    }, slot);
+    await expect.poll(saucers).toEqual({ surface: 1, held: 0 });
     const pickup = page.getByRole("button", { name: "Pick up " + name });
     await expect(pickup).toHaveAttribute("aria-keyshortcuts", "E");
     await page.keyboard.press("e");
     const action = page.getByRole("button", { name: new RegExp("^" + verb + " " + name) });
     await expect(action).toBeEnabled();
+    await expect.poll(saucers).toEqual({ surface: 0, held: 1 });
+    await page.screenshot({ path: `smoke-screenshots/held-${slot}.png` });
     await page.keyboard.press("f");
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
     await page.getByRole("button", { name: "Set down " + name }).click();
     await expect(action).toBeHidden();
+    await expect.poll(saucers).toEqual({ surface: 1, held: 0 });
     await pickup.click();
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
+    await action.click();
+    await expect(action).toBeEnabled();
+    await expect.poll(saucers).toEqual({ surface: 0, held: 1 });
+    await action.click();
+    await expect(action).toBeHidden();
+    await expect.poll(saucers).toEqual({ surface: 0, held: 0 });
   });
 }
 

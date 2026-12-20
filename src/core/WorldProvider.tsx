@@ -25,11 +25,10 @@ import type {
   InteractableDefinition,
   PortalDefinition,
   RoomDefinition,
-  Seat,
   SpatialChatEntry,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
-import { buildFloor, doorwayArrival, seatRoute, type Floor } from "./floor";
+import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useTavernAudio } from "./useTavernAudio";
@@ -45,6 +44,8 @@ const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
 const AUDIBILITY_THRESHOLD = 0.05;
 const PARTY_NAME = "cozy-room-server";
+
+type InteractionWalk = { targetId: string; route: Vec3[]; floor: Floor };
 
 const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
 
@@ -137,7 +138,7 @@ export interface WorldContextValue {
   primary: Target | null;
   hint: Target | null;
   interact: (target: Target) => void;
-  seatWalk: React.RefObject<{ seat: Seat; route: Vec3[] } | null>;
+  autoWalk: React.RefObject<InteractionWalk | null>;
   stand: () => void;
   setWorking: (item: InteractableDefinition, working: boolean) => void;
   consumables: Map<string, Consumable>;
@@ -364,13 +365,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
   }, [roomReady, name, avatarId, outfit, color, hatColor, soundMuted]);
 
-  const seatWalk = useRef<{ seat: Seat; route: Vec3[] } | null>(null);
+  const autoWalk = useRef<InteractionWalk | null>(null);
 
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
   const enterRoom = useCallback((destination: RoomDefinition, snapshot?: ReloadSnapshot | null, from?: string) => {
     socketRef.current = null;
-    seatWalk.current = null;
+    autoWalk.current = null;
     walkInput.current = { x: 0, z: 0 };
     const layout = buildFloor(destination, interactablesFor(destination, disabledSlugs));
     const arrival = from ? doorwayArrival(destination, from, layout) : null;
@@ -681,7 +682,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const switchRoom = useCallback((slug: string, portal?: PortalDefinition) => {
     const destination = rooms.find((candidate) => candidate.slug === slug);
     if (!destination || destination === room || departing || pending.current) return;
-    seatWalk.current = null;
+    autoWalk.current = null;
     // Menu travel has no approach. Keep the seat until the switch commits
     // so Escape during the fade leaves the guest seated.
     const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
@@ -753,7 +754,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
     cancelTransition(true);
-    seatWalk.current = null;
+    autoWalk.current = null;
     switch (target.kind) {
       case "firewood":
         addFirewood();
@@ -773,13 +774,24 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         }
         break;
       }
-      case "seat": {
-        if (target.occupied) return;
+      case "seat":
+      case "station": {
+        if (target.kind === "seat" && target.occupied) return;
         if (localPlayer.current.seatId) stand();
-        const route = seatRoute(localPlayer.current.position, target.seat, floor);
+        const { position } = localPlayer.current;
+        const route = target.kind === "seat"
+          ? seatRoute(position, target.seat, floor)
+          : stationRoute(position, target.spot, floor);
         if (!route) return;
-        if (route.length) seatWalk.current = { seat: target.seat, route };
-        else sit(target.seat);
+        if (route.length) {
+          autoWalk.current = { targetId: target.id, route, floor };
+        } else if (target.kind === "seat") {
+          sit(target.seat);
+        } else {
+          const facing = Math.atan2(target.position[0] - position[0], target.position[2] - position[2]);
+          moveLocalPlayer(position, facing, null);
+          setActiveInteractableSlug("bar-counter", target.section);
+        }
         break;
       }
       case "portal":
@@ -789,16 +801,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       case "object":
         setActiveInteractableSlug(target.item.slug);
         break;
-      case "station":
-        setActiveInteractableSlug("bar-counter", target.section);
-        break;
       case "serving":
         if (target.action) moveServing(target.action);
         break;
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
-    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, departing, cancelTransition,
+    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer, departing, cancelTransition,
   ]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.
@@ -843,7 +852,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     primary,
     hint,
     interact,
-    seatWalk,
+    autoWalk,
     stand,
     setWorking,
     consumables,

@@ -181,6 +181,21 @@ function gingerbread(m: Model, left: number) {
   }
 }
 
+export function Saucer() {
+  return (
+    <group name="saucer">
+      <mesh position={[0, 0.02, 0]} castShadow>
+        <cylinderGeometry args={[0.315, 0.22, 0.04, 32]} />
+        <meshStandardMaterial color={cream} />
+      </mesh>
+      <mesh position={[0, 0.041, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.285, 0.009, 6, 32]} />
+        <meshStandardMaterial color={brass} />
+      </mesh>
+    </group>
+  );
+}
+
 function recipe(
   name: string,
   note: string,
@@ -199,7 +214,16 @@ function recipe(
       </>
     );
   }
-  return { name, note, kind, build, height, liquid, glaze, portions: 3, Component: Treat };
+  // The avatar pivots about the treat while sipping or taking a bite.
+  function HeldTreat({ remaining }: { remaining: number }) {
+    return (
+      <group scale={0.9}>
+        <group position={[0, -height - 0.04, 0]}><Saucer /></group>
+        <Treat remaining={remaining} />
+      </group>
+    );
+  }
+  return { name, note, kind, build, height, liquid, glaze, portions: 3, Component: HeldTreat, Treat };
 }
 
 function drink(name: string, note: string, glaze: string, liquid: string) {

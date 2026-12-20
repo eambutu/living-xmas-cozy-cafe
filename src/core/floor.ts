@@ -210,9 +210,23 @@ function clearSegment(start: Vec3, end: Vec3, floor: Floor) {
   return true;
 }
 
-// Plan only on click. Search for a clear approach to the cushion, never a
-// path through its collider. Keep the route in reverse order for pop().
 export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
+  return planRoute(start, floor, ([x, , z]) => Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH);
+}
+
+// A station needs an exact standing spot. Join it from a nearby grid cell
+// with the same short, collision-checked segment used between cells.
+export function stationRoute(start: Vec3, spot: Vec3, floor: Floor) {
+  if (!canStand(spot, floor)) return null;
+  const route = planRoute(start, floor, (point) =>
+    Math.hypot(point[0] - spot[0], point[2] - spot[2]) <= 0.3 && clearSegment(point, spot, floor),
+  );
+  if (route && (start[0] !== spot[0] || start[2] !== spot[2])) route.unshift(spot);
+  return route;
+}
+
+// Plan only on click. Keep the route in reverse order for pop().
+function planRoute(start: Vec3, floor: Floor, reached: (point: Vec3) => boolean) {
   type Step = { point: Vec3; previous?: Step };
   const queue: Step[] = [{ point: start }];
   const seen = new Set(["0,0"]);
@@ -220,7 +234,7 @@ export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
   const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
   for (const step of queue) {
     const [x, y, z] = step.point;
-    if (Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH) {
+    if (reached(step.point)) {
       const route: Vec3[] = [];
       for (let node = step; node.previous; node = node.previous) route.push(node.point);
       return route;
