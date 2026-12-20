@@ -76,6 +76,8 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   await page.screenshot({ path: "smoke-screenshots/menu-desktop.png" });
   await chimes.click();
   await expect.poll(readProfile).toEqual({ ...saved, soundMuted: false });
+  // The open Controls list must leave chat clickable on short screens.
+  await page.setViewportSize({ width: 1280, height: 640 });
   await page.getByLabel("Spatial chat").click();
   await expect(panel).toBeHidden();
   expect(errors).toEqual([]);

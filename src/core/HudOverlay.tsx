@@ -93,7 +93,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
         <section
           id="cafe-menu"
           aria-label="Cafe menu"
-          className="pointer-events-auto absolute top-full left-0 mt-2 max-h-[calc(100dvh-96px)] w-[min(328px,calc(100vw-24px))] space-y-3 overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-4 text-sm shadow-xl backdrop-blur"
+          className="pointer-events-auto absolute top-full left-0 mt-2 max-h-[calc(100dvh-152px)] w-[min(328px,calc(100vw-24px))] space-y-3 overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-4 text-sm shadow-xl backdrop-blur"
         >
           <nav aria-label="Switch room">
             <h2 className="mb-2 font-serif text-lg font-bold">Rooms</h2>
@@ -148,7 +148,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
           </div>
           <div>
             <h2 className="mb-1 font-serif text-lg font-bold">Controls</h2>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs leading-5">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs leading-5">
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>E / Q</dt><dd>Use primary / hovered target</dd>
               <dt>B</dt><dd>Open nearby object</dd>
