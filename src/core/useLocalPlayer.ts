@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClientMessage, PlayerState, ProfilePatch, Vec3 } from "../../party/protocol";
-import { headLook, LOOK_INTERVAL_MS } from "../../party/protocol";
+import { guestName, headLook, LOOK_INTERVAL_MS } from "../../party/protocol";
 import type { Consumable, InteractableDefinition, Seat } from "@/sdk/types";
 import { canStand, restorePosition, type Floor } from "./floor";
 import { saveReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
@@ -21,7 +21,7 @@ export function useLocalPlayer(
 ) {
   const [player, setPlayer] = useState<PlayerState>(() => ({
     id: "local-guest",
-    name: "Guest",
+    name: "",
     avatarId: defaultAvatar,
     preferredActivity: "laptop",
     color: SWEATERS[0],
@@ -49,7 +49,6 @@ export function useLocalPlayer(
 
   useEffect(() => {
     patchLocal({
-      name: "Guest-" + Math.floor(100 + Math.random() * 900),
       avatarId: initialAvatar(),
       color: SWEATERS[Math.floor(Math.random() * SWEATERS.length)],
       hatColor: HATS[Math.floor(Math.random() * HATS.length)],
@@ -172,7 +171,7 @@ export function useLocalPlayer(
       next.avatarId = avatarId;
       saveAvatar(avatarId);
     }
-    if (next.name !== undefined) next.name = next.name.trim().slice(0, 24) || "Guest";
+    if (next.name !== undefined) next.name = guestName(next.name) || current.current.name;
     if (next.heldItem !== undefined) next.portionsLeft = patch.portionsLeft;
     patchLocal(next.heldItem ? { ...next, activity: null } : next);
     send({ type: "update_profile", ...next });

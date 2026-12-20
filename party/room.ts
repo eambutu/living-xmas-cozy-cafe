@@ -20,7 +20,7 @@ import type {
   WorldRequest,
   WorldTicket,
 } from "./protocol";
-import { headLook, isActivity, LOOK_INTERVAL_MS } from "./protocol";
+import { guestName, headLook, isActivity, LOOK_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
@@ -69,9 +69,7 @@ function sanitizeVec3(pos: unknown, fallback: Vec3 = [0, 0, 3]): Vec3 {
 }
 
 function sanitizeName(name: unknown): string {
-  if (typeof name !== "string") return "Guest";
-  const cleaned = name.replace(/[\r\n\t]+/g, " ").trim().slice(0, 24);
-  return cleaned.length > 0 ? cleaned : "Guest";
+  return guestName(name) || "Guest";
 }
 
 function sanitizeColor(color: unknown, fallback: string): string {

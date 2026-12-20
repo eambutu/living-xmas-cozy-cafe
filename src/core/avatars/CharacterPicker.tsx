@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { activities } from "../../../party/protocol";
+import { activities, MAX_NAME_LENGTH } from "../../../party/protocol";
 import { Canvas } from "@react-three/fiber";
 import { MenuAction, MenuSheet } from "@/sdk/Menu";
 import type { PlayerState } from "@/sdk/types";
@@ -127,7 +127,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
               autoFocus={openedBy === "keyboard"}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              maxLength={24}
+              maxLength={MAX_NAME_LENGTH}
               aria-label="Display name"
               className="text-base"
             />

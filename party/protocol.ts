@@ -7,6 +7,13 @@ export type Vec3 = [number, number, number];
 
 export const TAP_COOLDOWN_MS = 5000;
 export const LOOK_INTERVAL_MS = 100;
+export const MAX_NAME_LENGTH = 24;
+
+export function guestName(value: unknown): string {
+  return typeof value === "string"
+    ? value.replace(/[\r\n\t]+/g, " ").trim().slice(0, MAX_NAME_LENGTH).trimEnd()
+    : "";
+}
 
 // Whole degrees relative to the body's forward axis. Positive pitch looks down.
 export interface HeadLook {

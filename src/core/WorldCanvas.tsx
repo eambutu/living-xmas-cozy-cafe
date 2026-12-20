@@ -207,7 +207,7 @@ function CustomLighting({ children }: { children: React.ReactNode }) {
 }
 
 function SceneContent() {
-  const { activeRoom } = useWorldContext();
+  const { activeRoom, selfPlayer } = useWorldContext();
   const lighting = useRoomLightingController();
   const RoomComp = activeRoom.Component;
   const Lighting = activeRoom.customLighting ? CustomLighting : activeRoom.Lighting ?? RoomLighting;
@@ -234,18 +234,18 @@ function SceneContent() {
           {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
         </Textures>
 
-        <LocalPlayerController />
+        {selfPlayer.name && <LocalPlayerController />}
       </Lighting>
     </ModuleErrorBoundary>
   );
 }
 
 export function WorldCanvas() {
-  const { activeRoom } = useWorldContext();
+  const { activeRoom, selfPlayer } = useWorldContext();
   const style = useCafeStyle();
   const morning = activeRoom.slug === "tavern" && style === "morning";
   return (
-    <div className="h-full w-full" data-testid="world-canvas">
+    <div className="h-full w-full" data-testid="world-canvas" inert={!selfPlayer.name}>
       {/* Offscreen 3D labels must never scroll the canvas out of view on focus. */}
       <Canvas
         eventPrefix="client"
@@ -253,7 +253,7 @@ export function WorldCanvas() {
         shadows="soft"
         flat
         dpr={[1, 1.5]}
-        camera={{ position: [0, 8.4, 15.3], near: 0.5, fov: 27 }}
+        camera={{ position: [0, 8.4, 15.3], rotation: [-0.415, 0, 0], near: 0.5, fov: 27 }}
       >
         {/* Keep the renderer, but start each room with fresh pose and camera refs. */}
         <SceneContent key={activeRoom.slug} />

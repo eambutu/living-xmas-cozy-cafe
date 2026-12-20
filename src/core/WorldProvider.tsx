@@ -11,7 +11,7 @@ import { WorldContext } from "./WorldContext";
 export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
-import { isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { guestName, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
@@ -81,7 +81,8 @@ function readGuestProfile(fallbackId?: string) {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const hex = /^#[0-9a-f]{6}$/i;
   const appearance: Partial<PlayerState> = { outfit: sanitizeOutfit(stored.outfit) };
-  if (typeof name === "string" && name.trim()) appearance.name = name.trim().slice(0, 24);
+  const savedName = guestName(name);
+  if (savedName) appearance.name = savedName;
   if (isActivity(stored.preferredActivity)) appearance.preferredActivity = stored.preferredActivity;
   if (isAvatarId(avatarId)) appearance.avatarId = avatarId;
   if (typeof color === "string" && hex.test(color)) appearance.color = color;
@@ -167,6 +168,7 @@ export interface WorldContextValue {
   tasting: boolean;
   canCollect: boolean;
   collectOrder: () => void;
+  introduce: (name: string) => void;
   updateProfile: (patch: ProfilePatch) => void;
   sendChat: (text: string) => void;
   setNamespaceState: (namespace: string, key: string, value: unknown) => void;
@@ -311,7 +313,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
-  const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
+  const players = useMemo(
+    () => selfPlayer.name ? { ...others, [selfId]: selfPlayer } : others,
+    [others, selfId, selfPlayer],
+  );
 
   const {
     settings, slides, applySlide, resetSettings, disconnectServings, receiveServing, moveServing, pending,
@@ -327,6 +332,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const updateProfile = useCallback((patch: ProfilePatch) => {
+    // Room models run during the preview. SDK patches can't introduce a guest.
+    if (!localPlayer.current.name) return;
     if (patch.order && !localPlayer.current.order && pending.current) return;
     if (patch.outfit === undefined) return applyProfile(patch);
     // Merge the edited slot with the latest guest preferences before the
@@ -406,7 +413,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
   const { ping, toast } = usePings(sounds);
   const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping);
-  const roomReady = room !== null;
+  // A resolved room can render as a preview. Only named guests persist or join.
+  // Keep the socket keyed on readiness so later renames stay on the same connection.
+  const roomReady = room !== null && !!name;
   useEffect(() => {
     const previous = profile.current;
     if (!roomReady || !previous) return;
@@ -480,14 +489,26 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       const { name, avatarId, outfit, color, hatColor, preferredActivity } = localPlayer.current;
       profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     }
+    const queryName = guestName(params.get("name"));
+    if (queryName) patchLocal({ name: queryName });
     if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
       setActiveInteractableSlug(target.slug, station);
     }
-  }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
+  }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, patchLocal, setActiveInteractableSlug]);
 
   useEffect(() => {
-    if (!room) return;
+    if (!roomReady) return;
+    // A name link is a one-time introduction. Don't undo a later rename on reload.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("name")) {
+      url.searchParams.delete("name");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [roomReady]);
+
+  useEffect(() => {
+    if (!roomReady) return;
     const sock = new PartySocket({
       host: getPartyHost(),
       party: PARTY_NAME,
@@ -682,7 +703,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
+  }, [roomReady, room, join, localPlayer, patchLocal, stand, sounds, ping, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -1024,6 +1045,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     tasting,
     canCollect,
     collectOrder,
+    introduce: name => patchLocal({ name: guestName(name) }),
     updateProfile,
     sendChat,
     setNamespaceState,

@@ -1,4 +1,4 @@
-import type { Vec3 } from "../../party/protocol";
+import { guestName, type Vec3 } from "../../party/protocol";
 import { isAvatarId } from "./avatars/catalog";
 import { sanitizeOutfit, type Outfit } from "./avatars/outfits";
 
@@ -79,8 +79,7 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
     if (typeof obj.rotationY !== "number" || !Number.isFinite(obj.rotationY)) {
       return null;
     }
-    if (typeof obj.name !== "string") return null;
-    const name = obj.name.trim().slice(0, 24);
+    const name = guestName(obj.name);
     if (!name) return null;
     if (typeof obj.color !== "string" || !COLOR_RE.test(obj.color)) return null;
     if (typeof obj.hatColor !== "string" || !COLOR_RE.test(obj.hatColor)) {

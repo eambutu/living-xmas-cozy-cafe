@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
+import { WelcomeCard } from "./WelcomeCard";
 import { ChatField, ChatText } from "./Mentions";
 import { Participants } from "./Participants";
 import { hudPill, hudPillAction } from "./hudStyles";
@@ -240,6 +241,11 @@ function NowPlaying() {
 }
 
 export function HudOverlay(props: StyleControl) {
+  const { selfPlayer } = useWorldContext();
+  return selfPlayer.name ? <GuestHud {...props} /> : <WelcomeCard />;
+}
+
+function GuestHud(props: StyleControl) {
   const {
     activeRoom,
     recoveringServing,

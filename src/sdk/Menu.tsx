@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import "./menu.css";
 
 // A two-ink maker's mark, shared by the tavern's printed menus.
-function HouseMark() {
+export function HouseMark() {
   return (
     <svg aria-hidden="true" width="76" height="64" viewBox="0 0 76 64" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
       {[false, true].map((flip) => (
