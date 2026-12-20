@@ -7,7 +7,7 @@ const fraunces = Fraunces({
   subsets: ["latin"],
   style: ["normal", "italic"],
   axes: ["opsz", "SOFT"],
-  display: "optional",
+  display: "swap",
 });
 
 const dmSans = DM_Sans({

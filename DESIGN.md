@@ -72,7 +72,7 @@ The 3D cafe is the hero; UI should stay quiet and out of the way.
 
 ### Winter Kissaten typography
 
-The root layout preloads the Latin faces through `next/font/google`. Next serves the files locally, and `display: optional` prevents a late font swap from moving a control. Use the shared Tailwind utilities or their CSS variables so the HUD, world labels and menus share the same type.
+The root layout preloads the Latin faces through `next/font/google`. Next serves the files locally. Fraunces uses `display: swap` so the chalkboard can repaint when the font arrives. DM Sans and IBM Plex Mono use `display: optional` to keep controls stable. Use the shared Tailwind utilities or their CSS variables so the HUD, world labels and menus share the same type.
 
 * **Fraunces** (`font-serif`, `--font-serif`) sets the room name, masthead, menu items and Guestbook titles. Let optical sizing follow the text size. The masthead uses weight 680, softness 70, 1.1 line height and −0.02em tracking. For item names, use `<strong>` in a `menu-row` at 16–17px. Reserve `menu-aside` (14px medium italic) for a short invitation or record subtitle.
 * **DM Sans** (`font-sans`, `--font-sans`) is the default for body copy, controls, chat and world labels. Use 14px body copy, 12px `menu-note` for tasting notes and instructions, and the spaced uppercase `menu-caption` for section labels. Keep the Guestbook’s handwritten entries in Caveat.

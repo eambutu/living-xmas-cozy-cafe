@@ -124,9 +124,11 @@ function counter(m: Model) {
   shelving(m);
 }
 
-function chalkboardFonts() {
+function chalkboardFonts(primaryOnly = false) {
   // Canvas text doesn't inherit the menu's CSS family.
-  const serif = getComputedStyle(document.documentElement).getPropertyValue("--font-serif");
+  const stack = getComputedStyle(document.documentElement).getPropertyValue("--font-serif");
+  // Loading the full stack can reject early when Next's local fallback is unavailable.
+  const serif = primaryOnly ? stack.split(",")[0] : stack;
   return { title: `italic bold 84px ${serif}`, item: `44px ${serif}` };
 }
 
@@ -168,11 +170,11 @@ export function CoffeeBar() {
   const menu = usePainting(chalkboard);
   useEffect(() => {
     // A cached canvas won't update itself when the preloaded faces arrive.
-    const fonts = chalkboardFonts();
+    const fonts = chalkboardFonts(true);
     let disposed = false;
     void Promise.allSettled([
-      document.fonts.load(fonts.title),
-      document.fonts.load(fonts.item),
+      document.fonts.load(fonts.title, "Winter Menu"),
+      document.fonts.load(fonts.item, "Espresso"),
     ]).then(() => {
       if (disposed) return;
       drawChalkboard(menu.image.getContext("2d"));

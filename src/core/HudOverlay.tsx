@@ -82,7 +82,8 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
             <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
           </svg>
         </button>
-        <h1 className="min-w-0 font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg">{activeRoom.title}</h1>
+        {/* Reserve the room name's measure so a late serif load can't move the guest count. */}
+        <h1 className="w-[12.5em] min-w-0 text-center font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg">{activeRoom.title}</h1>
         <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium tabular-nums sm:pl-3">
           <span
             className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
