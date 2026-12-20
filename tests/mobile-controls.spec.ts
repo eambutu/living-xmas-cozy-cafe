@@ -106,13 +106,19 @@ test.describe("touch controls", () => {
     expect(Math.hypot(afterDeadZone[0] - startPos[0], afterDeadZone[2] - startPos[2])).toBeLessThan(0.02);
     await expect(stick.locator("span")).toHaveCSS("transform", "none");
 
+    const waitFrames = (count: number) => page.evaluate((n) => new Promise<void>((resolve) => {
+      let left = n;
+      const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
+      requestAnimationFrame(step);
+    }), count);
+
     // Partial deflection moves slower than full deflection (analog speed).
     const beforeSlow = await playerPosition(page);
     await session.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ x: landing.x + 18, y: landing.y }],
     });
-    await page.waitForTimeout(450);
+    await waitFrames(10);
     const afterSlow = await playerPosition(page);
     const slowDist = afterSlow[0] - beforeSlow[0];
     expect(slowDist).toBeGreaterThan(0.05);
@@ -122,7 +128,7 @@ test.describe("touch controls", () => {
       type: "touchMove",
       touchPoints: [{ x: landing.x + 42, y: landing.y }],
     });
-    await page.waitForTimeout(450);
+    await waitFrames(10);
     const afterFast = await playerPosition(page);
     const fastDist = afterFast[0] - beforeFast[0];
     expect(fastDist).toBeGreaterThan(slowDist * 1.3);
