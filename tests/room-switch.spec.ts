@@ -112,7 +112,7 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   await checkSpawn(tavern, tavernMat, true);
   // Cross the aisle first to clear the sofa along the east wall.
   await page.keyboard.down("a");
-  await page.waitForFunction(() => window.roomFrames.at(-1)!.position[0] < 0.5);
+  await page.waitForFunction(() => (window.roomFrames.at(-1)?.position[0] ?? Infinity) < 0.5);
   await page.keyboard.up("a");
   await page.keyboard.down("s");
   await page.waitForFunction((z) => window.roomFrames.at(-1)?.position[2] === z, tavern.bounds.maxZ);

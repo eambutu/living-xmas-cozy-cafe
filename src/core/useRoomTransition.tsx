@@ -98,7 +98,9 @@ export function useRoomTransition(
     const timer = window.setTimeout(() => {
       if (room === passage.from) cross();
       else {
-        step.current = null;
+        // A slow first paint may finish after the watchdog expires.
+        // Only drop the step if the scene never started it.
+        if (!step.current?.start) step.current = null;
         setPassage(null);
       }
     }, room === passage.from ? passage.delay + FADE_MS + 150 : 1500);
@@ -113,10 +115,12 @@ export function useRoomTransition(
     }
     if (steering) step.current = null;
     if (passage) {
-      // Called from the newly mounted scene, so the first rendered frame
-      // already has the destination's camera and the guest on the mat.
-      setPassage(null);
-      if (step.current) step.current.start = performance.now();
+      // The frame controller runs before WebGL renders. Keep the veil
+      // opaque through that paint, even if React flushes synchronously.
+      requestAnimationFrame(() => {
+        setPassage((current) => current === passage ? null : current);
+      });
+      if (step.current && !step.current.start) step.current.start = performance.now();
       return false;
     }
     if (!step.current) return false;
@@ -124,6 +128,7 @@ export function useRoomTransition(
     return true;
   }, [passage, room, move, floor, player]);
 
+  const covered = passage && room !== passage.from;
   const veil = (
     <div
       aria-hidden="true"
@@ -131,6 +136,8 @@ export function useRoomTransition(
       className="pointer-events-none fixed inset-0 z-[60] transition-opacity ease-in-out"
       style={{
         background: "radial-gradient(ellipse at 50% 55%, #b97643, #633826 60%, #321b18)",
+        // Cancel a still-running fade if the fallback timer beat the compositor.
+        transitionProperty: covered ? "none" : "opacity",
         transitionDuration: FADE_MS + "ms",
         transitionDelay: (passage?.delay ?? 0) + "ms",
         opacity: passage ? 1 : 0,
