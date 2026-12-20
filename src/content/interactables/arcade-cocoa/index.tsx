@@ -3,7 +3,7 @@
 import { defineInteractable, type Model } from "@sdk";
 import { button, Cabinet, shell, sides } from "../../rooms/arcade/cabinet";
 import { Play } from "../../rooms/arcade/play";
-import { attract, createGame, emblem } from "../../rooms/arcade/cocoa";
+import { attract, createGame, drawSnapshot, emblem } from "../../rooms/arcade/cocoa";
 
 const title = "Cocoa Catch";
 
@@ -35,15 +35,17 @@ export default defineInteractable({
   slug: "arcade-cocoa",
   roomSlug: "arcade",
   title: title,
-  promptLabel: "Play Cocoa Catch",
+  promptLabel: "Play Cocoa Catch (1–2P Co-op)",
   position: [-1.6, 0, -5.7],
   interactionRadius: 1.9,
   cue: { anchor: [0, 3.03, 0.23], radii: [0.79, 0.86] },
-  Component: () => (
-    <Cabinet build={build} title={title} color="#892b26" attract={attract} emblem={emblem} />
+  Component: props => (
+    <Cabinet {...props} build={build} title={title} color="#892b26" maxPlayers={2}
+      attract={attract} drawSnapshot={drawSnapshot} emblem={emblem} />
   ),
   Overlay: props => (
-    <Play {...props} title={title} createGame={createGame} attract={attract}
-      hint="Catch treats and dodge blue ice. Three slips end the round." />
+    <Play {...props} title={title} maxPlayers={2} multiplayerMode="coop"
+      createGame={createGame} attract={attract} drawSnapshot={drawSnapshot}
+      hint="Catch treats together and dodge blue ice. Three slips end the round." />
   ),
 });

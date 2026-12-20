@@ -7,6 +7,7 @@ import { CharacterPicker } from "./avatars/CharacterPicker";
 import { WelcomeCard } from "./WelcomeCard";
 import { ChatField, ChatText } from "./Mentions";
 import { Participants } from "./Participants";
+import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
@@ -159,7 +160,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
             setOpen(false);
             trigger.current?.focus();
           }}
-          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,calc(100vw-24px))]"
+          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,100%)]"
         >
           <nav aria-label="Switch room">
             <MenuRule>Rooms</MenuRule>
@@ -211,7 +212,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
           </div>
           <div>
             <MenuRule>Controls</MenuRule>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 pointer-coarse:hidden [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
               <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
@@ -224,6 +225,13 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               <dt>/</dt><dd>Focus chat</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
+            </dl>
+            <dl className="hidden grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 pointer-coarse:grid [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
+              <dt>Joystick</dt><dd>Drag to walk</dd>
+              <dt>Drag</dt><dd>Look around with one finger</dd>
+              <dt>Pinch</dt><dd>Zoom in and out when seated</dd>
+              <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
+              <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
             </dl>
           </div>
           <div className="menu-note mt-4 border-t-3 border-double border-[var(--brass)] pt-2">
@@ -318,7 +326,13 @@ function GuestHud(props: StyleControl) {
     reloadInPlace,
     setWorking,
     sendChat,
+    followingGuest,
+    stopFollowing,
+    setSelectedGuestId,
   } = useWorldContext();
+
+  const [participantsOpen, setParticipantsOpen] = useState(false);
+  const [dmThread, setDmThread] = useState<string>();
 
   const { updateNotice, dismissUpdate } = useLiveVersion();
   const { enabled, playback } = useVinyl();
@@ -346,10 +360,16 @@ function GuestHud(props: StyleControl) {
   };
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] p-3 text-[#452d21] sm:p-5 [@media(max-height:500px)]:p-2">
+    <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
         <RoomMenu {...props} spinning={spinning} />
-        <Participants compact={spinning} />
+        <Participants
+          compact={spinning}
+          open={participantsOpen}
+          thread={dmThread}
+          onOpenChange={setParticipantsOpen}
+          onThreadChange={setDmThread}
+        />
         {spinning && <NowPlaying />}
         <CharacterPicker compact={spinning} />
       </div>
@@ -357,6 +377,27 @@ function GuestHud(props: StyleControl) {
       {toast && (
         <div role="status" className="absolute top-20 z-30 max-w-[90vw] justify-self-center rounded-full border border-[#f4d29a] bg-[#325545] px-4 py-2 text-sm font-bold text-[#fff5df] shadow-lg">
           {toast}
+        </div>
+      )}
+      {followingGuest && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="following-pill"
+          className="pointer-events-auto row-start-2 mt-2 flex max-w-[min(92vw,24rem)] items-center gap-2 justify-self-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 py-1 pr-1.5 pl-3.5 text-sm font-medium text-[#452d21] shadow-lg backdrop-blur"
+        >
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#36624d]" />
+          <span className="truncate">
+            Following <strong className="font-serif font-semibold">{followingGuest.name}</strong>
+          </span>
+          <span aria-hidden="true" className="text-[#ab7840]">·</span>
+          <button
+            type="button"
+            onClick={stopFollowing}
+            className="min-h-8 shrink-0 cursor-pointer rounded-full bg-[#325545] px-3 py-1 text-xs font-semibold text-[#fff4d9] transition hover:bg-[#416b55] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#912f27]"
+          >
+            Stop
+          </button>
         </div>
       )}
       {recoveringServing && (
@@ -425,9 +466,9 @@ function GuestHud(props: StyleControl) {
       )}
 
       {/* Center Interaction Modal (Interactable Overlay or Portal PR Prompt) */}
-      <div className="row-start-3 my-2 flex min-h-0 items-center justify-center">
+      <div className={`row-start-3 my-2 flex min-h-0 items-center justify-center ${overlayOpen ? "pointer-coarse:mb-0" : ""}`}>
         {ActiveOverlay && activeInteractable && (
-          <div data-overlay={activeInteractable.slug} data-section={overlaySection} className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
+          <div data-overlay={activeInteractable.slug} data-section={overlaySection} className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:overflow-visible has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:max-h-full [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] pointer-coarse:self-end pointer-coarse:has-[>.menu-sheet]:max-h-[min(100%,85dvh)] pointer-coarse:has-[>.menu-sheet]:rounded-t-2xl pointer-coarse:has-[>.menu-sheet]:rounded-b-lg sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center sm:pointer-coarse:self-end [@media(pointer:coarse)_and_(max-height:500px)]:has-[>.menu-sheet]:max-h-full ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
             <ModuleErrorBoundary moduleSlug={activeInteractable.slug} mode="ui">
               <ActiveOverlay
                 slug={activeInteractable.slug}
@@ -445,7 +486,7 @@ function GuestHud(props: StyleControl) {
             title={`${activePortalPrompt.label} — Unbuilt Room`}
             eyebrow="Beyond the tavern"
             onClose={() => setActivePortalPrompt(null)}
-            className="max-h-full w-full max-w-md"
+            className="max-h-full w-full max-w-md pointer-coarse:self-end"
           >
             <p>This doorway leads to</p>
             <code className="my-2 block select-all text-[13px] text-[var(--pine)]">
@@ -460,12 +501,22 @@ function GuestHud(props: StyleControl) {
             )}
           </MenuSheet>
         )}
+
+        {!overlayOpen && (
+          <GuestCard
+            onOpenDM={(guestId) => {
+              setSelectedGuestId(null);
+              setDmThread(guestId);
+              setParticipantsOpen(true);
+            }}
+          />
+        )}
       </div>
 
-      <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)]">
+      <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3">
         <PlayerActions chatField={chatField} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
-        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] ${overlayOpen ? "" : "max-sm:[--chat-gap:100px] sm:pointer-coarse:ml-20"}`}>
+        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:100px]"}`}>
           {spatialChat.length > 0 && (
             <div
               ref={chatLog}

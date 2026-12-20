@@ -131,10 +131,12 @@ export interface WorldTicket {
 export type WorldRequest =
   | WorldTicket
   | { type: "shoulder_tap"; recipientId: string }
+  | { type: "follow"; targetId: string | null }
   | { type: "dm"; recipientId: string; text: string };
 
 export type WorldEvent =
   | { type: "shoulder_tap"; senderName: string; senderId: string; recipientId: string }
+  | { type: "follower"; followerId: string; followerName: string; active: boolean }
   | { type: "directory"; selfId: string; guests: WorldGuest[] }
   | { type: "present"; guest: WorldGuest }
   | { type: "left"; id: string }

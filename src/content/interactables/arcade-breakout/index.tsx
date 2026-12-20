@@ -3,7 +3,7 @@
 import { defineInteractable, type Model } from "@sdk";
 import { button, Cabinet, shell } from "../../rooms/arcade/cabinet";
 import { Play } from "../../rooms/arcade/play";
-import { attract, createGame, emblem } from "../../rooms/arcade/breakout";
+import { attract, createGame, drawSnapshot, emblem } from "../../rooms/arcade/breakout";
 
 const title = "Snowball Breakout";
 
@@ -35,11 +35,12 @@ export default defineInteractable({
   position: [-4.2, 0, -5.7],
   interactionRadius: 1.9,
   cue: { anchor: [0, 3.03, 0.23], radii: [0.79, 0.86] },
-  Component: () => (
-    <Cabinet build={build} title={title} color="#135856" attract={attract} emblem={emblem} />
+  Component: props => (
+    <Cabinet {...props} build={build} title={title} color="#135856"
+      attract={attract} drawSnapshot={drawSnapshot} emblem={emblem} />
   ),
   Overlay: props => (
-    <Play {...props} title={title} createGame={createGame} attract={attract}
+    <Play {...props} title={title} createGame={createGame} attract={attract} drawSnapshot={drawSnapshot}
       hint="Bank shots off the paddle. Cracked ice takes another hit." />
   ),
 });

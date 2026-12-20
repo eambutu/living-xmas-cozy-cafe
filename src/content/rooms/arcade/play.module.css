@@ -2,6 +2,79 @@
   min-width: 0;
 }
 
+.lobby {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px dotted var(--hairline);
+}
+
+.slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--cocoa);
+}
+
+.slotSelf,
+.slotFilled,
+.slotOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slotSelf {
+  background: #234d3d;
+  color: #fff6df;
+}
+
+.slotFilled {
+  background: #e9d9bd;
+  color: #46261a;
+}
+
+.slotOpen {
+  background: #f5ebd8;
+  color: #7d5c45;
+}
+
+.watching {
+  font-size: 11px;
+  color: #7d5c45;
+  font-variant-numeric: tabular-nums;
+}
+
+.lobbyAction {
+  flex-shrink: 0;
+}
+
+.lobbyAction button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.spectatorTag {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7d5c45;
+}
+
 .tube {
   position: relative;
   margin: auto;
@@ -28,11 +101,11 @@
 
 .banner {
   position: absolute;
-  inset: 48% 0 auto;
+  inset: 44% 0 auto;
   text-align: center;
   background: #201727ed;
-  padding: 9px;
-  font: bold 16px monospace;
+  padding: 9px 10px;
+  font: bold 15px monospace;
 }
 
 .controls {
