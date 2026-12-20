@@ -31,6 +31,7 @@ const VALIDATOR_CASES = {
   "css-string-continuation": /CSS at-rule "@plugin" is not allowed/,
   "css-unterminated-string": /stylesheet has an unterminated string/,
   "css-comment-before-at-rule": /CSS at-rule "@plugin" is not allowed/,
+  "css-crlf-continuation": null,
 };
 
 const SYMLINKS = {

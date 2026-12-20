@@ -116,7 +116,7 @@ function* cssAtRuleNames(css) {
     } else if (ch === '"' || ch === "'") {
       i++;
       while (css[i] !== ch) {
-        if (i >= css.length || css[i] === "\n" || css[i] === "\r" || css[i] === "\f") {
+        if (i >= css.length || css[i] === "\n") {
           throw new Error("unterminated string");
         }
         i += css[i] === "\\" ? 2 : 1;
@@ -136,7 +136,8 @@ function* cssAtRuleNames(css) {
 }
 
 function checkStylesheet(filePath, relFile, scope) {
-  const css = fs.readFileSync(filePath, "utf8");
+  // CSS preprocessing: CRLF, CR and FF are all newlines.
+  const css = fs.readFileSync(filePath, "utf8").replace(/\r\n?|\f/g, "\n");
   try {
     for (const name of cssAtRuleNames(css)) {
       if (!ALLOWED_CSS_AT_RULES.has(name.toLowerCase())) {
