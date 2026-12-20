@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
-import { interactionTargets } from "../src/core/interactions";
+import { interactionTargets, portalAccess } from "../src/core/interactions";
 import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, followRoute, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
 import type { PlayerState, Vec3 } from "../src/sdk/types";
 
@@ -16,7 +16,7 @@ test("the barista can reach both stations without stepping off duty", () => {
     id: "pip", name: "Pip", role: "bartender", position: start, rotationY: bar.workstation.rotationY,
     color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
   };
-  const { targets } = interactionTargets(player, {}, floor, player.position, [], [], items, false, {}, false, undefined, false);
+  const { targets } = interactionTargets(player, {}, floor, [], items, false, {}, false, undefined, false);
   const stations = targets.filter((target) => target.kind === "station");
   expect(stations).toHaveLength(2);
   for (const { spot } of stations) {
@@ -48,7 +48,8 @@ test("the arcade door is in reach across the counter but only opens from the cle
       id: "me", name: "Maple", color: "#387779", hatColor: "#97435a", position, rotationY: 0,
       heldItem: null, role: null, joinedAt: 0,
     };
-    return interactionTargets(player, {}, floor, position, [door], ALL_ROOMS, [], false, {}, false, undefined, false);
+    const portals = portalAccess(floor, position, [door], ALL_ROOMS);
+    return interactionTargets(player, {}, floor, portals, [], false, {}, false, undefined, false);
   }
   const blocked = promptAt(behindBar);
   expect(blocked.primary).toBeNull();

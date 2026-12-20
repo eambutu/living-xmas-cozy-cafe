@@ -29,7 +29,7 @@ import type {
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
-import { interactionTargets, type Target } from "./interactions";
+import { interactionTargets, portalAccess, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useTavernAudio } from "./useTavernAudio";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
@@ -772,10 +772,15 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
   }, [hearth, sendSocket, sounds]);
 
+  // Gaze and other guests' updates don't affect the path to a door.
+  const approachFrom = standingPosition();
+  const portals = useMemo(() => portalAccess(
+    floor, approachFrom, activeRoom.portals ?? [], rooms,
+  ), [floor, approachFrom, activeRoom.portals, rooms]);
   const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
-    selfPlayer, others, floor, standingPosition(), activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
+    selfPlayer, others, floor, portals, roomInteractables, canCollect,
     settings, tasting, candles, fireplace && activeRoom.slug === "tavern", overheadLightsOn,
-  ), [selfPlayer, others, floor, standingPosition, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
+  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
