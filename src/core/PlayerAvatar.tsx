@@ -157,7 +157,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
               {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
               {canTap && (
                 <div className="absolute top-full left-1/2 mt-1 -translate-x-1/2">
-                  <TapButton guest={guest} tap={directory.tap} />
+                  <TapButton guest={guest} />
                 </div>
               )}
               {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}

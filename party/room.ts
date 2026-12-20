@@ -175,7 +175,8 @@ export class WorldServer extends Server<Env> {
     const id = socket.state?.id;
     if (!id || !this.sockets.delete(id)) return;
     this.dmLimits.delete(id);
-    this.nextTapAt.delete(id);
+    this.nextTapAt.delete("send:" + id);
+    this.nextTapAt.delete("receive:" + id);
     this.guests.delete(id);
     this.publish({ type: "left", id });
   }
@@ -253,9 +254,11 @@ export class WorldServer extends Server<Env> {
     if (!sender || !target?.away || senderId === recipientId) return;
     const now = Date.now();
     // Limit both ends, even if several guests tap the same person at once.
-    if (now < (this.nextTapAt.get(senderId) ?? 0) || now < (this.nextTapAt.get(recipientId) ?? 0)) return;
-    this.nextTapAt.set(senderId, now + TAP_COOLDOWN_MS);
-    this.nextTapAt.set(recipientId, now + TAP_COOLDOWN_MS);
+    const outbox = "send:" + senderId;
+    const inbox = "receive:" + recipientId;
+    if (now < (this.nextTapAt.get(outbox) ?? 0) || now < (this.nextTapAt.get(inbox) ?? 0)) return;
+    this.nextTapAt.set(outbox, now + TAP_COOLDOWN_MS);
+    this.nextTapAt.set(inbox, now + TAP_COOLDOWN_MS);
 
     // The sender sees the acknowledgement even when tapping across rooms.
     const data = JSON.stringify({

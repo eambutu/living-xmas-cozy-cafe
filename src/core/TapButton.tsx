@@ -1,15 +1,19 @@
 import { TAP_COOLDOWN_MS } from "../../party/protocol";
+import { useWorldContext } from "./WorldProvider";
 
-export function TapButton({ guest, tap }: {
-  guest: { id: string; sentTapAt?: number };
-  tap: (id: string) => void;
+export function TapButton({ guest }: {
+  guest: { id: string; sentTapAt?: number; tappedAt?: number };
 }) {
-  const waiting = Date.now() < (guest.sentTapAt ?? 0) + TAP_COOLDOWN_MS;
+  const { directory } = useWorldContext();
+  const cutoff = Date.now() - TAP_COOLDOWN_MS;
+  const sent = (guest.sentTapAt ?? 0) > cutoff;
+  const waiting = (guest.tappedAt ?? 0) > cutoff ||
+    directory.guests.some((entry) => (entry.sentTapAt ?? 0) > cutoff);
   return (
     <button type="button" disabled={waiting}
-      onClick={() => tap(guest.id)}
+      onClick={() => directory.tap(guest.id)}
       className="pointer-events-auto cursor-pointer rounded-full border border-[#eed095] bg-[#285345] px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#fff5df] shadow-md hover:bg-[#396b59] disabled:cursor-default disabled:bg-[#756047]">
-      {waiting ? "*taps shoulder*" : "Tap on shoulder"}
+      {sent ? "*taps shoulder*" : "Tap on shoulder"}
     </button>
   );
 }
