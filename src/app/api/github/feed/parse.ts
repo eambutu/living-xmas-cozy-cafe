@@ -2,7 +2,7 @@ import { repoUrl, repository, type Change, type RoadmapItem } from "@/sdk/worldF
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
-    ? value.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, limit)
+    ? value.replace(/\p{Cf}/gu, "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim().slice(0, limit)
     : "";
 }
 
@@ -10,22 +10,52 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object";
 }
 
-// Screen public titles before they reach either the canvas or the menu.
-const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy now|promo code|(?:buy|free) (?:bitcoin|btc|crypto|ethereum)|online casino|limited time offer)\b/i;
-const adult = /\b(?:nsfw|xxx|porn(?:ography)?|onlyfans|nudes?|adult content)\b/i;
+// Screen public text before it reaches either the canvas or the menu. Fold
+// look-alike letters from other scripts first so they cannot dodge the lists.
+const confusables: Record<string, string> = {
+  а: "a", в: "b", с: "c", ԁ: "d", е: "e", ё: "e", һ: "h", н: "h", і: "i", ї: "i", ј: "j", к: "k",
+  м: "m", о: "o", р: "p", ԛ: "q", ѕ: "s", т: "t", у: "y", ү: "y", х: "x", ԝ: "w", ӏ: "l", Ӏ: "l",
+  α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u",
+  χ: "x", ω: "w", ı: "i", ł: "l", ø: "o", ß: "ss",
+  Α: "a", Β: "b", Ε: "e", Ζ: "z", Η: "h", Ι: "i", Κ: "k", Μ: "m", Ν: "n", Ο: "o", Ρ: "p", Τ: "t", Υ: "y", Χ: "x",
+};
+const leet: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s" };
+const fileExtensions = new Set(["css", "html", "js", "json", "jsx", "lock", "md", "mjs", "png", "sh", "sql", "svg", "toml", "ts", "tsx", "txt", "yaml", "yml"]);
+
+const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy\s*now|promo\s*code|(?:buy|claim|free)\s*(?:bitcoin|btc|crypto|ethereum)|online\s*casino|limited\s*time\s*offer)\b/;
+const domain = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})\b/g;
+const adult = /nsfw|xxx|porn|only[^a-z\s]*fans|nude|hentai|adult content/;
+
+function fold(text: string) {
+  const latin = (value: string) => value.replace(/./gu, char => confusables[char] ?? char);
+  return latin(latin(text.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase());
+}
+
+function unsafe(text: string) {
+  const folded = fold(text);
+  for (const [, tld] of folded.matchAll(domain)) if (!fileExtensions.has(tld)) return true;
+  const plain = folded.replace(/[0-9@$]/g, char => leet[char]);
+  // Rejoin words spelled out letter by letter, such as "p.o.r.n".
+  const spelled = plain.replace(/\b(\w)[\s._*~-]+(?=\w\b)/g, "$1");
+  return [folded, plain, spelled].some(value => promotion.test(value) || adult.test(value));
+}
+
+// Only maintainers can apply these labels, so they mark a reviewed proposal.
+const triagedLabel = (label: string) => label === "roadmap" || label.startsWith("area:");
+const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
   const { number, state, user, updated_at } = row;
   const title = clean(row.title, 256);
-  const normalized = title.normalize("NFKC");
-  if (promotion.test(normalized) || adult.test(normalized)) return null;
+  const author = (record(user) && clean(user.login, 64)) || "ghost";
+  if (unsafe(title) || unsafe(author)) return null;
   if (!title || typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
       (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
     return null;
   }
   return {
     number, title, state, merged: kind === "pull" && state === "closed" && !!row.merged_at,
-    author: (record(user) && clean(user.login, 64)) || "ghost",
+    author,
     updatedAt: new Date(updated_at).toISOString(),
     url: repoUrl + "/" + kind + "/" + number,
     labels: Array.isArray(row.labels)
@@ -34,8 +64,6 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
   };
 }
 
-const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-const triagedLabel = (label: string) => label === "roadmap" || label.startsWith("area:");
 const linkedIssueRef = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|part\s+of)\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
 
 function parseLinkedIssues(body: unknown, selfNumber: number): number[] {
@@ -55,14 +83,15 @@ function parseLinkedIssues(body: unknown, selfNumber: number): number[] {
 export function parsePull(row: unknown): Change[] {
   const item = record(row) && parse(row, "pull");
   if (!item || !(item.merged || item.state === "open")) return [];
-  const association = typeof row.author_association === "string" && trustedAssociations.has(row.author_association);
-  // Branches pushed directly to the main repository require write access
-  // (including maintainer-installed coding agents whose author_association is CONTRIBUTOR).
+  // Anyone can open a PR on the public repo, so an open PR joins the feed only
+  // once a collaborator wrote it, a branch was pushed directly to the main repo
+  // (write access, including maintainer-installed coding agents), or a maintainer triaged it.
+  const trusted = typeof row.author_association === "string" && trustedAssociations.has(row.author_association);
   const sameRepo = record(row.head) && record(row.head.repo)
     && typeof row.head.repo.full_name === "string"
     && row.head.repo.full_name.toLowerCase() === repository.toLowerCase();
   const triaged = item.labels.some(label => triagedLabel(label.toLowerCase()));
-  if (!item.merged && !association && !sameRepo && !triaged) return [];
+  if (!item.merged && !trusted && !sameRepo && !triaged) return [];
   const linkedIssues = parseLinkedIssues(row.body, item.number);
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }

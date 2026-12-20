@@ -56,6 +56,8 @@ async function roadmap() {
 
 async function load(): Promise<WorldFeed> {
   const [pulls, issues] = await Promise.all([
+    // Fetch a wider window, since untriaged PRs from the public are skipped,
+    // and keep all eligible open PRs so recent merges cannot crowd them out.
     list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => {
       const parsed = rows.flatMap(parsePull);
       const open = parsed.filter(pr => pr.state === "open");
