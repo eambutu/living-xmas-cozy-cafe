@@ -64,3 +64,17 @@ for (const [name, fail] of failures) {
     expect(await downloaded(arcade.description)).toBe(false);
   });
 }
+
+test("a stalled first kill-switch request times out and retries", async ({ page }) => {
+  await observeWorld(page);
+  let attempts = 0;
+  await page.route("**/api/kill-switch", (route) => {
+    // Leave the first request hanging, as a stalled connection would.
+    if (attempts++ === 0) return;
+    return route.fulfill({ json: { disabled: [] } });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("world-gate")).toBeVisible();
+  await expect.poll(() => sceneHas(page, "room:tavern"), { timeout: 30_000 }).toBe(true);
+  expect(attempts).toBeGreaterThanOrEqual(2);
+});
