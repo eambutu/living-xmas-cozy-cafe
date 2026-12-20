@@ -7,7 +7,7 @@ import {
 } from "@sdk";
 import {
   HOST_TIMEOUT_MS, SNAP_INTERVAL_MS, WAIT_FOR_P2_MS,
-  shortName, useCabinetLobby,
+  safeDisplayName, shortName, useCabinetLobby,
   type GameSnapshot, type PlayerInputEvent,
 } from "./lobby";
 import styles from "./play.module.css";
@@ -50,36 +50,7 @@ interface ScoreEntry {
   score: number;
 }
 
-// Match punctuation within a word, or a sequence of individual letters.
-// Joining whole words across spaces would also flag names like Shi T. Wang.
-const explicitWords = ["nsfw", "casino", "porn", "xxxsex", "fuck", "shit", "bitch", "nudes"];
-const separatedWords = explicitWords.flatMap(word => [
-  [...word].join("[^\\p{L}\\s]*"),
-  [...word].join("[^\\p{L}]+"),
-]);
-const explicit = new RegExp("(^|[^\\p{L}])(" + separatedWords.join("|") + ")($|[^\\p{L}])", "iu");
-const regions = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
-
-function resemblesLink(text: string) {
-  if (/https?:|www\.|@|\.(?:com|net|org|app|dev|xyz|info|biz|shop|store|link|site|online|xxx)\b/.test(text)) return true;
-  // Keep dotted names like Mei.Wu unless the suffix is a known region.
-  for (const [, code] of text.matchAll(/\.([a-z]{2})\b/g)) {
-    if (regions.of(code.toUpperCase())) return true;
-  }
-  return false;
-}
-
-function leaderboardName(value: string) {
-  const name = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 24);
-  // Fold accents only for screening. Preserve the player's spelling on the board.
-  const folded = name.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
-  const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
-  if (!name || resemblesLink(folded) ||
-      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(folded)) {
-    return "Guest";
-  }
-  return name;
-}
+const leaderboardName = safeDisplayName;
 
 function teamLeaderboardName(p1: string, p2: string) {
   const a = leaderboardName(p1).slice(0, 10).trim();
@@ -165,6 +136,7 @@ export function Play({
   const selfNameRef = useRef(selfName);
   const remoteAxisRef = useRef(0);
   const remoteTurnRef = useRef<Direction[]>([]);
+  const roundP2IdRef = useRef<string | null>(null);
   const mirrorSnapRef = useRef<GameSnapshot | null>(null);
   const mirrorSnapAtRef = useRef(0);
   const lastInputSentRef = useRef(0);
@@ -231,10 +203,10 @@ export function Play({
     }
   });
 
-  // Receive P2 inputs on the host (P1).
+  // Receive P2 inputs on the host (P1) — only from the P2 locked at round start.
   useRoomEvent<PlayerInputEvent>(slug, "input", (input, meta) => {
     if (roleRef.current !== "p1" || !input || typeof input !== "object") return;
-    const p2Id = lobbyRef.current.p2?.id;
+    const p2Id = roundP2IdRef.current;
     if (!p2Id || meta.senderId !== p2Id) return;
     if (typeof input.axis === "number") {
       remoteAxisRef.current = Math.max(-1, Math.min(1, input.axis));
@@ -312,10 +284,12 @@ export function Play({
     }
 
     function launchRound() {
-      const hasP2 = maxPlayers === 2 && Boolean(lobbyRef.current.p2);
+      const p2 = maxPlayers === 2 ? lobbyRef.current.p2 : null;
+      const hasP2 = Boolean(p2);
       activePlayers = hasP2 ? 2 : 1;
       roundP1Name = lobbyRef.current.p1?.name || selfNameRef.current || "Guest";
-      roundP2Name = hasP2 ? lobbyRef.current.p2?.name : undefined;
+      roundP2Name = p2?.name;
+      roundP2IdRef.current = p2?.id ?? null;
       remoteAxisRef.current = 0;
       remoteTurnRef.current.length = 0;
       game = createGame({ players: activePlayers });

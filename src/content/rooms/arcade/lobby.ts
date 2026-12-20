@@ -59,8 +59,35 @@ export const EMPTY_LOBBY: CabinetLobby = {
   phase: "idle",
 };
 
+const explicitWords = ["nsfw", "casino", "porn", "xxxsex", "fuck", "shit", "bitch", "nudes"];
+const separatedWords = explicitWords.flatMap(word => [
+  [...word].join("[^\\p{L}\\s]*"),
+  [...word].join("[^\\p{L}]+"),
+]);
+const explicit = new RegExp("(^|[^\\p{L}])(" + separatedWords.join("|") + ")($|[^\\p{L}])", "iu");
+const regions = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+
+function resemblesLink(text: string) {
+  if (/https?:|www\.|@|\.(?:com|net|org|app|dev|xyz|info|biz|shop|store|link|site|online|xxx)\b/.test(text)) return true;
+  for (const [, code] of text.matchAll(/\.([a-z]{2})\b/g)) {
+    if (regions.of(code.toUpperCase())) return true;
+  }
+  return false;
+}
+
+export function safeDisplayName(value: string): string {
+  const name = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 24);
+  const folded = name.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
+  const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
+  if (!name || resemblesLink(folded) ||
+      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(folded)) {
+    return "Guest";
+  }
+  return name;
+}
+
 export function shortName(name: string, maxLen = 12): string {
-  const clean = name.trim() || "Guest";
+  const clean = safeDisplayName(name);
   return clean.length > maxLen ? clean.slice(0, maxLen - 1) + "…" : clean;
 }
 
@@ -279,24 +306,51 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
     };
   }, [slug, maxPlayers]);
 
+  // Recover if a concurrent stale heartbeat temporarily dropped our claimed seat.
+  useEffect(() => {
+    const desired = desiredRoleRef.current;
+    if (desired === "spectator") return;
+    const { id, name } = selfInfoRef.current;
+    if (!id) return;
+    const droppedP1 = desired === "p1" && !lobby.p1;
+    const droppedP2 = desired === "p2" && maxPlayers === 2 && !lobby.p2 &&
+      lobby.phase !== "playing" && lobby.phase !== "paused";
+    if (!droppedP1 && !droppedP2) return;
+    const timer = window.setTimeout(() => {
+      const ts = Date.now();
+      const member: LobbyMember = { id, name, ts };
+      commitRef.current(current => {
+        if (desired === "p1" && (!current.p1 || current.p1.id === id)) {
+          return withMember(current, member, "p1");
+        }
+        if (desired === "p2" && maxPlayers === 2 && (!current.p2 || current.p2.id === id)) {
+          return withMember(current, member, "p2");
+        }
+        return current;
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [lobby, maxPlayers]);
+
   const joinSlot = useCallback((): LobbyRole | null => {
     const { id, name } = selfInfoRef.current;
     if (!id) return null;
     const ts = Date.now();
     const fresh = pruneLobby(lobbyRef.current, ts, selfInfoRef.current.connectedIds, id);
+    const locked = fresh.phase === "playing" || fresh.phase === "paused";
     let target: LobbyRole | null = null;
     if (!fresh.p1 || fresh.p1.id === id) {
       target = "p1";
-    } else if (maxPlayers === 2 && (!fresh.p2 || fresh.p2.id === id)) {
+    } else if (maxPlayers === 2 && !locked && (!fresh.p2 || fresh.p2.id === id)) {
       target = "p2";
     }
     if (!target) return null;
     desiredRoleRef.current = target;
     const member: LobbyMember = { id, name, ts };
-    commit(current => withMember(current, member, target!));
-    emit("slot", { action: "join", role: target, member } satisfies SlotEvent);
+    commitRef.current(current => withMember(current, member, target!));
+    emitRef.current("slot", { action: "join", role: target, member } satisfies SlotEvent);
     return target;
-  }, [commit, emit, maxPlayers]);
+  }, [maxPlayers]);
 
   const leaveSlot = useCallback(() => {
     const { id, name } = selfInfoRef.current;
@@ -337,7 +391,8 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
     });
   }, [commit]);
 
-  const canJoin = role === "spectator" && (!lobby.p1 || (maxPlayers === 2 && !lobby.p2));
+  const rosterLocked = lobby.phase === "playing" || lobby.phase === "paused";
+  const canJoin = role === "spectator" && (!lobby.p1 || (maxPlayers === 2 && !rosterLocked && !lobby.p2));
 
   return {
     lobby,
