@@ -146,12 +146,23 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   };
 }
 
-function namespaceBytes(bucket: Record<string, unknown>, except?: string): number {
-  let total = 0;
+function namespaceUsage(
+  bucket: Record<string, unknown>,
+  ...except: (string | undefined)[]
+): { keys: number; bytes: number } {
+  let keys = 0;
+  let bytes = 0;
   for (const [key, value] of Object.entries(bucket)) {
-    if (key !== except) total += jsonByteLength(value);
+    if (except.includes(key)) continue;
+    keys++;
+    bytes += jsonByteLength(value);
   }
-  return total;
+  return { keys, bytes };
+}
+
+// The usage passed in excludes the key being written.
+function overQuota(usage: { keys: number; bytes: number }, size: number): boolean {
+  return usage.keys >= MAX_KEYS_PER_NAMESPACE || usage.bytes + size > MAX_NAMESPACE_BYTES;
 }
 
 function jsonByteLength(value: unknown): number {
@@ -426,8 +437,10 @@ export class CozyRoomServer extends Server<Env> {
           value === undefined || size > MAX_STATE_BYTES ||
           (namespace === this.name && key === "overheadLightsOn"
             ? typeof value !== "boolean"
-            : bucket && (Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE ||
-                namespaceBytes(bucket) + size > MAX_NAMESPACE_BYTES))
+            : bucket && overQuota(
+                namespaceUsage(bucket, namespace === this.name ? "overheadLightsOn" : undefined),
+                size,
+              ))
         ) {
           stale.push(storageKey);
           continue;
@@ -968,9 +981,14 @@ export class CozyRoomServer extends Server<Env> {
         // The room's boolean light switch is exempt so guest data can't disable it.
         if (
           !overhead &&
-          ((!Object.hasOwn(existing, msg.key) &&
-            Object.keys(existing).length >= MAX_KEYS_PER_NAMESPACE) ||
-            namespaceBytes(existing, msg.key) + size > MAX_NAMESPACE_BYTES)
+          overQuota(
+            namespaceUsage(
+              existing,
+              msg.key,
+              msg.namespace === this.name ? "overheadLightsOn" : undefined,
+            ),
+            size,
+          )
         ) {
           this.send(sender, {
             type: "error",

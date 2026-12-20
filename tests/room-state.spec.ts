@@ -93,3 +93,22 @@ test("live state accepts only joined guests and registered namespaces within per
   mallory.socket.close();
   alice.socket.close();
 });
+
+test("the light switch doesn't count toward its room's key quota", async () => {
+  test.setTimeout(30_000);
+  const guest = await open("basement");
+  const full = () => guest.messages.filter((m) => m.type === "error" && m.code === "NAMESPACE_FULL").length;
+  guest.send({ type: "join", name: "Guest", color: "#387779", hatColor: "#97435a", position: [0, 0, 3], rotationY: 0 } as ClientMessage);
+  await expect.poll(() => guest.messages.some((m) => m.type === "player_joined")).toBe(true);
+  guest.send({ type: "ns_state_set", namespace: "basement", key: "overheadLightsOn", value: false });
+  for (let i = 0; i < 33; i++) {
+    guest.send({ type: "ns_state_set", namespace: "basement", key: `k${i}`, value: i });
+    if (i % 14 === 13) await sleep(1100);
+  }
+  await expect.poll(full).toBe(1);
+  const updated = guest.messages.filter((m) => m.type === "ns_state_updated").map((m) => m.type === "ns_state_updated" && m.key);
+  expect(updated).toContain("overheadLightsOn");
+  expect(updated).toContain("k31");
+  expect(updated).not.toContain("k32");
+  guest.socket.close();
+});
