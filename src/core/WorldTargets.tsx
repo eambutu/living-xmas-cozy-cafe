@@ -188,7 +188,12 @@ export function WorldTargets({ children }: { children: (target: Target) => React
       const showModel = target.kind === "seat" ? target.seat.Component :
         target.kind === "portal" || (target.kind === "serving" && target.recipe);
       return (
-        <group key={id} position={position} rotation={[0, rotation, 0]}>
+        <group
+          key={id}
+          position={position}
+          rotation={[0, rotation, 0]}
+          onPointerDown={(e) => propPresses.add(e.nativeEvent)}
+        >
           {showModel && children(target)}
           {highlight}
         </group>
