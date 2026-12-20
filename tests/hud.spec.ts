@@ -182,7 +182,8 @@ async function checkMenuPill(page: Page) {
     return { height, backgroundImage, border, boxShadow, color };
   }
   await expect(menu).toHaveCSS("height", "44px");
-  expect(await menu.evaluate(surface)).toEqual(await participants.evaluate(surface));
+  await expect(menu).toHaveCSS("width", "44px");
+  expect(await menu.locator("..").evaluate(surface)).toEqual(await participants.evaluate(surface));
 }
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
@@ -208,7 +209,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await page.waitForFunction(() => !!window.cafeCamera);
       await expect(page.locator("[data-avatar-id]")).toBeVisible();
       await checkMenuPill(page);
-      await expect(page.getByRole("button", { name: "Menu", exact: true })).toHaveCSS("width", "44px");
+      await expect(page.getByRole("button", { name: "Menu", exact: true }).locator("..")).toHaveCSS("width", "44px");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       const stick = page.getByRole("group", { name: "Drag to walk" });
       const pad = (await stick.boundingBox())!;
