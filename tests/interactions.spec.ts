@@ -276,15 +276,18 @@ test("click a distant stool, sip cocoa and stand with Space while E belongs to t
 });
 
 test("E only enters the arcade when its nearby doorway prompt is visible", async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 320, height: 844 });
   const world = await visit(page, [4.36, 0, -0.05]);
   const door = world.locator('button[data-target="portal:to-arcade"]');
   await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
   await expect(door).toBeHidden();
+  await page.clock.fastForward(8000);
   await page.keyboard.press("e");
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(door).toBeInViewport();
+  await expect(door).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
 });

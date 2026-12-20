@@ -152,15 +152,34 @@ function PromptButton({ autoFade, seatId, ...props }: ComponentProps<"button"> &
   autoFade: boolean;
   seatId?: string | null;
 }) {
+  const ref = useRef<HTMLButtonElement>(null);
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
-    if (!autoFade) return;
-    const timer = window.setTimeout(() => setIdle(true), 7000);
-    return () => window.clearTimeout(timer);
+    const button = ref.current;
+    if (!button || !autoFade) return;
+    // SceneLabels hides offscreen prompts and also translates visible ones.
+    // Only a change in visibility should restart the idle countdown.
+    let timer: number | undefined;
+    const update = () => {
+      if (button.style.visibility === "hidden") {
+        window.clearTimeout(timer);
+        timer = undefined;
+        setIdle(false);
+      } else {
+        timer ??= window.setTimeout(() => setIdle(true), 7000);
+      }
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(button, { attributeFilter: ["style"] });
+    update();
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
   }, [autoFade, seatId]);
 
-  return <button {...props} data-idle={autoFade && idle || undefined} />;
+  return <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined} />;
 }
 
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
