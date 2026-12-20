@@ -103,6 +103,10 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
     } };
   });
 
+  useLayoutEffect(() => {
+    canvas.current?.focus({ preventScroll: true });
+  }, []);
+
   useEffect(() => {
     const c = canvas.current!.getContext("2d")!;
     c.setTransform(3, 0, 0, 3, 0, 0);
@@ -152,6 +156,7 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
       const direction = keys.get(name);
       if (!direction && name !== " ") return;
       if (event.type === "keyup") release(name);
+      if (name === " " && event.target instanceof HTMLElement && event.target.closest("button")) return;
       if (event.metaKey || event.ctrlKey || event.altKey ||
         (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]"))) return;
       event.preventDefault();
@@ -220,7 +225,7 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
           <span>{hud.status}</span>
           {hud.lives !== undefined && <span aria-label={hud.lives + " lives"}>{"♥".repeat(hud.lives)}</span>}
         </div>
-        <canvas ref={canvas} width={960} height={816} aria-label={title + " game"} />
+        <canvas ref={canvas} tabIndex={0} width={960} height={816} aria-label={title + " game"} />
         {(phase === "paused" || phase === "over") && (
           <div role="status" className={styles.banner}>
             {phase === "paused" ? "Paused" : "Game over · " + hud.score + " pts"}
@@ -231,6 +236,8 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
         {directions.map(direction => (
           <button key={direction} type="button" className="menu-key" aria-label={direction}
             onPointerDown={event => {
+              event.preventDefault();
+              canvas.current?.focus({ preventScroll: true });
               event.currentTarget.setPointerCapture(event.pointerId);
               controls.current?.press(String(event.pointerId), direction);
             }}
