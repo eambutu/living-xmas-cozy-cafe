@@ -41,6 +41,7 @@ export function LocalPlayerController() {
     seatId?: string;
     portal?: PortalDefinition;
     replanAt: number;
+    seatCheckAt: number;
   } | null>(null);
   const camTarget = useMemo(() => new THREE.Vector3(), []);
   const pivot = useMemo(() => new THREE.Vector3(), []);
@@ -196,7 +197,7 @@ export function LocalPlayerController() {
       velocity.set(0, 0);
       const now = performance.now();
       if (!follow.current || follow.current.guestId !== followingGuest.id || follow.current.roomSlug !== activeRoom.slug) {
-        follow.current = { guestId: followingGuest.id, roomSlug: activeRoom.slug, replanAt: 0 };
+        follow.current = { guestId: followingGuest.id, roomSlug: activeRoom.slug, replanAt: 0, seatCheckAt: 0 };
       }
       const state = follow.current;
       if (followingGuest.roomSlug !== activeRoom.slug) {
@@ -245,11 +246,19 @@ export function LocalPlayerController() {
               state.seatId = undefined;
               standNearTarget = false;
             } else {
-              const occupied = new Set(Object.values(players).map((p) => p.seatId));
               const plannedSeat = state.seatId ? floor.seats.find((s) => s.id === state.seatId) : undefined;
+              let plannedTaken = false;
+              if (plannedSeat) {
+                for (const id in players) {
+                  if (players[id]?.seatId === plannedSeat.id) {
+                    plannedTaken = true;
+                    break;
+                  }
+                }
+              }
               const plannedValid = !!(
                 plannedSeat &&
-                !occupied.has(plannedSeat.id) &&
+                !plannedTaken &&
                 state.floor === floor &&
                 Math.hypot(plannedSeat.x - target.position[0], plannedSeat.z - target.position[2]) <= 3.6
               );
@@ -263,12 +272,17 @@ export function LocalPlayerController() {
                 } else {
                   advance(state.route, dt);
                 }
-              } else if (now >= state.replanAt) {
+              } else if (now >= state.seatCheckAt) {
                 if (player.seatId) {
                   standForFollow();
                   standNearTarget = false;
                 } else {
-                  state.replanAt = now + 450;
+                  state.seatCheckAt = now + 450;
+                  const occupied = new Set<string>();
+                  for (const id in players) {
+                    const taken = players[id]?.seatId;
+                    if (taken) occupied.add(taken);
+                  }
                   const candidates = nearbySeats(target.position, floor, occupied, 3.2);
                   let chosen: { seat: Seat; route: Vec3[] } | undefined;
                   for (const candidate of candidates) {
