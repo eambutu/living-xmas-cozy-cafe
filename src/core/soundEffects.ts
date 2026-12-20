@@ -3,10 +3,10 @@ import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
 type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
 export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
-  | "blow" | "light" | "stoke" | "tap" | "mention";
+  | "blow" | "light" | "stoke" | "tap" | "mention" | "dm";
 
 function isChime(kind?: Sound) {
-  return kind === "arrival" || kind === "chat" || kind === "tap" || kind === "mention";
+  return kind === "arrival" || kind === "chat" || kind === "dm" || kind === "tap" || kind === "mention";
 }
 
 // Bake the embers and irregular bursts into one reusable loop, without
@@ -190,7 +190,7 @@ export function createSoundEffects() {
     const busy = volumeScale === 1 ? busyUntil : guestUntil;
     // Leave a quiet gap after chat bursts while away. Returning to the
     // cafe immediately restores the usual overlap-only limit.
-    const quietGap = document.hidden && kind === "chat" ? 3.5 : 0;
+    const quietGap = document.hidden && (kind === "chat" || kind === "dm") ? 3.5 : 0;
     const previousEnd = busy.get(kind);
     if (previousEnd !== undefined && start < previousEnd + quietGap) return;
 
@@ -329,6 +329,8 @@ export function createSoundEffects() {
           note(784, 0, 0.42, 0.012);
           note(1175, 0.12, 0.55, 0.009);
           break;
+        // Same reply, independent cooldowns for room chat and private messages.
+        case "dm":
         case "chat":
           note(659, 0, 0.23, 0.014);
           note(523, 0.08, 0.28, 0.011);

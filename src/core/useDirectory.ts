@@ -91,7 +91,7 @@ export function useDirectory(
           const incoming = message.recipientId === me;
           const peer = incoming ? message.senderId : message.recipientId;
           if (incoming) {
-            sounds.current?.play("chat");
+            sounds.current?.play("dm");
             notify("dm", `DM from ${names.get(peer) ?? "a guest"}`);
           }
           setGuests((list) => list.map((guest) => guest.id !== peer ? guest : {

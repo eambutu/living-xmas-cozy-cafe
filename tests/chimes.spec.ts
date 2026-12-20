@@ -111,7 +111,7 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   send({ type: "chat", message: { ...chat, id: "hidden-burst", text: "Still chatting", timestamp: Date.now() } });
   await expect(page.getByRole("log")).toContainText("Still chatting");
   expect(await notes()).toEqual([...afterDoor, ...both]);
-  await setAudioTime(7);
+  // The room's quiet gap must not mask an incoming private reply.
   directory.send(JSON.stringify({ type: "directory", selfId: "mine", guests: [] }));
   directory.send(JSON.stringify({
     type: "dm", message: { id: "private", senderId: "jun", recipientId: "mine", text: "Hi" },
