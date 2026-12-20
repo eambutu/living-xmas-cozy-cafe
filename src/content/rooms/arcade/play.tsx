@@ -40,16 +40,23 @@ const separatedWords = explicitWords.flatMap(word => [
   [...word].join("[^\\p{L}]+"),
 ]);
 const explicit = new RegExp("(^|[^\\p{L}])(" + separatedWords.join("|") + ")($|[^\\p{L}])", "iu");
+const regions = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+
+function resemblesLink(text: string) {
+  if (/https?:|www\.|@|\.(?:com|net|org|app|dev|xyz|info|biz|shop|store|link|site|online|xxx)\b/.test(text)) return true;
+  // Keep dotted names like Mei.Wu unless the suffix is a known region.
+  for (const [, code] of text.matchAll(/\.([a-z]{2})\b/g)) {
+    if (regions.of(code.toUpperCase())) return true;
+  }
+  return false;
+}
 
 function leaderboardName(value: string) {
   const name = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 24);
   // Fold accents only for screening. Preserve the player's spelling on the board.
   const folded = name.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
   const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
-  // A dot can separate a first name and surname. Screen explicit links
-  // and country-code or common generic domains, leaving other names intact.
-  const link = /https?:|www\.|@|\.(?:[a-z]{2}|com|net|org|app|dev|xyz|info|biz|shop|store|link|site|online|xxx)\b/;
-  if (!name || link.test(folded) ||
+  if (!name || resemblesLink(folded) ||
       /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(folded)) {
     return "Guest";
   }
