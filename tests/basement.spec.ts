@@ -15,6 +15,11 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     body: "Related #77\nDepends on #45, #46\nDepends on #46", url: "https://example.com",
   };
   expect(parseIssue({ ...row, pull_request: {} })).toEqual([]);
+  expect(parseIssue({ ...row, labels: [] })).toEqual([]);
+  expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
+  for (const state_reason of ["not_planned", "duplicate"]) {
+    expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
+  }
   const [item] = parseIssue(row);
   expect(item).toEqual({
     number: 50, title: "New room", state: "open", merged: false, updatedAt: "2026-12-20T04:51:38.000Z",

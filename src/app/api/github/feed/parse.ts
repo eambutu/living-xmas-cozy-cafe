@@ -43,7 +43,10 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const item = parse(row, "issues");
   if (!item) return [];
   const labels = item.labels.map(label => label.toLowerCase());
-  const area = labels.map(label => groups.get(label)).find(Boolean) ?? "Other";
+  const area = labels.map(label => groups.get(label)).find(Boolean);
+  // A new proposal only joins the public roadmap once it has been triaged.
+  if (!area && !labels.includes("roadmap")) return [];
+  if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {
@@ -54,5 +57,5 @@ export function parseIssue(row: unknown): RoadmapItem[] {
       }
     }
   }
-  return [{ ...item, area, status, dependsOn: Array.from(dependencies) }];
+  return [{ ...item, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
 }
