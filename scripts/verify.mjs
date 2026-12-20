@@ -51,6 +51,7 @@ async function main() {
   // Step 2: Run fast checks in parallel
   const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   const checks = [
+    runStep("test:factory-health", process.execPath, ["--test", "scripts/test-factory-health.mjs"]),
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
     runStep("test:worker-imports", process.execPath, ["scripts/check-worker-imports.mjs"]),

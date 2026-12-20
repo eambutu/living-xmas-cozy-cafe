@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { health, render, collect, publish, unzip } from "./factory-health.mjs";
+
+const now = Date.parse("2026-01-01T12:00Z");
+const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
+const job = (name, start, end) => ({
+  name,
+  created_at: ago(40),
+  started_at: ago(start),
+  completed_at: ago(end),
+  conclusion: "success",
+});
+const run = {
+  id: 1,
+  status: "completed",
+  created_at: ago(45),
+  event: "push",
+  head_branch: "main",
+  conclusion: "success",
+  jobs: [job("smoke-test (1)", 35, 25), job("smoke-test (2)", 25, 21), job("build-and-smoke", 20, 18)],
+};
+const merged = { created_at: ago(32), merged_at: ago(16) };
+const bad = { ...run, id: 2, created_at: ago(12), head_sha: "bad", conclusion: "failure", jobs: [] };
+
+test("uses run creation, merge timestamps and current head status; spans parallel shards once", () => {
+  const pr = { state: "open", created_at: ago(61), number: 3, head: { sha: "abc" } };
+  const report = health({
+    now,
+    runs: [
+      run,
+      bad,
+      { ...run, event: "pull_request", created_at: ago(180), head_sha: "abc", jobs: [] },
+      { ...bad, created_at: ago(121), conclusion: "cancelled" },
+    ],
+    pulls: [merged, pr, { ...pr, number: 4, head: { sha: "def" } }, { ...pr, created_at: ago(60) }],
+  });
+  const short = report.windows["2h"],
+    day = report.windows["24h"];
+  assert.deepEqual(short.queueMinutes, { samples: 3, p50: 15, p90: 19 });
+  assert.deepEqual(short.smokeMinutes, { samples: 1, p50: 14, p90: 14 });
+  assert.equal(short.mergesPerHour, 0.5);
+  assert.equal(short.runsPerMerge, 2);
+  assert.equal(day.cancellationRate, 0.25);
+  assert.equal(short.mergeMinutes, 16);
+  assert.equal(report.main.redMinutes, 18);
+  assert.equal(report.main.firstBadSha, "bad");
+  assert.deepEqual(report.stuckPrs, [4]);
+  assert.equal(report.alerts.length, 4);
+  assert.deepEqual(JSON.parse(render(report).split("```json\n")[1].split("```")[0]), report);
+});
+
+test("strict thresholds, recovered main and empty windows", () => {
+  const last = { ...run, jobs: [job("build-and-smoke", 30, 20)] };
+  const input = { now, runs: [last, bad], pulls: [{ ...merged, merged_at: ago(17) }] };
+  assert.deepEqual(health(input).alerts, []);
+  assert.deepEqual(health({ ...input, now: now + 1000 }).alerts, ["main red > 20m"]);
+  assert.equal(health({ ...input, runs: [last] }).main.redMinutes, 0);
+  const empty = health({ now, runs: [], pulls: [] }).windows["2h"];
+  assert.equal(empty.runsPerMerge, null);
+  assert.equal(empty.queueMinutes.p50, null);
+});
+
+test("nested Playwright ZIP: skipped tests excluded, retries and duplicate shards count once per run", () => {
+  const spec = {
+    file: "a.ts",
+    title: "``` @team <!--",
+    tests: [
+      { status: "flaky", results: [{}, {}] },
+      { status: "skipped", projectName: "other" },
+    ],
+  };
+  const zip = execFileSync(
+    "python3",
+    [
+      "-c",
+      `import sys, zipfile
+with zipfile.ZipFile(sys.stdout.buffer,'w') as z: z.writestr('results.json',sys.stdin.buffer.read())`,
+    ],
+    { input: JSON.stringify({ suites: [{ suites: [{ specs: [spec] }] }] }) },
+  );
+  const tests = unzip(zip);
+  assert.equal(tests.length, 1);
+  const sample = (n) =>
+    health({
+      now,
+      pulls: [],
+      runs: Array.from({ length: n }, (_, id) => ({
+        ...run,
+        id,
+        tests: id ? [[tests[0][0], false]] : [...tests, ...tests],
+      })),
+    });
+  assert.deepEqual(
+    sample(9).alerts.filter((s) => s.includes("flakes")),
+    [],
+  );
+  assert.equal(sample(10).alerts.filter((s) => s.includes("flakes")).length, 2);
+  assert.equal(sample(20).windows["2h"].flakyTests[0].rate, 0.05);
+  assert.ok(!sample(20).alerts.some((s) => s.includes("flakes")));
+  assert.ok(!render(sample(10)).includes("@team"));
+});
+
+test("paginates lists and reuses completed jobs and immutable reports", async () => {
+  let calls = 0;
+  const api = async (path) => {
+    if (path.startsWith("pulls?state=open") && path.endsWith("page=1")) return Array(100).fill({});
+    if (path.startsWith("pulls")) return [];
+    if (path.startsWith("actions/workflows")) return { workflow_runs: [{ ...run }] };
+    if (path.startsWith("actions/artifacts?"))
+      return {
+        artifacts: [
+          { name: "playwright-results-shard-1", id: 9, workflow_run: { id: 1 }, size_in_bytes: 10 },
+        ],
+      };
+    calls++;
+    if (path.endsWith("/zip")) return [["test", true]];
+    return { jobs: run.jobs };
+  };
+  const { report, next } = await collect(api, now, {}, 20);
+  assert.equal(report.windows["24h"].reports, 1);
+  assert.deepEqual((await collect(api, now, next, 20)).report, report);
+  assert.equal(calls, 2);
+});
+
+test("create and pin once, then edit and remove only the alert label", async () => {
+  const calls = [];
+  let pinned = false;
+  const api = async (path, method, body) => {
+    calls.push([path, method]);
+    if (body?.query?.startsWith("query"))
+      return {
+        data: {
+          repository: {
+            label: pinned,
+            pinnedIssues: { nodes: pinned ? [{ issue: { number: 5, title: "Factory health" } }] : [] },
+          },
+        },
+      };
+    if (!method) return [];
+    return { node_id: "node", number: 5, labels: pinned ? [{ name: "factory:alert" }] : [] };
+  };
+  await publish(api, "a/b", health({ now, runs: [], pulls: [merged] }));
+  assert.deepEqual(
+    calls.slice(2).map((c) => c[0]),
+    ["issues", "labels", "issues/5/labels", "graphql"],
+  );
+  pinned = true;
+  calls.length = 0;
+  await publish(api, "a/b", health({ now, runs: [], pulls: [] }));
+  assert.deepEqual(calls.slice(1), [
+    ["issues/5", "PATCH"],
+    ["issues/5/labels/factory%3Aalert", "DELETE"],
+  ]);
+});

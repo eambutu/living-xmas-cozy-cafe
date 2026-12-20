@@ -1,0 +1,384 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const hour = 3600000;
+const title = "Factory health";
+const label = "factory:alert";
+const workflow = "actions/workflows/ci-guardrails.yml/runs";
+const iso = (ms) => new Date(ms).toISOString();
+const age = (end, start) => (Date.parse(end) - Date.parse(start)) / 60000;
+const gate = (run) => run.jobs?.find((job) => job.name === "build-and-smoke");
+const green = (run) => (gate(run)?.conclusion ?? run.conclusion) === "success";
+const mainPush = (run) => run.event === "push" && run.head_branch === "main";
+const oldOpen = (pr, now) => pr.state === "open" && now - Date.parse(pr.created_at) > hour;
+
+function percentile(values, p) {
+  if (!values.length) return null;
+  values.sort((a, b) => a - b);
+  const i = (values.length - 1) * p;
+  return values[Math.floor(i)] + (values[Math.ceil(i)] - values[Math.floor(i)]) * (i % 1);
+}
+
+function distribution(values) {
+  return { samples: values.length, p50: percentile(values, 0.5), p90: percentile(values, 0.9) };
+}
+
+// Keep only test identity and outcome, never errors, stdout or attachments.
+export function outcomes({ suites }) {
+  const tests = new Map();
+  function walk(nodes, parents, file) {
+    for (const suite of nodes) {
+      const source = suite.file || file;
+      const path = suite.title && suite.title !== source ? [...parents, suite.title] : parents;
+      for (const spec of suite.specs ?? []) {
+        for (const test of spec.tests) {
+          if (!["expected", "unexpected", "flaky"].includes(test.status)) continue;
+          const name = [spec.file || source, ...path, spec.title, test.projectName]
+            .filter(Boolean)
+            .join(" › ");
+          tests.set(name, tests.get(name) || test.status === "flaky");
+        }
+      }
+      walk(suite.suites ?? [], path, source);
+    }
+  }
+  walk(suites, [], "");
+  return [...tests];
+}
+
+function windowStats(hours, now, runs, pulls, alerts) {
+  const within = (date) => Date.parse(date) >= now - hours * hour && Date.parse(date) <= now;
+  const recent = runs.filter((run) => within(run.created_at));
+  const merged = pulls.filter((pr) => within(pr.merged_at));
+  const completed = recent.filter((run) => run.status === "completed");
+  const waits = [],
+    smoke = [],
+    tests = new Map();
+  for (const run of recent) {
+    const jobs = (run.jobs ?? []).filter((job) => job.conclusion !== "skipped");
+    for (const job of jobs) {
+      const wait = age(job.started_at, job.created_at);
+      if (wait >= 0) waits.push(wait);
+    }
+    const shards = jobs.filter((job) => /^smoke-test\b/.test(job.name));
+    if (
+      shards.length &&
+      shards.every((j) => j.conclusion !== "cancelled" && age(j.completed_at, j.started_at) >= 0)
+    ) {
+      const start = Math.min(...shards.map((j) => Date.parse(j.started_at)));
+      const end = Math.max(...shards.map((j) => Date.parse(j.completed_at)));
+      smoke.push((end - start) / 60000);
+    }
+    const seen = new Map();
+    for (const [name, flaky] of run.tests ?? []) seen.set(name, seen.get(name) || flaky);
+    for (const [name, flaky] of seen) {
+      const test = tests.get(name) ?? { name: name.slice(0, 200), runs: 0, flaky: 0 };
+      test.runs++;
+      if (flaky) test.flaky++;
+      tests.set(name, test);
+    }
+  }
+  const flakes = [...tests.values()]
+    .filter((t) => t.flaky)
+    .map((t) => ({ ...t, rate: t.flaky / t.runs }))
+    .sort((a, b) => b.rate - a.rate || b.runs - a.runs);
+  const queueMinutes = distribution(waits);
+  const mergeMinutes = percentile(
+    merged.map((pr) => age(pr.merged_at, pr.created_at)),
+    0.5,
+  );
+  if (queueMinutes.p50 > 10) alerts.push(`${hours}h queue p50 > 10m`);
+  if (mergeMinutes > 15) alerts.push(`${hours}h merge median > 15m`);
+  const offenders = flakes.filter((t) => t.runs >= 10 && t.rate > 0.05);
+  if (offenders.length) alerts.push(`${hours}h: ${offenders.length} tests above 5% flakes (10+ runs)`);
+  return {
+    runs: recent.length,
+    merges: merged.length,
+    queueMinutes,
+    smokeMinutes: distribution(smoke),
+    mergeMinutes,
+    mergesPerHour: merged.length / hours,
+    runsPerMerge: merged.length ? recent.length / merged.length : null,
+    cancellationRate: completed.length
+      ? completed.filter((r) => r.conclusion === "cancelled").length / completed.length
+      : null,
+    flakyTests: [...new Set([...offenders, ...flakes])].slice(0, 10),
+    missingJobs: recent.filter((r) => !r.jobs).length,
+    missingReports: recent.reduce((n, r) => n + (r.missingReports ?? 0), 0),
+    reports: recent.reduce((n, r) => n + (r.reports ?? 0), 0),
+  };
+}
+
+export function health({ now, runs, pulls }) {
+  const alerts = [];
+  const pushes = runs
+    .filter((r) => mainPush(r) && ["success", "failure", "timed_out"].includes(r.conclusion))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const last = pushes.find(green);
+  const firstBad = pushes.indexOf(last) === -1 ? pushes.at(-1) : pushes[pushes.indexOf(last) - 1];
+  const lastGreenAt = last && (gate(last)?.completed_at ?? last.updated_at);
+  const redMinutes = !pushes.length
+    ? null
+    : !firstBad
+      ? 0
+      : Math.max(0, age(iso(now), lastGreenAt ?? firstBad.created_at));
+  if (redMinutes > 20) alerts.push("main red > 20m");
+  const greenHeads = new Set(
+    runs.filter((r) => r.event === "pull_request" && green(r)).map((r) => r.head_sha),
+  );
+  return {
+    generatedAt: iso(now),
+    alerts,
+    main: { redMinutes, lastGreenAt, firstBadSha: firstBad?.head_sha },
+    stuckPrs: pulls.filter((p) => oldOpen(p, now) && !greenHeads.has(p.head.sha)).map((p) => p.number),
+    windows: Object.fromEntries([2, 24].map((h) => [`${h}h`, windowStats(h, now, runs, pulls, alerts)])),
+  };
+}
+
+export function render(report) {
+  const format = (n) => (n == null ? "—" : n.toFixed(2));
+  const pair = (d) => `${format(d.p50)} / ${format(d.p90)}`;
+  const row = (name, value) => `| ${name} | ${Object.values(report.windows).map(value).join(" | ")} |`;
+  const daily = report.windows["24h"];
+  const json = JSON.stringify(report, null, 2).replace(
+    /[<`@]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return [
+    `Updated ${report.generatedAt} · ${report.alerts.join(" · ") || "No thresholds tripped"}`,
+    daily.missingJobs || daily.missingReports
+      ? "**Partial data** — missing jobs or reports; rates may change."
+      : "",
+    `Main red (min): ${format(report.main.redMinutes)} · Open >60m without green PR head: ${report.stuckPrs.map((n) => "#" + n).join(", ") || "none"}`,
+    "",
+    "| CI Guardrails | 2h | 24h |",
+    "|---|---:|---:|",
+    row("Queue p50 / p90 (min)", (w) => pair(w.queueMinutes)),
+    row("Smoke p50 / p90 (min)", (w) => pair(w.smokeMinutes)),
+    row("Open → merge median (min)", (w) => format(w.mergeMinutes)),
+    row("Merges/hour", (w) => format(w.mergesPerHour)),
+    row("Cancelled (% completed)", (w) =>
+      w.cancellationRate == null ? "—" : format(w.cancellationRate * 100),
+    ),
+    row("Runs/merge", (w) => format(w.runsPerMerge)),
+    row("Reports / missing", (w) => `${w.reports} / ${w.missingReports}`),
+    row("Runs missing jobs", (w) => w.missingJobs),
+    "",
+    "Windows use run creation and PR merge times. Main and stuck PRs are current snapshots. Flakes below prioritize alerts.",
+    "",
+    "<!-- factory-health:start -->",
+    "```json",
+    json,
+    "```",
+    "<!-- factory-health:end -->",
+  ].join("\n");
+}
+
+export function unzip(bytes) {
+  // Read one bounded entry in memory; never unpack PR-controlled paths on disk.
+  const data = execFileSync(
+    "python3",
+    [
+      "-I",
+      "-c",
+      `
+import io, sys, zipfile
+with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
+    with z.open('results.json') as f:
+        sys.stdout.buffer.write(f.read(8388609))`,
+    ],
+    { input: bytes, maxBuffer: 8388608, timeout: 5000, stdio: ["pipe", "pipe", "ignore"] },
+  );
+  return outcomes(JSON.parse(data));
+}
+
+function github(repo, token) {
+  async function request(path, method = "GET", body) {
+    const url = path === "graphql" ? path : `repos/${repo}/${path}`;
+    const response = await fetch(`https://api.github.com/${url}`, {
+      method,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+    });
+    if (!response.ok) throw new Error(`${method} ${path}: HTTP ${response.status}`);
+    if (path.endsWith("/zip")) {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.length;
+        if (size > 8388608) throw new Error("Oversized report");
+        chunks.push(chunk);
+      }
+      return unzip(Buffer.concat(chunks));
+    }
+    const result = await response.json();
+    if (result.errors) throw new Error(`GraphQL failed: ${result.errors[0].type}`);
+    return result;
+  }
+  return request;
+}
+
+async function* pages(api, path, key) {
+  for (let page = 1; ; page++) {
+    const result = await api(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
+    const rows = key ? result[key] : result;
+    yield rows;
+    if (rows.length < 100) break;
+  }
+}
+
+async function list(api, path, key, stop) {
+  const rows = [];
+  for await (const page of pages(api, path, key)) {
+    rows.push(...page);
+    if (stop && page.some(stop)) break;
+  }
+  return rows;
+}
+
+export async function collect(api, now, cache, budget) {
+  const cutoff = now - 24 * hour;
+  const pulls = await list(api, "pulls?state=open");
+  pulls.push(
+    ...(await list(
+      api,
+      "pulls?state=closed&sort=updated&direction=desc",
+      null,
+      (p) => Date.parse(p.updated_at) < cutoff,
+    )),
+  );
+  const runs = await list(api, workflow, "workflow_runs", (r) => Date.parse(r.created_at) < cutoff);
+  const recent = runs.filter((r) => Date.parse(r.created_at) >= cutoff);
+  const byId = new Map(recent.map((r) => [r.id, r]));
+  if (!recent.some((r) => mainPush(r) && green(r))) {
+    for (const run of await list(api, `${workflow}?branch=main&event=push`, "workflow_runs", green))
+      byId.set(run.id, run);
+  }
+  for (const pr of pulls.filter((p) => oldOpen(p, now))) {
+    if (recent.some((r) => r.event === "pull_request" && r.head_sha === pr.head.sha)) continue;
+    for (const r of await list(
+      api,
+      `${workflow}?event=pull_request&head_sha=${pr.head.sha}`,
+      "workflow_runs",
+      green,
+    ))
+      byId.set(r.id, r);
+  }
+  const artifacts = new Map();
+  if (budget && recent.length) {
+    for await (const page of pages(api, "actions/artifacts", "artifacts")) {
+      for (const a of page) {
+        const id = a.workflow_run?.id;
+        if (!byId.has(id) || a.expired || !/^playwright-results-(shard-\d+|content)$/.test(a.name)) continue;
+        if (!artifacts.has(id)) artifacts.set(id, new Map());
+        artifacts.get(id).set(a.id, a);
+      }
+      if (page.some((a) => Date.parse(a.created_at) < cutoff)) break;
+    }
+  }
+  const next = { jobs: {}, reports: {} };
+  // Leave headroom under GITHUB_TOKEN's 1,000 requests/hour. Backfill newest first.
+  const queue = [...recent];
+  async function worker() {
+    while (queue.length) {
+      const run = queue.shift();
+      const key = `${run.id}-${run.run_attempt}`;
+      run.jobs = cache.jobs?.[key];
+      if (!run.jobs && budget > 0) {
+        budget--;
+        run.jobs = (await list(api, `actions/runs/${run.id}/jobs`, "jobs")).map(
+          ({ name, conclusion, created_at, started_at, completed_at }) => ({
+            name,
+            conclusion,
+            created_at,
+            started_at,
+            completed_at,
+          }),
+        );
+      }
+      if (run.jobs && run.status === "completed") next.jobs[key] = run.jobs;
+      run.tests = [];
+      run.reports = 0;
+      const available = [...(artifacts.get(run.id)?.values() ?? [])];
+      const expected =
+        run.jobs?.filter((j) => /^smoke-test\b/.test(j.name) && ["success", "failure"].includes(j.conclusion))
+          .length ?? 0;
+      for (const a of available) {
+        let tests = cache.reports?.[a.id];
+        if (!tests && budget > 0 && a.size_in_bytes <= 8388608) {
+          budget--;
+          try {
+            tests = await api(`actions/artifacts/${a.id}/zip`);
+          } catch {
+            console.warn(`Unavailable Playwright artifact ${a.id}`);
+          }
+        }
+        if (tests) {
+          next.reports[a.id] = tests;
+          run.tests = run.tests.concat(tests);
+          run.reports++;
+        }
+      }
+      run.missingReports = Math.max(expected, available.length) - run.reports;
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return { report: health({ now, runs: [...byId.values()], pulls }), next };
+}
+
+export async function publish(api, repo, report) {
+  const [owner, name] = repo.split("/");
+  const { data } = await api("graphql", "POST", {
+    query: `query($owner:String!, $name:String!) { repository(owner:$owner,name:$name) {
+      pinnedIssues(first:10) { nodes { issue { title number } } }
+      label(name:"factory:alert") { id }
+    } }`,
+    variables: { owner, name },
+  });
+  const pinned = data.repository.pinnedIssues.nodes.find((n) => n.issue.title === title)?.issue;
+  let issue = pinned;
+  if (!issue) {
+    for await (const page of pages(api, "issues?state=all&creator=github-actions%5Bbot%5D&sort=updated")) {
+      issue = page.find(
+        (i) => !i.pull_request && i.title === title && i.user.login === "github-actions[bot]",
+      );
+      if (issue) break;
+    }
+  }
+  const body = render(report);
+  const saved = issue
+    ? await api(`issues/${issue.number}`, "PATCH", { body, state: "open" })
+    : await api("issues", "POST", { title, body });
+  if (!data.repository.label) await api("labels", "POST", { name: label, color: "D93F0B" });
+  const labelsPath = `issues/${saved.number}/labels`;
+  const hasLabel = saved.labels.some((l) => l.name === label);
+  if (report.alerts.length && !hasLabel) await api(labelsPath, "POST", { labels: [label] });
+  if (!report.alerts.length && hasLabel) await api(`${labelsPath}/${encodeURIComponent(label)}`, "DELETE");
+  if (!pinned)
+    await api("graphql", "POST", {
+      query: "mutation($id:ID!) { pinIssue(input:{issueId:$id}) { issue { id } } }",
+      variables: { id: saved.node_id },
+    });
+}
+
+async function main() {
+  const dry = process.argv.includes("--dry-run");
+  const repo = process.env.GITHUB_REPOSITORY || "eambutu/living-xmas-cozy-cafe";
+  const token = process.env.GITHUB_TOKEN;
+  if (!dry && !token) throw new Error("GITHUB_TOKEN required");
+  const api = github(repo, token);
+  const file = process.env.FACTORY_CACHE;
+  const cache = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  const { report, next } = await collect(api, Date.now(), cache, token ? 420 : 0);
+  if (dry) return console.log(render(report));
+  if (file) writeFileSync(file, JSON.stringify(next));
+  await publish(api, repo, report);
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

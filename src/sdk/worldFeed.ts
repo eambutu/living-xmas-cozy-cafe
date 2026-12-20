@@ -20,6 +20,7 @@ export interface RoadmapItem extends Change {
 }
 
 export interface WorldFeed {
+  health?: { queueMinutes: number | null; mergesPerHour: number; redMinutes: number | null };
   pulls: Change[];
   issues: RoadmapItem[];
   samplePulls: boolean;
