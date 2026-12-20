@@ -61,13 +61,13 @@ test("feed parser only publishes merged, collaborator or triaged PRs and screens
   const trusted = { ...row, author_association: "COLLABORATOR" };
   for (const title of [
     "Claim free crypto at prize-drop.example", "Visit Prize-Drop.Example now", "pornhub mirror", "p\u043Ern",
-    "freeporn", "p0rn", "p.o.r.n", "\u039D\u0405FW", "n\u0301ude pics", "only-fans link", "promo code SNOW",
+    "freeporn", "p0rn", "p.o.r.n", "p o r n", "por\u200Bn", "Buy crypt0", "On\u04CFyFans link", "\u039D\u0405FW", "n\u0301ude pics", "only-fans link", "promo code SNOW",
   ]) {
     expect(parsePull({ ...trusted, title }), title).toEqual([]);
     expect(parsePull({ ...trusted, state: "closed", merged_at: row.updated_at, title }), title).toEqual([]);
   }
   expect(parsePull({ ...trusted, user: { login: "x-porn-x" } })).toEqual([]);
-  for (const title of ["Add DESIGN.md and link it from AGENTS.md", "Fix route.ts for Next.js 15.3", "Top ornaments for the tree"]) {
+  for (const title of ["Add DESIGN.md and link it from AGENTS.md", "Fix route.ts for Next.js 15.3", "Top ornaments for the tree", "Add a top-ornaments prop"]) {
     expect(parsePull({ ...trusted, title }), title).toHaveLength(1);
   }
 });
