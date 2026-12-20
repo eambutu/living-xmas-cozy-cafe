@@ -174,10 +174,12 @@ test("Enter toggles chat focus, sends and returns to walking, and respects butto
   // IME composition does not trigger the shortcut.
   await page.dispatchEvent("body", "keydown", { key: "Enter", isComposing: true });
   await expect(chat).not.toBeFocused();
-  // Enter while walking focuses chat; Enter on empty field blurs back to movement.
+  // Enter while walking focuses chat; held Enter repeat does not immediately blur; second Enter blurs back to movement.
   await page.keyboard.press("Enter");
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("");
+  await chat.dispatchEvent("keydown", { key: "Enter", repeat: true });
+  await expect(chat).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(chat).not.toBeFocused();
   // Enter sends a non-empty message and blurs back to movement.

@@ -108,6 +108,10 @@ export function ChatField({ field, value, onChange, onFocus }: {
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
         onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) {
+            event.preventDefault();
+            return;
+          }
           if (!active || event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.stopPropagation();
