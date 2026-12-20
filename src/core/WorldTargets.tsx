@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { MathUtils, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
+import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/content/rooms/tavern/model";
 import { useWorldContext } from "./WorldProvider";
@@ -117,6 +117,17 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   const timer = useRef<number>(undefined);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some((target) => target.id === hover && available(target));
+
+  // Walking can move a mesh out from under a stationary pointer. Refresh
+  // the hit so the same pointer-out bridge expires Q as on a mouse move.
+  const lastView = useMemo(() => new Matrix4(), []);
+  useFrame(({ camera, events }) => {
+    if (!hovering) return;
+    camera.updateMatrixWorld();
+    if (lastView.equals(camera.matrixWorld)) return;
+    lastView.copy(camera.matrixWorld);
+    if (canvas.matches(":hover")) events.update?.();
+  });
 
   function promote(id: string) {
     window.clearTimeout(timer.current);

@@ -76,6 +76,18 @@ test("Q opens only the hovered guestbook and expires after leaving it", async ({
   await expect(sip).toHaveAccessibleName(/3 sips left/);
 });
 
+test("walking moves the guestbook out from under a stationary pointer", async ({ page }) => {
+  const world = await visit(page, [-0.62, 0, 1.65]);
+  const book = world.locator('[data-target="guestbook"]');
+  await world.locator("canvas").hover({ position: await project(page, [0.35, 0.55, 3.05]) });
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await page.keyboard.down("w");
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 0);
+  await page.keyboard.up("w");
+  await expect(book).toHaveCount(0);
+  await expect.poll(() => haloOpacity(page, "guestbook")).toBe(0);
+});
+
 test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({ page }) => {
   const world = await visit(page, [-0.9, 0, -0.53]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
