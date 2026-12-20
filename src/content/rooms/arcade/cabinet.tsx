@@ -134,14 +134,16 @@ export function Cabinet({
             ? `1/2 · ${statusTag} · WATCH`
             : `1/2 · JOIN ${p1Short}`)
         : `${statusTag} · ${p1Short}`;
-      ctx.fillStyle = "rgba(32, 23, 39, 0.88)";
-      ctx.fillRect(0, 238, 320, 34);
+      const ribbonY = showLive ? 0 : 238;
+      const ribbonH = showLive ? 22 : 34;
+      ctx.fillStyle = showLive ? "rgba(32, 23, 39, 0.78)" : "rgba(32, 23, 39, 0.88)";
+      ctx.fillRect(0, ribbonY, 320, ribbonH);
       ctx.fillStyle = "#ffda8d";
-      ctx.fillRect(0, 238, 320, 2);
-      ctx.font = "bold 15px monospace";
+      ctx.fillRect(0, showLive ? ribbonH - 1.5 : ribbonY, 320, showLive ? 1.5 : 2);
+      ctx.font = showLive ? "bold 12px monospace" : "bold 15px monospace";
       ctx.textAlign = "center";
       ctx.fillStyle = "#fff4ce";
-      ctx.fillText(label, 160, 260, 304);
+      ctx.fillText(label, 160, showLive ? 15 : 260, 304);
     }
 
     screen.needsUpdate = true;
