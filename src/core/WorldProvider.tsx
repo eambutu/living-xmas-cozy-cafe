@@ -46,6 +46,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { reconcileAuthoritativePlayer } from "./reconcilePlayer";
 import { usePings } from "./usePings";
 import { useBrowserNotifications } from "./useBrowserNotifications";
 import { useDirectory } from "./useDirectory";
@@ -627,14 +628,25 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           setWorldTicket(msg);
           break;
         case "welcome": {
-          resetSettings(msg.settings);
+          const restoredHandoff = resetSettings(msg.settings, msg.selfId);
           const guests = { ...msg.players };
+          const selfSnapshot = guests[msg.selfId];
           delete guests[msg.selfId];
-          const { seatId, activity, heldItem } = localPlayer.current;
+          const reconciled = selfSnapshot
+            ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
+                snapshot: true,
+                preserveHeldItem: restoredHandoff,
+              })
+            : null;
+          const heldItem = reconciled && "heldItem" in reconciled
+            ? reconciled.heldItem
+            : localPlayer.current.heldItem;
+          const { seatId, activity } = localPlayer.current;
           const restoreActivity = !!seatId && !!activity && !heldItem;
           patchLocal({
+            ...(reconciled ?? {}),
             id: msg.selfId,
-            joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now(),
+            joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
             ...(restoreActivity ? {} : { activity: null }),
           });
           if (restoreActivity) {
@@ -697,13 +709,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
-          if (msg.player.id === local.id && local.seatId && msg.player.seatId === local.seatId &&
-              msg.player.activity !== local.activity) {
-            patchLocal({ activity: msg.player.activity });
-          }
-          // The local client predicts motion and gestures. A delayed profile
-          // echo must never rewind a walk, seat transition or bite.
-          if (msg.player.id !== localPlayer.current.id) {
+          if (msg.player.id === local.id) {
+            // Reconcile server-owned order and held item without rewinding
+            // predicted motion, seat transitions or in-flight bites.
+            const patch = reconcileAuthoritativePlayer(local, msg.player, {
+              snapshot: msg.type === "player_joined",
+            }) ?? {};
+            if (local.seatId && msg.player.seatId === local.seatId &&
+                msg.player.activity !== local.activity && patch.activity === undefined) {
+              patch.activity = msg.player.activity;
+            }
+            if (Object.keys(patch).length > 0) patchLocal(patch);
+          } else {
             if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id)) {
               sounds.current?.play("arrival");
               notify("room", `${msg.player.name} arrived in ${room.title}`);

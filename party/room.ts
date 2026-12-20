@@ -1123,6 +1123,7 @@ export class CozyRoomServer extends Server<Env> {
           : transfer(msg, this.settings, player, owner, this.players.values());
         if (!result) {
           this.send(sender, { type: "serving_denied" });
+          this.send(sender, { type: "player_updated", player });
           return;
         }
         this.settings = result.settings;

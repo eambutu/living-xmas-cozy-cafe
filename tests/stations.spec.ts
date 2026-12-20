@@ -235,7 +235,9 @@ test("a pickup survives losing the connection before its confirmation", async ({
       const message = JSON.parse(String(raw)) as ClientMessage;
       if (message.type === "join") {
         socket.send(JSON.stringify({
-          type: "welcome", selfId: "maple", players: {}, roomState: {}, recentChat: [], settings,
+          type: "welcome", selfId: "maple", roomState: {}, recentChat: [], settings,
+          // The handoff is newer than this empty-handed self snapshot.
+          players: takes ? { maple: { ...message, id: "maple", heldItem: null, joinedAt: 0 } } : {},
         }));
       }
       if (message.type === "take_dish") {
@@ -251,6 +253,45 @@ test("a pickup survives losing the connection before its confirmation", async ({
   await expect(page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" })).toBeEnabled({ timeout: 20_000 });
   await expect.poll(() => confirmed).toBe(true);
   expect(takes).toBe(1);
+});
+
+test("a refused cancel restores the ticket and a stale ready pickup adopts the server's item", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  const maple: PlayerState = {
+    id: "maple", name: "Maple", color: "#387779", hatColor: "#97435a",
+    position: [3.43, 0, -4.99], rotationY: 0, heldItem: null, role: null, joinedAt: 0,
+  };
+  const jun = { ...maple, id: "jun", name: "Jun", role: "bartender" };
+  const ticket: Order = { id: "t1", source: "bar-counter", item: "Espresso", phase: "queued" };
+  let room!: WebSocketRoute;
+  await visit(page, maple.position, socket => {
+    room = socket;
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "join") {
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: maple.id, players: { jun, maple: { ...maple, order: ticket } },
+          roomState: { "bar-counter": { bartender: { playerId: jun.id, playerName: jun.name } } },
+          recentChat: [], settings: initialSettings(),
+        }));
+      } else if (message.type === "update_profile" && message.order === null) {
+        // The barista started the order just before Cancel arrived.
+        socket.send(JSON.stringify({ type: "player_updated", player: { ...maple, order: { ...ticket, phase: "preparing" } } }));
+      } else if (message.type === "take_order") {
+        socket.send(JSON.stringify({ type: "serving_denied" }));
+        socket.send(JSON.stringify({ type: "player_updated", player: { ...maple, heldItem: "Matcha Latte", portionsLeft: 2 } }));
+      }
+    });
+  });
+  const menu = page.getByRole("dialog", { name: "Winter menu" });
+  await page.keyboard.press("b");
+  await menu.getByRole("button", { name: "Cancel" }).click();
+  await expect(menu).toContainText("Preparing…");
+  room.send(JSON.stringify({ type: "player_updated", player: { ...maple, order: { ...ticket, phase: "ready" } } }));
+  await menu.getByRole("button", { name: "Pick up" }).click();
+  await expect(page.getByRole("button", { name: "Sip Matcha Latte, 2 sips left" })).toBeEnabled();
+  await page.keyboard.press("b");
+  await expect(menu).toContainText("Finish your Matcha Latte");
 });
 
 test("a guest can leave an unconfirmed treat behind and travel offline", async ({ page }) => {
