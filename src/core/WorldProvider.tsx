@@ -341,10 +341,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
-  // Retain the last estimate across reconnects and room changes. Offline
-  // guests use device UTC until their first welcome arrives.
-  const clockOffset = useRef<number | undefined>(undefined);
-  const serverNow = useCallback(() => Date.now() - (clockOffset.current ?? 0), []);
+  // Anchor UTC to elapsed time so a device clock correction can't jump the sky.
+  // Keep the estimate through room changes until the next welcome.
+  const serverOrigin = useRef<number | undefined>(undefined);
+  const serverNow = useCallback(() => serverOrigin.current === undefined
+    ? Date.now()
+    : serverOrigin.current + performance.now(), []);
   const readFire = useCallback(() => {
     const now = Date.now();
     const age = now - hearth.stokedAt;
@@ -500,7 +502,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
+    let hearthOffset: number | undefined;
     let joinSentAt = 0;
+    let joinStarted = 0;
     let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
 
@@ -508,12 +512,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       if (socketRef.current !== sock) return;
       setConnected(true);
       joinSentAt = Date.now();
+      joinStarted = performance.now();
       join();
     });
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
       setWorldTicket(null);
+      hearthOffset = undefined;
       setConnected(false);
       if (!welcomed) return;
       welcomed = false;
@@ -565,18 +571,20 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           setRawChat(history);
           welcomed = true;
           if (msg.serverTime !== undefined) {
-            const offset = Date.now() - msg.serverTime;
-            clockOffset.current = offset;
-            if (msg.hearth) setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + offset });
+            serverOrigin.current = msg.serverTime - performance.now();
+            if (msg.hearth) {
+              hearthOffset = Date.now() - msg.serverTime;
+              setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + hearthOffset });
+            }
           }
           setCandleTimes({});
           setRoomState(msg.roomState);
           break;
         }
         case "hearth_stoked": {
-          if (!welcomed || clockOffset.current === undefined) break;
+          if (!welcomed || hearthOffset === undefined) break;
           const now = Date.now();
-          const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset.current);
+          const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
           setHearth({ ...msg.hearth, stokedAt });
           sounds.current?.play("stoke", now - stokedAt);
           break;
@@ -593,12 +601,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         case "player_updated": {
           // The welcome is one-way. Refine its estimate using the midpoint
           // of our join round trip so transit time doesn't shift every log.
-          if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id && clockOffset.current !== undefined) {
-            const midpoint = (joinSentAt + Date.now()) / 2;
-            const offset = midpoint - msg.player.joinedAt;
-            const correction = offset - clockOffset.current;
-            clockOffset.current = offset;
-            if (room.slug === "tavern") setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+          if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id) {
+            serverOrigin.current = msg.player.joinedAt - (joinStarted + performance.now()) / 2;
+            if (hearthOffset !== undefined) {
+              const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
+              const correction = offset - hearthOffset;
+              hearthOffset = offset;
+              setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+            }
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);

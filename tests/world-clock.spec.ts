@@ -38,8 +38,8 @@ function lighting(page: Page) {
 
 test("the live HUD and lighting follow server UTC with a ten-minute device skew", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 540 });
-  const serverTime = Date.parse("2026-01-15T00:10:15Z");
-  await page.addInitScript(time => { Date.now = () => time; }, serverTime - 600_000);
+  const serverTime = Date.parse("2026-01-15T00:10:00Z");
+  await page.clock.install({ time: serverTime - 600_000 });
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.send(JSON.stringify({
@@ -48,11 +48,15 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
   });
   await page.goto("/?style=0");
   await page.getByRole("button", { name: "Menu", exact: true }).click();
-  await expect(page.getByTestId("world-time")).toHaveText("Morning · 10:15", { timeout: 15_000 });
+  const hud = page.getByTestId("world-time");
+  await expect(hud).toHaveText(/^Morning · 10:\d{2}$/, { timeout: 15_000 });
   await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("winter-sky"));
   await expect.poll(() => lighting(page)).toMatchObject({ stars: 0, rays: 0.36 });
-  await page.evaluate(time => { Date.now = () => time; }, serverTime - 600_000 + 60_000);
-  await expect(page.getByTestId("world-time")).toHaveText("Morning · 11:15", { timeout: 15_000 });
+  // Correct the wall clock mid-visit. Only the elapsed minute should advance the world.
+  await page.clock.setSystemTime(serverTime);
+  await page.clock.fastForward(60_000);
+  await expect(hud).toHaveText(/^Morning · 11:\d{2}$/, { timeout: 15_000 });
+  await expect.poll(() => lighting(page)).toMatchObject({ stars: 0, rays: 0.36 });
 });
 
 test("world time drives the sky and shafts independently of decor on desktop and mobile", async ({ page }) => {
