@@ -6,11 +6,12 @@ import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { ChatField, ChatText } from "./Mentions";
 import { Participants } from "./Participants";
+import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
 import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
-import { useVinyl } from "@/sdk/vinyl/player";
+import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { PlayerActions, WalkStick } from "./PlayerActions";
@@ -42,7 +43,7 @@ function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
         value={time ?? "live"}
         onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
       >
-        <option value="live">Live Cycle (24m)</option>
+        <option value="live">Live (Chicago CT)</option>
         {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
         {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
       </select>
@@ -191,6 +192,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
               toggle={() => setSoundMuted(!soundMuted)}
             />
+            <MusicVolumeSlider />
             <MenuSwitch label="Browser Notifications" {...notifications} />
             {activeRoom.slug === "tavern" && (
               <label className="menu-row flex-wrap justify-between">
@@ -220,7 +222,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               <dt>F</dt><dd>Pick up, sip or eat</dd>
               <dt>R</dt><dd>Start or put away your seated activity</dd>
               <dt>Space</dt><dd>Stand up</dd>
-              <dt>/</dt><dd>Focus chat</dd>
+              <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>
@@ -249,7 +251,8 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
 
 function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
-  const { record, source, listening, soundMuted, updatePrefs } = useVinyl();
+  const { record, source, listening, soundMuted, musicVolume, updatePrefs } = useVinyl();
+  const percent = Math.round(musicVolume * 100);
   // YouTube's native controls can pause the local video independently.
   const caption = source === "youtube" ? "Room platter" : "Now playing";
   const action = listening ? "Mute record player" : "Unmute record player";
@@ -277,7 +280,7 @@ function NowPlaying() {
         </span>
         <span className="min-w-0">
           <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {listening ? caption : "Muted"}
+            {listening ? caption : "Muted"} · {percent}%
           </span>
           <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
         </span>
@@ -285,14 +288,16 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action}
+        title={`${soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
       >
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
-          {listening ? <path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" /> : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
+          {listening && percent > 0 ? (
+            <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
+          ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
         </svg>
       </button>
     </div>
@@ -319,7 +324,13 @@ export function HudOverlay(props: StyleControl) {
     reloadInPlace,
     setWorking,
     sendChat,
+    followingGuest,
+    stopFollowing,
+    setSelectedGuestId,
   } = useWorldContext();
+
+  const [participantsOpen, setParticipantsOpen] = useState(false);
+  const [dmThread, setDmThread] = useState<string>();
 
   const { updateNotice, dismissUpdate } = useLiveVersion();
   const { enabled, playback } = useVinyl();
@@ -341,16 +352,24 @@ export function HudOverlay(props: StyleControl) {
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
-    sendChat(chatInput);
-    setChatInput("");
+    if (chatInput.trim()) {
+      sendChat(chatInput);
+      setChatInput("");
+    }
+    chatField.current?.blur();
   };
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
         <RoomMenu {...props} spinning={spinning} />
-        <Participants compact={spinning} />
+        <Participants
+          compact={spinning}
+          open={participantsOpen}
+          thread={dmThread}
+          onOpenChange={setParticipantsOpen}
+          onThreadChange={setDmThread}
+        />
         {spinning && <NowPlaying />}
         <CharacterPicker compact={spinning} />
       </div>
@@ -358,6 +377,27 @@ export function HudOverlay(props: StyleControl) {
       {toast && (
         <div role="status" className="absolute top-20 z-30 max-w-[90vw] justify-self-center rounded-full border border-[#f4d29a] bg-[#325545] px-4 py-2 text-sm font-bold text-[#fff5df] shadow-lg">
           {toast}
+        </div>
+      )}
+      {followingGuest && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="following-pill"
+          className="pointer-events-auto row-start-2 mt-2 flex max-w-[min(92vw,24rem)] items-center gap-2 justify-self-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 py-1 pr-1.5 pl-3.5 text-sm font-medium text-[#452d21] shadow-lg backdrop-blur"
+        >
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#36624d]" />
+          <span className="truncate">
+            Following <strong className="font-serif font-semibold">{followingGuest.name}</strong>
+          </span>
+          <span aria-hidden="true" className="text-[#ab7840]">·</span>
+          <button
+            type="button"
+            onClick={stopFollowing}
+            className="min-h-8 shrink-0 cursor-pointer rounded-full bg-[#325545] px-3 py-1 text-xs font-semibold text-[#fff4d9] transition hover:bg-[#416b55] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#912f27]"
+          >
+            Stop
+          </button>
         </div>
       )}
       {recoveringServing && (
@@ -460,6 +500,16 @@ export function HudOverlay(props: StyleControl) {
               </>
             )}
           </MenuSheet>
+        )}
+
+        {!overlayOpen && (
+          <GuestCard
+            onOpenDM={(guestId) => {
+              setSelectedGuestId(null);
+              setDmThread(guestId);
+              setParticipantsOpen(true);
+            }}
+          />
         )}
       </div>
 

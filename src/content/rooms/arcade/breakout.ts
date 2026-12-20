@@ -55,6 +55,35 @@ export function attract(c: Canvas, t: number) {
   scene(c, t, preview, x, x, 240 - Math.abs(Math.sin(t * 2.2)) * 139);
 }
 
+interface BreakoutSnap {
+  l: number;
+  p: number;
+  x: number;
+  y: number;
+  h: number[];
+}
+
+export function drawSnapshot(c: Canvas, data: unknown, t: number) {
+  if (!data || typeof data !== "object") return attract(c, t);
+  const snap = data as Partial<BreakoutSnap>;
+  const level = typeof snap.l === "number" && Number.isFinite(snap.l) ? clamp(Math.floor(snap.l), 1, 20) : 1;
+  const wall = bricks(level);
+  if (Array.isArray(snap.h)) {
+    for (let i = 0; i < wall.length; i++) {
+      const h = snap.h[i];
+      wall[i].hits = typeof h === "number" && Number.isFinite(h) ? clamp(Math.floor(h), 0, 2) : 0;
+    }
+  }
+  scene(
+    c,
+    t,
+    wall,
+    typeof snap.p === "number" && Number.isFinite(snap.p) ? clamp(snap.p, 33, 287) : 160,
+    typeof snap.x === "number" && Number.isFinite(snap.x) ? clamp(snap.x, 0, 320) : 160,
+    typeof snap.y === "number" && Number.isFinite(snap.y) ? clamp(snap.y, 0, 280) : 240,
+  );
+}
+
 export function createGame(): Round {
   let paddle = 160;
   let level = 1;
@@ -133,6 +162,15 @@ export function createGame(): Round {
     draw(c, t) {
       scene(c, t, wall, paddle, x, y);
       flash.draw(c);
+    },
+    snapshot(): BreakoutSnap {
+      return {
+        l: level,
+        p: Math.round(paddle),
+        x: Math.round(x),
+        y: Math.round(y),
+        h: wall.map(b => b.hits),
+      };
     },
   };
 }

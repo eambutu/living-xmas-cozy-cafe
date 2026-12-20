@@ -6,14 +6,18 @@ import { haloOpacity, observeWorld, project } from "./world";
 test.beforeEach(async ({ page }) => {
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    let position: Vec3 = [2, 0, -2];
     socket.onMessage((raw) => {
       const message = JSON.parse(String(raw));
+      if ((message.type === "join" || message.type === "move") && Array.isArray(message.position)) {
+        position = message.position;
+      }
       if (message.type !== "chat") return;
       socket.send(JSON.stringify({
         type: "chat",
         message: {
           id: "greeting", senderName: "Maple", senderId: "maple", text: message.text,
-          position: [2, 0, -2], timestamp: Date.now(),
+          position, timestamp: Date.now(),
         },
       }));
     });
@@ -223,32 +227,62 @@ test("the empty table spot keeps its halo through a sip and a walk out of reach"
   expect(await haloId()).toBe(initial);
 });
 
-test("slash focuses chat without typing and the Cinnamon overlay keeps focus", async ({ page }) => {
+test("Enter toggles chat focus, sends and returns to walking, and respects buttons, menus, overlays and IME", async ({ page }) => {
   const world = await visit(page, [-6.9, 0, 6.97]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   await expect(pet).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "cafe-cat")).toBe(1);
   await expect(page.getByRole("button", { name: /Pet Cinnamon/ })).toHaveCount(1);
   await page.screenshot({ path: "smoke-screenshots/cinnamon.png" });
-  const chat = page.getByLabel("Spatial chat");
-  await expect(chat).toHaveAttribute("placeholder", "Press / to chat…");
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await expect(chat).toHaveAttribute("placeholder", "Press Enter to chat…");
+  await expect(chat).toHaveAttribute("aria-keyshortcuts", "Enter");
+  // Slash no longer focuses chat.
   await page.keyboard.press("/");
+  await expect(chat).not.toBeFocused();
+  // IME composition does not trigger the shortcut.
+  await page.dispatchEvent("body", "keydown", { key: "Enter", isComposing: true });
+  await expect(chat).not.toBeFocused();
+  // Enter while walking focuses chat; held Enter repeat does not immediately blur; second Enter blurs back to movement.
+  await page.keyboard.press("Enter");
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("");
-  await page.keyboard.type("coffee");
-  await page.keyboard.press("/");
-  await expect(chat).toHaveValue("coffee/");
-  await page.keyboard.press("Escape");
-  // Some layouts report Ctrl+Alt when AltGr produces a slash.
-  await page.dispatchEvent("body", "keydown", {
-    key: "/", ctrlKey: true, altKey: true, modifierAltGraph: true,
-  });
+  await chat.dispatchEvent("keydown", { key: "Enter", repeat: true });
   await expect(chat).toBeFocused();
-  await expect(chat).toHaveValue("coffee/");
+  await page.keyboard.press("Enter");
+  await expect(chat).not.toBeFocused();
+  // Enter sends a non-empty message and blurs back to movement.
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await page.keyboard.type("coffee");
+  await page.keyboard.press("Enter");
+  await expect(chat).toHaveValue("");
+  await expect(chat).not.toBeFocused();
+  await expect(page.getByRole("log", { name: "Nearby spatial chat" })).toContainText("coffee");
+  // Movement works immediately after Enter blurs chat.
+  const zBefore = await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.z);
+  await page.keyboard.down("s");
+  await page.waitForFunction((z) => window.cafeScene.getObjectByName("local-player")!.position.z > z + 0.15, zBefore);
+  await page.keyboard.up("s");
+  // Escape still blurs chat without sending.
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await page.keyboard.type("draft");
+  await page.keyboard.press("Escape");
+  await expect(chat).not.toBeFocused();
+  await expect(chat).toHaveValue("draft");
+  // Enter on a focused button activates it instead of focusing chat.
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(chat).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  // Open interactable overlay keeps Enter from focusing chat.
   await world.locator("canvas").hover({ position: await project(page, [-8.3, 0.38, 7.05]) });
   await pet.click();
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
-  await page.keyboard.press("/");
+  await page.keyboard.press("Enter");
   await expect(chat).not.toBeFocused();
 });
 
@@ -276,14 +310,15 @@ test("click a distant stool, sip cocoa and stand with Space while E belongs to t
   await expect(stand).toBeVisible();
 
   const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await menu.click();
   await menu.blur();
-  await page.keyboard.press("/");
+  await page.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(chat).not.toBeFocused();
   await page.keyboard.press("Space");
   await expect(stand).toBeVisible();
   await page.keyboard.press("Escape");
-  const chat = page.getByLabel("Spatial chat");
   await chat.press("Space");
   await expect(chat).toHaveValue(" ");
   await expect(stand).toBeVisible();

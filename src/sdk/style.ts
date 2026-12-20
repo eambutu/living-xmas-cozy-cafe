@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { worldHour } from "./worldClock";
 
 export const cafeStyles = [
   { id: "evening", name: "Lantern Kissaten", label: "Lantern" },
@@ -14,14 +15,8 @@ export function useCafeStyle() {
   return useContext(CafeStyleContext);
 }
 
-const centralTime = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/Chicago",
-  hour: "numeric",
-  hourCycle: "h23",
-});
-
 export function scheduledStyle(now: Date) {
-  const hour = Number(centralTime.format(now));
+  const hour = worldHour(now.getTime());
   return hour >= 7 && hour < 17 ? 1 : 2;
 }
 
