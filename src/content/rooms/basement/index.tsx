@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import * as THREE from "three";
+import { defineRoom, useRoomLighting } from "@sdk";
+import { Scenery, type Model } from "../tavern/model";
+import { VaultGlow } from "./VaultGlow";
+import { Deck } from "./Deck";
+import { desks, pods, Workstation } from "./Pods";
+import { racks, Servers } from "./Servers";
+import { Upstairs } from "./Stairwell";
+
+function shell(m: Model) {
+  m.add("box", "#162540", [0, 3.55, -5.96], [16, 7.2, 0.27]);
+  for (let x = -7; x <= 7; x++) {
+    m.add("box", "#334460", [x, 3.55, -5.78], [0.094, 7.2, 0.19]);
+    m.add("glow", "#6899d2", [x, 0.52, -5.66], [0.033, 0.7, 0.045]);
+  }
+  for (const side of [-1, 1]) {
+    m.add("box", "#253552", [side * 7.52, 3.5, 2.13], [0.25, 7.1, 16]);
+    for (let z = -5; z <= 10; z += 1.5) {
+      m.add("box", "#182941", [side * 7.4, 3.6, z], [0.18, 7.2, 0.105]);
+      m.add("glow", "#5279dd", [side * 7.29, 2.99, z], [0.035, 1.6, 0.057]);
+    }
+    for (const y of [0.2, 3.92]) {
+      m.add("box", "#14203b", [side * 7.3, y, 2], [0.19, 0.35, 16]);
+      m.add("glow", "#ffb960", [side * 7.19, y, 2], [0.055, 0.054, 16]);
+    }
+    for (let i = 0; i < 4; i++) {
+      m.add("box", "#73504a", [side * (4.95 + 0.17 * i), 2.48, -5.61], [0.127, 5.12, 0.21]);
+    }
+    m.add("box", "#324964", [side * 5.38, 4.58, -4.11], [3.28, 0.36, 0.51], [0, -side * 0.6, 0]);
+    m.add("box", "#253b5c", [side * 6.56, 4.46, -1.12], [0.31, 0.29, 4.68]);
+    // Potted copper-wire Christmas trees at the ends of the benches.
+    m.group([side * 5.29, 0, 2.69], 0, () => {
+      m.shadow(0, 0, 2.5, 2.5);
+      m.add("pot", "#b36638", [0, 0.31, 0], [0.46, 0.62, 0.46]);
+      m.add("drum", "#fdba73", [0, 0.57, 0], [0.48, 0.09, 0.48]);
+      for (let i = 0; i < 3; i++) {
+        const radius = 0.72 - i * 0.141;
+        m.add("cone", ["#1b5964", "#247171", "#3a9685"][i], [0, 1.16 + i * 0.42, 0], [radius, 1.03, radius]);
+        for (let j = 0; j < 8; j++) {
+          const angle = j * Math.PI / 4 + i;
+          m.lamp([Math.cos(angle) * radius * 0.88, 0.765 + i * 0.42, Math.sin(angle) * radius * 0.88], 0.046, 0.37);
+        }
+      }
+      m.lamp([0, 2.58, 0], 0.121);
+    });
+  }
+}
+
+const warm = new THREE.Color("#fff1d7");
+const cool = new THREE.Color("#658dff");
+function LabLights() {
+  const { power } = useRoomLighting();
+  const sky = useRef<THREE.HemisphereLight>(null!);
+  const key = useRef<THREE.DirectionalLight>(null!);
+  const rails = useMemo(() => new THREE.MeshBasicMaterial(), []);
+  useEffect(() => () => rails.dispose(), [rails]);
+  useFrame(() => {
+    const level = power.current;
+    sky.current.intensity = 0.84 + level * 1.31;
+    key.current.intensity = 0.47 + level * 1.7;
+    key.current.color.copy(cool).lerp(warm, level);
+    rails.color.copy(cool).lerp(warm, level);
+  });
+  return (
+    <>
+      <hemisphereLight ref={sky} color="#d8eaff" groundColor="#aa91d0" />
+      <directionalLight name="vault-light" ref={key} position={[-4, 9, 6]} />
+      <pointLight position={[0, 2.21, 0.37]} color="#45e5ff" intensity={12} distance={6} />
+      <pointLight position={[4, 2.86, 1.82]} color="#ff9962" intensity={9} distance={6} />
+      <mesh material={rails} position={[0, 4.5, -5.36]}>
+        <boxGeometry args={[8.63, 0.116, 0.24]} />
+      </mesh>
+      {[-1, 1].map(side => (
+        <group key={side}>
+          <mesh material={rails} position={[side * 5.38, 4.57, -3.84]} rotation-y={-side * 0.6}>
+            <boxGeometry args={[3.21, 0.111, 0.24]} />
+          </mesh>
+          <mesh material={rails} position={[side * 6.56, 4.31, -1.12]}>
+            <boxGeometry args={[0.233, 0.08, 4.6]} />
+          </mesh>
+        </group>
+      ))}
+    </>
+  );
+}
+
+function Basement() {
+  const left = desks[0];
+  return (
+    <>
+      <LabLights />
+      <VaultGlow />
+      <Deck />
+      <Scenery build={shell} shadows={false} />
+      <Servers />
+      <group position={[left.x, 0, left.z]} rotation-y={left.rotationY}><Workstation /></group>
+    </>
+  );
+}
+
+export default defineRoom({
+  slug: "basement",
+  title: "Devin Cloud Basement",
+  description: "Meet the cloud agents rebuilding the tavern, inspect its hologram and read the world feed.",
+  customLighting: true,
+  skyColor: "#10182f",
+  spawnPosition: [-1.85, 0, 3.15],
+  bounds: { minX: -6.54, maxX: 6.54, minZ: -4.84, maxZ: 5.28 },
+  colliders: [
+    { x: -6.88, z: 0.06, width: 1.13, depth: 0.68, rotationY: 1.02 },
+    ...racks, ...desks,
+    ...pods.map(({ x, z }) => ({ x, z, radius: 0.69 })),
+    ...[-5.29, 5.29].map(x => ({ x, z: 2.69, radius: 0.65 })),
+  ],
+  seats: pods,
+  portals: [{
+    id: "upstairs",
+    label: "Upstairs Stairwell",
+    targetRoomSlug: "tavern",
+    position: [-7.25, 0, 4.49],
+    rotationY: Math.PI / 2,
+    Component: Upstairs,
+  }],
+  Component: Basement,
+});

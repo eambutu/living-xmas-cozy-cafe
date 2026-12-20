@@ -24,6 +24,15 @@ export const ROOM_SWITCH_CODE = 4002;
 export const ROOM_JOIN_TIMEOUT_MS = 15_000;
 export const PROP_COOLDOWN_MS = 800;
 
+const consoleCommands = [
+  "status", "agents", "ship", "coffee", "cozy", "credits", "sudo coffee", "meow", "git blame",
+] as const;
+export type ConsoleCommand = typeof consoleCommands[number];
+
+export function isConsoleCommand(value: unknown): value is ConsoleCommand {
+  return consoleCommands.some(command => command === value);
+}
+
 export interface Order {
   id: string;
   source: string;

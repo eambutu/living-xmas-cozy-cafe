@@ -468,7 +468,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       const { name, avatarId, outfit, color, hatColor, preferredActivity } = localPlayer.current;
       profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     }
-    if (target?.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
+    if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       setActiveInteractableSlug(target.slug);
     }
   }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);

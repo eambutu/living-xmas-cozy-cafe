@@ -4,6 +4,7 @@ import { defineRoom, WallLightSwitch } from "@sdk";
 import { Interior } from "./Interior";
 import { Lounge } from "./Lounge";
 import { obstacles, seats } from "./layout";
+import { Hatch } from "../basement/Stairwell";
 
 function TavernRoom() {
   return (
@@ -31,6 +32,14 @@ export default defineRoom({
   ambientColor: "#ffe3ce",
   skyColor: "#633826",
   portals: [
+    {
+      id: "to-basement",
+      label: "Basement Hatch",
+      position: [7.6, 0, 11.45],
+      rotationY: -Math.PI / 2,
+      targetRoomSlug: "basement",
+      Component: Hatch,
+    },
     {
       id: "to-town-square",
       label: "Snowy Town Square",
