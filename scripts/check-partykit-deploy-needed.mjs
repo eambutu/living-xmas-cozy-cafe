@@ -99,12 +99,12 @@ export function getChangedFilesBetween(baseSha, headSha, cwd = process.cwd()) {
     return { reachable: false, changedFiles: [] };
   }
 
-  const output = execFileSync("git", ["diff", "--name-only", baseSha, headSha], {
+  const output = execFileSync("git", ["diff", "--name-only", "-z", baseSha, headSha], {
     cwd,
     encoding: "utf8",
   });
   const changedFiles = output
-    .split(/\r?\n/)
+    .split("\0")
     .map((line) => line.trim())
     .filter(Boolean);
   return { reachable: true, changedFiles };

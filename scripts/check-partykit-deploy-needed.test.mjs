@@ -184,6 +184,18 @@ test("CLI dry-run checks git diff between commits in a real repository", () => {
     const res3 = runCheck(sha2);
     assert.equal(res3.shouldDeploy, true);
     assert.deepEqual(res3.matchedFiles, ["src/content/rooms/test-room/index.tsx"]);
+    const sha3 = git("rev-parse", "HEAD");
+
+    // Non-ASCII filename (which git diff quotes without -z) -> still detected
+    writeFileSync(
+      join(tmpDir, "src", "content", "rooms", "test-room", "café.txt"),
+      "cozy\n",
+    );
+    git("add", ".");
+    git("commit", "-m", "add non-ascii content file");
+    const res4 = runCheck(sha3);
+    assert.equal(res4.shouldDeploy, true);
+    assert.deepEqual(res4.matchedFiles, ["src/content/rooms/test-room/café.txt"]);
 
     // Unreachable SHA -> deploy to be safe
     const resMissing = runCheck("0000000000000000000000000000000000000000");
