@@ -259,6 +259,42 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
   expect(errors).toEqual([]);
 });
 
+test("my seated activities sound locally, except while scrolling or muted", async ({ page }) => {
+  const { trace, errors, menu, toggle, prompt } = await visit(page, (socket) => {
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+    socket.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === "set_activity") {
+        socket.send(JSON.stringify({ type: "player_updated", player: { id: "me", ...msg } }));
+      }
+    });
+  }, false);
+  await prompt.click();
+  await expect.poll(trace).toMatchObject({ tones: 1, bursts: 1 });
+  const choices = page.getByRole("group", { name: "Seated activity" });
+  for (const name of ["Laptop", "Journal", "Book"]) {
+    await choices.getByRole("button", { name }).click();
+    const before = await trace();
+    await expect.poll(async () => (await trace()).bursts, { timeout: 15_000 }).toBeGreaterThan(before.bursts);
+    if (name === "Laptop") expect((await trace()).tones).toBeGreaterThan(before.tones);
+  }
+
+  await choices.getByRole("button", { name: "Phone" }).click();
+  await expect(choices.getByRole("button", { name: "Phone", pressed: true })).toBeVisible();
+  const scrolling = await trace();
+  await page.waitForTimeout(3600); // Beyond a typing interval plus two 300 ms ticks.
+  expect((await trace()).bursts).toBe(scrolling.bursts);
+  await menu.click();
+  await toggle.click();
+  await expect.poll(trace).toMatchObject({ active: 0 });
+  await page.keyboard.press("Escape");
+  await choices.getByRole("button", { name: "Laptop" }).click();
+  await expect(choices.getByRole("button", { name: "Laptop", pressed: true })).toBeVisible();
+  await page.waitForTimeout(3600);
+  expect(await trace()).toMatchObject({ active: 0, bursts: scrolling.bursts, tones: scrolling.tones });
+  expect(errors).toEqual([]);
+});
+
 test("remote saucers fade with distance and guest sounds share three voices, unlock and mute", async ({ page }) => {
   // Rendering a new prop can delay the following React audio effect in software WebGL.
   const transition = expect.configure({ timeout: 15_000 });

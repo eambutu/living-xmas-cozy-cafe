@@ -15,6 +15,7 @@ import { isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } 
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
+  Activity,
   ClientMessage,
   PlayerState,
   ProfilePatch,
@@ -158,7 +159,7 @@ export interface WorldContextValue {
   autoWalk: React.RefObject<AutoWalk | null>;
   locateGuest: (guest: WorldGuest) => void;
   stand: () => void;
-  toggleActivity: () => void;
+  setActivity: (activity: Activity | null) => void;
   workspaceFull: boolean;
   slides: ReturnType<typeof useServings>["slides"];
   setWorking: (item: InteractableDefinition, working: boolean) => void;
@@ -364,19 +365,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [applySlide, localPlayer, sounds]);
 
   const workspaceFull = !!selfPlayer.seatId && !selfPlayer.heldItem &&
-    !prepareActivity(settings, selfPlayer, selfPlayer.preferredActivity ?? "laptop");
-  const toggleActivity = useCallback(() => {
+    !prepareActivity(settings, selfPlayer, "laptop");
+  const setActivity = useCallback((activity: Activity | null) => {
     const player = localPlayer.current;
     const seatId = player.seatId;
     if (!seatId || pending.current || candles?.holder === player.id) return;
-    const activity = player.activity ? null : player.preferredActivity ?? "laptop";
     const result = prepareActivity(settings, player, activity);
     if (!result) return;
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       sendSocket({ type: "set_activity", activity, seatId });
     } else {
       if (result.slide) slideCoaster({ ...result.slide, settings: result.settings });
-      patchLocal({ activity });
+      patchLocal({ activity, preferredActivity: activity ?? player.preferredActivity });
     }
   }, [candles, localPlayer, patchLocal, pending, sendSocket, settings, slideCoaster]);
 
@@ -403,7 +403,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setSoundMuted(guest.soundMuted ?? false);
   }, [patchLocal]);
 
-  const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
+  const { name, avatarId, outfit, color, hatColor, preferredActivity, activity } = selfPlayer;
   const { ping, toast } = usePings(sounds);
   const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping);
   const roomReady = room !== null;
@@ -421,18 +421,20 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         next[key] = stored;
       }
     }
-    if (preferredActivity === previous.appearance.preferredActivity) {
+    // Restarting the same activity also counts as a choice across tabs.
+    const started = activity && activity !== previous.appearance.activity;
+    if (!started && preferredActivity === previous.appearance.preferredActivity) {
       next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
     if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
-    profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
+    profile.current = { visitorId: saved.visitorId, appearance: { ...appearance, activity }, soundMuted };
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId: saved.visitorId, ...next }));
     } catch {
       // Storage is optional. Keep the current preferences for this visit.
     }
-  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted]);
+  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, activity, soundMuted]);
 
   const autoWalk = useRef<AutoWalk | null>(null);
 
@@ -601,7 +603,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
           if (msg.player.id === local.id && local.seatId && msg.player.seatId === local.seatId &&
               msg.player.activity !== local.activity) {
-            patchLocal({ activity: msg.player.activity });
+            patchLocal({ activity: msg.player.activity, preferredActivity: msg.player.activity ?? local.preferredActivity });
           }
           // The local client predicts motion and gestures. A delayed profile
           // echo must never rewind a walk, seat transition or bite.
@@ -1015,7 +1017,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     autoWalk,
     locateGuest,
     stand,
-    toggleActivity,
+    setActivity,
     workspaceFull,
     slides,
     setWorking,

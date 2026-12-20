@@ -50,13 +50,14 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
   }
 });
 
-async function visit(page: Page, port: number, seated: boolean) {
-  await connectToParty(page, port);
+async function visit(page: Page, port: number | null, seated: boolean) {
+  if (port) await connectToParty(page, port);
+  else await page.routeWebSocket("**/parties/**", (socket) => socket.close());
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(({ key, seated }) => {
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position: seated ? [0, 0, 0.65] : [0.32, 0, -5.47],
+      roomSlug: "tavern", position: seated ? [4.25, 0, 0.85] : [0.32, 0, -5.47],
       seatId: seated ? "east-left" : null, rotationY: 0, name: seated ? "Maple" : "Jun",
       color: "#387779", hatColor: "#b33732", avatarId: seated ? "honey-bear" : "snow-fox",
       heldItem: null, savedAt: Date.now(),
@@ -66,21 +67,35 @@ async function visit(page: Page, port: number, seated: boolean) {
   await page.waitForFunction(() => !!window.cafeCamera);
 }
 
-async function watchSlide(page: Page) {
-  return page.evaluateHandle(() => {
-    const samples: { offset: number; laptop: boolean }[] = [];
+async function waitForProp(page: Page, activity: string) {
+  await page.waitForFunction((activity) => {
+    const prop = window.cafeScene?.getObjectByName("activity:" + activity);
+    return prop?.visible && prop.scale.x === 1 && (activity === "book" || prop.rotation.x === 0);
+  }, activity);
+}
+
+async function watchSlide(page: Page, activity: string) {
+  return page.evaluateHandle((activity) => {
+    const samples: { offset: number; visible: boolean }[] = [];
     const scene = window.cafeScene;
     const render = scene.onAfterRender;
     scene.onAfterRender = function (...args) {
       render.apply(this, args);
       const coaster = scene.getObjectByName("setting:east-front");
       if (!coaster) return;
-      const laptop = !!scene.getObjectByName("activity:laptop")?.visible;
-      samples.push({ offset: coaster.position.length(), laptop });
-      if (laptop) scene.onAfterRender = render;
+      const visible = !!scene.getObjectByName("activity:" + activity)?.visible;
+      samples.push({ offset: coaster.position.length(), visible });
+      if (visible) scene.onAfterRender = render;
     };
     return samples;
-  });
+  }, activity);
+}
+
+function expectSlide(samples: { offset: number; visible: boolean }[]) {
+  const start = samples[0].offset;
+  expect(start).toBeGreaterThan(0.5);
+  expect(samples.some(({ offset, visible }) => !visible && offset > 0 && offset < start)).toBe(true);
+  expect(samples.at(-1)).toEqual({ offset: 0, visible: true });
 }
 
 test("two guests see the drink slide before the laptop opens, every activity and the stand-up", async ({ page, context }) => {
@@ -103,50 +118,115 @@ test("two guests see the drink slide before the laptop opens, every activity and
     await visit(page, worker.port, true);
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("setting:east-left")?.getObjectByName("saucer"));
-    const slides = await Promise.all([watchSlide(page), watchSlide(peer)]);
-    for (const [activity, action] of [
-      ["laptop", "Open Laptop"], ["phone", "Scroll Phone"], ["book", "Read Book"], ["journal", "Write in Journal"],
-    ]) {
-      await page.getByRole("button", { name: /change character/ }).press("Enter");
-      const choice = page.getByRole("group", { name: "Seated activity" }).getByRole("button", { name: new RegExp(activity, "i") });
-      await choice.press("Enter");
+    const choices = page.getByRole("group", { name: "Seated activity" });
+    await expect(page.getByRole("button", { name: "Open Laptop" })).toBeEnabled();
+    const slides = await Promise.all([watchSlide(page, "laptop"), watchSlide(peer, "laptop")]);
+    let previous = "";
+    for (const activity of ["phone", "laptop", "book", "journal"]) {
+      const choice = choices.getByRole("button", { name: new RegExp(activity, "i") });
+      await choice.click();
       await expect(choice).toHaveAttribute("aria-pressed", "true");
-      await page.keyboard.press("Escape");
       await expect.poll(() => page.evaluate(() =>
         JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).preferredActivity)).toBe(activity);
-      const start = page.getByRole("button", { name: action });
-      await expect(start).toBeEnabled();
-      if (activity === "phone") await page.keyboard.press("r");
-      else await start.click();
-      const id = "activity:" + activity;
       for (const guest of [page, peer]) {
-        await guest.waitForFunction((id) => {
-          const prop = window.cafeScene.getObjectByName(id);
-          return prop?.visible && prop.scale.x === 1;
-        }, id);
+        await waitForProp(guest, activity);
+        if (previous) expect(await guest.evaluate((id) => !!window.cafeScene.getObjectByName(id), previous)).toBe(false);
       }
+      previous = "activity:" + activity;
       if (activity === "laptop") {
         await page.waitForFunction(() => {
           const lid = window.cafeScene.getObjectByName("laptop-lid");
           return lid && lid.rotation.x > 0.23 && !!lid.getObjectByName("screen");
         });
-        for (const slide of slides) {
-          const samples = await slide.jsonValue();
-          const start = samples[0].offset;
-          expect(start).toBeGreaterThan(0.5);
-          expect(samples.some(({ offset, laptop }) => !laptop && offset > 0 && offset < start)).toBe(true);
-          expect(samples.at(-1)).toEqual({ offset: 0, laptop: true });
-        }
-      }
-      await page.getByRole("button", { name: activity === "journal" ? "Stand up" : "Put Away" }).click();
-      for (const guest of [page, peer]) {
-        await guest.waitForFunction((id) => !window.cafeScene.getObjectByName(id), id);
+        for (const slide of slides) expectSlide(await slide.jsonValue());
       }
     }
-    await expect(page.getByRole("button", { name: "Write in Journal" })).toBeHidden();
+    await page.getByRole("button", { name: "Stand up" }).click();
+    for (const guest of [page, peer]) {
+      await guest.waitForFunction(() => !window.cafeScene.getObjectByName("activity:journal"));
+    }
+    await expect(choices).toBeHidden();
     await expect(page.getByRole("button", { name: "Stand up" })).toBeHidden();
+    await page.locator('[data-target="seat:east-right"]').click();
+    await page.getByRole("button", { name: "Write in Journal" }).click();
+    await waitForProp(page, "journal");
+    await page.keyboard.press("r");
+    await expect(page.getByRole("button", { name: "Write in Journal" })).toBeEnabled();
     expect(errors).toEqual([]);
   } finally {
     await worker.stop();
   }
 });
+
+async function checkHud(page: Page) {
+  const switcher = page.getByRole("group", { name: "Seated activity" });
+  await expect(switcher.getByRole("button")).toHaveCount(4);
+  const controls = [
+    ...await switcher.getByRole("button").all(),
+    page.getByRole("button", { name: "Stand up" }),
+    page.locator('button[aria-keyshortcuts="R"]'),
+    page.locator("form").filter({ has: page.getByLabel("Spatial chat") }),
+    ...await page.getByRole("group", { name: "Drag to walk" }).all(),
+    ...await page.getByRole("group", { name: "Choose an emote" }).all(),
+    ...await page.getByRole("region", { name: "Your character" }).all(),
+  ];
+  const boxes = [];
+  for (const control of controls) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+    const box = (await control.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    for (const other of boxes) {
+      expect(box.x >= other.x + other.width || other.x >= box.x + box.width ||
+        box.y >= other.y + other.height || other.y >= box.y + box.height,
+      `Overlapping controls ${JSON.stringify({ box, other })}`).toBe(true);
+    }
+    boxes.push(box);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+}
+
+for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  test.describe(`seated HUD at ${viewport.width}×${viewport.height}`, () => {
+    const mobile = viewport.width < 640;
+    test.use({ viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
+
+    test("switch in place, clear the journal space and remember the choice", async ({ page }) => {
+      test.setTimeout(120_000);
+      await visit(page, null, true);
+      const choices = page.getByRole("group", { name: "Seated activity" });
+      await expect(choices).toBeVisible();
+      await page.getByRole("button", { name: /change character/ }).click();
+      const character = page.getByRole("region", { name: "Your character" });
+      await expect(character).toBeVisible();
+      await expect(character.getByRole("group", { name: "Seated activity" })).toHaveCount(0);
+      await checkHud(page);
+      await page.keyboard.press("Escape");
+
+      const book = choices.getByRole("button", { name: "Book" });
+      if (mobile) await book.tap();
+      else await book.click();
+      await waitForProp(page, "book");
+      const slide = await watchSlide(page, "journal");
+      const journal = choices.getByRole("button", { name: "Journal" });
+      if (mobile) await journal.tap();
+      else await journal.click();
+      await waitForProp(page, "journal");
+      expectSlide(await slide.jsonValue());
+      await expect(journal).toHaveAttribute("aria-pressed", "true");
+      await page.screenshot({ path: `smoke-screenshots/seated-${viewport.width}.png` });
+      await page.getByRole("button", { name: "Emotes" }).click();
+      await expect(page.getByRole("group", { name: "Choose an emote" })).toBeVisible();
+      await checkHud(page);
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Put Away" }).click();
+      await expect(page.getByRole("button", { name: "Write in Journal" })).toBeEnabled();
+      if (!mobile) {
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(page.getByRole("button", { name: "Write in Journal" })).toBeEnabled();
+        await page.keyboard.press("r");
+        await waitForProp(page, "journal");
+      }
+    });
+  });
+}
