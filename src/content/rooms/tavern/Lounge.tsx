@@ -1,10 +1,10 @@
 import { Scenery, usePainting, type Model } from "./model";
 import { kilim } from "./textiles";
 import { bonsai, ficus, fireplace, library } from "./decor";
-import { book, brass, cream, cup, honey, pine, plant, red, walnut } from "./props";
+import { book, brass, cream, honey, pine, plant, red, walnut } from "./props";
 import {
   alcove, coffeeTable as lowTable, cornerPlant, ledge, origin, plants,
-  sofas, tables, tree as fir, windowStools,
+  sofas, tables, tree as fir,
 } from "./layout";
 
 function sofa(m: Model, layout: (typeof sofas)[number]) {
@@ -50,8 +50,6 @@ function coffeeTable(m: Model) {
   m.add("box", walnut, [0, 0.258, 0], [2.151, 0.08, 0.87]);
   m.add("cushion", "#995534", [0, 0.62, 0], [2.56, 0.154, 1.08]);
   m.add("cushion", m.style === "morning" ? "#efc990" : "#c3834c", [0, 0.7, 0], [2.53, 0.054, 1.056]);
-  cup(m, -0.8, 0.728, 0.12, pine);
-  cup(m, 0.86, 0.728, -0.11);
   m.group([0, 0.73, 0], 0.26, () => {
     book(m, -0.16, 0, 0, red);
     book(m, -0.12, 0.15, 0, pine);
@@ -64,17 +62,6 @@ function bistro(m: Model) {
   m.add("drum", walnut, [0, 0.5, 0], [0.126, 0.95, 0.126]);
   m.add("drum", walnut, [0, 0.92, 0], [1, 0.135, 1]);
   m.add("drum", m.style === "morning" ? "#edc993" : "#d18e57", [0, 1, 0], [1.016, 0.095, 1.016]);
-  cup(m, 0.49, 1.05, 0.162);
-  cup(m, -0.52, 1.05, -0.131, red);
-  m.add("drum", cream, [0, 1.074, 0.328], [0.259, 0.034, 0.259]);
-  for (let i = 0; i < 3; i++)
-    m.add(
-      "ball",
-      i === 1 ? "#804129" : "#d68d45",
-      [(i - 1) * 0.12, 1.14, 0.32],
-      [0.111, 0.064, 0.13],
-      [0, 0, -0.27],
-    );
 }
 
 function tree(m: Model) {
@@ -148,7 +135,6 @@ function lounge(m: Model) {
   if (m.style === "morning") m.group([-6.67, 1.18, -5.75], 0, () => bonsai(m));
   if (m.style === "evening") plant(m, -6.834, 1.18, -5.75, 0.89);
   plant(m, -5.21, 1.18, -5.76, 0.418, "#bf6844");
-  for (const { x } of windowStools) cup(m, x, 1.18, -5.79);
   for (let x = -6.65; x < -1.8; x += 0.094) {
     for (const z of [-1.965, 1.865]) m.add("box", "#e7c69a", [x, 0.02, z], [0.05, 0.013, 0.166]);
   }

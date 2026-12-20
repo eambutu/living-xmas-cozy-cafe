@@ -37,7 +37,7 @@ export function candleTargets(items: InteractableDefinition[], hearth: boolean, 
         action: carrying ? { kind: "return" } : state.holder ? undefined : { kind: "take" },
       });
     }
-    candle(table.id === "east" ? "east" : "west", on(table, 0, 1.05, -0.425), 0.48);
+    candle(table.id === "east" ? "east" : "west", on(table, 0.08, 1.05, -0.18), 0.48);
   }
   candle("coffee", on({ ...coffeeTable, rotationY: coffeeTable.rotationY + 0.26 }, 0.35, 0.73, -0.123), 0.34);
 

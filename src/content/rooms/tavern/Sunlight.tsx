@@ -50,11 +50,11 @@ export function Sunlight() {
     <group>
       <mesh position={[-4.65, 3.15, -6.58]}>
         <planeGeometry args={[5.66, 4.02]} />
-        <meshBasicMaterial map={voile} transparent depthWrite={false} />
+        <meshBasicMaterial map={voile} opacity={0.38} transparent depthWrite={false} />
       </mesh>
       <mesh position={[-1.33, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
         <planeGeometry args={[13.1, 10.34]} />
-        <meshBasicMaterial map={shafts} transparent opacity={0.45} depthWrite={false} blending={AdditiveBlending} />
+        <meshBasicMaterial map={shafts} transparent opacity={0.24} depthWrite={false} blending={AdditiveBlending} />
       </mesh>
       <mesh position={[-1.3, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[13.1, 10]} />

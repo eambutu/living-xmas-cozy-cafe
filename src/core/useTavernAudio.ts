@@ -46,26 +46,25 @@ export function useTavernAudio({
 
   // Use actual transitions so keyboard, HUD and mesh actions sound alike.
   // Silent on snapshot restoration, denied actions and room resets.
-  const previous = useRef({ roomSlug, seatId, order, others });
+  const previous = useRef({ roomSlug, seatId, order, others, heldItem });
   useEffect(() => {
     const last = previous.current;
-    previous.current = { roomSlug, seatId, order, others };
+    previous.current = { roomSlug, seatId, order, others, heldItem };
     if (!roomSlug || last.roomSlug !== roomSlug) return;
     if (!!last.seatId !== !!seatId) sounds.current?.play(seatId ? "sit" : "stand");
 
     function barSound(before?: Order | null, after?: Order | null) {
       if (after?.source !== "bar-counter") return;
       if (before?.id === after.id && before.phase === after.phase) return;
-      if (after.phase === "preparing" && consumables.get(after.item)?.kind === "drink") {
-        sounds.current?.play("brew");
+      const recipe = consumables.get(after.item);
+      if (after.phase === "preparing" && recipe) {
+        sounds.current?.play(recipe.kind === "drink" ? "brew" : "cupboard");
       }
       if (after.phase === "ready") sounds.current?.play("serve");
     }
 
     barSound(last.order, order);
-    if (last.order?.phase === "ready" && !order && heldItem === last.order.item) {
-      sounds.current?.play("pickup");
-    }
+    if (!last.heldItem && item) sounds.current?.play(item.kind === "drink" ? "pickup" : "plate");
     // The on-duty barista hears guests' tickets progress too. Skip existing
     // orders received in a welcome or after reconnecting.
     if (role === "bartender" && others !== last.others) {
@@ -74,7 +73,7 @@ export function useTavernAudio({
         if (before && before.id === guest.order?.id) barSound(before, guest.order);
       }
     }
-  }, [roomSlug, order, role, seatId, heldItem, others, consumables]);
+  }, [roomSlug, order, role, seatId, heldItem, item, others, consumables]);
 
   return sounds;
 }

@@ -91,7 +91,8 @@ function Pour({ recipe }: { recipe: Recipe }) {
   );
 }
 
-export function Serving({ recipe, ready }: {
+export function Serving({ recipe, ready, remaining = recipe.portions }: {
+  remaining?: number;
   recipe: Recipe;
   ready: boolean;
 }) {
@@ -118,7 +119,7 @@ export function Serving({ recipe, ready }: {
       </mesh>
       <group position={[0, 0.04 + recipe.height, 0]}>
         {ready || recipe.kind === "food" ? (
-          <recipe.Component remaining={recipe.portions} />
+          <recipe.Component remaining={remaining} />
         ) : (
           <Pour recipe={recipe} />
         )}

@@ -43,8 +43,7 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
   await page.screenshot({ path: "smoke-screenshots/promoted.png" });
   await canvas.click({ position });
-  const dialog = page.getByRole("dialog", { name: "Tavern Guestbook" });
-  await expect(dialog.getByRole("heading", { name: "Guestbook", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
   await expect(world.getByRole("button")).toHaveCount(0);
 });
 

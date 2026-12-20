@@ -1,4 +1,5 @@
 import type { CandleAction } from "./candles";
+import type { Settings, Transfer } from "./servings";
 import type { Outfit } from "../src/core/avatars/outfits";
 
 export type Vec3 = [number, number, number];
@@ -7,6 +8,7 @@ export interface Order {
   id: string;
   source: string;
   item: string;
+  direct?: boolean;
   phase: "queued" | "preparing" | "ready";
 }
 
@@ -48,6 +50,8 @@ export interface SpatialChatMessage {
 
 export type ClientMessage =
   | { type: "candle"; action: CandleAction }
+  | (Transfer & { transferId: string })
+  | { type: "confirm_serving"; transferId: string }
   | {
       type: "join";
       name: string;
@@ -87,7 +91,17 @@ export type ClientMessage =
 
 export type ServerMessage =
   | {
+      type: "serving_changed";
+      settings: Settings;
+      guestId?: string;
+      heldItem?: string | null;
+      portionsLeft?: number;
+      collected?: { owner: string; id: string };
+    }
+  | { type: "serving_denied" }
+  | {
       type: "welcome";
+      settings?: Settings;
       selfId: string;
       players: Record<string, PlayerState>;
       recentChat: SpatialChatMessage[];

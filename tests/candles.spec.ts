@@ -31,7 +31,7 @@ async function visit(page: Page, port: number, guest = false) {
       }
     };
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position: guest ? [3.55, 0, 4.15] : [1.68, 0, 1.35],
+      roomSlug: "tavern", position: guest ? [3.55, 0, 4.15] : [1.5, 0, 1.21],
       rotationY: 0, name: guest ? "Jun" : "Maple", color: "#387779",
       hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
     }));
@@ -95,7 +95,7 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect.poll(async () => (await sounds()).slice(3)).toEqual(["tone", "tone", "tone"]);
     await expect(world.locator('[data-target="lighter-stand"]')).toBeHidden();
     await page.screenshot({ path: "smoke-screenshots/candle-carried.png" });
-    const candle = await project(page, [2.49, 1.42, 2.37]);
+    const candle = await project(page, [2.69, 1.42, 2.535]);
     await canvas.click({ position: candle });
     await page.waitForFunction(() => {
       const tip = window.cafeScene.getObjectByName("lighter-flame");
@@ -128,7 +128,7 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
       (child) => !child.getObjectByName("local-player") && child.getObjectByName("brass-lighter"),
     ));
     const peerWick = peer.locator('[data-target="candle:east"]');
-    const peerCandle = await project(peer, [2.49, 1.42, 2.37]);
+    const peerCandle = await project(peer, [2.69, 1.42, 2.535]);
     const peerCanvas = peer.getByTestId("world-canvas").locator("canvas");
     await peerCanvas.hover({ position: peerCandle });
     await expect(peerWick).toHaveAccessibleName("Light candle");
