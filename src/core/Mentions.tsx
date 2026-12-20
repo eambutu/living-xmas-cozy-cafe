@@ -1,6 +1,6 @@
 import { useState, type RefObject } from "react";
 import type { SpatialChatEntry } from "@/sdk/types";
-import { mentionStarts } from "../../party/mentions";
+import { mentionStarts, resolveMentions } from "../../party/mentions";
 import { useWorldContext } from "./WorldProvider";
 
 export function ChatText({ message: { text, mentions } }: { message: SpatialChatEntry }) {
@@ -33,19 +33,28 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const query = before.slice(at + 1).toLowerCase();
   const guests = Object.values(players);
   const exact = guests.some((guest) => guest.name.toLowerCase() === query);
-  const matches = at >= 0
-    ? guests.filter((guest) =>
-      guest.id !== selfId && guest.name.toLowerCase().startsWith(query) &&
-      at + guest.name.length + 2 + value.slice(caret).trimStart().length <= 180,
-    ).sort((a, b) => a.name.length - b.name.length).slice(0, 5)
-    : [];
+  const suffix = value.slice(caret).trimStart();
+  const matches = [];
+  if (at >= 0) {
+    for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
+      if (guest.id === selfId || !guest.name.toLowerCase().startsWith(query)) continue;
+      const token = "@" + guest.name;
+      let prefix = token + " ";
+      // Keep existing text from extending a selected @Jun into @Jun Lee.
+      while (suffix && resolveMentions(prefix + suffix, guests)?.mentions[0].end !== token.length) {
+        prefix += " ";
+        if (at + prefix.length + suffix.length > 180) break;
+      }
+      if (at + prefix.length + suffix.length > 180) continue;
+      matches.push({ guest, prefix: value.slice(0, at) + prefix });
+      if (matches.length === 5) break;
+    }
+  }
   const index = Math.min(selected, matches.length - 1);
   const active = matches[index];
 
-  function complete(name: string) {
-    const prefix = value.slice(0, at) + "@" + name + " ";
-    const next = prefix + value.slice(caret).trimStart();
-    onChange(next);
+  function complete(prefix: string) {
+    onChange(prefix + suffix);
     setCaret(0);
     requestAnimationFrame(() => field.current?.setSelectionRange(prefix.length, prefix.length));
   }
@@ -55,12 +64,12 @@ export function ChatField({ field, value, onChange, onFocus }: {
       {active && (
         <ul id="mention-options" role="listbox" aria-label="Mention a guest"
           className="absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl border border-[#d2ac70] bg-[#fff5e2] p-1.5 text-sm shadow-lg">
-          {matches.map((guest, i) => (
+          {matches.map(({ guest, prefix }, i) => (
             <li key={guest.id} role="option" id={`mention-${i}`} aria-selected={i === index}
               className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 font-bold text-[#325545] aria-selected:bg-[#f4dfb6]"
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setSelected(i)}
-              onClick={() => complete(guest.name)}>
+              onClick={() => complete(prefix)}>
               <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: guest.color }} />
               <span className="truncate">@{guest.name}</span>
               {guest.away && <span className="ml-auto shrink-0 text-xs font-medium">Away from tab</span>}
@@ -97,7 +106,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
             document.getElementById(`mention-${next}`)?.scrollIntoView({ block: "nearest" });
           } else if ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !exact)) {
             event.preventDefault();
-            complete(active.name);
+            complete(active.prefix);
           }
         }}
         maxLength={180}

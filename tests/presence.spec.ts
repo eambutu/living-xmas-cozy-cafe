@@ -12,9 +12,9 @@ test("mentions match whole names, prefer the longest match and ping duplicate na
   expect(resolveMentions("hello@jun.com @Juniper @Jun-2", guests)).toBeUndefined();
 });
 
-test("Enter sends an exact mention even with a longer match", async ({ page }) => {
+test("autocomplete preserves handles and exact names with overlapping suggestions", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
-    const guests = ["Juniper", "Jun", "@jun"].map((name) => ({
+    const guests = ["Juniper", "Jun", "@jun", "Jun Lee"].map((name) => ({
       id: name, name, position: [1, 0, 1], rotationY: 0, color: "#387779", hatColor: "#97435a",
       role: null, heldItem: null, joinedAt: 1,
     }));
@@ -29,6 +29,12 @@ test("Enter sends an exact mention even with a longer match", async ({ page }) =
   await expect(page.getByRole("option")).toHaveText("@@jun");
   await chat.press("Tab");
   await expect(chat).toHaveValue("Hello @@jun ");
+  await chat.fill("@J Lee");
+  await chat.press("Home");
+  await chat.press("ArrowRight");
+  await chat.press("ArrowRight");
+  await page.getByRole("option", { name: "@Jun", exact: true }).click();
+  await expect(chat).toHaveValue("@Jun  Lee");
   await chat.fill("@jUn");
   await expect(page.getByRole("option").first()).toHaveText("@Jun");
   await chat.press("Enter");
