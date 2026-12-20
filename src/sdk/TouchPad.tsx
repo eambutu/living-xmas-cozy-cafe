@@ -30,6 +30,8 @@ export interface TouchPadProps {
   layout?: GameDirectionMode;
   /** Action buttons rendered beside the D-pad. */
   actions?: readonly TouchPadAction[];
+  /** Disable directional keys (e.g. while spectating) without disabling action buttons. */
+  directionsDisabled?: boolean;
   /** Optional element (e.g. game `<canvas>`) to focus when a control is pressed. */
   focusTargetRef?: RefObject<HTMLElement | null>;
   /** Accessible group label. Default `"Game controls"`. */
@@ -82,6 +84,7 @@ export function TouchPad({
   input,
   layout = "four-way",
   actions = [],
+  directionsDisabled = false,
   focusTargetRef,
   label = "Game controls",
   className = "",
@@ -130,11 +133,13 @@ export function TouchPad({
               <button
                 key={direction}
                 type="button"
+                disabled={directionsDisabled}
                 className="menu-key touch-pad-key"
                 aria-label={DIRECTION_LABELS[direction]}
                 data-direction={direction}
                 data-pressed={pressed ? "true" : undefined}
                 onPointerDown={(event) => {
+                  if (directionsDisabled) return;
                   event.preventDefault();
                   focusTargetRef?.current?.focus({ preventScroll: true });
                   capturePointer(event);
@@ -144,7 +149,7 @@ export function TouchPad({
                 onPointerCancel={(event) => input.releaseDirection("ptr:" + event.pointerId)}
                 onLostPointerCapture={(event) => input.releaseDirection("ptr:" + event.pointerId)}
                 onClick={(event) => {
-                  if (event.detail === 0) {
+                  if (event.detail === 0 && !directionsDisabled) {
                     input.pressDirection("click:" + direction, direction);
                     input.releaseDirection("click:" + direction);
                   }

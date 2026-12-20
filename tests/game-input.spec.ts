@@ -127,12 +127,23 @@ test.describe("mobile touch Backroom Arcade controls", () => {
     const pad = dialog.getByRole("group", { name: "Game controls" });
     const left = pad.getByRole("button", { name: "Left" });
     const right = pad.getByRole("button", { name: "Right" });
-    const start = pad.getByRole("button", { name: "Start" });
 
     await expect(left).toBeVisible();
     await expect(right).toBeVisible();
     await expect(pad.getByRole("button", { name: "Up" })).toHaveCount(0);
     await expect(pad.getByRole("button", { name: "Down" })).toHaveCount(0);
+
+    // Cabinets open in spectator mode with directions disabled until joining P1
+    await expect(left).toBeDisabled();
+    await expect(right).toBeDisabled();
+    const join = pad.getByRole("button", { name: "Join" });
+    await expect(join).toBeVisible();
+    await join.tap();
+
+    const start = pad.getByRole("button", { name: "Start" });
+    await expect(start).toBeVisible();
+    await expect(left).toBeEnabled();
+    await expect(right).toBeEnabled();
 
     // Touch targets meet >= 44px mobile ergonomics and fit within 390px viewport
     for (const button of [left, right, start]) {
@@ -218,7 +229,16 @@ test.describe("mobile touch Backroom Arcade controls", () => {
     const left = pad.getByRole("button", { name: "Left" });
     const down = pad.getByRole("button", { name: "Down" });
     const right = pad.getByRole("button", { name: "Right" });
+
+    // Join P1 from spectator mode before starting
+    await expect(up).toBeDisabled();
+    const join = pad.getByRole("button", { name: "Join" });
+    await expect(join).toBeVisible();
+    await join.tap();
+
     const start = pad.getByRole("button", { name: "Start" });
+    await expect(start).toBeVisible();
+    await expect(up).toBeEnabled();
 
     const [upBox, leftBox, downBox, rightBox, startBox] = await Promise.all([
       up.boundingBox(),
@@ -241,6 +261,11 @@ test.describe("mobile touch Backroom Arcade controls", () => {
     expect(rightBox!.x).toBeGreaterThan(downBox!.x);
 
     await start.tap();
+    // 2P cabinets enter a brief "Waiting for Player 2" state with a "Start Solo" button.
+    const startSolo = pad.getByRole("button", { name: "Start Solo" });
+    if (await startSolo.isVisible().catch(() => false)) {
+      await startSolo.tap();
+    }
     const pause = pad.getByRole("button", { name: "Pause" });
     await expect(pause).toBeVisible();
 

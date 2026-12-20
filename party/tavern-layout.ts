@@ -1,6 +1,20 @@
-import surfaces from "./surfaces.json";
+// Locked tavern geometry shared by the PartyServer Worker and the tavern room.
+// The Worker bundles this file, so it must never import from src/content/.
+export const tavernSurfaces = {
+  tables: [
+    { id: "west", x: -3.35, z: 7.35, rotationY: -0.23 },
+    { id: "east", x: 2.72, z: 2.73, rotationY: 0.57 },
+  ],
+  coffeeTable: { x: -11.72, z: 9, rotationY: 0 },
+  hearthTable: { x: -12.95, z: -0.65, rotationY: 0.08 },
+  teaTable: { x: 4, z: 9.15, rotationY: 0 },
+  ledge: { x: -6.4, z: -5.91, width: 9.15, depth: 0.92 },
+  windowSeats: [-10, -8.2, -6.4, -4.6, -2.8],
+  communal: { x: -5.78, z: 1.48, width: 6.4, depth: 1.68 },
+  places: [-2.34, -0.78, 0.78, 2.34],
+};
 
-const { communal, ledge, places, tables, teaTable, windowSeats } = surfaces;
+const { communal, ledge, places, tables, teaTable, windowSeats } = tavernSurfaces;
 
 // Keys are seat IDs. Each row shares the gaps between neighboring seats.
 // The renderer and PartyServer both use these anchors for coaster reach.
