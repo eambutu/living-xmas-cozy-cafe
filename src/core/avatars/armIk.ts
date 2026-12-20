@@ -24,13 +24,13 @@ export function solveArmIk(
   side: number,
   elbow: THREE.Vector3,
   scratch: ArmIkScratch = createArmIkScratch(),
-): { upperLength: number; forearmLength: number } {
+): void {
   const { toHand, pole } = scratch;
   toHand.subVectors(hand, shoulder);
   const distance = toHand.length();
   if (distance < 1e-4) {
     elbow.copy(shoulder);
-    return { upperLength: 0, forearmLength: 0 };
+    return;
   }
 
   toHand.multiplyScalar(1 / distance);
@@ -52,5 +52,4 @@ export function solveArmIk(
   pole.normalize();
 
   elbow.copy(shoulder).addScaledVector(toHand, along).addScaledVector(pole, bend);
-  return { upperLength, forearmLength };
 }

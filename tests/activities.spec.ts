@@ -5,7 +5,7 @@ import type { PlayerState } from "../party/protocol";
 import { initialSettings, leaveOrder, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { ActivityPose } from "../src/core/avatars/activityPose";
-import { solveArmIk } from "../src/core/avatars/armIk";
+import { ARM_UPPER_RATIO, createArmIkScratch, solveArmIk } from "../src/core/avatars/armIk";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
@@ -58,14 +58,16 @@ test("arm IK bends elbows down and outward for laptop and other poses without cl
   const floorY = seat.height - 0.26;
   const spot = servingSpots[seat.id];
 
+  const scratch = createArmIkScratch();
   const checkArm = (side: -1 | 1, hand: THREE.Vector3, minBendRad: number) => {
     const shoulder = new THREE.Vector3(side * 0.3, 0.78, 0);
     const elbow = new THREE.Vector3();
-    const { upperLength, forearmLength } = solveArmIk(shoulder, hand, side, elbow);
+    solveArmIk(shoulder, hand, side, elbow, scratch);
     const upper = new THREE.Vector3().subVectors(elbow, shoulder);
     const forearm = new THREE.Vector3().subVectors(hand, elbow);
-    expect(upper.length()).toBeCloseTo(upperLength, 4);
-    expect(forearm.length()).toBeCloseTo(forearmLength, 4);
+    const total = upper.length() + forearm.length();
+    expect(upper.length() / total).toBeCloseTo(ARM_UPPER_RATIO, 4);
+    expect(total).toBeGreaterThan(hand.distanceTo(shoulder));
     const bend = upper.angleTo(forearm);
     expect(bend).toBeGreaterThan(minBendRad);
     expect(bend).toBeLessThan(Math.PI * 0.65);
