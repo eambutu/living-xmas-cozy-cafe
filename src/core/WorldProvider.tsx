@@ -267,6 +267,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const socketRef = useRef<PartySocket | null>(null);
   const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
 
+  // Anchor UTC to elapsed time so a device clock correction can't jump the sky.
+  // Keep the estimate through room changes until the next welcome.
+  const serverOrigin = useRef<number | undefined>(undefined);
+  const serverNow = useCallback(() => serverOrigin.current === undefined
+    ? Date.now()
+    : serverOrigin.current + performance.now(), []);
+
   // Refresh on return to the tab and within one minute while visible.
   useEffect(() => {
     let inFlight: AbortController | undefined;
@@ -279,6 +286,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         if (!response.ok && response.status !== 503) return;
         const data = await response.json();
         if (controller.signal.aborted || !Array.isArray(data?.disabled)) return;
+        // Some browsers pause performance.now() during sleep. Catch up from
+        // the existing uncached response, allowing for whole-second HTTP dates.
+        const responseTime = Date.parse(response.headers.get("Date") ?? "");
+        if (serverOrigin.current !== undefined && responseTime > serverNow() + 1000) {
+          serverOrigin.current = responseTime - performance.now();
+        }
         const disabled = new Set<string>(data.disabled);
         setDisabledSlugs(previous => {
           if (data.partial) return new Set([...previous, ...disabled]);
@@ -298,7 +311,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       document.removeEventListener("visibilitychange", refresh);
       inFlight?.abort();
     };
-  }, []);
+  }, [serverNow]);
 
   const sendSocket = useCallback((msg: ClientMessage) => {
     const sock = socketRef.current;
@@ -341,12 +354,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
-  // Anchor UTC to elapsed time so a device clock correction can't jump the sky.
-  // Keep the estimate through room changes until the next welcome.
-  const serverOrigin = useRef<number | undefined>(undefined);
-  const serverNow = useCallback(() => serverOrigin.current === undefined
-    ? Date.now()
-    : serverOrigin.current + performance.now(), []);
   const readFire = useCallback(() => {
     const now = Date.now();
     const age = now - hearth.stokedAt;

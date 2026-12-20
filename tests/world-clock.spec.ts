@@ -40,6 +40,11 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
   await page.setViewportSize({ width: 800, height: 540 });
   const serverTime = Date.parse("2026-01-15T00:10:00Z");
   await page.clock.install({ time: serverTime - 600_000 });
+  let responseTime = serverTime;
+  await page.route("**/api/kill-switch", route => route.fulfill({
+    headers: { Date: new Date(responseTime).toUTCString() },
+    json: { disabled: [] },
+  }));
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.send(JSON.stringify({
@@ -57,6 +62,12 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
   await page.clock.fastForward(60_000);
   await expect(hud).toHaveText(/^Morning · 11:\d{2}$/, { timeout: 15_000 });
   await expect.poll(() => lighting(page)).toMatchObject({ stars: 0, rays: 0.36 });
+
+  // Resume with the same socket after a sleep that paused the browser timer.
+  responseTime = serverTime + 13 * 60_000;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(hud).toHaveText(/^Starry Night · 23:\d{2}$/);
+  await expect.poll(() => lighting(page)).toMatchObject({ stars: 1, rays: 0 });
 });
 
 test("world time drives the sky and shafts independently of decor on desktop and mobile", async ({ page }) => {
