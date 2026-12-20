@@ -56,8 +56,11 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {
-    const dependencyLine = /^[ \t]*(?:[-*+][ \t]+)?depends on[ \t]*:?[ \t]*(#\d+(?:[ \t]*,[ \t]*#\d+)*)[ \t]*\.?[ \t]*$/gim;
-    for (const match of row.body.matchAll(dependencyLine)) {
+    const listMarker = /^(?:[-*+]|\d+[.)])\s+(?:\[[ x]\]\s+)?/i;
+    const dependencyLine = /^depends on\s*:?\s*(#\d+(?:\s*,\s*#\d+)*)\s*\.?$/i;
+    for (const line of row.body.split(/\r\n?|\n/)) {
+      const match = line.trim().replace(listMarker, "").match(dependencyLine);
+      if (!match) continue;
       for (const id of match[1].match(/\d+/g) ?? []) {
         const n = Number(id);
         if (Number.isSafeInteger(n) && n > 0 && n !== item.number) dependencies.add(n);
