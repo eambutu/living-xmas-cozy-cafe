@@ -14,6 +14,10 @@ export class CoasterSlide {
     this.destination = servingSpots[to];
   }
 
+  finish() {
+    this.age = Infinity;
+  }
+
   elapsed(time: number) {
     // Even a dropped frame during shader compilation should leave
     // intermediate poses visible. Multiple samples per frame add zero.

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CoasterSlide } from "./coasterSlide";
 import type { ClientMessage, PlayerState, ProfilePatch, ServerMessage } from "../../party/protocol";
 import { handoffSlot, initialSettings, transfer, type Settings, type Transfer } from "../../party/servings";
@@ -13,6 +13,12 @@ export function useServings(
 ) {
   const [settings, setSettings] = useState(initialSettings);
   const [slides, setSlides] = useState<Record<string, CoasterSlide>>({});
+  useLayoutEffect(() => {
+    // A pickup can remove the last mesh sampling an unfinished slide.
+    for (const slide of Object.values(slides)) {
+      if (settings[slide.to]?.id !== slide.dishId) slide.finish();
+    }
+  }, [settings, slides]);
   const applySlide = useCallback(({ from, to, settings }: { from: string; to: string; settings: Settings }) => {
     setSettings(settings);
     const dish = settings[to];
