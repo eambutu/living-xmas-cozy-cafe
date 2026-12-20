@@ -5,7 +5,7 @@ import {
   type Connection,
   type WSMessage,
 } from "partyserver";
-import { ROOM_SWITCH_CODE } from "./protocol";
+import { ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "./protocol";
 import type {
   ClientMessage,
   Order,
@@ -179,7 +179,7 @@ export class WorldServer extends Server<Env> {
     // Only deliberate doorway transitions get a short handoff window. A
     // validated destination replaces the token and keeps the same thread.
     if (switching) {
-      setTimeout(() => this.roomClosed(token, false), 3000);
+      setTimeout(() => this.roomClosed(token, false), ROOM_JOIN_TIMEOUT_MS);
       return;
     }
     for (const socket of this.getConnections<WorldState>()) {

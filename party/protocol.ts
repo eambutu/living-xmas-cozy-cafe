@@ -6,6 +6,7 @@ import type { Hearth } from "./hearth";
 export type Vec3 = [number, number, number];
 
 export const ROOM_SWITCH_CODE = 4002;
+export const ROOM_JOIN_TIMEOUT_MS = 15_000;
 
 export interface Order {
   id: string;

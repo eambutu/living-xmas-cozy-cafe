@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import PartySocket from "partysocket";
-import { ROOM_SWITCH_CODE } from "../../party/protocol";
+import { ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/content/rooms/tavern/Hearth";
 import type {
@@ -742,7 +742,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
     setActiveInteractableSlug(null);
     setActivePortalPrompt(null);
-    autoWalk.current = { playerId, roomSlug, expires: performance.now() + 15_000, replanAt: 0 };
+    autoWalk.current = { playerId, roomSlug, expires: performance.now() + ROOM_JOIN_TIMEOUT_MS, replanAt: 0 };
   }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, setActiveInteractableSlug]);
 
   // Annotate chat with 3D spatial distance & clarity
