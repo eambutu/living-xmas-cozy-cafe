@@ -406,7 +406,9 @@ export function HudOverlay(props: StyleControl) {
                 if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
               }}
               aria-label="Nearby spatial chat"
-              className={`chat-focus absolute bottom-full max-sm:group-has-[#emote-bar]:bottom-[calc(100%+5.25rem)] mb-[var(--chat-gap,0.5rem)] flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : ""}`}
+              // Let messages sit beside the 280px picker when there is room,
+              // so they clear the top bar on short landscape phones.
+              className={`chat-focus absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+5.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : ""}`}
             >
               <span className="hidden font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:block">Nearby · {hearingRadius}m</span>
               {spatialChat.slice(-12).map((m, i, messages) => {

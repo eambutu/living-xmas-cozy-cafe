@@ -113,6 +113,11 @@ test("the picker animates the free paw, walking cancels early and room events ta
   const pad = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
   expect(messages.y + messages.height).toBeLessThan(picker.y);
   expect(picker.y + picker.height).toBeLessThan(pad.y);
+  await page.setViewportSize({ width: 568, height: 320 });
+  const landscapePicker = (await bar.boundingBox())!;
+  const landscapeLog = (await log.boundingBox())!;
+  expect(landscapeLog.x).toBeGreaterThan(landscapePicker.x + landscapePicker.width);
+  await page.setViewportSize({ width: 320, height: 650 });
   await bar.getByRole("button", { name: "Yawn" }).click();
   const event = { type: "ns_event", namespace: EMOTE_NAMESPACE, event: EMOTE_EVENT } as const;
   await expect.poll(() => sent).toEqual([{ ...event, payload: "yawn" }]);
