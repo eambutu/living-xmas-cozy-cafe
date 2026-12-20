@@ -372,11 +372,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     if (!seatId || pending.current || candles?.holder === player.id) return;
     const result = prepareActivity(settings, player, activity);
     if (!result) return;
+    // Save the choice even if we stand before the room confirms the prop.
+    if (activity) patchLocal({ preferredActivity: activity });
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       sendSocket({ type: "set_activity", activity, seatId });
     } else {
       if (result.slide) slideCoaster({ ...result.slide, settings: result.settings });
-      patchLocal({ activity, preferredActivity: activity ?? player.preferredActivity });
+      patchLocal({ activity });
     }
   }, [candles, localPlayer, patchLocal, pending, sendSocket, settings, slideCoaster]);
 
@@ -603,7 +605,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
           if (msg.player.id === local.id && local.seatId && msg.player.seatId === local.seatId &&
               msg.player.activity !== local.activity) {
-            patchLocal({ activity: msg.player.activity, preferredActivity: msg.player.activity ?? local.preferredActivity });
+            patchLocal({ activity: msg.player.activity });
           }
           // The local client predicts motion and gestures. A delayed profile
           // echo must never rewind a walk, seat transition or bite.

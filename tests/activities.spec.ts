@@ -50,9 +50,7 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
   }
 });
 
-async function visit(page: Page, port: number | null, seated: boolean) {
-  if (port) await connectToParty(page, port);
-  else await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+async function visit(page: Page, seated: boolean) {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(({ key, seated }) => {
@@ -108,14 +106,17 @@ test("two guests see the drink slide before the laptop opens, every activity and
   const errors: string[] = [];
   try {
     const peer = await context.newPage();
-    for (const guest of [peer, page]) guest.on("pageerror", (error) => errors.push(error.message));
+    for (const guest of [peer, page]) {
+      guest.on("pageerror", (error) => errors.push(error.message));
+      await connectToParty(guest, worker.port);
+    }
     await peer.setViewportSize({ width: 480, height: 270 });
-    await visit(peer, worker.port, false);
+    await visit(peer, false);
     const lightSwitch = peer.locator('[data-target="light-switch"]');
     await expect(lightSwitch).toHaveAccessibleName("Turn off overhead lights", { timeout: 30_000 });
     await lightSwitch.press("Enter");
     await expect(lightSwitch).toHaveAccessibleName("Turn on overhead lights", { timeout: 30_000 });
-    await visit(page, worker.port, true);
+    await visit(page, true);
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("setting:east-left")?.getObjectByName("saucer"));
     const choices = page.getByRole("group", { name: "Seated activity" });
@@ -158,6 +159,18 @@ test("two guests see the drink slide before the laptop opens, every activity and
   }
 });
 
+test("standing before the server replies keeps the new choice", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  // Hold the room response so no prop has appeared when we stand.
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, true);
+  await page.getByRole("button", { name: "Book", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Put Away" })).toBeHidden();
+  await page.getByRole("button", { name: "Stand up" }).click();
+  await page.locator('[data-target="seat:east-right"]').click();
+  await expect(page.getByRole("button", { name: "Read Book" })).toBeVisible();
+});
+
 async function checkHud(page: Page) {
   const switcher = page.getByRole("group", { name: "Seated activity" });
   await expect(switcher.getByRole("button")).toHaveCount(4);
@@ -193,7 +206,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
 
     test("switch in place, clear the journal space and remember the choice", async ({ page }) => {
       test.setTimeout(120_000);
-      await visit(page, null, true);
+      await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+      await visit(page, true);
       const choices = page.getByRole("group", { name: "Seated activity" });
       await expect(choices).toBeVisible();
       await page.getByRole("button", { name: /change character/ }).click();
