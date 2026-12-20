@@ -5,6 +5,13 @@ import { connectToParty, observeWorld } from "./world";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
+test("names need a visible character and keep joined emoji and accents", () => {
+  expect(guestName(" \u200B\u200D\uFE0F\u2800 ")).toBe("");
+  expect(guestName("\u200B".repeat(MAX_NAME_LENGTH) + "A")).toBe("");
+  const name = "Cafe\u0301 \u{1F469}\u200D\u{1F373}";
+  expect(guestName(name)).toBe(name);
+});
+
 test("the display name limit keeps complete emoji at the boundary", () => {
   const fox = "\u{1F98A}";
   const prefix = "M".repeat(MAX_NAME_LENGTH - 2);
@@ -43,6 +50,8 @@ test("the first introduction joins the room and directory, then survives reload"
     await page.waitForFunction(() => !!window.cafeScene);
     await input.fill("   ");
     await expect(welcome.getByRole("button", { name: "Enter the Tavern" })).toBeDisabled();
+    await input.fill("\u200B");
+    await expect(welcome.getByRole("button", { name: "Enter the Tavern" })).toBeDisabled();
     await welcome.getByRole("button", { name: "Random cozy name" }).press("Enter");
     await expect(input).toHaveValue(/\S/);
     await input.fill("  Maple Tea  ");
@@ -80,7 +89,7 @@ test("a name link only introduces guests without a saved name", async ({ page })
 });
 
 test("a blank link asks for a bounded name before opening the requested menu", async ({ page }) => {
-  await page.goto("/?name=%20&open=agent-launchpad");
+  await page.goto("/?name=%20%E2%80%8B&open=agent-launchpad");
   await expect(page.getByRole("heading", { name: /Welcome to Devin Cloud Basement/ })).toBeVisible();
   const input = page.getByRole("textbox", { name: "What should we call you?" });
   await input.fill("M".repeat(MAX_NAME_LENGTH + 3));
