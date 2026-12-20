@@ -10,6 +10,8 @@ import type {
 
 export * from "./types";
 export * from "./guestbook";
+export { worldHour, worldPhase, useWorldClock } from "./worldClock";
+export { WinterSky } from "./WinterSky";
 export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
 export { paint, usePainting } from "./painting";
 export { Scenery, Model, falloff } from "./model";
@@ -19,6 +21,7 @@ export {
   pickPaletteForIndex, type QueueTrack,
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
+export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed } from "./useWorldFeed";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";

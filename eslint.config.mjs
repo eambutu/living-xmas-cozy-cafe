@@ -36,6 +36,17 @@ const eslintConfig = [
     },
   },
   {
+    files: ["party/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["**/content/**"],
+          message: "The PartyServer Worker must not bundle auto-mergeable content. Keep server data in party/.",
+        }],
+      }],
+    },
+  },
+  {
     // Sandbox & safety guardrails for open community content PRs
     files: ["src/content/**/*.{ts,tsx}"],
     rules: {

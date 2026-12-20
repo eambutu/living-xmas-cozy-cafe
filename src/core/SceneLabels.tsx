@@ -18,6 +18,11 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
       const actions = Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-target]"));
       if (!actions.length) return;
       const view = container.getBoundingClientRect();
+      const hudPad = controls[0]?.parentElement ? getComputedStyle(controls[0].parentElement) : null;
+      const minLeft = Math.max(8, parseFloat(hudPad?.paddingLeft ?? "") || 0);
+      const minRight = Math.max(8, parseFloat(hudPad?.paddingRight ?? "") || 0);
+      const minTop = Math.max(70, (parseFloat(hudPad?.paddingTop ?? "") || 0) + 56);
+      const minBottom = Math.max(8, parseFloat(hudPad?.paddingBottom ?? "") || 0);
       const blocked = controls.flatMap((bar) => Array.from(bar.children, (el) => el.getBoundingClientRect()));
       // Project a head-sized square using the current seat height and zoom.
       pose.current.getWorldPosition(face);
@@ -49,8 +54,8 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
         if (button.style.visibility !== visibility) button.style.visibility = visibility;
         if (offscreen) continue;
         const { width, height } = anchor;
-        const left = Math.max(8, Math.min(anchor.left, view.width - width - 8));
-        const top = Math.max(70, Math.min(anchor.top, view.height - height - 8));
+        const left = Math.max(minLeft, Math.min(anchor.left, view.width - width - minRight));
+        const top = Math.max(minTop, Math.min(anchor.top, view.height - height - minBottom));
         const positions = [new DOMRect(left, top, width, height)];
         for (const area of blocked) {
           positions.push(
@@ -63,7 +68,8 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
         let best = positions[0];
         let distance = Infinity;
         for (const rect of positions) {
-          if (rect.left < 6 || rect.right > view.width - 6 || rect.top < 68 || rect.bottom > view.height - 6) continue;
+          if (rect.left < minLeft - 2 || rect.right > view.width - (minRight - 2) ||
+            rect.top < minTop - 2 || rect.bottom > view.height - (minBottom - 2)) continue;
           if (blocked.some((area) => rect.right > area.left && rect.left < area.right &&
             rect.bottom > area.top && rect.top < area.bottom)) continue;
           // Every anchor is above its mesh. Prefer moving sideways or up so

@@ -34,6 +34,7 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
+const FOLLOW_COOLDOWN_MS = 500;
 const DM_INBOX_INTERVAL_MS = 250;
 const DM_INBOX_BURST = 4;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
@@ -171,6 +172,8 @@ export class WorldServer extends Server<Env> {
   private sockets = new Map<string, WorldConnection>();
   private nextTapAt = new Map<string, number>();
   private dmLimits = new Map<string, { sendAt: number; inboxAt: number }>();
+  private following = new Map<string, string>();
+  private nextFollowAt = new Map<string, number>();
 
   private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
     const data = JSON.stringify(event);
@@ -183,8 +186,23 @@ export class WorldServer extends Server<Env> {
     const id = socket.state?.id;
     if (!id || !this.sockets.delete(id)) return;
     this.dmLimits.delete(id);
+    this.nextFollowAt.delete(id);
     this.nextTapAt.delete("send:" + id);
     this.nextTapAt.delete("receive:" + id);
+    const departing = this.guests.get(id);
+    const followed = this.following.get(id);
+    this.following.delete(id);
+    if (followed) {
+      const target = this.sockets.get(followed);
+      if (target?.readyState === WebSocket.OPEN) {
+        target.send(JSON.stringify({
+          type: "follower", followerId: id, followerName: departing?.name ?? "", active: false,
+        } satisfies WorldEvent));
+      }
+    }
+    for (const [followerId, targetId] of this.following) {
+      if (targetId === id) this.following.delete(followerId);
+    }
     this.guests.delete(id);
     this.publish({ type: "left", id });
   }
@@ -278,6 +296,38 @@ export class WorldServer extends Server<Env> {
     }
   }
 
+  private setFollow(senderId: string, targetId: string | null) {
+    const sender = this.guests.get(senderId);
+    if (!sender) return;
+    if (targetId !== null && (typeof targetId !== "string" || targetId === senderId || !this.guests.has(targetId))) return;
+    const previous = this.following.get(senderId) ?? null;
+    if (previous === targetId) return;
+    if (targetId !== null) {
+      const now = Date.now();
+      if (now < (this.nextFollowAt.get(senderId) ?? 0)) return;
+      this.nextFollowAt.set(senderId, now + FOLLOW_COOLDOWN_MS);
+    }
+    if (previous) {
+      const oldTarget = this.sockets.get(previous);
+      if (oldTarget?.readyState === WebSocket.OPEN) {
+        oldTarget.send(JSON.stringify({
+          type: "follower", followerId: senderId, followerName: sender.name, active: false,
+        } satisfies WorldEvent));
+      }
+    }
+    if (targetId) {
+      this.following.set(senderId, targetId);
+      const target = this.sockets.get(targetId);
+      if (target?.readyState === WebSocket.OPEN) {
+        target.send(JSON.stringify({
+          type: "follower", followerId: senderId, followerName: sender.name, active: true,
+        } satisfies WorldEvent));
+      }
+    } else {
+      this.following.delete(senderId);
+    }
+  }
+
   onMessage(socket: WorldConnection, raw: WSMessage) {
     if (!withinFrameLimit(raw, 4096)) return;
     let request: WorldRequest;
@@ -291,6 +341,7 @@ export class WorldServer extends Server<Env> {
     const senderId = socket.state?.id;
     if (!senderId || this.sockets.get(senderId) !== socket) return;
     if (request?.type === "shoulder_tap") return this.tap(senderId, request.recipientId);
+    if (request?.type === "follow") return this.setFollow(senderId, request.targetId);
     if (request?.type !== "dm") return;
     const { recipientId, text } = request;
     if (typeof recipientId !== "string" || typeof text !== "string" || recipientId === senderId) return;

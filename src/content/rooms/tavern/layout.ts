@@ -1,6 +1,4 @@
-import type { CandlePlacement, Footprint, Seat, Vec3 } from "@sdk";
-import surfaces from "./surfaces.json";
-import { gapSpots } from "./workspaces";
+import { tavernGapSpots as gapSpots, tavernSurfaces as surfaces, type CandlePlacement, type Footprint, type Seat, type Vec3 } from "@sdk";
 import { BistroChair, FloorCushion, WindowStool } from "./Seating";
 
 // The same axes place the instanced scenery, cushions and collision shapes.
