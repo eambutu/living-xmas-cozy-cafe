@@ -1,0 +1,242 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  MenuAction, MenuRule, MenuSheet, useCozySfx, usePersistentState, useWorld,
+  type InteractableOverlayProps,
+} from "@sdk";
+import styles from "./play.module.css";
+
+export type Painter = (canvas: CanvasRenderingContext2D, time: number) => void;
+export type Direction = "left" | "right" | "up" | "down";
+export interface Round {
+  score: number;
+  lives?: number;
+  status: string;
+  finished: boolean;
+  turn?: (direction: Direction) => void;
+  step: (seconds: number, axis: number) => void;
+  draw: Painter;
+}
+
+interface PlayProps extends InteractableOverlayProps {
+  title: string;
+  hint: string;
+  fourWay?: boolean;
+  createGame: () => Round;
+  attract: Painter;
+}
+
+interface ScoreEntry {
+  name: string;
+  score: number;
+}
+
+// Public KV can contain older or malformed entries. Project just the two
+// fields we display before merging with a concurrent player's score.
+function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
+  const valid = Array.isArray(value) ? value.filter(entry =>
+    typeof entry?.name === "string" && Number.isSafeInteger(entry.score) && entry.score > 0
+  ) : [];
+  return [...valid, ...additions].sort((a, b) => b.score - a.score).slice(0, 5)
+    .map(({ name, score }) => ({ name: name.slice(0, 32), score }));
+}
+
+const keys = new Map<string, Direction>([
+  ["a", "left"], ["arrowleft", "left"], ["d", "right"], ["arrowright", "right"],
+  ["w", "up"], ["arrowup", "up"], ["s", "down"], ["arrowdown", "down"],
+]);
+const arrows = { left: "←", up: "↑", down: "↓", right: "→" };
+const actions = { ready: "Start", playing: "Pause", paused: "Resume", over: "Restart" };
+type Phase = keyof typeof actions;
+
+interface Controls {
+  toggle: () => void;
+  press: (id: string, direction: Direction) => void;
+  release: (id: string) => void;
+}
+
+export function Play({ slug, title, hint, fourWay, createGame, attract, onClose }: PlayProps) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const controls = useRef<Controls | null>(null);
+  const [phase, setPhase] = useState<Phase>("ready");
+  const [hud, setHud] = useState({ score: 0, status: "", lives: undefined as number | undefined });
+  const { selfPlayer } = useWorld();
+  const sfx = useCozySfx();
+  const board = usePersistentState<ScoreEntry[]>(slug, "highscores", []);
+  const leaders = topFive(board.value);
+  const [unsaved, setUnsaved] = useState<ScoreEntry[]>([]);
+
+  async function submit(entries: ScoreEntry[]) {
+    const saved = await board.save(current => topFive(current, entries));
+    if (!saved) setUnsaved(previous => topFive(previous, entries));
+  }
+
+  // Keep a running round independent of profile, mute and KV rerenders.
+  const feedback = useRef<{ sfx: typeof sfx; finish: (score: number) => void }>({ sfx, finish: () => {} });
+  useLayoutEffect(() => {
+    feedback.current = { sfx, finish(score) {
+      if (score > 0) void submit([{ name: selfPlayer?.name || "Guest", score }]);
+    } };
+  });
+
+  useEffect(() => {
+    const c = canvas.current!.getContext("2d")!;
+    c.setTransform(3, 0, 0, 3, 0, 0);
+    let state: Phase = "ready";
+    let game = createGame();
+    let elapsed = 0;
+    let last = performance.now();
+    let frame = 0;
+    const held = new Map<string, Direction>();
+    let nudge = 0;
+    let nudgeTime = 0;
+
+    function change(next: Phase) {
+      held.clear();
+      nudgeTime = 0;
+      state = next;
+      setPhase(next);
+      last = performance.now();
+    }
+    function toggle() {
+      if (state === "playing") return change("paused");
+      if (state !== "paused") {
+        game = createGame();
+        publish();
+        elapsed = 0;
+        feedback.current.sfx.playCoinBeep();
+      }
+      change("playing");
+    }
+    function press(id: string, direction: Direction) {
+      if (state !== "playing") return;
+      held.set(id, direction);
+      game.turn?.(direction);
+      if (direction === "left" || direction === "right") {
+        // A short tap between animation frames must still move the paddle.
+        nudge = direction === "right" ? 1 : -1;
+        nudgeTime = 0.065;
+      }
+    }
+    function release(id: string) {
+      held.delete(id);
+    }
+    controls.current = { toggle, press, release };
+
+    function key(event: KeyboardEvent) {
+      const name = event.key.toLowerCase();
+      const direction = keys.get(name);
+      if (!direction && name !== " ") return;
+      if (event.type === "keyup") release(name);
+      if (event.metaKey || event.ctrlKey || event.altKey ||
+        (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]"))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "keyup" || event.repeat) return;
+      if (direction) press(name, direction);
+      else toggle();
+    }
+    function pause() {
+      if (state === "playing") change("paused");
+    }
+
+    function publish() {
+      setHud({ score: game.score, lives: game.lives, status: game.status });
+    }
+    function animate(now: number) {
+      let dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      if (state === "ready") attract(c, now / 1000);
+      if (state === "playing") {
+        const { score, status, lives } = game;
+        let axis = 0;
+        for (const direction of held.values()) {
+          if (direction === "right") axis = 1;
+          if (direction === "left") axis = -1;
+        }
+        // Substep fast collisions even on slow displays.
+        while (dt > 0 && !game.finished) {
+          const step = Math.min(1 / 120, dt);
+          game.step(step, axis || (nudgeTime > 0 ? nudge : 0));
+          nudgeTime -= step;
+          elapsed += step;
+          dt -= step;
+        }
+        game.draw(c, elapsed);
+        if (game.score > score) feedback.current.sfx.playSoftChime();
+        if (lives !== game.lives) feedback.current.sfx.playWoodTap();
+        if (score !== game.score || status !== game.status || lives !== game.lives) publish();
+        if (game.finished) {
+          change("over");
+          feedback.current.finish(game.score);
+        }
+      }
+      frame = requestAnimationFrame(animate);
+    }
+    publish();
+    frame = requestAnimationFrame(animate);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
+    window.addEventListener("blur", pause);
+    return () => {
+      controls.current = null;
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
+      window.removeEventListener("blur", pause);
+    };
+  }, [createGame, attract]);
+
+  const directions: Direction[] = fourWay ? ["left", "up", "down", "right"] : ["left", "right"];
+  return (
+    <MenuSheet title={title} eyebrow="Backroom Arcade" onClose={onClose} className={styles.sheet}>
+      <div className={styles.tube}>
+        <div className={styles.hud}>
+          <span>PTS {String(hud.score).padStart(5, "0")}</span>
+          <span>{hud.status}</span>
+          {hud.lives !== undefined && <span aria-label={hud.lives + " lives"}>{"♥".repeat(hud.lives)}</span>}
+        </div>
+        <canvas ref={canvas} width={960} height={816} aria-label={title + " game"} />
+        {(phase === "paused" || phase === "over") && (
+          <div role="status" className={styles.banner}>
+            {phase === "paused" ? "Paused" : "Game over · " + hud.score + " pts"}
+          </div>
+        )}
+      </div>
+      <div className={styles.controls}>
+        {directions.map(direction => (
+          <button key={direction} type="button" className="menu-key" aria-label={direction}
+            onPointerDown={event => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              controls.current?.press(String(event.pointerId), direction);
+            }}
+            onLostPointerCapture={event => controls.current?.release(String(event.pointerId))}
+            onClick={event => {
+              if (event.detail === 0) {
+                controls.current?.press("tap", direction);
+                controls.current?.release("tap");
+              }
+            }}
+          >{arrows[direction]}</button>
+        ))}
+        <MenuAction onClick={() => controls.current?.toggle()}>{actions[phase]}</MenuAction>
+      </div>
+      <p className="menu-note">{hint}</p>
+      <p className="menu-note hidden sm:block">Arrows / {fourWay ? "WASD" : "A D"} to steer · Space to {actions[phase].toLowerCase()}</p>
+      <MenuRule>Top 5</MenuRule>
+      {leaders.map(({ name, score }, i) => (
+        <div key={i} className={styles.rank}>
+          <span>{i + 1}</span><strong>{name}</strong><b>{score}</b>
+        </div>
+      ))}
+      {!leaders.length && !board.error && <p className="menu-aside">{board.loading ? "Loading…" : "Be first on the board."}</p>}
+      {unsaved.length > 0 ? (
+        <button type="button" className="menu-key" disabled={board.saving} onClick={() => {
+          setUnsaved([]);
+          void submit(unsaved);
+        }}>Retry saving score</button>
+      ) : board.error && <button type="button" className="menu-key" onClick={board.refresh}>Reload scores</button>}
+    </MenuSheet>
+  );
+}
