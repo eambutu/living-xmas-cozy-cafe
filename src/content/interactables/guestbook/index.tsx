@@ -36,6 +36,23 @@ function isSameVisitor(
   return entry.name.trim().toLowerCase() === normalizedName;
 }
 
+let offlineAuthorId: string | undefined;
+
+function signingError(entry: GuestbookEntry & { authorId: string }, pages: GuestbookEntry[]) {
+  const name = entry.name.trim().toLowerCase();
+  const latest = pages.find(page => isSameVisitor(page, entry.authorId, name));
+  if (!latest) return;
+  const elapsed = entry.timestamp - latest.timestamp;
+  if (elapsed < SIGN_COOLDOWN_MS) {
+    const seconds = Math.ceil((SIGN_COOLDOWN_MS - elapsed) / 1000);
+    return `Please wait ${seconds}s before signing again so everyone has space.`;
+  }
+  if (latest.message.trim().toLowerCase() === entry.message.toLowerCase() &&
+      JSON.stringify(latest.strokes ?? []) === JSON.stringify(entry.strokes ?? [])) {
+    return "You already left that exact note in the guestbook.";
+  }
+}
+
 function appendEntry(
   entry: GuestbookEntry & { authorId: string },
   previous: GuestbookEntry[],
@@ -316,41 +333,26 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       nameInput.trim().slice(0, MAX_NAME_LENGTH) ||
       selfPlayer.name.slice(0, MAX_NAME_LENGTH) ||
       "Winter Traveler";
-    const normalizedName = trimmedName.toLowerCase();
     const now = Date.now();
-
-    const visitorEntries = entries.filter((entry) =>
-      isSameVisitor(entry, selfId, normalizedName),
-    );
-    const latestFromVisitor = visitorEntries[0];
-    if (latestFromVisitor) {
-      const elapsed = now - latestFromVisitor.timestamp;
-      if (elapsed < SIGN_COOLDOWN_MS) {
-        const waitSeconds = Math.ceil((SIGN_COOLDOWN_MS - elapsed) / 1000);
-        setSubmitError(
-          `Please wait ${waitSeconds}s before signing again so everyone has space.`,
-        );
-        return;
-      }
-      if (
-        latestFromVisitor.message.trim().toLowerCase() ===
-        trimmedMessage.toLowerCase() &&
-        JSON.stringify(latestFromVisitor.strokes ?? []) === JSON.stringify(strokes)
-      ) {
-        setSubmitError("You already left that exact note in the guestbook.");
-        return;
-      }
-    }
-
+    // Before a room welcome, all clients share the placeholder player ID.
+    // Keep one local author per tab across overlay closes.
+    const authorId = selfId === "local-guest"
+      ? (offlineAuthorId ??= crypto.getRandomValues(new Uint32Array(4)).join("-"))
+      : selfId;
     const nextEntry = {
       id: `${now}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`,
-      authorId: selfId,
+      authorId,
       name: trimmedName,
       message: trimmedMessage,
       strokes: strokes.length ? strokes : undefined,
       timestamp: now,
     };
 
+    const error = signingError(nextEntry, entries);
+    if (error) {
+      setSubmitError(error);
+      return;
+    }
     const nextState = appendEntry(nextEntry, entries, totalSigned + 1);
 
     if (!nextState) {
@@ -367,6 +369,8 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     const saved = await guestbook.save((current) => {
       const pages = sanitizeEntries(current?.entries);
       if (pages.some(page => page.id === nextEntry.id)) return current;
+      const conflict = signingError(nextEntry, pages);
+      if (conflict) throw new Error(conflict);
       const count = Number.isSafeInteger(current?.totalSigned)
         ? Math.max(current.totalSigned, pages.length) : pages.length;
       const merged = appendEntry(nextEntry, pages, count + 1);

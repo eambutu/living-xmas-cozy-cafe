@@ -92,6 +92,22 @@ test("two guests signing the same empty book retain both entries", async ({ page
   }
 });
 
+test("a conflicting signature by the same guest cannot replay a duplicate note", async ({ page, baseURL, request }) => {
+  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const sign = await openBook(page, url, "From Maple");
+  await page.route("**/api/state/guestbook/entries", async route => {
+    const { value } = route.request().postDataJSON();
+    value.entries[0].id = "earlier-signature";
+    value.entries[0].timestamp -= 30_000;
+    expect((await request.put(url, { data: { value, version: null } })).ok()).toBe(true);
+    await route.fallback();
+  }, { times: 1 });
+  await sign.click();
+  await expect(page.getByRole("alert").filter({ hasText: "draft" })).toBeVisible();
+  await expect(page.getByLabel("Your note")).toHaveValue("From Maple");
+  expect((await (await request.get(url)).json()).value.totalSigned).toBe(1);
+});
+
 test("a failed first signature keeps the draft and retries exactly once", async ({ page, baseURL, request }) => {
   const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
   const sign = await openBook(page, url, "Still here", true);
