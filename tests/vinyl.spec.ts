@@ -195,6 +195,8 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await expect(frame).toHaveCount(0);
   await roomVolume.fill("60");
   await expect(frame).toHaveCount(0);
+  await expect(pill).toContainText("Muted · 60%");
+  await expect(listen).toHaveAttribute("title", /60%/);
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   await expect(frame).toBeVisible();
   await expect(embed).toHaveAttribute("data-audible", "60");

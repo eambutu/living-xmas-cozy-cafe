@@ -219,7 +219,7 @@ function NowPlaying() {
         </span>
         <span className="min-w-0">
           <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {listening ? `${caption} · ${percent}%` : "Muted"}
+            {listening ? caption : "Muted"} · {percent}%
           </span>
           <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
         </span>
@@ -227,7 +227,7 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : `${action} · ${percent}%`}
+        title={`${soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
