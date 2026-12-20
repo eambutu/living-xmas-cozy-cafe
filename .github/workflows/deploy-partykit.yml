@@ -19,7 +19,11 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # Pushes deploy the current tip of main, so a queued older run can't
+      # publish a stale room list after a newer one.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && 'main' || '' }}
 
       - uses: pnpm/action-setup@v4
         with:
