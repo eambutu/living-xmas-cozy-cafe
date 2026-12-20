@@ -1112,18 +1112,15 @@ export class CozyRoomServer extends Server<Env> {
       case "take_order":
       case "take_dish": {
         const player = this.players.get(sender.id);
-        if (!player || this.name !== "tavern" || !this.checkEventRateLimit(sender.id) ||
-            typeof msg.transferId !== "string" || !KEY_RE.test(msg.transferId)) {
-          this.send(sender, { type: "serving_denied" });
-          return;
-        }
+        const allowed = player && this.name === "tavern" && this.checkEventRateLimit(sender.id) &&
+          typeof msg.transferId === "string" && KEY_RE.test(msg.transferId);
         const owner = msg.type === "take_order" ? this.players.get(msg.owner) : undefined;
-        const result = msg.type === "set_down" && this.carried.has(sender.id)
+        const result = !allowed || (msg.type === "set_down" && this.carried.has(sender.id))
           ? undefined
           : transfer(msg, this.settings, player, owner, this.players.values());
-        if (!result) {
+        if (!player || !result) {
           this.send(sender, { type: "serving_denied" });
-          this.send(sender, { type: "player_updated", player });
+          if (player) this.send(sender, { type: "player_updated", player });
           return;
         }
         this.settings = result.settings;
