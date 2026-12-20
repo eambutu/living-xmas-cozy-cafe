@@ -22,7 +22,10 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const pr = context.payload.pull_request;
-            if (!pr) return;
+            if (!pr || pr.state !== "open") {
+              core.info(`Skipping non-open PR #${pr?.number ?? "unknown"}.`);
+              return;
+            }
 
             const author = (pr.user?.login || "").toLowerCase();
             const dependencyBots = new Set([
@@ -37,9 +40,19 @@ jobs:
               return;
             }
 
+            const sameRepo = `${owner}/${repo}`.toLowerCase();
+            const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const hasTrustedAssociation = trustedAssociations.has(pr.author_association || "");
+            const isSameRepoBranch = (pr.head?.repo?.full_name || "").toLowerCase() === sameRepo;
+            const prLabels = (pr.labels || []).map((l) => (typeof l === "string" ? l : l.name || "").toLowerCase());
+            const isTriaged = prLabels.some((l) => l === "roadmap" || l.startsWith("area:"));
+            if (!hasTrustedAssociation && !isSameRepoBranch && !isTriaged) {
+              core.info(`Skipping untrusted fork PR #${pr.number} until maintainer triage.`);
+              return;
+            }
+
             const body = pr.body || "";
             const refRe = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|part\s+of)\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
-            const sameRepo = `${owner}/${repo}`.toLowerCase();
             const numbers = new Set();
             for (const match of body.matchAll(refRe)) {
               const targetRepo = match[1];
