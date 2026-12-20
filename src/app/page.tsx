@@ -1,5 +1,5 @@
-import { TavernApp } from "@/core/TavernApp";
+import { TavernClient } from "./TavernClient";
 
 export default function HomePage() {
-  return <TavernApp />;
+  return <TavernClient />;
 }

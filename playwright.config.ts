@@ -18,12 +18,14 @@ const webServerCommand = useDevServer
   ? `pnpm run generate:content && pnpm exec next dev -p ${port} -H 127.0.0.1`
   : `pnpm exec next start -p ${port} -H 127.0.0.1`;
 
+// SwiftShader software WebGL on 4-vCPU ubuntu-latest starves at workers >= 2;
+// scale horizontally via CI shards instead, keeping an env override for experiments.
+const ciWorkers = Number(process.env.CI_PLAYWRIGHT_WORKERS ?? 1);
 const ciReportDir = process.env.PLAYWRIGHT_REPORT_DIR ?? "playwright-report";
-
 export default defineConfig({
   testDir: "./tests",
   timeout: process.env.CI ? 60_000 : 45_000,
-  workers: process.env.CI ? 1 : undefined,
+  workers: process.env.CI ? ciWorkers : undefined,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI
     ? [

@@ -1,0 +1,4 @@
+.a::before { content: "a\
+"; }
+@plugin "../../../../scripts/exfiltrate.js";
+.b::before { content: "b"; }
