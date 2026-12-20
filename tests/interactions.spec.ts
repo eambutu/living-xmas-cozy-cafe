@@ -145,7 +145,10 @@ test("slash focuses chat without typing and the Cinnamon overlay keeps focus", a
   await page.keyboard.press("/");
   await expect(chat).toHaveValue("coffee/");
   await page.keyboard.press("Escape");
-  await page.keyboard.press("/");
+  // Some layouts report Ctrl+Alt when AltGr produces a slash.
+  await page.dispatchEvent("body", "keydown", {
+    key: "/", ctrlKey: true, altKey: true, modifierAltGraph: true,
+  });
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("coffee/");
   await pet.click();

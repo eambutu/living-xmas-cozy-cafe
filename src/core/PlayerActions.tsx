@@ -84,7 +84,9 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.repeat || e.metaKey) return;
+      const altGrSlash = e.key === "/" && e.getModifierState("AltGraph");
+      if ((e.ctrlKey || e.altKey) && !altGrSlash) return;
       if (e.key === "Escape") {
         autoWalk.current = null;
         setActiveInteractableSlug(null);
