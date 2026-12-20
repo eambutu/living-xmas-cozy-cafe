@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 
 declare global {
   interface Window {
@@ -124,6 +125,7 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   await expect(frame).toBeVisible();
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(frame).toHaveCount(0);
   await expect(pill).toHaveCount(0);
   expect(writes).not.toContain("record-player");
