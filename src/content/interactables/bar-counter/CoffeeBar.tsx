@@ -2,7 +2,6 @@ import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, type Group } from "three";
 import { useWorld } from "@sdk";
-import { prepTime } from "./Serving";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
 import { candle, sprig, wreath } from "../../rooms/tavern/decor";
@@ -202,13 +201,12 @@ export function PastryCupboard() {
     pastries.some((pastry) => pastry.name === order.item),
   );
   const door = useRef<Group>(null);
-  const elapsed = useRef(0);
+  // Keep the glass raised until the last overlapping grab finishes.
   useFrame((_, delta) => {
     if (!door.current) return;
-    elapsed.current = opening ? elapsed.current + Math.min(delta, 0.15) : 0;
-    const t = elapsed.current * 1000 / prepTime(pastries[0]);
-    const swing = MathUtils.smoothstep(t, 0, 0.32) - MathUtils.smoothstep(t, 0.63, 1);
-    door.current.rotation.x = -0.96 * swing;
+    const target = opening ? -0.96 : 0;
+    const angle = MathUtils.damp(door.current.rotation.x, target, 10, delta);
+    door.current.rotation.x = Math.abs(angle - target) < 0.001 ? target : angle;
   });
 
   return (
