@@ -26,7 +26,7 @@ export function Hearth() {
   useFrame(({ clock }) => {
     const { level, flight, sinceLanding } = readFire();
     const time = clock.elapsedTime;
-    const burst = Math.sin(Math.PI * THREE.MathUtils.clamp(sinceLanding / 1.8, 0, 1));
+    const burst = sinceLanding > 0 && sinceLanding < 1.8 ? Math.sin(Math.PI * sinceLanding / 1.8) : 0;
     const energy = level + 0.36 * burst;
     fire.current.visible = energy > 0;
     fire.current.scale.y = 1.03 * energy;
