@@ -29,7 +29,7 @@ export interface Seat {
   backrest?: { width: number; height: number; depth: number; setback: number; tilt: number; rotationY?: number };
   /** Optional side view for seats facing away from the camera. */
   viewAngle?: number;
-  /** Camera focus in the seat owner's space, e.g. a tabletop. */
+  /** Camera focus in the seat owner's space. Defaults to 1.4 m ahead of the cushion. */
   lookTarget?: Vec3;
 }
 

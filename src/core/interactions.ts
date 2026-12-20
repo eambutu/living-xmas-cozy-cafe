@@ -45,13 +45,24 @@ function objectLabel(item: InteractableDefinition, player: PlayerState, guests: 
   return item.promptLabel ?? item.title;
 }
 
-export function interactionTargets(
-  player: PlayerState,
-  others: Record<string, PlayerState>,
+export function portalAccess(
   floor: Floor,
   standingPosition: Vec3,
   portals: PortalDefinition[],
   rooms: { slug: string }[],
+) {
+  return portals.map((portal) => {
+    const built = rooms.some((room) => room.slug === portal.targetRoomSlug);
+    const blocked = built && !doorwayApproach(standingPosition, portal, floor);
+    return { portal, built, blocked };
+  });
+}
+
+export function interactionTargets(
+  player: PlayerState,
+  others: Record<string, PlayerState>,
+  floor: Floor,
+  portals: ReturnType<typeof portalAccess>,
   items: InteractableDefinition[],
   canCollect: boolean,
   settings: Settings,
@@ -108,9 +119,7 @@ export function interactionTargets(
       nearby: !taken && !player.seatId && Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH,
     });
   }
-  for (const portal of portals) {
-    const built = rooms.some((room) => room.slug === portal.targetRoomSlug);
-    const blocked = built && !doorwayApproach(standingPosition, portal, floor);
+  for (const { portal, built, blocked } of portals) {
     add({
       kind: "portal", id: "portal:" + portal.id, portal, built, blocked,
       label: (built ? "Enter " : "Explore ") + portal.label,

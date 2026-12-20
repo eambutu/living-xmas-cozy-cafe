@@ -25,6 +25,7 @@ export const cornerPlant = { x: 6.92, z: 0.25, radius: 0.52 };
 export const ledge = { x: -5.61, z: -5.781, width: 3.52, depth: 0.917 };
 export const windowStools = [-5.92, -4.51].map((x, i) => ({
   Component: WindowStool,
+  lookTarget: [x, 1.18, ledge.z] as Vec3,
   id: "window-" + i, x, z: -4.63, height: 0.8, rotationY: Math.PI, viewAngle: 0.69,
 }));
 export const plants = [
@@ -64,6 +65,7 @@ const chairs = tables.flatMap((table) =>
     height: 0.8,
     rotationY: table.rotationY - side * 1.47,
     Component: BistroChair,
+    lookTarget: [table.x, 1.05, table.z] as Vec3,
     viewAngle: -side * 0.35,
   })),
 );
@@ -76,6 +78,9 @@ export const seats: Seat[] = [
       id: sofa.id + (x === 0 ? "-center" : x < 0 ? "-left" : "-right"),
       ...offset(sofa, x, 0.32),
       height: 0.64,
+      lookTarget: (sofa.id === "reading"
+        ? [coffeeTable.x, 0.728, coffeeTable.z]
+        : [tables[1].x, 1.05, tables[1].z]) as Vec3,
       rotationY: sofa.rotationY - Math.sign(x) * 0.15,
       backrest: {
         width: sofa.cushionWidth, height: 0.97, depth: 0.419, setback: 0.703,
