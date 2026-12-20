@@ -13,7 +13,6 @@ export * from "./guestbook";
 export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
 export { paint, usePainting } from "./painting";
 export { TRACKS as MUSIC_BOX_TRACKS } from "./vinyl/audio";
-export { useVinyl, YouTubeControls } from "./vinyl/player";
 export {
   MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
   pickPaletteForIndex, type QueueTrack,

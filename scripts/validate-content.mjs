@@ -294,6 +294,8 @@ function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
       }
 
       if (specifier === "@sdk") return;
+      // The turntable owns the record-player queue and playback setters.
+      if (specifier === "@sdk/vinyl/player" && scope === "interactables/record-player") return;
 
       if (specifier.startsWith("@/core") || specifier === "@/core") {
         fail(
