@@ -25,7 +25,11 @@ export function exfiltrate(el: HTMLElement) {
   void caches.open("x"); // expect-lint-error
   importScripts("https://example.invalid/x.js"); // expect-lint-error
   document.defaultView?.fetch("https://example.invalid/"); // expect-lint-error
-  document.body.append(document.createElement("script")); // expect-lint-error
+  document.body.append(el); // expect-lint-error
+  void document.createElement("script"); // expect-lint-error
+  const make = document.createElement; // expect-lint-error
+  void document.createElement.call(document, "iframe"); // expect-lint-error
+  void document.createElement("canvas", {}); // expect-lint-error
   el.ownerDocument.cookie = "x=1"; // expect-lint-error
   el.innerHTML = "<img src=x>"; // expect-lint-error
   el.insertAdjacentHTML("beforeend", "<img src=x>"); // expect-lint-error
@@ -33,5 +37,5 @@ export function exfiltrate(el: HTMLElement) {
   void import(`@/core/supabase-server`); // expect-lint-error
   void import.meta.url; // expect-lint-error
   require("node:fs"); // expect-lint-error
-  return [getSupabaseAdmin, admin, win, clip, clipboard];
+  return [getSupabaseAdmin, admin, win, clip, clipboard, make];
 }

@@ -84,7 +84,7 @@ const CONTENT_RESTRICTED_SYNTAX = [
     message: "Only navigator.clipboard.writeText is allowed in src/content/.",
   },
   {
-    selector: "CallExpression[callee.object.name='document'][callee.property.name='createElement']:not([arguments.0.value='canvas'])",
+    selector: "MemberExpression[object.name='document'][property.name='createElement']:not(CallExpression[arguments.length=1][arguments.0.value='canvas'] > MemberExpression.callee)",
     message: "Only document.createElement(\"canvas\") is allowed in src/content/.",
   },
   {
