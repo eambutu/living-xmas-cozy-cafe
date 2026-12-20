@@ -30,6 +30,7 @@ import type {
   PortalDefinition,
   RoomDefinition,
   SpatialChatEntry,
+  Station,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../generated-content";
 import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
@@ -132,7 +133,7 @@ export interface WorldContextValue {
   activeInteractableSlug: string | null;
   overlaySection?: string;
   panelOnLeft: boolean;
-  setActiveInteractableSlug: (slug: string | null, section?: string) => void;
+  setActiveInteractableSlug: (slug: string | null, selection?: string | Station) => void;
   activePortalPrompt: PortalDefinition | null;
   setActivePortalPrompt: (portal: PortalDefinition | null) => void;
   nearestInteractable: InteractableDefinition | null;
@@ -245,9 +246,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     ? (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles
     : undefined;
   const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
-  const [overlaySection, setOverlaySection] = useState<string>();
-  const setActiveInteractableSlug = useCallback((slug: string | null, section?: string) => {
-    setOverlaySection(section);
+  const [selection, setSelection] = useState<string | Station>();
+  const overlaySection = typeof selection === "string" ? selection : selection?.section;
+  const stationId = typeof selection === "object" ? selection.id : undefined;
+  const setActiveInteractableSlug = useCallback((slug: string | null, selection?: string | Station) => {
+    setSelection(selection);
     setInteraction(slug);
   }, []);
   const [activePortalPrompt, setActivePortalPrompt] =
@@ -318,6 +321,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const updateProfile = useCallback((patch: ProfilePatch) => {
     if (patch.order && !localPlayer.current.order && pending.current) return;
+    if (patch.order?.direct && !localPlayer.current.order && stationId && patch.order.source === activeInteractableSlug) {
+      patch = { ...patch, order: { ...patch.order, stationId } };
+    }
     if (patch.outfit === undefined) return applyProfile(patch);
     // Merge the edited slot with the latest guest preferences before the
     // preview, room and storage receive the complete outfit.
@@ -326,7 +332,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const avatar = resolveAvatar(patch.avatarId ?? player.avatarId);
     const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
     applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
-  }, [applyProfile, localPlayer, pending]);
+  }, [applyProfile, localPlayer, pending, activeInteractableSlug, stationId]);
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
@@ -441,7 +447,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
     if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
-      setActiveInteractableSlug(target.slug, station?.section);
+      setActiveInteractableSlug(target.slug, station);
     }
   }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
 
@@ -887,7 +893,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         } else {
           const facing = Math.atan2(target.position[0] - position[0], target.position[2] - position[2]);
           moveLocalPlayer(position, facing, null);
-          setActiveInteractableSlug(target.item.slug, target.station.section);
+          setActiveInteractableSlug(target.item.slug, target.station);
         }
         break;
       }

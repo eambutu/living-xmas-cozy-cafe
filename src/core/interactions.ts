@@ -133,19 +133,23 @@ export function interactionTargets(
       nearestInteractable = item;
       closestObject = distance;
     }
+    const order = player.order;
+    const recipe = order?.direct && order.source === item.slug
+      ? item.consumables?.find(candidate => candidate.name === order.item) : undefined;
+    // Older direct orders only identify the recipe. Pick a single matching station.
+    const preparing = recipe && item.stations?.find(station =>
+      station.preparation?.kind === recipe.kind && (!order?.stationId || station.id === order.stationId)
+    );
     for (const station of item.stations ?? []) {
       const position = toWorld(item.position, station.position);
       const approach = player.role === "bartender" && station.staffApproach
         ? station.staffApproach : station.approach;
-      const order = player.order;
-      const prep = station.preparation;
-      const preparing = prep && order?.direct && order.source === item.slug &&
-        item.consumables?.some(recipe => recipe.name === order.item && recipe.kind === prep.kind);
+      const prep = station === preparing ? station.preparation : undefined;
       add({
         kind: "station", id: item.slug + "." + station.id, item, station, position,
         spot: [item.position[0] + approach[0], 0, item.position[2] + approach[2]],
-        label: preparing ? prep.label + " · " + order.item : station.label,
-        viewAngle: preparing ? prep.viewAngle : undefined,
+        label: prep && recipe ? prep.label + " · " + recipe.name : station.label,
+        viewAngle: prep?.viewAngle,
         nearby: Math.hypot(x - position[0], z - position[2]) <= (station.interactionRadius ?? 2.45),
       });
     }

@@ -239,6 +239,29 @@ test("two Arcade kiosks can reuse local station IDs and open their own sections"
   });
 });
 
+test("only the selected kettle frames a direct order when two nearby stations serve tea", () => {
+  const counter: InteractableDefinition = {
+    slug: "kettles", roomSlug: tavern.slug, title: "Tea", position: [1, 0, 2],
+    Component: () => null,
+    consumables: [{ name: "Chai", kind: "drink", portions: 2, Component: () => null }],
+    stations: ["left", "right"].map((id, x) => ({
+      id, label: "Brew tea", section: "tea", Component: () => null,
+      position: [x, 1, 0], approach: [x, 0, 1],
+      preparation: { kind: "drink", label: "Brewing", viewAngle: x },
+    })),
+  };
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: null, position: [2, 0, 3], rotationY: 0,
+    color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+    order: { id: "ticket", item: "Chai", source: counter.slug, phase: "preparing", direct: true, stationId: "right" },
+  };
+  const { targets } = interactionTargets(player, {}, floor, [], [counter], false, {}, false, undefined, false);
+  expect(targets.filter(target => target.kind === "station")).toMatchObject([
+    { id: "kettles.left", nearby: true, label: "Brew tea", viewAngle: undefined },
+    { id: "kettles.right", nearby: true, label: "Brewing · Chai", viewAngle: 1 },
+  ]);
+});
+
 test("a second counter stages personal tickets independently of the shared saucers", () => {
   const counter: InteractableDefinition = {
     slug: "tea-stand", roomSlug: tavern.slug, title: "Tea", position: [1, 0, 2],

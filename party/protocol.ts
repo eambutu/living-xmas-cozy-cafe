@@ -38,6 +38,8 @@ export interface Order {
   source: string;
   item: string;
   direct?: boolean;
+  /** Local ID within the order source for direct preparation. */
+  stationId?: string;
   phase: "queued" | "preparing" | "ready";
 }
 

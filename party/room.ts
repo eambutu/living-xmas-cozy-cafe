@@ -100,7 +100,10 @@ function sanitizeOrder(order: Order | null): Order | null {
   ) return null;
   const item = sanitizeOptionalString(order.item, 40);
   if (!item) return null;
-  return { id: order.id, source: order.source, item, phase: order.phase, direct: order.direct === true };
+  const direct = order.direct === true;
+  const stationId = direct && typeof order.stationId === "string" && KEY_RE.test(order.stationId)
+    ? order.stationId : undefined;
+  return { id: order.id, source: order.source, item, phase: order.phase, direct, stationId };
 }
 
 function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
