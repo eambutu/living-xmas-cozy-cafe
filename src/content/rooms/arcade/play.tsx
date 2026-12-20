@@ -32,15 +32,17 @@ interface ScoreEntry {
   score: number;
 }
 
-// Display names are guest-entered. Hide links, promotions and common
-// explicit terms on both old boards and new submissions.
+// Allow separators inside a blocked word while keeping letter boundaries
+// around it, so ordinary names like Ashita still appear on the board.
+const explicitWords = ["nsfw", "casino", "porn", "xxxsex", "fuck", "shit", "bitch", "nudes"];
+const separatedWords = explicitWords.map(word => [...word].join("[^\\p{L}]*"));
+const explicit = new RegExp("(^|[^\\p{L}])(" + separatedWords.join("|") + ")($|[^\\p{L}])", "iu");
+
 function leaderboardName(value: string) {
   const name = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 24);
   const compact = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  // Match standalone words so a substring in a name like Ashita is safe.
-  const explicit = /(?:^|[^\p{L}])(?:nsfw|casino|porn|xxxsex|fuck|shit|bitch|nudes)(?:$|[^\p{L}])/iu;
   if (!name || /https?:|www\.|@|\.[a-z]{2,}\b/i.test(name) ||
-      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(name) || explicit.test(compact)) {
+      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(name)) {
     return "Guest";
   }
   return name;
