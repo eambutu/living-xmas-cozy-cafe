@@ -1,0 +1,106 @@
+import { useState, type RefObject } from "react";
+import type { SpatialChatEntry } from "@/sdk/types";
+import { useWorldContext } from "./WorldProvider";
+
+export function ChatText({ message: { text, mentions } }: { message: SpatialChatEntry }) {
+  if (!mentions?.length) return text;
+  let cursor = 0;
+  const parts = [];
+  for (const { start, end } of mentions) {
+    parts.push(text.slice(cursor, start));
+    parts.push(
+      <mark key={start} className="rounded-md bg-[#f9db91] px-0.5 font-bold text-[#783520]">
+        {text.slice(start, end)}
+      </mark>,
+    );
+    cursor = end;
+  }
+  return <>{parts}{text.slice(cursor)}</>;
+}
+
+export function ChatField({ field, value, onChange, onFocus }: {
+  field: RefObject<HTMLInputElement | null>;
+  value: string;
+  onChange: (value: string) => void;
+  onFocus: () => void;
+}) {
+  const { players, selfId } = useWorldContext();
+  const [caret, setCaret] = useState(0);
+  const [selected, setSelected] = useState(0);
+  const before = value.slice(0, caret);
+  const at = before.lastIndexOf("@");
+  const query = before.slice(at + 1).toLowerCase();
+  const matches = at >= 0 && !/[\p{L}\p{M}\p{N}_@]$/u.test(before.slice(0, at))
+    ? Object.values(players).filter((guest) =>
+      guest.id !== selfId && guest.name.toLowerCase().startsWith(query) &&
+      at + guest.name.length + 2 + value.slice(caret).trimStart().length <= 180,
+    ).slice(0, 5)
+    : [];
+  const index = Math.min(selected, matches.length - 1);
+  const active = matches[index];
+
+  function complete(name: string) {
+    const prefix = value.slice(0, at) + "@" + name + " ";
+    const next = prefix + value.slice(caret).trimStart();
+    onChange(next);
+    setCaret(0);
+    requestAnimationFrame(() => field.current?.setSelectionRange(prefix.length, prefix.length));
+  }
+
+  return (
+    <>
+      {active && (
+        <ul id="mention-options" role="listbox" aria-label="Mention a guest"
+          className="absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl border border-[#d2ac70] bg-[#fff5e2] p-1.5 text-sm shadow-lg">
+          {matches.map((guest, i) => (
+            <li key={guest.id} role="option" id={`mention-${i}`} aria-selected={i === index}
+              className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 font-bold text-[#325545] aria-selected:bg-[#f4dfb6]"
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setSelected(i)}
+              onClick={() => complete(guest.name)}>
+              <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: guest.color }} />
+              <span className="truncate">@{guest.name}</span>
+              {guest.away && <span className="ml-auto shrink-0 text-xs font-medium">Away from tab</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <input
+        ref={field}
+        type="text"
+        aria-label="Spatial chat"
+        aria-keyshortcuts="/"
+        aria-autocomplete="list"
+        aria-controls={active ? "mention-options" : undefined}
+        aria-activedescendant={active ? `mention-${index}` : undefined}
+        onFocus={onFocus}
+        onBlur={() => setCaret(0)}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setCaret(event.target.selectionStart ?? 0);
+          setSelected(0);
+        }}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+        onKeyDown={(event) => {
+          if (!active || event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            setCaret(0);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+            setSelected(next);
+            document.getElementById(`mention-${next}`)?.scrollIntoView({ block: "nearest" });
+          } else if ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && active.name.toLowerCase() !== query)) {
+            event.preventDefault();
+            complete(active.name);
+          }
+        }}
+        maxLength={180}
+        placeholder="Press / to chat…"
+        className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
+      />
+    </>
+  );
+}

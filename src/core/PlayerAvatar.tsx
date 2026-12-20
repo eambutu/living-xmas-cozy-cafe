@@ -9,6 +9,8 @@ import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, EmoteMotion, isEmote } from "./avatars/emotes";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
+import { ChatText } from "./Mentions";
+import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 
 const NAMEPLATE_HEIGHT = 2.68;
@@ -32,9 +34,13 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const facing = useRef(player.rotationY);
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [motion] = useState<Motion>(() => ({
-    phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
+    phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
-  const { subscribeNamespaceEvent } = useWorldContext();
+  const { subscribeNamespaceEvent, directory, selfPlayer, roomSlug, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
+  const near = Math.hypot(selfPlayer.position[0] - player.position[0], selfPlayer.position[2] - player.position[2]) <= 3.3;
+  const canTap = !isSelf && player.away && guest?.away && near && !activeInteractableSlug && !activePortalPrompt;
+  const tappedAt = guest?.tappedAt ?? -Infinity;
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -70,6 +76,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     figure.current.rotation.y = motion.emote.pose.spin;
+    const tapAge = (Date.now() - tappedAt) / 800;
+    figure.current.rotation.z = tapAge >= 0 && tapAge < 1 ? 0.12 * Math.sin(tapAge * Math.PI * 5) * (1 - tapAge) : 0;
     // Drive both local and interpolated guests from actual floor travel.
     // A seat hop or a jump behind the bar must never count as a stride.
     const travel = seat || pose > 0.15 || changedStation ? 0 : distance;
@@ -125,6 +133,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
+            studying={player.away && !!seat}
             lighterSpark={lighterSpark}
             avatarId={player.avatarId}
             color={player.color}
@@ -141,10 +150,16 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                   className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
                   style={{ opacity: Math.max(0.25, bubble.clarity) }}
                 >
-                  {bubble.text}
+                  <ChatText message={bubble} />
                 </div>
               )}
               <span className="max-w-[28vw] truncate">{player.name}</span>
+              {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
+              {canTap && (
+                <div className="absolute top-full left-1/2 mt-1 -translate-x-1/2">
+                  <TapButton guest={guest} tap={directory.tap} />
+                </div>
+              )}
               {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
               {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
             </div>
