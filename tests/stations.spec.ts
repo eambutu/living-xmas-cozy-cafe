@@ -165,6 +165,12 @@ for (const { name, position, verb, portion, slot } of [
     await expect.poll(saucers).toEqual({ surface: 1, held: 0 });
     await pickup.click();
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
+    await action.click();
+    await expect(action).toBeEnabled();
+    await expect.poll(saucers).toEqual({ surface: 0, held: 1 });
+    await action.click();
+    await expect(action).toBeHidden();
+    await expect.poll(saucers).toEqual({ surface: 0, held: 0 });
   });
 }
 
