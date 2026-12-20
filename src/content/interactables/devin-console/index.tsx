@@ -65,9 +65,11 @@ function Tickets({ feed, pulls }: { feed: Feed; pulls: boolean }) {
           <strong className="text-[#89ffea]">{stage} · {lanes[stage].length}</strong>
           {lanes[stage].map(item => (
             <p key={item.number} className="mt-1">
-              <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                <span className="text-[#ffd393]">#{item.number}</span> {item.title} ↗
-              </a>
+              {!pulls && feed.sampleIssues ? <>#{item.number} {item.title}</> : (
+                <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                  <span className="text-[#ffd393]">#{item.number}</span> {item.title} ↗
+                </a>
+              )}
               {"area" in item && item.dependsOn.map(id => {
                 const state = dependencies.get(id);
                 if (state === "done") return null;

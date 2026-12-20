@@ -46,15 +46,20 @@ function Card({ item, dependencies, sampleIssues }: {
 }) {
   const issue = "area" in item;
   const sample = issue && sampleIssues;
+  const heading = (
+    <>
+      <span className="flex items-center justify-between gap-1 font-mono text-xs font-bold">
+        #{item.number}
+        <span className="text-right font-sans">{issue ? item.area : "Pull request"}{!sample && " ↗"}</span>
+      </span>
+      <strong>{item.title}</strong>
+    </>
+  );
   return (
     <article className="factory-ticket">
-      <a href={item.url} target="_blank" rel="noopener noreferrer">
-        <span className="flex items-center justify-between gap-1 font-mono text-xs font-bold">
-          #{item.number}
-          <span className="text-right font-sans">{issue ? item.area : "Pull request"} ↗</span>
-        </span>
-        <strong>{item.title}</strong>
-      </a>
+      {sample ? <div>{heading}</div> : (
+        <a href={item.url} target="_blank" rel="noopener noreferrer">{heading}</a>
+      )}
       {issue && !!item.dependsOn.length && (
         <div className="mt-2 flex flex-wrap gap-1">
           {item.dependsOn.map(id => {

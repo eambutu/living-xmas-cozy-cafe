@@ -95,7 +95,7 @@
   box-shadow: 0 2px 3px #81542c1c;
 }
 
-.factory-ticket > a { display: block; color: var(--ink, var(--pine)); }
+.factory-ticket > :first-child { display: block; color: var(--ink, var(--pine)); }
 .factory-ticket strong {
   display: block;
   margin-top: 7px;
