@@ -130,7 +130,7 @@ function Diorama({ mode }: { mode: number }) {
 function Hologram({ isOpen, closeOverlay }: InteractableComponentProps) {
   const [mode, setMode] = useState(0);
   const { playSound } = useWorld();
-  const { pulls } = useWorldFeed();
+  const { pulls, samplePulls } = useWorldFeed();
   const pressed = useRef(false);
   useEffect(() => {
     if (isOpen && !pressed.current) {
@@ -147,8 +147,9 @@ function Hologram({ isOpen, closeOverlay }: InteractableComponentProps) {
     c.fillStyle = accents[mode];
     c.textAlign = "center";
     c.font = "bold 47px monospace";
-    c.fillText(modes[mode].toUpperCase() + (mode === 1 ? " #" + pulls[0].number : ""), 256, 65, 462);
-  }), [mode, pulls]));
+    const title = mode === 1 && samplePulls ? "ARCHIVE" : modes[mode].toUpperCase();
+    c.fillText(title + (mode === 1 ? " #" + pulls[0].number : ""), 256, 65, 462);
+  }), [mode, pulls, samplePulls]));
 
   return (
     <group name={"hologram:" + modes[mode]}>

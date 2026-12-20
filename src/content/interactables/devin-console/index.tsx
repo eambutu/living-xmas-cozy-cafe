@@ -41,9 +41,9 @@ function Terminal({ onClose }: InteractableOverlayProps) {
       return;
     }
     emit("celebrate", command);
-    const extra = command === "status"
-      ? " " + feed.pulls.length + " recent PRs · " + feed.issues.length + " roadmap items."
-      : "";
+    const pulls = feed.pulls.length + (feed.samplePulls ? " archived PRs" : " recent PRs");
+    const issues = feed.issues.length + (feed.sampleIssues ? " sample roadmap items" : " roadmap items");
+    const extra = command === "status" ? " " + pulls + " · " + issues + "." : "";
     setReply(commands[command][1] + extra);
   }
   return (
