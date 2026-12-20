@@ -894,12 +894,7 @@ export class CozyRoomServer extends Server<Env> {
             timestamp: emoteAction.now,
             kind: "action",
           };
-          this.recentChat.push(actionMsg);
-          if (this.recentChat.length > MAX_CHAT_HISTORY) {
-            this.recentChat.shift();
-          }
           this.broadcastMessage({ type: "chat", message: actionMsg });
-          await this.persistChatHistory();
         }
         break;
       }

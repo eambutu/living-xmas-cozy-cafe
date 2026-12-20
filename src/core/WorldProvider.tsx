@@ -655,9 +655,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
           const listener = localPlayer.current;
           const speaker = present.get(message.senderId)?.position ?? message.position;
+          const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
+          if (message.kind === "action" && message.senderId !== listener.id && !audible) break;
           if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
-            else if (chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
+            else if (audible) {
               sounds.current?.play("chat");
               const snippet = Array.from(message.text.replace(/\s+/g, " ").trim());
               const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");
