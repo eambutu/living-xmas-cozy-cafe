@@ -419,7 +419,9 @@ export class CozyRoomServer extends Server<Env> {
       case "look": {
         const player = this.players.get(sender.id);
         if (!player || !Number.isFinite(msg.headYaw) || !Number.isFinite(msg.headPitch)) return;
-        Object.assign(player, headLook(msg.headYaw, msg.headPitch));
+        const look = headLook(msg.headYaw, msg.headPitch);
+        if (look.headYaw === (player.headYaw ?? 0) && look.headPitch === (player.headPitch ?? 0)) return;
+        Object.assign(player, look);
         // Coalesce bursts independently of room actions. Always relay the
         // latest pose, including a final return to neutral.
         const entry = this.windowFor(sender.id);
