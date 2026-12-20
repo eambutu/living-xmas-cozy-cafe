@@ -174,11 +174,13 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   }, [canvas, movePointer]);
 
   const lastView = useMemo(() => new Matrix4(), []);
+  const lastProjection = useMemo(() => new Matrix4(), []);
   useFrame(({ camera, events }) => {
     if (paused) return;
     camera.updateMatrixWorld();
-    if (lastView.equals(camera.matrixWorld)) return;
+    if (lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix)) return;
     lastView.copy(camera.matrixWorld);
+    lastProjection.copy(camera.projectionMatrix);
     if (canvas.matches(":hover")) events.update?.();
   });
 
