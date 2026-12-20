@@ -51,7 +51,7 @@ export function LightSwitch({ on }: { on: boolean }) {
         <spriteMaterial map={fade} color="#ff9b28" transparent blending={THREE.AdditiveBlending} depthWrite={false} />
       </sprite>
       <mesh position-z={0.18}>
-        <boxGeometry args={[0.67, 0.86, 0.39]} />
+        <boxGeometry args={[0.52, 0.86, 0.39]} />
         <meshBasicMaterial visible={false} />
       </mesh>
     </>

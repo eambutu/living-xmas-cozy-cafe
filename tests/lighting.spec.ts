@@ -69,7 +69,7 @@ test("the brass switch dims the tavern for late arrivals and relights it across 
     const remote = await visit(peer, worker.port, errors, true);
     await expect.poll(() => lighting(peer), { timeout: 15_000 }).toMatchObject({ up: false, halo: 0 });
     expect((await lighting(peer)).fill).toBeGreaterThan(off.fill);
-    const position = await project(peer, [1, 1.84, -6.43]);
+    const position = await project(peer, [0.9, 1.84, -6.43]);
     const canvas = peer.getByTestId("world-canvas").locator("canvas");
     await canvas.hover({ position: await project(peer, [0.55, 1.84, -6.55]) });
     await expect(peer.locator('[data-target="portal:to-town-square"]')).toBeVisible();

@@ -80,7 +80,7 @@ export function interactionTargets(
   const guests = Object.values(others);
   if (overheadLightsOn !== undefined) {
     // Rank the wall plate by its footprint, alongside the entrance portal.
-    const position: Vec3 = [1, 1.84, -6.63];
+    const position: Vec3 = [0.9, 1.84, -6.63];
     const distance = Math.hypot(x - position[0], z - position[2]);
     add({
       kind: "light-switch", id: "light-switch", position, on: overheadLightsOn,
@@ -123,7 +123,7 @@ export function interactionTargets(
     if (item.slug === "bar-counter") {
       const direct = player.order?.direct ? player.order : null;
       const drink = item.consumables?.find((recipe) => recipe.name === direct?.item)?.kind === "drink";
-      const machine: Vec3 = [ix - 2.082, 1.205, iz - 2.63];
+      const machine: Vec3 = [ix - 1.93, 1.205, iz - 2.63];
       const cupboard: Vec3 = [ix + 1.516, 1.22, iz];
       add({
         kind: "station", id: "espresso-machine", section: "machine", position: machine,
