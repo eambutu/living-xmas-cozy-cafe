@@ -147,6 +147,7 @@ type WorldConnection = Connection<{
   id: string;
   revision: number;
   nextSync: number;
+  token?: string;
   pending?: WorldTicket;
 }>;
 type RoomConnection = Connection<{ token: string }>;
@@ -193,10 +194,19 @@ export class WorldServer extends Server<Env> {
     // supersedes a lookup that's still in flight.
     const id = state?.id ?? crypto.randomUUID();
     const revision = (state?.revision ?? 0) + 1;
-    socket.setState({ id, revision, nextSync: now + 300 });
+    socket.setState({ id, revision, nextSync: now + 300, token: state?.token });
     const room = this.env.CozyRoomServer.getByName(roomSlug);
     const profile = await room.worldProfile(playerId, token);
     if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
+    // Claim the verified room connection atomically after the RPC. Two
+    // concurrent registrations must never get separate IDs for one visit.
+    for (const peer of this.sockets.values()) {
+      if (peer !== socket && peer.state?.token === token) {
+        socket.close(4001, "Room connection already listed");
+        return;
+      }
+    }
+    socket.setState({ ...socket.state, token });
     const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
     const existing = this.guests.get(id);
     if (existing && JSON.stringify(existing) === JSON.stringify(guest)) return;

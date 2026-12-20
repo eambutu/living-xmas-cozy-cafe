@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { ClientMessage } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -60,8 +61,12 @@ test("world guests, private delivery, unread badges and walks across and within 
   const publicFrames: string[] = [];
   const moves: Extract<ClientMessage, { type: "move" }>[] = [];
   observer.addEventListener("message", (event) => publicFrames.push(String(event.data)));
+  let registration = "";
   roomSocket.addEventListener("message", (event) => {
-    if (JSON.parse(event.data).type === "presence") observer.send(event.data);
+    if (JSON.parse(event.data).type === "presence") {
+      registration = event.data;
+      observer.send(registration);
+    }
     else publicFrames.push(event.data);
   });
   for (const guest of [page, jun]) {
@@ -121,6 +126,11 @@ test("world guests, private delivery, unread badges and walks across and within 
       color: "#ba6243", hatColor: "#97435a",
     }));
     await expect(pill(page)).toHaveAccessibleName(/3 guests in world/);
+    const duplicate = new WebSocket(observer.url);
+    await once(duplicate, "open");
+    const closed = once(duplicate, "close", { signal: AbortSignal.timeout(5000) });
+    duplicate.send(registration);
+    expect((await closed)[0].code).toBe(4001);
     await pill(jun).click();
     await row(jun, "Maple").getByRole("button", { name: "DM" }).click();
     await send(jun, invite);
