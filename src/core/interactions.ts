@@ -135,7 +135,10 @@ export function interactionTargets(
       // Once picked up the HUD handles returns. Keep the empty stand
       // clickable, without letting its prompt cover the neighboring wick.
       const emptyStand = prop.kind === "lighter" && !prop.available;
-      add({ ...prop, nearby: !emptyStand && distance <= 1.85 }, distance);
+      // The wick's halo is 0.15 m smaller than a serving's. Give the
+      // larger target the shortcut when their edges are equally close.
+      const rank = prop.kind === "candle" ? distance + 0.15 : distance;
+      add({ ...prop, nearby: !emptyStand && distance <= 1.85 }, rank);
     }
   }
   return { targets, primary, nearestInteractable, hint: hintDistance < closest ? nearestHint : null };
