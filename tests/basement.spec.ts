@@ -1,0 +1,259 @@
+import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
+import { unstable_dev } from "wrangler";
+import type { DirectionalLight } from "three";
+import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { GET } from "../src/app/api/github/feed/route";
+import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
+import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { repoUrl, type WorldFeed } from "../src/sdk/worldFeed";
+import { connectToParty, observeWorld, project } from "./world";
+
+test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
+  const row = {
+    number: 50, state: "open", title: "New\nroom", updated_at: "2026-12-20T04:51:38Z",
+    labels: [{ name: "status:in-progress" }, "area:rooms"], user: { login: "Maple", id: 3 },
+    body: "Related #77\nDepends on #45, #46\nDepends on #46", url: "https://example.com",
+  };
+  expect(parseIssue({ ...row, pull_request: {} })).toEqual([]);
+  expect(parseIssue({ ...row, body: "No longer depends on #45\n- Depends on #46" })[0].dependsOn).toEqual([46]);
+  const list = "1. Depends on #45\r\n  - [ ] Depends on #46, #47\n2) [x] Depends on #48";
+  expect(parseIssue({ ...row, body: list })[0].dependsOn).toEqual([45, 46, 47, 48]);
+  for (const title of ["Buy now at https://example.com", "Buy Bitcoin today", "ＮＳＦＷ", "Join discord.gg/example"]) {
+    expect(parseIssue({ ...row, title })).toEqual([]);
+    expect(parsePull({ ...row, title })).toEqual([]);
+  }
+  expect(parseIssue({ ...row, labels: [] })).toEqual([]);
+  expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
+  for (const state_reason of ["not_planned", "duplicate"]) {
+    expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
+  }
+  const [item] = parseIssue(row);
+  expect(item).toEqual({
+    number: 50, title: "New room", state: "open", merged: false, updatedAt: "2026-12-20T04:51:38.000Z",
+    url: repoUrl + "/issues/50", labels: ["status:in-progress", "area:rooms"], author: "Maple",
+    dependsOn: [45, 46], area: "Rooms", status: "In Progress",
+  });
+  expect(parseIssue({ ...row, state: "closed" })[0].status).toBe("Shipped");
+  expect(parseIssue({ ...row, labels: ["area:infra-security", "status:queued"] })[0])
+    .toMatchObject({ area: "Infra & Security", status: "Queued" });
+  expect(parsePull({ ...row, state: "closed" })).toEqual([]);
+  expect(parsePull({ ...row, state: "closed", merged_at: row.updated_at })[0].merged).toBe(true);
+});
+
+test("a full page of PRs does not hide the public roadmap", async () => {
+  const issue = {
+    number: 50, state: "open", title: "Basement", updated_at: "2026-12-20T04:51:38Z",
+    labels: ["area:rooms"], body: "Depends on #45, #46",
+  };
+  const sizes: number[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    const size = Number(url.searchParams.get("per_page"));
+    const page = Number(url.searchParams.get("page"));
+    sizes.push(size);
+    const mixed = [...Array(30).fill({ ...issue, pull_request: {} }), issue];
+    return Response.json(mixed.slice((page - 1) * size, page * size));
+  };
+  try {
+    const feed: WorldFeed = await (await GET()).json();
+    expect(feed.sampleIssues).toBe(false);
+    expect(feed.issues).toEqual(parseIssue(issue));
+    await GET();
+    expect(sizes).toEqual(process.env.GITHUB_TOKEN ? [30, 30] : [90]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GitHub endpoint serves a cached feed with safe GitHub links", async ({ request }) => {
+  const response = await request.get("/api/github/feed");
+  expect(response.ok()).toBe(true);
+  const data: WorldFeed = await response.json();
+  expect(data.pulls.length).toBeGreaterThan(0);
+  for (const rows of [data.pulls, data.issues]) {
+    const updates = rows.map(item => item.updatedAt);
+    expect(updates).toEqual([...updates].sort().reverse());
+  }
+  for (const item of data.pulls) {
+    expect(item.url).toBe(repoUrl + "/pull/" + item.number);
+    expect(item.merged || item.state === "open").toBe(true);
+  }
+  for (const item of data.issues) {
+    expect(item.url).toBe(repoUrl + "/issues" + (data.sampleIssues ? "" : "/" + item.number));
+    expect(item).not.toHaveProperty("body");
+    expect(item).toHaveProperty("dependsOn");
+  }
+  expect(await (await request.get("/api/github/feed")).json()).toEqual(data);
+});
+
+test("the stairwell, spawn and both pod approaches are clear of solid equipment", () => {
+  const room = ALL_ROOMS.find(room => room.slug === "basement")!;
+  const floor = buildFloor(room, ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug));
+  const mat = doorwayArrival(room, "tavern", floor)!;
+  expect(canStand(mat.position, floor)).toBe(true);
+  expect(canStand(room.spawnPosition, floor)).toBe(true);
+  expect(walk([0, 0, 3], 0, -5, floor)[2]).toBeCloseTo(1.75);
+  for (const obstacle of floor.obstacles) expect(canStand([obstacle.x, 0, obstacle.z], floor)).toBe(false);
+  expect(floor.seats).toHaveLength(2);
+  for (const seat of floor.seats) {
+    expect(seat.lookTarget).toBeDefined();
+    expect(seatRoute(mat.position, seat, floor)).not.toBeNull();
+    expect(seatRoute(room.spawnPosition, seat, floor)).not.toBeNull();
+  }
+});
+
+async function visit(page: Page, roomSlug = "basement", position?: number[]) {
+  await observeWorld(page);
+  if (position) {
+    await page.addInitScript(({ key, roomSlug, position }) => {
+      sessionStorage.setItem(key, JSON.stringify({
+        roomSlug, position, rotationY: 0, name: "Maple", color: "#387779", hatColor: "#97435a",
+        avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
+      }));
+    }, { key: RELOAD_SNAPSHOT_KEY, roomSlug, position });
+  }
+  await page.goto("/?room=" + roomSlug, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.cafeCamera);
+}
+
+test("E takes the basement hatch to the upstairs mat and back", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 960, height: 540 });
+  await visit(page, "tavern", [6.5, 0, 11.45]);
+  for (const [target, slug] of [["to-basement", "basement"], ["upstairs", "tavern"]]) {
+    const prompt = page.locator('[data-target="portal:' + target + '"]');
+    await expect(prompt).toHaveAttribute("aria-keyshortcuts", "E");
+    await expect(prompt).toHaveCSS("opacity", "1", { timeout: 20_000 });
+    await page.keyboard.press("e");
+    await page.waitForFunction(slug => !!window.cafeScene.getObjectByName("players:" + slug), slug);
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  }
+});
+
+test("wall, holo inspection, console Easter eggs and a pod respond to clicks", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const response = page.waitForResponse("**/api/github/feed");
+  await visit(page);
+  const feed: WorldFeed = await (await response).json();
+  const click = async (x: number, y: number, z: number) => {
+    const point = await project(page, [x, y, z]);
+    await page.mouse.click(point.x, point.y);
+  };
+  const capture = async (name: string) => {
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: "smoke-screenshots/basement-" + name + ".png" });
+  };
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("world-feed-display"));
+  await capture("wide");
+  const originalCameraX = await page.evaluate(() => window.cafeCamera.position.x);
+  await click(-2.8, 2.86, -4.7);
+  const wall = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(wall).toBeVisible();
+  await expect(wall.getByRole("link").first()).toHaveAttribute("href", feed.pulls[0].url);
+  await capture("feed");
+  await wall.getByRole("button", { name: "Roadmap" }).click();
+  await expect(wall.getByRole("link", { name: /Propose an Idea/ })).toHaveAttribute("href", repoUrl + "/issues/new");
+  if (feed.issues.length) {
+    await expect(wall.getByRole("heading", { name: feed.issues[0].area, exact: true })).toBeVisible();
+  }
+  await capture("roadmap");
+  await page.keyboard.press("Escape");
+  // Aim at the PRs tab on the curved screen, then open the wall again.
+  await page.waitForFunction(x => Math.abs(window.cafeCamera.position.x - x) < 0.05, originalCameraX);
+  await click(1.78, 3.68, -4.97);
+  await click(-2.8, 2.86, -4.7);
+  await expect(wall.getByRole("button", { name: "PRs" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  for (const mode of ["Live Activity", "Blueprint Pulse", "Architecture"]) {
+    await click(0, 0.75, 0);
+    await page.waitForFunction(mode => !!window.cafeScene.getObjectByName("hologram:" + mode), mode);
+  }
+  await click(4.43, 1.83, -0.66);
+  const terminal = page.getByRole("dialog", { name: "Devin Command Console" });
+  await terminal.getByRole("button", { name: "coffee" }).click();
+  await expect(terminal.getByRole("status")).toContainText("sudo coffee");
+  await terminal.getByLabel("Devin command").fill("sudo coffee");
+  await terminal.getByLabel("Devin command").press("Enter");
+  await expect(terminal.getByRole("status")).toContainText("Root access");
+  await terminal.getByRole("button", { name: "ship" }).click();
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("reaction:ship"));
+  await capture("ship");
+  await page.keyboard.press("Escape");
+  await click(-3.86, 1.1, 0.85);
+  await expect(page.getByRole("button", { name: /Stand/ })).toBeVisible({ timeout: 20_000 });
+  expect(errors).toEqual([]);
+});
+
+test("the inspection shortcut cycles a nearby hologram", async ({ page }) => {
+  await visit(page, "basement", [2.18, 0, 0.81]);
+  const inspect = page.locator('[data-target="tavern-hologram"]');
+  await expect(inspect).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.screenshot({ path: "smoke-screenshots/basement-diorama.png" });
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("hologram:Live Activity"));
+});
+
+test("rapid console replies stay local after the first room celebration", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const url = "ws://127.0.0.1:" + worker.port + "/parties/cozy-room-server/basement";
+  const operator = new WebSocket(url);
+  const peer = new WebSocket(url);
+  const replies: string[][] = [[], []];
+  try {
+    await Promise.all([operator, peer].map(async (socket, i) => {
+      socket.addEventListener("message", event => {
+        const frame = JSON.parse(event.data);
+        if (frame.type === "ns_event") replies[i].push(frame.payload);
+      });
+      await once(socket, "open");
+      socket.send(JSON.stringify({ type: "join", name: i ? "Guest" : "Maple" }));
+    }));
+    for (const payload of ["unknown", "ship", "coffee", "meow"]) {
+      operator.send(JSON.stringify({ type: "ns_event", namespace: "devin-console", event: "celebrate", payload }));
+    }
+    // An unrelated event marks the end of the sequence on both sockets.
+    operator.send(JSON.stringify({ type: "ns_event", namespace: "test", event: "marker", payload: "end" }));
+    await expect.poll(() => replies).toEqual([["ship", "coffee", "meow", "end"], ["ship", "end"]]);
+  } finally {
+    operator.close();
+    peer.close();
+    await worker.stop();
+  }
+});
+
+test("vault fades for both the switch operator and a later arrival", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const level = (page: Page) => page.evaluate(() =>
+    (window.cafeScene.getObjectByName("vault-light") as DirectionalLight).intensity);
+  try {
+    await connectToParty(page, worker.port);
+    await visit(page, "basement", [-5.84, 0, 0.59]);
+    const toggle = page.locator('[data-target="vault-glow"]');
+    await expect(toggle).toHaveAttribute("aria-keyshortcuts", "E");
+    await page.keyboard.press("e");
+    await expect.poll(() => level(page), { timeout: 15000 }).toBeCloseTo(0.47);
+    const peer = await context.newPage();
+    await connectToParty(peer, worker.port);
+    await visit(peer);
+    await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(0.47);
+    await peer.screenshot({ path: "smoke-screenshots/basement-night.png" });
+    await toggle.click();
+    await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(2.17);
+  } finally {
+    await worker.stop();
+  }
+});

@@ -136,7 +136,7 @@ test("large steps stop at the counter, glide along the rail and round the tables
   expect(around[2]).toBeGreaterThan(edge[2]);
 });
 
-test("the spawn connects to every seat, the barista aisle and both doors", () => {
+test("the spawn connects to every seat, the barista aisle and all three doors", () => {
   // A clear cell by a stool isn't enough if furniture seals off its approach.
   const reachable: Vec3[] = [tavern.spawnPosition];
   expect(canStand(tavern.spawnPosition, floor)).toBe(true);
@@ -167,7 +167,9 @@ test("the spawn connects to every seat, the barista aisle and both doors", () =>
   expect(next.id).not.toBe(first.id);
   expect(findSeat(between, floor, new Set([first.id, next.id]))).toBeNull();
   const station: Vec3 = [bar.position[0] + bar.workstation.x, 0, bar.position[2] + bar.workstation.z];
-  for (const target of [station, [-0.4, 0, -5.7], [6.7, 0, -1.75]] as Vec3[]) {
+  const hatch = doorwayArrival(tavern, "basement", floor)!;
+  expect(hatch.position).toEqual([7.6 - 0.9, 0, 11.45]);
+  for (const target of [station, [-0.4, 0, -5.7], [6.7, 0, -1.75], hatch.position] as Vec3[]) {
     expect(canStand(target, floor)).toBe(true);
     expect(reachable.some(([x, , z]) => Math.hypot(target[0] - x, target[2] - z) < 0.1)).toBe(true);
   }

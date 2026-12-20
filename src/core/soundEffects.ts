@@ -1,6 +1,6 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
-export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff";
+export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
 export type Sound = CozySound | "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite"
   | "blow" | "light" | "stoke";
 
@@ -200,6 +200,20 @@ export function createSoundEffects() {
 
     try {
       switch (kind) {
+        case "hologram":
+          note(164.81, 0, 1.1, 0.008, 220);
+          note(659.25, 0.025, 0.5, 0.01);
+          note(987.77, 0.12, 0.68, 0.007);
+          break;
+        case "console":
+          rustle(2850, 0, 0.045, 0.027, 0.002);
+          note(880, 0.012, 0.12, 0.009, 1174);
+          break;
+        case "vault":
+          // Synth tail over the shared wall switch's mechanical click.
+          note(310, 0.04, 0.14, 0.017, 140);
+          note(440, 0.06, 0.55, 0.008, 660);
+          break;
         case "coin":
           note(784, 0, 0.09, 0.014);
           note(1175, 0.065, 0.18, 0.012);

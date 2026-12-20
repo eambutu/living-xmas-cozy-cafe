@@ -5,7 +5,7 @@ import {
   type Connection,
   type WSMessage,
 } from "partyserver";
-import { PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "./protocol";
+import { isConsoleCommand, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "./protocol";
 import type {
   ClientMessage,
   HeadLook,
@@ -420,10 +420,10 @@ export class CozyRoomServer extends Server<Env> {
     return true;
   }
 
-  private useProp(prop: string): boolean {
+  private useProp(prop: string, cooldown = PROP_COOLDOWN_MS): boolean {
     const now = Date.now();
     if (now < (this.nextPropUse.get(prop) ?? 0)) return false;
-    this.nextPropUse.set(prop, now + PROP_COOLDOWN_MS);
+    this.nextPropUse.set(prop, now + cooldown);
     return true;
   }
 
@@ -780,14 +780,24 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
-        this.broadcastMessage({
+        const event: ServerMessage = {
           type: "ns_event",
           namespace: msg.namespace,
           event: msg.event,
           payload: msg.payload,
           senderId: sender.id,
           timestamp: Date.now(),
-        });
+        };
+        if (this.name === "basement" && msg.namespace === "devin-console" && msg.event === "celebrate") {
+          if (!this.players.has(sender.id) || !isConsoleCommand(msg.payload)) return;
+          // Let the 7.5s celebration finish and the orb rest between broadcasts.
+          // The operator still sees the response to each command immediately.
+          if (!this.useProp("devin-console", 10_000)) {
+            this.send(sender, event);
+            return;
+          }
+        }
+        this.broadcastMessage(event);
         break;
       }
 

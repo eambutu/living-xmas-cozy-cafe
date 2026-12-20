@@ -7,6 +7,7 @@ import { BrassLighter, Candle, CandleTextures, LighterStand } from "./Candles";
 import { Hearth } from "./Hearth";
 import { TavernLighting } from "./Lighting";
 import { alcove, lighterStand, mantelCandles, obstacles, origin, seats, servingSpots, tableCandles } from "./layout";
+import { Hatch } from "../basement/Stairwell";
 
 function TavernRoom() {
   return (
@@ -41,6 +42,14 @@ export default defineRoom({
   ambientColor: "#ffe3ce",
   skyColor: "#633826",
   portals: [
+    {
+      id: "to-basement",
+      label: "Basement Hatch",
+      position: [7.6, 0, 11.45],
+      rotationY: -Math.PI / 2,
+      targetRoomSlug: "basement",
+      Component: Hatch,
+    },
     {
       id: "to-town-square",
       label: "Snowy Town Square",
