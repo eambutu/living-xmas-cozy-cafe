@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { TapButton } from "./TapButton";
+import { Sticker } from "./Sticker";
+import { StickerPicker } from "./StickerPicker";
 import { Portrait } from "./avatars/CharacterPicker";
 import { resolveAvatar } from "./avatars/catalog";
 import { hudPill, hudPillAction } from "./hudStyles";
@@ -46,18 +48,20 @@ function Thread({ peer, back }: { peer: Guest; back: () => void }) {
           <p key={message.id} className={`max-w-[86%] rounded-xl px-3 py-2 wrap-anywhere ${message.senderId === peer.id
             ? "self-start rounded-bl-sm border border-[var(--hairline)] bg-[#fff9e7]"
             : "self-end rounded-br-sm bg-[var(--pine)] text-[#fff4d9]"}`}>
-            {message.text}
+            {message.stickerId ? <Sticker id={message.stickerId} size={68} /> : message.text}
           </p>
         ))}
       </div>
       {peer.error && <p role="alert" className="mb-2 text-[var(--berry)]">{peer.error}</p>}
       <form
         className="menu-bar"
+        style={{ gridTemplateColumns: "auto minmax(0, 1fr) auto" }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (draft.trim()) sendDM(peer.id, draft.trim());
+          if (draft.trim()) sendDM(peer.id, { text: draft.trim() });
         }}
       >
+        <StickerPicker direct onSend={(stickerId) => sendDM(peer.id, { stickerId })} />
         <input autoFocus aria-label="Direct message" placeholder="Write a private message…" maxLength={180}
           value={draft} onChange={(event) => setDraft(event.target.value)} />
         <MenuAction type="submit" disabled={!draft.trim()}>Send</MenuAction>

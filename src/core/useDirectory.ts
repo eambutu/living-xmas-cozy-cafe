@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
-import type { DirectMessage, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
+import type { DirectMessage, MessageBody, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
 import type { useTavernAudio } from "./useTavernAudio";
 import type { usePings } from "./usePings";
 import type { Notify } from "./useBrowserNotifications";
@@ -116,9 +116,9 @@ export function useDirectory(
     setGuests((list) => list.map((g) => g.id === id ? { ...g, unread: false } : g));
   }, []);
 
-  function sendDM(recipientId: string, text: string) {
+  function sendDM(recipientId: string, body: MessageBody) {
     if (socket.current?.readyState !== WebSocket.OPEN) return;
-    send(socket.current, { type: "dm", recipientId, text });
+    send(socket.current, { type: "dm", recipientId, ...body });
   }
 
   function tap(recipientId: string) {

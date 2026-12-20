@@ -6,10 +6,12 @@ import {
   type WSMessage,
 } from "partyserver";
 import { resolveMentions } from "./mentions";
+import { isStickerId } from "./stickers";
 import { isConsoleCommand, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE, TAP_COOLDOWN_MS } from "./protocol";
 import type {
   ClientMessage,
   HeadLook,
+  MessageBody,
   Order,
   PlayerState,
   ServerMessage,
@@ -107,6 +109,15 @@ function sanitizeOrder(order: Order | null): Order | null {
   return { id: order.id, source: order.source, item, phase: order.phase, direct, stationId };
 }
 
+function sanitizeMessageBody(raw: { text?: unknown; stickerId?: unknown }): MessageBody | null {
+  if (raw.stickerId !== undefined) {
+    return raw.text === undefined && isStickerId(raw.stickerId) ? { stickerId: raw.stickerId } : null;
+  }
+  if (typeof raw.text !== "string") return null;
+  const text = raw.text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
+  return text ? { text } : null;
+}
+
 function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   if (!entry || typeof entry !== "object") return null;
   const raw = entry as Record<string, unknown>;
@@ -120,12 +131,8 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   ) {
     return null;
   }
-  if (typeof raw.text !== "string") return null;
-  const text = raw.text
-    .replace(/[\r\n]+/g, " ")
-    .trim()
-    .slice(0, MAX_CHAT_LENGTH);
-  if (!text) return null;
+  const body = sanitizeMessageBody(raw);
+  if (!body) return null;
   if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) {
     return null;
   }
@@ -133,10 +140,10 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
     id: raw.id,
     senderId: raw.senderId,
     senderName: sanitizeName(raw.senderName),
-    text,
+    ...body,
     position: sanitizeVec3(raw.position),
     timestamp: raw.timestamp,
-    mentions: Array.isArray(raw.mentions) ? raw.mentions : undefined,
+    mentions: body.text && Array.isArray(raw.mentions) ? raw.mentions : undefined,
   };
 }
 
@@ -292,9 +299,9 @@ export class WorldServer extends Server<Env> {
     if (!senderId || this.sockets.get(senderId) !== socket) return;
     if (request?.type === "shoulder_tap") return this.tap(senderId, request.recipientId);
     if (request?.type !== "dm") return;
-    const { recipientId, text } = request;
-    if (typeof recipientId !== "string" || typeof text !== "string" || recipientId === senderId) return;
-    const body = text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
+    const { recipientId } = request;
+    if (typeof recipientId !== "string" || recipientId === senderId) return;
+    const body = sanitizeMessageBody(request);
     if (!body) return;
     const recipient = this.sockets.get(recipientId);
     const now = Date.now();
@@ -310,7 +317,7 @@ export class WorldServer extends Server<Env> {
     outbox.sendAt = now + CHAT_COOLDOWN_MS;
     inbox.inboxAt = Math.max(now, inbox.inboxAt) + DM_INBOX_INTERVAL_MS;
     const data = JSON.stringify({
-      type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, text: body },
+      type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, ...body },
     } satisfies WorldEvent);
     recipient.send(data);
     socket.send(data);
@@ -834,19 +841,18 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
-        if (typeof msg.text !== "string") return;
-        const text = msg.text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
-        if (!text) return;
+        const body = sanitizeMessageBody(msg);
+        if (!body) return;
 
         this.lastChatAt.set(sender.id, now);
         const chatMsg: SpatialChatMessage = {
           id: crypto.randomUUID(),
           senderId: sender.id,
           senderName: existing.name,
-          text,
+          ...body,
           position: [...existing.position] as Vec3,
           timestamp: now,
-          ...resolveMentions(text, this.players.values()),
+          ...(body.text && resolveMentions(body.text, this.players.values())),
         };
         this.recentChat.push(chatMsg);
         if (this.recentChat.length > MAX_CHAT_HISTORY) {
