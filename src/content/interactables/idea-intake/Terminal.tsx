@@ -78,8 +78,8 @@ function Surge() {
   const point = useMemo(() => new Vector2(), []);
   const matrix = useMemo(() => new Matrix4(), []);
   const start = useRef(-Infinity);
-  useRoomEvent<{ pulse: string }>("idea-intake", "pulse", async payload => {
-    if (await confirmIntake(payload?.pulse)) start.current = performance.now();
+  useRoomEvent<{ pulse: string }>("idea-intake", "pulse", async (payload, { senderId }) => {
+    if (await confirmIntake(payload?.pulse, senderId)) start.current = performance.now();
   });
   useFrame(({ camera, size }) => {
     const elapsed = (performance.now() - start.current) / 1000;

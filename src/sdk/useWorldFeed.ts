@@ -4,21 +4,24 @@ import { sampleFeed, type WorldFeed } from "./worldFeed";
 let feed = sampleFeed;
 let timer: number | undefined;
 const listeners = new Set<() => void>();
-let lastPulse = -Infinity;
-let revision = 0;
+let recentPulses: { sender: string; receipt: string; time: number }[] = [];
+let lastApplied = -Infinity;
 
 // A room event alone cannot prove that GitHub accepted an idea.
-export async function confirmIntake(pulse: string) {
+export async function confirmIntake(pulse: string, sender: string) {
   if (typeof pulse !== "string" || !/^\d{1,16}\.\d{13}\.[\w-]{43}$/.test(pulse)) return false;
-  const number = Number(pulse.split(".")[0]);
-  if (performance.now() - lastPulse < 5000) return false;
-  if (!feed.sampleIssues && feed.issues.some(item => item.number === number)) return false;
-  lastPulse = performance.now();
+  // Only charge the sender identified by the room server. A guest can
+  // legitimately submit three distinct ideas within one receipt lifetime.
+  const now = performance.now();
+  recentPulses = recentPulses.filter(entry => now - entry.time < 30_000);
+  if (recentPulses.some(entry => entry.receipt === pulse)) return false;
+  if (recentPulses.filter(entry => entry.sender === sender).length >= 3) return false;
+  recentPulses.push({ sender, receipt: pulse, time: now });
   return refresh(pulse);
 }
 
 async function refresh(pulse?: string) {
-  const request = revision;
+  const started = performance.now();
   let next = sampleFeed;
   try {
     const response = await fetch("/api/github/feed", {
@@ -31,8 +34,10 @@ async function refresh(pulse?: string) {
     if (pulse) return false;
     // Use the local archive while GitHub is unavailable.
   }
-  if (!pulse && request !== revision) return false;
-  revision++;
+  // A later fetch owns the displayed list. Each verified receipt still
+  // confirms its own issue, even if the GitHub list is temporarily offline.
+  if (started < lastApplied) return !!pulse;
+  lastApplied = started;
   feed = next;
   listeners.forEach(notify => notify());
   return true;

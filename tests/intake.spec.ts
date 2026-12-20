@@ -7,6 +7,7 @@ import { GET } from "../src/app/api/github/feed/route";
 import { parseIssue } from "../src/app/api/github/feed/parse";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
+import { confirmIntake } from "../src/sdk/useWorldFeed";
 import { connectToParty, observeWorld, project } from "./world";
 
 const prompt = "Let guests fold paper cranes by the fireplace.";
@@ -135,6 +136,27 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     globalThis.fetch = originalFetch;
     if (token === undefined) delete process.env.GITHUB_TOKEN;
     else process.env.GITHUB_TOKEN = token;
+  }
+});
+
+test("intake checks distinct receipts without letting another guest mute them", async () => {
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  const pulse = (id: number) => id + "." + Date.now() + "." + "a".repeat(43);
+  try {
+    globalThis.fetch = async () => {
+      requests++;
+      return requests <= 3 ? new Response(null, { status: 403 }) : Response.json(sampleFeed);
+    };
+    for (let id = 1; id <= 4; id++) expect(await confirmIntake(pulse(id), "other")).toBe(false);
+    expect(requests).toBe(3);
+    const first = pulse(123);
+    expect(await confirmIntake(first, "Maple")).toBe(true);
+    expect(await confirmIntake(pulse(124), "Maple")).toBe(true);
+    expect(await confirmIntake(first, "Yuzu")).toBe(false);
+    expect(requests).toBe(5);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 
