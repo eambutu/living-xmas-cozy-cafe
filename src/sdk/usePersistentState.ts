@@ -21,7 +21,7 @@ export function usePersistentState<T>(namespace: string, key: string, initialVal
   // never publish its response after the write, including on a fast reopen.
   const store = useMemo(() => ({
     url, initial: initial.current, active: false, current: undefined as Snapshot<T> | undefined,
-    queue: Promise.resolve(),
+    queue: { done: Promise.resolve(true), refreshPending: false },
   }), [url]);
   const [state, setState] = useState({
     store, snapshot: store.current, loading: true, saving: false, error: null as string | null,
@@ -32,7 +32,13 @@ export function usePersistentState<T>(namespace: string, key: string, initialVal
   }, [store]);
 
   const enqueue = useCallback((saving: boolean, operation: () => Promise<void>) => {
+    // A burst during a slow read needs just one trailing refresh. A save
+    // always gets its own turn and separates reads on either side of it.
+    if (!saving && store.queue.refreshPending) return store.queue.done;
+    const next = { done: store.queue.done, refreshPending: !saving };
     const run = async () => {
+      next.refreshPending = false;
+      if (!saving && !store.active) return false;
       if (store.active) setState({ store, snapshot: store.current, saving, loading: !saving, error: null });
       try {
         await operation();
@@ -46,9 +52,9 @@ export function usePersistentState<T>(namespace: string, key: string, initialVal
         return false;
       }
     };
-    const result = store.queue.then(run);
-    store.queue = result.then(() => {});
-    return result;
+    next.done = store.queue.done.then(run);
+    store.queue = next;
+    return next.done;
   }, [store]);
 
   const refresh = useCallback(async () => {

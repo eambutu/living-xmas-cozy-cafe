@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { getMemoryState, setMemoryState } from "../src/core/supabase-server";
 
@@ -103,6 +103,35 @@ test("a failed first signature keeps the draft and retries exactly once", async 
   const { value } = await (await request.get(url)).json();
   expect(value.totalSigned).toBe(1);
   expect(value.entries).toHaveLength(1);
+});
+
+test("remote pets during a slow load share one trailing refresh", async ({ page }) => {
+  let connection: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { connection = socket; });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route("**/api/state/cafe-cat/stats", async route => {
+    reads++;
+    if (reads === 1) await gate;
+    await route.fulfill({ json: { value: { totalPets: reads }, version: null } });
+  });
+  await page.goto("/?open=cafe-cat", { waitUntil: "domcontentloaded" });
+  try {
+    await expect.poll(() => !!connection && reads, { timeout: 20_000 }).toBe(1);
+    for (const style of ["head-pat", "ear-scritch", "chin-rub"]) {
+      connection.send(JSON.stringify({
+        type: "ns_event", namespace: "cafe-cat", event: "pet", payload: { style },
+        senderId: "jun", timestamp: Date.now(),
+      }));
+    }
+    await expect(page.getByRole("status").filter({ hasText: "curls up tighter" })).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("button", { name: /Gentle Head Pat/ })).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator('[data-overlay="cafe-cat"]')).toContainText("2 pets all-time");
+  expect(reads).toBe(2);
 });
 
 test("concurrent pets replay increments against the winning version", async ({ page, browser, baseURL, request }) => {
