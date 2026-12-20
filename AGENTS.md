@@ -34,7 +34,7 @@ Import everything from `@sdk` (never import from `@/core/*`):
 * `MenuSheet`, `MenuRule`, `MenuTabs`, `MenuAction` — start every interactable overlay with the [Kissaten menu template](./DESIGN.md#kissaten-menus). Pass the provided `onClose` to the sheet.
 * `useWorld()` — `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`
 * `useSpatialChat()` — `{ messages, sendChat, hearingRadius }`
-* `useRoomLiveState<T>(namespace, key, initialValue)` — real-time per-room snapshots. PartyServer persists ordinary keys in Durable Object SQLite and restores them on startup on a best-effort basis
+* `useRoomLiveState<T>(namespace, key, initialValue)` — real-time per-room snapshots. PartyServer persists ordinary keys in Durable Object SQLite and restores them on startup on a best-effort basis. Only joined guests can write, the namespace must be a registered room or interactable slug, and each namespace holds up to 32 keys and 64 KiB
 * `useRoomEvent<T>(namespace, event, handler)` / `useEmitRoomEvent(namespace)` — transient PartyServer events with no replay
 * `usePersistentState<T>(namespace, key, initialValue)` — durable Supabase-backed JSON state via `/api/state/[namespace]/[key]` (great for guestbooks, tip jars, high scores)
 

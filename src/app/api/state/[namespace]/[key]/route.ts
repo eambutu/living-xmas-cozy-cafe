@@ -2,14 +2,14 @@ import { NextResponse } from "next/server";
 import {
   MAX_KEYS_PER_NAMESPACE, countMemoryKeys, getMemoryState, getSupabaseAdmin, setMemoryState,
 } from "@/core/supabase-server";
-import { CONTENT_SLUGS } from "@/generated-content-slugs";
+import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "@/generated-slugs";
 import { acceptGuestbookAppend, validGuestbook } from "@/sdk/guestbook";
 
 type Context = { params: Promise<{ namespace: string; key: string }> };
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const writeCounts = new Map<string, number>();
 let resetAt = 0;
-const MODULE_NAMESPACES = new Set(CONTENT_SLUGS);
+const MODULE_NAMESPACES = new Set([...ROOM_SLUGS, ...INTERACTABLE_SLUGS]);
 
 // A bounded per-instance guard against runaway clients in both storage modes.
 function allowWrite(namespace: string, caller: string | null) {

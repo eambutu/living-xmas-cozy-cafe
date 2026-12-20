@@ -144,7 +144,7 @@ jobs:
             !.next/cache/
             !.next/trace
             src/generated-content.ts
-            src/generated-content-slugs.ts
+            src/generated-slugs.ts
           retention-days: 1
 
   smoke-test:
