@@ -35,9 +35,8 @@ export function useTavernAudio({
   useLayoutEffect(() => {
     const changed = previousRoom.current && previousRoom.current !== roomSlug;
     previousRoom.current = roomSlug;
-    if (changed) sounds.current?.stopAll();
+    if (changed) sounds.current?.stopAll("door");
     sounds.current?.setScene(!roomSlug || soundMuted, distance, hearth);
-    if (changed) sounds.current?.play("door");
   }, [roomSlug, soundMuted, distance, hearth]);
 
   const { heldItem, order, role, seatId } = selfPlayer;

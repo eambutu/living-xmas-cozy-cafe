@@ -1,4 +1,4 @@
-import type { Footprint, InteractableDefinition, RoomDefinition, Seat, Vec3 } from "@/sdk/types";
+import type { Footprint, InteractableDefinition, PortalDefinition, RoomDefinition, Seat, Vec3 } from "@/sdk/types";
 
 // The sweater and paws are wider than the bear's feet.
 const PLAYER_RADIUS = 0.45;
@@ -97,10 +97,74 @@ export function canStand(position: Vec3, floor: Floor) {
   return x >= minX && x <= maxX && z >= minZ && z <= maxZ && !overlaps(position, floor, false);
 }
 
-/** A previous deployment may have moved furniture onto a saved position. */
-export function restorePosition([x, y, z]: Vec3, floor: Floor, spawn: Vec3): Vec3 {
+function inwardAngle(portal: PortalDefinition, { bounds }: Floor) {
+  const [x, , z] = portal.position;
+  const { minX, minZ, maxX, maxZ } = bounds;
+  // Local +Z is the front of the door. Infer the nearest wall for rooms
+  // that omit the rotation, or that place the door facing outside.
+  const angle = portal.rotationY;
+  if (angle !== undefined && (minX + maxX - 2 * x) * Math.sin(angle) +
+    (minZ + maxZ - 2 * z) * Math.cos(angle) > EPSILON) return angle;
+  const nearest = Math.min(x - minX, maxX - x, z - minZ, maxZ - z);
+  if (nearest === x - minX) return Math.PI / 2;
+  if (nearest === maxX - x) return -Math.PI / 2;
+  return nearest === z - minZ ? 0 : Math.PI;
+}
+
+export function doorwayArrival(room: RoomDefinition, from: string, floor: Floor) {
   const { minX, maxX, minZ, maxZ } = floor.bounds;
-  const target: Vec3 = [clamp(x, minX, maxX), y, clamp(z, minZ, maxZ)];
+  for (const portal of room.portals ?? []) {
+    if (portal.targetRoomSlug !== from) continue;
+    const rotationY = inwardAngle(portal, floor);
+    const dx = Math.sin(rotationY);
+    const dz = Math.cos(rotationY);
+    const [x, , z] = portal.position;
+    // Try the mat first, then look around a plant or other furnishing.
+    for (const depth of [0.9, 1.35, 1.8, 2.25]) {
+      for (const side of [0, -0.45, 0.45, -0.9, 0.9]) {
+        const position: Vec3 = [
+          clamp(x + dx * depth + dz * side, minX, maxX),
+          room.spawnPosition[1],
+          clamp(z + dz * depth - dx * side, minZ, maxZ),
+        ];
+        if (canStand(position, floor)) return { position, rotationY };
+      }
+    }
+  }
+  return null;
+}
+
+function clampPosition([x, y, z]: Vec3, floor: Floor): Vec3 {
+  const { minX, maxX, minZ, maxZ } = floor.bounds;
+  return [clamp(x, minX, maxX), y, clamp(z, minZ, maxZ)];
+}
+
+export function atThreshold(position: Vec3, threshold: Vec3) {
+  return Math.hypot(position[0] - threshold[0], position[2] - threshold[2]) <= PLAYER_RADIUS;
+}
+
+// A doorway can be in prompt range across a solid counter. Check the
+// approach before playing the door sound, including with reduced motion.
+export function doorwayApproach(start: Vec3, portal: PortalDefinition, floor: Floor) {
+  const threshold = clampPosition(portal.position, floor);
+  const dx = threshold[0] - start[0];
+  const dz = threshold[2] - start[2];
+  // A slide around a corner depends on how the stride is split across
+  // frames. Only offer the timed walk when the entire straight path fits.
+  const steps = Math.ceil(Math.hypot(dx, dz) / (PLAYER_RADIUS / 2));
+  let previous = start;
+  for (let i = 1; i <= steps; i++) {
+    const next: Vec3 = i === steps ? threshold : [start[0] + dx * i / steps, start[1], start[2] + dz * i / steps];
+    if (!canStand(next, floor) || !clearSegment(previous, next, floor)) return null;
+    previous = next;
+  }
+  const rotationY = Math.atan2(portal.position[0] - start[0], portal.position[2] - start[2]);
+  return { dx, dz, rotationY, threshold };
+}
+
+/** A previous deployment may have moved furniture onto a saved position. */
+export function restorePosition(position: Vec3, floor: Floor, spawn: Vec3): Vec3 {
+  const target = clampPosition(position, floor);
   return canStand(target, floor) ? target : spawn;
 }
 

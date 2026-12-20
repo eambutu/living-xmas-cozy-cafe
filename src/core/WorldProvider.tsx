@@ -28,7 +28,7 @@ import type {
   SpatialChatEntry,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
-import { buildFloor, seatRoute, stationRoute, type Floor } from "./floor";
+import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useTavernAudio } from "./useTavernAudio";
@@ -38,6 +38,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { useRoomTransition, type Passage } from "./useRoomTransition";
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
@@ -126,6 +127,8 @@ export interface WorldContextValue {
   setActivePortalPrompt: (portal: PortalDefinition | null) => void;
   nearestInteractable: InteractableDefinition | null;
   switchRoom: (slug: string) => void;
+  driveTransition: ReturnType<typeof useRoomTransition>["drive"];
+  cancelTransition: (arrivalOnly?: boolean) => void;
   reloadInPlace: () => void;
   floor: Floor;
   localPlayer: React.RefObject<PlayerState>;
@@ -271,7 +274,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const {
     player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
-    reload, sit, stand, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
+    reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
@@ -368,14 +371,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
-  const enterRoom = useCallback((destination: RoomDefinition, snapshot?: ReloadSnapshot | null) => {
+  const enterRoom = useCallback((destination: RoomDefinition, snapshot?: ReloadSnapshot | null, from?: string) => {
     socketRef.current = null;
     autoWalk.current = null;
     walkInput.current = { x: 0, z: 0 };
-    resetRoom(destination.spawnPosition, snapshot?.roomSlug === destination.slug ? {
-      snapshot,
-      floor: buildFloor(destination, interactablesFor(destination, disabledSlugs)),
-    } : undefined);
+    const layout = buildFloor(destination, interactablesFor(destination, disabledSlugs));
+    const arrival = from ? doorwayArrival(destination, from, layout) : null;
+    resetRoom(destination.spawnPosition, arrival,
+      snapshot?.roomSlug === destination.slug ? { snapshot, floor: layout } : undefined);
     setRoom(destination);
     setOthers({});
     setActiveInteractableSlug(null);
@@ -385,6 +388,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setCandleTimes({});
     resetSettings();
     setConnected(false);
+    return arrival;
   }, [disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
@@ -681,22 +685,37 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     [],
   );
 
-  const switchRoom = useCallback(
-    (slug: string) => {
-      const destination = rooms.find((candidate) => candidate.slug === slug);
-      if (!destination || destination === room || pending.current) return;
-      enterRoom(destination);
+  const commitPassage = useCallback(
+    ({ from, to }: Passage) => {
+      if (room !== from || !rooms.includes(to) || pending.current) return false;
+      const arrival = enterRoom(to, null, from.slug);
       // A reload in place must not follow a stale deep link back to the
       // first room. Preserve unrelated parameters such as the cafe style.
       const url = new URL(window.location.href);
       if (url.searchParams.has("room") || url.searchParams.has("interactable")) {
         url.searchParams.delete("interactable");
-        url.searchParams.set("room", slug);
+        url.searchParams.set("room", to.slug);
         window.history.replaceState(window.history.state, "", url);
       }
+      return arrival;
     },
     [rooms, room, enterRoom, pending],
   );
+
+  const { start, drive: driveTransition, cancel: cancelTransition, veil, departing } =
+    useRoomTransition(activeRoom, localPlayer, floor, commitPassage, moveLocalPlayer);
+
+  const switchRoom = useCallback((slug: string, portal?: PortalDefinition) => {
+    const destination = rooms.find((candidate) => candidate.slug === slug);
+    if (!destination || destination === room || departing || pending.current) return;
+    autoWalk.current = null;
+    // Menu travel has no approach. Keep the seat until the switch commits
+    // so Escape during the fade leaves the guest seated.
+    const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
+    if (!start(destination, exit, portal)) return;
+    if (exit) stand();
+    sounds.current?.play("door");
+  }, [rooms, room, departing, pending, localPlayer, standingPosition, stand, sounds, start]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -754,12 +773,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [hearth, sendSocket, sounds]);
 
   const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
-    selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
+    selfPlayer, others, floor, standingPosition(), activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
     settings, tasting, candles, fireplace && activeRoom.slug === "tavern", overheadLightsOn,
-  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
+  ), [selfPlayer, others, floor, standingPosition, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
 
   const interact = useCallback((target: Target) => {
-    if (activeInteractableSlug || activePortalPrompt) return;
+    if (activeInteractableSlug || activePortalPrompt || departing) return;
+    cancelTransition(true);
     autoWalk.current = null;
     switch (target.kind) {
       case "light-switch":
@@ -804,7 +824,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         break;
       }
       case "portal":
-        if (target.built) switchRoom(target.portal.targetRoomSlug);
+        if (target.built) switchRoom(target.portal.targetRoomSlug, target.portal);
         else setActivePortalPrompt(target.portal);
         break;
       case "object":
@@ -817,6 +837,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
     sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer, setNamespaceState,
+    departing, cancelTransition,
   ]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.
@@ -850,6 +871,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setActivePortalPrompt,
     nearestInteractable,
     switchRoom,
+    driveTransition,
+    cancelTransition,
     reloadInPlace,
     floor,
     walkInput,
@@ -878,6 +901,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   return (
     <WorldContext.Provider value={value}>
       <HearthContext.Provider value={readFire}>{children}</HearthContext.Provider>
+      {veil}
     </WorldContext.Provider>
   );
 }

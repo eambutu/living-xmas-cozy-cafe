@@ -142,7 +142,7 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
       onClose={onClose}
     >
       <div className="menu-note mb-2 flex justify-between gap-2">
-        <span>{station ? (showFood ? "Choose a pastry" : "Choose a drink") : barista ? barista.name + " on duty" : "Self-service"}</span>
+        <span className="menu-aside">{station ? (showFood ? "Choose a pastry" : "Choose a drink") : barista ? barista.name + " on duty" : "Self-service"}</span>
         <span className="shrink-0 font-mono">{stats.value.totalServed} served</span>
       </div>
 

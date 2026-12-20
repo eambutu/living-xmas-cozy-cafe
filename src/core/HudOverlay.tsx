@@ -60,10 +60,11 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
   }
 
   return (
-    <div ref={panel} className={`relative z-20 mr-auto min-w-0 ${spinning ? "max-w-[37vw] shrink-0" : "max-w-[calc(100vw-108px)] sm:max-w-[55vw]"}`}>
+    // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
+    <div ref={panel} className="contents">
       <div
         title={activeRoom.description}
-        className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5"
+        className={`pointer-events-auto z-20 mr-auto flex min-w-0 items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5 ${spinning ? "max-w-[37vw] shrink-0" : "max-w-[calc(100vw-108px)] sm:max-w-[55vw]"}`}
       >
         <button
           ref={trigger}
@@ -82,8 +83,9 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
             <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
           </svg>
         </button>
-        <h1 className={`truncate font-serif text-base font-bold tracking-tight sm:text-lg max-[360px]:whitespace-normal max-[360px]:text-[13px] max-[360px]:leading-tight ${spinning ? "max-[520px]:sr-only" : ""}`}>{activeRoom.title}</h1>
-        <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium sm:pl-3">
+        {/* Reserve the room name's measure so a late serif load can't move the guest count. */}
+        <h1 className={`min-w-0 font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg ${spinning ? "max-[520px]:sr-only" : ""} w-[12.5em]`}>{activeRoom.title}</h1>
+        <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium tabular-nums sm:pl-3">
           <span
             className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
             title={connected ? "Connected to PartyKit" : "Local preview mode"}
@@ -101,7 +103,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
             setOpen(false);
             trigger.current?.focus();
           }}
-          className="absolute top-full left-0 mt-2 max-h-[calc(100dvh-152px)] w-[min(360px,calc(100vw-24px))]"
+          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,calc(100vw-24px))]"
         >
           <nav aria-label="Switch room">
             <MenuRule>Rooms</MenuRule>
@@ -115,7 +117,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
                   setOpen(false);
                   trigger.current?.focus();
                 }}
-                className="menu-row justify-between font-serif text-[17px] font-bold"
+                className="menu-row justify-between font-serif text-[17px] leading-tight font-semibold tracking-[-.01em]"
               >
                 {room.title}
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -160,7 +162,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
           </div>
           <div>
             <MenuRule>Controls</MenuRule>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 [&_dt]:font-bold [&_dt]:text-[var(--pine)]">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
               <dt>Double-click</dt><dd>Recenter on empty scenery</dd>

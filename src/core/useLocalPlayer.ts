@@ -11,6 +11,7 @@ import { initialAvatar, saveAvatar } from "./avatars/preference";
 
 const SWEATERS = ["#b84137", "#3e6955", "#486785", "#dc9042", "#97435a", "#387779"];
 const HATS = ["#b33732", "#365f4d", "#d78d37", "#576786", "#a63946"];
+type Pose = Pick<PlayerState, "position" | "rotationY">;
 export const TASTE_MS = 1250;
 
 export function useLocalPlayer(
@@ -36,6 +37,7 @@ export function useLocalPlayer(
   // socket callbacks stable while they consult the latest collision layout.
   const currentFloor = useRef(floor);
   const lastStanding = useRef(spawn);
+  const joiningAt = useRef<Pose | null>(null);
   const approach = useRef<{ slug: string; position: Vec3 } | null>(null);
   const lastMoveSent = useRef(0);
   const lastLookSent = useRef(0);
@@ -54,9 +56,10 @@ export function useLocalPlayer(
     });
   }, [patchLocal]);
 
-  const resetRoom = useCallback((destination: Vec3, saved?: { snapshot: ReloadSnapshot; floor: Floor }) => {
+  const resetRoom = useCallback((destination: Vec3, arrival: Pose | null, saved?: { snapshot: ReloadSnapshot; floor: Floor }) => {
     const snapshot = saved?.snapshot;
-    lastStanding.current = saved ? restorePosition(saved.snapshot.position, saved.floor, destination) : destination;
+    joiningAt.current = arrival;
+    lastStanding.current = saved ? restorePosition(saved.snapshot.position, saved.floor, destination) : arrival?.position ?? destination;
     lastMoveSent.current = 0;
     lastLookSent.current = 0;
     approach.current = null;
@@ -64,7 +67,7 @@ export function useLocalPlayer(
     patchLocal({
       id: "local-guest",
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
-      rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? 0,
+      rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
       seatId: seat ? seat.id : null,
       headYaw: 0,
       headPitch: 0,
@@ -122,12 +125,17 @@ export function useLocalPlayer(
     if (!current.current.seatId) move([seat.x, 0, seat.z], seat.rotationY, seat.id);
   }, [move]);
 
+  const standingPosition = useCallback(() => {
+    if (!current.current.seatId) return current.current.position;
+    return canStand(lastStanding.current, currentFloor.current) ? lastStanding.current : spawn;
+  }, [spawn]);
+
   const stand = useCallback(() => {
     const seated = current.current;
     if (!seated.seatId) return;
-    const exit = canStand(lastStanding.current, currentFloor.current) ? lastStanding.current : spawn;
+    const exit = standingPosition();
     move(exit, Math.atan2(exit[0] - seated.position[0], exit[2] - seated.position[2]), null);
-  }, [move, spawn]);
+  }, [move, standingPosition]);
 
   useEffect(() => {
     currentFloor.current = floor;
@@ -198,12 +206,19 @@ export function useLocalPlayer(
     const { name, avatarId, outfit, color, hatColor, position, rotationY, seatId, role, heldItem, portionsLeft, order } = current.current;
     // Send the remaining portions with the item. A later drop from a full
     // cup would appear to other guests as an extra sip on arrival.
-    send({ type: "join", name, avatarId, outfit, color, hatColor, position: lastStanding.current, rotationY, heldItem, portionsLeft, role });
-    if (seatId) send({ type: "move", position, rotationY, seatId });
+    // The socket may open partway through the first stride. Introduce
+    // the guest at the door, then catch up to their actual position.
+    const mat = joiningAt.current;
+    joiningAt.current = null;
+    const stepping = mat && rotationY === mat.rotationY &&
+      Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
+    const origin = stepping ? mat.position : lastStanding.current;
+    send({ type: "join", name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
+    if (seatId || origin !== position) send({ type: "move", position, rotationY, seatId });
     const { headYaw = 0, headPitch = 0 } = current.current;
     if (headYaw || headPitch) send({ type: "look", headYaw, headPitch });
     if (order) send({ type: "update_profile", order });
   }, [send]);
 
-  return { player, current, patchLocal, resetRoom, reload, move, lookAround, sit, stand, setWorking, taste, tasting, updateProfile, join };
+  return { player, current, patchLocal, resetRoom, reload, move, lookAround, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
 }

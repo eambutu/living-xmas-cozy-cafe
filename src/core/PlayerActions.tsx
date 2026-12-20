@@ -4,7 +4,7 @@ import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import { useWorldContext } from "./WorldProvider";
 
 export function WalkStick() {
-  const { walkInput, autoWalk } = useWorldContext();
+  const { walkInput, autoWalk, cancelTransition } = useWorldContext();
   const knob = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -29,7 +29,10 @@ export function WalkStick() {
     const scale = length > 4 ? 1 / Math.max(length, 23) : 0;
     const x = dx * scale;
     const z = dz * scale;
-    if (scale) autoWalk.current = null;
+    if (scale) {
+      cancelTransition(true);
+      autoWalk.current = null;
+    }
     walkInput.current = { x, z };
     knob.current.style.transform = `translate(${x * 20}px, ${z * 20}px)`;
   }
@@ -61,7 +64,7 @@ export function WalkStick() {
 
 function Key({ children }: { children: string }) {
   return (
-    <kbd aria-hidden="true" className="hidden h-5 min-w-5 place-items-center rounded-md border border-current/35 px-1 font-sans text-[11px] font-semibold sm:grid pointer-coarse:hidden">
+    <kbd aria-hidden="true" className="hidden h-5 min-w-5 place-items-center rounded-md border border-current/35 px-1 text-xs font-medium sm:grid pointer-coarse:hidden">
       {children}
     </kbd>
   );

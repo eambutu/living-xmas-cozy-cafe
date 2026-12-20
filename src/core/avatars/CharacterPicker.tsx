@@ -162,7 +162,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
                   className="relative flex flex-col items-center border-b border-[var(--hairline)] py-1 hover:bg-[#e8c58b55] aria-pressed:bg-[#a93e231a] aria-pressed:ring-1 aria-pressed:ring-[var(--berry)] aria-pressed:ring-inset"
                 >
                   <Portrait id={id} />
-                  <span className="grid min-h-7 place-items-center px-0.5 text-[11px] leading-tight font-semibold text-balance">{name}</span>
+                  <span className="grid min-h-8 place-items-center px-0.5 text-xs leading-tight font-semibold text-balance">{name}</span>
                   {selected === id && (
                     <svg aria-hidden="true" className="absolute top-1 right-1 rounded-full bg-[var(--berry)] p-0.5 text-white" width="16" height="16" viewBox="0 0 16 16" fill="none">
                       <path d="m3 8 3 3 7-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

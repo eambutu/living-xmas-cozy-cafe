@@ -85,7 +85,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
   test.setTimeout(90_000);
-  // Limit software WebGL work while both tabs render the tavern.
+  // Limit software WebGL work while both tabs render.
   const viewport = { width: 768, height: 540 };
   await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
@@ -95,7 +95,9 @@ test("changing rooms and editing one preference preserve another tab's changes",
   const original = await readProfile();
   const other = await context.newPage();
   await other.setViewportSize(viewport);
-  await other.goto("/");
+  // Profile edits are shared across rooms. Use the smaller Arcade scene
+  // in the second tab so the two renderers don't stall the profile form.
+  await other.goto("/?room=arcade");
   await other.getByRole("button", { name: /change character/ }).click();
   await other.getByLabel("Display name").fill("Juniper");
   await other.getByRole("button", { name: "Save" }).click();
@@ -168,6 +170,34 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
   await expect(world.locator('[data-target="cafe-cat"]')).toHaveCount(0);
   await page.keyboard.up("d");
   await expect(cat).toBeHidden();
+});
+
+test("the house fonts load and the HUD sheets fit desktop and phones", async ({ page }) => {
+  await page.goto("/?style=2");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const cafe = page.getByRole("region", { name: "Cafe menu" });
+  const picker = page.getByRole("button", { name: /change character/ });
+  const character = page.getByRole("region", { name: "Your character" });
+  await menu.click();
+  await expect(cafe.getByRole("heading", { name: "Cafe menu" })).toHaveCSS("font-family", /Fraunces/);
+  await expect(cafe.getByRole("switch")).toHaveCSS("font-family", /DM Sans/);
+  await expect(cafe.locator("code")).toHaveCSS("font-family", /IBM Plex Mono/);
+  const families = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return Array.from(document.fonts).filter(face => face.status === "loaded").map(face => face.family);
+  });
+  expect(families).toEqual(expect.arrayContaining(["Fraunces", "DM Sans", "IBM Plex Mono"]));
+  await menu.click();
+
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const [trigger, sheet] of [[menu, cafe], [picker, character]]) {
+      await trigger.click();
+      await expect(sheet).toBeInViewport({ ratio: 1 });
+      expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      await trigger.click();
+    }
+  }
 });
 
 test("the vinyl queue fits its sheet and accepts long titles on narrow screens", async ({ page }) => {

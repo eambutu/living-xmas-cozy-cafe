@@ -29,6 +29,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
   const start = useRef(player.position);
+  const facing = useRef(player.rotationY);
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [motion] = useState<Motion>(() => ({
     phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
@@ -115,7 +116,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </mesh>
         ))}
       </group>
-      <group ref={root} name={isSelf ? "local-player" : player.id} position={start.current}>
+      <group ref={root} name={isSelf ? "local-player" : player.id} position={start.current} rotation-y={facing.current}>
         <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[0.456, 32]} />
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />

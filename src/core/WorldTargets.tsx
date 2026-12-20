@@ -94,6 +94,7 @@ function placement(target: Target): { anchor: Vec3; radii: [number, number]; hei
 }
 
 function available(target: Target) {
+  if (target.kind === "portal") return !target.blocked;
   return (target.kind !== "seat" || !target.occupied) && (target.kind !== "serving" || !!target.action);
 }
 
@@ -182,16 +183,17 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         reducedMotion={reducedMotion}
       />
     );
+    const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
     if (!available(target)) {
-      const showModel = target.kind === "seat" ? target.seat.Component : target.kind === "serving" && target.recipe;
+      const showModel = target.kind === "seat" ? target.seat.Component :
+        target.kind === "portal" || (target.kind === "serving" && target.recipe);
       return (
-        <group key={id} position={position}>
+        <group key={id} position={position} rotation={[0, rotation, 0]}>
           {showModel && children(target)}
           {highlight}
         </group>
       );
     }
-    const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
     return (
       <group
         key={id}
@@ -241,7 +243,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
               {shortcut && (
                 <kbd
                   aria-hidden="true"
-                  className={`-ml-1 grid size-5 shrink-0 place-items-center rounded-md font-sans text-xs pointer-coarse:hidden ${
+                  className={`-ml-1 grid size-5 shrink-0 place-items-center rounded-md text-xs font-medium pointer-coarse:hidden ${
                     ownsKey ? "bg-[#395944] text-[#fff6e4]" : "bg-[#ddaa58] text-[#38251e]"
                   }`}
                 >
