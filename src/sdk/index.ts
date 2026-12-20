@@ -10,7 +10,7 @@ import type {
 
 export * from "./types";
 export * from "./guestbook";
-export { CYCLE_MS, worldHour, worldPhase, useWorldClock } from "./worldClock";
+export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
 export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
 export { paint, usePainting } from "./painting";

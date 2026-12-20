@@ -10,7 +10,8 @@ This repository hosts **Living Xmas Cozy Cafe**, an open multiplayer 3D winter t
 Do not waste review noise re-checking rules already verified by green `fast-checks` (`pnpm verify`) and `build-and-smoke`:
 - Slug format, uniqueness, and folder-to-slug match (`pnpm test:content`)
 - `< 3` dynamic `pointLight`s per room, valid `roomSlug` references, and spawn inside `bounds` (`pnpm test:content`)
-- Blocked globals (`fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `eval`, `dangerouslySetInnerHTML`) and `@/core` import bans (`eslint`)
+- Static `@/core` import bans, symlink and non-TypeScript source rejection (`pnpm test:content`)
+- A first layer of blocked globals and APIs (`eslint`). Lint cannot catch every way to reach the network or browser globals, so still flag any code that sends data off-site, touches the global object or reads environment variables.
 - TypeScript types (`tsc --noEmit`) and WebGL boot (`pnpm test:smoke`)
 
 ## High-Signal Review Checklist

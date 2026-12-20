@@ -35,7 +35,7 @@ Import everything from `@sdk` (never import from `@/core/*`):
 * `useGameInput({ scopeRef, directions, actionKeys, onDirection, onAction, onBlur })` and `<TouchPad input={input} layout="horizontal" | "four-way" | "none" actions={[...]} />` — unify keyboard (`WASD`, arrows, and configurable action keys) with multi-touch, pointer-captured D-pad and action buttons into one zero-rerender state (`input.current.x`, `input.current.y`, `input.current.actions`). See [Kissaten game controls](./DESIGN.md#kissaten-game-controls).
 * `useWorld()` — `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`
 * `useSpatialChat()` — `{ messages, sendChat, hearingRadius }`
-* `useRoomLiveState<T>(namespace, key, initialValue)` — real-time per-room snapshots. PartyServer persists ordinary keys in Durable Object SQLite and restores them on startup on a best-effort basis
+* `useRoomLiveState<T>(namespace, key, initialValue)` — real-time per-room snapshots. PartyServer persists ordinary keys in Durable Object SQLite and restores them on startup on a best-effort basis. Only joined guests can write, the namespace must be a registered room or interactable slug, and each namespace holds up to 32 keys and 64 KiB
 * `useRoomEvent<T>(namespace, event, handler)` / `useEmitRoomEvent(namespace)` — transient PartyServer events with no replay
 * `usePersistentState<T>(namespace, key, initialValue)` — durable Supabase-backed JSON state via `/api/state/[namespace]/[key]` (great for guestbooks, tip jars, high scores)
 
@@ -84,6 +84,9 @@ Inside `src/content/**`:
 * No `eval`, `new Function`, or `dangerouslySetInnerHTML`.
 * No direct `fetch`, `XMLHttpRequest`, or `WebSocket` calls—use `@sdk` hooks.
 * No `document.cookie`, `window.location` redirects, or `localStorage` access.
+* No `process`, `globalThis`, `self`, `require`, dynamic `import()` or `import.meta`. Use only the listed `window`, `document` and `navigator` members (see `eslint.config.mjs`).
+* Write source as `.ts`/`.tsx` only. Symlinks are rejected, `eslint-disable` comments have no effect, and stylesheets may only use `@media`, `@keyframes`, `@font-face`, `@container`, `@supports`, `@layer`, `@property` and `@starting-style`.
+* Content runs only in the browser. It is never rendered on the server.
 * No new npm dependencies.
 
 ## 5. Before Opening Your PR

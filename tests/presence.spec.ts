@@ -51,10 +51,16 @@ test("autocomplete preserves handles and exact names with overlapping suggestion
   await chat.fill("@Jun @Map");
   await page.getByRole("option", { name: "@Maple", exact: true }).click();
   await expect(chat).toHaveValue("@Jun  @Maple ");
+  await chat.fill("@Map");
+  await expect(page.getByRole("option")).toHaveText("@Maple");
+  await chat.press("Enter");
+  await expect(chat).toHaveValue("@Maple ");
+  await expect(chat).toBeFocused();
   await chat.fill("@jUn");
   await expect(page.getByRole("option").first()).toHaveText("@Jun");
   await chat.press("Enter");
   await expect(chat).toHaveValue("");
+  await expect(chat).not.toBeFocused();
 });
 
 async function visit(page: Page, port: number, name: string, avatarId: string, seatId: string) {

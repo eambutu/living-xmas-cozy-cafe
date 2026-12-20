@@ -6,13 +6,24 @@ on:
     paths:
       - "party/**"
       - "wrangler.toml"
+      - "src/content/**"
+      - "scripts/generate-content-registry.mjs"
   workflow_dispatch:
+
+# Queue deploys so an older commit's room list never lands after a newer one.
+concurrency:
+  group: deploy-partykit
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # Pushes deploy the current tip of main, so a queued older run can't
+      # publish a stale room list after a newer one.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && 'main' || '' }}
 
       - uses: pnpm/action-setup@v4
         with:
@@ -25,6 +36,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Generate room and content slug allowlist
+        run: pnpm run generate:content
 
       - name: Deploy to Cloudflare Workers via Wrangler
         env:

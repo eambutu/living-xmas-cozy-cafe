@@ -41,6 +41,13 @@ jobs:
             exit 0
           fi
 
+          SYMLINKS=$(git diff --no-renames --raw "$BASE_SHA...$HEAD_SHA" | awk '$2 == "120000" {print $NF}')
+          if [ -n "$SYMLINKS" ]; then
+            echo "::error::Symlinks are not allowed in pull requests:"
+            echo "$SYMLINKS"
+            exit 1
+          fi
+
           NON_DOCS=$(echo "$FILES" | grep -Ev '(^docs/|\.md$)' || true)
           CODE_PATHS=$(echo "$FILES" | grep -E '^(src|party|tests|scripts|supabase|\.github)/' || true)
           if [ -z "$NON_DOCS" ] && [ -z "$CODE_PATHS" ]; then
@@ -144,6 +151,7 @@ jobs:
             !.next/cache/
             !.next/trace
             src/generated-content.ts
+            src/generated-slugs.ts
           retention-days: 1
 
   smoke-test:
