@@ -17,6 +17,7 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     body: "Related #77\nDepends on #45, #46\nDepends on #46", url: "https://example.com",
   };
   expect(parseIssue({ ...row, pull_request: {} })).toEqual([]);
+  expect(parseIssue({ ...row, body: "No longer depends on #45\n- Depends on #46" })[0].dependsOn).toEqual([46]);
   for (const title of ["Buy now at https://example.com", "Buy Bitcoin today", "ＮＳＦＷ", "Join discord.gg/example"]) {
     expect(parseIssue({ ...row, title })).toEqual([]);
     expect(parsePull({ ...row, title })).toEqual([]);
