@@ -138,7 +138,10 @@ export function LocalPlayerController() {
     // angle itself so the camera stays outside the bear throughout the arc.
     const [px, py, pz] = player.position;
     const { order } = player;
-    const counter = order && order.phase !== "queued" && order.source === nearestInteractable?.slug &&
+    // Preparation owns the camera. Once ready, show pickup only while the
+    // guest is standing at the counter and hasn't panned away.
+    const showPickup = order?.phase === "ready" && !seat && look.lengthSq() === 0;
+    const counter = order && (order.phase === "preparing" || showPickup) && order.source === nearestInteractable?.slug &&
       !paused && !dx && !dz ? nearestInteractable : null;
     // Look past the guest's shoulder at the spout or the swinging door.
     const section = counter && order?.direct
