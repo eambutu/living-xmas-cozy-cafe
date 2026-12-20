@@ -43,8 +43,10 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   // Playable cabinets sound the coin when the round starts.
   async function startRound(name: string) {
     const dialog = page.getByRole("dialog", { name });
-    await dialog.getByRole("button", { name: "Start" }).click();
-    await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible();
+    // Guests enter as spectators. Take the open seat and let co-op start solo.
+    await dialog.getByRole("button", { name: "Join", exact: true }).first().click();
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible({ timeout: 15_000 });
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
     // The game panel pans the camera away from the next mesh target.

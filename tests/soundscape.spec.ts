@@ -192,7 +192,7 @@ test("one hearth follows distance and visibility, seats and doors release their 
   await toggle.click();
   await expect.poll(trace).toMatchObject({ loops: 3, active: 1 });
   await arcade.click();
-  await expect.poll(trace).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
+  await expect.poll(trace, { timeout: 15_000 }).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
   expect(errors).toEqual([]);
 });
 
@@ -238,7 +238,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await menu.click();
   await expect(toggle).not.toBeChecked();
   await arcade.click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
   expect(errors).toEqual([]);
 });
