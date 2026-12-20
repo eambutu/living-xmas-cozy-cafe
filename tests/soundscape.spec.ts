@@ -91,10 +91,14 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   const { trace, errors, menu, toggle, prompt } = await visit(page, (socket) => {
     connection = socket;
     socket.send(JSON.stringify({
-      type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {}, serverTime: now, hearth,
+      type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {}, serverTime: now - 750, hearth,
     }));
     socket.onMessage((data) => {
-      if (JSON.parse(String(data)).type === "stoke") {
+      const msg = JSON.parse(String(data));
+      if (msg.type === "join") {
+        socket.send(JSON.stringify({ type: "player_joined", player: { ...msg, id: "me", joinedAt: now } }));
+      }
+      if (msg.type === "stoke") {
         requests++;
         addLog();
       }

@@ -380,19 +380,22 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
-    let clockOffset = 0;
+    let clockOffset: number | undefined;
+    let joinSentAt = 0;
     let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
 
     sock.addEventListener("open", () => {
       if (socketRef.current !== sock) return;
       setConnected(true);
+      joinSentAt = Date.now();
       join();
     });
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
       welcomed = false;
+      clockOffset = undefined;
       setConnected(false);
       setOthers({});
     });
@@ -430,7 +433,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           break;
         }
         case "hearth_stoked": {
-          if (!welcomed) break;
+          if (!welcomed || clockOffset === undefined) break;
           const stokedAt = msg.hearth.stokedAt + clockOffset;
           setHearth({ ...msg.hearth, stokedAt });
           if (Date.now() - stokedAt < LANDING_MS) sounds.current?.play("stoke");
@@ -438,6 +441,15 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         }
         case "player_joined":
         case "player_updated": {
+          // The welcome is one-way. Refine its estimate using the midpoint
+          // of our join round trip so transit time doesn't shift every log.
+          if (msg.type === "player_joined" && msg.player.id === localPlayer.current.id && clockOffset !== undefined) {
+            const midpoint = (joinSentAt + Date.now()) / 2;
+            const offset = midpoint - msg.player.joinedAt;
+            const correction = offset - clockOffset;
+            clockOffset = offset;
+            setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+          }
           // The local client predicts motion and gestures. A delayed profile
           // echo must never rewind a walk, seat transition or bite.
           if (msg.player.id !== localPlayer.current.id) {
