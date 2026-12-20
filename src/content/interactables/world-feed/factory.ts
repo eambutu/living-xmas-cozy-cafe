@@ -24,7 +24,8 @@ export function factory(feed: Feed) {
   for (const pull of feed.pulls) {
     if (pull.merged) lanes.Shipped.push(pull);
     else if (pull.state === "open") lanes["In Review"].push(pull);
-    if (!feed.sampleIssues && !feed.samplePulls) {
+    // Archived PRs are real merges. Only the sample roadmap uses fictional IDs.
+    if (!feed.sampleIssues) {
       dependencies.set(pull.number, pull.merged ? "done" : "waiting");
     }
   }
