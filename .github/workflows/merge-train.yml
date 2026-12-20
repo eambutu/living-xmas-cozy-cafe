@@ -29,7 +29,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request_target' && github.event.label.name == 'ready-to-merge') ||
-      (github.event_name == 'pull_request_review' && github.event.review.state == 'approved') ||
+      (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
@@ -46,14 +46,19 @@ jobs:
             const priorityPr = priorityPrRaw ? Number(priorityPrRaw) : null;
 
             const listQuery = `
-              query($owner: String!, $repo: String!) {
+              query($owner: String!, $repo: String!, $cursor: String) {
                 repository(owner: $owner, name: $repo) {
                   pullRequests(
                     states: OPEN
                     baseRefName: "main"
-                    first: 50
+                    first: 100
+                    after: $cursor
                     orderBy: { field: CREATED_AT, direction: ASC }
                   ) {
+                    pageInfo {
+                      hasNextPage
+                      endCursor
+                    }
                     nodes {
                       number
                       title
@@ -91,8 +96,16 @@ jobs:
               }
             `;
 
-            const data = await github.graphql(listQuery, { owner, repo });
-            const openPrs = data.repository.pullRequests.nodes || [];
+            const openPrs = [];
+            let cursor = null;
+            let hasNextPage = true;
+            while (hasNextPage) {
+              const data = await github.graphql(listQuery, { owner, repo, cursor });
+              const connection = data.repository.pullRequests;
+              openPrs.push(...(connection.nodes || []));
+              hasNextPage = Boolean(connection.pageInfo?.hasNextPage);
+              cursor = connection.pageInfo?.endCursor || null;
+            }
 
             const candidates = openPrs.filter((pr) => {
               if (pr.isDraft) return false;
@@ -193,8 +206,10 @@ jobs:
                     per_page: 100,
                   },
                 );
-                const alreadyNotified = comments.some((c) =>
-                  (c.body || "").includes(marker),
+                const alreadyNotified = comments.some(
+                  (c) =>
+                    c.user?.login === "github-actions[bot]" &&
+                    (c.body || "").includes(marker),
                 );
                 if (!alreadyNotified) {
                   await github.rest.issues.createComment({
