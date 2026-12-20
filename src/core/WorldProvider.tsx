@@ -121,6 +121,7 @@ export interface WorldContextValue {
   selfPlayer: PlayerState;
   players: Record<string, PlayerState>;
   connected: boolean;
+  serverNow: () => number;
   directory: ReturnType<typeof useDirectory>;
   toast?: string;
   recoveringServing: boolean;
@@ -202,6 +203,7 @@ function interactablesFor(all: InteractableDefinition[], room: RoomDefinition, d
 
 interface WorldContent {
   disabledSlugs: Set<string>;
+  serverDate: React.RefObject<((utc: number) => void) | null>;
   allRooms: RoomDefinition[];
   allInteractables: InteractableDefinition[];
 }
@@ -223,6 +225,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const [loadedInteractables, setLoadedInteractables] = useState<Map<string, InteractableDefinition>>(new Map());
   const [loading, setLoading] = useState(true);
   const requested = useRef(new Map<string, Promise<void>>());
+  const serverDate = useRef<((utc: number) => void) | null>(null);
 
   useEffect(() => {
     let inFlight: AbortController | undefined;
@@ -245,6 +248,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         if (!Array.isArray(data?.disabled) || !data.disabled.every((slug: unknown) => typeof slug === "string")) {
           throw new Error("Kill switch unavailable");
         }
+        serverDate.current?.(Date.parse(response.headers.get("Date") ?? ""));
         const disabled = new Set<string>(data.disabled);
         known = true;
         attempts = 0;
@@ -339,6 +343,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     <WorldSession
       fireplace={fireplace}
       disabledSlugs={disabledSlugs}
+      serverDate={serverDate}
       allRooms={allRooms}
       allInteractables={allInteractables}
     >
@@ -347,7 +352,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   );
 }
 
-function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInteractables }: WorldContent & {
+function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms, allInteractables }: WorldContent & {
   children: React.ReactNode;
   fireplace: boolean;
 }) {
@@ -415,9 +420,33 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
   const socketRef = useRef<PartySocket | null>(null);
   const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
 
+  // Anchor UTC to elapsed time so a device clock correction can't jump the sky.
+  // Keep the estimate through room changes until the next welcome.
+  const serverOrigin = useRef<number | undefined>(undefined);
+  const serverNow = useCallback(() => serverOrigin.current === undefined
+    ? Date.now()
+    : serverOrigin.current + performance.now(), []);
+  // A welcome or join echo queued before sleep can arrive after the tab
+  // refresh, even when the browser reports a short round trip.
+  const syncServerTime = useCallback((utc: number, elapsed = performance.now()) => {
+    const origin = utc - elapsed;
+    if (Number.isFinite(origin) && (serverOrigin.current === undefined || origin > serverOrigin.current)) {
+      serverOrigin.current = origin;
+    }
+  }, []);
+
   useEffect(() => {
     setInteraction(slug => slug && disabledSlugs.has(slug) ? null : slug);
   }, [disabledSlugs]);
+
+  // Some browsers pause performance.now() during sleep. Catch up from the
+  // kill switch's uncached responses, allowing for whole-second HTTP dates.
+  useEffect(() => {
+    serverDate.current = utc => {
+      if (serverOrigin.current !== undefined && utc > serverNow() + 1000) syncServerTime(utc);
+    };
+    return () => { serverDate.current = null; };
+  }, [serverDate, serverNow, syncServerTime]);
 
   const sendSocket = useCallback((msg: ClientMessage) => {
     const sock = socketRef.current;
@@ -616,8 +645,9 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
     });
     socketRef.current = sock;
     let welcomed = false;
-    let clockOffset: number | undefined;
+    let hearthOffset: number | undefined;
     let joinSentAt = 0;
+    let joinStarted = 0;
     let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
 
@@ -625,13 +655,14 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
       if (socketRef.current !== sock) return;
       setConnected(true);
       joinSentAt = Date.now();
+      joinStarted = performance.now();
       join();
     });
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
       setWorldTicket(null);
-      clockOffset = undefined;
+      hearthOffset = undefined;
       setConnected(false);
       if (!welcomed) return;
       welcomed = false;
@@ -682,19 +713,21 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
           });
           setRawChat(history);
           welcomed = true;
-          if (msg.hearth && msg.serverTime !== undefined) {
-            // Preserve the server's burn age even on a guest's skewed clock.
-            clockOffset = Date.now() - msg.serverTime;
-            setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + clockOffset });
+          if (msg.serverTime !== undefined) {
+            syncServerTime(msg.serverTime);
+            if (msg.hearth) {
+              hearthOffset = Date.now() - msg.serverTime;
+              setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + hearthOffset });
+            }
           }
           setCandleTimes({});
           setRoomState(msg.roomState);
           break;
         }
         case "hearth_stoked": {
-          if (!welcomed || clockOffset === undefined) break;
+          if (!welcomed || hearthOffset === undefined) break;
           const now = Date.now();
-          const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset);
+          const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
           setHearth({ ...msg.hearth, stokedAt });
           sounds.current?.play("stoke", now - stokedAt);
           break;
@@ -711,12 +744,19 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
         case "player_updated": {
           // The welcome is one-way. Refine its estimate using the midpoint
           // of our join round trip so transit time doesn't shift every log.
-          if (msg.type === "player_joined" && msg.player.id === localPlayer.current.id && clockOffset !== undefined) {
-            const midpoint = (joinSentAt + Date.now()) / 2;
-            const offset = midpoint - msg.player.joinedAt;
-            const correction = offset - clockOffset;
-            clockOffset = offset;
-            setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+          if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id) {
+            // A delayed echo can be much older than the advancing welcome
+            // estimate. Only refine UTC on a sub-second round trip.
+            const received = performance.now();
+            if (received - joinStarted < 1000) {
+              syncServerTime(msg.player.joinedAt, (joinStarted + received) / 2);
+            }
+            if (hearthOffset !== undefined) {
+              const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
+              const correction = offset - hearthOffset;
+              hearthOffset = offset;
+              setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+            }
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
@@ -807,7 +847,7 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -1110,6 +1150,7 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
     latestBubbleByPlayer,
     hearingRadius: HEARING_RADIUS,
     nowTick,
+    serverNow,
     soundMuted,
     setSoundMuted,
     notifications,
