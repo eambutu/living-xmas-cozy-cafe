@@ -16,7 +16,16 @@ import { createVolleyballTexture } from "./textures";
 
 const NET_X = 1.0;
 const BALL_RADIUS = 0.24;
-const GRAVITY = 7.4;
+const GRAVITY = 8.4;
+const FLIGHT_DURATION = 1.55;
+const BUMP_COOLDOWN_MS = 500;
+const REMOTE_EVENT_COOLDOWN_MS = 250;
+const BUMP_REACH = 3.2;
+
+const SAND_MIN_X = -7.2;
+const SAND_MAX_X = 7.8;
+const SAND_MIN_Z = -4.4;
+const SAND_MAX_Z = 4.4;
 
 export interface VolleyballState {
   origin: Vec3;
@@ -37,6 +46,85 @@ const INITIAL_BALL: VolleyballState = {
   rally: 0,
   lastSide: "west",
 };
+
+function isFiniteVec3(v: unknown): v is Vec3 {
+  return (
+    Array.isArray(v) &&
+    v.length === 3 &&
+    typeof v[0] === "number" &&
+    typeof v[1] === "number" &&
+    typeof v[2] === "number" &&
+    Number.isFinite(v[0]) &&
+    Number.isFinite(v[1]) &&
+    Number.isFinite(v[2])
+  );
+}
+
+function clampSandVec3(v: Vec3): Vec3 {
+  return [
+    THREE.MathUtils.clamp(v[0], SAND_MIN_X, SAND_MAX_X),
+    THREE.MathUtils.clamp(v[1], BALL_RADIUS, 8),
+    THREE.MathUtils.clamp(v[2], SAND_MIN_Z, SAND_MAX_Z),
+  ];
+}
+
+function sanitizeBallState(raw: unknown): VolleyballState {
+  if (!raw || typeof raw !== "object") return INITIAL_BALL;
+  const candidate = raw as Partial<VolleyballState>;
+  if (
+    !isFiniteVec3(candidate.origin) ||
+    !isFiniteVec3(candidate.target) ||
+    !isFiniteVec3(candidate.velocity)
+  ) {
+    return INITIAL_BALL;
+  }
+  const flightDuration =
+    typeof candidate.flightDuration === "number" && Number.isFinite(candidate.flightDuration)
+      ? THREE.MathUtils.clamp(candidate.flightDuration, 0, 4)
+      : 0;
+  const launchedAt =
+    typeof candidate.launchedAt === "number" && Number.isFinite(candidate.launchedAt) && candidate.launchedAt >= 0
+      ? candidate.launchedAt
+      : 0;
+  const rally =
+    typeof candidate.rally === "number" && Number.isFinite(candidate.rally) && candidate.rally >= 0
+      ? Math.min(999, Math.floor(candidate.rally))
+      : 0;
+  const lastSide = candidate.lastSide === "east" ? "east" : "west";
+
+  return {
+    origin: clampSandVec3(candidate.origin),
+    target: clampSandVec3(candidate.target),
+    velocity: [
+      THREE.MathUtils.clamp(candidate.velocity[0], -18, 18),
+      THREE.MathUtils.clamp(candidate.velocity[1], -18, 18),
+      THREE.MathUtils.clamp(candidate.velocity[2], -18, 18),
+    ],
+    flightDuration,
+    launchedAt,
+    rally,
+    lastSide,
+  };
+}
+
+function computeRestPosition(state: VolleyballState): [number, number] {
+  const { origin, velocity, flightDuration } = state;
+  if (flightDuration <= 0.01) {
+    return [origin[0], origin[2]];
+  }
+  const landX = origin[0] + velocity[0] * flightDuration;
+  const landZ = origin[2] + velocity[2] * flightDuration;
+  const impactVy = Math.abs(velocity[1] - GRAVITY * flightDuration);
+  const b1Vy = impactVy * 0.36;
+  const b1Dur = (2 * b1Vy) / GRAVITY;
+  const b1EndX = THREE.MathUtils.clamp(landX + velocity[0] * 0.18 * b1Dur, SAND_MIN_X, SAND_MAX_X);
+  const b1EndZ = THREE.MathUtils.clamp(landZ + velocity[2] * 0.18 * b1Dur, SAND_MIN_Z, SAND_MAX_Z);
+  const b2Vy = b1Vy * 0.36;
+  const b2Dur = (2 * b2Vy) / GRAVITY;
+  const restX = THREE.MathUtils.clamp(b1EndX + velocity[0] * 0.08 * b2Dur, SAND_MIN_X, SAND_MAX_X);
+  const restZ = THREE.MathUtils.clamp(b1EndZ + velocity[2] * 0.08 * b2Dur, SAND_MIN_Z, SAND_MAX_Z);
+  return [restX, restZ];
+}
 
 function sampleBallPosition(
   state: VolleyballState,
@@ -61,39 +149,39 @@ function sampleBallPosition(
     return { inAir: true, settled: false };
   }
 
-  // First damped bounce on the sand
+  // First damped bounce on soft beach sand
   const landX = origin[0] + velocity[0] * flightDuration;
   const landZ = origin[2] + velocity[2] * flightDuration;
   const impactVy = Math.abs(velocity[1] - GRAVITY * flightDuration);
-  const b1Vy = impactVy * 0.42;
+  const b1Vy = impactVy * 0.36;
   const b1Dur = (2 * b1Vy) / GRAVITY;
   const t1 = elapsed - flightDuration;
 
   if (t1 < b1Dur && b1Dur > 0.06) {
-    const x = THREE.MathUtils.clamp(landX + velocity[0] * 0.35 * t1, -7.2, 7.8);
-    const z = THREE.MathUtils.clamp(landZ + velocity[2] * 0.35 * t1, -4.4, 4.4);
+    const x = THREE.MathUtils.clamp(landX + velocity[0] * 0.18 * t1, SAND_MIN_X, SAND_MAX_X);
+    const z = THREE.MathUtils.clamp(landZ + velocity[2] * 0.18 * t1, SAND_MIN_Z, SAND_MAX_Z);
     const y = BALL_RADIUS + b1Vy * t1 - 0.5 * GRAVITY * t1 * t1;
     out.set(x, Math.max(BALL_RADIUS, y), z);
     return { inAir: true, settled: false };
   }
 
   // Second tiny hop before resting on the sand
-  const b1EndX = THREE.MathUtils.clamp(landX + velocity[0] * 0.35 * b1Dur, -7.2, 7.8);
-  const b1EndZ = THREE.MathUtils.clamp(landZ + velocity[2] * 0.35 * b1Dur, -4.4, 4.4);
-  const b2Vy = b1Vy * 0.4;
+  const b1EndX = THREE.MathUtils.clamp(landX + velocity[0] * 0.18 * b1Dur, SAND_MIN_X, SAND_MAX_X);
+  const b1EndZ = THREE.MathUtils.clamp(landZ + velocity[2] * 0.18 * b1Dur, SAND_MIN_Z, SAND_MAX_Z);
+  const b2Vy = b1Vy * 0.36;
   const b2Dur = (2 * b2Vy) / GRAVITY;
   const t2 = t1 - b1Dur;
 
   if (t2 < b2Dur && b2Dur > 0.04) {
-    const x = THREE.MathUtils.clamp(b1EndX + velocity[0] * 0.14 * t2, -7.2, 7.8);
-    const z = THREE.MathUtils.clamp(b1EndZ + velocity[2] * 0.14 * t2, -4.4, 4.4);
+    const x = THREE.MathUtils.clamp(b1EndX + velocity[0] * 0.08 * t2, SAND_MIN_X, SAND_MAX_X);
+    const z = THREE.MathUtils.clamp(b1EndZ + velocity[2] * 0.08 * t2, SAND_MIN_Z, SAND_MAX_Z);
     const y = BALL_RADIUS + b2Vy * t2 - 0.5 * GRAVITY * t2 * t2;
     out.set(x, Math.max(BALL_RADIUS, y), z);
     return { inAir: false, settled: false };
   }
 
-  const restX = THREE.MathUtils.clamp(b1EndX + velocity[0] * 0.14 * b2Dur, -7.2, 7.8);
-  const restZ = THREE.MathUtils.clamp(b1EndZ + velocity[2] * 0.14 * b2Dur, -4.4, 4.4);
+  const restX = THREE.MathUtils.clamp(b1EndX + velocity[0] * 0.08 * b2Dur, SAND_MIN_X, SAND_MAX_X);
+  const restZ = THREE.MathUtils.clamp(b1EndZ + velocity[2] * 0.08 * b2Dur, SAND_MIN_Z, SAND_MAX_Z);
   out.set(restX, BALL_RADIUS, restZ);
   return { inAir: false, settled: true };
 }
@@ -103,17 +191,21 @@ export function BeachVolleyball({
 }: {
   onRallyChange?: (rally: number) => void;
 }) {
-  const [ball, setBall] = useRoomLiveState<VolleyballState>(
+  const [rawBall, setBall] = useRoomLiveState<VolleyballState>(
     "beach",
     "volleyball",
     INITIAL_BALL,
   );
+  const ball = useMemo(() => sanitizeBallState(rawBall), [rawBall]);
   const emitEvent = useEmitRoomEvent("beach");
   const { selfPlayer } = useWorld();
   const { playWoodTap, playSoftChime } = useCozySfx();
 
   const texture = useMemo(() => createVolleyballTexture(), []);
   useEffect(() => () => texture.dispose(), [texture]);
+
+  // Anchor the RoomPropTarget at the ball's settled resting spot so keyboard reach & halo match where it stops
+  const [anchorX, anchorZ] = useMemo(() => computeRestPosition(ball), [ball]);
 
   // Track local launch timestamp for zero-skew animation on live bump events
   const localLaunchRef = useRef<{ launchedAt: number; perfMs: number }>({
@@ -123,7 +215,9 @@ export function BeachVolleyball({
         ? performance.now() - Math.min(8000, Math.max(0, Date.now() - ball.launchedAt))
         : performance.now(),
   });
-  const livePos = useRef(new THREE.Vector3(ball.target[0], BALL_RADIUS, ball.target[2]));
+  const lastLocalBumpRef = useRef(0);
+  const lastRemoteEventRef = useRef(0);
+  const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
   const ballMesh = useRef<THREE.Mesh>(null);
   const shadowMesh = useRef<THREE.Mesh>(null);
   const popScale = useRef(1);
@@ -139,10 +233,15 @@ export function BeachVolleyball({
     }
   }, [ball.launchedAt, ball.rally, onRallyChange]);
 
-  useRoomEvent<VolleyballState>("beach", "bump", (payload) => {
+  useRoomEvent<unknown>("beach", "bump", (rawPayload) => {
+    const nowPerf = performance.now();
+    if (nowPerf - lastRemoteEventRef.current < REMOTE_EVENT_COOLDOWN_MS) return;
+    lastRemoteEventRef.current = nowPerf;
+
+    const payload = sanitizeBallState(rawPayload);
     localLaunchRef.current = {
       launchedAt: payload.launchedAt,
-      perfMs: performance.now(),
+      perfMs: nowPerf,
     };
     popScale.current = 1.24;
     if (payload.rally > 0 && payload.rally % 5 === 0) {
@@ -153,31 +252,42 @@ export function BeachVolleyball({
   });
 
   const handleBump = useCallback(() => {
+    const nowPerf = performance.now();
+    if (nowPerf - lastLocalBumpRef.current < BUMP_COOLDOWN_MS) return;
+
     const cur = livePos.current;
+    // Only allow bumps when the guest is actually within reach of the ball
+    if (selfPlayer) {
+      const dist = Math.hypot(selfPlayer.position[0] - cur.x, selfPlayer.position[2] - cur.z);
+      if (dist > BUMP_REACH) return;
+    }
+
+    lastLocalBumpRef.current = nowPerf;
+
     const startX = cur.x;
-    const startY = Math.max(0.85, Math.min(2.1, cur.y + 0.55));
+    const startY = Math.max(0.95, Math.min(2.1, cur.y + 0.6));
     const startZ = cur.z;
 
-    // Send the ball over the net toward the opposite court side
+    // Send the ball cleanly over the net toward the opposite court side
     const onWest = startX < NET_X;
     const nextSide: "west" | "east" = onWest ? "east" : "west";
 
-    // Subtle aim bias from player position so two guests can aim cross-court
     const playerZ = selfPlayer?.position[2] ?? 0;
     const zDrift = THREE.MathUtils.clamp((startZ - playerZ) * 0.75, -1.6, 1.6);
-    const jitterX = (Math.random() - 0.5) * 2.2;
+    const jitterX = (Math.random() - 0.5) * 2.0;
     const jitterZ = (Math.random() - 0.5) * 1.4;
 
     const targetX = onWest
-      ? THREE.MathUtils.clamp(4.1 + jitterX, 2.5, 5.9)
-      : THREE.MathUtils.clamp(-2.1 + jitterX, -3.9, -0.5);
+      ? THREE.MathUtils.clamp(4.0 + jitterX, 2.5, 5.7)
+      : THREE.MathUtils.clamp(-2.0 + jitterX, -3.7, -0.5);
     const targetZ = THREE.MathUtils.clamp(zDrift + jitterZ, -2.5, 2.5);
 
-    const flightDuration = 1.38;
-    const vx = (targetX - startX) / flightDuration;
-    const vz = (targetZ - startZ) / flightDuration;
-    // Solve y(T) = BALL_RADIUS for a high, readable arc over the 2.15 m net
-    const vy = (BALL_RADIUS - startY + 0.5 * GRAVITY * flightDuration * flightDuration) / flightDuration;
+    const vx = (targetX - startX) / FLIGHT_DURATION;
+    const vz = (targetZ - startZ) / FLIGHT_DURATION;
+    // Solve y(T) = BALL_RADIUS: peaks ~3.1 m, clearing the 2.23 m top net tape comfortably
+    const vy =
+      (BALL_RADIUS - startY + 0.5 * GRAVITY * FLIGHT_DURATION * FLIGHT_DURATION) /
+      FLIGHT_DURATION;
 
     const now = Date.now();
     const isOngoingRally = ball.launchedAt > 0 && now - ball.launchedAt < 5000;
@@ -187,13 +297,13 @@ export function BeachVolleyball({
       origin: [startX, startY, startZ],
       target: [targetX, BALL_RADIUS, targetZ],
       velocity: [vx, vy, vz],
-      flightDuration,
+      flightDuration: FLIGHT_DURATION,
       launchedAt: now,
       rally,
       lastSide: nextSide,
     };
 
-    localLaunchRef.current = { launchedAt: now, perfMs: performance.now() };
+    localLaunchRef.current = { launchedAt: now, perfMs: nowPerf };
     popScale.current = 1.26;
     if (rally % 5 === 0) {
       playSoftChime();
@@ -204,13 +314,11 @@ export function BeachVolleyball({
     emitEvent("bump", next);
   }, [ball.launchedAt, ball.rally, emitEvent, playSoftChime, playWoodTap, selfPlayer, setBall]);
 
-  // Anchor the RoomPropTarget at the ball's landing/rest spot so there are zero per-frame React re-renders
-  const anchorX = ball.target[0];
-  const anchorZ = ball.target[2];
-
   useFrame((_, delta) => {
     const elapsed =
-      ball.launchedAt > 0 ? Math.max(0, (performance.now() - localLaunchRef.current.perfMs) / 1000) : 0;
+      ball.launchedAt > 0
+        ? Math.max(0, (performance.now() - localLaunchRef.current.perfMs) / 1000)
+        : 0;
     const { inAir } = sampleBallPosition(ball, elapsed, livePos.current);
 
     popScale.current = THREE.MathUtils.damp(popScale.current, 1, 14, delta);
