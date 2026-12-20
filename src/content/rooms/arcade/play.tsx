@@ -129,7 +129,7 @@ export function Play({
   const isPlayer = role === "p1" || role === "p2";
   const input = useGameInput({
     scopeRef: canvas,
-    directions: fourWay ? "four-way" : "horizontal",
+    directions: !isPlayer ? "none" : fourWay ? "four-way" : "horizontal",
     actionKeys,
     onDirection: direction => handlers.current?.steer(direction),
     onAction: id => {
@@ -146,6 +146,10 @@ export function Play({
     },
     onBlur: () => handlers.current?.pause(),
   });
+
+  useEffect(() => {
+    if (!isPlayer) input.clear();
+  }, [input, isPlayer]);
 
   // Refs for real-time netcode without restarting the animation loop.
   const roleRef = useRef(role);
