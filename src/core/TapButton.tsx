@@ -1,10 +1,10 @@
 import { TAP_COOLDOWN_MS } from "../../party/protocol";
-import { useWorldContext } from "./WorldProvider";
+import type { WorldContextValue } from "./WorldProvider";
 
-export function TapButton({ guest }: {
-  guest: { id: string; sentTapAt?: number; tappedAt?: number };
+export function TapButton({ guest, directory }: {
+  guest: WorldContextValue["directory"]["guests"][number];
+  directory: WorldContextValue["directory"];
 }) {
-  const { directory } = useWorldContext();
   const cutoff = Date.now() - TAP_COOLDOWN_MS;
   const sent = (guest.sentTapAt ?? 0) > cutoff;
   const waiting = (guest.tappedAt ?? 0) > cutoff ||

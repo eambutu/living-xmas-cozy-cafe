@@ -164,7 +164,7 @@ export function Participants({ compact }: { compact: boolean }) {
                             close();
                             locateGuest(guest);
                           }}>Locate</button>
-                          {online && guest.away && <div className="col-span-2"><TapButton guest={guest} /></div>}
+                          {online && guest.away && <div className="col-span-2"><TapButton guest={guest} directory={directory} /></div>}
                         </div>
                       )}
                     </li>
