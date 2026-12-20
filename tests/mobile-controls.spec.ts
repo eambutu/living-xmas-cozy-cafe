@@ -1,0 +1,153 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Mesh, MeshBasicMaterial } from "three";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import type { Vec3 } from "../src/sdk/types";
+import { observeWorld, project } from "./world";
+
+async function visit(page: Page, position: Vec3 = [0, 0, 0.65]) {
+  await observeWorld(page);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
+  await page.addInitScript(({ key, position }) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tavern", position, rotationY: 0, name: "Maple",
+      color: "#387779", hatColor: "#b33732", avatarId: "honey-bear",
+      heldItem: null, savedAt: Date.now(),
+    }));
+  }, { key: RELOAD_SNAPSHOT_KEY, position });
+  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.cafeCamera);
+}
+
+function playerPosition(page: Page) {
+  return page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.toArray() as Vec3);
+}
+
+function markerState(page: Page) {
+  return page.evaluate(() => {
+    const mesh = window.cafeScene?.getObjectByName("walk-destination") as Mesh | undefined;
+    if (!mesh) return { visible: false, opacity: 0 };
+    return { visible: mesh.visible, opacity: (mesh.material as MeshBasicMaterial).opacity };
+  });
+}
+
+test.describe("touch controls", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping open floor walks there with a destination marker while drag still looks and targets still interact", async ({ page, context }) => {
+    await visit(page, [0, 0, 0.65]);
+    const session = await context.newCDPSession(page);
+
+    async function tap(x: number, y: number) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+
+    // 1. Tap an open floor spot in the aisle: player walks there and destination marker appears then fades out.
+    const dest: Vec3 = [2.0, 0, 0.65];
+    const destScreen = await project(page, dest);
+    await tap(destScreen.x, destScreen.y);
+
+    await expect.poll(async () => (await markerState(page)).visible).toBe(true);
+    await expect.poll(async () => {
+      const [x, , z] = await playerPosition(page);
+      return Math.hypot(x - dest[0], z - dest[2]);
+    }, { timeout: 10000 }).toBeLessThan(0.15);
+    await expect.poll(async () => (await markerState(page)).visible).toBe(false);
+
+    // 2. Dragging on empty floor still pans the camera without starting a walk.
+    const beforeDrag = await playerPosition(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 310, y: 660 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 170, y: 660 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForFunction(() => window.cafeCamera.rotation.y < -0.15);
+    const afterDrag = await playerPosition(page);
+    expect(Math.hypot(afterDrag[0] - beforeDrag[0], afterDrag[2] - beforeDrag[2])).toBeLessThan(0.05);
+    expect((await markerState(page)).visible).toBe(false);
+
+    // 3. Tapping a projected target button still interacts instead of walking to the floor behind it.
+    const nearSeat: Vec3 = [4.25, 0, 0.85];
+    await visit(page, nearSeat);
+    const sitButton = page.locator('[data-target="seat:east-right"]');
+    await expect(sitButton).toBeVisible();
+    await sitButton.tap();
+    await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
+  });
+
+  test("floating analog joystick centers on thumb landing, respects dead zone, and scales speed", async ({ page, context }) => {
+    await visit(page, [0, 0, 0.65]);
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const restBox = (await stick.boundingBox())!;
+    expect(restBox.width).toBeGreaterThanOrEqual(96);
+    expect(restBox.width).toBeLessThanOrEqual(120);
+    expect(restBox.height).toBeCloseTo(restBox.width, 0);
+
+    const session = await context.newCDPSession(page);
+    // Land off-center inside the bottom-left walk zone (up-right of resting center).
+    const landing = {
+      x: restBox.x + restBox.width / 2 + 28,
+      y: restBox.y + restBox.height / 2 - 24,
+    };
+    const startPos = await playerPosition(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [landing] });
+
+    // Ring floats to center on where the thumb landed.
+    const activeBox = (await stick.boundingBox())!;
+    expect(activeBox.x + activeBox.width / 2).toBeCloseTo(landing.x, 0);
+    expect(activeBox.y + activeBox.height / 2).toBeCloseTo(landing.y, 0);
+
+    // Movement within the 8px dead zone does not walk or displace the knob.
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: landing.x + 5, y: landing.y }],
+    });
+    await page.waitForTimeout(160);
+    const afterDeadZone = await playerPosition(page);
+    expect(Math.hypot(afterDeadZone[0] - startPos[0], afterDeadZone[2] - startPos[2])).toBeLessThan(0.02);
+    await expect(stick.locator("span")).toHaveCSS("transform", "none");
+
+    // Partial deflection moves slower than full deflection (analog speed).
+    const beforeSlow = await playerPosition(page);
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: landing.x + 15, y: landing.y }],
+    });
+    await page.waitForTimeout(350);
+    const afterSlow = await playerPosition(page);
+    const slowDist = afterSlow[0] - beforeSlow[0];
+    expect(slowDist).toBeGreaterThan(0.05);
+
+    const beforeFast = afterSlow;
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: landing.x + 42, y: landing.y }],
+    });
+    await page.waitForTimeout(350);
+    const afterFast = await playerPosition(page);
+    const fastDist = afterFast[0] - beforeFast[0];
+    expect(fastDist).toBeGreaterThan(slowDist * 1.4);
+
+    // Release returns both ring and knob to rest.
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(stick).toHaveCSS("transform", "none");
+    await expect(stick.locator("span")).toHaveCSS("transform", "none");
+  });
+});
+
+test.describe("desktop mouse click-to-walk", () => {
+  test.use({ viewport: { width: 960, height: 540 } });
+
+  test("clicking open floor walks there without breaking prop click-to-interact", async ({ page }) => {
+    await visit(page, [0, 0, 0.65]);
+    const dest: Vec3 = [1.8, 0, 0.65];
+    const destScreen = await project(page, dest);
+    await page.mouse.click(destScreen.x, destScreen.y);
+
+    await expect.poll(async () => (await markerState(page)).visible).toBe(true);
+    await expect.poll(async () => {
+      const [x, , z] = await playerPosition(page);
+      return Math.hypot(x - dest[0], z - dest[2]);
+    }, { timeout: 10000 }).toBeLessThan(0.15);
+    await expect.poll(async () => (await markerState(page)).visible).toBe(false);
+  });
+});

@@ -33,7 +33,7 @@ import type {
   Station,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../generated-content";
-import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
+import { buildFloor, doorwayArrival, floorRoute, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
@@ -56,6 +56,7 @@ const PARTY_NAME = "cozy-room-server";
 
 type AutoWalk =
   | { targetId: string; route: Vec3[]; floor: Floor }
+  | { destination: Vec3; route: Vec3[]; floor: Floor }
   | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number };
 
 const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
@@ -157,6 +158,7 @@ export interface WorldContextValue {
   primary: Target | null;
   hint: Target | null;
   interact: (target: Target) => void;
+  walkToFloor: (spot: Vec3) => boolean;
   autoWalk: React.RefObject<AutoWalk | null>;
   locateGuest: (guest: WorldGuest) => void;
   stand: () => void;
@@ -971,6 +973,15 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     departing, cancelTransition, collectOrder, order,
   ]);
 
+  const walkToFloor = useCallback((spot: Vec3) => {
+    if (activeInteractableSlug || activePortalPrompt || departing || localPlayer.current.seatId) return false;
+    const route = floorRoute(localPlayer.current.position, spot, floor);
+    if (!route?.length) return false;
+    cancelTransition(true);
+    autoWalk.current = { destination: spot, route, floor };
+    return true;
+  }, [activeInteractableSlug, activePortalPrompt, departing, localPlayer, floor, cancelTransition]);
+
   // Resolve deep links before mounting the canvas or exposing a spawn.
   if (!room) return null;
 
@@ -1020,6 +1031,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     primary,
     hint,
     interact,
+    walkToFloor,
     autoWalk,
     locateGuest,
     stand,

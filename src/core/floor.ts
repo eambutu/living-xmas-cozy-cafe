@@ -248,6 +248,11 @@ export function stationRoute(start: Vec3, spot: Vec3, floor: Floor) {
   return route;
 }
 
+export function floorRoute(start: Vec3, spot: Vec3, floor: Floor) {
+  if (Math.hypot(spot[0] - start[0], spot[2] - start[2]) < 0.15) return null;
+  return stationRoute(start, spot, floor);
+}
+
 // Plan only on click. Keep the route in reverse order for pop().
 function planRoute(start: Vec3, floor: Floor, reached: (point: Vec3) => boolean) {
   type Step = { point: Vec3; previous?: Step };

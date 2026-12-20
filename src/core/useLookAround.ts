@@ -16,12 +16,18 @@ function separation(a: PointerEvent, b: PointerEvent) {
 // Remember mesh hits so touch pans and double clicks start on empty scenery.
 export const propPresses = new WeakSet<PointerEvent>();
 
-export function useLookAround(disabled: boolean, canZoom: boolean) {
+export function useLookAround(
+  disabled: boolean,
+  canZoom: boolean,
+  handlers?: { onEmptyTap?: (event: PointerEvent) => void; onRecenter?: () => void },
+) {
   const canvas = useThree((state) => state.gl.domElement);
   const surface = useThree((state) => state.events.connected);
   const pan = useMemo(() => new Vector2(), []);
   const zoom = useRef(1);
   const start = useRef<Vector2 | null>(null);
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
 
   function resetLook() {
     pan.set(0, 0);
@@ -137,8 +143,12 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       if (pinch) return lost(event);
       if (!press || event.pointerId !== press.origin.pointerId) return;
       move(event);
-      empty = press?.origin.target === canvas && !propPresses.has(press.origin);
+      const { origin } = press;
+      empty = origin.target === canvas && !propPresses.has(origin);
       press = undefined;
+      if (empty && !consumeClick && origin.button === 0 && !menuOpen()) {
+        handlersRef.current?.onEmptyTap?.(event);
+      }
     }
     function click(event: MouseEvent) {
       // A drag can end back on the original prop, with zero final delta.
@@ -148,6 +158,7 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       if (empty && !consumeClick && !menuOpen()) {
         pan.set(0, 0);
         zoom.current = 1;
+        handlersRef.current?.onRecenter?.();
         event.preventDefault();
       }
     }
