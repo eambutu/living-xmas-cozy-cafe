@@ -55,7 +55,7 @@ export function WalkStick() {
   return (
     <div
       ref={anchor}
-      className="pointer-events-none relative col-start-1 row-start-1 row-end-3 size-[104px] select-none max-sm:mb-3.5 max-sm:ml-4 sm:row-end-2 sm:hidden sm:self-center sm:pointer-coarse:block"
+      className="pointer-events-none relative col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 size-[104px] select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:block"
     >
       <div
         data-walk-zone
@@ -182,7 +182,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   if (activeInteractableSlug || activePortalPrompt) return null;
   if (!seatId && !item && !lighter) return null;
   return (
-    <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center">
+    <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end">
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up

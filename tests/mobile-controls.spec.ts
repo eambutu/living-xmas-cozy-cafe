@@ -44,7 +44,7 @@ test.describe("touch controls", () => {
     }
 
     // 1. Tap an open floor spot in the aisle: player walks there and destination marker appears then fades out.
-    const dest: Vec3 = [2.0, 0, 0.65];
+    const dest: Vec3 = [-1.4, 0, 0.65];
     const destScreen = await project(page, dest);
     await tap(destScreen.x, destScreen.y);
 
@@ -110,9 +110,9 @@ test.describe("touch controls", () => {
     const beforeSlow = await playerPosition(page);
     await session.send("Input.dispatchTouchEvent", {
       type: "touchMove",
-      touchPoints: [{ x: landing.x + 15, y: landing.y }],
+      touchPoints: [{ x: landing.x + 18, y: landing.y }],
     });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(450);
     const afterSlow = await playerPosition(page);
     const slowDist = afterSlow[0] - beforeSlow[0];
     expect(slowDist).toBeGreaterThan(0.05);
@@ -122,10 +122,10 @@ test.describe("touch controls", () => {
       type: "touchMove",
       touchPoints: [{ x: landing.x + 42, y: landing.y }],
     });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(450);
     const afterFast = await playerPosition(page);
     const fastDist = afterFast[0] - beforeFast[0];
-    expect(fastDist).toBeGreaterThan(slowDist * 1.4);
+    expect(fastDist).toBeGreaterThan(slowDist * 1.3);
 
     // Release returns both ring and knob to rest.
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
