@@ -471,10 +471,16 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const autoWalk = useRef<AutoWalk | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
   const followingIdRef = useRef<string | null>(null);
+  const followCrossingRef = useRef(false);
+  const cancelCrossingRef = useRef<(arrivalOnly?: boolean) => void>(() => {});
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
 
   const setDirectoryFollowing = directory.setFollowing;
   const stopFollowing = useCallback(() => {
+    if (followCrossingRef.current) {
+      followCrossingRef.current = false;
+      cancelCrossingRef.current(false);
+    }
     if (!followingIdRef.current) return;
     followingIdRef.current = null;
     setFollowingId(null);
@@ -490,6 +496,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   useEffect(() => {
     if (followingId && !followingGuest) {
+      if (followCrossingRef.current) {
+        followCrossingRef.current = false;
+        cancelCrossingRef.current(false);
+      }
       followingIdRef.current = null;
       setFollowingId(null);
       setDirectoryFollowing(null);
@@ -869,6 +879,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         url.searchParams.set("room", to.slug);
         window.history.replaceState(window.history.state, "", url);
       }
+      followCrossingRef.current = false;
       return arrival;
     },
     [rooms, room, enterRoom, pending],
@@ -876,10 +887,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const { start, drive: driveTransition, cancel, veil, departing } =
     useRoomTransition(activeRoom, localPlayer, floor, commitPassage, moveLocalPlayer);
+  cancelCrossingRef.current = cancel;
 
   const cancelTransition = useCallback((arrivalOnly = false) => {
     const trip = autoWalk.current;
-    cancel(arrivalOnly && !(trip && "playerId" in trip));
+    const cancelAll = !arrivalOnly || !!(trip && "playerId" in trip) || followCrossingRef.current;
+    if (cancelAll) followCrossingRef.current = false;
+    cancel(!cancelAll);
   }, [cancel]);
 
   const travelToRoom = useCallback((slug: string, portal?: PortalDefinition, keepFollow = false) => {
@@ -891,6 +905,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     // so Escape during the fade leaves the guest seated.
     const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
     if (!start(destination, exit, portal)) return false;
+    followCrossingRef.current = keepFollow;
     if (exit) stand();
     sounds.current?.play("door");
     return true;
