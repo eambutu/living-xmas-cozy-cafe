@@ -171,7 +171,20 @@ export function Play({
           return;
         }
         if (activePlayers === 2 && multiplayerMode === "versus" && p2Name) {
-          const winnerName = round.winner === "p2" ? p2Name : p1Name;
+          let winnerName: string;
+          if (round.winner === "p2") {
+            winnerName = p2Name;
+          } else if (round.winner === "p1") {
+            winnerName = p1Name;
+          } else {
+            const p1s = round.p1Score ?? 0;
+            const p2s = round.p2Score ?? 0;
+            winnerName = p2s > p1s
+              ? p2Name
+              : p1s > p2s
+                ? p1Name
+                : teamLeaderboardName(p1Name, p2Name);
+          }
           void submit([{ name: winnerName, score: round.score }]);
           return;
         }
@@ -465,7 +478,7 @@ export function Play({
         const snap = mirrorSnapRef.current;
         const snapAge = now - mirrorSnapAtRef.current;
         if (snap && (snap.phase === "playing" || snap.phase === "paused")) {
-          if (snap.phase === "playing" && (snapAge > HOST_TIMEOUT_MS || !lobbyRef.current.p1)) {
+          if (snapAge > HOST_TIMEOUT_MS || !lobbyRef.current.p1) {
             mirrorSnapRef.current = null;
             setHostLeftNotice(true);
             setPhase("over");
@@ -492,6 +505,11 @@ export function Play({
         }
       } else if (state === "ready") {
         attract(c, now / 1000);
+      } else if (state === "paused") {
+        game.draw(c, elapsed);
+        if (now - lastSnapSent >= 1500) {
+          broadcastSnap("paused");
+        }
       } else if (state === "playing") {
         const { score, status, lives } = game;
         let axis = 0;

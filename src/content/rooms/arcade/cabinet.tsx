@@ -115,7 +115,8 @@ export function Cabinet({
 
     const ctx = screen.image.getContext("2d") as CanvasRenderingContext2D;
     const live = liveSnapRef.current;
-    const showLive = hasPlayer && live && performance.now() - live.at < 3000;
+    const isActiveRound = active.phase === "playing" || active.phase === "paused";
+    const showLive = hasPlayer && isActiveRound && live && performance.now() - live.at < 3000;
 
     if (showLive) {
       drawSnapshot(ctx, live.snap.data, live.snap.t);
@@ -125,9 +126,14 @@ export function Cabinet({
 
     if (active.p1) {
       const p1Short = shortName(active.p1.name, 10).toUpperCase();
+      const statusTag = showLive ? "LIVE" : "READY";
       const label = maxPlayers === 2
-        ? (active.p2 ? "2/2 · LIVE · WATCH" : `1/2 · JOIN ${p1Short}`)
-        : `LIVE · ${p1Short}`;
+        ? (active.p2
+          ? `2/2 · ${statusTag} · WATCH`
+          : isActiveRound
+            ? `1/2 · ${statusTag} · WATCH`
+            : `1/2 · JOIN ${p1Short}`)
+        : `${statusTag} · ${p1Short}`;
       ctx.fillStyle = "rgba(32, 23, 39, 0.88)";
       ctx.fillRect(0, 238, 320, 34);
       ctx.fillStyle = "#ffda8d";
@@ -142,7 +148,8 @@ export function Cabinet({
   });
 
   const activeP1 = lobby.p1;
-  const openJoinSlot = maxPlayers === 2 && Boolean(activeP1) && !lobby.p2;
+  const openJoinSlot = maxPlayers === 2 && Boolean(activeP1) && !lobby.p2 &&
+    lobby.phase !== "playing" && lobby.phase !== "paused";
   const nearbyPrompt = activeP1
     ? (openJoinSlot ? `1/2 · Join ${shortName(activeP1.name, 12)}` : `Watch ${shortName(activeP1.name, 12)}`)
     : null;
