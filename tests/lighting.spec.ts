@@ -18,9 +18,10 @@ async function enterArcade(page: Page, position: number[]) {
   await page.waitForFunction(() => !!window.cafeCamera);
 }
 
-test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute preference", async ({ page }) => {
+test("arcade cabinets share primary E, hover Q, mesh clicks and the guest's mute preference", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(() => {
     const notes: number[] = [];
     Object.assign(window, { notes });
@@ -35,25 +36,49 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   const advance = (time: number) => page.evaluate((value) => {
     Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value });
   }, time);
+  // Each cabinet inserts a coin with Space and closes before the next input.
+  const insertCoin = async (title: string) => {
+    const sheet = page.getByRole("dialog", { name: title });
+    await expect(sheet.getByLabel(title + " game")).toBeFocused();
+    await page.keyboard.press("Space");
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toBeHidden();
+  };
   await enterArcade(page, [-0.2, 0, -4.55]);
   const canvas = page.getByTestId("world-canvas").locator("canvas");
-  const primary = page.locator('[data-target="cabinet-2"]');
-  const secondary = page.locator('[data-target="cabinet-1"]');
+  // The camera leans toward the pointer, so re-aim until the cocoa screen stays put.
+  const aim = async () => {
+    let position = await project(page, [-1.6, 1.48, -5.38]);
+    await expect.poll(async () => {
+      const last = position;
+      await canvas.hover({ position });
+      await page.waitForTimeout(400);
+      position = await project(page, [-1.6, 1.48, -5.38]);
+      return Math.hypot(position.x - last.x, position.y - last.y);
+    }, { timeout: 15_000 }).toBeLessThan(2);
+    await canvas.hover({ position });
+    return position;
+  };
+  const primary = page.locator('[data-target="arcade-sleigh"]');
+  const secondary = page.locator('[data-target="arcade-cocoa"]');
   await expect(primary).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "cabinet-1")).toBe(0.42);
+  await expect(primary).toHaveAccessibleName(/Play Starlight Sleigh/);
+  await expect.poll(() => haloOpacity(page, "arcade-cocoa")).toBe(0.42);
   expect(await notes()).toEqual([]);
   await advance(1);
   await page.keyboard.press("e");
+  await insertCoin("Starlight Sleigh");
   await expect.poll(notes).toEqual([784, 1175]);
-  const position = await project(page, [-1.6, 1.48, -5.38]);
-  await canvas.hover({ position });
+  await aim();
   await expect(secondary).toHaveAttribute("aria-keyshortcuts", "Q");
-  await expect.poll(() => haloOpacity(page, "cabinet-1")).toBe(1);
+  await expect.poll(() => haloOpacity(page, "arcade-cocoa")).toBe(1);
   await advance(2);
   await page.keyboard.press("q");
+  await insertCoin("Cocoa Catch");
   await expect.poll(notes).toHaveLength(4);
   await advance(3);
-  await canvas.click({ position });
+  await canvas.click({ position: await aim() });
+  await insertCoin("Cocoa Catch");
   await expect.poll(notes).toHaveLength(6);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
@@ -61,6 +86,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await menu.click();
   await advance(4);
   await primary.click();
+  await insertCoin("Starlight Sleigh");
   expect(await notes()).toHaveLength(6);
   await page.screenshot({ path: "smoke-screenshots/arcade-cabinets.png" });
 });
