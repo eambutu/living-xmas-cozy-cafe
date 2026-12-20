@@ -53,7 +53,7 @@ async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) 
       trace.level = value;
       return target.call(this, value, at, timeConstant);
     };
-  }, { key: RELOAD_SNAPSHOT_KEY, position: hearthRoom ? [-14.85, 0, -3.45] : [1.97, 0, -1.3] });
+  }, { key: RELOAD_SNAPSHOT_KEY, position: hearthRoom ? [-13.54, 0, -3.1] : [1.97, 0, -1.3] });
   await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   const prompt = page.getByRole("button", { name: hearthRoom ? "Add firewood" : /Sit$/ });
@@ -72,7 +72,8 @@ async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) 
 
 test("the room shares a five-minute burn and cooldown while mute stays personal", async ({ page }) => {
   let now = Date.now();
-  let hearth = { stokedAt: now - 302_000, fromLevel: 1 };
+  // The previous log must be out even at the first toss's backdated start.
+  let hearth = { stokedAt: now - 303_000, fromLevel: 1 };
   let connection: WebSocketRoute;
   let requests = 0;
   function addLog(delay = 0) {

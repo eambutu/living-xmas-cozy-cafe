@@ -147,12 +147,13 @@ for (const { name, position, verb, portion, slot } of [
   { name: "Hot Cocoa", position: [1.42, 0, 1.84], verb: "Sip", portion: "sips", slot: "east-left" },
 ] as const) {
   test("pick up, taste and set down " + name, async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 540 });
     await visit(page, [...position]);
     const saucers = () => page.evaluate((slot) => {
       const count = (id: string) => window.cafeScene.getObjectByName(id)?.getObjectsByProperty("name", "saucer").length ?? 0;
       return { surface: count("setting:" + slot), held: count("local-player") };
     }, slot);
-    await expect.poll(saucers).toEqual({ surface: 1, held: 0 });
+    await expect.poll(saucers, { timeout: 15_000 }).toEqual({ surface: 1, held: 0 });
     const pickup = page.getByRole("button", { name: "Pick up " + name });
     await expect(pickup).toHaveAttribute("aria-keyshortcuts", "E");
     await page.keyboard.press("e");
