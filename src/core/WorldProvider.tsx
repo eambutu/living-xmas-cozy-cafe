@@ -627,14 +627,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           resetSettings(msg.settings);
           const guests = { ...msg.players };
           delete guests[msg.selfId];
-          const local = localPlayer.current;
-          const { seatId, activity } = local;
-          const restoreActivity =
-            !!seatId &&
-            !!activity &&
-            !local.heldItem &&
-            !Object.values(guests).some((guest) => guest.seatId === seatId) &&
-            !!prepareActivity(msg.settings ?? {}, local, activity);
+          const { seatId, activity, heldItem } = localPlayer.current;
+          const restoreActivity = !!seatId && !!activity && !heldItem;
           patchLocal({
             id: msg.selfId,
             joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now(),
