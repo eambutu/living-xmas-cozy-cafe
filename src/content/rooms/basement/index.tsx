@@ -3,16 +3,19 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, useRoomLighting } from "@sdk";
-import { Scenery, type Model } from "../tavern/model";
+import { defineRoom, paint, Scenery, usePainting, useRoomLighting, type Model } from "@sdk";
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
-import { desks, pods, Workstation } from "./Pods";
+import { desks, pods } from "./Pods";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
 
 function shell(m: Model) {
   m.add("box", "#162540", [0, 3.55, -5.96], [16, 7.2, 0.27]);
+  m.add("box", "#be8140", [0, 4.54, -5.11], [8.61, 0.51, 0.22]);
+  for (const x of [-4.18, 4.18]) {
+    m.add("bulb", "#ffcd83", [x, 4.54, -4.98], [0.046, 0.046, 0.046]);
+  }
   for (let x = -7; x <= 7; x++) {
     m.add("box", "#334460", [x, 3.55, -5.78], [0.094, 7.2, 0.19]);
     m.add("glow", "#6899d2", [x, 0.52, -5.66], [0.033, 0.7, 0.045]);
@@ -30,8 +33,10 @@ function shell(m: Model) {
     for (let i = 0; i < 4; i++) {
       m.add("box", "#73504a", [side * (4.95 + 0.17 * i), 2.48, -5.61], [0.127, 5.12, 0.21]);
     }
-    m.add("box", "#324964", [side * 5.38, 4.58, -4.11], [3.28, 0.36, 0.51], [0, -side * 0.6, 0]);
-    m.add("box", "#253b5c", [side * 6.56, 4.46, -1.12], [0.31, 0.29, 4.68]);
+    m.add("box", "#324964", [side * 5.38, 4.93, -4.11], [3.28, 0.36, 0.51], [0, -side * 0.6, 0]);
+    m.add("box", "#253b5c", [side * 6.56, 4.81, -1.12], [0.31, 0.29, 4.68]);
+    m.add("box", "#263855", [side * 5.26, 7, -5.3], [1.02, 0.23, 1.2]);
+    m.add("box", "#263855", [side * 7.12, 7, -2.52], [0.68, 0.23, 1.02]);
     // Potted copper-wire Christmas trees at the ends of the benches.
     m.group([side * 5.29, 0, 2.69], 0, () => {
       m.shadow(0, 0, 2.5, 2.5);
@@ -48,6 +53,27 @@ function shell(m: Model) {
       m.lamp([0, 2.58, 0], 0.121);
     });
   }
+}
+
+function pipeline() {
+  return paint(2048, 100, c => {
+    c.fillStyle = "#101f37";
+    c.fillRect(0, 0, 2048, 100);
+    c.textAlign = "center";
+    c.font = "bold 64px sans-serif";
+    c.fillStyle = "#ffdc98";
+    c.fillText("src/content/** → ESLint & Playwright → Devin Review → Auto-Merge → Vercel", 1024, 73, 1820);
+  });
+}
+
+function PipelinePlaque() {
+  const face = usePainting(pipeline);
+  return (
+    <mesh position={[0, 4.54, -4.99]}>
+      <planeGeometry args={[8.43, 0.42]} />
+      <meshBasicMaterial map={face} />
+    </mesh>
+  );
 }
 
 const warm = new THREE.Color("#fff1d7");
@@ -71,15 +97,15 @@ function LabLights() {
       <directionalLight name="vault-light" ref={key} position={[-4, 9, 6]} />
       <pointLight position={[0, 2.21, 0.37]} color="#45e5ff" intensity={12} distance={6} />
       <pointLight position={[4, 2.86, 1.82]} color="#ff9962" intensity={9} distance={6} />
-      <mesh material={rails} position={[0, 4.5, -5.36]}>
+      <mesh material={rails} position={[0, 4.89, -5.36]}>
         <boxGeometry args={[8.63, 0.116, 0.24]} />
       </mesh>
       {[-1, 1].map(side => (
         <group key={side}>
-          <mesh material={rails} position={[side * 5.38, 4.57, -3.84]} rotation-y={-side * 0.6}>
+          <mesh material={rails} position={[side * 5.38, 4.92, -3.84]} rotation-y={-side * 0.6}>
             <boxGeometry args={[3.21, 0.111, 0.24]} />
           </mesh>
-          <mesh material={rails} position={[side * 6.56, 4.31, -1.12]}>
+          <mesh material={rails} position={[side * 6.56, 4.66, -1.12]}>
             <boxGeometry args={[0.233, 0.08, 4.6]} />
           </mesh>
         </group>
@@ -89,15 +115,14 @@ function LabLights() {
 }
 
 function Basement() {
-  const left = desks[0];
   return (
     <>
       <LabLights />
       <VaultGlow />
       <Deck />
+      <PipelinePlaque />
       <Scenery build={shell} shadows={false} />
       <Servers />
-      <group position={[left.x, 0, left.z]} rotation-y={left.rotationY}><Workstation /></group>
     </>
   );
 }
@@ -105,7 +130,7 @@ function Basement() {
 export default defineRoom({
   slug: "basement",
   title: "Devin Cloud Basement",
-  description: "Meet the cloud agents rebuilding the tavern, inspect its hologram and read the world feed.",
+  description: "Point your agent at the open factory, inspect the tavern hologram and read the world feed.",
   customLighting: true,
   skyColor: "#10182f",
   spawnPosition: [-1.85, 0, 3.15],

@@ -1,4 +1,3 @@
-import { useCallback } from "react";
 import type { Seat } from "@sdk";
 import { paint, Scenery, usePainting, type Model } from "../tavern/model";
 
@@ -37,7 +36,7 @@ export const pods: Seat[] = desks.map(({ x, z, rotationY }, i) => ({
   Component: Pod,
 }));
 
-function workstation(m: Model) {
+export function workstation(m: Model) {
   m.shadow(0, 0, 4.2, 2.6);
   for (const side of [-1, 1]) {
     m.add("cushion", "#3d5069", [side * 1.01, 0.54, 0], [0.32, 1.06, 1.02]);
@@ -60,16 +59,16 @@ function workstation(m: Model) {
   m.lamp([-1, 1.34, 0.16], 0.149);
 }
 
-export function Workstation({ terminal = false }: { terminal?: boolean }) {
-  const panel = usePainting(useCallback(() => paint(640, 288, c => {
+function terminalPanel() {
+  return paint(640, 288, c => {
     c.fillStyle = "#0c1d31";
     c.fillRect(0, 0, 640, 288);
-    c.fillStyle = terminal ? "#7efde3" : "#a298ff";
+    c.fillStyle = "#7efde3";
     c.font = "bold 62px monospace";
-    c.fillText(terminal ? ">_ Devin" : "Cloud Ops", 43, 90);
+    c.fillText(">_ Devin", 43, 90);
     c.font = "bold 38px monospace";
     c.fillStyle = "#ffda91";
-    c.fillText(terminal ? "COMMAND CONSOLE" : "AGENTS ONLINE", 43, 152);
+    c.fillText("COMMAND CONSOLE", 43, 152);
     for (let i = 0; i < 32; i++) {
       c.fillStyle = i % 7 === 0 ? "#ffca87" : "#4edce4";
       c.fillRect(45 + i * 17, 243, 11, -37 - Math.sin(i * 8) * 18);
@@ -80,7 +79,11 @@ export function Workstation({ terminal = false }: { terminal?: boolean }) {
       c.roundRect(x, 55, 21, 45, 10);
       c.fill();
     }
-  }), [terminal]));
+  });
+}
+
+export function Workstation() {
+  const panel = usePainting(terminalPanel);
   return (
     <>
       <Scenery build={workstation} />
