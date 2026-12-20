@@ -1042,6 +1042,14 @@ export class CozyRoomServer extends Server<Env> {
           // Deliver a coalesced final step before the gesture it precedes.
           if (this.eventWindow.get(sender.id)?.pendingRelay) this.flushPlayer(sender.id);
         }
+        if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
+          this.send(sender, {
+            type: "error",
+            code: "PAYLOAD_TOO_LARGE",
+            message: "Event payload exceeds 4KB limit",
+          });
+          return;
+        }
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.event === "order_served") {
           // Only the barista on duty can start a queued ticket.
           if (sender.id !== this.baristaId()) return;
@@ -1051,14 +1059,6 @@ export class CozyRoomServer extends Server<Env> {
           if (!guest || order?.source !== sharedCounter || order.phase !== "queued" || order.id !== ticket?.orderId) return;
           this.setOrder(guest, { ...order, phase: "preparing" });
           this.broadcastMessage({ type: "player_updated", player: guest });
-        }
-        if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
-          this.send(sender, {
-            type: "error",
-            code: "PAYLOAD_TOO_LARGE",
-            message: "Event payload exceeds 4KB limit",
-          });
-          return;
         }
         const event: ServerMessage = {
           type: "ns_event",
