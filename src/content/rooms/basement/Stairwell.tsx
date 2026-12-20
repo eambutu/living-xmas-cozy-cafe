@@ -1,4 +1,4 @@
-import { Scenery, type Model } from "../tavern/model";
+import { paint, Scenery, usePainting, type Model } from "@sdk";
 
 function stairs(m: Model, up: boolean) {
   const wood = up ? "#243550" : "#683b29";
@@ -24,10 +24,42 @@ function stairs(m: Model, up: boolean) {
 }
 
 const down = (m: Model) => stairs(m, false);
-const up = (m: Model) => stairs(m, true);
+function up(m: Model) {
+  stairs(m, true);
+  m.add("box", "#ae7442", [0, 3.35, 0.07], [2.97, 0.61, 0.22]);
+  for (const x of [-0.91, 0.91]) {
+    for (const z of [0.32, 0.98]) {
+      m.add("drum", "#8a96a2", [x, 0.47, z], [0.046, 0.9, 0.046]);
+      m.add("drum", "#3a4f69", [x, 0.09, z], [0.097, 0.14, 0.097]);
+    }
+    m.rod("#eda84b", [x, 0.94, 0.22], [x, 0.94, 1.03], 0.061);
+    m.add("bulb", "#ffdc91", [x, 0.94, 1.03], [0.064, 0.064, 0.064]);
+  }
+}
+
+function levelSign() {
+  return paint(840, 144, c => {
+    c.fillStyle = "#111e34";
+    c.fillRect(0, 0, 840, 144);
+    c.fillStyle = "#ffcf81";
+    c.font = "bold 79px sans-serif";
+    c.textAlign = "center";
+    c.fillText("B1 · CLOUD AGENT FACTORY", 420, 100, 792);
+  });
+}
+
 export function Hatch() {
   return <Scenery build={down} />;
 }
 export function Upstairs() {
-  return <Scenery build={up} />;
+  const sign = usePainting(levelSign);
+  return (
+    <>
+      <Scenery build={up} />
+      <mesh position={[0, 3.35, 0.19]}>
+        <planeGeometry args={[2.86, 0.5]} />
+        <meshBasicMaterial map={sign} />
+      </mesh>
+    </>
+  );
 }

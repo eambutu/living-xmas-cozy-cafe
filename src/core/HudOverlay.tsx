@@ -190,7 +190,8 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
-              <dt>Double-click</dt><dd>Recenter on empty scenery</dd>
+              <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
+              <dt>Double-click</dt><dd>Reset pan and zoom on empty scenery</dd>
               <dt>E / Q</dt><dd>Use primary / hovered target</dd>
               <dt>B</dt><dd>Open nearby object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
