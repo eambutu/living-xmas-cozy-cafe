@@ -73,7 +73,11 @@ function Tickets({ feed, pulls }: { feed: Feed; pulls: boolean }) {
               {"area" in item && item.dependsOn.map(id => {
                 const state = dependencies.get(id);
                 if (state === "done") return null;
-                return <span className="block text-[#ffb8aa]" key={id}>{state ? "Waiting on" : "Verify"} #{id}</span>;
+                const label = (state === "waiting" ? "Waiting on #" : "Verify #") + id;
+                return feed.sampleIssues ? <span className="block text-[#ffb8aa]" key={id}>{label}</span> : (
+                  <a key={id} className="block text-[#ffb8aa] hover:underline"
+                    href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">{label} ↗</a>
+                );
               })}
             </p>
           ))}
