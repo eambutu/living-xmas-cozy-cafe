@@ -7,7 +7,7 @@ import {
 } from "@sdk";
 import {
   HOST_TIMEOUT_MS, SNAP_INTERVAL_MS, WAIT_FOR_P2_MS,
-  safeDisplayName, shortName, useCabinetLobby,
+  safeDisplayName, safeStatusText, shortName, useCabinetLobby,
   type GameSnapshot, type PlayerInputEvent,
 } from "./lobby";
 import styles from "./play.module.css";
@@ -205,11 +205,14 @@ export function Play({
     const safeLives = typeof snap.lives === "number" && Number.isFinite(snap.lives)
       ? Math.max(0, Math.min(9, Math.floor(snap.lives)))
       : undefined;
+    const safeWinner = snap.winner === "p1" || snap.winner === "p2" || snap.winner === "draw"
+      ? snap.winner
+      : "";
     setHud({
       score: typeof snap.score === "number" && Number.isFinite(snap.score) ? Math.max(0, Math.floor(snap.score)) : 0,
-      status: typeof snap.status === "string" ? snap.status.slice(0, 32) : "",
+      status: safeStatusText(snap.status),
       lives: safeLives,
-      winner: typeof snap.winner === "string" ? snap.winner.slice(0, 16) : "",
+      winner: safeWinner,
     });
     if (snap.phase === "playing" || snap.phase === "paused" || snap.phase === "over") {
       setPhase(snap.phase);

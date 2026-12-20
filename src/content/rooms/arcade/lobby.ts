@@ -86,6 +86,19 @@ export function safeDisplayName(value: string): string {
   return name;
 }
 
+export function safeStatusText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const clean = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 32);
+  if (!clean) return "";
+  const folded = clean.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
+  const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
+  if (resemblesLink(folded) ||
+      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(folded)) {
+    return "";
+  }
+  return clean;
+}
+
 export function shortName(name: string, maxLen = 12): string {
   const clean = safeDisplayName(name);
   return clean.length > maxLen ? clean.slice(0, maxLen - 1) + "…" : clean;
