@@ -144,9 +144,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.repeat || e.metaKey) return;
-      const altGrSlash = e.key === "/" && e.getModifierState("AltGraph");
-      if ((e.ctrlKey || e.altKey) && !altGrSlash) return;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") {
         autoWalk.current = null;
         setActiveInteractableSlug(null);
@@ -157,9 +155,15 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if ((key === "/" || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"]')) return;
-      if (key === "/") {
-        if (e.defaultPrevented || e.isComposing || e.target instanceof HTMLInputElement) return;
+      if ((key === "enter" || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"], [role="dialog"]')) return;
+      if (key === "enter") {
+        if (
+          e.defaultPrevented ||
+          e.isComposing ||
+          e.shiftKey ||
+          (e.target instanceof HTMLElement &&
+            e.target.closest('button, a[href], summary, input, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]'))
+        ) return;
         e.preventDefault();
         chatField.current?.focus();
         return;
