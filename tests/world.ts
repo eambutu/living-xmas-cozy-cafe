@@ -9,6 +9,7 @@ declare global {
     cafeCamera: Camera;
     cafeScene: Scene;
     cafeWatchers?: Map<string, { check: RenderWatcher; matched: boolean }>;
+    cafePartyWelcomed?: boolean;
   }
 }
 
@@ -18,11 +19,22 @@ export function connectToParty(page: Page, port: number) {
     window.WebSocket = class extends WebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         const target = new URL(url);
-        if (target.pathname.startsWith("/parties/")) {
+        const isParty = target.pathname.startsWith("/parties/");
+        if (isParty) {
           target.protocol = "ws:";
           target.host = "127.0.0.1:" + port;
+          window.cafePartyWelcomed = false;
         }
         super(target, protocols);
+        if (isParty) {
+          this.addEventListener("message", (event) => {
+            try {
+              if (JSON.parse(String(event.data))?.type === "welcome") {
+                window.cafePartyWelcomed = true;
+              }
+            } catch { /* ignore non-JSON frames */ }
+          });
+        }
       }
     };
   }, port);
@@ -76,13 +88,12 @@ export async function hoverPoint(page: Page, point: Vec3) {
   return pos;
 }
 
-// Settle pointer-lean onto a 3D world point before clicking it.
+// Settle pointer-lean onto a 3D world point before clicking the canvas mesh directly.
 export async function clickPoint(page: Page, point: Vec3) {
   const canvas = page.getByTestId("world-canvas").locator("canvas");
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error("world canvas has no bounding box");
   const pos = await hoverPoint(page, point);
-  await page.mouse.click(box.x + pos.x, box.y + pos.y);
+  // Click the canvas locator directly so Playwright fails if a prompt button intercepts the mesh click.
+  await canvas.click({ position: pos });
   return pos;
 }
 
@@ -116,8 +127,11 @@ export async function watchRender(
   };
 }
 
+// Wait for PartyKit connection and the initial welcome snapshot to be applied.
 export async function waitForParty(page: Page, timeout = 15_000) {
   await expect(page.getByTitle("Connected to PartyKit")).toBeVisible({ timeout });
+  await page.waitForFunction(() => window.cafePartyWelcomed === true, undefined, { timeout });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 }
 
 export function haloOpacity(page: Page, id: string) {
