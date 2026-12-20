@@ -1,8 +1,8 @@
 import { useContext, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { AdditiveBlending, type MeshBasicMaterial } from "three";
+import { AdditiveBlending, Color, type MeshBasicMaterial } from "three";
 import { paint, usePainting } from "./model";
-import { OverheadPower, useCafeStyle } from "@sdk";
+import { OverheadPower, useCafeStyle, useWorldClock } from "@sdk";
 
 import { bay } from "./layout";
 
@@ -47,16 +47,23 @@ function reflection() {
   });
 }
 
+const moonlight = new Color("#6492ff");
+const sunlight = new Color("#ffffff");
+const apricot = new Color("#ff9c50");
+
 export function Sunlight() {
   const morning = useCafeStyle() === "morning";
+  const world = useWorldClock();
   const power = useContext(OverheadPower);
   const raysMaterial = useRef<MeshBasicMaterial>(null!);
   const panesMaterial = useRef<MeshBasicMaterial>(null!);
   useFrame(() => {
-    const moon = 1 - power.current;
-    raysMaterial.current.visible = panesMaterial.current.visible = morning || moon > 0;
-    raysMaterial.current.opacity = morning ? 0.24 : 0.16 * moon;
-    panesMaterial.current.opacity = morning ? 0.43 : 0.27 * moon;
+    const { daylight, golden, dawn } = world.current;
+    const moon = (1 - daylight) * (1 - power.current);
+    raysMaterial.current.color.copy(moonlight).lerp(sunlight, daylight).lerp(apricot, golden + dawn);
+    panesMaterial.current.color.copy(raysMaterial.current.color);
+    raysMaterial.current.opacity = 0.36 * daylight + 0.17 * golden + 0.15 * moon;
+    panesMaterial.current.opacity = 0.59 * daylight + 0.22 * golden + 0.27 * moon;
   });
   const voile = usePainting(curtains);
   const shafts = usePainting(rays);
@@ -69,14 +76,14 @@ export function Sunlight() {
           <meshBasicMaterial map={voile} opacity={0.38} transparent depthWrite={false} />
         </mesh>
       )}
-      <mesh position={[bay.x + 4.8, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
+      <mesh name="window-rays" position={[bay.x + 4.8, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
         <planeGeometry args={[20, 10.34]} />
-        <meshBasicMaterial ref={raysMaterial} map={shafts} color={morning ? "#ffffff" : "#527fff"}
+        <meshBasicMaterial ref={raysMaterial} map={shafts}
           transparent depthWrite={false} blending={AdditiveBlending} />
       </mesh>
       <mesh position={[bay.x + 4.8, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[20, 10]} />
-        <meshBasicMaterial ref={panesMaterial} map={panes} color={morning ? "#ffffff" : "#497bff"}
+        <meshBasicMaterial ref={panesMaterial} map={panes}
           transparent depthWrite={false} blending={AdditiveBlending} />
       </mesh>
     </group>

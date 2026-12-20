@@ -23,10 +23,21 @@ const plexMono = IBM_Plex_Mono({
   display: "optional",
 });
 
+const siteUrl = "https://cozytavern.club";
+const title = "Living Xmas Cozy Cafe";
+const description =
+  "An open, agent-assisted multiplayer 3D winter tavern — open a PR to expand the world.";
+
 export const metadata: Metadata = {
-  title: "Living Xmas Cozy Cafe",
-  description:
-    "An open, agent-assisted multiplayer 3D winter tavern — open a PR to expand the world.",
+  metadataBase: new URL(siteUrl),
+  title,
+  description,
+  openGraph: {
+    title,
+    description,
+    url: siteUrl,
+    siteName: "Cozy Tavern",
+  },
 };
 
 export default function RootLayout({
