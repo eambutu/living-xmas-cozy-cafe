@@ -1,6 +1,6 @@
 import { useState, type RefObject } from "react";
 import type { SpatialChatEntry } from "@/sdk/types";
-import { mentionStarts, resolveMentions } from "../../party/mentions";
+import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
 import { useWorldContext } from "./WorldProvider";
 
 export function ChatText({ message: { text, mentions } }: { message: SpatialChatEntry }) {
@@ -30,14 +30,14 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const [selected, setSelected] = useState(0);
   const before = value.slice(0, caret);
   const at = Array.from(before.matchAll(mentionStarts)).at(-1)?.index ?? -1;
-  const query = before.slice(at + 1).toLowerCase();
+  const query = foldName(before.slice(at + 1));
   const guests = Object.values(players);
-  const exact = guests.some((guest) => guest.name.toLowerCase() === query);
+  const exact = guests.some((guest) => foldName(guest.name) === query);
   const suffix = value.slice(caret).trimStart();
   const matches = [];
   if (at >= 0) {
     for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
-      if (guest.id === selfId || !guest.name.toLowerCase().startsWith(query)) continue;
+      if (guest.id === selfId || !foldName(guest.name).startsWith(query)) continue;
       const token = "@" + guest.name;
       let prefix = token + " ";
       // Keep existing text from extending a selected @Jun into @Jun Lee.
