@@ -132,6 +132,7 @@ export interface WorldContextValue {
   roomState: Record<string, Record<string, unknown>>;
   activeInteractableSlug: string | null;
   overlaySection?: string;
+  overlayStationId?: string;
   panelOnLeft: boolean;
   setActiveInteractableSlug: (slug: string | null, selection?: string | Station) => void;
   activePortalPrompt: PortalDefinition | null;
@@ -248,7 +249,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
   const [selection, setSelection] = useState<string | Station>();
   const overlaySection = typeof selection === "string" ? selection : selection?.section;
-  const stationId = typeof selection === "object" ? selection.id : undefined;
+  const overlayStationId = typeof selection === "object" ? selection.id : undefined;
   const setActiveInteractableSlug = useCallback((slug: string | null, selection?: string | Station) => {
     setSelection(selection);
     setInteraction(slug);
@@ -321,9 +322,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const updateProfile = useCallback((patch: ProfilePatch) => {
     if (patch.order && !localPlayer.current.order && pending.current) return;
-    if (patch.order?.direct && !localPlayer.current.order && stationId && patch.order.source === activeInteractableSlug) {
-      patch = { ...patch, order: { ...patch.order, stationId } };
-    }
     if (patch.outfit === undefined) return applyProfile(patch);
     // Merge the edited slot with the latest guest preferences before the
     // preview, room and storage receive the complete outfit.
@@ -332,7 +330,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const avatar = resolveAvatar(patch.avatarId ?? player.avatarId);
     const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
     applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
-  }, [applyProfile, localPlayer, pending, activeInteractableSlug, stationId]);
+  }, [applyProfile, localPlayer, pending]);
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
@@ -943,6 +941,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     candleTimes,
     activeInteractableSlug,
     overlaySection,
+    overlayStationId,
     panelOnLeft: selfPlayer.position[0] > (floor.bounds.minX + floor.bounds.maxX) / 2,
     setActiveInteractableSlug,
     activePortalPrompt,

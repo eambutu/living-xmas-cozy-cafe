@@ -96,7 +96,7 @@ function BarCounterMesh() {
   return <CoffeeBar />;
 }
 
-function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlayProps) {
+function BarCounterOverlay({ section, stationId, onClose, setWorking }: InteractableOverlayProps) {
   const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
   const station = section === "machine" ? "Espresso machine" : section === "cupboard" ? "Pastry cupboard" : null;
@@ -119,6 +119,7 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
         id: Date.now().toString(36) + "-" + selfId.slice(0, 8),
         source: NAMESPACE,
         direct: !!station,
+        stationId,
         item: item.name,
         phase: queued ? "queued" : "preparing",
       },

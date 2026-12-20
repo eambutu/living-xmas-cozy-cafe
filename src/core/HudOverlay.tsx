@@ -247,6 +247,7 @@ export function HudOverlay(props: StyleControl) {
     spatialChat,
     hearingRadius,
     overlaySection,
+    overlayStationId,
     panelOnLeft,
     activeInteractableSlug,
     setActiveInteractableSlug,
@@ -364,6 +365,7 @@ export function HudOverlay(props: StyleControl) {
               <ActiveOverlay
                 slug={activeInteractable.slug}
                 section={overlaySection}
+                stationId={overlayStationId}
                 setWorking={activeInteractable.workstation ? (working) => setWorking(activeInteractable, working) : undefined}
                 onClose={() => setActiveInteractableSlug(null)}
               />

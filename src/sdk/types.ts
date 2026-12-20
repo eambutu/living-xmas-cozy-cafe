@@ -106,6 +106,8 @@ export interface InteractableComponentProps {
 export interface InteractableOverlayProps {
   slug: string;
   section?: string;
+  /** Pass through to direct orders so the camera frames the selected station. */
+  stationId?: string;
   /** Enter this interactable's workstation, or return to the last safe approach. */
   setWorking?: (working: boolean) => void;
   onClose: () => void;
