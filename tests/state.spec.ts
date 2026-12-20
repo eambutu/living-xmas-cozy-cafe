@@ -59,6 +59,59 @@ test("state rejects malformed, unversioned, invalid ink and oversized writes", a
   expect((await (await request.get(url)).json()).version).toBeNull();
 });
 
+test("the guestbook only accepts one new page on top of the stored book", async ({ request }) => {
+  const url = "/api/state/guestbook/entries";
+  const read = async () => (await request.get(url)).json();
+  const put = (value: unknown, version: string | null) => request.put(url, { data: { value, version } });
+  const page = (message: string) => ({
+    id: randomUUID(), authorId: randomUUID(), name: "Pip", message, timestamp: Date.now(),
+  });
+  type Book = { entries: { id: string; message: string }[]; totalSigned: number };
+  const sign = async (state: { value: Book | null; version: string | null }, message: string) => {
+    const entries = state.value?.entries ?? [];
+    const response = await put({
+      entries: [page(message), ...entries].slice(0, 40), totalSigned: (state.value?.totalSigned ?? 0) + 1,
+    }, state.version);
+    expect(response.status()).toBe(200);
+    return response.json();
+  };
+  let state = await sign(await read(), "First");
+  state = await sign(state, "Second");
+  const { entries, totalSigned } = state.value as Book;
+  expect(entries.slice(0, 2).map(entry => entry.message)).toEqual(["Second", "First"]);
+
+  const forgeries = [
+    { entries: [], totalSigned: 0 },
+    { entries: [], totalSigned },
+    { entries: [...entries].reverse(), totalSigned },
+    { entries: [page("Forged"), ...entries.slice(1)], totalSigned: totalSigned + 1 },
+    { entries: [page("Edited"), { ...entries[0], message: "Rewritten" }, ...entries.slice(1)].slice(0, 40), totalSigned: totalSigned + 1 },
+    { entries: [page("Skip"), ...entries].slice(0, 40), totalSigned: totalSigned + 2 },
+    { entries: [page("One"), page("Two"), ...entries].slice(0, 40), totalSigned: totalSigned + 2 },
+    { entries: [entries[0], ...entries].slice(0, 40), totalSigned: totalSigned + 1 },
+  ];
+  for (const forged of forgeries) {
+    expect((await put(forged, state.version)).status()).toBe(400);
+  }
+  expect((await put({ entries: [page("Stale"), ...entries].slice(0, 40), totalSigned: totalSigned + 1 }, null)).status()).toBe(409);
+  expect(await read()).toEqual(state);
+  await sign(state, "Third");
+});
+
+test("shared counters only advance by one from the stored count", async ({ request }) => {
+  for (const [namespace, field] of [["cafe-cat", "totalPets"], ["bar-counter", "totalServed"]]) {
+    const url = `/api/state/${namespace}/stats`;
+    const state = await (await request.get(url)).json();
+    const count: number = state.value?.[field] ?? 0;
+    for (const forged of [0, count, count + 2, Number.MAX_SAFE_INTEGER]) {
+      expect((await request.put(url, { data: { value: { [field]: forged }, version: state.version } })).status()).toBe(400);
+    }
+    const next = await request.put(url, { data: { value: { [field]: count + 1 }, version: state.version } });
+    expect(next.status()).toBe(200);
+    expect((await next.json()).value).toEqual({ [field]: count + 1 });
+  }
+});
+
 async function openBook(page: Page, url: string, note: string, failFirst = false) {
   await page.routeWebSocket("**/parties/**", () => {});
   await page.route("**/api/state/guestbook/entries", async route => {
