@@ -126,11 +126,15 @@ test("a deep link, corner walk and seated room change land at spawn on the first
   await switchTo(tavern);
   await checkSpawn(tavern);
 
+  // Approach the bar stools. The diagonal toward the bistro table
+  // also puts the guestbook candle in reach of E.
   await page.keyboard.down("d");
-  await page.keyboard.down("s");
-  await expect(page.getByRole("button", { name: /Sit/ })).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.down("w");
+  const sit = page.getByRole("button", { name: "Sit", exact: true });
+  await expect(sit).toBeVisible({ timeout: 15_000 });
+  await expect(sit).toHaveAttribute("aria-keyshortcuts", "E");
   await page.keyboard.up("d");
-  await page.keyboard.up("s");
+  await page.keyboard.up("w");
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
   await switchTo(arcade);
