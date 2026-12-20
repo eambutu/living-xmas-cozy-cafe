@@ -10,9 +10,15 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object";
 }
 
+// Screen public titles before they reach either the canvas or the menu.
+const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy now|promo code|free crypto|online casino|limited time offer)\b/i;
+const adult = /\b(?:nsfw|xxx|porn(?:ography)?|onlyfans|nudes?|adult content)\b/i;
+
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
   const { number, state, user, updated_at } = row;
   const title = clean(row.title, 256);
+  const normalized = title.normalize("NFKC");
+  if (promotion.test(normalized) || adult.test(normalized)) return null;
   if (!title || typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
       (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
     return null;
