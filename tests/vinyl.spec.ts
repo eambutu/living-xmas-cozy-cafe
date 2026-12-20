@@ -76,9 +76,12 @@ test("music box keeps scheduling after close and the HUD controls only my audio"
   await expect.poll(notes).toBeGreaterThan(atMute);
   await expect(volume).toHaveValue("42");
   await mute.click();
+  await volume.press("ArrowLeft");
+  await expect(volume).toHaveValue("41");
+  await expect(pill.getByRole("button", { name: "Unmute record player" })).toBeVisible();
   await volume.press("ArrowRight");
   await expect(mute).toBeVisible();
-  await expect(volume).toHaveValue("43");
+  await expect(volume).toHaveValue("42");
   await player.getByRole("button", { name: "Pause" }).click();
   await expect(pill).toHaveCount(0);
   expect(await page.evaluate(() => window.vinylContext?.state)).toBe("running");
