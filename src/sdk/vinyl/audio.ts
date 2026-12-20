@@ -299,15 +299,14 @@ export class CozyVinylAudioEngine {
   private timer: ReturnType<typeof setInterval> | null = null;
   private activeOscillators = new Set<OscillatorNode>();
   private currentTrack: TrackDefinition = TRACKS[0];
-  private volume = 0.25;
+  private volume = 0;
   private isRunning = false;
   private loopStartTime = 0;
   private lastScheduledBeat = -0.001;
 
   /** Scale user slider (0..1) to a gentle, cozy ceiling so audio is never jarring. */
   private computeGain(): number {
-    const clamped = Math.max(0, Math.min(1, this.volume));
-    return clamped * 0.24;
+    return this.volume * 0.24;
   }
 
   private ensureContext(): AudioContext | null {
@@ -348,8 +347,7 @@ export class CozyVinylAudioEngine {
     }
   }
 
-  public start(track: TrackDefinition, volume: number): void {
-    this.volume = Math.max(0, Math.min(1, volume));
+  public start(track: TrackDefinition): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -367,8 +365,6 @@ export class CozyVinylAudioEngine {
               : 1500;
       this.filterNode.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.05);
     }
-
-    this.setVolume(this.volume);
 
     if (ctx.state === "suspended") {
       void ctx.resume().then(() => {
