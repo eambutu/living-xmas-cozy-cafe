@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
   defineInteractable, MenuAction, MenuRule, MenuSheet, useEmitRoomEvent, useRoomEvent, useCozySfx,
-  useWorldFeed, isConsoleCommand, type ConsoleCommand, type InteractableOverlayProps,
+  repoUrl, useWorldFeed, isConsoleCommand, type ConsoleCommand, type InteractableOverlayProps,
+  paint, Scenery, usePainting, type Model,
 } from "@sdk";
 import { Workstation, desks } from "../../rooms/basement/Pods";
-import { paint, Scenery, usePainting, type Model } from "../../rooms/tavern/model";
+import { factory, feedSource, stages, type Feed, type Stage } from "../world-feed/factory";
+import "./terminal.css";
 
 const commands: Record<ConsoleCommand, [string, string]> = {
   status: ["SYSTEM OK", "All paws on deck."],
@@ -22,43 +24,179 @@ const commands: Record<ConsoleCommand, [string, string]> = {
   "git blame": ["SANTA", "Co-authored by nine reindeer. Rudolph handled the red status LEDs."],
 };
 
+const groups = {
+  Factory: ["help", "status", "prs", "roadmap", "factory", "clear"],
+  Fun: ["agents", "ship", "coffee", "cozy", "credits"],
+};
+const pipeline = [
+  ["Issue", "Propose a feature and resolve its dependencies."],
+  ["Agent PR", "A cloud agent builds the change and opens a PR."],
+  ["CI + Devin Review", "Guardrails check the build, content and WebGL. Devin reviews the code."],
+  ["Auto-Merge", "Eligible content PRs merge when checks and approvals pass."],
+  ["Vercel", "The next deployment brings the update into the café."],
+];
+
+function Telemetry({ feed }: { feed: Feed }) {
+  const { lanes } = factory(feed);
+  return (
+    <>
+      <p className="mb-2 text-[#abefdf]">Factory health · {feedSource(feed)}</p>
+      <dl className="grid grid-cols-5 gap-1 text-center">
+        {stages.map(stage => (
+          <div key={stage} className="flex flex-col-reverse justify-end gap-1 rounded bg-[#244059] py-2">
+            <dt className="text-[11px] leading-tight">{stage === "In Progress" ? "Active" : stage}</dt>
+            <dd className="text-lg leading-none font-bold text-[#89ffea]">{lanes[stage].length}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2">{lanes.Blocked.length ? "Check dependencies with roadmap." : "No dependency holds in this feed."}</p>
+    </>
+  );
+}
+
+function Tickets({ feed, pulls }: { feed: Feed; pulls: boolean }) {
+  const { lanes, dependencies } = factory(feed);
+  const selected: Stage[] = pulls ? ["In Review", "Shipped"] : ["Queued", "Blocked", "In Progress"];
+  return (
+    <>
+      <p className="text-[#9dcbeb]">{feedSource(feed)}</p>
+      {selected.map(stage => (
+        <div className="mt-2" key={stage}>
+          <strong className="text-[#89ffea]">{stage} · {lanes[stage].length}</strong>
+          {lanes[stage].map(item => (
+            <p key={item.number} className="mt-1">
+              {!pulls && feed.sampleIssues ? <>#{item.number} {item.title}</> : (
+                <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                  <span className="text-[#ffd393]">#{item.number}</span> {item.title} ↗
+                </a>
+              )}
+              {"area" in item && item.dependsOn.map(id => {
+                const state = dependencies.get(id);
+                if (state === "done") return null;
+                const label = (state === "waiting" ? "Waiting on #" : "Verify #") + id;
+                return feed.sampleIssues ? <span className="block text-[#ffb8aa]" key={id}>{label}</span> : (
+                  <a key={id} className="block text-[#ffb8aa] hover:underline"
+                    href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">{label} ↗</a>
+                );
+              })}
+            </p>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function reply(command: string, feed: Feed) {
+  switch (command) {
+    case "help":
+      return <>
+        <p><b>Factory</b> · status, prs, roadmap, factory</p>
+        <p><b>Shell</b> · help, clear, ↑ ↓ history</p>
+        <p><b>Fun</b> · {groups.Fun.join(", ")}, sudo coffee, meow, git blame</p>
+      </>;
+    case "status": return <Telemetry feed={feed} />;
+    case "prs": return <Tickets feed={feed} pulls />;
+    case "roadmap": return <Tickets feed={feed} pulls={false} />;
+    case "factory":
+      return pipeline.map(([step, detail], index) => (
+        <p key={step} className="mb-1"><b className="text-[#89ffea]">{index + 1}. {step}</b> · {detail}</p>
+      ));
+    default:
+      if (isConsoleCommand(command)) return commands[command][1];
+      return "Unknown command. Try help for the list.";
+  }
+}
+
+type Entry = { id: number; command: string; output: ReactNode };
+
 function Terminal({ onClose }: InteractableOverlayProps) {
   const { playConsoleClick } = useCozySfx();
   const feed = useWorldFeed();
   const emit = useEmitRoomEvent("devin-console");
-  const [input, setInput] = useState("");
-  const [reply, setReply] = useState("Devin online. Pick a command or type one below.");
+  const screen = useRef<HTMLDivElement>(null);
+  const nextId = useRef(1);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [history, setHistory] = useState<string[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const [draft, setDraft] = useState("");
+  const input = cursor ? history[cursor - 1] : draft;
+
+  useEffect(() => {
+    const element = screen.current;
+    // Keep the command visible at the start of a long listing.
+    if (element && element.lastElementChild instanceof HTMLElement) {
+      element.scrollTop = element.lastElementChild.offsetTop;
+    }
+  }, [entries]);
+
   function run(text: string) {
     const command = text.trim().toLowerCase();
-    setInput("");
+    if (!command) return;
     playConsoleClick();
-    if (!isConsoleCommand(command)) {
-      setReply("Command unknown. Try coffee for a hint.");
+    setCursor(0);
+    setDraft("");
+    setHistory(previous => [command, ...previous].slice(0, 15));
+    if (command === "clear") {
+      setEntries([]);
       return;
     }
-    emit("celebrate", command);
-    const pulls = feed.pulls.length + (feed.samplePulls ? " archived PRs" : " recent PRs");
-    const issues = feed.issues.length + (feed.sampleIssues ? " sample roadmap items" : " roadmap items");
-    const extra = command === "status" ? " " + pulls + " · " + issues + "." : "";
-    setReply(commands[command][1] + extra);
+    if (isConsoleCommand(command)) emit("celebrate", command);
+    const entry = { id: nextId.current++, command, output: reply(command, feed) };
+    setEntries(previous => [...previous.slice(-14), entry]);
   }
+
   return (
     <MenuSheet title="Devin Command Console" eyebrow="Cloud agents · B1" onClose={onClose}>
-      <div className="rounded bg-[#102438] p-4 font-mono text-sm text-[#aaffea] shadow-inner">
-        <div className="mb-2 text-xs text-[#ffc477]">devin@hearth-and-mug ~ $</div>
-        <p role="status">{reply}</p>
+      <div className="rounded-md border-2 border-[#513828] bg-[#0d2234] font-mono text-[13px] leading-relaxed text-[#dfedf8] shadow-inner">
+        <div className="flex flex-wrap justify-between gap-x-2 border-b border-[#39546b] bg-[#183348] px-3 py-2 text-xs">
+          <span className="text-[#89ffea]">● devin@hearth-and-mug</span>
+          <span>↑ ↓ history</span>
+        </div>
+        <div ref={screen} role="status" aria-atomic="false" tabIndex={0}
+          className="relative h-[clamp(160px,28dvh,280px)] overflow-y-auto overscroll-contain px-3 pb-3 [scrollbar-width:thin]">
+          {!history.length && <div className="pt-3">
+            <p className="mb-2 text-[#ffd393]">Welcome to the software factory.</p>
+            <Telemetry feed={feed} />
+            <p className="mt-2">Type help for commands or coffee for a break.</p>
+          </div>}
+          {entries.map(entry => (
+            <div key={entry.id} className="pt-3">
+              <p className="font-bold text-[#ffd393]">~ $ {entry.command}</p>
+              {entry.output}
+            </div>
+          ))}
+        </div>
+        <form className="flex items-center gap-2 border-t border-[#39546b] p-2 pl-3"
+          onSubmit={event => { event.preventDefault(); run(input); }}>
+          <span aria-hidden="true" className="text-[#89ffea]">$</span>
+          <input aria-label="Devin command" placeholder="Enter command" value={input} maxLength={40}
+            className="min-w-0 flex-1 p-1 text-base placeholder:text-[#a7bed0]"
+            autoComplete="off" autoCapitalize="off" spellCheck={false}
+            onChange={event => { setDraft(event.target.value); setCursor(0); }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              const step = event.key === "ArrowUp" ? 1 : -1;
+              setCursor(previous => Math.max(0, Math.min(history.length, previous + step)));
+            }} />
+          <MenuAction type="submit">Run</MenuAction>
+        </form>
       </div>
-      <MenuRule>Quick commands</MenuRule>
-      <div className="grid grid-cols-3 gap-2">
-        {["status", "agents", "ship", "coffee", "cozy", "credits"].map(command => (
-          <button className="menu-key font-mono" key={command} onClick={() => run(command)}>{command}</button>
-        ))}
-      </div>
-      <form className="menu-bar mt-4" onSubmit={e => { e.preventDefault(); run(input); }}>
-        <input aria-label="Devin command" placeholder="Enter command" value={input} maxLength={40}
-          autoComplete="off" spellCheck={false} onChange={e => setInput(e.target.value)} />
-        <MenuAction type="submit">Run</MenuAction>
-      </form>
+      {Object.entries(groups).map(([name, keys]) => (
+        <div key={name}>
+          <MenuRule>{name}</MenuRule>
+          <div className="flex flex-wrap gap-1.5">
+            {keys.map(command => (
+              <button className="menu-key font-mono" key={command} onClick={() => run(command)}>{command}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <a className="menu-row mt-2 font-bold text-[#1b483b] hover:underline"
+        href={repoUrl} target="_blank" rel="noopener noreferrer">Point your agent at the repo →</a>
+      <p className="menu-note">Pick up a starter prompt at the left workstation.</p>
     </MenuSheet>
   );
 }
@@ -118,7 +256,7 @@ function Console() {
     const robot = orb.current;
     const ease = 1 - Math.exp(-delta * 5);
     // Float toward the aisle so the command sheet doesn't conceal the reply.
-    robot.position.x += ((reaction ? -1.96 : 0) - robot.position.x) * ease;
+    robot.position.x += ((reaction ? -2.85 : 0) - robot.position.x) * ease;
     robot.position.z += ((reaction ? 1.24 : 0) - robot.position.z) * ease;
     robot.position.y = 3.06 + Math.sin(t * 1.92) * 0.107;
     robot.rotation.y = 0.3 + Math.sin(t * 0.84) * 0.225;
@@ -128,7 +266,7 @@ function Console() {
   });
   return (
     <group rotation-y={desks[1].rotationY}>
-      <Workstation terminal />
+      <Workstation />
       <group ref={orb}>
         <Scenery build={companion} />
         {reaction && <Reaction command={reaction.command} />}

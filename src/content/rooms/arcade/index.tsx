@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, RoomPropTarget, useCozySfx, useRoomLighting, WallLightSwitch, type Seat } from "@sdk";
+import { defineRoom, useRoomLighting, WallLightSwitch, type Seat } from "@sdk";
 import {
   createArcadeFloorTexture,
   createArcadeRugTexture,
@@ -37,160 +37,6 @@ function useManagedTexture(factory: () => THREE.CanvasTexture) {
   const texture = useMemo(factory, [factory]);
   useEffect(() => () => texture.dispose(), [texture]);
   return texture;
-}
-
-interface ArcadeCabinetProps {
-  index: number;
-  bodyColor: string;
-  screenColor: string;
-  marqueeColor: string;
-}
-
-function ArcadeCabinet({
-  index,
-  bodyColor,
-  screenColor,
-  marqueeColor,
-}: ArcadeCabinetProps) {
-  const screenMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const joystick = useRef<THREE.Group>(null);
-  const pulse = useRef(0);
-  const { playCoinBeep } = useCozySfx();
-
-  useFrame(({ clock }, delta) => {
-    if (!screenMatRef.current || !joystick.current) return;
-    const t = clock.getElapsedTime();
-    pulse.current = Math.max(0, pulse.current - delta * 1.6);
-    joystick.current.rotation.z = 0.55 * pulse.current * Math.sin(3 * Math.PI * pulse.current);
-    screenMatRef.current.emissiveIntensity =
-      0.85 + Math.sin(t * 1.4 + index * 1.3) * 0.12 + pulse.current * 0.65;
-  });
-
-  return (
-    <RoomPropTarget
-      id={"cabinet-" + index} position={[cabinetXs[index], 0, -5.7]}
-      label="Insert coin" interactionRadius={1.9}
-      cue={{ anchor: [0, 2.36, 0.3], radii: [0.78, 0.86] }}
-      onInteract={() => {
-        pulse.current = 1;
-        playCoinBeep();
-      }}
-    >
-      {/* Walnut & themed body base */}
-      <mesh position={[0, 0.52, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.96, 1.04, 0.86]} />
-        <meshStandardMaterial color={bodyColor} roughness={0.78} />
-      </mesh>
-
-      {/* Upper cabinet housing */}
-      <mesh position={[0, 1.5, -0.08]} castShadow receiveShadow>
-        <boxGeometry args={[0.96, 0.96, 0.7]} />
-        <meshStandardMaterial color={bodyColor} roughness={0.78} />
-      </mesh>
-
-      {/* Warm walnut side cheeks with bronze edge molding */}
-      {([-0.5, 0.5] as const).map((x, idx) => (
-        <group key={idx} position={[x, 1.02, -0.02]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.06, 2.04, 0.88]} />
-            <meshStandardMaterial color={WALNUT} roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 0, 0.445]}>
-            <boxGeometry args={[0.065, 2.02, 0.03]} />
-            <meshStandardMaterial color={BRONZE} roughness={0.45} metalness={0.35} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Control deck with warm chestnut wrist rest */}
-      <mesh position={[0, 1.04, 0.34]} rotation={[0.18, 0, 0]} castShadow>
-        <boxGeometry args={[0.94, 0.12, 0.44]} />
-        <meshStandardMaterial color="#2b1e19" roughness={0.72} />
-      </mesh>
-      <mesh position={[0, 1.01, 0.55]} castShadow>
-        <boxGeometry args={[0.94, 0.11, 0.07]} />
-        <meshStandardMaterial color={CHESTNUT} roughness={0.75} />
-      </mesh>
-
-      {/* Brass-shaft joystick */}
-      <group ref={joystick} position={[-0.22, 1.14, 0.37]}>
-        <mesh position={[0, 0.045, 0]}>
-          <cylinderGeometry args={[0.015, 0.015, 0.09, 8]} />
-          <meshStandardMaterial color={BRONZE} metalness={0.5} roughness={0.3} />
-        </mesh>
-        <mesh position={[0, 0.105, 0]}>
-          <sphereGeometry args={[0.04, 8, 8]} />
-          <meshStandardMaterial color="#c9493b" roughness={0.4} />
-        </mesh>
-      </group>
-
-      {/* Tactile arcade buttons */}
-      {(
-        [
-          [0.08, "#fcd34d"],
-          [0.2, "#7dd3fc"],
-          [0.32, "#86efac"],
-        ] as const
-      ).map(([bx, color], idx) => (
-        <mesh key={idx} position={[bx, 1.11, 0.38]}>
-          <cylinderGeometry args={[0.033, 0.037, 0.032, 8]} />
-          <meshStandardMaterial
-            color={color}
-            emissive={color}
-            emissiveIntensity={0.4}
-            roughness={0.4}
-          />
-        </mesh>
-      ))}
-
-      {/* Recessed CRT bezel & glowing screen */}
-      <mesh position={[0, 1.48, 0.28]} rotation={[-0.22, 0, 0]}>
-        <boxGeometry args={[0.82, 0.64, 0.05]} />
-        <meshStandardMaterial color="#1f1612" roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 1.48, 0.312]} rotation={[-0.22, 0, 0]}>
-        <planeGeometry args={[0.7, 0.52]} />
-        <meshStandardMaterial
-          ref={screenMatRef}
-          color={screenColor}
-          emissive={screenColor}
-          emissiveIntensity={0.85}
-          roughness={0.25}
-        />
-      </mesh>
-
-      {/* Illuminated marquee header framed in walnut */}
-      <mesh position={[0, 1.94, 0.25]} castShadow>
-        <boxGeometry args={[0.98, 0.26, 0.2]} />
-        <meshStandardMaterial color={WALNUT} roughness={0.78} />
-      </mesh>
-      <mesh position={[0, 1.94, 0.355]}>
-        <planeGeometry args={[0.86, 0.18]} />
-        <meshStandardMaterial
-          color={marqueeColor}
-          emissive={marqueeColor}
-          emissiveIntensity={0.95}
-          roughness={0.3}
-        />
-      </mesh>
-
-      {/* Brass-accent coin door */}
-      <mesh position={[0, 0.45, 0.44]}>
-        <boxGeometry args={[0.4, 0.44, 0.03]} />
-        <meshStandardMaterial color="#2c1d17" metalness={0.3} roughness={0.6} />
-      </mesh>
-      {([-0.075, 0.075] as const).map((cx, idx) => (
-        <mesh key={idx} position={[cx, 0.5, 0.46]}>
-          <boxGeometry args={[0.06, 0.085, 0.02]} />
-          <meshStandardMaterial
-            color="#ffb85c"
-            emissive="#f59e0b"
-            emissiveIntensity={0.95}
-          />
-        </mesh>
-      ))}
-    </RoomPropTarget>
-  );
 }
 
 function WinterClawMachine({
@@ -824,10 +670,11 @@ function BackroomArcadeRoom() {
 
   return (
     <group>
-      {/* Warm herringbone parquet floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
-        <planeGeometry args={[18, 18]} />
-        <meshStandardMaterial map={floorTexture} roughness={0.74} />
+      {/* Continue the open-front set past wide, panned phone views from
+          the sofa. Keep the parquet and brick scale in the playable area. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 20]} receiveShadow>
+        <planeGeometry args={[18, 54]} />
+        <meshStandardMaterial map={floorTexture} map-wrapT={THREE.MirroredRepeatWrapping} map-repeat-y={3} roughness={0.74} />
       </mesh>
 
       {/* Woven Japanese geometric rug under lounge seating */}
@@ -850,25 +697,29 @@ function BackroomArcadeRoom() {
         <meshStandardMaterial color={INDIGO} roughness={0.95} />
       </mesh>
 
-      {/* Tall 8m warm plaster-brick walls (matching tavern height for fov=27 camera) */}
-      <mesh position={[0, 4, -7]} receiveShadow>
-        <planeGeometry args={[16, 8]} />
-        <meshStandardMaterial map={wallTexture} roughness={0.9} />
+      {/* All three walls share one repeating plaster-brick texture. */}
+      <mesh position={[0, 12, -7]} receiveShadow>
+        <planeGeometry args={[48, 24]} />
+        <meshStandardMaterial
+          map={wallTexture} map-repeat={[3, 3]}
+          map-wrapS={THREE.RepeatWrapping} map-wrapT={THREE.MirroredRepeatWrapping}
+          roughness={0.9}
+        />
       </mesh>
       <mesh
-        position={[-8, 4, 3]}
+        position={[-8, 12, 23]}
         rotation={[0, Math.PI / 2, 0]}
         receiveShadow
       >
-        <planeGeometry args={[20, 8]} />
+        <planeGeometry args={[60, 24]} />
         <meshStandardMaterial map={wallTexture} roughness={0.9} />
       </mesh>
       <mesh
-        position={[8, 4, 3]}
+        position={[8, 12, 23]}
         rotation={[0, -Math.PI / 2, 0]}
         receiveShadow
       >
-        <planeGeometry args={[20, 8]} />
+        <planeGeometry args={[60, 24]} />
         <meshStandardMaterial map={wallTexture} roughness={0.9} />
       </mesh>
 
@@ -924,32 +775,6 @@ function BackroomArcadeRoom() {
       {/* Split noren curtain & slatted mat framing the Tavern return portal */}
       <TavernDoorNoren />
       <WallLightSwitch position={[-7.9, 1.84, -0.2]} rotationY={Math.PI / 2} />
-
-      {/* 4 Japanese winter cafe themed retro arcade cabinets */}
-      <ArcadeCabinet
-        index={0}
-        bodyColor="#466350"
-        screenColor="#5eead4"
-        marqueeColor="#fcd34d"
-      />
-      <ArcadeCabinet
-        index={1}
-        bodyColor="#a63d32"
-        screenColor="#fbbf24"
-        marqueeColor="#fb923c"
-      />
-      <ArcadeCabinet
-        index={2}
-        bodyColor={INDIGO}
-        screenColor="#7dd3fc"
-        marqueeColor="#fde68a"
-      />
-      <ArcadeCabinet
-        index={3}
-        bodyColor={CHESTNUT}
-        screenColor="#f9a8d4"
-        marqueeColor="#f59e0b"
-      />
 
       {/* Winter prize claw machine & token changer */}
       <WinterClawMachine position={[6.1, 0, -5.0]} rotationY={-Math.PI / 5} />
