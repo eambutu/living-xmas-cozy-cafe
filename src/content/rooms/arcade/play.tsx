@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   MenuAction, MenuRule, MenuSheet, useCozySfx, usePersistentState, useWorld,
   type InteractableOverlayProps,
@@ -50,6 +50,21 @@ function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
   return leaders;
 }
 
+// A write may fail after the sheet unmounts. Keep the retry list scoped
+// to the cabinet for the life of this page, including fast reopens.
+const unsavedByCabinet = new Map<string, ScoreEntry[]>();
+const listeners = new Set<() => void>();
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => { listeners.delete(notify); };
+}
+
+function setRetries(slug: string, entries: ScoreEntry[]) {
+  if (entries.length) unsavedByCabinet.set(slug, entries);
+  else unsavedByCabinet.delete(slug);
+  for (const notify of listeners) notify();
+}
+
 const keys = new Map<string, Direction>([
   ["a", "left"], ["arrowleft", "left"], ["d", "right"], ["arrowright", "right"],
   ["w", "up"], ["arrowup", "up"], ["s", "down"], ["arrowdown", "down"],
@@ -73,11 +88,11 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
   const sfx = useCozySfx();
   const board = usePersistentState<ScoreEntry[]>(slug, "highscores", []);
   const leaders = topFive(board.value);
-  const [unsaved, setUnsaved] = useState<ScoreEntry[]>([]);
+  const unsaved = useSyncExternalStore(subscribe, () => unsavedByCabinet.get(slug), () => undefined);
 
   async function submit(entries: ScoreEntry[]) {
     const saved = await board.save(current => topFive(current, entries));
-    if (!saved) setUnsaved(previous => topFive(previous, entries));
+    if (!saved) setRetries(slug, topFive(unsavedByCabinet.get(slug) ?? [], entries));
   }
 
   // Keep a running round independent of profile, mute and KV rerenders.
@@ -239,9 +254,9 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
         </div>
       ))}
       {!leaders.length && !board.error && <p className="menu-aside">{board.loading ? "Loading…" : "Be first on the board."}</p>}
-      {unsaved.length > 0 ? (
+      {unsaved ? (
         <button type="button" className="menu-key" disabled={board.saving} onClick={() => {
-          setUnsaved([]);
+          setRetries(slug, []);
           void submit(unsaved);
         }}>Retry saving score</button>
       ) : board.error && <button type="button" className="menu-key" onClick={board.refresh}>Reload scores</button>}
