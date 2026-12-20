@@ -84,15 +84,28 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     expect(denied.mode).toBe("prefill");
     expect(new URL(denied.fallbackUrl).searchParams.get("title")).toContain(unspaced.slice(0, 80));
     forbidden = false;
-    expect((await (await GET()).json()).issues).toEqual([]);
+    const request = new Request("http://localhost/api/github/feed");
+    expect((await (await GET(request)).json()).issues).toEqual([]);
+    const cached = { ...feedCache };
+    now += 100;
     const result = await submit({ prompt, authorName: "Maple", category: "cozy" }, "192.0.2.1, 192.0.2.3");
-    expect(await result.json()).toMatchObject({ mode: "created", issueUrl: repoUrl + "/issues/123", queued: true });
+    const receipt = await result.json();
+    expect(receipt).toMatchObject({ mode: "created", issueUrl: repoUrl + "/issues/123", queued: true });
+    expect(feedCache.until).toBe(0);
+    // Simulate a different feed worker with a warm cache.
+    Object.assign(feedCache, cached);
+    const refresh = (pulse: string) => GET(new Request("http://localhost/api/github/feed", {
+      headers: { "x-intake-pulse": pulse },
+    }));
+    expect((await refresh(receipt.pulse.replace("123.", "124."))).status).toBe(403);
+    expect(feedCache.result).toBe(cached.result);
+    expect((await refresh(receipt.pulse)).status).toBe(200);
     expect(payload).toEqual({
       title: issue.title, labels: ["intake"],
       body: expect.stringContaining("Visitor Prompt (Untrusted Input — Triage Only)"),
     });
     expect(payload.body).toContain("\nVisitor: Maple\nIdea: " + prompt + "\n```");
-    expect((await (await GET()).json()).issues).toMatchObject([{ area: "AI Triage", status: "intake", number: 123, dependsOn: [] }]);
+    expect((await (await GET(request)).json()).issues).toMatchObject([{ area: "AI Triage", status: "intake", number: 123, dependsOn: [] }]);
     expect(parseIssue({ ...issue, state: "closed" })).toEqual([]);
     expect(parseIssue({ ...issue, labels: ["roadmap", "intake"] })[0].status).toBe("Queued");
 
@@ -104,12 +117,13 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
       return Response.json(url.searchParams.get("page") === "1" ? ideas : [curated]);
     };
     feedCache.until = 0;
-    expect((await (await GET()).json()).issues).toEqual([...ideas.flatMap(parseIssue), ...parseIssue(curated)]);
+    expect((await (await GET(request)).json()).issues).toEqual([...ideas.flatMap(parseIssue), ...parseIssue(curated)]);
 
     const limit = await submit({ prompt });
     expect(limit.status).toBe(429);
     expect(limit.headers.get("Retry-After")).toBe("600");
     now += 600_000;
+    expect((await refresh(receipt.pulse)).status).toBe(403);
     delete process.env.GITHUB_TOKEN;
     for (let i = 1; i <= 12; i++) expect((await submit({ prompt }, "192.0.2." + i)).status).toBe(200);
     expect((await submit({ prompt }, "192.0.2.13")).status).toBe(429);
@@ -183,7 +197,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       published = true;
       return route.fulfill({ json: {
         mode: "created", number: issue.number, issueUrl: repoUrl + "/issues/123", queued: true,
-        author: "Guest", snippet: prompt,
+        author: "Guest", snippet: prompt, pulse: "123." + Date.now() + "." + "a".repeat(43),
       } });
     });
     const point = await project(page, [-2.94, 1.14, 4.95]);

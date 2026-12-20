@@ -47,7 +47,7 @@ function Prompt({ onClose }: InteractableOverlayProps) {
       const receipt = await submitIdea({ prompt: prompt.trim(), category });
       setResult(receipt);
       if (receipt.mode === "created" && receipt.queued) {
-        emit("pulse", { number: receipt.number, author: receipt.author, snippet: receipt.snippet });
+        emit("pulse", { pulse: receipt.pulse, author: receipt.author, snippet: receipt.snippet });
       }
       playSoftChime();
     } catch (reason) {

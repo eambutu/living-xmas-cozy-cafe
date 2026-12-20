@@ -8,27 +8,34 @@ let lastPulse = -Infinity;
 let revision = 0;
 
 // A room event alone cannot prove that GitHub accepted an idea.
-export async function confirmIntake(number: number) {
-  if (!Number.isSafeInteger(number) || number < 1 || performance.now() - lastPulse < 1000) return false;
+export async function confirmIntake(pulse: string) {
+  if (typeof pulse !== "string" || !/^\d{1,16}\.\d{13}\.[\w-]{43}$/.test(pulse)) return false;
+  const number = Number(pulse.split(".")[0]);
+  if (performance.now() - lastPulse < 5000) return false;
   if (!feed.sampleIssues && feed.issues.some(item => item.number === number)) return false;
   lastPulse = performance.now();
-  await refresh();
-  return !feed.sampleIssues && feed.issues.some(item => item.number === number && item.status === "intake");
+  return refresh(pulse);
 }
 
-async function refresh() {
-  const request = ++revision;
+async function refresh(pulse?: string) {
+  const request = revision;
   let next = sampleFeed;
   try {
-    const response = await fetch("/api/github/feed", { signal: AbortSignal.timeout(8000) });
+    const response = await fetch("/api/github/feed", {
+      headers: pulse ? { "x-intake-pulse": pulse } : undefined,
+      signal: AbortSignal.timeout(8000),
+    });
     if (!response.ok) throw new Error("Feed unavailable");
     next = await response.json() as WorldFeed;
   } catch {
+    if (pulse) return false;
     // Use the local archive while GitHub is unavailable.
   }
-  if (request !== revision) return;
+  if (!pulse && request !== revision) return false;
+  revision++;
   feed = next;
   listeners.forEach(notify => notify());
+  return true;
 }
 
 function subscribe(notify: () => void) {

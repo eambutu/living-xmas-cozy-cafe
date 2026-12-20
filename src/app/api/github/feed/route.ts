@@ -1,6 +1,7 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { parseIssue, parsePull } from "./parse";
 import { feedCache } from "./cache";
+import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
 
@@ -77,7 +78,13 @@ async function load(): Promise<WorldFeed> {
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const receipt = request.headers.get("x-intake-pulse");
+  if (receipt != null) {
+    const issued = verifyPulse(receipt);
+    if (!issued) return new Response(null, { status: 403 });
+    if (issued > feedCache.until - ttl) feedCache.until = 0;
+  }
   // Coalesce concurrent visitors and cache failures too, so offline clients
   // cannot turn a rate limit into a retry storm.
   if (!feedCache.result || feedCache.until <= Date.now()) {

@@ -2,6 +2,7 @@ import { repository, repoUrl } from "@/sdk/worldFeed";
 import type { Receipt } from "@/sdk/intake";
 import { feedCache } from "../feed/cache";
 import { readIdea, retryAfter } from "./guard";
+import { signPulse } from "./pulse";
 
 function error(status: number, message: string, headers?: HeadersInit) {
   return Response.json({ error: message }, { status, headers });
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
         if (queued) feedCache.until = 0;
         return Response.json({
           mode: "created", number: issue.number, issueUrl: repoUrl + "/issues/" + issue.number,
-          queued, author, snippet,
+          queued, author, snippet, pulse: queued ? signPulse(issue.number, Date.now(), token) : undefined,
         } satisfies Receipt);
       }
     }
