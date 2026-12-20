@@ -148,9 +148,10 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
-function PromptButton({ autoFade, seatId, ...props }: ComponentProps<"button"> & {
+function PromptButton({ autoFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
   autoFade: boolean;
   seatId?: string | null;
+  label: string;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [idle, setIdle] = useState(false);
@@ -177,9 +178,14 @@ function PromptButton({ autoFade, seatId, ...props }: ComponentProps<"button"> &
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [autoFade, seatId]);
+  }, [autoFade, seatId, label]);
 
-  return <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined} />;
+  return (
+    <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined}>
+      {children}
+      <span className="truncate">{label}</span>
+    </button>
+  );
 }
 
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
@@ -299,6 +305,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
             <PromptButton
               autoFade={settled && !promoted}
               seatId={selfPlayer.seatId}
+              label={target.label}
               type="button"
               data-target={id}
               disabled={hint}
@@ -324,7 +331,6 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
                   {shortcut}
                 </kbd>
               )}
-              <span className="truncate">{target.label}</span>
             </PromptButton>
           </Html>
         )}

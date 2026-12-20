@@ -158,15 +158,37 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
 
+async function mockCandles(page: Page) {
+  let connection: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { connection = socket; });
+  return (out: string[]) => connection.send(JSON.stringify({
+    type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
+  }));
+}
+
+test("relighting a nearby candle reveals its new action after the hint fades", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.clock.install();
+  const setWick = await mockCandles(page);
+  const world = await visit(page, [1.75, 0, 1.22]);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  const wick = world.locator('[data-target="candle:east"]');
+  setWick(["east"]);
+  await expect(wick).toHaveAccessibleName("Needs candle lighter");
+  await expect(wick).toHaveCSS("opacity", "1", { timeout: 15_000 });
+  await page.clock.fastForward(7000);
+  await expect(wick).toHaveCSS("opacity", "0", { timeout: 15_000 });
+  setWick([]);
+  await expect(wick).toHaveAccessibleName("Blow out candle");
+  await expect(wick).toHaveCSS("opacity", "1", { timeout: 15_000 });
+  await expect(wick).toHaveAttribute("aria-keyshortcuts", "E");
+});
+
 test.describe("touch hints", () => {
   test.use({ hasTouch: true });
 
   test("a tapped candle hint cannot claim Q when another guest relights it", async ({ page }) => {
-    let connection: WebSocketRoute;
-    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { connection = socket; });
-    const setWick = (out: string[]) => connection.send(JSON.stringify({
-      type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
-    }));
+    const setWick = await mockCandles(page);
     const world = await visit(page, [0, 0, 0.65]);
     const wick = world.locator('[data-target="candle:east"]');
     const burning = () => page.evaluate(() =>
