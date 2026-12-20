@@ -16,14 +16,22 @@ function separation(a: PointerEvent, b: PointerEvent) {
 // Remember mesh hits so touch pans and double clicks start on empty scenery.
 export const propPresses = new WeakSet<PointerEvent>();
 
-export function useLookAround(disabled: boolean, canZoom: boolean) {
+export function useLookAround(
+  disabled: boolean,
+  canZoom: boolean,
+  handlers?: { onEmptyTap?: (event: PointerEvent, deferred: boolean) => (() => void) | void; onRecenter?: () => void },
+) {
   const canvas = useThree((state) => state.gl.domElement);
   const surface = useThree((state) => state.events.connected);
   const pan = useMemo(() => new Vector2(), []);
   const zoom = useRef(1);
   const start = useRef<Vector2 | null>(null);
+  const clearTap = useRef<() => void>(() => {});
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
 
   function resetLook() {
+    clearTap.current();
     pan.set(0, 0);
     // Keep consuming a held drag's click, but discard its starting offset
     // so neither movement nor release can restore it after walking.
@@ -37,6 +45,14 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
     let pinch: { first: PointerEvent; second: PointerEvent; distance: number; zoom: number } | undefined;
     let consumeClick = false;
     let empty = false;
+    let tapTimer: number | undefined;
+    function clearTapTimer() {
+      if (tapTimer !== undefined) {
+        window.clearTimeout(tapTimer);
+        tapTimer = undefined;
+      }
+    }
+    clearTap.current = clearTapTimer;
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
       (target instanceof Element && !!target.closest("button[data-target]"));
@@ -63,6 +79,11 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       if ("scale" in event && typeof event.scale === "number") setZoom(gestureZoom * event.scale);
     }
     function keydown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        clearTapTimer();
+        return;
+      }
+      if (!canZoom) return;
       if (event.key !== "=" && event.key !== "+" && event.key !== "-") return;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || menuOpen()) return;
       if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=log]")) return;
@@ -71,6 +92,7 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       setZoom(zoom.current * factor);
     }
     function cancel() {
+      clearTapTimer();
       if (press && canvas.hasPointerCapture(press.origin.pointerId)) canvas.releasePointerCapture(press.origin.pointerId);
       press = undefined;
       pinch = undefined;
@@ -81,6 +103,7 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
         event.pointerId === pinch?.second.pointerId) cancel();
     }
     function down(event: PointerEvent) {
+      clearTapTimer();
       if (!event.isPrimary) {
         // Only pair two touches that began on the world. A finger steering
         // the walk stick or scrolling a panel never joins a pinch.
@@ -137,17 +160,34 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       if (pinch) return lost(event);
       if (!press || event.pointerId !== press.origin.pointerId) return;
       move(event);
-      empty = press?.origin.target === canvas && !propPresses.has(press.origin);
+      const { origin } = press;
+      empty = origin.target === canvas && !propPresses.has(origin);
       press = undefined;
+      if (empty && !consumeClick && origin.button === 0 && !menuOpen()) {
+        if (origin.pointerType === "mouse" && pan.lengthSq() > 0) {
+          const run = handlersRef.current?.onEmptyTap?.(event, true);
+          if (run) {
+            clearTapTimer();
+            tapTimer = window.setTimeout(() => {
+              tapTimer = undefined;
+              if (!menuOpen()) run();
+            }, 260);
+          }
+        } else {
+          handlersRef.current?.onEmptyTap?.(event, false);
+        }
+      }
     }
     function click(event: MouseEvent) {
       // A drag can end back on the original prop, with zero final delta.
       if (consumeClick && event.detail > 0 && sceneTarget(event.target)) event.stopPropagation();
     }
     function recenter(event: MouseEvent) {
+      clearTapTimer();
       if (empty && !consumeClick && !menuOpen()) {
         pan.set(0, 0);
         zoom.current = 1;
+        handlersRef.current?.onRecenter?.();
         event.preventDefault();
       }
     }
@@ -160,6 +200,7 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
     window.addEventListener("pointercancel", lost, true);
     canvas.addEventListener("lostpointercapture", lost);
     const touchAction = surface.style.touchAction;
+    window.addEventListener("keydown", keydown);
     if (canZoom) {
       surface.style.touchAction = "none";
       // Drei portals the scene's prop buttons beside the WebGL canvas.
@@ -167,7 +208,6 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       surface.addEventListener("wheel", wheel, { passive: false });
       surface.addEventListener("gesturestart", gesture, { passive: false });
       surface.addEventListener("gesturechange", gesture, { passive: false });
-      window.addEventListener("keydown", keydown);
     }
     window.addEventListener("click", click, true);
     canvas.addEventListener("dblclick", recenter);
@@ -175,16 +215,17 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
     window.addEventListener("blur", cancel);
     return () => {
       cancel();
+      clearTap.current = () => {};
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", lost, true);
       canvas.removeEventListener("lostpointercapture", lost);
+      window.removeEventListener("keydown", keydown);
       if (canZoom) surface.style.touchAction = touchAction;
       surface.removeEventListener("wheel", wheel);
       surface.removeEventListener("gesturestart", gesture);
       surface.removeEventListener("gesturechange", gesture);
-      window.removeEventListener("keydown", keydown);
       window.removeEventListener("click", click, true);
       canvas.removeEventListener("dblclick", recenter);
       canvas.removeEventListener("contextmenu", context);

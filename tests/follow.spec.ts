@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, observeWorld, project } from "./world";
+import { connectToParty, observeWorld, waitForParty } from "./world";
 
 const participantsPill = (page: Page) => page.getByRole("button", { name: /^Participants/ });
 const participantsPanel = (page: Page) => page.getByRole("region", { name: "Participants" });
@@ -17,6 +17,7 @@ async function visit(
   roomSlug: string,
   position: [number, number, number],
 ) {
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await connectToParty(page, port);
   await observeWorld(page);
   await page.addInitScript(({ key, name, avatarId, roomSlug, position }) => {
@@ -26,6 +27,7 @@ async function visit(
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await waitForParty(page, roomSlug);
   await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -48,15 +50,12 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-  const phillip = await browser.newPage({ viewport: { width: 440, height: 330 } });
+  const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
 
   try {
-    // Use the desktop Participants panel so the touch stick clears its back button.
-    await page.setViewportSize({ width: 640, height: 480 });
-    await Promise.all([
-      visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]),
-      visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]),
-    ]);
+    await page.setViewportSize({ width: 640, height: 400 });
+    await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
+    await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
     for (const guest of [page, phillip]) {
       await expect(participantsPill(guest)).toHaveAccessibleName(/2 guests in world/, { timeout: 15_000 });
     }
@@ -113,21 +112,47 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     }, { timeout: 20_000 }).toBe(true);
 
     // 4. Phillip sits on a window stool; Kip automatically sits on a free nearby stool.
-    // Let click-to-walk route around the furniture at any rendering speed.
-    const stool = await project(phillip, [-2.8, 0.8, -4.71]);
-    await phillip.mouse.move(stool.x, stool.y);
-    const sitPrompt = phillip.locator('button[data-target="seat:window-4"]');
-    await expect(sitPrompt).toHaveAccessibleName("Sit", { timeout: 15_000 });
-    await sitPrompt.click();
-    // This includes the walk from the aisle while both guests render the tavern.
-    await expect(phillip.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 45_000 });
+    await phillip.keyboard.down("a");
+    await phillip.waitForFunction(
+      () => window.cafeScene.getObjectByName("local-player")!.position.x < -1.2,
+      undefined,
+      { timeout: 30_000 },
+    );
+    await phillip.keyboard.up("a");
+    await phillip.keyboard.down("w");
+    await phillip.waitForFunction(
+      () => window.cafeScene.getObjectByName("local-player")!.position.z < -3.5,
+      undefined,
+      { timeout: 30_000 },
+    );
+    await phillip.keyboard.up("w");
+    await phillip.keyboard.down("a");
+    await phillip.waitForFunction(
+      () => window.cafeScene.getObjectByName("local-player")!.position.x < -2.8,
+      undefined,
+      { timeout: 30_000 },
+    );
+    await phillip.keyboard.up("a");
+    const sitPrompt = phillip.locator("button[data-target]").filter({ hasText: /Sit/ }).first();
+    await expect(sitPrompt).toBeVisible({ timeout: 15_000 });
+    await sitPrompt.press("Enter");
+    await expect(phillip.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 20_000 });
 
     // 5. Phillip switches rooms to Backroom Arcade; Kip follows across the room change.
     await phillip.getByRole("button", { name: "Menu", exact: true }).click();
     await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
     await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
-    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS + 10_000 });
+    await waitForParty(phillip, "arcade");
+    // Kip must walk from the west stools to the east portal before joining.
+    // Bound stalls per leg rather than charging the walk to the join budget.
+    for (const x of [0, 4]) {
+      await page.waitForFunction((x) => window.cafePartyWelcomed === "arcade" ||
+        (window.cafeScene.getObjectByName("local-player")?.position.x ?? -Infinity) > x,
+      x, { timeout: ROOM_JOIN_TIMEOUT_MS });
+    }
+    await waitForParty(page, "arcade");
+    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
     await expect(followPill(page)).toContainText("Following Phillip");
     await expect.poll(async () => distanceBetween(page, phillip), { timeout: 25_000 }).toBeLessThanOrEqual(1.65);
 

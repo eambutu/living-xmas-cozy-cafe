@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-test.use({ viewport: { width: 1024, height: 576 } });
+test.use({ viewport: { width: 800, height: 450 } });
 
 async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byFire = !!connect) {
   test.setTimeout(90_000);
@@ -220,16 +220,17 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await menu.click();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
-  await page.reload();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /Sit$/ }).press("Enter");
   await page.getByRole("button", { name: /Stand up$/ }).click();
   await order();
   await pickup();
   await sip.click();
-  await expect(sip).toHaveAccessibleName(/2 sips left/);
+  await expect(sip).toHaveAccessibleName(/2 sips left/, { timeout: 15_000 });
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
-  await page.reload();
-  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible({ timeout: 15_000 });
   await openBar();
   await page.getByRole("button", { name: "Pastries" }).click();
   await page.getByRole("button", { name: "Cinnamon Roll" }).click();

@@ -32,6 +32,7 @@ const tavernMat: Vec3 = [7.6 - 0.9, 0, -1.75];
 const arcadeMat: Vec3 = [-7.6 + 0.9, 0, -1.75];
 
 test.beforeEach(async ({ page }) => {
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   // Read the transforms Three actually rendered. A settled screenshot or
   // socket position alone misses a one-frame ghost, glide or seated pose.
   await page.addInitScript(() => {
@@ -139,7 +140,9 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   await switchTo(tavern);
   await checkSpawn(tavern, tavernMat);
 
-  // The stools are directly west of the arcade door.
+  // The stools are directly west of the arcade door. Park the pointer off the
+  // floor so it cannot promote a distant stool while walking west.
+  await page.mouse.move(1, 1);
   await page.keyboard.down("a");
   // Stop as soon as a stool comes into reach. Its prompt stays quiet in motion.
   const approaching = page.locator('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');

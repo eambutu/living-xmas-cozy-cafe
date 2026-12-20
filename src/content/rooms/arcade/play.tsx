@@ -2,8 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  MenuAction, MenuRule, MenuSheet, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent,
-  type InteractableOverlayProps,
+  MenuAction, MenuRule, MenuSheet, TouchPad, useCozySfx, useEmitRoomEvent, useGameInput,
+  usePersistentState, useRoomEvent,
+  type GameDirection, type InteractableOverlayProps, type TouchPadAction,
 } from "@sdk";
 import {
   HOST_TIMEOUT_MS, SNAP_INTERVAL_MS, WAIT_FOR_P2_MS,
@@ -13,7 +14,7 @@ import {
 import styles from "./play.module.css";
 
 export type Painter = (canvas: CanvasRenderingContext2D, time: number) => void;
-export type Direction = "left" | "right" | "up" | "down";
+export type Direction = GameDirection;
 
 export interface GameOptions {
   players?: 1 | 2;
@@ -91,11 +92,7 @@ function setRetries(slug: string, entries: ScoreEntry[]) {
   for (const notify of listeners) notify();
 }
 
-const keys = new Map<string, Direction>([
-  ["a", "left"], ["arrowleft", "left"], ["d", "right"], ["arrowright", "right"],
-  ["w", "up"], ["arrowup", "up"], ["s", "down"], ["arrowdown", "down"],
-]);
-const arrows = { left: "←", up: "↑", down: "↓", right: "→" };
+const actionKeys = { " ": "toggle" } as const;
 const actions = {
   ready: "Start",
   waiting: "Start Solo",
@@ -105,19 +102,18 @@ const actions = {
 };
 type Phase = keyof typeof actions;
 
-interface Controls {
+interface Handlers {
   toggle: () => void;
-  startNow: () => void;
   reset: () => void;
-  press: (id: string, direction: Direction) => void;
-  release: (id: string) => void;
+  steer: (direction: Direction) => void;
+  pause: () => void;
 }
 
 export function Play({
   slug, title, hint, fourWay, maxPlayers = 1, multiplayerMode, createGame, attract, drawSnapshot, onClose,
 }: PlayProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const controls = useRef<Controls | null>(null);
+  const handlers = useRef<Handlers | null>(null);
   const [phase, setPhase] = useState<Phase>("ready");
   const [waitSecs, setWaitSecs] = useState(0);
   const [hostLeftNotice, setHostLeftNotice] = useState(false);
@@ -129,6 +125,31 @@ export function Play({
   const board = usePersistentState<ScoreEntry[]>(slug, "highscores", []);
   const leaders = topFive(board.value);
   const unsaved = useSyncExternalStore(subscribe, () => unsavedByCabinet.get(slug), () => undefined);
+
+  const isPlayer = role === "p1" || role === "p2";
+  const input = useGameInput({
+    scopeRef: canvas,
+    directions: !isPlayer ? "none" : fourWay ? "four-way" : "horizontal",
+    actionKeys,
+    onDirection: direction => handlers.current?.steer(direction),
+    onAction: id => {
+      if (id === "join") {
+        const joined = joinSlot();
+        if (joined) {
+          setHostLeftNotice(false);
+          if (joined === "p1") handlers.current?.reset();
+          canvas.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      handlers.current?.toggle();
+    },
+    onBlur: () => handlers.current?.pause(),
+  });
+
+  useEffect(() => {
+    if (!isPlayer) input.clear();
+  }, [input, isPlayer]);
 
   // Refs for real-time netcode without restarting the animation loop.
   const roleRef = useRef(role);
@@ -220,15 +241,15 @@ export function Play({
   });
 
   // Receive P2 inputs on the host (P1) — only from the P2 locked at round start.
-  useRoomEvent<PlayerInputEvent>(slug, "input", (input, meta) => {
-    if (roleRef.current !== "p1" || !input || typeof input !== "object") return;
+  useRoomEvent<PlayerInputEvent>(slug, "input", (remoteInput, meta) => {
+    if (roleRef.current !== "p1" || !remoteInput || typeof remoteInput !== "object") return;
     const p2Id = roundP2IdRef.current;
     if (!p2Id || meta.senderId !== p2Id) return;
-    if (typeof input.axis === "number") {
-      remoteAxisRef.current = Math.max(-1, Math.min(1, input.axis));
+    if (typeof remoteInput.axis === "number") {
+      remoteAxisRef.current = Math.max(-1, Math.min(1, remoteInput.axis));
     }
-    if (input.turn === "left" || input.turn === "right" || input.turn === "up" || input.turn === "down") {
-      if (remoteTurnRef.current.length < 4) remoteTurnRef.current.push(input.turn);
+    if (remoteInput.turn === "left" || remoteInput.turn === "right" || remoteInput.turn === "up" || remoteInput.turn === "down") {
+      if (remoteTurnRef.current.length < 4) remoteTurnRef.current.push(remoteInput.turn);
     }
   });
 
@@ -247,7 +268,6 @@ export function Play({
   }, []);
 
   useEffect(() => {
-    const sheet = canvas.current!.closest(".menu-sheet");
     const c = canvas.current!.getContext("2d")!;
     c.setTransform(3, 0, 0, 3, 0, 0);
 
@@ -261,7 +281,6 @@ export function Play({
     let last = performance.now();
     let lastSnapSent = 0;
     let frame = 0;
-    const held = new Map<string, Direction>();
     let nudge = 0;
     let nudgeTime = 0;
     let pendingAxisTimer: number | null = null;
@@ -272,7 +291,7 @@ export function Play({
     const MIN_INPUT_MS = 70;
 
     function change(next: Phase) {
-      held.clear();
+      input.clear();
       nudgeTime = 0;
       state = next;
       setPhase(next);
@@ -360,17 +379,13 @@ export function Play({
     }
 
     function sendP2Axis(immediate = false) {
-      let axis = 0;
-      for (const direction of held.values()) {
-        if (direction === "right") axis = 1;
-        if (direction === "left") axis = -1;
-      }
-      if (axis !== 0) pendingTapAxis = axis;
+      const axis = input.current.x;
       const emitAxis = axis !== 0 ? axis : pendingTapAxis;
       if (!immediate && emitAxis === lastSentAxisRef.current) return;
       const now = performance.now();
       const wait = MIN_INPUT_MS - (now - lastInputSentRef.current);
       if (wait > 0) {
+        if (axis !== 0) pendingTapAxis = axis;
         if (pendingAxisTimer === null) {
           pendingAxisTimer = window.setTimeout(() => {
             pendingAxisTimer = null;
@@ -427,18 +442,12 @@ export function Play({
       feedback.current.emit("input", { turn: direction } satisfies PlayerInputEvent);
     }
 
-    function press(id: string, direction: Direction) {
+    function steer(direction: Direction) {
       if (roleRef.current === "p2") {
-        held.set(id, direction);
-        if (fourWay) {
-          sendP2Turn(direction);
-        } else {
-          sendP2Axis(true);
-        }
+        if (fourWay) sendP2Turn(direction);
         return;
       }
       if (roleRef.current !== "p1" || state !== "playing") return;
-      held.set(id, direction);
       game.turn?.(direction);
       if (direction === "left" || direction === "right") {
         // A short tap between animation frames must still move the paddle.
@@ -447,47 +456,16 @@ export function Play({
       }
     }
 
-    function release(id: string) {
-      held.delete(id);
-      if (roleRef.current === "p2" && !fourWay) {
-        sendP2Axis(true);
-      }
-    }
-
     function reset() {
       change("ready");
       setWaitSecs(0);
     }
 
-    controls.current = { toggle, startNow: launchRound, reset, press, release };
-
-    function key(event: KeyboardEvent) {
-      const name = event.key.toLowerCase();
-      const direction = keys.get(name);
-      if (!direction && name !== " ") return;
-      // A held key can be released after tabbing into a different menu.
-      if (event.type === "keyup") release(name);
-      const target = event.target;
-      // Clicking non-focusable artwork or the score bar sends subsequent
-      // keystrokes to the body. Other focused UI keeps its own shortcuts.
-      if (!(target instanceof HTMLElement)) return;
-      if (!(target instanceof HTMLBodyElement) && !sheet?.contains(target)) return;
-      if (name === " " && target.closest("button")) return;
-      if (event.metaKey || event.ctrlKey || event.altKey ||
-        target.closest("input,textarea,select,[contenteditable]")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.type === "keyup" || event.repeat) return;
-      if (direction) press(name, direction);
-      else toggle();
-    }
-
     function pause() {
       if (roleRef.current === "p2") {
-        held.clear();
         pendingTapAxis = 0;
         pendingTurns.length = 0;
-        if (!fourWay) sendP2Axis(true);
+        if (!fourWay) sendP2Axis();
         return;
       }
       if (roleRef.current === "p1" && state === "playing") {
@@ -496,6 +474,11 @@ export function Play({
         broadcastSnap("paused");
       }
     }
+
+    handlers.current = { toggle, reset, steer, pause };
+    const unsubscribeP2Axis = input.subscribe(() => {
+      if (roleRef.current === "p2" && !fourWay) sendP2Axis();
+    });
 
     function animate(now: number) {
       let dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
@@ -540,11 +523,7 @@ export function Play({
         }
       } else if (state === "playing") {
         const { score, status, lives } = game;
-        let axis = 0;
-        for (const direction of held.values()) {
-          if (direction === "right") axis = 1;
-          if (direction === "left") axis = -1;
-        }
+        const axis = input.current.x;
         while (remoteTurnRef.current.length > 0) {
           const turn = remoteTurnRef.current.shift()!;
           game.turnP2?.(turn);
@@ -576,22 +555,16 @@ export function Play({
 
     publish();
     frame = requestAnimationFrame(animate);
-    window.addEventListener("keydown", key, true);
-    window.addEventListener("keyup", key, true);
-    window.addEventListener("blur", pause);
     return () => {
-      controls.current = null;
+      handlers.current = null;
+      unsubscribeP2Axis();
       cancelAnimationFrame(frame);
       if (pendingAxisTimer !== null) window.clearTimeout(pendingAxisTimer);
       if (pendingTurnTimer !== null) window.clearTimeout(pendingTurnTimer);
-      window.removeEventListener("keydown", key, true);
-      window.removeEventListener("keyup", key, true);
-      window.removeEventListener("blur", pause);
+      input.clear();
     };
-  }, [createGame, attract, drawSnapshot, maxPlayers, fourWay]);
+  }, [createGame, attract, drawSnapshot, maxPlayers, fourWay, input]);
 
-  const directions: Direction[] = fourWay ? ["left", "up", "down", "right"] : ["left", "right"];
-  const isPlayer = role === "p1" || role === "p2";
   const remoteWaiting = role !== "p1" && lobby.phase === "waiting" && lobby.p1;
   const remoteWaitingSecs = remoteWaiting && lobby.waitUntil
     ? Math.max(1, Math.ceil((lobby.waitUntil - Date.now()) / 1000))
@@ -618,6 +591,18 @@ export function Play({
   const p2Label = lobby.p2 ? shortName(lobby.p2.name, 10) : "Open";
   const joinLabel = !lobby.p1 ? "Join" : "Join P2";
 
+  const primaryAction: TouchPadAction = role === "p1"
+    ? { id: "toggle", label: actions[phase], tone: "primary", mode: "tap" }
+    : canJoin
+      ? { id: "join", label: joinLabel, tone: "primary", mode: "tap" }
+      : {
+          id: "status",
+          label: role === "p2" ? (lobby.phase === "playing" ? "Playing P2" : "Ready P2") : "Watching",
+          tone: "primary",
+          mode: "tap",
+          disabled: true,
+        };
+
   return (
     <MenuSheet title={title} eyebrow="Backroom Arcade" onClose={onClose} className={styles.sheet}>
       <div className={styles.lobby} role="region" aria-label="Cabinet lobby">
@@ -642,14 +627,14 @@ export function Play({
               const joined = joinSlot();
               if (joined) {
                 setHostLeftNotice(false);
-                if (joined === "p1") controls.current?.reset();
+                if (joined === "p1") handlers.current?.reset();
                 canvas.current?.focus({ preventScroll: true });
               }
             }}>{joinLabel}</MenuAction>
           ) : isPlayer ? (
             <button type="button" className="menu-key" onClick={() => {
               leaveSlot();
-              controls.current?.reset();
+              handlers.current?.reset();
             }}>Spectate</button>
           ) : (
             <span className={styles.spectatorTag}>Watching</span>
@@ -671,39 +656,13 @@ export function Play({
         )}
       </div>
 
-      <div className={styles.controls}>
-        {directions.map(direction => (
-          <button key={direction} type="button" className="menu-key" aria-label={direction}
-            disabled={!isPlayer}
-            onPointerDown={event => {
-              event.preventDefault();
-              canvas.current?.focus({ preventScroll: true });
-              event.currentTarget.setPointerCapture(event.pointerId);
-              controls.current?.press(String(event.pointerId), direction);
-            }}
-            onLostPointerCapture={event => controls.current?.release(String(event.pointerId))}
-            onClick={event => {
-              if (event.detail === 0) {
-                controls.current?.press("tap", direction);
-                controls.current?.release("tap");
-              }
-            }}
-          >{arrows[direction]}</button>
-        ))}
-        {role === "p1" ? (
-          <MenuAction onClick={() => controls.current?.toggle()}>{actions[phase]}</MenuAction>
-        ) : canJoin ? (
-          <MenuAction onClick={() => {
-            const joined = joinSlot();
-            if (joined) {
-              setHostLeftNotice(false);
-              canvas.current?.focus({ preventScroll: true });
-            }
-          }}>{joinLabel}</MenuAction>
-        ) : (
-          <MenuAction disabled>{role === "p2" ? (lobby.phase === "playing" ? "Playing P2" : "Ready P2") : "Watching"}</MenuAction>
-        )}
-      </div>
+      <TouchPad
+        input={input}
+        layout={fourWay ? "four-way" : "horizontal"}
+        directionsDisabled={!isPlayer}
+        focusTargetRef={canvas}
+        actions={[primaryAction]}
+      />
 
       <p className="menu-note">{hint}</p>
       <p className="menu-note hidden sm:block">
