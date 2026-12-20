@@ -13,6 +13,7 @@ import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { PlayerActions, WalkStick } from "./PlayerActions";
+import styles from "./HudOverlay.module.css";
 
 interface StyleControl {
   override: number | null;
@@ -403,10 +404,10 @@ export function HudOverlay(props: StyleControl) {
         )}
       </div>
 
-      <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)]">
+      <div data-hud-controls className={`${styles.controls} row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)]`}>
         <PlayerActions chatField={chatField} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
-        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] ${overlayOpen ? "" : "max-sm:[--chat-gap:100px] max-sm:peer-data-activities:[--chat-gap:120px] sm:max-lg:peer-data-activities:[--chat-gap:64px] sm:pointer-coarse:ml-20"}`}>
+        <div className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] ${overlayOpen ? "" : "max-sm:[--chat-gap:100px] sm:pointer-coarse:ml-20"}`}>
           {spatialChat.length > 0 && (
             <div
               ref={chatLog}

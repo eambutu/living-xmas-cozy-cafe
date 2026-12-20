@@ -196,7 +196,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   return (
     <div
       data-activities={canUseActivity || undefined}
-      className={`peer col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 max-lg:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
+      className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 max-lg:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">

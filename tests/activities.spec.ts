@@ -171,6 +171,24 @@ test("standing before the server replies keeps the new choice", async ({ page })
   await expect(page.getByRole("button", { name: "Read Book" })).toBeVisible();
 });
 
+test("short landscape phones keep recent chat above the open emote picker", async ({ page }) => {
+  await page.setViewportSize({ width: 470, height: 270 });
+  await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+  await visit(page, true);
+  const chat = page.getByLabel("Spatial chat", { exact: true });
+  await chat.fill("Welcome!");
+  await chat.press("Enter");
+  await page.getByRole("button", { name: "Emotes" }).click();
+  const picker = page.getByRole("group", { name: "Choose an emote" });
+  const log = page.getByRole("log");
+  await expect(log).toBeInViewport({ ratio: 1 });
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  const messages = (await log.boundingBox())!;
+  expect(messages.y + messages.height).toBeLessThan((await picker.boundingBox())!.y);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("group", { name: "Seated activity" })).toBeVisible();
+});
+
 async function checkHud(page: Page) {
   const switcher = page.getByRole("group", { name: "Seated activity" });
   await expect(switcher.getByRole("button")).toHaveCount(4);
