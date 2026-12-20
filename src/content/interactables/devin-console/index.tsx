@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
   defineInteractable, MenuAction, MenuRule, MenuSheet, useEmitRoomEvent, useRoomEvent, useCozySfx,
-  useWorldFeed, isConsoleCommand, type ConsoleCommand, type InteractableOverlayProps,
+  repoUrl, useWorldFeed, isConsoleCommand, type ConsoleCommand, type InteractableOverlayProps,
 } from "@sdk";
 import { Workstation, desks } from "../../rooms/basement/Pods";
 import { paint, Scenery, usePainting, type Model } from "../../rooms/tavern/model";
@@ -59,6 +59,9 @@ function Terminal({ onClose }: InteractableOverlayProps) {
           autoComplete="off" spellCheck={false} onChange={e => setInput(e.target.value)} />
         <MenuAction type="submit">Run</MenuAction>
       </form>
+      <a className="menu-row mt-2 font-bold text-[#1b483b] hover:underline"
+        href={repoUrl} target="_blank" rel="noopener noreferrer">Point your agent at the repo →</a>
+      <p className="menu-note">Pick up a starter prompt at the left workstation.</p>
     </MenuSheet>
   );
 }
@@ -128,7 +131,7 @@ function Console() {
   });
   return (
     <group rotation-y={desks[1].rotationY}>
-      <Workstation terminal />
+      <Workstation />
       <group ref={orb}>
         <Scenery build={companion} />
         {reaction && <Reaction command={reaction.command} />}

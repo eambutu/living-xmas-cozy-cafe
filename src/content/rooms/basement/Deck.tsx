@@ -1,4 +1,7 @@
-import { paint, usePainting } from "../tavern/model";
+import { useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import { AdditiveBlending, InstancedMesh, Matrix4, Path, Vector2 } from "three";
+import { falloff, paint, usePainting } from "@sdk";
 
 function plates() {
   return paint(1536, 1536, c => {
@@ -34,13 +37,89 @@ function plates() {
   });
 }
 
+// Share the deck plan between the recessed glass inlay and its moving lights.
+// Coordinates in the texture run from z = -6 at the top to +10 at the bottom.
+function channel(side: number, color: string, points: [number, number][]) {
+  const path = new Path(points.map(([x, z]) => new Vector2(side * x, z)));
+  return { path, color, packets: Math.ceil(path.getLength() / 2.4) };
+}
+
+const channels = [-1, 1].flatMap(side => {
+  const color = side < 0 ? "#53ffdd" : "#ad91ff";
+  return [
+    channel(side, color, [[6.44, -2.52], [5.73, -2.52], [5.26, -2.05]]),
+    channel(side, color, [
+      [5.26, -4.33], [5.26, -2.05], [4.43, -1.22], [4.43, -0.66],
+      [3.2, -0.66], [2.55, -0.01], [2.55, 1.25], [1.93, 1.87],
+      [1.15, 1.87], [0.32, 1.04], [0.32, -0.52], [2.69, -2.89], [2.69, -5.12],
+    ]),
+  ];
+});
+
+function inlay(c: CanvasRenderingContext2D) {
+  c.translate(768, 576);
+  c.lineJoin = "round";
+  for (const { path, color } of channels) {
+    c.beginPath();
+    for (const { x, y } of path.getPoints()) c.lineTo(x * 96, y * 96);
+    function stroke(width: number, ink: string) {
+      c.lineWidth = width;
+      c.strokeStyle = ink;
+      c.stroke();
+    }
+    stroke(32, "#091325");
+    stroke(28, "#768aa6");
+    stroke(24, "#060d1e");
+    c.shadowColor = color;
+    c.shadowBlur = 21;
+    stroke(14, color + "77");
+    stroke(5, color);
+    c.shadowBlur = 0;
+    stroke(19, "#a9eaff21");
+    stroke(2, "#d9fff8");
+  }
+}
+
+const trail = [0.52, 0.21, 0.17, 0.13, 0.09];
+const instances = channels.reduce((sum, route) => sum + route.packets * trail.length, 0);
+
+function Packets() {
+  const lights = useRef<InstancedMesh>(null!);
+  const glow = usePainting(falloff);
+  const point = useMemo(() => new Vector2(), []);
+  const matrix = useMemo(() => new Matrix4(), []);
+  useFrame(({ clock }) => {
+    let index = 0;
+    for (const { path, packets } of channels) {
+      const length = path.getLength();
+      for (let i = 0; i < packets; i++) {
+        const distance = clock.elapsedTime * 1.16 + i * length / packets;
+        for (let j = 0; j < trail.length; j++) {
+          path.getPoint(((distance + length - j * 0.054) % length) / length, point);
+          matrix.makeScale(trail[j], trail[j], 1).setPosition(point.x, 2 - point.y, 0.02);
+          lights.current.setMatrixAt(index++, matrix);
+        }
+      }
+    }
+    lights.current.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={lights} args={[undefined, undefined, instances]} frustumCulled={false} renderOrder={1}>
+      <planeGeometry />
+      <meshBasicMaterial map={glow} transparent blending={AdditiveBlending} depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
 function traces() {
   return paint(1536, 1536, c => {
+    c.save();
     c.translate(768, 557);
     c.lineWidth = 2.5;
     for (const side of [-1, 1]) {
       for (const direction of [-1, 1]) {
         c.save();
+        c.globalAlpha = 0.67;
         c.scale(side, direction);
         for (let lane = 0; lane < 3; lane++) {
           const color = ["#49d6ef", "#897bff", "#f5a94e"][lane];
@@ -90,6 +169,8 @@ function traces() {
       c.rotate(Math.PI / 64);
       c.fillRect(174, 0, i % 4 ? 4 : 15, 1.8);
     }
+    c.restore();
+    inlay(c);
   });
 }
 
@@ -104,8 +185,9 @@ export function Deck() {
       </mesh>
       <mesh position-z={0.006}>
         <planeGeometry args={[16, 16]} />
-        <meshBasicMaterial map={circuit} transparent depthWrite={false} opacity={0.72} />
+        <meshBasicMaterial map={circuit} transparent depthWrite={false} opacity={0.88} />
       </mesh>
+      <Packets />
     </group>
   );
 }
