@@ -39,7 +39,7 @@ export function LocalPlayerController() {
   const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
-  const look = useLookAround(paused);
+  const { pan: look, resetLook } = useLookAround(paused);
   const previousSeat = useRef(seat);
 
   useEffect(() => {
@@ -155,7 +155,7 @@ export function LocalPlayerController() {
     const ease = firstFrame.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.12) * 6);
     firstFrame.current = false;
     const stationAngle = station ? (section === "machine" ? 0.68 : -0.82) : 0;
-    if (trip || steering || counter || paused || seat !== previousSeat.current) look.set(0, 0);
+    if (trip || steering || (counter && !showPickup) || paused || seat !== previousSeat.current) resetLook();
     previousSeat.current = seat;
     const baseYaw = station ? stationAngle : seat?.viewAngle ?? 0;
     const yaw = THREE.MathUtils.clamp(baseYaw - look.x * 0.56, -1.15, 1.15);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { Vector2 } from "three";
 
@@ -9,13 +9,20 @@ export const propPresses = new WeakSet<PointerEvent>();
 export function useLookAround(disabled: boolean) {
   const canvas = useThree((state) => state.gl.domElement);
   const pan = useMemo(() => new Vector2(), []);
+  const start = useRef<Vector2 | null>(null);
+
+  function resetLook() {
+    pan.set(0, 0);
+    // Keep consuming a held drag's click, but discard its starting offset
+    // so neither movement nor release can restore it after walking.
+    start.current = null;
+  }
 
   useEffect(() => {
     if (disabled) return;
     let press: PointerEvent | undefined;
     let consumeClick = false;
     let empty = false;
-    const start = new Vector2();
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
     function cancel() {
       if (press && canvas.hasPointerCapture(press.pointerId)) canvas.releasePointerCapture(press.pointerId);
@@ -33,7 +40,7 @@ export function useLookAround(disabled: boolean) {
       consumeClick = menuOpen();
       if (consumeClick) return;
       press = event;
-      start.copy(pan);
+      start.current = pan.clone();
       canvas.setPointerCapture(event.pointerId);
     }
     function move(event: PointerEvent) {
@@ -42,10 +49,10 @@ export function useLookAround(disabled: boolean) {
       const dy = event.clientY - press.clientY;
       if (!consumeClick && Math.hypot(dx, dy) < 6) return;
       consumeClick = true;
-      if (press.pointerType === "touch" && propPresses.has(press)) return;
+      if (!start.current || (press.pointerType === "touch" && propPresses.has(press))) return;
       if (menuOpen()) return cancel();
       // Drag the scenery under the pointer. Scale travel with the viewport.
-      pan.set(start.x - dx / (canvas.clientWidth * 0.52), start.y - dy / (canvas.clientHeight * 0.55))
+      pan.set(start.current.x - dx / (canvas.clientWidth * 0.52), start.current.y - dy / (canvas.clientHeight * 0.55))
         .clampScalar(-1, 1);
     }
     function up(event: PointerEvent) {
@@ -88,5 +95,5 @@ export function useLookAround(disabled: boolean) {
     };
   }, [canvas, disabled, pan]);
 
-  return pan;
+  return { pan, resetLook };
 }
