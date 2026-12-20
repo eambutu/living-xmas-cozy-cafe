@@ -10,6 +10,8 @@ import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, type WorldFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, project } from "./world";
 
+test.describe.configure({ mode: "parallel" });
+
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
     number: 50, state: "open", title: "New\nroom", updated_at: "2026-12-20T04:51:38Z",

@@ -3,6 +3,8 @@ import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
 import { haloOpacity, observeWorld, project } from "./world";
 
+test.describe.configure({ mode: "parallel" });
+
 test.beforeEach(async ({ page }) => {
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {

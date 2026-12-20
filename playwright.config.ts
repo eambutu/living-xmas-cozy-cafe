@@ -18,10 +18,12 @@ const webServerCommand = useDevServer
   ? `pnpm run generate:content && pnpm exec next dev -p ${port} -H 127.0.0.1`
   : `pnpm exec next start -p ${port} -H 127.0.0.1`;
 
+const ciWorkers = Number(process.env.CI_PLAYWRIGHT_WORKERS ?? 2);
+
 export default defineConfig({
   testDir: "./tests",
   timeout: process.env.CI ? 60_000 : 45_000,
-  workers: process.env.CI ? 1 : undefined,
+  workers: process.env.CI ? ciWorkers : undefined,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {

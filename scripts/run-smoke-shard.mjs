@@ -3,20 +3,40 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-// Relative CI duration weights (seconds) for LPT bin-packing across shards.
-// Any newly added tests/*.spec.ts file is auto-discovered and given DEFAULT_WEIGHT.
+// Relative CI duration weights (seconds, measured at workers: 1 on ubuntu-latest)
+// for LPT bin-packing across shards. Newly added tests/*.spec.ts files are
+// auto-discovered and given DEFAULT_WEIGHT.
 const SPEC_WEIGHTS = {
-  "hud.spec.ts": 100,
-  "smoke.spec.ts": 59,
-  "room-switch.spec.ts": 37,
-  "serving.spec.ts": 35,
-  "live-update.spec.ts": 33,
-  "trot.spec.ts": 25,
-  "avatars.spec.ts": 24,
-  "chimes.spec.ts": 14,
-  "floor.spec.ts": 1,
+  "camera.spec.ts": 668,
+  "stations.spec.ts": 362,
+  "interactions.spec.ts": 281,
+  "hud.spec.ts": 214,
+  "participants.spec.ts": 168,
+  "content-slugs.spec.ts": 161,
+  "lighting.spec.ts": 156,
+  "state.spec.ts": 148,
+  "room-switch.spec.ts": 147,
+  "soundscape.spec.ts": 141,
+  "vinyl.spec.ts": 130,
+  "follow.spec.ts": 120,
+  "basement.spec.ts": 115,
+  "activities.spec.ts": 114,
+  "candles.spec.ts": 108,
+  "world-clock.spec.ts": 81,
+  "presence.spec.ts": 81,
+  "serving.spec.ts": 72,
+  "smoke.spec.ts": 65,
+  "live-update.spec.ts": 45,
+  "notifications.spec.ts": 43,
+  "emotes.spec.ts": 39,
+  "avatars.spec.ts": 31,
+  "chimes.spec.ts": 28,
+  "outfits.spec.ts": 26,
+  "trot.spec.ts": 21,
+  "rate-limits.spec.ts": 10,
+  "floor.spec.ts": 3,
 };
-const DEFAULT_WEIGHT = 25;
+const DEFAULT_WEIGHT = 60;
 
 // Targeted smoke subset for content-only PRs (src/content/**):
 // verifies boot, style switching, room/interactable rendering, and collision/floor integrity.

@@ -7,6 +7,7 @@ import { connectToParty, observeWorld, project } from "./world";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const table = seats.find((seat) => seat.id === "east-right")!.lookTarget!;
+test.describe.configure({ mode: "parallel" });
 test.use({ viewport: { width: 960, height: 540 } });
 
 async function visit(page: Page, seatId: string | null = null, roomSlug = "tavern") {
