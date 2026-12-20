@@ -1,14 +1,25 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
-import { Vector2 } from "three";
+import { MathUtils, Vector2 } from "three";
+
+// The seated shot already fits the table and guest. Keep the lens between
+// roughly 44° for the room and 19° for the place setting (27° at rest).
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 1.4;
+const ZOOM_STEP = 1.12;
+
+function separation(a: PointerEvent, b: PointerEvent) {
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
 
 // The canvas receives pointerdown before Fiber bubbles it through the scene.
 // Remember mesh hits so touch pans and double clicks start on empty scenery.
 export const propPresses = new WeakSet<PointerEvent>();
 
-export function useLookAround(disabled: boolean) {
+export function useLookAround(disabled: boolean, canZoom: boolean) {
   const canvas = useThree((state) => state.gl.domElement);
   const pan = useMemo(() => new Vector2(), []);
+  const zoom = useRef(1);
   const start = useRef<Vector2 | null>(null);
 
   function resetLook() {
@@ -19,20 +30,67 @@ export function useLookAround(disabled: boolean) {
   }
 
   useEffect(() => {
+    if (!canZoom) zoom.current = 1;
     if (disabled) return;
     let press: PointerEvent | undefined;
+    let pinch: { first: PointerEvent; second: PointerEvent; distance: number; zoom: number } | undefined;
     let consumeClick = false;
     let empty = false;
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
       (target instanceof Element && !!target.closest("button[data-target]"));
+    function setZoom(value: number) {
+      zoom.current = MathUtils.clamp(value, MIN_ZOOM, MAX_ZOOM);
+    }
+    function wheel(event: WheelEvent) {
+      if (!event.deltaY || menuOpen()) return;
+      event.preventDefault();
+      // Trackpad pinches arrive as small ctrl-wheel deltas in CSS pixels.
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+        event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
+      const steps = -event.deltaY * unit / (event.ctrlKey ? 12 : 100);
+      setZoom(zoom.current * ZOOM_STEP ** steps);
+    }
+    // Desktop Safari reports a cumulative gesture scale instead of ctrl-wheel.
+    // Touchscreen pinches already have a pair of canvas pointers.
+    let gestureZoom: number | undefined;
+    function gesture(event: Event) {
+      if (event.type === "gesturestart") gestureZoom = pinch || menuOpen() ? undefined : zoom.current;
+      if (gestureZoom === undefined || pinch || menuOpen()) return;
+      event.preventDefault();
+      if ("scale" in event && typeof event.scale === "number") setZoom(gestureZoom * event.scale);
+    }
+    function keydown(event: KeyboardEvent) {
+      if (event.key !== "=" && event.key !== "+" && event.key !== "-") return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || menuOpen()) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=log]")) return;
+      event.preventDefault();
+      const factor = event.key === "-" ? 1 / ZOOM_STEP : ZOOM_STEP;
+      setZoom(zoom.current * factor);
+    }
     function cancel() {
       if (press && canvas.hasPointerCapture(press.pointerId)) canvas.releasePointerCapture(press.pointerId);
       press = undefined;
+      pinch = undefined;
+      gestureZoom = undefined;
+    }
+    function lost(event: PointerEvent) {
+      if (event.pointerId === press?.pointerId || event.pointerId === pinch?.first.pointerId ||
+        event.pointerId === pinch?.second.pointerId) cancel();
     }
     function down(event: PointerEvent) {
       if (!event.isPrimary) {
-        cancel();
+        // Only pair two touches that began on the world. A finger steering
+        // the walk stick or scrolling a panel never joins a pinch.
+        if (canZoom && event.pointerType === "touch" && event.target === canvas &&
+          press?.pointerType === "touch" && press.target === canvas && !menuOpen()) {
+          pinch = { first: press, second: event, distance: Math.max(1, separation(press, event)), zoom: zoom.current };
+          press = undefined;
+          consumeClick = true;
+        } else if (press) {
+          cancel();
+          consumeClick = true;
+        }
         return;
       }
       if (!sceneTarget(event.target) || (event.button !== 0 && event.button !== 2)) return;
@@ -48,6 +106,15 @@ export function useLookAround(disabled: boolean) {
       if (event.target === canvas) canvas.setPointerCapture(event.pointerId);
     }
     function move(event: PointerEvent) {
+      if (pinch) {
+        if (event.pointerId === pinch.first.pointerId) pinch.first = event;
+        else if (event.pointerId === pinch.second.pointerId) pinch.second = event;
+        else return;
+        if (menuOpen()) return cancel();
+        const scale = separation(pinch.first, pinch.second) / pinch.distance;
+        setZoom(pinch.zoom * scale);
+        return;
+      }
       if (!press || event.pointerId !== press.pointerId) return;
       const dx = event.clientX - press.clientX;
       const dy = event.clientY - press.clientY;
@@ -60,6 +127,8 @@ export function useLookAround(disabled: boolean) {
         .clampScalar(-1, 1);
     }
     function up(event: PointerEvent) {
+      // Lifting either finger ends the gesture. The other cannot become a drag.
+      if (pinch) return lost(event);
       if (!press || event.pointerId !== press.pointerId) return;
       move(event);
       empty = press?.target === canvas && !propPresses.has(press);
@@ -72,6 +141,7 @@ export function useLookAround(disabled: boolean) {
     function recenter(event: MouseEvent) {
       if (empty && !consumeClick && !menuOpen()) {
         pan.set(0, 0);
+        zoom.current = 1;
         event.preventDefault();
       }
     }
@@ -81,8 +151,14 @@ export function useLookAround(disabled: boolean) {
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", cancel, true);
-    canvas.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("pointercancel", lost, true);
+    canvas.addEventListener("lostpointercapture", lost);
+    if (canZoom) {
+      canvas.addEventListener("wheel", wheel, { passive: false });
+      canvas.addEventListener("gesturestart", gesture, { passive: false });
+      canvas.addEventListener("gesturechange", gesture, { passive: false });
+      window.addEventListener("keydown", keydown);
+    }
     window.addEventListener("click", click, true);
     canvas.addEventListener("dblclick", recenter);
     canvas.addEventListener("contextmenu", context);
@@ -92,14 +168,18 @@ export function useLookAround(disabled: boolean) {
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", cancel, true);
-      canvas.removeEventListener("lostpointercapture", cancel);
+      window.removeEventListener("pointercancel", lost, true);
+      canvas.removeEventListener("lostpointercapture", lost);
+      canvas.removeEventListener("wheel", wheel);
+      canvas.removeEventListener("gesturestart", gesture);
+      canvas.removeEventListener("gesturechange", gesture);
+      window.removeEventListener("keydown", keydown);
       window.removeEventListener("click", click, true);
       canvas.removeEventListener("dblclick", recenter);
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
-  }, [canvas, disabled, pan]);
+  }, [canvas, disabled, pan, canZoom]);
 
-  return { pan, resetLook };
+  return { pan, zoom, resetLook };
 }

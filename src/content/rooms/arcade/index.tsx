@@ -824,10 +824,11 @@ function BackroomArcadeRoom() {
 
   return (
     <group>
-      {/* Warm herringbone parquet floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
-        <planeGeometry args={[18, 18]} />
-        <meshStandardMaterial map={floorTexture} roughness={0.74} />
+      {/* Continue the open-front set past wide, panned phone views from
+          the sofa. Keep the parquet and brick scale in the playable area. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 20]} receiveShadow>
+        <planeGeometry args={[18, 54]} />
+        <meshStandardMaterial map={floorTexture} map-wrapT={THREE.MirroredRepeatWrapping} map-repeat-y={3} roughness={0.74} />
       </mesh>
 
       {/* Woven Japanese geometric rug under lounge seating */}
@@ -850,25 +851,29 @@ function BackroomArcadeRoom() {
         <meshStandardMaterial color={INDIGO} roughness={0.95} />
       </mesh>
 
-      {/* Tall 8m warm plaster-brick walls (matching tavern height for fov=27 camera) */}
-      <mesh position={[0, 4, -7]} receiveShadow>
-        <planeGeometry args={[16, 8]} />
-        <meshStandardMaterial map={wallTexture} roughness={0.9} />
+      {/* All three walls share one repeating plaster-brick texture. */}
+      <mesh position={[0, 12, -7]} receiveShadow>
+        <planeGeometry args={[48, 24]} />
+        <meshStandardMaterial
+          map={wallTexture} map-repeat={[3, 3]}
+          map-wrapS={THREE.RepeatWrapping} map-wrapT={THREE.MirroredRepeatWrapping}
+          roughness={0.9}
+        />
       </mesh>
       <mesh
-        position={[-8, 4, 3]}
+        position={[-8, 12, 23]}
         rotation={[0, Math.PI / 2, 0]}
         receiveShadow
       >
-        <planeGeometry args={[20, 8]} />
+        <planeGeometry args={[60, 24]} />
         <meshStandardMaterial map={wallTexture} roughness={0.9} />
       </mesh>
       <mesh
-        position={[8, 4, 3]}
+        position={[8, 12, 23]}
         rotation={[0, -Math.PI / 2, 0]}
         receiveShadow
       >
-        <planeGeometry args={[20, 8]} />
+        <planeGeometry args={[60, 24]} />
         <meshStandardMaterial map={wallTexture} roughness={0.9} />
       </mesh>
 
