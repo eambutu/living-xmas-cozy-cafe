@@ -143,7 +143,7 @@ export function interactionTargets(
         item.consumables?.some(recipe => recipe.name === order.item && recipe.kind === prep.kind);
       add({
         kind: "station", id: item.slug + "." + station.id, item, station, position,
-        spot: toWorld(item.position, approach),
+        spot: [item.position[0] + approach[0], 0, item.position[2] + approach[2]],
         label: preparing ? prep.label + " · " + order.item : station.label,
         viewAngle: preparing ? prep.viewAngle : undefined,
         nearby: Math.hypot(x - position[0], z - position[2]) <= (station.interactionRadius ?? 2.45),

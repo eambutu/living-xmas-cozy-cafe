@@ -214,7 +214,7 @@ test("a guest touching Cinnamon's cushion can walk away toward the bar", () => {
 test("two Arcade kiosks can reuse local station IDs and open their own sections", () => {
   const arcade = ALL_ROOMS.find(room => room.slug === "arcade")!;
   const kiosks = ["north", "south"].map((slug, index) => ({
-    slug, title: slug, roomSlug: arcade.slug, position: [index * 3 - 4, 0, -1] as Vec3,
+    slug, title: slug, roomSlug: arcade.slug, position: [index * 3 - 4, 0.5, -1] as Vec3,
     Component: () => null,
     stations: ["tickets", "prizes"].map((section, x) => ({
       id: section, section, label: "Get " + section, Component: () => null,
@@ -233,7 +233,7 @@ test("two Arcade kiosks can reuse local station IDs and open their own sections"
   expect(stations.filter(target => target.nearby)).toHaveLength(1);
   expect(primary).toMatchObject({
     kind: "station", item: { slug: "south" }, station: { section: "prizes" },
-    position: [0, 1, -1], spot: [0, 0, 0], label: "Get prizes",
+    position: [0, 1.5, -1], spot: [0, 0, 0], label: "Get prizes",
   });
 });
 

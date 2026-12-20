@@ -120,6 +120,7 @@ export interface Consumable {
 export interface Station {
   id: string;
   position: Vec3;
+  /** Local X/Z offsets for walking. The engine keeps both approaches on the floor. */
   approach: Vec3;
   staffApproach?: Vec3;
   interactionRadius?: number;
