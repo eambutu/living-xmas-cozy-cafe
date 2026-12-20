@@ -35,6 +35,8 @@ async function roadmap() {
   // both the number of requests and their combined time per cache refresh.
   const signal = AbortSignal.timeout(5000);
   const items = new Map<number, RoadmapItem>();
+  let curated = 0;
+  let intake = 0;
   const pageSize = 30;
   const maxPages = 3;
   const path = (size: number, page: number) =>
@@ -45,13 +47,21 @@ async function roadmap() {
     const result = await list(path(pageSize, page), signal, publicPath).catch(() => null);
     if (!result) return items.size ? [...items.values()] : null;
     const { rows, authenticated } = result;
-    if (!authenticated) return rows.flatMap(parseIssue).slice(0, pageSize);
+    // Keep chronological order with independent budgets for tasks and ideas.
     for (const item of rows.flatMap(parseIssue)) {
-      if (!items.has(item.number)) items.set(item.number, item);
+      if (items.has(item.number)) continue;
+      if (item.status === "intake") {
+        if (intake >= pageSize) continue;
+        intake++;
+      } else {
+        if (curated >= pageSize) continue;
+        curated++;
+      }
+      items.set(item.number, item);
     }
-    if (rows.length < pageSize || items.size >= pageSize) break;
+    if (!authenticated || rows.length < pageSize || curated >= pageSize) break;
   }
-  return [...items.values()].slice(0, pageSize);
+  return [...items.values()];
 }
 
 async function load(): Promise<WorldFeed> {

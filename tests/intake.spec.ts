@@ -96,6 +96,16 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     expect(parseIssue({ ...issue, state: "closed" })).toEqual([]);
     expect(parseIssue({ ...issue, labels: ["roadmap", "intake"] })[0].status).toBe("Queued");
 
+    const ideas = Array.from({ length: 30 }, (_, i) => ({ ...issue, number: i + 1 }));
+    const curated = { ...issue, labels: ["roadmap"] };
+    globalThis.fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/pulls")) return Response.json([]);
+      return Response.json(url.searchParams.get("page") === "1" ? ideas : [curated]);
+    };
+    feedCache.until = 0;
+    expect((await (await GET()).json()).issues).toEqual([...ideas.flatMap(parseIssue), ...parseIssue(curated)]);
+
     const limit = await submit({ prompt });
     expect(limit.status).toBe(429);
     expect(limit.headers.get("Retry-After")).toBe("600");
