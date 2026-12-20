@@ -3,10 +3,11 @@
 // auto-merge, so fail if any file reachable from party/ lives in src/content/.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
-const root = resolve(dirname(new URL(import.meta.url).pathname), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const contentDir = join(root, "src", "content") + "/";
-const specifierRe = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
 const extensions = ["", ".ts", ".tsx", ".mts", ".js", ".mjs", ".json", "/index.ts", "/index.tsx"];
 
 function localPath(spec, fromDir) {
@@ -43,8 +44,8 @@ while (queue.length) {
   }
   if (file.endsWith(".json")) continue;
   const source = readFileSync(file, "utf8");
-  for (const match of source.matchAll(specifierRe)) {
-    const spec = match[1] ?? match[2] ?? match[3];
+  // The TypeScript scanner skips comments and finds static, dynamic and require imports.
+  for (const { fileName: spec } of ts.preProcessFile(source, true, true).importedFiles) {
     const base = localPath(spec, dirname(file));
     if (!base) continue;
     const target = resolveFile(base);
