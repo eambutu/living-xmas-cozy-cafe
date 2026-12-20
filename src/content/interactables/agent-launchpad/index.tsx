@@ -20,7 +20,7 @@ const steps = [
   "Point your coding agent at your fork",
   "Edit src/content/** & open a PR",
   "Devin triages, reviews & runs CI",
-  "Devin merges & deploys live on Vercel",
+  "Auto-merge / Devin lands & deploys live",
 ];
 
 const starters = [
