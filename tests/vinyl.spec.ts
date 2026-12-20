@@ -59,6 +59,7 @@ test("music box keeps scheduling after close and the HUD controls only my audio"
   await expect.poll(notes).toBeGreaterThan(atMute);
   await player.getByRole("button", { name: "Pause" }).click();
   await expect(pill).toHaveCount(0);
+  expect(await page.evaluate(() => window.vinylContext?.state)).toBe("running");
 });
 
 test("a spinning room waits for consent, preserves the YouTube frame and remembers personal mute", async ({ page }) => {

@@ -83,13 +83,14 @@ export function YouTubeControls() {
 export function RecordPlayerAudio() {
   const { listening, source, playback, activeMusicBoxTrack, volume, currentTrack, video, videoHost } = useVinyl();
   const playing = listening && playback.isPlaying;
-  const musicBox = playing && source === "music-box";
+  const musicBox = listening && source === "music-box";
   const [engine] = useState(() => new CozyVinylAudioEngine());
 
   useLayoutEffect(() => {
-    if (musicBox) engine.start(activeMusicBoxTrack, volume);
-    else engine.dispose();
-  }, [engine, musicBox, activeMusicBoxTrack, volume]);
+    if (!musicBox) engine.dispose();
+    else if (playing) engine.start(activeMusicBoxTrack, volume);
+    else engine.stop(); // Keep the unlocked context for a remote Spin.
+  }, [engine, musicBox, playing, activeMusicBoxTrack, volume]);
 
   useLayoutEffect(() => () => engine.dispose(), [engine]);
 
