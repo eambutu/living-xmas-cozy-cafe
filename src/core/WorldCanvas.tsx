@@ -11,6 +11,8 @@ import { LocalPlayerController } from "./LocalPlayerController";
 import { Candle, CandleTextures, LighterStand } from "@/content/rooms/tavern/Candles";
 import { useCafeStyle } from "@/content/rooms/tavern/style";
 import { Hearth } from "@/content/rooms/tavern/Hearth";
+import { LightSwitch } from "@/content/rooms/tavern/LightSwitch";
+import { directionalShadows, TavernLighting } from "@/content/rooms/tavern/Lighting";
 import { Serving } from "@/content/interactables/bar-counter/Serving";
 import { EspressoMachine, PastryCupboard } from "@/content/interactables/bar-counter/CoffeeBar";
 import { WorldTargets } from "./WorldTargets";
@@ -52,6 +54,8 @@ function PortalMarker({ targetExists }: { targetExists: boolean }) {
 function TargetModel({ target }: { target: Target }) {
   const { candleTimes, nearestInteractable, activeInteractableSlug, activePortalPrompt, setActiveInteractableSlug } = useWorldContext();
   switch (target.kind) {
+    case "light-switch":
+      return <LightSwitch on={target.on} />;
     case "firewood":
       return <Hearth />;
     case "candle":
@@ -146,13 +150,21 @@ function Players({ holder }: { holder?: string | null }) {
   );
 }
 
+function RoomLighting({ children, ambientColor }: { children: React.ReactNode; ambientColor: string }) {
+  return (
+    <>
+      <ambientLight intensity={0.55} color={ambientColor} />
+      <hemisphereLight args={["#fff4e9", "#e7a882", 1.31]} />
+      <directionalLight position={[-5, 10, 4]} intensity={1.52} color="#ffe5bf" {...directionalShadows} />
+      {children}
+    </>
+  );
+}
+
 function SceneContent() {
   const { activeRoom } = useWorldContext();
-  const style = useCafeStyle();
-  const evening = activeRoom.slug === "tavern" && style === "evening";
-  const morning = activeRoom.slug === "tavern" && style === "morning";
-  const holiday = activeRoom.slug === "tavern" && style === "holiday";
   const RoomComp = activeRoom.Component;
+  const Lighting = activeRoom.slug === "tavern" ? TavernLighting : RoomLighting;
   const Textures = activeRoom.slug === "tavern" ? CandleTextures : React.Fragment;
   // Let the canvas connect its event target before Drei attaches the DOM labels.
   // Otherwise the first label can be lost when Html changes its portal target.
@@ -160,36 +172,21 @@ function SceneContent() {
   if (!eventTarget) return null;
 
   return (
-    <Textures>
+    <Lighting ambientColor={activeRoom.ambientColor ?? "#fde68a"}>
       <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
-      <ambientLight intensity={morning ? 0.78 : 0.55} color={morning ? "#fffdf3" : activeRoom.ambientColor ?? "#fde68a"} />
-      <hemisphereLight args={morning ? ["#f1fcff", "#ffdcb3", 1.6] : ["#fff4e9", "#e7a882", holiday || evening ? 0.92 : 1.31]} />
-      <directionalLight
-        position={morning ? [-7, 9, -5] : [-5, 10, 4]}
-        intensity={morning ? 1.9 : 1.52}
-        color={morning ? "#fff1cb" : evening ? "#f4e1ef" : "#ffe5bf"}
-        shadow-camera-left={-10}
-        shadow-camera-right={10}
-        shadow-camera-top={10}
-        shadow-camera-bottom={-10}
-        shadow-normalBias={0.025}
-        shadow-bias={-0.0003}
-        castShadow
-        shadow-mapSize-width={1536}
-        shadow-mapSize-height={1536}
-      />
 
       {/* Community / Seed Room */}
       <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
         <RoomComp roomSlug={activeRoom.slug} />
       </ModuleErrorBoundary>
 
-      <WorldTargets>{(target) => <TargetModel target={target} />}</WorldTargets>
-
-      {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
+      <Textures>
+        <WorldTargets>{(target) => <TargetModel target={target} />}</WorldTargets>
+        {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
+      </Textures>
 
       <LocalPlayerController />
-    </Textures>
+    </Lighting>
   );
 }
 

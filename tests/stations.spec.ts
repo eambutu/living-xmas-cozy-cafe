@@ -29,11 +29,11 @@ async function visit(page: Page, position: Vec3, connect: (socket: WebSocketRout
   return page.getByTestId("world-canvas").locator("canvas");
 }
 
-const machinePoint: Vec3 = [1.86, 2.1, -5.72];
+const machinePoint: Vec3 = [2.01, 2.1, -5.72];
 const cupboardPoint: Vec3 = [6, 1.78, -3.24];
 
 for (const { station, point, x, z, yaw, item, action } of [
-  { station: "Espresso machine", point: machinePoint, x: 2.03, z: -5.01, yaw: 0.13, item: "Hot Cocoa", action: "Sip" },
+  { station: "Espresso machine", point: machinePoint, x: 2.182, z: -5.01, yaw: 0.13, item: "Hot Cocoa", action: "Sip" },
   { station: "Pastry cupboard", point: cupboardPoint, x: 5.456, z: -1.9, yaw: 0, item: "Butter Croissant", action: "Eat" },
 ]) {
   test("walk from spawn and face the " + station + " before ordering", async ({ page }) => {

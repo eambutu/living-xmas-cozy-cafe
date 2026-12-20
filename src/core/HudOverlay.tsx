@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
+import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/content/rooms/tavern/style";
@@ -90,13 +91,19 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
         </span>
       </div>
       {open && (
-        <section
+        <MenuSheet
           id="cafe-menu"
-          aria-label="Cafe menu"
-          className="pointer-events-auto absolute top-full left-0 mt-2 max-h-[calc(100dvh-96px)] w-[min(328px,calc(100vw-24px))] space-y-3 overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-4 text-sm shadow-xl backdrop-blur"
+          role="region"
+          title="Cafe menu"
+          eyebrow="Hearth & Mug"
+          onClose={() => {
+            setOpen(false);
+            trigger.current?.focus();
+          }}
+          className="absolute top-full left-0 mt-2 max-h-[calc(100dvh-96px)] w-[min(360px,calc(100vw-24px))]"
         >
           <nav aria-label="Switch room">
-            <h2 className="mb-2 font-serif text-lg font-bold">Rooms</h2>
+            <MenuRule>Rooms</MenuRule>
             {rooms.map((room) => (
               <button
                 key={room.slug}
@@ -107,7 +114,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
                   setOpen(false);
                   trigger.current?.focus();
                 }}
-                className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-left font-semibold hover:bg-[#f4e4ca] aria-current:bg-[#325545] aria-current:text-[#fff6e4]"
+                className="menu-row justify-between font-serif text-[17px] font-bold"
               >
                 {room.title}
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -116,27 +123,28 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
               </button>
             ))}
           </nav>
-          <div className="border-y border-[#714027]/15 py-2">
+          <div>
+            <MenuRule>Ambience</MenuRule>
             <button
               type="button"
               role="switch"
               aria-checked={!soundMuted}
               title={soundMuted ? "Unmute chimes" : "Mute chimes"}
               onClick={() => setSoundMuted(!soundMuted)}
-              className="group flex h-10 w-full cursor-pointer items-center justify-between font-medium"
+              className="menu-row group justify-between"
             >
               Notification chimes
-              <span className="w-10 rounded-full bg-[#bba48f] p-0.5 group-aria-checked:bg-[#325545]">
-                <span className="block size-5 rounded-full bg-white shadow transition-transform group-aria-checked:translate-x-4" />
+              <span className="w-12 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)]">
+                <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
               </span>
             </button>
             {activeRoom.slug === "tavern" && (
-              <label className="flex items-center justify-between gap-2 py-1 font-medium max-[360px]:flex-col max-[360px]:items-stretch">
+              <label className="menu-row flex-wrap justify-between">
                 Cafe style
                 <select
                   value={override ?? "auto"}
                   onChange={(event) => selectStyle(event.target.value === "auto" ? null : Number(event.target.value))}
-                  className="min-w-0 max-w-[68%] cursor-pointer max-[360px]:max-w-full rounded-lg border border-[#cfb693] bg-white/50 px-1 py-2 text-xs"
+                  className="flex-[1_1_210px] text-xs"
                 >
                   <option value="auto">Auto (CT){override === null && " · " + cafeStyles.find((s) => s.id === style)?.label}</option>
                   {cafeStyles.map(({ id, name, time }, i) => (
@@ -147,8 +155,8 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
             )}
           </div>
           <div>
-            <h2 className="mb-1 font-serif text-lg font-bold">Controls</h2>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs leading-5">
+            <MenuRule>Controls</MenuRule>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px] leading-5 [&_dt]:font-bold [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>E / B</dt><dd>Use highlighted target / open object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
@@ -156,18 +164,16 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>
           </div>
-          <div className="rounded-2xl bg-[#f2e4ca] px-3 py-2.5 text-xs">
+          <div className="menu-note mt-4 border-t-3 border-double border-[var(--brass)] pt-2">
             <div className="flex items-center justify-between gap-2">
               <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#295440] hover:underline">
                 Open-world repo on GitHub <span aria-hidden="true">↗</span>
               </a>
-              <button type="button" onClick={copyRepo} aria-live="polite" className="cursor-pointer rounded-lg bg-[#fff8e9] px-2.5 py-1.5 font-semibold text-[#295440] hover:bg-white">
-                {copyLabel}
-              </button>
+              <MenuAction onClick={copyRepo} aria-live="polite">{copyLabel}</MenuAction>
             </div>
             <p className="mt-1 leading-relaxed">Point your coding agent at <code className="block select-all wrap-anywhere">{repo}</code></p>
           </div>
-        </section>
+        </MenuSheet>
       )}
     </div>
   );
@@ -288,7 +294,7 @@ export function HudOverlay(props: StyleControl) {
       {/* Center Interaction Modal (Interactable Overlay or Portal PR Prompt) */}
       <div className="row-start-3 my-2 flex min-h-0 items-center justify-center">
         {ActiveOverlay && activeInteractable && (
-          <div className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
+          <div className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
             <ModuleErrorBoundary moduleSlug={activeInteractable.slug} mode="ui">
               <ActiveOverlay
                 slug={activeInteractable.slug}
@@ -301,33 +307,24 @@ export function HudOverlay(props: StyleControl) {
         )}
 
         {activePortalPrompt && !ActiveOverlay && (
-          <div className="pointer-events-auto max-h-full w-full max-w-md overflow-y-auto rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="font-serif text-xl font-bold">{activePortalPrompt.label} — Unbuilt Room</h2>
-              <button
-                type="button"
-                onClick={() => setActivePortalPrompt(null)}
-                className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
-              >
-                Close
-              </button>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed wrap-anywhere">
-              This doorway leads to{" "}
-              <code className="rounded bg-[#f3e2c8] px-1.5 py-0.5 text-[#396049]">
-                src/content/rooms/{activePortalPrompt.targetRoomSlug}/index.tsx
-              </code>
-              . Open a PR with your favorite coding agent to build it and it will auto-deploy live!
-            </p>
+          <MenuSheet
+            title={`${activePortalPrompt.label} — Unbuilt Room`}
+            eyebrow="Beyond the tavern"
+            onClose={() => setActivePortalPrompt(null)}
+            className="max-h-full w-full max-w-md"
+          >
+            <p>This doorway leads to</p>
+            <code className="my-2 block select-all text-[13px] text-[var(--pine)]">
+              src/content/rooms/{activePortalPrompt.targetRoomSlug}/index.tsx
+            </code>
+            <p>Open a PR with your favorite coding agent to build it and it will auto-deploy live!</p>
             {activePortalPrompt.comingSoonPrompt && (
-              <div className="mt-3 rounded-xl border border-amber-200/15 bg-[#f3e2c8] p-3 text-xs text-[#583322] wrap-anywhere">
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#375743]">
-                  Starter Agent Prompt
-                </p>
-                <p>{activePortalPrompt.comingSoonPrompt}</p>
-              </div>
+              <>
+                <MenuRule>Starter Agent Prompt</MenuRule>
+                <p className="select-all">{activePortalPrompt.comingSoonPrompt}</p>
+              </>
             )}
-          </div>
+          </MenuSheet>
         )}
       </div>
 

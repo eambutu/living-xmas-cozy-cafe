@@ -9,6 +9,7 @@ import type {
 } from "./types";
 
 export * from "./types";
+export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
 
 export function defineRoom(def: RoomDefinition): RoomDefinition {
   return def;

@@ -1,5 +1,8 @@
-import { AdditiveBlending } from "three";
+import { useContext, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import { AdditiveBlending, type MeshBasicMaterial } from "three";
 import { paint, usePainting } from "./model";
+import { OverheadPower, useCafeStyle } from "./style";
 
 function curtains() {
   return paint(768, 512, (c) => {
@@ -43,22 +46,36 @@ function reflection() {
 }
 
 export function Sunlight() {
+  const morning = useCafeStyle() === "morning";
+  const power = useContext(OverheadPower);
+  const raysMaterial = useRef<MeshBasicMaterial>(null!);
+  const panesMaterial = useRef<MeshBasicMaterial>(null!);
+  useFrame(() => {
+    const moon = 1 - power.current;
+    raysMaterial.current.visible = panesMaterial.current.visible = morning || moon > 0;
+    raysMaterial.current.opacity = morning ? 0.24 : 0.16 * moon;
+    panesMaterial.current.opacity = morning ? 0.43 : 0.27 * moon;
+  });
   const voile = usePainting(curtains);
   const shafts = usePainting(rays);
   const panes = usePainting(reflection);
   return (
     <group>
-      <mesh position={[-4.65, 3.15, -6.58]}>
-        <planeGeometry args={[5.66, 4.02]} />
-        <meshBasicMaterial map={voile} opacity={0.38} transparent depthWrite={false} />
-      </mesh>
+      {morning && (
+        <mesh position={[-4.65, 3.15, -6.58]}>
+          <planeGeometry args={[5.66, 4.02]} />
+          <meshBasicMaterial map={voile} opacity={0.38} transparent depthWrite={false} />
+        </mesh>
+      )}
       <mesh position={[-1.33, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
         <planeGeometry args={[13.1, 10.34]} />
-        <meshBasicMaterial map={shafts} transparent opacity={0.24} depthWrite={false} blending={AdditiveBlending} />
+        <meshBasicMaterial ref={raysMaterial} map={shafts} color={morning ? "#ffffff" : "#527fff"}
+          transparent depthWrite={false} blending={AdditiveBlending} />
       </mesh>
       <mesh position={[-1.3, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[13.1, 10]} />
-        <meshBasicMaterial map={panes} transparent opacity={0.43} depthWrite={false} blending={AdditiveBlending} />
+        <meshBasicMaterial ref={panesMaterial} map={panes} color={morning ? "#ffffff" : "#497bff"}
+          transparent depthWrite={false} blending={AdditiveBlending} />
       </mesh>
     </group>
   );

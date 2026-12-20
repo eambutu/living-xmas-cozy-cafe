@@ -26,6 +26,8 @@ function paintHalo() {
 
 function placement(target: Target): { anchor: Vec3; radii: [number, number]; height?: number } {
   switch (target.kind) {
+    case "light-switch":
+      return { anchor: [0, 0.79, 0.14], radii: [0.36, 0.47] };
     case "firewood":
       return { anchor: [1.63, 1.52, 0.68], radii: [1.52, 1.08] };
     case "candle":
@@ -118,8 +120,8 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         {lit && (
           <mesh
             name={"halo:" + id}
-            position={[0, height, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
+            position={kind === "light-switch" ? [0, 0, 0.08] : [0, height, 0]}
+            rotation={[kind === "light-switch" ? 0 : -Math.PI / 2, 0, 0]}
             scale={[radii[0] * 2.54, radii[1] * 2.54, 1]}
             raycast={() => null}
           >

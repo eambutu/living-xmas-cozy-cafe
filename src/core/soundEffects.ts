@@ -1,7 +1,7 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
 export type Sound = "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite"
-  | "blow" | "brass" | "light" | "stoke";
+  | "blow" | "brass" | "light" | "stoke" | "switchOn" | "switchOff";
 
 // Bake the embers and irregular bursts into one reusable loop, without
 // per-crackle timers or nodes.
@@ -199,6 +199,16 @@ export function createSoundEffects() {
 
     try {
       switch (kind) {
+        case "switchOn":
+        case "switchOff": {
+          // Spring release, then the lever hits the stop and the brass rings.
+          const pitch = kind === "switchOn" ? 1.12 : 0.89;
+          rustle(3450, 0, 0.032, 0.042, 0.002);
+          rustle(1550 * pitch, 0.043, 0.065, 0.082, 0.002);
+          note(395 * pitch, 0.043, 0.087, 0.019, 185 * pitch);
+          note(2310 * pitch, 0.046, 0.128, 0.007);
+          break;
+        }
         case "stoke": {
           if (distance === null) return;
           const near = 1 / (1 + (distance / 5) ** 2);

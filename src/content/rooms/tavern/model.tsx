@@ -1,9 +1,9 @@
-import { useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Vec3 } from "@sdk";
-import { useCafeStyle, type CafeStyle } from "./style";
+import { OverheadPower, useCafeStyle, type CafeStyle } from "./style";
 
 const shapes = {
   box: () => new THREE.BoxGeometry(),
@@ -131,8 +131,13 @@ export class Model {
   }
 }
 
-export function Scenery({ build, shadows = true }: { build: (model: Model) => void; shadows?: boolean }) {
+export function Scenery({ build, shadows = true, overhead = false }: {
+  build: (model: Model) => void;
+  shadows?: boolean;
+  overhead?: boolean;
+}) {
   const style = useCafeStyle();
+  const power = useContext(OverheadPower);
   const fade = usePainting(falloff);
   const batches = useMemo(() => {
     const model = new Model(style);
@@ -152,6 +157,7 @@ export function Scenery({ build, shadows = true }: { build: (model: Model) => vo
           ? new THREE.MeshBasicMaterial()
           : new THREE.MeshLambertMaterial();
       const batch = new THREE.InstancedMesh(shapes[shape](), material, parts.length);
+      if (overhead) batch.name = "pendant-" + shape;
       // Let pointer hits pass through shadows and light halos to the props below.
       if (overlay) batch.raycast = () => {};
       batch.castShadow = batch.receiveShadow = shadows && !overlay && !lit;
@@ -161,12 +167,27 @@ export function Scenery({ build, shadows = true }: { build: (model: Model) => vo
       });
       return { shape, batch, parts };
     });
-  }, [build, fade, shadows, style]);
+  }, [build, fade, shadows, style, overhead]);
 
   const transform = useMemo(() => new THREE.Matrix4(), []);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     for (const { shape, batch, parts } of batches) {
+      if (overhead) {
+        const watts = power.current;
+        // The filament loses its blue and green first, leaving amber
+        // under the ribbing before the shade settles into cool glass.
+        if (shape === "bulb") {
+          const glass = style === "morning" ? 0.39 : 0.073;
+          batch.material.color.setRGB(
+            glass + (1 - glass) * watts,
+            glass + (1 - glass) * watts ** 2,
+            2 * glass + (1 - 2 * glass) * watts ** 3,
+          );
+        }
+        if (shape === "haze") batch.material.opacity = 0.52 * watts;
+        continue;
+      }
       if (shape !== "steam" && shape !== "flame" && !(shape === "haze" && style === "holiday")) continue;
       parts.forEach(({ matrix }, i) => {
         if (shape === "steam") {
