@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-guardrails-${{ github.workflow }}-${{ github.ref }}
+  group: ci-guardrails-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || format('push-{0}', github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -217,6 +217,19 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Summarize Playwright results (shard ${{ matrix.shard }})
+        if: always()
+        run: node scripts/summarize-playwright-results.mjs --title="WebGL Smoke (shard ${{ matrix.shard }})" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-shard-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
   smoke-test-content:
     needs: [path-guardrail, build]
     if: always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only == 'true'
@@ -285,11 +298,41 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Summarize Playwright results (content subset)
+        if: always()
+        run: node scripts/summarize-playwright-results.mjs --title="WebGL Smoke (content subset)" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-content
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
   build-and-smoke:
     needs: [path-guardrail, fast-checks, build, smoke-test, smoke-test-content]
     if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout summary script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/summarize-playwright-results.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Download Playwright results
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: playwright-results-*
+          path: downloaded-playwright-results
+
+      - name: Publish Playwright flake & failure summary
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --allow-empty --title="CI Guardrails Playwright Summary" downloaded-playwright-results
+
       - name: Verify build and smoke shards
         run: |
           if [ "${{ needs.fast-checks.result }}" != "success" ]; then
