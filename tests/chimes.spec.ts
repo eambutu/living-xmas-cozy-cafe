@@ -108,6 +108,10 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   send({ type: "chat", message: { ...chat, id: "hidden" } });
   await expect.poll(notes).toEqual([...afterDoor, ...both]);
   await setAudioTime(4);
+  send({ type: "chat", message: { ...chat, id: "hidden-burst", text: "Still chatting", timestamp: Date.now() } });
+  await expect(page.getByRole("log")).toContainText("Still chatting");
+  expect(await notes()).toEqual([...afterDoor, ...both]);
+  await setAudioTime(7);
   directory.send(JSON.stringify({ type: "directory", selfId: "mine", guests: [] }));
   directory.send(JSON.stringify({
     type: "dm", message: { id: "private", senderId: "jun", recipientId: "mine", text: "Hi" },

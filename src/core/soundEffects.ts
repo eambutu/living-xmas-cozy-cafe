@@ -188,7 +188,11 @@ export function createSoundEffects() {
     const audio = context;
     const start = audio.currentTime;
     const busy = volumeScale === 1 ? busyUntil : guestUntil;
-    if (start < (busy.get(kind) ?? 0)) return;
+    // Leave a quiet gap after chat bursts while away. Returning to the
+    // cafe immediately restores the usual overlap-only limit.
+    const quietGap = document.hidden && kind === "chat" ? 3.5 : 0;
+    const previousEnd = busy.get(kind);
+    if (previousEnd !== undefined && start < previousEnd + quietGap) return;
 
     function envelope(delay: number, duration: number, volume: number, attack: number) {
       const gain = audio.createGain();
