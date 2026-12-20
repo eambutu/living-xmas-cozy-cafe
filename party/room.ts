@@ -348,7 +348,8 @@ export class CozyRoomServer extends Server<Env> {
     }
     this.nextEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
-    clearTimeout(this.eventWindow.get(conn.id)?.lookTimer);
+    const lookTimer = this.eventWindow.get(conn.id)?.lookTimer;
+    if (lookTimer !== undefined) clearTimeout(lookTimer);
     this.eventWindow.delete(conn.id);
   }
 

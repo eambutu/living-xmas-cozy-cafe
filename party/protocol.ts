@@ -5,9 +5,9 @@ import type { Hearth } from "./hearth";
 
 export type Vec3 = [number, number, number];
 
-// Whole degrees relative to the body's forward axis. Positive pitch looks down.
 export const LOOK_INTERVAL_MS = 100;
 
+// Whole degrees relative to the body's forward axis. Positive pitch looks down.
 export interface HeadLook {
   headYaw: number;
   headPitch: number;
