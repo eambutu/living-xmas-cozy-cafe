@@ -198,7 +198,7 @@ export function BeachVolleyball({
   );
   const ball = useMemo(() => sanitizeBallState(rawBall), [rawBall]);
   const emitEvent = useEmitRoomEvent("beach");
-  const { selfPlayer } = useWorld();
+  const { selfId, selfPlayer } = useWorld();
   const { playWoodTap, playSoftChime } = useCozySfx();
 
   const texture = useMemo(() => createVolleyballTexture(), []);
@@ -233,12 +233,14 @@ export function BeachVolleyball({
     }
   }, [ball.launchedAt, ball.rally, onRallyChange]);
 
-  useRoomEvent<unknown>("beach", "bump", (rawPayload) => {
+  useRoomEvent<unknown>("beach", "bump", (rawPayload, meta) => {
+    if (selfId && meta.senderId === selfId) return;
+    const payload = sanitizeBallState(rawPayload);
+    if (payload.launchedAt === localLaunchRef.current.launchedAt) return;
     const nowPerf = performance.now();
     if (nowPerf - lastRemoteEventRef.current < REMOTE_EVENT_COOLDOWN_MS) return;
     lastRemoteEventRef.current = nowPerf;
 
-    const payload = sanitizeBallState(rawPayload);
     localLaunchRef.current = {
       launchedAt: payload.launchedAt,
       perfMs: nowPerf,
