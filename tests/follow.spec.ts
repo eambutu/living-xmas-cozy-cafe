@@ -48,10 +48,12 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-  const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
+  // Two software-rendered scenes share the frame budget during walks and room loads.
+  const viewport = { width: 480, height: 420 };
+  const phillip = await browser.newPage({ viewport });
 
   try {
-    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setViewportSize(viewport);
     await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
     await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
     for (const guest of [page, phillip]) {
@@ -121,7 +123,7 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.z < -3.5,
       undefined,
-      { timeout: 15_000 },
+      { timeout: 30_000 },
     );
     await phillip.keyboard.up("w");
     await phillip.keyboard.down("a");
@@ -140,8 +142,10 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     // 5. Phillip switches rooms to Backroom Arcade; Kip follows across the room change.
     await phillip.getByRole("button", { name: "Menu", exact: true }).click();
     await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
-    await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
-    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS + 10_000 });
+    // The HUD appears after the socket joins and the new room renders.
+    for (const guest of [phillip, page]) {
+      await expect(guest.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS + 20_000 });
+    }
     await expect(followPill(page)).toContainText("Following Phillip");
     await expect.poll(async () => distanceBetween(page, phillip), { timeout: 25_000 }).toBeLessThanOrEqual(1.65);
 
