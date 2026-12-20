@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { fireLevel, stoke } from "../party/hearth";
+import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { haloOpacity, observeWorld, project } from "./world";
 
@@ -238,7 +239,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await menu.click();
   await expect(toggle).not.toBeChecked();
   await arcade.click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
   expect(errors).toEqual([]);
 });
