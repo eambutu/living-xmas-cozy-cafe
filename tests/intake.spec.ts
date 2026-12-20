@@ -170,7 +170,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
         author: "Guest", snippet: prompt,
       } });
     });
-    const point = await project(page, [-3.06, 1.14, 3.66]);
+    const point = await project(page, [-2.94, 1.14, 4.95]);
     await page.mouse.click(point.x, point.y);
     await fillPrompt(page);
     await page.mouse.move(2, 2);

@@ -45,7 +45,7 @@ function channel(side: number, color: string, points: [number, number][]) {
 }
 
 // The idea drop taps into the left conduit just before the hologram.
-const branch: [number, number][] = [[3.06, 3.22], [3.06, 2.46], [2.47, 1.87]];
+const branch: [number, number][] = [[2.94, 4.51], [2.94, 2.46], [2.35, 1.87]];
 const toFeed: [number, number][] = [
   [1.93, 1.87], [1.15, 1.87], [0.32, 1.04],
   [0.32, -0.52], [2.69, -2.89], [2.69, -5.12],
