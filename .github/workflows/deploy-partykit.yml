@@ -8,6 +8,9 @@ on:
       - "wrangler.toml"
       - "src/content/**"
       - "scripts/generate-content-registry.mjs"
+  schedule:
+    # Catch up after GITHUB_TOKEN-driven native auto-merges, which do not emit push events.
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 # Queue deploys so an older commit's room list never lands after a newer one.
@@ -15,33 +18,65 @@ concurrency:
   group: deploy-partykit
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  deployments: write
+
 jobs:
   deploy:
+    # Never deploy unmerged PR branches, even if manually dispatched from a branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      # Pushes deploy the current tip of main, so a queued older run can't
+      # Always deploy the current tip of main so a queued older run can't
       # publish a stale room list after a newer one.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'push' && 'main' || '' }}
+          ref: main
+          fetch-depth: 0
+
+      - name: Check whether relevant paths changed since last successful deploy
+        id: check-deploy
+        if: github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/check-partykit-deploy-needed.mjs
 
       - uses: pnpm/action-setup@v4
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         with:
           version: 10
 
       - uses: actions/setup-node@v4
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         with:
           node-version: 22
           cache: pnpm
 
       - name: Install dependencies
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Generate room and content slug allowlist
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         run: pnpm run generate:content
 
       - name: Deploy to Cloudflare Workers via Wrangler
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler deploy
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required to deploy."
+            exit 1
+          fi
+          pnpm exec wrangler deploy
+
+      - name: Record deployed commit SHA
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/check-partykit-deploy-needed.mjs --record-deploy
