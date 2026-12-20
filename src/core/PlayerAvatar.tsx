@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
@@ -15,6 +15,7 @@ import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
+import { propPresses } from "./useLookAround";
 
 const NAMEPLATE_HEIGHT = 2.68;
 const SEAT_OFFSET = 0.26;
@@ -40,12 +41,23 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [motion] = useState<Motion>(() => ({
     phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
-  const { subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, selfPlayer, roomSlug, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const {
+    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, selfPlayer, roomSlug,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId,
+  } = useWorldContext();
+  const canvas = useThree((state) => state.gl.domElement);
+  const hovered = useRef(false);
   const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
+  const guestId = guest?.id ?? player.id;
+  const canInspect = !isSelf && !activeInteractableSlug && !activePortalPrompt;
   const near = Math.hypot(selfPlayer.position[0] - player.position[0], selfPlayer.position[2] - player.position[2]) <= 3.3;
-  const canTap = !isSelf && player.away && guest?.away && near && !activeInteractableSlug && !activePortalPrompt;
+  const canTap = canInspect && player.away && guest?.away && near;
   const tappedAt = guest?.tappedAt ?? -Infinity;
+
+  useEffect(() => () => {
+    if (hovered.current && document.body.style.cursor === "pointer") document.body.style.cursor = "";
+  }, []);
   const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
   const slide = seat ? slides[seat.id] : undefined;
   const spot = seat && activeRoom.servingSpots?.[seat.id];
@@ -147,7 +159,29 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           <circleGeometry args={[0.456, 32]} />
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
         </mesh>
-        <group ref={figure} name="pose">
+        <group
+          ref={figure}
+          name="pose"
+          onPointerDown={(e) => {
+            if (!isSelf) propPresses.add(e.nativeEvent);
+          }}
+          onPointerOver={(e) => {
+            if (!canInspect || e.nativeEvent.target !== canvas) return;
+            e.stopPropagation();
+            hovered.current = true;
+            document.body.style.cursor = "pointer";
+          }}
+          onPointerOut={() => {
+            if (!hovered.current) return;
+            hovered.current = false;
+            if (document.body.style.cursor === "pointer") document.body.style.cursor = "";
+          }}
+          onClick={(e) => {
+            if (!canInspect || e.nativeEvent.target !== canvas) return;
+            e.stopPropagation();
+            setSelectedGuestId(guestId);
+          }}
+        >
           {burst && <EmoteBurst key={burst} id={burst} motion={motion.emote} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
@@ -164,25 +198,53 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             item={item}
           />
           <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
-            <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
-              {bubble && (
-                <div
-                  className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
-                  style={{ opacity: Math.max(0.25, bubble.clarity) }}
+            {isSelf ? (
+              <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
+                {bubble && (
+                  <div
+                    className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
+                    style={{ opacity: Math.max(0.25, bubble.clarity) }}
+                  >
+                    <ChatText message={bubble} />
+                  </div>
+                )}
+                <span className="max-w-[28vw] truncate">{player.name}</span>
+                {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
+                {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
+                {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
+              </div>
+            ) : (
+              <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center">
+                {bubble && (
+                  <div
+                    className="pointer-events-none absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
+                    style={{ opacity: Math.max(0.25, bubble.clarity) }}
+                  >
+                    <ChatText message={bubble} />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  data-guest-nametag={guestId}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (canInspect) setSelectedGuestId(guestId);
+                  }}
+                  className="pointer-events-auto flex cursor-pointer items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none transition hover:border-[#fff3c8] hover:bg-[#573322] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fff4d9]"
                 >
-                  <ChatText message={bubble} />
-                </div>
-              )}
-              <span className="max-w-[28vw] truncate">{player.name}</span>
-              {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
-              {canTap && (
-                <div className="absolute top-full left-1/2 mt-1 -translate-x-1/2">
-                  <TapButton guest={guest} directory={directory} />
-                </div>
-              )}
-              {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
-              {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
-            </div>
+                  <span className="max-w-[28vw] truncate">{player.name}</span>
+                  {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
+                  {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
+                  {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
+                  {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
+                </button>
+                {canTap && (
+                  <div className="absolute top-full left-1/2 mt-1 -translate-x-1/2">
+                    <TapButton guest={guest} directory={directory} />
+                  </div>
+                )}
+              </div>
+            )}
           </Html>
         </group>
       </group>

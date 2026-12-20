@@ -3,7 +3,7 @@
 import { defineInteractable, type Model } from "@sdk";
 import { button, Cabinet, shell, sides } from "../../rooms/arcade/cabinet";
 import { Play } from "../../rooms/arcade/play";
-import { attract, createGame, emblem } from "../../rooms/arcade/lantern";
+import { attract, createGame, drawSnapshot, emblem } from "../../rooms/arcade/lantern";
 
 const title = "Lantern Trail";
 
@@ -39,15 +39,17 @@ export default defineInteractable({
   slug: "arcade-lantern",
   roomSlug: "arcade",
   title: title,
-  promptLabel: "Play Lantern Trail",
+  promptLabel: "Play Lantern Trail (1–2P Versus)",
   position: [3.6, 0, -5.7],
   interactionRadius: 1.9,
   cue: { anchor: [0, 3.03, 0.23], radii: [0.79, 0.86] },
-  Component: () => (
-    <Cabinet build={build} title={title} color="#762847" attract={attract} emblem={emblem} />
+  Component: props => (
+    <Cabinet {...props} build={build} title={title} color="#762847" maxPlayers={2}
+      attract={attract} drawSnapshot={drawSnapshot} emblem={emblem} />
   ),
   Overlay: props => (
-    <Play {...props} title={title} createGame={createGame} attract={attract} fourWay
-      hint="Gather mochi and bells. Avoid the walls and your own trail." />
+    <Play {...props} title={title} fourWay maxPlayers={2} multiplayerMode="versus"
+      createGame={createGame} attract={attract} drawSnapshot={drawSnapshot}
+      hint="Gather mochi and bells. Outlast your rival without hitting walls or trails." />
   ),
 });
