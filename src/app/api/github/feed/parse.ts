@@ -11,7 +11,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 // Screen public titles before they reach either the canvas or the menu.
-const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy now|promo code|free crypto|online casino|limited time offer)\b/i;
+const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy now|promo code|(?:buy|free) (?:bitcoin|btc|crypto|ethereum)|online casino|limited time offer)\b/i;
 const adult = /\b(?:nsfw|xxx|porn(?:ography)?|onlyfans|nudes?|adult content)\b/i;
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
