@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore, type PointerEvent, type RefObject } from "react";
+import { useEffect, useRef, useSyncExternalStore, type PointerEvent, type RefObject } from "react";
 import type { GameDirection, GameDirectionMode, GameInput } from "./gameInput";
 import "./menu.css";
 import "./touch-pad.css";
@@ -95,10 +95,21 @@ export function TouchPad({
     input.getSnapshot,
   );
 
-  // Fallback release when pointer capture is unavailable and the pointer lifts outside the button.
+  const activePointersRef = useRef<Set<string>>(new Set());
+
+  function releasePointer(sourceId: string) {
+    activePointersRef.current.delete(sourceId);
+    input.releaseDirection(sourceId);
+    input.releaseAction(sourceId);
+  }
+
+  // Fallback release when pointer capture is unavailable and the pointer lifts outside the button,
+  // plus cleanup of any held pointer sources if TouchPad unmounts mid-hold.
   useEffect(() => {
+    const activePointers = activePointersRef.current;
     const release = (event: globalThis.PointerEvent) => {
       const sourceId = "ptr:" + event.pointerId;
+      activePointers.delete(sourceId);
       input.releaseDirection(sourceId);
       input.releaseAction(sourceId);
     };
@@ -107,6 +118,11 @@ export function TouchPad({
     return () => {
       window.removeEventListener("pointerup", release, true);
       window.removeEventListener("pointercancel", release, true);
+      for (const sourceId of activePointers) {
+        input.releaseDirection(sourceId);
+        input.releaseAction(sourceId);
+      }
+      activePointers.clear();
     };
   }, [input]);
 
@@ -143,11 +159,13 @@ export function TouchPad({
                   event.preventDefault();
                   focusTargetRef?.current?.focus({ preventScroll: true });
                   capturePointer(event);
-                  input.pressDirection("ptr:" + event.pointerId, direction);
+                  const sourceId = "ptr:" + event.pointerId;
+                  activePointersRef.current.add(sourceId);
+                  input.pressDirection(sourceId, direction);
                 }}
-                onPointerUp={(event) => input.releaseDirection("ptr:" + event.pointerId)}
-                onPointerCancel={(event) => input.releaseDirection("ptr:" + event.pointerId)}
-                onLostPointerCapture={(event) => input.releaseDirection("ptr:" + event.pointerId)}
+                onPointerUp={(event) => releasePointer("ptr:" + event.pointerId)}
+                onPointerCancel={(event) => releasePointer("ptr:" + event.pointerId)}
+                onLostPointerCapture={(event) => releasePointer("ptr:" + event.pointerId)}
                 onClick={(event) => {
                   if (event.detail === 0 && !directionsDisabled) {
                     input.pressDirection("click:" + direction, direction);
@@ -206,11 +224,13 @@ export function TouchPad({
                   event.preventDefault();
                   focusTargetRef?.current?.focus({ preventScroll: true });
                   capturePointer(event);
-                  input.pressAction("ptr:" + event.pointerId, action.id);
+                  const sourceId = "ptr:" + event.pointerId;
+                  activePointersRef.current.add(sourceId);
+                  input.pressAction(sourceId, action.id);
                 }}
-                onPointerUp={(event) => input.releaseAction("ptr:" + event.pointerId)}
-                onPointerCancel={(event) => input.releaseAction("ptr:" + event.pointerId)}
-                onLostPointerCapture={(event) => input.releaseAction("ptr:" + event.pointerId)}
+                onPointerUp={(event) => releasePointer("ptr:" + event.pointerId)}
+                onPointerCancel={(event) => releasePointer("ptr:" + event.pointerId)}
+                onLostPointerCapture={(event) => releasePointer("ptr:" + event.pointerId)}
                 onClick={(event) => {
                   if (event.detail === 0 && !action.disabled) {
                     input.triggerAction(action.id);
