@@ -43,7 +43,10 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   // Playable cabinets sound the coin when the round starts.
   async function startRound(name: string) {
     const dialog = page.getByRole("dialog", { name });
-    await dialog.getByRole("button", { name: "Start" }).click();
+    const lobby = dialog.getByRole("region", { name: "Cabinet lobby" });
+    await lobby.getByRole("button", { name: "Join", exact: true }).click();
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
+    if (name === "Cocoa Catch") await dialog.getByRole("button", { name: "Start Solo" }).click();
     await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible();
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
