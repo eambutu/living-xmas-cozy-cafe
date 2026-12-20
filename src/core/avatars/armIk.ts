@@ -36,7 +36,7 @@ export function solveArmIk(
   toHand.multiplyScalar(1 / distance);
   const forward = Math.max(0, toHand.z);
   const overhead = THREE.MathUtils.smoothstep(toHand.y, 0.35, 0.85);
-  const slack = 1.025 + 0.135 * forward * (1 - 0.65 * overhead);
+  const slack = 1.025 + 0.11 * forward * (1 - 0.65 * overhead);
   const total = distance * slack;
   const upperLength = total * ARM_UPPER_RATIO;
   const forearmLength = total * ARM_FOREARM_RATIO;
@@ -44,7 +44,7 @@ export function solveArmIk(
   const along = (upperLength * upperLength + distance * distance - forearmLength * forearmLength) / (2 * distance);
   const bend = Math.sqrt(Math.max(0, upperLength * upperLength - along * along));
 
-  pole.set(side * 0.55, -0.82, -0.15);
+  pole.set(side * 0.68, -0.71, -0.16);
   pole.addScaledVector(toHand, -pole.dot(toHand));
   if (pole.lengthSq() < 1e-6) {
     pole.set(side, 0, 0).addScaledVector(toHand, -side * toHand.x);

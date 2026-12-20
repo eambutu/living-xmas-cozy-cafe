@@ -79,12 +79,21 @@ test("arm IK bends elbows down and outward for laptop and other poses without cl
   const laptop = new ActivityPose("laptop", seat, floorY, spot);
   laptop.update(0);
   laptop.update(1.5);
+  const keyTopY = laptop.center.y + 0.068;
+  const frontKeyZ = laptop.center.z - 0.033;
   for (const side of [-1, 1] as const) {
     const hand = side < 0 ? laptop.left : laptop.right;
-    const { shoulder, elbow } = checkArm(side, hand, 0.6);
+    const { shoulder, elbow } = checkArm(side, hand, 0.55);
     const mid = new THREE.Vector3().lerpVectors(shoulder, hand, 0.5);
-    expect(elbow.y).toBeLessThan(mid.y - 0.1);
-    expect(side * elbow.x).toBeGreaterThan(side * mid.x + 0.05);
+    expect(elbow.y).toBeLessThan(mid.y - 0.08);
+    expect(side * elbow.x).toBeGreaterThan(side * mid.x + 0.06);
+    // Forearm sleeve stays clear of the front row of laptop keys.
+    const tKey = THREE.MathUtils.clamp((frontKeyZ - elbow.z) / (hand.z - elbow.z), 0, 1);
+    const foreY = THREE.MathUtils.lerp(elbow.y, hand.y, tKey);
+    const foreLen = hand.distanceTo(elbow);
+    const normAlong = (tKey - 0.5) * foreLen / (foreLen / 2 + 0.08);
+    const sleeveRadius = 0.148 * 0.94 * Math.sqrt(Math.max(0, 1 - normAlong * normAlong));
+    expect(foreY - sleeveRadius).toBeGreaterThan(keyTopY);
   }
 
   for (const activity of ["phone", "book", "journal"] as const) {

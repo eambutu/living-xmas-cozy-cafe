@@ -68,8 +68,8 @@ export class ActivityPose {
         this.pitch = 0.35 + glance * 0.22;
         const typing = smoothstep(Math.cos(t * 1.8), -0.95, -0.55);
         const tap = Math.sin(t * 16) * typing * 0.045;
-        this.left.set(-0.195 + this.sway, 0.185 + tap, -0.015 + this.sway);
-        this.right.set(0.195 + this.sway, 0.185 - tap, -0.015 - this.sway);
+        this.left.set(-0.195 + this.sway, 0.22 + tap, this.sway);
+        this.right.set(0.195 + this.sway, 0.22 - tap, -this.sway);
         break;
       }
       case "phone": {
