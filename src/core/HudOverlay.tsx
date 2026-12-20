@@ -5,6 +5,7 @@ import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { Participants } from "./Participants";
+import { hudPill } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/content/rooms/tavern/style";
 import { useVinyl } from "@/content/interactables/record-player/player";
@@ -62,29 +63,25 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
     <div ref={panel} className="contents">
-      <div
-        title={activeRoom.description}
-        className={`pointer-events-auto z-20 flex min-w-0 items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0 max-[520px]:pr-1.5" : ""}`}
+      <h1 className="sr-only">{activeRoom.title}</h1>
+      <button
+        ref={trigger}
+        type="button"
+        aria-label="Menu"
+        title="Menu"
+        aria-expanded={open}
+        aria-controls="cafe-menu"
+        onClick={() => {
+          setOpen(!open);
+          setCopyLabel("Copy");
+        }}
+        className={`${hudPill} min-w-11 justify-center gap-2 px-3 sm:gap-3 sm:px-4 ${spinning ? "max-w-[34vw] max-[520px]:w-11 max-[520px]:shrink-0 max-[520px]:px-0" : ""}`}
       >
-        <button
-          ref={trigger}
-          type="button"
-          aria-label="Menu"
-          title="Menu"
-          aria-expanded={open}
-          aria-controls="cafe-menu"
-          onClick={() => {
-            setOpen(!open);
-            setCopyLabel("Copy");
-          }}
-          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] hover:bg-[#416b55]"
-        >
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
-          </svg>
-        </button>
-        <h1 className={`min-w-0 font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg ${spinning ? "max-[520px]:sr-only" : ""}`}>{activeRoom.title}</h1>
-      </div>
+        <svg aria-hidden="true" className="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
+        </svg>
+        <span title={activeRoom.description} className={`line-clamp-2 font-serif text-[clamp(13px,3.65vw,16px)] leading-[1.1] font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg sm:leading-[1.1] ${spinning ? "max-[520px]:hidden" : ""}`}>{activeRoom.title}</span>
+      </button>
       {open && (
         <MenuSheet
           id="cafe-menu"
@@ -393,7 +390,7 @@ export function HudOverlay(props: StyleControl) {
       <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)]">
         <PlayerActions chatField={chatField} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
-        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] ${overlayOpen ? "" : "sm:pointer-coarse:ml-20"}`}>
+        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] ${overlayOpen ? "" : "max-sm:[--chat-gap:100px] sm:pointer-coarse:ml-20"}`}>
           {spatialChat.length > 0 && (
             <div
               ref={chatLog}
@@ -403,7 +400,7 @@ export function HudOverlay(props: StyleControl) {
                 if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
               }}
               aria-label="Nearby spatial chat"
-              className={`chat-focus absolute bottom-full mb-2 flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : "max-sm:mb-21"}`}
+              className={`chat-focus absolute bottom-full mb-[var(--chat-gap,0.5rem)] flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : ""}`}
             >
               <span className="hidden font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:block">Nearby · {hearingRadius}m</span>
               {spatialChat.slice(-12).map((m, i, messages) => {

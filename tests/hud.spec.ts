@@ -1,5 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { scheduledStyle } from "../src/content/rooms/tavern/style";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { observeWorld } from "./world";
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {
   for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {
@@ -172,6 +174,65 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
   await expect(cat).toBeHidden();
 });
 
+async function checkMenuPill(page: Page) {
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const participants = page.getByRole("button", { name: /^Participants/ });
+  function surface(el: Element) {
+    const { height, backgroundImage, border, boxShadow, color } = getComputedStyle(el);
+    return { height, backgroundImage, border, boxShadow, color };
+  }
+  await expect(menu).toHaveCSS("height", "44px");
+  expect(await menu.evaluate(surface)).toEqual(await participants.evaluate(surface));
+}
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  test.describe(`mobile HUD at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ hasTouch: true, isMobile: true, viewport });
+
+    test("the menu matches Participants and the stick has room to walk left and down", async ({ page, context }) => {
+      await observeWorld(page);
+      await page.addInitScript((key) => {
+        sessionStorage.setItem(key, JSON.stringify({
+          roomSlug: "tavern", position: [0, 0, 0.65], rotationY: 0, name: "Maple",
+          color: "#387779", hatColor: "#365f4d", avatarId: "polar-bear", savedAt: Date.now(),
+        }));
+      }, RELOAD_SNAPSHOT_KEY);
+      await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: "guest", players: {}, recentChat: [],
+          roomState: { "record-player": { playback: { currentTrackId: "curated-cafe-jazz", isPlaying: true } } },
+        }));
+      });
+      await page.goto("/?style=2");
+      await expect(page.getByRole("group", { name: /Now playing/ })).toBeVisible();
+      await page.waitForFunction(() => !!window.cafeCamera);
+      await expect(page.locator("[data-avatar-id]")).toBeVisible();
+      await checkMenuPill(page);
+      await expect(page.getByRole("button", { name: "Menu", exact: true })).toHaveCSS("width", "44px");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      const stick = page.getByRole("group", { name: "Drag to walk" });
+      const pad = (await stick.boundingBox())!;
+      const chat = (await page.locator("form").filter({ has: page.getByLabel("Spatial chat") }).boundingBox())!;
+      expect(pad.x).toBeGreaterThanOrEqual(24);
+      expect(chat.y - pad.y - pad.height).toBeGreaterThanOrEqual(16);
+      await page.screenshot({ path: `smoke-screenshots/mobile-hud-${viewport.width}.png` });
+
+      const session = await context.newCDPSession(page);
+      const x = pad.x + pad.width / 2;
+      const y = pad.y + pad.height / 2;
+      const position = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.toArray());
+      const [startX, , startZ] = await position();
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 40, y }] });
+      await expect.poll(async () => (await position())[0]).toBeLessThan(startX - 0.1);
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + 40 }] });
+      await expect.poll(async () => (await position())[2]).toBeGreaterThan(startZ + 0.1);
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(stick.locator("span")).toHaveCSS("transform", "none");
+    });
+  });
+}
+
 test("the house fonts load and the HUD sheets fit desktop and phones", async ({ page }) => {
   await page.goto("/?style=2");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
@@ -191,6 +252,7 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
 
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await checkMenuPill(page);
     for (const [trigger, sheet] of [[menu, cafe], [picker, character]]) {
       await trigger.click();
       await expect(sheet).toBeInViewport({ ratio: 1 });
