@@ -145,6 +145,15 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   await page.keyboard.up("a");
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("navigation", { name: "Switch room" })
+    .getByRole("button", { name: arcade.title, exact: true }).evaluate((button) => {
+      button.click();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+  await expect(page.getByRole("navigation", { name: "Switch room" })).toBeHidden();
+  await expect(page.getByRole("button", { name: /Stand/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: tavern.title })).toBeVisible();
   await switchTo(arcade);
   await checkSpawn(arcade, arcadeMat);
   await expect.poll(() => joins).toEqual([arcade.spawnPosition, tavernMat, arcadeMat, tavernMat, arcadeMat]);

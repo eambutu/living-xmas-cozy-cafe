@@ -682,7 +682,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const destination = rooms.find((candidate) => candidate.slug === slug);
     if (!destination || destination === room || departing || pending.current) return;
     seatWalk.current = null;
-    const exit = localPlayer.current.seatId ? standingPosition() : undefined;
+    // Menu travel has no approach. Keep the seat until the switch commits
+    // so Escape during the fade leaves the guest seated.
+    const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
     if (!start(destination, exit, portal)) return;
     if (exit) stand();
     sounds.current?.play("door");
