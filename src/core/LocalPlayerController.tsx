@@ -92,7 +92,11 @@ export function LocalPlayerController() {
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
     const dt = Math.min(delta, 0.075);
-    if (steering || paused) autoWalk.current = null;
+    if (steering || paused) {
+      // A held key may predate the Locate click and have no new keydown.
+      if (autoWalk.current && "playerId" in autoWalk.current) cancelTransition();
+      autoWalk.current = null;
+    }
     const trip = autoWalk.current;
     const crossing = driveTransition(steering || paused);
     if (crossing) {
