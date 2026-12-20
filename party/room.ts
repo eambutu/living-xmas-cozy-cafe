@@ -25,6 +25,7 @@ const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
 const CANDLE_COOLDOWN_MS = 800;
+const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
 const MAX_EVENT_BYTES = 4096;
@@ -141,7 +142,7 @@ export class CozyRoomServer extends Server<Env> {
   private roomState = new Map<string, Record<string, unknown>>();
   private nextEmoteAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
-  private eventWindow = new Map<string, { count: number; resetAt: number }>();
+  private eventWindow = new Map<string, { count: number; wicks: number; resetAt: number }>();
 
   private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
@@ -225,14 +226,18 @@ export class CozyRoomServer extends Server<Env> {
     }
   }
 
-  private checkEventRateLimit(connId: string): boolean {
+  private checkEventRateLimit(connId: string, wick = false): boolean {
     const now = Date.now();
-    const entry = this.eventWindow.get(connId);
+    let entry = this.eventWindow.get(connId);
     if (!entry || now > entry.resetAt) {
-      this.eventWindow.set(connId, { count: 1, resetAt: now + 1000 });
-      return true;
+      entry = { count: 0, wicks: 0, resetAt: now + 1000 };
+      this.eventWindow.set(connId, entry);
     }
     if (entry.count >= 20) return false;
+    if (wick) {
+      if (entry.wicks >= MAX_WICK_ACTIONS_PER_SECOND) return false;
+      entry.wicks += 1;
+    }
     entry.count += 1;
     return true;
   }
@@ -240,8 +245,8 @@ export class CozyRoomServer extends Server<Env> {
   private handleCandle(senderId: string, action: CandleAction) {
     const next = changeCandles(this.candles, senderId, action);
     if (next === this.candles) return;
-    // Limit repeated cycles on one prop across the room. Relighting and
-    // putting down the lighter always work, including disconnect cleanup.
+    // Limit repeated cycles on one prop across the room. The per-prop
+    // cooldown never delays a relight or a return, including disconnects.
     if (action.kind === "blow" || action.kind === "take") {
       const prop = action.kind === "blow" ? action.id : "lighter";
       const now = Date.now();
@@ -489,7 +494,9 @@ export class CozyRoomServer extends Server<Env> {
       }
 
       case "candle": {
-        if (this.name !== "tavern" || !this.players.has(sender.id) || !this.checkEventRateLimit(sender.id)) return;
+        if (this.name !== "tavern" || !this.players.has(sender.id)) return;
+        const wick = msg.action?.kind === "blow" || msg.action?.kind === "light";
+        if (!this.checkEventRateLimit(sender.id, wick)) return;
         this.handleCandle(sender.id, msg.action);
         break;
       }
