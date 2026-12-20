@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
+import { MenuAction, MenuSheet } from "@/sdk/Menu";
 import type { PlayerState } from "@/sdk/types";
 import { useWorldContext } from "../WorldProvider";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
@@ -14,7 +15,7 @@ function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={small ? "size-9" : "size-[min(16vw,58px)] [@media(max-height:700px)]:size-12"}
+      className={small ? "size-9" : "size-[min(20cqi,58px)] [@media(max-height:700px)]:size-12"}
       style={{
         backgroundImage: `url(${portraits.src})`,
         backgroundSize: "400% 300%",
@@ -34,7 +35,7 @@ const slots = [
 // Only render the preview when the open picker changes appearance.
 const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avatarId" | "outfit" | "color" | "hatColor">) {
   return (
-    <div role="img" aria-label="Outfit preview" className="relative h-32 overflow-hidden rounded-2xl bg-[#e0e9d5]">
+    <div role="img" aria-label="Outfit preview" className="relative h-32 overflow-hidden rounded-t-full border border-[#988448] bg-linear-to-b from-[#9ab197] to-[#e9dec2] shadow-inner">
       <div className="absolute inset-x-1/4 bottom-1.5 h-2 rounded-[50%] bg-[#325545]/15" />
       <Canvas frameloop="demand" flat camera={{ position: [0, 0, 6.1], fov: 25 }}>
         <hemisphereLight intensity={1.9} groundColor="#ffe0c5" />
@@ -61,19 +62,22 @@ export function CharacterPicker() {
 
   useEffect(() => {
     if (!open) return;
-    function dismiss(event: PointerEvent) {
+    function dismiss(event: Event) {
       if (!panel.current?.contains(event.target as Node)) setOpenedBy(null);
     }
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        event.stopPropagation();
         setOpenedBy(null);
         trigger.current?.focus();
       }
     }
     document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
     document.addEventListener("keydown", escape);
     return () => {
       document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
@@ -101,9 +105,18 @@ export function CharacterPicker() {
         </svg>
       </button>
       {open && (
-        <div className="pointer-events-auto mt-2 w-[min(370px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-3.5 shadow-xl backdrop-blur sm:max-w-[48vw] [@media(max-height:500px)]:p-2.5">
+        <MenuSheet
+          title="Your character"
+          eyebrow="Dressing room"
+          role="region"
+          className="mt-2 w-[min(380px,calc(100vw-24px))] sm:max-w-[48vw]"
+          onClose={() => {
+            setOpenedBy(null);
+            trigger.current?.focus();
+          }}
+        >
           <form
-            className="flex gap-2"
+            className="menu-bar"
             onSubmit={(event) => {
               event.preventDefault();
               if (name.trim() && name.trim() !== selfPlayer.name) updateProfile({ name: name.trim() });
@@ -117,23 +130,21 @@ export function CharacterPicker() {
               onChange={(event) => setName(event.target.value)}
               maxLength={24}
               aria-label="Display name"
-              className="min-w-0 flex-1 rounded-xl border border-[#cfb693] bg-white/60 px-3 py-2 text-base focus:outline-[#325545]"
+              className="text-base"
             />
-            <button type="submit" className="cursor-pointer rounded-xl bg-[#325545] px-4 font-semibold text-[#fff6e4] hover:bg-[#204434]">
-              Save
-            </button>
+            <MenuAction type="submit">Save</MenuAction>
           </form>
-          <fieldset className="mt-3 grid grid-cols-[36%_1fr] items-center gap-3 max-[360px]:grid-cols-[30%_1fr] max-[360px]:gap-2">
+          <fieldset className="mt-3 grid min-w-0 grid-cols-[34%_minmax(0,1fr)] items-center gap-2">
             <legend className="sr-only">Outfit</legend>
             <OutfitPreview avatarId={selected} outfit={selfPlayer.outfit} color={selfPlayer.color} hatColor={selfPlayer.hatColor} />
             <div className="grid gap-1.5">
               {slots.map(({ key, label, options }) => (
-                <label key={key} className="grid grid-cols-[1fr_55%] items-center text-[13px] font-semibold">
+                <label key={key} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-1 text-xs font-semibold">
                   {label}
                   <select
                     value={outfit[key]}
                     onChange={(event) => updateProfile({ outfit: { [key]: event.target.value } })}
-                    className="h-9 min-w-0 cursor-pointer rounded-xl border border-[#cfb693] bg-white/60 px-1.5 font-medium focus:outline-[#325545]"
+                    className="h-9 text-right font-normal"
                   >
                     {Object.entries(options).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                   </select>
@@ -142,20 +153,20 @@ export function CharacterPicker() {
             </div>
           </fieldset>
           <fieldset className="mt-3">
-            <legend className="mb-2 font-serif text-lg font-bold">Choose your character</legend>
-            <div className="grid grid-cols-4 gap-1.5">
+            <legend className="menu-caption w-full border-b-3 border-double border-[var(--brass)] pb-1.5 text-[var(--berry)]">Choose your character</legend>
+            <div className="grid grid-cols-4">
               {avatars.map(({ id, name }) => (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={selected === id}
                   onClick={() => updateProfile({ avatarId: id })}
-                  className="relative flex cursor-pointer flex-col items-center rounded-2xl bg-[#eedcbe]/55 pt-0.5 pb-1.5 hover:bg-[#efd4ac] focus-visible:outline-2 focus-visible:outline-[#325545] aria-pressed:bg-[#d9e6cb] aria-pressed:ring-2 aria-pressed:ring-[#325545]"
+                  className="relative flex flex-col items-center border-b border-[var(--hairline)] py-1 hover:bg-[#e8c58b55] aria-pressed:bg-[#a93e231a] aria-pressed:ring-1 aria-pressed:ring-[var(--berry)] aria-pressed:ring-inset"
                 >
                   <Portrait id={id} />
-                  <span className="grid h-7 place-items-center px-0.5 text-[11px] leading-tight font-semibold text-balance">{name}</span>
+                  <span className="grid min-h-7 place-items-center px-0.5 text-[11px] leading-tight font-semibold text-balance">{name}</span>
                   {selected === id && (
-                    <svg aria-hidden="true" className="absolute top-1 right-1 rounded-full bg-[#325545] p-0.5 text-white" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <svg aria-hidden="true" className="absolute top-1 right-1 rounded-full bg-[var(--berry)] p-0.5 text-white" width="16" height="16" viewBox="0 0 16 16" fill="none">
                       <path d="m3 8 3 3 7-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   )}
@@ -163,7 +174,7 @@ export function CharacterPicker() {
               ))}
             </div>
           </fieldset>
-        </div>
+        </MenuSheet>
       )}
     </div>
   );

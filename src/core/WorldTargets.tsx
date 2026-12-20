@@ -26,11 +26,12 @@ function paintHalo() {
   });
 }
 
-function Halo({ id, texture, radii, height, intensity, reducedMotion }: {
+function Halo({ id, texture, radii, height, vertical, intensity, reducedMotion }: {
   id: string;
   texture: Texture;
   radii: [number, number];
   height: number;
+  vertical: boolean;
   intensity: number;
   reducedMotion: MediaQueryList;
 }) {
@@ -53,8 +54,8 @@ function Halo({ id, texture, radii, height, intensity, reducedMotion }: {
       ref={ref}
       name={"halo:" + id}
       visible={false}
-      position={[0, height, 0]}
-      rotation={[-Math.PI / 2, 0, 0]}
+      position={vertical ? [0, 0, 0.08] : [0, height, 0]}
+      rotation={[vertical ? 0 : -Math.PI / 2, 0, 0]}
       raycast={() => null}
     >
       <planeGeometry />
@@ -65,6 +66,8 @@ function Halo({ id, texture, radii, height, intensity, reducedMotion }: {
 
 function placement(target: Target): { anchor: Vec3; radii: [number, number]; height?: number } {
   switch (target.kind) {
+    case "light-switch":
+      return { anchor: [0, 0.79, 0.14], radii: [0.36, 0.47] };
     case "firewood":
       return { anchor: [1.63, 1.52, 0.68], radii: [1.52, 1.08] };
     case "candle":
@@ -167,6 +170,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
     const highlight = (
       <Halo
         id={id} texture={halo} radii={radii} height={height}
+        vertical={kind === "light-switch"}
         intensity={lit ? (bright ? 1 : 0.42) : 0}
         reducedMotion={reducedMotion}
       />

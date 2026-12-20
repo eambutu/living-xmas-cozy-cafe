@@ -5,10 +5,15 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineInteractable,
+  MenuSheet,
+  MenuRule,
+  MenuAction,
+  MenuTabs,
   useRoomLiveState,
   useWorld,
   type InteractableOverlayProps,
 } from "@sdk";
+import "./player.css";
 import {
   CozyVinylAudioEngine,
   TRACKS as MUSIC_BOX_TRACKS,
@@ -763,331 +768,186 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
 
   const volumePercent = Math.round(volume * 100);
 
+  const record = source === "music-box" ? activeMusicBoxTrack : currentTrack;
+
   return (
-    <div className="max-h-[82vh] overflow-y-auto rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="font-serif text-xl font-bold">Vinyl Record Player</h2>
-          <p className="text-xs text-[#755d4d]">
-            Room-synced YouTube vinyl jukebox &amp; built-in winter music box
+    <MenuSheet title="Vinyl Record Player" eyebrow="Listening bar" onClose={onClose}>
+      <MenuTabs label="Music source">
+        <button type="button" aria-pressed={source === "youtube"} onClick={() => handleSwitchSource("youtube")}>
+          YouTube Jukebox<span className="@max-[330px]:sr-only"> ({tracks.length})</span>
+        </button>
+        <button type="button" aria-pressed={source === "music-box"} onClick={() => handleSwitchSource("music-box")}>
+          Cozy Music Box<span className="sr-only"> (Built-in)</span>
+        </button>
+      </MenuTabs>
+
+      <div className="flex items-center gap-3 py-4">
+        <div className="platter" aria-hidden="true" data-playing={playback.isPlaying}>
+          <div className="platter-record">
+            <span style={{ backgroundColor: record.labelColor }} />
+          </div>
+          <svg viewBox="0 0 34 80" fill="none" stroke="#59391e" strokeLinejoin="round">
+            <circle cx="23" cy="11" r="10" fill="#9e6d3d" />
+            <path d="M23 10v39L9 68" strokeWidth="6" />
+            <path d="M23 10v39L9 68" stroke="#f2c779" strokeWidth="3.5" />
+            <circle cx="23" cy="11" r="6" fill="#f5d590" />
+            <path d="m21 13 4-4" strokeWidth="2" />
+            <path d="m1 72 9-13 8 5-9 13z" fill="#c88941" />
+          </svg>
+        </div>
+        <div className="min-w-0" aria-live="polite">
+          <p className="menu-caption text-[var(--berry)]">{playback.isPlaying ? "Now spinning" : "On the platter"}</p>
+          <h3 className="my-1 font-serif text-xl leading-[1.06] font-bold text-balance">{record.title}</h3>
+          <p className="menu-note">
+            {source === "music-box"
+              ? activeMusicBoxTrack.subtitle
+              : `Added by ${currentTrack.addedBy}${playback.updatedBy ? ` · last updated by ${playback.updatedBy}` : ""}`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
-        >
-          Close
-        </button>
       </div>
 
-      {/* Mode tabs */}
-      <div className="mt-3 flex gap-1.5 rounded-xl border border-[#dfc79f] bg-[#f3e2c8] p-1">
-        <button
-          type="button"
-          onClick={() => handleSwitchSource("youtube")}
-          className={`flex-1 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-            source === "youtube"
-              ? "bg-[#345042] text-[#fff3da] shadow-sm"
-              : "text-[#5c3c28] hover:bg-[#e8d2b1]"
-          }`}
-        >
-          YouTube Jukebox ({tracks.length})
+      <div className="transport">
+        <MenuAction onClick={handleToggleListen} aria-pressed={listening}>
+          {listening ? "Mute Local Audio" : playback.isPlaying ? "Listen Locally" : "Play & Listen"}
+        </MenuAction>
+        {source === "youtube" && (
+          <button type="button" aria-label="Prev" title="Prev" onClick={() => handleStepTrack(-1)} disabled={tracks.length <= 1} className="menu-key">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h2v12H2zm12 0L5 8l9 6z" /></svg>
+          </button>
+        )}
+        <button type="button" onClick={handleTogglePlay} className="menu-key gap-1.5">
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+            <path d={playback.isPlaying ? "M1 1h4v10H1zm6 0h4v10H7z" : "M1 0v12l10-6z"} />
+          </svg>
+          {playback.isPlaying ? "Pause" : "Spin"}
         </button>
-        <button
-          type="button"
-          onClick={() => handleSwitchSource("music-box")}
-          className={`flex-1 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-            source === "music-box"
-              ? "bg-[#345042] text-[#fff3da] shadow-sm"
-              : "text-[#5c3c28] hover:bg-[#e8d2b1]"
-          }`}
-        >
-          Cozy Music Box (Built-in)
-        </button>
-      </div>
-
-      {/* Shared Now Spinning status + controls */}
-      <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-[#dfc79f] bg-[#f3e2c8] p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#1c191b] shadow-inner"
-              style={{
-                backgroundColor:
-                  source === "music-box"
-                    ? activeMusicBoxTrack.labelColor
-                    : currentTrack.labelColor,
-              }}
-              aria-hidden="true"
-            >
-              <span className="h-2 w-2 rounded-full bg-[#fff6e4]" />
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-[#432b21]">
-                {playback.isPlaying ? "Now spinning: " : "On the platter: "}
-                <span className="text-[#b13d35]">
-                  {source === "music-box"
-                    ? activeMusicBoxTrack.title
-                    : currentTrack.title}
-                </span>
-              </div>
-              <div className="truncate text-[11px] text-[#6e5342]">
-                {source === "music-box"
-                  ? `${activeMusicBoxTrack.subtitle} · offline Web Audio`
-                  : `Added by ${currentTrack.addedBy}${
-                      playback.updatedBy
-                        ? ` · last updated by ${playback.updatedBy}`
-                        : ""
-                    }`}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Transport & local opt-in listening bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e2caa5] pt-2.5">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleToggleListen}
-              className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
-                listening
-                  ? "bg-[#b13d35] text-[#fff6e4] hover:bg-[#99332c]"
-                  : "bg-[#345042] text-[#fff3da] hover:bg-[#45674f]"
-              }`}
-            >
-              {listening
-                ? "Mute Local Audio"
-                : playback.isPlaying
-                  ? "Listen Locally"
-                  : "Play & Listen"}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleTogglePlay}
-              className="cursor-pointer rounded-lg border border-[#c9ab80] bg-[#fffdf6] px-2.5 py-1.5 text-xs font-semibold text-[#513526] transition hover:bg-[#f9e6cc]"
-            >
-              {playback.isPlaying ? "Pause" : "Spin"}
-            </button>
-          </div>
-
-          {source === "youtube" ? (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleStepTrack(-1)}
-                disabled={tracks.length <= 1}
-                className="cursor-pointer rounded-lg border border-[#c9ab80] bg-[#fffdf6] px-2.5 py-1.5 text-xs font-semibold text-[#513526] transition hover:bg-[#f9e6cc] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Prev
-              </button>
-              <button
-                type="button"
-                onClick={() => handleStepTrack(1)}
-                disabled={tracks.length <= 1}
-                className="cursor-pointer rounded-lg border border-[#c9ab80] bg-[#fffdf6] px-2.5 py-1.5 text-xs font-semibold text-[#513526] transition hover:bg-[#f9e6cc] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Skip / Next
-              </button>
-            </div>
-          ) : (
-            <label className="flex items-center gap-2 text-xs text-[#5c3c28]">
-              <span className="font-medium">Volume</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={volumePercent}
-                onChange={(e) => setLocalVolume(Number(e.target.value) / 100)}
-                aria-label="Music box volume"
-                className="h-1.5 w-24 cursor-pointer accent-[#345042]"
-              />
-              <span className="w-8 text-right text-[11px] tabular-nums text-[#755d4d]">
-                {volumePercent}%
-              </span>
-            </label>
-          )}
-        </div>
+        {source === "youtube" && (
+          <button type="button" aria-label="Skip / Next" title="Skip / Next" onClick={() => handleStepTrack(1)} disabled={tracks.length <= 1} className="menu-key">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M12 2h2v12h-2zM2 2l9 6-9 6z" /></svg>
+          </button>
+        )}
       </div>
 
       {source === "youtube" ? (
         <>
-          {/* Safe opt-in YouTube nocookie embed (never rendered until visitor clicks Listen) */}
           {embedUrl ? (
-            <div className="mt-3 overflow-hidden rounded-xl border border-[#dfc79f] bg-[#1c191b] shadow-inner">
-              <iframe
-                key={currentTrack.videoId}
-                src={embedUrl}
-                title={currentTrack.title}
-                className="h-44 w-full border-0"
-                allow="autoplay; encrypted-media; picture-in-picture"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allowFullScreen
-              />
-            </div>
+            <iframe
+              key={currentTrack.videoId}
+              src={embedUrl}
+              title={currentTrack.title}
+              className="mt-3 aspect-video w-full bg-black"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allowFullScreen
+            />
           ) : (
-            <div className="mt-3 rounded-xl border border-dashed border-[#d8bd94] bg-[#fbf0db] px-3 py-2.5 text-xs text-[#634838]">
-              {listening && !playback.isPlaying
-                ? "Turntable is paused—click Spin or pick a record below to resume."
-                : "Audio starts muted for every guest. Click Listen Locally to load the YouTube player, or switch to Cozy Music Box for instant built-in winter tunes."}
-            </div>
+            <p className="menu-note mt-2">
+              {listening
+                ? "Paused. Spin or choose a record to resume."
+                : "Muted here. Listening loads YouTube on your device."}
+            </p>
           )}
 
-          {/* Queue a YouTube URL form */}
-          <form
-            onSubmit={handleAddYouTube}
-            className="mt-3 flex flex-col gap-2 rounded-xl border border-[#dfc79f] bg-[#f3e2c8] p-3"
-          >
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
-              Queue a YouTube Record
-            </p>
-            <div className="flex flex-col gap-1.5 sm:flex-row">
-              <input
-                type="url"
-                value={urlInput}
-                onChange={(e) => {
-                  setUrlInput(e.target.value);
-                  if (queueError) setQueueError(null);
-                }}
-                placeholder="Paste YouTube URL (youtube.com/watch?v=... or youtu.be/...)"
-                aria-label="YouTube URL"
-                className="flex-1 rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-1.5 text-xs text-[#432b21] placeholder-[#9b8270] outline-none focus:border-[#396049]"
-              />
-              <input
-                type="text"
-                value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
-                maxLength={MAX_TITLE_LENGTH}
-                placeholder="Optional title"
-                aria-label="Optional track title"
-                className="sm:w-36 rounded-lg border border-[#dfc79f] bg-[#fffdf6] px-2.5 py-1.5 text-xs text-[#432b21] placeholder-[#9b8270] outline-none focus:border-[#396049]"
-              />
-              <button
-                type="submit"
-                disabled={
-                  urlInput.trim().length === 0 ||
-                  tracks.length >= MAX_QUEUE_LENGTH
-                }
-                className="cursor-pointer shrink-0 rounded-lg bg-[#345042] px-3 py-1.5 text-xs font-semibold text-[#fff3da] transition hover:bg-[#45674f] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Queue
-              </button>
-            </div>
-            {queueError && (
-              <p className="text-[11px] text-[#a6362e]">{queueError}</p>
-            )}
+          <MenuRule>Queue a YouTube record</MenuRule>
+          <form onSubmit={handleAddYouTube} className="menu-bar queue-bar">
+            <input
+              type="url"
+              value={urlInput}
+              onChange={(e) => {
+                setUrlInput(e.target.value);
+                if (queueError) setQueueError(null);
+              }}
+              placeholder="YouTube URL"
+              aria-label="YouTube URL"
+            />
+            <input
+              type="text"
+              value={titleInput}
+              onChange={(e) => setTitleInput(e.target.value)}
+              maxLength={MAX_TITLE_LENGTH}
+              placeholder="Optional title"
+              aria-label="Optional track title"
+            />
+            <MenuAction type="submit" disabled={!urlInput.trim() || tracks.length >= MAX_QUEUE_LENGTH}>Queue</MenuAction>
           </form>
+          {queueError && <p role="alert" className="mt-2 text-xs text-[var(--berry)]">{queueError}</p>}
 
-          {/* Shared room queue list */}
-          <div className="mt-3 border-t border-[#e5cda8] pt-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
-                Shared Record Crate ({tracks.length}/{MAX_QUEUE_LENGTH})
-              </p>
-              <span className="text-[10px] text-[#8a705f]">
-                Click any record to spin it for the room
-              </span>
-            </div>
-            <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
-              {tracks.map((track, idx) => {
-                const isCurrent = idx === currentIndex;
-                return (
-                  <div
-                    key={track.id}
-                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
-                      isCurrent
-                        ? "border-[#345042] bg-[#f5e7ce]"
-                        : "border-[#dfc79f] bg-[#fffdf6] hover:border-[#a67d54]"
-                    }`}
+          <MenuRule>Shared record crate ({tracks.length}/{MAX_QUEUE_LENGTH})</MenuRule>
+          <p className="menu-note mb-1">Choose a record to spin it for the room.</p>
+          <ol>
+            {tracks.map((track, idx) => (
+              <li key={track.id} className="menu-row">
+                <button
+                  type="button"
+                  aria-current={idx === currentIndex}
+                  onClick={() => handleSelectQueueTrack(idx)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[var(--pine)] aria-current:text-[var(--berry)]"
+                >
+                  <span aria-hidden="true" className="shrink-0 font-mono text-sm">{String(idx + 1).padStart(2, "0")}</span>
+                  <span className="size-3.5 shrink-0 rounded-full border-[3px] border-[#29221e]" style={{ backgroundColor: track.labelColor }} aria-hidden="true" />
+                  <span>
+                    <strong className="block leading-tight">{idx === currentIndex && playback.isPlaying ? "♪ " : ""}{track.title}</strong>
+                    <span className="menu-note block">Queued by {track.addedBy}</span>
+                  </span>
+                </button>
+                {tracks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveQueueTrack(idx)}
+                    aria-label={`Remove ${track.title}`}
+                    title={`Remove ${track.title}`}
+                    className="grid size-9 shrink-0 place-items-center text-[var(--cocoa)] hover:text-[var(--berry)]"
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleSelectQueueTrack(idx)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-                    >
-                      <span
-                        className="h-3 w-3 shrink-0 rounded-full border border-[#1c191b]"
-                        style={{ backgroundColor: track.labelColor }}
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold text-[#395b41]">
-                          {isCurrent && playback.isPlaying ? "♪ " : ""}
-                          {track.title}
-                        </span>
-                        <span className="block truncate text-[10px] text-[#755d4d]">
-                          Queued by {track.addedBy}
-                        </span>
-                      </span>
-                    </button>
-                    {tracks.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveQueueTrack(idx)}
-                        aria-label={`Remove ${track.title}`}
-                        className="cursor-pointer shrink-0 rounded px-1.5 py-0.5 text-[10px] text-[#8a705f] hover:bg-[#ebdcc4] hover:text-[#a6362e]"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" stroke="currentColor" fill="none" strokeWidth="1.5">
+                      <circle cx="9" cy="9" r="7" /><path d="M5 9h8" />
+                    </svg>
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
         </>
       ) : (
-        /* Built-in Cozy Music Box (Web Audio fallback) */
-        <div className="mt-3">
-          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#396049]">
-            Built-in Winter Music Box (Zero External Audio)
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {MUSIC_BOX_TRACKS.map((track) => {
-              const isSelected = track.id === activeMusicBoxTrack.id;
-              return (
-                <button
-                  key={track.id}
-                  type="button"
-                  onClick={() => handleSelectMusicBoxTrack(track)}
-                  className={`cursor-pointer rounded-xl border p-2.5 text-left transition ${
-                    isSelected
-                      ? "border-[#345042] bg-[#f5e7ce] ring-1 ring-[#345042]/30"
-                      : "border-[#dfc79f] bg-[#fffdf6] hover:border-[#a67d54] hover:bg-[#f9e6cc]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-3.5 w-3.5 shrink-0 rounded-full border border-[#1c191b]"
-                      style={{ backgroundColor: track.labelColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate text-sm font-semibold text-[#395b41]">
-                      {track.title}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-medium text-[#8a5734]">
-                    {track.subtitle}
-                  </div>
-                  <div className="mt-0.5 text-[11px] leading-snug text-[#755d4d]">
-                    {track.description}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-2.5 text-[11px] text-[#755d4d]">
+        <>
+          <label className="menu-row">
+            Volume
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={volumePercent}
+              onChange={(e) => setLocalVolume(Number(e.target.value) / 100)}
+              aria-label="Music box volume"
+              className="min-w-0 flex-1 accent-[var(--pine)]"
+            />
+            <span className="w-10 text-right">{volumePercent}%</span>
+          </label>
+          <MenuRule>Built-in Winter Music Box</MenuRule>
+          <p className="menu-note mb-2">
             {listening
-              ? "Built-in Music Box keeps playing softly as you stroll around the cafe."
-              : "Works offline even if YouTube is blocked—click Play & Listen to hear gentle winter melodies."}
+              ? "The music box keeps playing as you stroll around the cafe."
+              : "Play gentle winter melodies offline on your device."}
           </p>
-        </div>
+          {MUSIC_BOX_TRACKS.map((track) => (
+            <button
+              key={track.id}
+              type="button"
+              aria-pressed={track.id === activeMusicBoxTrack.id}
+              onClick={() => handleSelectMusicBoxTrack(track)}
+              className="menu-row"
+            >
+              <span className="size-4 shrink-0 rounded-full border-4 border-[#29221e]" style={{ backgroundColor: track.labelColor }} aria-hidden="true" />
+              <span>
+                <strong className="block font-serif text-base">{track.title}</strong>
+                <span className="block text-xs font-semibold">{track.subtitle}</span>
+                <span className="menu-note">{track.description}</span>
+              </span>
+            </button>
+          ))}
+        </>
       )}
-    </div>
+    </MenuSheet>
   );
 }
 

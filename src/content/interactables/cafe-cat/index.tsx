@@ -6,6 +6,7 @@ import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
   defineInteractable,
+  MenuSheet,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
@@ -507,27 +508,11 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   return (
-    <div className="rounded-3xl border border-[#efd4af] bg-[#fff6e4] p-5 text-[#432b21] shadow-2xl backdrop-blur">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="font-serif text-xl font-bold">Cinnamon the Cafe Cat</h2>
-          <p className="text-xs text-[#755d4d]">
-            {petStats.loading
-              ? "Loading all-time pets..."
-              : `${displayedTotal.toLocaleString()} ${displayedTotal === 1 ? "pet" : "pets"} all-time in the reading nook`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="cursor-pointer rounded-lg px-2 py-0.5 text-xs text-[#755d4d] hover:bg-[#ebdcc4]"
-        >
-          Close
-        </button>
-      </div>
-
-      {/* Live mood banner */}
-      <div className="mt-3 rounded-xl border border-[#dfc79f] bg-[#f3e2c8] px-3 py-2.5 text-xs text-[#432b21]">
+    <MenuSheet title="Cinnamon the Cafe Cat" eyebrow="Reading nook" onClose={onClose}>
+      <p className="menu-caption text-[var(--berry)]">
+        {petStats.loading ? "Loading all-time pets..." : `${displayedTotal.toLocaleString()} ${displayedTotal === 1 ? "pet" : "pets"} all-time`}
+      </p>
+      <p role="status" className="my-3">
         {lastEvent ? (
           <span>
             <strong className="text-[#b13d35]">{lastEvent.petterName}</strong>{" "}
@@ -538,32 +523,26 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
             Curled up on her indigo zabuton cushion on the kilim rug, snoozing under the paper lanterns.
           </span>
         )}
-      </div>
-
-      {/* Pet actions */}
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+      </p>
+      <div className="border-y-3 border-double border-[var(--brass)]">
         {PET_ACTIONS.map((action) => (
           <button
             key={action.style}
             type="button"
             disabled={petStats.loading || coolingDown}
             onClick={() => handlePet(action.style)}
-            className="cursor-pointer rounded-xl border border-[#dfc79f] bg-[#fffdf6] p-2.5 text-left transition hover:border-[#a67d54] hover:bg-[#f9e6cc] disabled:cursor-not-allowed disabled:opacity-50"
+            className="menu-row disabled:opacity-60"
           >
-            <div className="text-sm font-semibold text-[#395b41]">
-              {action.label}
-            </div>
-            <div className="mt-0.5 text-[11px] text-[#755d4d]">
-              {action.detail}
-            </div>
+            <strong className="flex-1 font-serif text-base text-[var(--pine)]">{action.label}</strong>
+            <span className="menu-note">{action.detail}</span>
           </button>
         ))}
       </div>
 
-      <p className="mt-3 text-[11px] text-[#755d4d]">
+      <p className="menu-note mt-3">
         Everyone in the cafe sees Cinnamon wiggle and purr when you pet her.
       </p>
-    </div>
+    </MenuSheet>
   );
 }
 
