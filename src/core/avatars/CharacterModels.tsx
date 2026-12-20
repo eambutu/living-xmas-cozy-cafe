@@ -123,13 +123,14 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
 
 const up = new THREE.Vector3(0, 1, 0);
 
-function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
+function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: {
   activity?: ActivityPose;
   lighter?: ReactNode;
   side: number;
   model: ReturnType<typeof createCharacter>;
   lift: RefObject<number>;
   carrying: boolean;
+  drink?: boolean;
   motion: Motion;
 }) {
   const sleeve = useRef<THREE.Group>(null);
@@ -156,7 +157,7 @@ function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
       reach.y += pose.leftUp * (1 - t);
       reach.z += pose.leftForward * (1 - t);
     } else if (carrying) {
-      const toast = pose.toast * (1 - t);
+      const toast = drink ? pose.toast * (1 - t) : 0;
       reach.x += 0.29 * toast;
       reach.y += 0.73 * toast;
       reach.z += 0.12 * toast;
@@ -243,6 +244,7 @@ export const CharacterModel = memo(function CharacterModel({
   const handheld = useRef<THREE.Group>(null);
   const sparks = useRef<THREE.Group>(null);
   const lift = useRef(0);
+  const sip = item?.kind === "drink";
   const count = item ? Math.min(item.portions, portionsLeft ?? item.portions) : 1;
   const last = useRef({ name: heldItem, count });
   const started = useRef(-Infinity);
@@ -263,7 +265,6 @@ export const CharacterModel = memo(function CharacterModel({
     const lower = THREE.MathUtils.smoothstep(t, 0.57, 0.97);
     lift.current = rise - lower;
     const happy = Math.sin(Math.PI * THREE.MathUtils.smoothstep(t, 0.3, 1));
-    const sip = item?.kind === "drink";
     const { phase, walk, sit, bank } = motion;
     const pose = motion.emote.pose;
     // An on-demand portrait should never freeze in the middle of a blink.
@@ -308,7 +309,7 @@ export const CharacterModel = memo(function CharacterModel({
       0.07 * glance + 0.026 * sway + happy * 0.095 + pose.tilt,
     );
     if (held.current) {
-      const toast = pose.toast * (1 - lift.current);
+      const toast = sip ? pose.toast * (1 - lift.current) : 0;
       held.current.position.set(
         0.325 - 0.27 * lift.current + 0.29 * toast,
         0.77 + 0.45 * lift.current + 0.73 * toast,
@@ -340,7 +341,7 @@ export const CharacterModel = memo(function CharacterModel({
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
         <Arm activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
-        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion} />
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>
             {!activity && (studying || kitVisible) && <Headphones motion={motion} />}
