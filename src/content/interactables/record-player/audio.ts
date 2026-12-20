@@ -377,11 +377,14 @@ export class CozyVinylAudioEngine {
 
     if (ctx.state === "suspended") {
       void ctx.resume().then(() => {
-        if (this.isRunning && this.ctx && this.ctx.state === "running") {
+        if (this.isRunning && this.ctx === ctx && ctx.state === "running") {
           this.loopStartTime = this.ctx.currentTime + 0.05;
           this.lastScheduledBeat = -0.001;
           this.scheduleAhead();
         }
+      }).catch(() => {
+        // Permission can be denied, or the room left while resume is pending.
+        if (this.ctx === ctx) this.dispose();
       });
     }
 

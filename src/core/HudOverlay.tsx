@@ -6,6 +6,7 @@ import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/content/rooms/tavern/style";
+import { useVinyl } from "@/content/interactables/record-player/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { PlayerActions, WalkStick } from "./PlayerActions";
@@ -18,7 +19,7 @@ interface StyleControl {
 const repo = "eambutu/living-xmas-cozy-cafe";
 const repoUrl = "https://github.com/" + repo;
 
-function RoomMenu({ override, selectStyle }: StyleControl) {
+function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning: boolean }) {
   const { activeRoom, rooms, players, connected, switchRoom, soundMuted, setSoundMuted } = useWorldContext();
   const [open, setOpen] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy");
@@ -63,7 +64,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
     <div ref={panel} className="contents">
       <div
         title={activeRoom.description}
-        className="pointer-events-auto z-20 flex w-fit max-w-[calc(100vw-108px)] items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:max-w-[55vw] sm:gap-3 sm:pr-4 max-[360px]:gap-1.5"
+        className={`pointer-events-auto z-20 mr-auto flex min-w-0 items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5 ${spinning ? "max-w-[37vw] shrink-0" : "max-w-[calc(100vw-108px)] sm:max-w-[55vw]"}`}
       >
         <button
           ref={trigger}
@@ -83,7 +84,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
           </svg>
         </button>
         {/* Reserve the room name's measure so a late serif load can't move the guest count. */}
-        <h1 className="w-[12.5em] min-w-0 text-center font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg">{activeRoom.title}</h1>
+        <h1 className={`min-w-0 text-center font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg ${spinning ? "max-[520px]:sr-only min-[520px]:w-[12.5em]" : "w-[12.5em]"}`}>{activeRoom.title}</h1>
         <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium tabular-nums sm:pl-3">
           <span
             className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
@@ -131,11 +132,14 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
               type="button"
               role="switch"
               aria-checked={!soundMuted}
-              title={soundMuted ? "Unmute chimes" : "Mute chimes"}
+              title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
               onClick={() => setSoundMuted(!soundMuted)}
               className="menu-row group justify-between"
             >
-              Notification chimes
+              <span className="text-left">
+                Cafe sound
+                <span className="menu-note block">Notification chimes, effects and vinyl</span>
+              </span>
               <span className="w-12 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)]">
                 <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
               </span>
@@ -181,6 +185,58 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
   );
 }
 
+function NowPlaying() {
+  const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
+  const { record, source, listening, soundMuted, updatePrefs } = useVinyl();
+  // YouTube's native controls can pause the local video independently.
+  const caption = source === "youtube" ? "Room platter" : "Now playing";
+  const action = listening ? "Mute record player" : "Unmute record player";
+  return (
+    <div
+      role="group"
+      aria-label="Now playing in the room"
+      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
+    >
+      <button
+        type="button"
+        title={record.title}
+        aria-label={`Open Vinyl Record Player · ${record.title}`}
+        onClick={() => {
+          setActivePortalPrompt(null);
+          setActiveInteractableSlug("record-player");
+        }}
+        className="flex h-10 min-w-0 cursor-pointer items-center gap-2 rounded-full pr-2 pl-1 text-left hover:text-[#912f27] focus-visible:outline-[#912f27] sm:gap-2.5 sm:pr-3"
+      >
+        <span
+          aria-hidden="true"
+          className={`platter-record aspect-square max-h-8 shrink-0 max-sm:max-h-7 ${listening ? "motion-safe:animate-[spin_4s_linear_infinite]" : "opacity-65"}`}
+        >
+          <span style={{ backgroundColor: record.labelColor }} />
+        </span>
+        <span className="min-w-0">
+          <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
+            {listening ? caption : "Muted"}
+          </span>
+          <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        aria-label={action}
+        title={soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action}
+        disabled={soundMuted}
+        onClick={() => updatePrefs({ muted: listening })}
+        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
+      >
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
+          {listening ? <path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" /> : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
+        </svg>
+      </button>
+    </div>
+  );
+}
+
 export function HudOverlay(props: StyleControl) {
   const {
     activeRoom,
@@ -202,6 +258,8 @@ export function HudOverlay(props: StyleControl) {
   } = useWorldContext();
 
   const { updateNotice, dismissUpdate } = useLiveVersion();
+  const { enabled, playback } = useVinyl();
+  const spinning = enabled && playback.isPlaying;
 
   const [chatInput, setChatInput] = useState("");
   const chatLog = useRef<HTMLDivElement>(null);
@@ -225,8 +283,11 @@ export function HudOverlay(props: StyleControl) {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] p-3 text-[#452d21] sm:p-5 [@media(max-height:500px)]:p-2">
-      <RoomMenu {...props} />
-      <CharacterPicker />
+      <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
+        <RoomMenu {...props} spinning={spinning} />
+        {spinning && <NowPlaying />}
+        <CharacterPicker compact={spinning} />
+      </div>
 
       {recoveringServing && (
         <div role="status" className="row-start-2 mt-2 flex items-center gap-2 justify-self-center rounded-3xl bg-[#fff6e4] py-1 pr-1 pl-3 text-xs shadow-lg">
