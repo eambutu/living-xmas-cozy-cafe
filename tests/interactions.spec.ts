@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
 import { haloOpacity, observeWorld, project } from "./world";
@@ -109,6 +109,31 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 1.35);
   await page.keyboard.up("s");
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+});
+
+test.describe("touch hints", () => {
+  test.use({ hasTouch: true });
+
+  test("a tapped candle hint cannot claim Q when another guest relights it", async ({ page }) => {
+    let connection: WebSocketRoute;
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { connection = socket; });
+    const setWick = (out: string[]) => connection.send(JSON.stringify({
+      type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
+    }));
+    const world = await visit(page, [0, 0, 0.65]);
+    const wick = world.locator('[data-target="candle:east"]');
+    const burning = () => page.evaluate(() =>
+      window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
+    );
+    setWick(["east"]);
+    await expect.poll(burning).toBe(false);
+    const position = await project(page, [2.69, 1.42, 2.535]);
+    await world.locator("canvas").tap({ position });
+    await expect(wick).toHaveAccessibleName("Needs candle lighter");
+    setWick([]);
+    await expect.poll(burning).toBe(true);
+    expect(await wick.count()).toBe(0);
+  });
 });
 
 test("the empty table spot keeps its halo through a sip and a walk out of reach", async ({ page }) => {

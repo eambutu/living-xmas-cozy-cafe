@@ -96,6 +96,10 @@ function available(target: Target) {
   return (target.kind !== "seat" || !target.occupied) && (target.kind !== "serving" || !!target.action);
 }
 
+function isHint(target: Target) {
+  return (target.kind === "candle" || target.kind === "lighter") && !target.action;
+}
+
 function useSettled(walking: boolean) {
   const [settled, setSettled] = useState(!walking);
   useEffect(() => {
@@ -118,10 +122,12 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
   // The controller sends undefined during a walk and null on its final step.
   const settled = useSettled(selfPlayer.seatId === undefined);
-  const [hover, setHover] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ id: string; hintOnly: boolean } | null>(null);
   const timer = useRef<number>(undefined);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
-  const hovering = !paused && !!hover && targets.some((target) => target.id === hover && available(target));
+  const hovering = !paused && !!hover && targets.some((target) =>
+    target.id === hover.id && available(target) && (!hover.hintOnly || isHint(target))
+  );
 
   // Re-entering the canvas after closing a dialog can happen without a move.
   // Give Fiber the new coordinates before replaying hits as the camera moves.
@@ -141,14 +147,14 @@ export function WorldTargets({ children }: { children: (target: Target) => React
     if (canvas.matches(":hover")) events.update?.();
   });
 
-  function promote(id: string) {
+  function promote(id: string, hintOnly = false) {
     window.clearTimeout(timer.current);
-    setHover(id);
+    setHover(prev => prev?.id === id && prev.hintOnly === hintOnly ? prev : { id, hintOnly });
   }
   function leave(id: string) {
     // Bridge the gap between a mesh and its projected DOM button.
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setHover((prev) => prev === id ? null : prev), 220);
+    timer.current = window.setTimeout(() => setHover((prev) => prev?.id === id ? null : prev), 220);
   }
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -160,8 +166,8 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   return targets.map((target) => {
     const { id, position, kind } = target;
     const { anchor, radii, height = 0.05 } = placement(target);
-    const promoted = hovering && hover === id;
-    const hint = (kind === "candle" || kind === "lighter") && !target.action;
+    const promoted = hovering && hover.id === id;
+    const hint = isHint(target);
     const ownsKey = target === primary;
     const shortcut = ownsKey ? "E" : promoted && !hint ? "Q" : undefined;
     const lit = !paused && (target.nearby || promoted);
@@ -203,7 +209,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
           if (paused || e.nativeEvent.target !== canvas || e.delta > 5) return;
           if (hint) {
             autoWalk.current = null;
-            promote(id);
+            if (promoted && !hover.hintOnly) return;
+            // A tap can reveal a hint but cannot grant Q when the action changes.
+            promote(id, true);
             timer.current = window.setTimeout(() => setHover(null), 2200);
           } else interact(target);
         }}
