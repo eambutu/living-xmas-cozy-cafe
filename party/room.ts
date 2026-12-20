@@ -26,7 +26,7 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
-const CANDLE_COOLDOWN_MS = 800;
+const PROP_COOLDOWN_MS = 800;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
@@ -140,7 +140,7 @@ export class CozyRoomServer extends Server<Env> {
   private hearth = initialHearth();
   private candles = initialCandles;
   private lighterReturn?: ReturnType<typeof setTimeout>;
-  private nextCandleUse = new Map<string, number>();
+  private nextPropUse = new Map<string, number>();
   private settings = initialSettings();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
@@ -256,6 +256,13 @@ export class CozyRoomServer extends Server<Env> {
     return true;
   }
 
+  private useProp(prop: string): boolean {
+    const now = Date.now();
+    if (now < (this.nextPropUse.get(prop) ?? 0)) return false;
+    this.nextPropUse.set(prop, now + PROP_COOLDOWN_MS);
+    return true;
+  }
+
   private handleCandle(senderId: string, action: CandleAction, automatic = false) {
     const next = changeCandles(this.candles, senderId, action);
     if (next === this.candles) return;
@@ -263,9 +270,7 @@ export class CozyRoomServer extends Server<Env> {
     // cooldown never delays a relight or a return, including disconnects.
     if (action.kind === "blow" || action.kind === "take") {
       const prop = action.kind === "blow" ? action.id : "lighter";
-      const now = Date.now();
-      if (now < (this.nextCandleUse.get(prop) ?? 0)) return;
-      this.nextCandleUse.set(prop, now + CANDLE_COOLDOWN_MS);
+      if (!this.useProp(prop)) return;
     }
     this.candles = next;
     if (action.kind !== "blow") {
@@ -641,6 +646,10 @@ export class CozyRoomServer extends Server<Env> {
             message: "Namespace key limit reached",
           });
           return;
+        }
+        if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "overheadLightsOn") {
+          const on = bucket.overheadLightsOn !== false;
+          if (msg.value === on || !this.useProp("light-switch")) return;
         }
         bucket[msg.key] = msg.value;
         this.broadcastMessage({
