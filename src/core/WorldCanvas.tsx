@@ -10,7 +10,8 @@ import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
-import { directionalShadows, useCafeStyle } from "@/sdk/style";
+import { directionalShadows } from "@/sdk/style";
+import { atmosphere, WorldClockContext, worldHour } from "@/sdk/worldClock";
 import { WorldTargets } from "./WorldTargets";
 import type { ServingTarget } from "./servingTargets";
 import type { Target } from "./interactions";
@@ -240,10 +241,33 @@ function SceneContent() {
   );
 }
 
-export function WorldCanvas() {
-  const { activeRoom, selfPlayer } = useWorldContext();
-  const style = useCafeStyle();
-  const morning = activeRoom.slug === "tavern" && style === "morning";
+function WorldClock({ time, vignette }: {
+  time: number | null;
+  vignette: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { activeRoom, serverNow } = useWorldContext();
+  const clock = React.useRef(atmosphere(time ?? worldHour(serverNow())));
+  useFrame((_, delta) => {
+    const hour = time ?? worldHour(serverNow());
+    if (hour !== clock.current.hour || !clock.current.settled) {
+      // Fade clock corrections and menu changes, even after a stalled frame.
+      atmosphere(hour, clock.current, Math.min(delta, 0.25));
+    }
+    if (vignette.current) {
+      const opacity = activeRoom.slug === "tavern" ? 1 - 0.75 * clock.current.daylight : 1;
+      vignette.current.style.opacity = opacity.toFixed(2);
+    }
+  }, -3);
+  return (
+    <WorldClockContext.Provider value={clock}>
+      <SceneContent key={activeRoom.slug} />
+    </WorldClockContext.Provider>
+  );
+}
+
+export function WorldCanvas({ time }: { time: number | null }) {
+  const { selfPlayer } = useWorldContext();
+  const vignette = React.useRef<HTMLDivElement>(null);
   return (
     <div className="h-full w-full" data-testid="world-canvas" inert={!selfPlayer.name}>
       {/* Offscreen 3D labels must never scroll the canvas out of view on focus. */}
@@ -256,9 +280,9 @@ export function WorldCanvas() {
         camera={{ position: [0, 8.4, 15.3], rotation: [-0.415, 0, 0], near: 0.5, fov: 27 }}
       >
         {/* Keep the renderer, but start each room with fresh pose and camera refs. */}
-        <SceneContent key={activeRoom.slug} />
+        <WorldClock time={time} vignette={vignette} />
       </Canvas>
-      <div className={`pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(45,18,22,0.41)_100%)] transition-opacity ${morning ? "opacity-30" : ""}`} />
+      <div ref={vignette} className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(45,18,22,0.41)_100%)]" />
     </div>
   );
 }

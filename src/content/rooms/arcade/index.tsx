@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, useRoomLighting, WallLightSwitch, type Seat } from "@sdk";
+import { defineRoom, useRoomLighting, useWorldClock, WallLightSwitch, WinterSky, type Seat } from "@sdk";
 import {
   createArcadeFloorTexture,
   createArcadeRugTexture,
@@ -656,9 +656,14 @@ function WallPaneling({
 
 function BackroomArcadeRoom() {
   const { power } = useRoomLighting();
+  const world = useWorldClock();
+  const alley = useRef<THREE.MeshBasicMaterial>(null!);
   const lounge = useRef<THREE.PointLight>(null!);
   const cabinets = useRef<THREE.PointLight>(null!);
   useFrame(() => {
+    const { daylight, dawn, golden } = world.current;
+    const warmth = dawn + golden;
+    alley.current.color.setRGB(0.58 + 0.42 * daylight, 0.72 + 0.28 * daylight - 0.2 * warmth, 1 - 0.5 * warmth);
     lounge.current.intensity = 8.8 * power.current;
     cabinets.current.intensity = 9.2 * power.current;
   });
@@ -748,9 +753,10 @@ function BackroomArcadeRoom() {
 
       {/* Frosted winter alley window on right wall */}
       <group position={[7.86, 2.75, -1.75]} rotation={[0, -Math.PI / 2, 0]}>
-        <mesh>
+        <WinterSky width={3.4} height={2.4} />
+        <mesh position-z={0.006}>
           <planeGeometry args={[3.4, 2.4]} />
-          <meshBasicMaterial map={windowTexture} color="#c8dcf5" />
+          <meshBasicMaterial ref={alley} map={windowTexture} transparent />
         </mesh>
         {/* Walnut window mullions */}
         {([-1.7, 0, 1.7] as const).map((wx, idx) => (
