@@ -1,8 +1,9 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
+export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff";
 type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
-export type Sound = GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
-  | "blow" | "brass" | "light" | "stoke" | "switchOn" | "switchOff";
+export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
+  | "blow" | "light" | "stoke";
 
 // Bake the embers and irregular bursts into one reusable loop, without
 // per-crackle timers or nodes.
@@ -242,6 +243,14 @@ export function createSoundEffects() {
         case "saucer":
           clink(0.009);
           note(310, 0, 0.11, 0.01, 190);
+          break;
+        case "coin":
+          note(784, 0, 0.09, 0.014);
+          note(1175, 0.065, 0.18, 0.012);
+          break;
+        case "wood":
+          rustle(1140, 0, 0.056, 0.036, 0.002);
+          note(336, 0, 0.092, 0.012, 164);
           break;
         case "switchOn":
         case "switchOff": {

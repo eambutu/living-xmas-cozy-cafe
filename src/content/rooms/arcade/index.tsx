@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom } from "@sdk";
+import { defineRoom, RoomPropTarget, useCozySfx, useRoomLighting, WallLightSwitch, type Seat } from "@sdk";
 import {
   createArcadeFloorTexture,
   createArcadeRugTexture,
@@ -21,6 +21,18 @@ const TERRACOTTA = "#ac5038";
 const SAGE = "#496243";
 const SAGE_LIGHT = "#708747";
 
+const cabinetXs = [-4.2, -1.6, 1, 3.6];
+const stoolOffsets = [[-1.08, 0.1], [1.08, -0.1], [0, 1.08]] as const;
+const sofaAngle = Math.PI / 2 - 0.15;
+const stools: Seat[] = stoolOffsets.map(([x, z], i) => ({
+  id: "bistro-" + i, x: 4.6 + x, z: 1.8 + z, height: 0.705,
+  rotationY: Math.atan2(-x, -z), lookTarget: [4.6, 1, 1.8],
+}));
+const cushions: Seat[] = [-0.56, 0.56].map((offset, i) => ({
+  id: "sofa-" + i, x: -5.1 + offset * Math.cos(sofaAngle), z: 2.2 - offset * Math.sin(sofaAngle),
+  height: 0.58, rotationY: sofaAngle, lookTarget: [-3.25, 0.65, 2.25],
+}));
+
 function useManagedTexture(factory: () => THREE.CanvasTexture) {
   const texture = useMemo(factory, [factory]);
   useEffect(() => () => texture.dispose(), [texture]);
@@ -28,33 +40,42 @@ function useManagedTexture(factory: () => THREE.CanvasTexture) {
 }
 
 interface ArcadeCabinetProps {
-  position: [number, number, number];
-  rotationY?: number;
+  index: number;
   bodyColor: string;
   screenColor: string;
   marqueeColor: string;
-  phaseOffset?: number;
 }
 
 function ArcadeCabinet({
-  position,
-  rotationY = 0,
+  index,
   bodyColor,
   screenColor,
   marqueeColor,
-  phaseOffset = 0,
 }: ArcadeCabinetProps) {
   const screenMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const joystick = useRef<THREE.Group>(null);
+  const pulse = useRef(0);
+  const { playCoinBeep } = useCozySfx();
 
-  useFrame(({ clock }) => {
-    if (!screenMatRef.current) return;
+  useFrame(({ clock }, delta) => {
+    if (!screenMatRef.current || !joystick.current) return;
     const t = clock.getElapsedTime();
+    pulse.current = Math.max(0, pulse.current - delta * 1.6);
+    joystick.current.rotation.z = 0.55 * pulse.current * Math.sin(3 * Math.PI * pulse.current);
     screenMatRef.current.emissiveIntensity =
-      0.85 + Math.sin(t * 1.4 + phaseOffset) * 0.12;
+      0.85 + Math.sin(t * 1.4 + index * 1.3) * 0.12 + pulse.current * 0.65;
   });
 
   return (
-    <group position={position} rotation={[0, rotationY, 0]}>
+    <RoomPropTarget
+      id={"cabinet-" + index} position={[cabinetXs[index], 0, -5.7]}
+      label="Insert coin" interactionRadius={1.9}
+      cue={{ anchor: [0, 2.36, 0.3], radii: [0.78, 0.86] }}
+      onInteract={() => {
+        pulse.current = 1;
+        playCoinBeep();
+      }}
+    >
       {/* Walnut & themed body base */}
       <mesh position={[0, 0.52, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.96, 1.04, 0.86]} />
@@ -92,7 +113,7 @@ function ArcadeCabinet({
       </mesh>
 
       {/* Brass-shaft joystick */}
-      <group position={[-0.22, 1.14, 0.37]}>
+      <group ref={joystick} position={[-0.22, 1.14, 0.37]}>
         <mesh position={[0, 0.045, 0]}>
           <cylinderGeometry args={[0.015, 0.015, 0.09, 8]} />
           <meshStandardMaterial color={BRONZE} metalness={0.5} roughness={0.3} />
@@ -168,7 +189,7 @@ function ArcadeCabinet({
           />
         </mesh>
       ))}
-    </group>
+    </RoomPropTarget>
   );
 }
 
@@ -314,6 +335,13 @@ function PaperLanternPendant({
   scale?: number;
   haloTexture: THREE.Texture;
 }) {
+  const { power } = useRoomLighting();
+  const shade = useRef<THREE.MeshBasicMaterial>(null!);
+  const glow = useRef<THREE.MeshBasicMaterial>(null!);
+  useFrame(() => {
+    shade.current.color.setHex(0xffdc91).multiplyScalar(0.26 + power.current * 0.74);
+    glow.current.opacity = 0.48 * power.current;
+  });
   return (
     <group position={position} scale={scale}>
       {/* Suspension cord */}
@@ -324,7 +352,7 @@ function PaperLanternPendant({
       {/* Glowing washi paper globe */}
       <mesh scale={[0.38, 0.48, 0.38]}>
         <sphereGeometry args={[1, 14, 10]} />
-        <meshBasicMaterial color="#ffdc91" />
+        <meshBasicMaterial ref={shade} color="#ffdc91" />
       </mesh>
       <mesh position={[0, -0.04, 0]} scale={[0.37, 0.4, 0.37]}>
         <sphereGeometry args={[1, 12, 8]} />
@@ -352,6 +380,7 @@ function PaperLanternPendant({
         <planeGeometry args={[2.5, 2.5]} />
         <meshBasicMaterial
           map={haloTexture}
+          ref={glow}
           color="#ffb24e"
           transparent
           opacity={0.48}
@@ -557,13 +586,7 @@ function ArcadeBistroTable({
         <meshStandardMaterial color={CREAM} roughness={0.4} />
       </mesh>
       {/* Warm cafe stools */}
-      {(
-        [
-          [-1.08, 0.1],
-          [1.08, -0.1],
-          [0, 1.08],
-        ] as const
-      ).map(([sx, sz], idx) => (
+      {stoolOffsets.map(([sx, sz], idx) => (
         <group key={idx} position={[sx, 0, sz]}>
           <mesh position={[0, 0.32, 0]} castShadow>
             <cylinderGeometry args={[0.055, 0.12, 0.64, 8]} />
@@ -786,6 +809,13 @@ function WallPaneling({
 }
 
 function BackroomArcadeRoom() {
+  const { power } = useRoomLighting();
+  const lounge = useRef<THREE.PointLight>(null!);
+  const cabinets = useRef<THREE.PointLight>(null!);
+  useFrame(() => {
+    lounge.current.intensity = 8.8 * power.current;
+    cabinets.current.intensity = 9.2 * power.current;
+  });
   const floorTexture = useManagedTexture(createArcadeFloorTexture);
   const wallTexture = useManagedTexture(createWarmPlasterBrickTexture);
   const rugTexture = useManagedTexture(createArcadeRugTexture);
@@ -893,35 +923,32 @@ function BackroomArcadeRoom() {
 
       {/* Split noren curtain & slatted mat framing the Tavern return portal */}
       <TavernDoorNoren />
+      <WallLightSwitch position={[-7.9, 1.84, -0.2]} rotationY={Math.PI / 2} />
 
       {/* 4 Japanese winter cafe themed retro arcade cabinets */}
       <ArcadeCabinet
-        position={[-4.2, 0, -5.7]}
+        index={0}
         bodyColor="#466350"
         screenColor="#5eead4"
         marqueeColor="#fcd34d"
-        phaseOffset={0}
       />
       <ArcadeCabinet
-        position={[-1.6, 0, -5.7]}
+        index={1}
         bodyColor="#a63d32"
         screenColor="#fbbf24"
         marqueeColor="#fb923c"
-        phaseOffset={1.3}
       />
       <ArcadeCabinet
-        position={[1.0, 0, -5.7]}
+        index={2}
         bodyColor={INDIGO}
         screenColor="#7dd3fc"
         marqueeColor="#fde68a"
-        phaseOffset={2.6}
       />
       <ArcadeCabinet
-        position={[3.6, 0, -5.7]}
+        index={3}
         bodyColor={CHESTNUT}
         screenColor="#f9a8d4"
         marqueeColor="#f59e0b"
-        phaseOffset={3.9}
       />
 
       {/* Winter prize claw machine & token changer */}
@@ -930,7 +957,7 @@ function BackroomArcadeRoom() {
       <FestiveMiniTree position={[-6.35, 0, -5.5]} />
 
       {/* Cozy lounge seating (spawn [0, 0, 1.4] and portal path stay wide open) */}
-      <CozyLoungeSofa position={[-5.1, 0, 2.2]} rotationY={Math.PI / 2 - 0.15} />
+      <CozyLoungeSofa position={[-5.1, 0, 2.2]} rotationY={sofaAngle} />
       <CoffeeTableWithCocoa position={[-3.25, 0, 2.25]} rotationY={-0.1} />
       <ArcadeBistroTable position={[4.6, 0, 1.8]} />
 
@@ -961,14 +988,14 @@ function BackroomArcadeRoom() {
 
       {/* Strictly 2 dynamic pointLights (< 3 budget per AGENTS.md), matching tavern warmth */}
       <pointLight
+        ref={lounge}
         position={[-3.2, 3.2, -1.6]}
-        intensity={8.8}
         color="#ffbb67"
         distance={8}
       />
       <pointLight
+        ref={cabinets}
         position={[3.4, 3.2, -3.4]}
-        intensity={9.2}
         color="#ffc06f"
         distance={8}
       />
@@ -983,6 +1010,21 @@ export default defineRoom({
     "A lantern-lit Japanese winter backroom arcade lounge with wooden retro cabinets, a prize claw machine, fairy lights, and cozy seating.",
   spawnPosition: [0, 0, 1.4],
   bounds: { minX: -6.8, maxX: 6.8, minZ: -5.2, maxZ: 4.6 },
+  colliders: [
+    ...cabinetXs.map((x) => ({ x, z: -5.64, width: 1.06, depth: 1.06 })),
+    { x: 6.1, z: -5, width: 1.22, depth: 1.12, rotationY: -Math.PI / 5 },
+    { x: -7.3, z: -4.5, width: 0.56, depth: 0.8 },
+    { x: -6.35, z: -5.5, radius: 0.72 },
+    { x: -5.1, z: 2.2, width: 2.9, depth: 1.08, rotationY: sofaAngle },
+    { x: -3.25, z: 2.25, width: 0.96, depth: 1.62, rotationY: -0.1 },
+    { x: 4.6, z: 1.8, radius: 0.84 },
+    ...stools.map(({ x, z }) => ({ x, z, radius: 0.24 })),
+    { x: 5.9, z: -0.25, radius: 0.54 },
+  ],
+  seats: [
+    ...cushions, ...stools,
+    { id: "pouf", x: 5.9, z: -0.25, height: 0.48, rotationY: -0.56, lookTarget: [4.6, 1, 1.8] },
+  ],
   ambientColor: "#ffe3ce",
   skyColor: "#633826",
   portals: [

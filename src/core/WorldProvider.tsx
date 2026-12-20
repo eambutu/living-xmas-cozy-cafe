@@ -11,7 +11,7 @@ import React, {
 } from "react";
 import PartySocket from "partysocket";
 import { prepareActivity } from "../../party/servings";
-import { isActivity, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { servingSpots } from "@/content/rooms/tavern/layout";
 import { HearthContext } from "@/content/rooms/tavern/Hearth";
@@ -34,9 +34,10 @@ import type {
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
-import { interactionTargets, portalAccess, type Target } from "./interactions";
+import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
+import type { CozySound } from "./soundEffects";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
@@ -127,6 +128,7 @@ export interface WorldContextValue {
   nowTick: number;
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
+  playSfx: (sound: CozySound) => void;
   candleTimes: Record<string, number>;
   roomState: Record<string, Record<string, unknown>>;
   activeInteractableSlug: string | null;
@@ -146,6 +148,7 @@ export interface WorldContextValue {
   moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
   lookAround: (yaw: number, pitch: number) => void;
   targets: Target[];
+  registerRoomProp: (prop: RoomProp) => () => void;
   primary: Target | null;
   hint: Target | null;
   interact: (target: Target) => void;
@@ -246,7 +249,13 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     Record<string, Record<string, unknown>>
   >({});
   const [candleTimes, setCandleTimes] = useState<Record<string, number>>({});
-  const overheadLightsOn = activeRoom.slug === "tavern" ? roomState.tavern?.overheadLightsOn !== false : undefined;
+  const nextOfflineSwitch = useRef(0);
+  const [roomProps, setRoomProps] = useState<(RoomProp & { roomSlug: string })[]>([]);
+  const registerRoomProp = useCallback((prop: RoomProp) => {
+    const entry = { ...prop, roomSlug: activeRoom.slug };
+    setRoomProps((prev) => [...prev, entry]);
+    return () => setRoomProps((prev) => prev.filter((item) => item !== entry));
+  }, [activeRoom.slug]);
   const candles = activeRoom.slug === "tavern"
     ? (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles
     : undefined;
@@ -335,6 +344,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const sounds = useTavernAudio({
     roomSlug: room?.slug, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
   });
+  const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
 
   const slideCoaster = useCallback((slide: Parameters<typeof applySlide>[0], remote = false) => {
     applySlide(slide);
@@ -431,6 +441,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setActivePortalPrompt(null);
     setRawChat([]);
     setRoomState({});
+    nextOfflineSwitch.current = 0;
     setCandleTimes({});
     resetSettings();
     setConnected(false);
@@ -619,7 +630,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         }
         case "ns_state_updated": {
           if (msg.candleAction) candleEffect(msg.candleAction, msg.senderId);
-          if (room.slug === "tavern" && msg.namespace === "tavern" && msg.key === "overheadLightsOn" &&
+          if (msg.namespace === room.slug && msg.key === "overheadLightsOn" &&
               msg.senderId === localPlayer.current.id) {
             sounds.current?.play(msg.value ? "switchOn" : "switchOff");
           }
@@ -682,18 +693,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
-      if (activeRoom.slug === "tavern" && namespace === "tavern") {
-        if (key === "candles") return;
-        if (key === "overheadLightsOn") {
-          if (typeof value !== "boolean") return;
-          // Follow server order so simultaneous clicks and rate-limited
-          // inputs can't leave a guest seeing a different room.
-          if (socketRef.current?.readyState === WebSocket.OPEN) {
-            sendSocket({ type: "ns_state_set", namespace, key, value });
-            return;
-          }
-          sounds.current?.play(value ? "switchOn" : "switchOff");
+      if (activeRoom.slug === "tavern" && namespace === "tavern" && key === "candles") return;
+      if (namespace === activeRoom.slug && key === "overheadLightsOn") {
+        if (typeof value !== "boolean") return;
+        // Follow server order so simultaneous clicks and rate-limited
+        // inputs can't leave a guest seeing a different room.
+        if (socketRef.current?.readyState === WebSocket.OPEN) {
+          sendSocket({ type: "ns_state_set", namespace, key, value });
+          return;
         }
+        const now = performance.now();
+        if (now < nextOfflineSwitch.current) return;
+        nextOfflineSwitch.current = now + PROP_COOLDOWN_MS;
+        sounds.current?.play(value ? "switchOn" : "switchOff");
       }
       // Optimistic local update
       setRoomState((prev) => ({
@@ -860,16 +872,17 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   ), [floor, approachFrom, activeRoom.portals, rooms]);
   const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
     selfPlayer, others, floor, portals, roomInteractables, canCollect,
-    settings, tasting, candles, fireplace && activeRoom.slug === "tavern", overheadLightsOn,
-  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
+    settings, tasting, candles, fireplace && activeRoom.slug === "tavern",
+    roomProps.filter((prop) => prop.roomSlug === activeRoom.slug),
+  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, roomProps]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
     cancelTransition(true);
     autoWalk.current = null;
     switch (target.kind) {
-      case "light-switch":
-        setNamespaceState("tavern", "overheadLightsOn", !target.on);
+      case "prop":
+        target.onInteract();
         break;
       case "firewood":
         addFirewood();
@@ -922,7 +935,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
-    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer, setNamespaceState,
+    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer,
     departing, cancelTransition,
   ]);
 
@@ -948,6 +961,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     nowTick,
     soundMuted,
     setSoundMuted,
+    playSfx,
     roomState,
     candleTimes,
     activeInteractableSlug,
@@ -967,6 +981,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     moveLocalPlayer,
     lookAround,
     targets,
+    registerRoomProp,
     primary,
     hint,
     interact,
