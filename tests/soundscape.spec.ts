@@ -324,6 +324,14 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
 
   await toggle.click();
   await expect.poll(trace).toMatchObject({ loops: 2 });
+  // A customer across the room can still have a drink poured at the nearby counter.
+  const ticket = { id: "queued", source: "bar-counter", item: "Espresso" };
+  const customer = { position: [6, 0, -2.7], heldItem: null };
+  update({ ...customer, name: "Waiting", order: { ...ticket, phase: "queued" } });
+  await expect(label).toHaveCount(0);
+  update({ ...customer, order: { ...ticket, phase: "preparing" } });
+  await expect.poll(trace).toMatchObject({ tones: 14, bursts: 5 });
+
   for (const activity of ["laptop", "journal", "book"]) {
     const before = await trace();
     update({ activity, seatId: "reading-center", heldItem: null });

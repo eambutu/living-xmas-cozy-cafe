@@ -1,7 +1,7 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
-type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite";
-export type Sound = GuestSound | "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand"
+type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
+export type Sound = GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
   | "blow" | "brass" | "light" | "stoke" | "switchOn" | "switchOff";
 
 // Bake the embers and irregular bursts into one reusable loop, without

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Order, PlayerState, Vec3 } from "../../party/protocol";
 import type { Hearth } from "../../party/hearth";
 import { alcove } from "@/content/rooms/tavern/layout";
+import { position as counter } from "@/content/interactables/bar-counter/layout";
 import type { Consumable } from "@/sdk/types";
 import { createSoundEffects } from "./soundEffects";
 
@@ -116,10 +117,14 @@ export function useTavernAudio({
       if (ticket?.source !== "bar-counter") continue;
       const sameTicket = before.order?.id === ticket.id;
       if (sameTicket && before.order?.phase === ticket.phase) continue;
-      if (ticket.phase === "preparing" && consumables.get(ticket.item)?.kind === "drink") {
-        sounds.current?.playGuest("steam", meters);
+      // Queued orders belong to the customer even while the barista pours.
+      const sourceDistance = ticket.direct ? meters : guestDistance(nearby.current.selfPlayer.position, counter);
+      const kind = consumables.get(ticket.item)?.kind;
+      if (ticket.phase === "preparing" && kind === "drink") {
+        sounds.current?.playGuest("steam", sourceDistance);
       } else if (role === "bartender" && sameTicket) {
-        barSound(before.order, ticket);
+        if (ticket.phase === "ready") sounds.current?.playGuest("serve", sourceDistance);
+        if (ticket.phase === "preparing" && kind) sounds.current?.playGuest("cupboard", sourceDistance);
       }
     }
   }, [roomSlug, order, role, seatId, heldItem, item, others, consumables]);
