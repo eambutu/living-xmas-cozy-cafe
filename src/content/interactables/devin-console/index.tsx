@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
-  defineInteractable, MenuAction, MenuRule, MenuSheet, useEmitRoomEvent, useRoomEvent, useWorld,
+  defineInteractable, MenuAction, MenuRule, MenuSheet, useEmitRoomEvent, useRoomEvent, useCozySfx,
   useWorldFeed, type InteractableOverlayProps,
 } from "@sdk";
 import { Workstation, desks } from "../../rooms/basement/Pods";
@@ -27,7 +27,7 @@ function isCommand(value: unknown): value is Command {
 }
 
 function Terminal({ onClose }: InteractableOverlayProps) {
-  const { playSound } = useWorld();
+  const { playConsoleClick } = useCozySfx();
   const feed = useWorldFeed();
   const emit = useEmitRoomEvent("devin-console");
   const [input, setInput] = useState("");
@@ -35,7 +35,7 @@ function Terminal({ onClose }: InteractableOverlayProps) {
   function run(text: string) {
     const command = text.trim().toLowerCase();
     setInput("");
-    playSound("console");
+    playConsoleClick();
     if (!isCommand(command)) {
       setReply("Command unknown. Try coffee for a hint.");
       return;

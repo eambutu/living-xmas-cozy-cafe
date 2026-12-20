@@ -2,8 +2,10 @@
 
 import React from "react";
 import { useRoomLiveState } from "@sdk";
+import { RoomLightingContext, useRoomLightingController } from "@/sdk/RoomLighting";
+import type { AmbientLight, DirectionalLight, HemisphereLight } from "three";
 import { initialCandles } from "../../party/candles";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
@@ -11,7 +13,6 @@ import { LocalPlayerController } from "./LocalPlayerController";
 import { Candle, CandleTextures, LighterStand } from "@/content/rooms/tavern/Candles";
 import { useCafeStyle } from "@/content/rooms/tavern/style";
 import { Hearth } from "@/content/rooms/tavern/Hearth";
-import { LightSwitch } from "@/content/rooms/tavern/LightSwitch";
 import { directionalShadows, TavernLighting } from "@/content/rooms/tavern/Lighting";
 import { Serving } from "@/content/interactables/bar-counter/Serving";
 import { EspressoMachine, PastryCupboard } from "@/content/interactables/bar-counter/CoffeeBar";
@@ -54,8 +55,6 @@ function PortalMarker({ targetExists }: { targetExists: boolean }) {
 function TargetModel({ target }: { target: Target }) {
   const { candleTimes, nearestInteractable, activeInteractableSlug, activePortalPrompt, setActiveInteractableSlug } = useWorldContext();
   switch (target.kind) {
-    case "light-switch":
-      return <LightSwitch on={target.on} />;
     case "firewood":
       return <Hearth />;
     case "candle":
@@ -155,23 +154,38 @@ function Players({ holder }: { holder?: string | null }) {
   );
 }
 
-function RoomLighting({ children, ambientColor }: { children: React.ReactNode; ambientColor: string }) {
-  const { activeRoom } = useWorldContext();
-  if (activeRoom.customLighting) return children;
+function RoomLighting({ children, ambientColor, power }: {
+  children: React.ReactNode;
+  ambientColor: string;
+  power: React.RefObject<number>;
+}) {
+  const fill = React.useRef<AmbientLight>(null!);
+  const sky = React.useRef<HemisphereLight>(null!);
+  const key = React.useRef<DirectionalLight>(null!);
+  useFrame(() => {
+    fill.current.intensity = 0.3 + 0.25 * power.current;
+    sky.current.intensity = 0.6 + 0.71 * power.current;
+    key.current.intensity = 0.79 + 0.73 * power.current;
+  }, -1);
   return (
     <>
-      <ambientLight intensity={0.55} color={ambientColor} />
-      <hemisphereLight args={["#fff4e9", "#e7a882", 1.31]} />
-      <directionalLight position={[-5, 10, 4]} intensity={1.52} color="#ffe5bf" {...directionalShadows} />
+      <ambientLight ref={fill} color={ambientColor} />
+      <hemisphereLight ref={sky} args={["#fff4e9", "#e7a882"]} />
+      <directionalLight ref={key} position={[-5, 10, 4]} color="#ffe5bf" {...directionalShadows} />
       {children}
     </>
   );
 }
 
+function CustomLighting({ children }: { children: React.ReactNode }) {
+  return children;
+}
+
 function SceneContent() {
   const { activeRoom } = useWorldContext();
+  const lighting = useRoomLightingController();
   const RoomComp = activeRoom.Component;
-  const Lighting = activeRoom.slug === "tavern" ? TavernLighting : RoomLighting;
+  const Lighting = activeRoom.customLighting ? CustomLighting : activeRoom.slug === "tavern" ? TavernLighting : RoomLighting;
   const Textures = activeRoom.slug === "tavern" ? CandleTextures : React.Fragment;
   // Let the canvas connect its event target before Drei attaches the DOM labels.
   // Otherwise the first label can be lost when Html changes its portal target.
@@ -179,16 +193,18 @@ function SceneContent() {
   if (!eventTarget) return null;
 
   return (
-    <Lighting ambientColor={activeRoom.ambientColor ?? "#fde68a"}>
+    <Lighting ambientColor={activeRoom.ambientColor ?? "#fde68a"} power={lighting.power}>
       <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
 
-      {/* Community / Seed Room */}
-      <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
-        <RoomComp roomSlug={activeRoom.slug} />
-      </ModuleErrorBoundary>
-
       <Textures>
-        <WorldTargets>{(target) => <TargetModel target={target} />}</WorldTargets>
+        <WorldTargets model={(target) => <TargetModel target={target} />}>
+          {/* Only the room owns its lighting namespace. Interactables render as siblings. */}
+          <RoomLightingContext.Provider value={lighting}>
+            <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
+              <RoomComp roomSlug={activeRoom.slug} />
+            </ModuleErrorBoundary>
+          </RoomLightingContext.Provider>
+        </WorldTargets>
         {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
       </Textures>
 

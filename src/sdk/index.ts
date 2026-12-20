@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorldContext } from "@/core/WorldProvider";
 import type {
   InteractableDefinition,
@@ -11,6 +11,10 @@ import type {
 export * from "./types";
 export { useWorldFeed } from "./useWorldFeed";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
+export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
+export { useRoomLighting } from "./RoomLighting";
+export { WallLightSwitch } from "./WallLightSwitch";
+export { useRoomLiveState } from "./useRoomLiveState";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
 
 export function defineRoom(def: RoomDefinition): RoomDefinition {
@@ -31,7 +35,6 @@ export function useWorld() {
     selfPlayer: ctx.selfPlayer,
     players: ctx.players,
     connected: ctx.connected,
-    playSound: ctx.playSound,
     switchRoom: ctx.switchRoom,
     updateProfile: ctx.updateProfile,
     canCollect: ctx.canCollect,
@@ -52,27 +55,18 @@ export function useSpatialChat(): {
   };
 }
 
-/**
- * Ephemeral, real-time room state synchronized across everyone in the room via PartyKit.
- * Great for bartender claims, active drink orders, or live mini-game turns.
- */
-export function useRoomLiveState<T>(
-  namespace: string,
-  key: string,
-  initialValue: T,
-): [T, (next: T) => void] {
-  const ctx = useWorldContext();
-  const value =
-    (ctx.roomState[namespace]?.[key] as T | undefined) ?? initialValue;
-
-  const setValue = useCallback(
-    (next: T) => {
-      ctx.setNamespaceState(namespace, key, next);
-    },
-    [ctx, namespace, key],
-  );
-
-  return [value, setValue];
+/** Local feedback through the cafe's gesture-unlocked, mute-aware audio engine. */
+export function useCozySfx() {
+  const { playSfx } = useWorldContext();
+  return useMemo(() => ({
+    playSwitchClick: (on = true) => playSfx(on ? "switchOn" : "switchOff"),
+    playSoftChime: () => playSfx("brass"),
+    playWoodTap: () => playSfx("wood"),
+    playCoinBeep: () => playSfx("coin"),
+    playConsoleClick: () => playSfx("console"),
+    playHologram: () => playSfx("hologram"),
+    playVaultChime: () => playSfx("vault"),
+  }), [playSfx]);
 }
 
 /**

@@ -1,7 +1,6 @@
 import { useFrame } from "@react-three/fiber";
-import { useContext, useMemo, useRef, type ReactNode } from "react";
+import { useContext, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { useRoomLiveState } from "@sdk";
 import { HearthContext } from "./Hearth";
 import { OverheadPower, useCafeStyle } from "./style";
 
@@ -17,7 +16,7 @@ export const directionalShadows = {
   "shadow-mapSize-height": 1536,
 };
 
-const { lerp, smoothstep, clamp } = THREE.MathUtils;
+const { lerp } = THREE.MathUtils;
 const moon = new THREE.Color("#8eafff");
 const dusk = new THREE.Color("#8a80e7");
 const snow = new THREE.Color("#afcaff");
@@ -25,7 +24,11 @@ const daylight = new THREE.Color("#d3ebff");
 const windowDirection = new THREE.Vector3(-7, 9, -5);
 const overheadDirection = new THREE.Vector3(-5, 10, 4);
 
-export function TavernLighting({ children, ambientColor }: { children: ReactNode; ambientColor: string }) {
+export function TavernLighting({ children, ambientColor, power }: {
+  children: ReactNode;
+  ambientColor: string;
+  power: RefObject<number>;
+}) {
   const style = useCafeStyle();
   const morning = style === "morning";
   const holiday = style === "holiday";
@@ -36,23 +39,14 @@ export function TavernLighting({ children, ambientColor }: { children: ReactNode
     key: new THREE.Color(morning ? "#fff1cb" : holiday ? "#ffe5bf" : "#f4e1ef"),
   }), [morning, holiday, ambientColor]);
   const readFire = useContext(HearthContext);
-  const [overheadLightsOn] = useRoomLiveState("tavern", "overheadLightsOn", true);
-  const on = overheadLightsOn !== false;
-  const travel = useRef(on ? 1 : 0);
-  const power = useRef(on ? 1 : 0);
   const ambient = useRef<THREE.AmbientLight>(null!);
   const sky = useRef<THREE.HemisphereLight>(null!);
   const key = useRef<THREE.DirectionalLight>(null!);
   const lounge = useRef<THREE.PointLight>(null!);
   const bar = useRef<THREE.PointLight>(null!);
 
-  // Sample once before the meshes. Reversing mid-fade retraces the same
-  // curve, and a slow frame can't skip straight from dark to full power.
-  useFrame(({ clock }, delta) => {
-    const step = Math.min(delta, 0.12) / 0.62;
-    travel.current = clamp(travel.current + (on ? step : -step), 0, 1);
-    const light = smoothstep(travel.current, 0, 1);
-    power.current = light;
+  useFrame(({ clock }) => {
+    const light = power.current;
     const dark = 1 - light;
     ambient.current.intensity = morning ? lerp(0.42, 0.78, light) : lerp(0.3, 0.55, light);
     ambient.current.color.copy(colors.ambient).lerp(morning ? daylight : dusk, dark);

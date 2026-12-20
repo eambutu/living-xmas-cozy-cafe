@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom } from "@sdk";
+import { defineRoom, useRoomLighting } from "@sdk";
 import { Scenery, type Model } from "../tavern/model";
-import { useVault } from "../../interactables/vault-glow";
+import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
 import { desks, pods, Workstation } from "./Pods";
 import { racks, Servers } from "./Servers";
@@ -53,16 +53,13 @@ function shell(m: Model) {
 const warm = new THREE.Color("#fff1d7");
 const cool = new THREE.Color("#658dff");
 function LabLights() {
-  const [power] = useVault();
-  const travel = useRef(power === false ? 0 : 1);
+  const { power } = useRoomLighting();
   const sky = useRef<THREE.HemisphereLight>(null!);
   const key = useRef<THREE.DirectionalLight>(null!);
   const rails = useMemo(() => new THREE.MeshBasicMaterial(), []);
   useEffect(() => () => rails.dispose(), [rails]);
-  useFrame((_, delta) => {
-    const step = Math.min(delta, 0.12) / 0.62;
-    travel.current = THREE.MathUtils.clamp(travel.current + (power === false ? -step : step), 0, 1);
-    const level = THREE.MathUtils.smoothstep(travel.current, 0, 1);
+  useFrame(() => {
+    const level = power.current;
     sky.current.intensity = 0.84 + level * 1.31;
     key.current.intensity = 0.47 + level * 1.7;
     key.current.color.copy(cool).lerp(warm, level);
@@ -96,6 +93,7 @@ function Basement() {
   return (
     <>
       <LabLights />
+      <VaultGlow />
       <Deck />
       <Scenery build={shell} shadows={false} />
       <Servers />
@@ -112,7 +110,8 @@ export default defineRoom({
   skyColor: "#10182f",
   spawnPosition: [-1.85, 0, 3.15],
   bounds: { minX: -6.54, maxX: 6.54, minZ: -4.84, maxZ: 5.28 },
-  obstacles: [
+  colliders: [
+    { x: -6.88, z: 0.06, width: 1.13, depth: 0.68, rotationY: 1.02 },
     ...racks, ...desks,
     ...pods.map(({ x, z }) => ({ x, z, radius: 0.69 })),
     ...[-5.29, 5.29].map(x => ({ x, z: 2.69, radius: 0.65 })),

@@ -10,6 +10,21 @@ const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const items = ALL_INTERACTABLES.filter((item) => item.roomSlug === tavern.slug);
 const floor = buildFloor(tavern, items);
 
+test("arcade colliders leave the return mat and all six seat approaches reachable", () => {
+  const arcade = ALL_ROOMS.find((room) => room.slug === "arcade")!;
+  const layout = buildFloor(arcade, []);
+  expect(canStand(arcade.spawnPosition, layout)).toBe(true);
+  expect(doorwayArrival(arcade, "tavern", layout)?.position).toEqual([-7.6 + 0.9, 0, -1.75]);
+  expect(canStand([1, 0, -5.1], layout)).toBe(false);
+  expect(canStand([1, 0, -4.5], layout)).toBe(true);
+  expect(layout.seats).toHaveLength(6);
+  for (const seat of layout.seats) {
+    expect(seat.lookTarget).toBeDefined();
+    expect(canStand([seat.x, 0, seat.z], layout)).toBe(false);
+    expect(seatRoute(arcade.spawnPosition, seat, layout), seat.id).not.toBeNull();
+  }
+});
+
 test("the barista can reach both stations without stepping off duty", () => {
   const start: Vec3 = [bar.position[0] + bar.workstation.x, 0, bar.position[2] + bar.workstation.z];
   const player: PlayerState = {

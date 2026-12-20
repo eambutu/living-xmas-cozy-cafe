@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, repoUrl, useWorldFeed, useWorld,
+  areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, repoUrl, useWorldFeed, useCozySfx,
   type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import { paint, usePainting } from "../../rooms/tavern/model";
@@ -167,7 +167,7 @@ function display(feed: ReturnType<typeof useWorldFeed>, tab: typeof selected, pa
 
 function Wall() {
   const feed = useWorldFeed();
-  const { playSound } = useWorld();
+  const { playConsoleClick } = useCozySfx();
   const tab = useTab();
   const [page, setPage] = useState(0);
   useEffect(() => {
@@ -184,7 +184,7 @@ function Wall() {
         const y = (1 - event.uv.y) * height;
         if (y < 145 && x >= 0 && x < 2 * tabWidth) {
           event.stopPropagation();
-          playSound("console");
+          playConsoleClick();
           select(tabs[Math.floor(x / tabWidth)]);
         }
       }}>

@@ -1,8 +1,8 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
-export type Sound = "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite"
-  | "blow" | "brass" | "light" | "stoke" | "switchOn" | "switchOff"
-  | "hologram" | "console" | "vault";
+export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
+export type Sound = CozySound | "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite"
+  | "blow" | "light" | "stoke";
 
 // Bake the embers and irregular bursts into one reusable loop, without
 // per-crackle timers or nodes.
@@ -210,10 +210,17 @@ export function createSoundEffects() {
           note(880, 0.012, 0.12, 0.009, 1174);
           break;
         case "vault":
-          rustle(3400, 0, 0.04, 0.04, 0.002);
-          rustle(1200, 0.046, 0.09, 0.065, 0.002);
+          // Synth tail over the shared wall switch's mechanical click.
           note(310, 0.04, 0.14, 0.017, 140);
           note(440, 0.06, 0.55, 0.008, 660);
+          break;
+        case "coin":
+          note(784, 0, 0.09, 0.014);
+          note(1175, 0.065, 0.18, 0.012);
+          break;
+        case "wood":
+          rustle(1140, 0, 0.056, 0.036, 0.002);
+          note(336, 0, 0.092, 0.012, 164);
           break;
         case "switchOn":
         case "switchOff": {

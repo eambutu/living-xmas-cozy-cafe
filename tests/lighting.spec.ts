@@ -1,10 +1,102 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import type { AmbientLight, Mesh, MeshBasicMaterial } from "three";
+import type { AmbientLight, Mesh, MeshBasicMaterial, PointLight } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, haloOpacity, observeWorld, project } from "./world";
 
 test.use({ viewport: { width: 960, height: 540 } });
+
+async function enterArcade(page: Page, position: number[]) {
+  await observeWorld(page);
+  await page.addInitScript(({ key, position }) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "arcade", position, rotationY: 0, name: "Maple", color: "#387779",
+      hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
+    }));
+  }, { key: RELOAD_SNAPSHOT_KEY, position });
+  await page.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.cafeCamera);
+}
+
+test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute preference", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.addInitScript(() => {
+    const notes: number[] = [];
+    Object.assign(window, { notes });
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (at) {
+      notes.push(this.frequency.value);
+      start.call(this, at);
+    };
+  });
+  const notes = () => page.evaluate(() => (window as Window & { notes: number[] }).notes);
+  // Advance the audio clock past the overlap limiter between separate inputs.
+  const advance = (time: number) => page.evaluate((value) => {
+    Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value });
+  }, time);
+  await enterArcade(page, [-0.2, 0, -4.55]);
+  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const primary = page.locator('[data-target="cabinet-2"]');
+  const secondary = page.locator('[data-target="cabinet-1"]');
+  await expect(primary).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect.poll(() => haloOpacity(page, "cabinet-1")).toBe(0.42);
+  expect(await notes()).toEqual([]);
+  await advance(1);
+  await page.keyboard.press("e");
+  await expect.poll(notes).toEqual([784, 1175]);
+  const position = await project(page, [-1.6, 1.48, -5.38]);
+  await canvas.hover({ position });
+  await expect(secondary).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect.poll(() => haloOpacity(page, "cabinet-1")).toBe(1);
+  await advance(2);
+  await page.keyboard.press("q");
+  await expect.poll(notes).toHaveLength(4);
+  await advance(3);
+  await canvas.click({ position });
+  await expect.poll(notes).toHaveLength(6);
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  await page.getByRole("switch", { name: "Notification chimes" }).click();
+  await menu.click();
+  await advance(4);
+  await primary.click();
+  expect(await notes()).toHaveLength(6);
+  await page.screenshot({ path: "smoke-screenshots/arcade-cabinets.png" });
+});
+
+test("the Arcade wall switch dims the default fill and custom lamps for late guests", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const levels = (tab: Page) => tab.evaluate(() => {
+    const scene = window.cafeScene;
+    const fill = scene.getObjectByProperty("type", "AmbientLight") as AmbientLight;
+    const lamps = scene.getObjectsByProperty("type", "PointLight") as PointLight[];
+    return [fill.intensity, ...lamps.map((lamp) => lamp.intensity)];
+  });
+  try {
+    await connectToParty(page, worker.port);
+    await enterArcade(page, [-6.58, 0, -0.2]);
+    const toggle = page.locator('[data-target="light-switch"]');
+    await expect(toggle).toHaveAttribute("aria-keyshortcuts", "E");
+    await expect.poll(() => levels(page)).toEqual([0.55, 8.8, 9.2]);
+    await page.keyboard.press("e");
+    await expect(toggle).toHaveAccessibleName("Turn on overhead lights");
+    await expect.poll(() => levels(page), { timeout: 15_000 }).toEqual([0.3, 0, 0]);
+    await page.screenshot({ path: "smoke-screenshots/arcade-dim.png" });
+    const peer = await context.newPage();
+    await connectToParty(peer, worker.port);
+    await enterArcade(peer, [-6.58, 0, -0.2]);
+    await expect.poll(() => levels(peer), { timeout: 15_000 }).toEqual([0.3, 0, 0]);
+    await peer.locator('[data-target="light-switch"]').click();
+    await expect.poll(() => levels(page), { timeout: 15_000 }).toEqual([0.55, 8.8, 9.2]);
+  } finally {
+    await worker.stop();
+  }
+});
 
 async function visit(page: Page, port: number, errors: string[], guest = false) {
   page.on("pageerror", (error) => errors.push(error.message));

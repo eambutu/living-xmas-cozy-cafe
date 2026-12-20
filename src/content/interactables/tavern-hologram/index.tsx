@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { defineInteractable, useWorld, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
+import { defineInteractable, useCozySfx, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
 import { paint, Scenery, usePainting, type Model } from "../../rooms/tavern/model";
 
 const modes = ["Architecture", "Live Activity", "Blueprint Pulse"];
@@ -129,17 +129,17 @@ function Diorama({ mode }: { mode: number }) {
 
 function Hologram({ isOpen, closeOverlay }: InteractableComponentProps) {
   const [mode, setMode] = useState(0);
-  const { playSound } = useWorld();
+  const { playHologram } = useCozySfx();
   const { pulls, samplePulls } = useWorldFeed();
   const pressed = useRef(false);
   useEffect(() => {
     if (isOpen && !pressed.current) {
       setMode(previous => (previous + 1) % modes.length);
-      playSound("hologram");
+      playHologram();
       closeOverlay();
     }
     pressed.current = isOpen;
-  }, [isOpen, closeOverlay, playSound]);
+  }, [isOpen, closeOverlay, playHologram]);
 
   const label = usePainting(useCallback(() => paint(512, 96, c => {
     c.fillStyle = "#09152b";
