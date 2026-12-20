@@ -1,3 +1,4 @@
+import type { CandleAction } from "./candles";
 import type { Settings, Transfer } from "./servings";
 import type { Outfit } from "../src/core/avatars/outfits";
 import type { Hearth } from "./hearth";
@@ -50,6 +51,7 @@ export interface SpatialChatMessage {
 
 export type ClientMessage =
   | { type: "stoke" }
+  | { type: "candle"; action: CandleAction }
   | (Transfer & { transferId: string })
   | { type: "confirm_serving"; transferId: string }
   | {
@@ -136,6 +138,7 @@ export type ServerMessage =
     }
   | {
       type: "ns_state_updated";
+      candleAction?: CandleAction;
       namespace: string;
       key: string;
       value: unknown;

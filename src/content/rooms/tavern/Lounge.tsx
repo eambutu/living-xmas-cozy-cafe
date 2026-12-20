@@ -1,6 +1,6 @@
 import { Scenery, usePainting, type Model } from "./model";
 import { kilim } from "./textiles";
-import { bonsai, candle, ficus, fireplace, library } from "./decor";
+import { bonsai, ficus, fireplace, library } from "./decor";
 import { book, brass, cream, honey, pine, plant, red, walnut } from "./props";
 import {
   alcove, coffeeTable as lowTable, cornerPlant, ledge, origin, plants,
@@ -53,8 +53,6 @@ function coffeeTable(m: Model) {
   m.group([0, 0.73, 0], 0.26, () => {
     book(m, -0.16, 0, 0, red);
     book(m, -0.12, 0.15, 0, pine);
-    if (m.style === "holiday") candle(m, 0.35, 0, -0.123, 0.34);
-    else plant(m, 0.35, 0, -0.123, 0.35);
   });
 }
 
@@ -64,8 +62,6 @@ function bistro(m: Model) {
   m.add("drum", walnut, [0, 0.5, 0], [0.126, 0.95, 0.126]);
   m.add("drum", walnut, [0, 0.92, 0], [1, 0.135, 1]);
   m.add("drum", m.style === "morning" ? "#edc993" : "#d18e57", [0, 1, 0], [1.016, 0.095, 1.016]);
-  if (m.style === "holiday") candle(m, 0, 1.05, -0.425, 0.48);
-  else plant(m, 0, 1.05, -0.425, 0.37, pine);
 }
 
 function tree(m: Model) {

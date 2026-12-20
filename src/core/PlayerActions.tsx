@@ -70,10 +70,11 @@ const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-cent
 
 export function PlayerActions() {
   const {
-    selfPlayer, primary, stand, seatWalk, nearestInteractable, activeInteractableSlug,
+    selfPlayer, primary, targets, interact, stand, seatWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
+  const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const item = heldItem ? consumables.get(heldItem) : undefined;
   const remaining = item ? selfPlayer.portionsLeft ?? item.portions : 0;
@@ -115,12 +116,17 @@ export function PlayerActions() {
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item) return null;
+  if (!seatId && !item && !lighter) return null;
   return (
-    <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-1.5 self-center sm:justify-center">
+    <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center">
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts={primary ? undefined : "E"}>
           {!primary && <Key>E</Key>} Stand up
+        </button>
+      )}
+      {lighter && (
+        <button type="button" className={actionStyle} onClick={() => interact(lighter)}>
+          Put down lighter
         </button>
       )}
       {item && (

@@ -17,9 +17,10 @@ interface PlayerAvatarProps {
   bubble?: SpatialChatEntry;
   seat?: Seat;
   item?: Consumable;
+  lighterSpark?: number;
 }
 
-export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvatarProps) {
+export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark }: PlayerAvatarProps) {
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
@@ -116,6 +117,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item }: PlayerAvata
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
+            lighterSpark={lighterSpark}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}

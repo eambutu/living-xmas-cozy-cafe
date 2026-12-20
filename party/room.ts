@@ -13,6 +13,7 @@ import type {
   SpatialChatMessage,
   Vec3,
 } from "./protocol";
+import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
@@ -25,6 +26,9 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
+const CANDLE_COOLDOWN_MS = 800;
+const MAX_WICK_ACTIONS_PER_SECOND = 4;
+const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
 const MAX_EVENT_BYTES = 4096;
 const MAX_STATE_BYTES = 8192;
@@ -134,13 +138,16 @@ export interface Env {
 
 export class CozyRoomServer extends Server<Env> {
   private hearth = initialHearth();
+  private candles = initialCandles;
+  private lighterReturn?: ReturnType<typeof setTimeout>;
+  private nextCandleUse = new Map<string, number>();
   private settings = initialSettings();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
   private nextEmoteAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
-  private eventWindow = new Map<string, { count: number; resetAt: number }>();
+  private eventWindow = new Map<string, { count: number; wicks: number; resetAt: number }>();
 
   private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
@@ -233,16 +240,51 @@ export class CozyRoomServer extends Server<Env> {
     }
   }
 
-  private checkEventRateLimit(connId: string): boolean {
+  private checkEventRateLimit(connId: string, wick = false): boolean {
     const now = Date.now();
-    const entry = this.eventWindow.get(connId);
+    let entry = this.eventWindow.get(connId);
     if (!entry || now > entry.resetAt) {
-      this.eventWindow.set(connId, { count: 1, resetAt: now + 1000 });
-      return true;
+      entry = { count: 0, wicks: 0, resetAt: now + 1000 };
+      this.eventWindow.set(connId, entry);
     }
     if (entry.count >= 20) return false;
+    if (wick) {
+      if (entry.wicks >= MAX_WICK_ACTIONS_PER_SECOND) return false;
+      entry.wicks += 1;
+    }
     entry.count += 1;
     return true;
+  }
+
+  private handleCandle(senderId: string, action: CandleAction, automatic = false) {
+    const next = changeCandles(this.candles, senderId, action);
+    if (next === this.candles) return;
+    // Limit repeated cycles on one prop across the room. The per-prop
+    // cooldown never delays a relight or a return, including disconnects.
+    if (action.kind === "blow" || action.kind === "take") {
+      const prop = action.kind === "blow" ? action.id : "lighter";
+      const now = Date.now();
+      if (now < (this.nextCandleUse.get(prop) ?? 0)) return;
+      this.nextCandleUse.set(prop, now + CANDLE_COOLDOWN_MS);
+    }
+    this.candles = next;
+    if (action.kind !== "blow") {
+      if (this.lighterReturn !== undefined) clearTimeout(this.lighterReturn);
+      if (next.holder) {
+        this.lighterReturn = setTimeout(() => {
+          this.handleCandle(senderId, { kind: "return" }, true);
+        }, LIGHTER_IDLE_MS);
+      }
+    }
+    // Automatic returns update the stand silently, like a welcome snapshot.
+    const effect: CandleAction = action.kind === "blow" || action.kind === "light"
+      ? { kind: action.kind, id: action.id }
+      : { kind: action.kind };
+    this.broadcastMessage({
+      type: "ns_state_updated", namespace: "tavern", key: "candles",
+      senderId, value: next,
+      candleAction: automatic ? undefined : effect,
+    });
   }
 
   onConnect(conn: Connection) {
@@ -254,6 +296,11 @@ export class CozyRoomServer extends Server<Env> {
     const roomStateObj: Record<string, Record<string, unknown>> = {};
     for (const [ns, data] of this.roomState.entries()) {
       roomStateObj[ns] = data;
+    }
+
+    // Publish through room live state, but never persist a connection ID.
+    if (this.name === "tavern") {
+      roomStateObj.tavern = { ...roomStateObj.tavern, candles: this.candles };
     }
 
     this.send(conn, {
@@ -269,6 +316,7 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   onClose(conn: Connection) {
+    if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
     const order = readyOrder(this.players.get(conn.id)?.order);
     if (order && this.name === "tavern") {
       this.settings = leaveOrder(this.settings, order);
@@ -517,7 +565,16 @@ export class CozyRoomServer extends Server<Env> {
         break;
       }
 
+      case "candle": {
+        if (this.name !== "tavern" || !this.players.has(sender.id)) return;
+        const wick = msg.action?.kind === "blow" || msg.action?.kind === "light";
+        if (!this.checkEventRateLimit(sender.id, wick)) return;
+        this.handleCandle(sender.id, msg.action);
+        break;
+      }
+
       case "ns_state_set": {
+        if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "candles") return;
         if (!this.checkEventRateLimit(sender.id)) return;
         if (
           typeof msg.namespace !== "string" ||

@@ -4,7 +4,7 @@ import { MathUtils, type Group } from "three";
 import { useWorld } from "@sdk";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
-import { candle, sprig, wreath } from "../../rooms/tavern/decor";
+import { sprig, wreath } from "../../rooms/tavern/decor";
 import { pickup } from "./layout";
 import { drinks, pastries, Steam } from "./Treats";
 
@@ -112,7 +112,6 @@ function counter(m: Model) {
       sprig(m, [x, 2.35, 0.29], 0);
       if (i % 2 === 0) m.lamp([x, 2.37, 0.44], 0.036);
     }
-    for (const x of [0.81, 2.15]) candle(m, x, 2.315, -0.057, 0.36);
   }
   m.add("box", brass, [0, 0.982, 0.61], [5.68, 0.03, 0.07]);
   m.rod(brass, [-2.628, 0.221, 0.738], [2.628, 0.221, 0.738], 0.036);
