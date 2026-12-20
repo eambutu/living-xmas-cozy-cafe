@@ -148,7 +148,7 @@ test("the glass case opens on click and swings out to hand over a pastry", async
   // finish between Playwright polling ticks under slow software WebGL.
   const sawOpen = await watchRender(page, "cupboard-open", (scene) => {
     const door = scene.getObjectByName("cupboard-door");
-    return Boolean(door && door.rotation.x < -0.15);
+    return Boolean(door && door.rotation.x < -0.55);
   });
   await menu.getByRole("button", { name: "Butter Croissant" }).click();
   await sawOpen(15_000);
