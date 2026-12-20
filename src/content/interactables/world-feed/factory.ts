@@ -21,12 +21,20 @@ export function factory(feed: Feed) {
   for (const issue of feed.issues) {
     dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
   }
+  const linkedPulls = new Map<number, Change[]>();
   for (const pull of feed.pulls) {
     if (pull.merged) lanes.Shipped.push(pull);
     else if (pull.state === "open") lanes["In Review"].push(pull);
     // Archived PRs are real merges. Only the sample roadmap uses fictional IDs.
     if (!feed.sampleIssues) {
       dependencies.set(pull.number, pull.merged ? "done" : "waiting");
+      if (!feed.samplePulls) {
+        for (const issueNumber of pull.linkedIssues ?? []) {
+          const list = linkedPulls.get(issueNumber);
+          if (list) list.push(pull);
+          else linkedPulls.set(issueNumber, [pull]);
+        }
+      }
     }
   }
   for (const issue of feed.issues) {
@@ -36,5 +44,5 @@ export function factory(feed: Feed) {
     else if (issue.status === "In Progress") lanes["In Progress"].push(issue);
     else lanes.Queued.push(issue);
   }
-  return { lanes, dependencies };
+  return { lanes, dependencies, linkedPulls };
 }

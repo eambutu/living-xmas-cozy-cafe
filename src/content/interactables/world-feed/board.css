@@ -110,6 +110,13 @@
   border-radius: 3px;
 }
 .factory-ticket [data-dep="done"] { color: var(--pine); background-color: #e0edd8; }
+.factory-ticket [data-link] {
+  padding: 4px 6px;
+  font: bold 12px var(--font-mono);
+  color: #21587d;
+  background-color: #d3e6ee;
+  border-radius: 3px;
+}
 .factory-cards .menu-aside { text-align: center; padding: 18px 0; }
 
 /* Keep the pipeline visible while browsing a long column of recent PRs. */

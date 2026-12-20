@@ -39,13 +39,16 @@ function visibleStages(tab: typeof selected) {
   return stages;
 }
 
-function Card({ item, dependencies, sampleIssues }: {
+function Card({ item, dependencies, linkedPulls, sampleIssues }: {
   item: Change | RoadmapItem;
   dependencies: ReturnType<typeof factory>["dependencies"];
+  linkedPulls: ReturnType<typeof factory>["linkedPulls"];
   sampleIssues: boolean;
 }) {
   const issue = "area" in item;
   const sample = issue && sampleIssues;
+  const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
+  const linkedIssues = !issue ? (item.linkedIssues ?? []) : [];
   const heading = (
     <>
       <span className="flex items-center justify-between gap-1 font-mono text-xs font-bold">
@@ -60,8 +63,13 @@ function Card({ item, dependencies, sampleIssues }: {
       {sample ? <div>{heading}</div> : (
         <a href={item.url} target="_blank" rel="noopener noreferrer">{heading}</a>
       )}
-      {issue && !!item.dependsOn.length && (
+      {issue && (!!item.dependsOn.length || !!prs.length) && (
         <div className="mt-2 flex flex-wrap gap-1">
+          {prs.map(pr => (
+            <a key={pr.number} data-link="pr" href={pr.url} target="_blank" rel="noopener noreferrer">
+              PR #{pr.number} ↗
+            </a>
+          ))}
           {item.dependsOn.map(id => {
             const state = dependencies.get(id);
             const label = state === "done" ? "← #" + id + " done" : state === "waiting" ? "Waiting on #" + id : "Verify #" + id;
@@ -72,6 +80,15 @@ function Card({ item, dependencies, sampleIssues }: {
           })}
         </div>
       )}
+      {!issue && !!linkedIssues.length && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {linkedIssues.map(id => (
+            <a key={id} data-link="issue" href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">
+              #{id} ↗
+            </a>
+          ))}
+        </div>
+      )}
       <p className="menu-note mt-2">{sample ? "Sample issue" : "@" + item.author}</p>
     </article>
   );
@@ -79,7 +96,7 @@ function Card({ item, dependencies, sampleIssues }: {
 
 function FeedOverlay({ onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
-  const { lanes, dependencies } = factory(feed);
+  const { lanes, dependencies, linkedPulls } = factory(feed);
   const tab = useTab();
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
@@ -87,7 +104,7 @@ function FeedOverlay({ onClose }: InteractableOverlayProps) {
   const shown = focus ? [focus] : visibleStages(tab);
   const closed = feed.issues.filter(item => item.state === "closed" && (!area || item.area === area));
   function ticket(item: Change | RoadmapItem) {
-    return <Card key={item.number} item={item} dependencies={dependencies} sampleIssues={feed.sampleIssues} />;
+    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} sampleIssues={feed.sampleIssues} />;
   }
   return (
     <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>

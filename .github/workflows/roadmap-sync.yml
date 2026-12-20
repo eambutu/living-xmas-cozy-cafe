@@ -1,0 +1,92 @@
+name: Sync Roadmap Issue Status
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+concurrency:
+  group: roadmap-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  sync-in-progress:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark linked roadmap issues status:in-progress
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            if (!pr) return;
+
+            const author = (pr.user?.login || "").toLowerCase();
+            const dependencyBots = new Set([
+              "dependabot[bot]",
+              "dependabot-preview[bot]",
+              "renovate[bot]",
+              "app/dependabot",
+              "app/renovate",
+            ]);
+            if (dependencyBots.has(author)) {
+              core.info(`Skipping bot dependency PR #${pr.number} by ${pr.user?.login}.`);
+              return;
+            }
+
+            const body = pr.body || "";
+            const refRe = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|part\s+of)\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+            const sameRepo = `${owner}/${repo}`.toLowerCase();
+            const numbers = new Set();
+            for (const match of body.matchAll(refRe)) {
+              const targetRepo = match[1];
+              if (targetRepo && targetRepo.toLowerCase() !== sameRepo) continue;
+              const num = Number(match[2]);
+              if (Number.isSafeInteger(num) && num > 0 && num !== pr.number) numbers.add(num);
+            }
+
+            if (numbers.size === 0) {
+              core.info(`PR #${pr.number} has no linked roadmap issue reference.`);
+              return;
+            }
+
+            for (const issue_number of numbers) {
+              let issue;
+              try {
+                ({ data: issue } = await github.rest.issues.get({ owner, repo, issue_number }));
+              } catch (err) {
+                core.info(`Skipping #${issue_number}: ${err.status || err.message}`);
+                continue;
+              }
+              if (issue.pull_request || issue.state !== "open") continue;
+
+              const labels = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name || "").toLowerCase());
+              if (!labels.includes("roadmap")) continue;
+
+              if (!labels.includes("status:in-progress")) {
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number,
+                  labels: ["status:in-progress"],
+                });
+                core.info(`Added status:in-progress to #${issue_number}.`);
+              }
+
+              if (labels.includes("status:queued")) {
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner,
+                    repo,
+                    issue_number,
+                    name: "status:queued",
+                  });
+                  core.info(`Removed status:queued from #${issue_number}.`);
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+              }
+            }

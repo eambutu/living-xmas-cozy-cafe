@@ -16,7 +16,7 @@ const links = [
 ];
 
 const steps = [
-  "Pick or file a GitHub Issue",
+  "Claim or open a roadmap issue",
   "Point your agent at the repo",
   "Edit src/content/**",
   "CI Guardrails + Devin Review",
@@ -34,7 +34,7 @@ const starters = [
   },
   {
     title: "Tackle a Roadmap Issue",
-    task: `Choose an unclaimed content issue from ${roadmap}. Check dependencies and acceptance criteria first. If none is ready, suggest a small issue and wait for my choice. Implement the change, test its acceptance criteria and include Closes #N with the issue number in the PR.`,
+    task: `Choose an unclaimed content issue from ${roadmap}. Check dependencies and acceptance criteria first. If none is ready, suggest a small issue and wait for my choice. Implement the change and test its acceptance criteria.`,
   },
 ];
 
@@ -73,14 +73,15 @@ function CopyAction({ label, value }: { label: string; value: string }) {
 function FactoryPulse() {
   const { pulls, issues, samplePulls, sampleIssues } = useWorldFeed();
   const metrics = [
-    { label: "Merged PRs", count: pulls.filter(pr => pr.merged).length, sample: samplePulls },
+    { label: "In progress", count: issues.filter(issue => issue.state === "open" && issue.status === "In Progress").length, sample: sampleIssues },
     { label: "Open PRs", count: pulls.filter(pr => pr.state === "open").length, sample: samplePulls },
     { label: "Open roadmap", count: issues.filter(issue => issue.state === "open").length, sample: sampleIssues },
+    { label: "Merged PRs", count: pulls.filter(pr => pr.merged).length, sample: samplePulls },
   ];
   return (
     <>
       <MenuRule>{samplePulls && sampleIssues ? "Factory pulse · Archive" : "Live factory pulse"}</MenuRule>
-      <dl className="grid grid-cols-3 divide-x divide-[#b99056] rounded bg-[#102438] py-2 text-center text-xs text-[#ffedcf]">
+      <dl className="grid grid-cols-2 gap-y-2 rounded bg-[#102438] py-2 text-center text-xs text-[#ffedcf] sm:grid-cols-4 sm:divide-x sm:divide-[#b99056]">
         {metrics.map(({ label, count, sample }) => (
           <div key={label} className="flex flex-col-reverse justify-end">
             <dt>{label}{sample && " (sample)"}</dt>
@@ -96,7 +97,7 @@ function FactoryPulse() {
 function Launchpad({ onClose }: InteractableOverlayProps) {
   const [selection, setSelection] = useState(0);
   const starter = starters[selection];
-  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots.`;
+  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. Before writing code, claim an open roadmap issue (move status:queued to status:in-progress) or open a new one with a title, one-paragraph goal, and labels roadmap + one area:* + status:in-progress. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots and Closes #N (or Part of #N) in the PR description.`;
 
   return (
     <MenuSheet title="Point Your Agent Here" eyebrow="Open Agent Factory · B1" onClose={onClose}>

@@ -1,4 +1,4 @@
-import { repoUrl, type Change, type RoadmapItem } from "@/sdk/worldFeed";
+import { repoUrl, repository, type Change, type RoadmapItem } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -34,9 +34,36 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
   };
 }
 
+const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const triagedLabel = (label: string) => label === "roadmap" || label.startsWith("area:");
+const linkedIssueRef = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|part\s+of)\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+
+function parseLinkedIssues(body: unknown, selfNumber: number): number[] {
+  if (typeof body !== "string") return [];
+  const sameRepo = repository.toLowerCase();
+  const linked = new Set<number>();
+  for (const match of body.matchAll(linkedIssueRef)) {
+    const targetRepo = match[1];
+    if (targetRepo && targetRepo.toLowerCase() !== sameRepo) continue;
+    const n = Number(match[2]);
+    if (Number.isSafeInteger(n) && n > 0 && n !== selfNumber) linked.add(n);
+  }
+  return Array.from(linked);
+}
+
 export function parsePull(row: unknown): Change[] {
   const item = record(row) && parse(row, "pull");
-  return item && (item.merged || item.state === "open") ? [item] : [];
+  if (!item || !(item.merged || item.state === "open")) return [];
+  const association = typeof row.author_association === "string" && trustedAssociations.has(row.author_association);
+  // Branches pushed directly to the main repository require write access
+  // (including maintainer-installed coding agents whose author_association is CONTRIBUTOR).
+  const sameRepo = record(row.head) && record(row.head.repo)
+    && typeof row.head.repo.full_name === "string"
+    && row.head.repo.full_name.toLowerCase() === repository.toLowerCase();
+  const triaged = item.labels.some(label => triagedLabel(label.toLowerCase()));
+  if (!item.merged && !association && !sameRepo && !triaged) return [];
+  const linkedIssues = parseLinkedIssues(row.body, item.number);
+  return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
 const groups = new Map<string, RoadmapItem["area"]>([
