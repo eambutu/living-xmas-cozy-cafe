@@ -310,7 +310,7 @@ export async function collect(api, now, cache, budget) {
       run.reports = 0;
       const available = [...(artifacts.get(run.id)?.values() ?? [])];
       const expected =
-        run.jobs?.filter((j) => /^smoke-test\b/.test(j.name) && ["success", "failure"].includes(j.conclusion))
+        run.jobs?.filter((j) => /^smoke-test\b/.test(j.name) && ["success", "failure", "timed_out"].includes(j.conclusion))
           .length ?? 0;
       for (const a of available) {
         let tests = cache.reports?.[a.id];

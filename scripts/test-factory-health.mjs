@@ -189,3 +189,15 @@ test("a matching human pin stops publication before any mutation", async () => {
   };
   await assert.rejects(publish(api, "a/b", {}), /not owned/);
 });
+
+test("timed-out smoke shards without reports mark the snapshot partial", async () => {
+  const api = async path => {
+    if (path.startsWith("pulls")) return [];
+    if (path.startsWith("actions/workflows")) return { workflow_runs: [{ ...run }] };
+    if (path.startsWith("actions/artifacts")) return { artifacts: [] };
+    return { jobs: [{ ...run.jobs[0], conclusion: "timed_out" }] };
+  };
+  const { report } = await collect(api, now, {}, 10);
+  assert.equal(report.windows["2h"].missingReports, 1);
+  assert.match(render(report), /Partial data/);
+});
