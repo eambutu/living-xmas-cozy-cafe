@@ -52,7 +52,7 @@ export function useTavernAudio({
     nearby.current = { selfPlayer, others };
   }, [selfPlayer, others]);
   useEffect(() => {
-    if (roomSlug !== "tavern" || soundMuted) return;
+    if (!roomSlug || !seats.length || soundMuted) return;
     const due = new Map<string, { activity: string; time: number }>();
     const timer = window.setInterval(() => {
       const { selfPlayer, others } = nearby.current;
@@ -105,7 +105,7 @@ export function useTavernAudio({
 
     barSound(last.order, order);
     if (!last.heldItem && item) sounds.current?.play(item.kind === "drink" ? "pickup" : "plate");
-    if (roomSlug !== "tavern" || others === last.others) return;
+    if (others === last.others) return;
     for (const guest of Object.values(others)) {
       const before = last.others[guest.id];
       if (!before) continue;
@@ -116,7 +116,7 @@ export function useTavernAudio({
         sounds.current?.playGuest(recipe.kind === "drink" ? "sip" : "bite", meters);
       }
       const ticket = guest.order;
-      if (ticket?.source !== "bar-counter") continue;
+      if (roomSlug !== "tavern" || ticket?.source !== "bar-counter") continue;
       const sameTicket = before.order?.id === ticket.id;
       if (sameTicket && before.order?.phase === ticket.phase) continue;
       // Queued orders belong to the customer even while the barista pours.
