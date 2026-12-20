@@ -10,3 +10,6 @@
 /* Comments and strings may mention @plugin without being at-rules. */
 .fixture::before { content: "@plugin \"x\""; }
 .fixture::after { content: '@config'; }
+.fixture { background: url(#glow@2x) no-repeat; }
+.fixture::marker { content: "line \
+continued"; }

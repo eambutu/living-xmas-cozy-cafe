@@ -28,6 +28,9 @@ const VALIDATOR_CASES = {
   "css-plugin": /CSS at-rule "@plugin" is not allowed/,
   "css-escaped-at-rule": /CSS at-rule "@\\70/,
   "css-escaped-quote": /CSS at-rule "@plugin" is not allowed/,
+  "css-string-continuation": /CSS at-rule "@plugin" is not allowed/,
+  "css-unterminated-string": /stylesheet has an unterminated string/,
+  "css-comment-before-at-rule": /CSS at-rule "@plugin" is not allowed/,
 };
 
 const SYMLINKS = {

@@ -98,42 +98,56 @@ function listFilesRecursive(dir, scope) {
   return out;
 }
 
-// Yields the name of every at-rule outside comments and strings. Strings end
-// at a newline like CSS bad-strings, so less text is skipped, never more.
+// Yields the name of every at-rule: an "@" that starts a statement (after
+// the file start, "{", "}" or ";", ignoring whitespace and comments) outside
+// comments and strings. Ambiguous input (unterminated strings or comments)
+// throws so the stylesheet fails closed.
 function* cssAtRuleNames(css) {
   let i = 0;
+  let statementStart = true;
   while (i < css.length) {
     const ch = css[i];
-    if (ch === "\\") {
-      i += 2;
-    } else if (ch === "/" && css[i + 1] === "*") {
+    if (ch === "/" && css[i + 1] === "*") {
       const end = css.indexOf("*/", i + 2);
-      i = end === -1 ? css.length : end + 2;
+      if (end === -1) throw new Error("unterminated comment");
+      i = end + 2;
+    } else if (/\s/.test(ch)) {
+      i++;
     } else if (ch === '"' || ch === "'") {
       i++;
-      while (i < css.length && css[i] !== ch && css[i] !== "\n") {
-        i += css[i] === "\\" && css[i + 1] !== "\n" ? 2 : 1;
+      while (css[i] !== ch) {
+        if (i >= css.length || css[i] === "\n" || css[i] === "\r" || css[i] === "\f") {
+          throw new Error("unterminated string");
+        }
+        i += css[i] === "\\" ? 2 : 1;
       }
       i++;
-    } else if (ch === "@") {
+      statementStart = false;
+    } else if (ch === "@" && statementStart) {
       const name = /^[^\s{};:("',/]*/.exec(css.slice(i + 1))[0];
       yield name;
       i += 1 + name.length;
+      statementStart = false;
     } else {
-      i++;
+      i += ch === "\\" ? 2 : 1;
+      statementStart = ch === "{" || ch === "}" || ch === ";";
     }
   }
 }
 
 function checkStylesheet(filePath, relFile, scope) {
   const css = fs.readFileSync(filePath, "utf8");
-  for (const name of cssAtRuleNames(css)) {
-    if (!ALLOWED_CSS_AT_RULES.has(name.toLowerCase())) {
-      fail(
-        scope,
-        `${relFile}: CSS at-rule "@${name}" is not allowed (allowed: ${[...ALLOWED_CSS_AT_RULES].map((r) => `@${r}`).join(", ")})`,
-      );
+  try {
+    for (const name of cssAtRuleNames(css)) {
+      if (!ALLOWED_CSS_AT_RULES.has(name.toLowerCase())) {
+        fail(
+          scope,
+          `${relFile}: CSS at-rule "@${name}" is not allowed (allowed: ${[...ALLOWED_CSS_AT_RULES].map((r) => `@${r}`).join(", ")})`,
+        );
+      }
     }
+  } catch (err) {
+    fail(scope, `${relFile}: stylesheet has an ${err.message}`);
   }
 }
 
