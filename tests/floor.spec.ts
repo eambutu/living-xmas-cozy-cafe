@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { initialCandles } from "../party/candles";
 import { initialSettings, transfer } from "../party/servings";
-import { servingSpots, tables } from "../src/content/rooms/tavern/layout";
+import { communal, servingSpots, tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
 import { interactionTargets } from "../src/core/interactions";
@@ -195,5 +196,22 @@ test("every shared setting accepts a serving from a reachable spot and rejects d
     const cleared = { ...settings, [slot]: null };
     expect(transfer(action, cleared, player)).toBeUndefined();
     expect(transfer(action, cleared, { ...player, position: [seat.x, 0, seat.z] })?.heldItem).toBeNull();
+  }
+});
+
+test("each communal candle owns E from both aisles beyond the chair backs", () => {
+  const settings = initialSettings();
+  for (const side of [-1, 1]) {
+    for (const [wick, dx] of [["oak-left", -1.56], ["oak-center", 0], ["oak-right", 1.56]] as const) {
+      const position: Vec3 = [communal.x + dx, 0, communal.z + side * 2.8];
+      expect(canStand(position, floor)).toBe(true);
+      const player: PlayerState = {
+        id: "pip", name: "Pip", role: null, position, rotationY: 0,
+        color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+      };
+      const { primary } = interactionTargets(player, {}, floor, position, tavern.portals ?? [],
+        ALL_ROOMS, items, false, settings, false, initialCandles, true);
+      expect(primary).toMatchObject({ kind: "candle", wick, action: { kind: "blow", id: wick } });
+    }
   }
 });
