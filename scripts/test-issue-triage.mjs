@@ -124,6 +124,7 @@ run("issue-triage workflow enforces least-privilege permissions and avoids shell
   assert.doesNotMatch(content, /\$\{\{\s*github\.event\.issue\.(title|body)/);
   assert.doesNotMatch(content, /\bpull_request_target\b/);
   assert.match(content, /actions\/github-script@v7/);
+  assert.match(content, /github\.rest\.issues\.get/);
   assert.match(content, /scripts\/triage-issue-labels\.mjs/);
 });
 

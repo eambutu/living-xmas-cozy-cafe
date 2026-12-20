@@ -30,8 +30,21 @@ jobs:
               pathToFileURL(path.resolve("scripts/triage-issue-labels.mjs")).href
             );
 
-            const issue = context.payload.issue;
-            if (!issue || issue.pull_request) {
+            const eventIssue = context.payload.issue;
+            if (!eventIssue || eventIssue.pull_request) {
+              core.info("Not a standalone issue — skipping.");
+              return;
+            }
+
+            // Fetch fresh issue state so labels added by maintainers or Devin
+            // immediately after opening are never overwritten by stale payload data.
+            const { data: issue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: eventIssue.number,
+            });
+
+            if (issue.pull_request) {
               core.info("Not a standalone issue — skipping.");
               return;
             }
