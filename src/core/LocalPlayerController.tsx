@@ -224,7 +224,10 @@ export function LocalPlayerController() {
     const pan = activeInteractableSlug && !sheet
       ? (panelOnLeft ? -1 : 1) * distance * 0.26 * panelWidth / size.height
       : -offset * zoom;
-    const height = 8.4 * depth * zoom + (1 - zoom) * 1.45 + (seat ? 0.28 : 0);
+    // The seated framing assumes a 1 m tabletop. Follow half the change in
+    // focus height, as in X/Z, keeping both guest and object in view.
+    const lift = focus ? (focus[1] - py - 1) / 2 : 0;
+    const height = 8.4 * depth * zoom + (1 - zoom) * 1.45 + (seat ? 0.28 : 0) + lift;
     let targetPitch = activeRoom.slug === "tavern" && aspect > 1 && !seat && !player.heldItem ? -0.368 : -0.395;
     if (sheet) {
       targetPitch = -0.56;
