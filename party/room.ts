@@ -7,6 +7,7 @@ import {
 } from "partyserver";
 import type {
   ClientMessage,
+  HeadLook,
   Order,
   PlayerState,
   ServerMessage,
@@ -152,7 +153,7 @@ export class CozyRoomServer extends Server<Env> {
     count: number;
     wicks: number;
     resetAt: number;
-    lookTimer?: ReturnType<typeof setTimeout>;
+    pendingLook?: { timer: ReturnType<typeof setTimeout>; pose: HeadLook };
   }>();
 
   private send(conn: Connection, msg: ServerMessage) {
@@ -348,8 +349,8 @@ export class CozyRoomServer extends Server<Env> {
     }
     this.nextEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
-    const lookTimer = this.eventWindow.get(conn.id)?.lookTimer;
-    if (lookTimer !== undefined) clearTimeout(lookTimer);
+    const pending = this.eventWindow.get(conn.id)?.pendingLook;
+    if (pending) clearTimeout(pending.timer);
     this.eventWindow.delete(conn.id);
   }
 
@@ -411,6 +412,11 @@ export class CozyRoomServer extends Server<Env> {
           role: sanitizeOptionalString(msg.role, 32),
           joinedAt: Date.now(),
         };
+        const entry = this.windowFor(sender.id);
+        if (entry.pendingLook) {
+          clearTimeout(entry.pendingLook.timer);
+          entry.pendingLook = undefined;
+        }
         this.players.set(sender.id, player);
         this.broadcastMessage({ type: "player_joined", player });
         break;
@@ -420,19 +426,24 @@ export class CozyRoomServer extends Server<Env> {
         const player = this.players.get(sender.id);
         if (!player || !Number.isFinite(msg.headYaw) || !Number.isFinite(msg.headPitch)) return;
         const look = headLook(msg.headYaw, msg.headPitch);
-        if (look.headYaw === (player.headYaw ?? 0) && look.headPitch === (player.headPitch ?? 0)) return;
-        Object.assign(player, look);
-        // Coalesce bursts independently of room actions. Always relay the
-        // latest pose, including a final return to neutral.
+        // Keep pending poses out of player_updated and welcome snapshots
+        // until the relay interval elapses, even if the player moves.
         const entry = this.windowFor(sender.id);
-        if (entry.lookTimer !== undefined) return;
-        entry.lookTimer = setTimeout(() => {
-          entry.lookTimer = undefined;
+        if (entry.pendingLook) {
+          entry.pendingLook.pose = look;
+          return;
+        }
+        if (look.headYaw === (player.headYaw ?? 0) && look.headPitch === (player.headPitch ?? 0)) return;
+        const timer = setTimeout(() => {
+          const pose = entry.pendingLook?.pose;
+          entry.pendingLook = undefined;
           const current = this.players.get(sender.id);
-          if (current?.headYaw === undefined || current.headPitch === undefined) return;
-          const { id, headYaw, headPitch } = current;
-          this.broadcastMessage({ type: "look", id, headYaw, headPitch }, [id]);
+          if (!current || !pose) return;
+          if (pose.headYaw === (current.headYaw ?? 0) && pose.headPitch === (current.headPitch ?? 0)) return;
+          Object.assign(current, pose);
+          this.broadcastMessage({ type: "look", id: current.id, ...pose }, [current.id]);
         }, LOOK_INTERVAL_MS);
+        entry.pendingLook = { timer, pose: look };
         break;
       }
 
