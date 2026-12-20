@@ -15,6 +15,7 @@ import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
 import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
+import { StickerPicker } from "./StickerPicker";
 import { PlayerActions, WalkStick } from "./PlayerActions";
 
 interface StyleControl {
@@ -522,7 +523,7 @@ function GuestHud(props: StyleControl) {
       <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3">
         <PlayerActions chatField={chatField} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
-        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:100px]"}`}>
+        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
           {spatialChat.length > 0 && (
             <div
               ref={chatLog}
@@ -558,10 +559,13 @@ function GuestHud(props: StyleControl) {
             title={`Spatial Chat (within ${hearingRadius}m)`}
             className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
-            <EmoteBar key={activeRoom.slug} />
+            <div key={activeRoom.slug} className="flex shrink-0 items-center">
+              <EmoteBar />
+              <StickerPicker onSend={(stickerId) => sendChat({ stickerId })} />
+            </div>
             <ChatField field={chatField} value={chatInput} onChange={setChatInput} onFocus={showLatest} />
             {!chatInput && (
-              <span aria-hidden="true" className="pointer-events-none absolute left-12 text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
+              <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
                 Chat
               </span>
             )}

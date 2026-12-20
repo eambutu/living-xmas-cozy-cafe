@@ -55,8 +55,11 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     // Keep both software-rendered views small and walk down the clear aisle
     // beside the window seats so each leg only needs a few frames.
     await page.setViewportSize({ width: 600, height: 460 });
-    await visit(page, worker.port, "Kip", "honey-bear", "tavern", [-1.2, 0, 1.4]);
-    await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [-1.2, 0, -1.4]);
+    // Let both tabs join before either scene monopolizes software rendering.
+    await Promise.all([
+      visit(page, worker.port, "Kip", "honey-bear", "tavern", [-1.2, 0, 1.4]),
+      visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [-1.2, 0, -1.4]),
+    ]);
     for (const guest of [page, phillip]) {
       await expect(participantsPill(guest)).toHaveAccessibleName(/2 guests in world/, { timeout: 15_000 });
     }

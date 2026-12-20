@@ -6,7 +6,7 @@ import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { interactionTargets, orderCameraTarget, portalAccess } from "../src/core/interactions";
 import { servingTargets } from "../src/core/servingTargets";
-import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, followRoute, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
+import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, floorRoute, followRoute, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
 import type { InteractableDefinition, PlayerState, Vec3 } from "../src/sdk/types";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
@@ -330,4 +330,21 @@ test("each communal candle owns E from both aisles beyond the chair backs", () =
       expect(primary).toMatchObject({ kind: "candle", wick, action: { kind: "blow", id: wick } });
     }
   }
+});
+
+test("floorRoute navigates around furniture colliders and rejects blocked or adjacent spots", () => {
+  const start: Vec3 = [communal.x, 0, communal.z + 2.8];
+  const across: Vec3 = [communal.x, 0, communal.z - 2.8];
+  expect(canStand(start, floor)).toBe(true);
+  expect(canStand(across, floor)).toBe(true);
+  const route = floorRoute(start, across, floor);
+  expect(route).not.toBeNull();
+  expect(route![0]).toEqual(across);
+  expect(route!.every((point) => canStand(point, floor))).toBe(true);
+  // Must detour around the communal table rather than cutting straight through it.
+  expect(route!.some(([x]) => Math.abs(x - communal.x) > 1.2)).toBe(true);
+  // Blocked spots (inside furniture or outside bounds) and tiny hops return null.
+  expect(floorRoute(start, [communal.x, 0, communal.z], floor)).toBeNull();
+  expect(floorRoute(start, [tavern.bounds.maxX + 2, 0, 0], floor)).toBeNull();
+  expect(floorRoute(start, [start[0] + 0.05, 0, start[2]], floor)).toBeNull();
 });
