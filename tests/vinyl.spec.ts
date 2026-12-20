@@ -126,3 +126,20 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   expect(writes).not.toContain("record-player");
   expect(errors).toEqual([]);
 });
+
+test("YouTube can still be started manually without moveBefore", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Element.prototype, "moveBefore", { value: undefined }));
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
+    contentType: "text/html", body: "<body>Record</body>",
+  }));
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  await player.getByRole("button", { name: "Play & Listen" }).click();
+  await player.getByRole("button", { name: "Show YouTube controls" }).click();
+  const controls = page.getByRole("dialog", { name: "YouTube controls" });
+  await expect(controls.locator("iframe")).toBeVisible();
+  await controls.getByRole("button", { name: "Close" }).click();
+  await player.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]')).toBeAttached();
+});

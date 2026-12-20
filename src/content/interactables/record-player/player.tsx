@@ -27,19 +27,21 @@ export function useTurntable() {
   const { track: currentTrack, index: currentIndex } = resolveCurrentTrack(tracks, playback.currentTrackId);
 
   // Moving the same connected node preserves the iframe browsing context.
-  // Older browsers keep the audio in the room host while the sheet is open.
+  // On older browsers we can open the host itself for manual playback.
+  const videoHost = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLDivElement>(null);
   const dockVideo = useCallback((slot: HTMLDivElement | null) => {
     const player = video.current;
-    const host = player?.parentElement;
-    if (!slot || !player || !host || !canMovePlayer(slot) || !canMovePlayer(host)) return;
+    const host = videoHost.current;
+    if (!slot || !player || !host) return;
+    if (!canMovePlayer(slot) || !canMovePlayer(host)) return () => host.close();
     slot.moveBefore(player, null);
     return () => {
       if (host.isConnected) host.moveBefore(player, null);
     };
   }, []);
 
-  return { tracks, playback, currentTrack, currentIndex, setRoomTracks, setRoomPlayback, video, dockVideo };
+  return { tracks, playback, currentTrack, currentIndex, setRoomTracks, setRoomPlayback, video, videoHost, dockVideo };
 }
 
 function canMovePlayer(element: HTMLElement): element is HTMLElement & {
@@ -65,8 +67,21 @@ export function useVinyl() {
   return { ...state, activeMusicBoxTrack, record };
 }
 
+export function YouTubeControls() {
+  const { dockVideo, videoHost } = useVinyl();
+  return (
+    <div ref={dockVideo}>
+      {!canMovePlayer(document.documentElement) && (
+        <button type="button" className="menu-key mt-2" onClick={() => videoHost.current?.showModal()}>
+          Show YouTube controls
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function RecordPlayerAudio() {
-  const { listening, source, playback, activeMusicBoxTrack, volume, currentTrack, video } = useVinyl();
+  const { listening, source, playback, activeMusicBoxTrack, volume, currentTrack, video, videoHost } = useVinyl();
   const playing = listening && playback.isPlaying;
   const musicBox = playing && source === "music-box";
   const [engine] = useState(() => new CozyVinylAudioEngine());
@@ -80,7 +95,19 @@ export function RecordPlayerAudio() {
 
   const url = playing && source === "youtube" ? buildYouTubeEmbedUrl(currentTrack.videoId, true) : null;
   return (
-    <div hidden>
+    <dialog
+      ref={videoHost}
+      aria-label="YouTube controls"
+      className="m-auto w-[min(90vw,32rem)] rounded-lg bg-[#fff6e4] p-3 backdrop:bg-black/40"
+      onKeyDown={event => event.stopPropagation()}
+    >
+      <button
+        type="button"
+        className="cursor-pointer rounded-full bg-[#325545] px-4 py-2 text-sm text-[#fff4d9]"
+        onClick={() => videoHost.current?.close()}
+      >
+        Close
+      </button>
       <div ref={video}>
         {url && (
           <iframe
@@ -93,6 +120,6 @@ export function RecordPlayerAudio() {
           />
         )}
       </div>
-    </div>
+    </dialog>
   );
 }

@@ -14,7 +14,7 @@ import {
 } from "@sdk";
 import "./player.css";
 import { TRACKS as MUSIC_BOX_TRACKS } from "./audio";
-import { useVinyl } from "./player";
+import { useVinyl, YouTubeControls } from "./player";
 import {
   MAX_QUEUE_LENGTH,
   MAX_TITLE_LENGTH,
@@ -451,7 +451,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const { selfPlayer } = useWorld();
   const {
     tracks, currentTrack, currentIndex, playback, setRoomTracks, setRoomPlayback,
-    listening, soundMuted, source, volume, activeMusicBoxTrack, record, updatePrefs, dockVideo,
+    listening, soundMuted, source, volume, activeMusicBoxTrack, record, updatePrefs,
   } = useVinyl();
 
   const [urlInput, setUrlInput] = useState("");
@@ -637,7 +637,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       {source === "youtube" ? (
         <>
           {listening && playback.isPlaying ? (
-            <div ref={dockVideo} />
+            <YouTubeControls />
           ) : !soundMuted && (
             <p className="menu-note mt-2">
               {listening
