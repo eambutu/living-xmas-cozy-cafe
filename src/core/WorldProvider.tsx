@@ -540,7 +540,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
-      if (namespace === "tavern" && key === "candles") return;
+      if (activeRoom.slug === "tavern" && namespace === "tavern" && key === "candles") return;
       // Optimistic local update
       setRoomState((prev) => ({
         ...prev,
@@ -551,7 +551,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       }));
       sendSocket({ type: "ns_state_set", namespace, key, value });
     },
-    [sendSocket],
+    [activeRoom.slug, sendSocket],
   );
 
   const emitNamespaceEvent = useCallback(
