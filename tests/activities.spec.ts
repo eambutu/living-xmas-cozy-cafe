@@ -28,7 +28,8 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
   expect(prepareActivity(full, player, "book")?.settings).toBe(full);
   expect(prepareActivity(full, player, "phone")?.settings).toBe(full);
 
-  const overflow = { ...prepared.settings };
+  // The reserved workspace is the first empty slot in inventory order.
+  const overflow: typeof settings = { [seat.id]: null, ...prepared.settings };
   for (const slot of traySlots) overflow[slot] = dish;
   for (let i = 0; i < 24; i++) overflow["waiting-" + i] = dish;
   const order = { id: "extra", item: "Espresso", source: "bar-counter", phase: "ready" } as const;
