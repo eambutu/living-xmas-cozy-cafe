@@ -200,13 +200,21 @@ export function createSoundEffects() {
           if (distance === null) return;
           const near = 1 / (1 + (distance / 5) ** 2);
           const land = (LANDING_MS - elapsedMs) / 1000;
-          rustle(680, 0, land, 0.036 * near, Math.min(0.17, land / 2));
-          note(156, land, 0.26, 0.044 * near, 74);
-          note(244, land + 0.085, 0.16, 0.019 * near, 145);
-          rustle(360, land, 0.19, 0.11 * near);
-          rustle(525, land + 0.07, 1.65, 0.084 * near, 0.33);
+          // A delayed update can join the flare in progress. Skip past
+          // impacts and pops, and play only the remaining wash of air.
+          if (land > 0) rustle(680, 0, land, 0.036 * near, Math.min(0.17, land / 2));
+          if (land >= 0) {
+            note(156, land, 0.26, 0.044 * near, 74);
+            rustle(360, land, 0.19, 0.11 * near);
+          }
+          if (land + 0.085 >= 0) note(244, land + 0.085, 0.16, 0.019 * near, 145);
+          const whoosh = land + 0.07;
+          const remaining = 1.65 + Math.min(0, whoosh);
+          if (remaining > 0) {
+            rustle(525, Math.max(0, whoosh), remaining, 0.084 * near * remaining / 1.65, remaining * 0.2);
+          }
           for (const delay of [0.15, 0.22, 0.47, 0.84, 1.13]) {
-            rustle(1450 + 1400 * Math.random(), land + delay, 0.086, 0.029 * near, 0.003);
+            if (land + delay >= 0) rustle(1450 + 1400 * Math.random(), land + delay, 0.086, 0.029 * near, 0.003);
           }
           break;
         }

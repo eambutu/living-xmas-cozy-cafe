@@ -136,6 +136,11 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   await advance(150_000);
   await expect.poll(height).toBe(0);
   await expect.poll(async () => (await trace()).level).toBe(quiet);
+  // At 300 ms after impact, only the whoosh and three pops remain.
+  await expect.poll(trace).toMatchObject({ active: 1 });
+  addLog(780);
+  await expect.poll(trace).toMatchObject({ loops: 1, tones: 2, bursts: 12 });
+  await advance(302_000);
   await menu.click();
   await toggle.click();
   await menu.click();
@@ -152,7 +157,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
     window.cafeScene.getObjectByName("hearth-log")?.position.x)).toBeGreaterThan(1);
   await advance(2000);
   await expect.poll(height).toBeGreaterThan(1);
-  expect(await trace()).toMatchObject({ loops: 1, tones: 2, bursts: 8, active: 0 });
+  expect(await trace()).toMatchObject({ loops: 1, tones: 2, bursts: 12, active: 0 });
   expect(errors).toEqual([]);
 });
 
