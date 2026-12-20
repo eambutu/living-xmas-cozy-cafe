@@ -7,6 +7,7 @@
     "tests/fixtures/**",
     "playwright.config.ts",
     "scripts/run-smoke-shard.mjs",
+    "scripts/generate-content-registry.mjs",
     "scripts/select-smoke-specs.mjs",
     "package.json",
     "pnpm-lock.yaml",
