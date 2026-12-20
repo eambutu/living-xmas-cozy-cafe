@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DM_Sans, Fraunces, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -27,6 +27,12 @@ const siteUrl = "https://cozytavern.club";
 const title = "Living Xmas Cozy Cafe";
 const description =
   "An open, agent-assisted multiplayer 3D winter tavern — open a PR to expand the world.";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

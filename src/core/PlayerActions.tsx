@@ -43,7 +43,7 @@ export function WalkStick() {
     <div
       aria-label="Drag to walk"
       role="group"
-      className="pointer-events-auto col-start-1 row-start-1 row-end-3 grid size-[70px] touch-none place-items-center rounded-full border border-[#fff3db]/55 bg-[#39201a]/45 shadow-md select-none max-sm:mb-3.5 max-sm:ml-4 sm:row-end-2 sm:hidden sm:self-center sm:pointer-coarse:grid"
+      className="pointer-events-auto col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 grid size-[70px] touch-none place-items-center rounded-full border border-[#fff3db]/55 bg-[#39201a]/45 shadow-md select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:grid"
       onPointerDown={(e) => {
         if (!e.isPrimary) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -196,7 +196,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   return (
     <div
       data-activities={canUseActivity || undefined}
-      className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 max-lg:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
+      className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 max-lg:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">

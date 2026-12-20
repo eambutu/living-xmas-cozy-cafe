@@ -235,6 +235,88 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
   });
 }
 
+test.describe("mobile HUD at 844×390", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+
+  test("landscape stick clears chat and viewport edges, touch controls show in menu, and overlays hide chat", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await observeWorld(page);
+    await page.addInitScript((key) => {
+      sessionStorage.setItem(key, JSON.stringify({
+        roomSlug: "tavern", position: [0, 0, 0.65], rotationY: 0, name: "Maple",
+        color: "#387779", hatColor: "#365f4d", avatarId: "polar-bear", savedAt: Date.now(),
+      }));
+    }, RELOAD_SNAPSHOT_KEY);
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+      socket.send(JSON.stringify({
+        type: "welcome", selfId: "guest", players: {}, recentChat: [], roomState: {},
+      }));
+    });
+    await page.goto("/?style=1");
+    await page.waitForFunction(() => !!window.cafeCamera);
+    await expect(page.locator("[data-avatar-id]")).toBeVisible();
+    await checkMenuPill(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const chatForm = page.locator("form").filter({ has: page.getByLabel("Spatial chat") });
+    await expect(stick).toBeInViewport({ ratio: 1 });
+    await expect(chatForm).toBeInViewport({ ratio: 1 });
+    const pad = (await stick.boundingBox())!;
+    const chat = (await chatForm.boundingBox())!;
+    expect(pad.x).toBeGreaterThanOrEqual(24);
+    expect(390 - (pad.y + pad.height)).toBeGreaterThanOrEqual(16);
+    expect(chat.x).toBeGreaterThanOrEqual(pad.x + pad.width + 8);
+    await page.screenshot({ path: "smoke-screenshots/mobile-hud-844x390.png" });
+
+    const session = await context.newCDPSession(page);
+    const x = pad.x + pad.width / 2;
+    const y = pad.y + pad.height / 2;
+    const position = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.toArray());
+    const [startX, , startZ] = await position();
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 40, y }] });
+    await expect.poll(async () => (await position())[0]).toBeLessThan(startX - 0.1);
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + 40 }] });
+    await expect.poll(async () => (await position())[2]).toBeGreaterThan(startZ + 0.1);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(stick.locator("span")).toHaveCSS("transform", "none");
+
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const panel = page.getByRole("region", { name: "Cafe menu" });
+    await menu.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText("WASD / arrows")).toBeHidden();
+    await expect(panel.getByText("Drag to walk")).toBeVisible();
+    await expect(panel.getByText("Look around with one finger")).toBeVisible();
+    await expect(panel.getByText("Zoom in and out when seated")).toBeVisible();
+    await expect(panel.getByText("Tap prompts")).toBeVisible();
+    await panel.getByText("Tap prompts").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "smoke-screenshots/mobile-touch-controls.png" });
+    await menu.click();
+    await expect(panel).toBeHidden();
+
+    await page.goto("/?open=bar-counter&style=1");
+    const barDialog = page.getByRole("dialog", { name: "Winter menu" });
+    await expect(barDialog).toBeVisible();
+    await expect(chatForm).toBeHidden();
+    await expect(stick).toBeHidden();
+    const workCounter = barDialog.getByRole("button", { name: "Work the counter" });
+    await workCounter.scrollIntoViewIfNeeded();
+    await expect(workCounter).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 390, height: 664 });
+    await expect(chatForm).toBeHidden();
+    await workCounter.scrollIntoViewIfNeeded();
+    await expect(workCounter).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: "smoke-screenshots/mobile-bar-counter.png" });
+
+    await barDialog.getByRole("button", { name: "Close" }).click();
+    await expect(barDialog).toBeHidden();
+    await expect(chatForm).toBeVisible();
+  });
+});
+
 test("the house fonts load and the HUD sheets fit desktop and phones", async ({ page }) => {
   await page.goto("/?style=2");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
