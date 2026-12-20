@@ -102,7 +102,7 @@ function FeedOverlay({ onClose }: InteractableOverlayProps) {
           ))}
         </MenuTabs>
         {latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
-          Latest PR #{latest.number} ↗
+          {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
         <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
           Propose an Idea ↗
