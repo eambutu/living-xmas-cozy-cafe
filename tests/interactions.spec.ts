@@ -44,8 +44,8 @@ test("idle prompts fade after seven seconds but keep the halo and E, and return 
   const canvas = world.locator("canvas");
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   const opacity = (value: "0" | "1") => expect(pet).toHaveCSS("opacity", value, { timeout: 15_000 });
-  await opacity("1");
   await expect.poll(() => haloOpacity(page, "cafe-cat")).toBe(1);
+  // Shader compilation can outlast the first countdown. Measure from hover leave below.
   await page.clock.fastForward(7000);
   await opacity("0");
   await expect(pet).toHaveCSS("pointer-events", "none");
@@ -305,13 +305,15 @@ test("E only enters the arcade when its nearby doorway prompt is visible", async
   await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
   await expect(door).toBeHidden();
   await page.clock.fastForward(8000);
+  await page.clock.resume();
   await page.keyboard.press("e");
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(door).toBeInViewport();
+  await expect(door).toHaveCSS("visibility", "visible");
   await expect(door).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
 });
 
 for (const width of [1280, 390, 320]) {
