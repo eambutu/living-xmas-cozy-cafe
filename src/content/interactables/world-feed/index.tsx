@@ -28,8 +28,8 @@ function useTab() {
 const descriptions: Record<Stage, string> = {
   Blocked: "Waiting on dependencies",
   Queued: "Ready for an agent",
-  "In Progress": "Cloud agents at work",
-  "In Review": "CI + Devin Review",
+  "In Progress": "Issues marked in progress",
+  "In Review": "Open pull requests",
   Shipped: "Merged pull requests",
 };
 
