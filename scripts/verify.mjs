@@ -54,6 +54,10 @@ async function main() {
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
     runStep("test:worker-imports", process.execPath, ["scripts/check-worker-imports.mjs"]),
+    runStep("test:deploy-check", process.execPath, [
+      "--test",
+      "scripts/check-partykit-deploy-needed.test.mjs",
+    ]),
     runStep("test:issue-triage", process.execPath, ["scripts/test-issue-triage.mjs"]),
     runStep("typecheck:web", pnpmBin, ["exec", "tsc", "--noEmit"]),
     runStep("typecheck:party", pnpmBin, [
