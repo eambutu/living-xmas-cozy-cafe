@@ -171,13 +171,6 @@ export function createArcadeRugTexture(): THREE.CanvasTexture {
 
 export function createWinterAlleyTexture(): THREE.CanvasTexture {
   return paintCanvas(512, 384, (c) => {
-    const sky = c.createLinearGradient(0, 0, 0, 384);
-    sky.addColorStop(0, "#1d2c4c");
-    sky.addColorStop(0.55, "#334b70");
-    sky.addColorStop(1, "#6b7ea0");
-    c.fillStyle = sky;
-    c.fillRect(0, 0, 512, 384);
-
     // Distant snowy roofline & cozy timber eaves
     c.fillStyle = "#2b364d";
     c.fillRect(0, 220, 512, 164);

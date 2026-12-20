@@ -8,6 +8,7 @@ import type { Notify } from "./useBrowserNotifications";
 interface Entry extends WorldGuest {
   tappedAt?: number;
   sentTapAt?: number;
+  followingYou?: boolean;
   messages: DirectMessage[];
   unread: boolean;
   error?: string;
@@ -23,7 +24,7 @@ function send(socket: PartySocket, request: WorldRequest) {
 
 export function useDirectory(
   host: string, ticket: WorldTicket | null, sounds: ReturnType<typeof useTavernAudio>,
-  ping: ReturnType<typeof usePings>["ping"], notify: Notify,
+  ping: ReturnType<typeof usePings>["ping"], notice: ReturnType<typeof usePings>["notice"], notify: Notify,
 ) {
   const socket = useRef<PartySocket | null>(null);
   const [selfId, setSelfId] = useState<string>();
@@ -45,9 +46,11 @@ export function useDirectory(
     // DMs carry only IDs. Keep names in wire order even if a profile
     // update and a DM arrive before React commits the guest list.
     const names = new Map<string, string>();
+    const toastedFollowers = new Set<string>();
     function clear() {
       me = undefined;
       names.clear();
+      toastedFollowers.clear();
       setSelfId(undefined);
       setGuests([]);
     }
@@ -86,6 +89,13 @@ export function useDirectory(
           }));
           break;
         }
+        case "follower":
+          if (update.active && !toastedFollowers.has(update.followerId)) {
+            toastedFollowers.add(update.followerId);
+            notice(`${update.followerName} is following you`);
+          }
+          setGuests((list) => list.map((g) => g.id === update.followerId ? { ...g, followingYou: update.active } : g));
+          break;
         case "dm": {
           const { message } = update;
           const incoming = message.recipientId === me;
@@ -110,10 +120,15 @@ export function useDirectory(
       world.close();
       clear();
     };
-  }, [enabled, host, sounds, ping, notify]);
+  }, [enabled, host, sounds, ping, notice, notify]);
 
   const markRead = useCallback((id: string) => {
     setGuests((list) => list.map((g) => g.id === id ? { ...g, unread: false } : g));
+  }, []);
+
+  const setFollowing = useCallback((targetId: string | null) => {
+    if (socket.current?.readyState !== WebSocket.OPEN) return;
+    send(socket.current, { type: "follow", targetId });
   }, []);
 
   function sendDM(recipientId: string, body: MessageBody) {
@@ -126,5 +141,5 @@ export function useDirectory(
     send(socket.current, { type: "shoulder_tap", recipientId });
   }
 
-  return { selfId, guests, markRead, sendDM, tap };
+  return { selfId, guests, markRead, sendDM, tap, setFollowing };
 }
