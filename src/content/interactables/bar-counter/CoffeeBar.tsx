@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, type Group } from "three";
 import { useWorld } from "@sdk";
@@ -124,41 +124,62 @@ function counter(m: Model) {
   shelving(m);
 }
 
-function chalkboard() {
+function chalkboardFonts() {
   // Canvas text doesn't inherit the menu's CSS family.
   const serif = getComputedStyle(document.documentElement).getPropertyValue("--font-serif");
-  return paint(768, 560, (c) => {
-    c.fillStyle = "#243c35";
-    c.fillRect(0, 0, 768, 560);
-    c.strokeStyle = "#ecc982";
-    c.lineWidth = 4;
-    c.strokeRect(19, 19, 730, 522);
-    c.textAlign = "center";
-    c.fillStyle = "#ffdda0";
-    c.font = `italic bold 84px ${serif}`;
-    c.fillText("Winter Menu", 384, 126);
-    c.fillRect(100, 166, 568, 3);
-    c.font = `44px ${serif}`;
-    c.fillStyle = "#fff8dc";
-    drinks.forEach((item, i) =>
-      c.fillText(item.name, 384, 244 + i * 76),
-    );
-    for (const x of [89, 679]) {
-      for (const y of [276, 402]) {
-        c.save();
-        c.translate(x, y);
-        for (let i = 0; i < 6; i++) {
-          c.fillRect(-2, 0, 4, 32);
-          c.rotate(Math.PI / 3);
-        }
-        c.restore();
+  return { title: `italic bold 84px ${serif}`, item: `44px ${serif}` };
+}
+
+function drawChalkboard(c: CanvasRenderingContext2D) {
+  const fonts = chalkboardFonts();
+  c.fillStyle = "#243c35";
+  c.fillRect(0, 0, 768, 560);
+  c.strokeStyle = "#ecc982";
+  c.lineWidth = 4;
+  c.strokeRect(19, 19, 730, 522);
+  c.textAlign = "center";
+  c.fillStyle = "#ffdda0";
+  c.font = fonts.title;
+  c.fillText("Winter Menu", 384, 126);
+  c.fillRect(100, 166, 568, 3);
+  c.font = fonts.item;
+  c.fillStyle = "#fff8dc";
+  drinks.forEach((item, i) =>
+    c.fillText(item.name, 384, 244 + i * 76),
+  );
+  for (const x of [89, 679]) {
+    for (const y of [276, 402]) {
+      c.save();
+      c.translate(x, y);
+      for (let i = 0; i < 6; i++) {
+        c.fillRect(-2, 0, 4, 32);
+        c.rotate(Math.PI / 3);
       }
+      c.restore();
     }
-  });
+  }
+}
+
+function chalkboard() {
+  return paint(768, 560, drawChalkboard);
 }
 
 export function CoffeeBar() {
   const menu = usePainting(chalkboard);
+  useEffect(() => {
+    // A cached canvas won't update itself when the preloaded faces arrive.
+    const fonts = chalkboardFonts();
+    let disposed = false;
+    void Promise.allSettled([
+      document.fonts.load(fonts.title),
+      document.fonts.load(fonts.item),
+    ]).then(() => {
+      if (disposed) return;
+      drawChalkboard(menu.image.getContext("2d"));
+      menu.needsUpdate = true;
+    });
+    return () => { disposed = true; };
+  }, [menu]);
   return (
     <>
       <Scenery build={counter} />
