@@ -191,7 +191,8 @@ test("one hearth follows distance and visibility, seats and doors release their 
   await toggle.click();
   await expect.poll(trace).toMatchObject({ loops: 3, active: 1 });
   await arcade.click();
-  await expect.poll(trace).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
+  // Loading the arcade in software WebGL can delay the door sources' ended events.
+  await expect.poll(trace, { timeout: 15_000 }).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
   expect(errors).toEqual([]);
 });
 
