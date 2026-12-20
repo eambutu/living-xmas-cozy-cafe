@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { ClientMessage } from "../party/protocol";
+import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage } from "../party/protocol";
 
 // Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
 test.use({ viewport: { width: 1024, height: 576 } });
@@ -47,7 +47,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(page).toHaveURL(/\?room=arcade$/);
   await expect(remaining).toBeEnabled();
   // Sending the count later would look like another sip to the new room.
