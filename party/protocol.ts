@@ -31,7 +31,15 @@ export interface Order {
   phase: "queued" | "preparing" | "ready";
 }
 
+export const activities = ["laptop", "phone", "book", "journal"] as const;
+export type Activity = typeof activities[number];
+
+export function isActivity(value: unknown): value is Activity {
+  return activities.some((activity) => activity === value);
+}
+
 export interface ProfilePatch {
+  preferredActivity?: Activity;
   name?: string;
   avatarId?: string;
   outfit?: Outfit;
@@ -54,6 +62,8 @@ export interface PlayerState extends Partial<HeadLook> {
   role: string | null;
   joinedAt: number;
   seatId?: string | null;
+  preferredActivity?: Activity;
+  activity?: Activity | null;
   portionsLeft?: number;
   order?: Order | null;
 }
@@ -103,11 +113,13 @@ export type WorldEvent =
 export type ClientMessage =
   | ({ type: "look" } & HeadLook)
   | { type: "stoke" }
+  | { type: "set_activity"; activity: Activity | null; seatId: string }
   | { type: "candle"; action: CandleAction }
   | (Transfer & { transferId: string })
   | { type: "confirm_serving"; transferId: string }
   | {
       type: "join";
+      preferredActivity?: Activity;
       name: string;
       color: string;
       hatColor: string;
@@ -172,6 +184,7 @@ export type ServerMessage =
     }
   | {
       type: "player_updated";
+      slide?: { from: string; to: string; settings: Settings };
       player: PlayerState;
     }
   | {

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
+import { CoasterSlide } from "./coasterSlide";
 import type { ClientMessage, PlayerState, ProfilePatch, ServerMessage } from "../../party/protocol";
 import { handoffSlot, initialSettings, transfer, type Settings, type Transfer } from "../../party/servings";
 
@@ -11,6 +12,15 @@ export function useServings(
   send: (msg: ClientMessage) => void,
 ) {
   const [settings, setSettings] = useState(initialSettings);
+  const [slides, setSlides] = useState<Record<string, CoasterSlide>>({});
+  const applySlide = useCallback(({ from, to, settings }: { from: string; to: string; settings: Settings }) => {
+    setSettings(settings);
+    const dish = settings[to];
+    if (dish) {
+      const slide = new CoasterSlide(from, to, dish.id);
+      setSlides((previous) => ({ ...previous, [from]: slide }));
+    }
+  }, []);
   const shared = useRef(false);
   const pending = useRef<string | null>(null);
 
@@ -30,6 +40,7 @@ export function useServings(
     shared.current = !!snapshot;
     pending.current = null;
     setSettings(snapshot ?? initialSettings());
+    setSlides({});
   }, [confirm, player, updateProfile]);
 
   const disconnectServings = useCallback(() => {
@@ -79,7 +90,7 @@ export function useServings(
   }, [player, send, settings, updateProfile]);
 
   return {
-    settings, resetSettings, disconnectServings, receiveServing, moveServing, pending,
+    settings, slides, applySlide, resetSettings, disconnectServings, receiveServing, moveServing, pending,
     recoveringServing: !shared.current && !!pending.current, abandonServing,
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
@@ -9,6 +9,9 @@ import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
 import { TASTE_MS } from "../useLocalPlayer";
 import { resolveAvatar } from "./catalog";
 import type { EmoteMotion } from "./emotes";
+import { OverheadPower } from "@/content/rooms/tavern/style";
+import type { ActivityPose } from "./activityPose";
+import { ActivityProps } from "./ActivityProps";
 import { createCharacter } from "./cast";
 
 export interface Motion {
@@ -118,7 +121,8 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
 
 const up = new THREE.Vector3(0, 1, 0);
 
-function Arm({ side, model, lift, carrying, motion, lighterSpark }: {
+function Arm({ side, activity, model, lift, carrying, motion, lighterSpark }: {
+  activity?: ActivityPose;
   lighterSpark?: number;
   side: number;
   model: ReturnType<typeof createCharacter>;
@@ -142,6 +146,7 @@ function Arm({ side, model, lift, carrying, motion, lighterSpark }: {
       0.517 + 0.19 * hold + 0.4 * t + swing * swing * 0.12,
       0.083 + 0.34 * hold + 0.28 * t + swing * 0.29,
     );
+    if (activity) reach.copy(side < 0 ? activity.left : activity.right);
     const pose = motion.emote.pose;
     if (lighterSpark !== undefined) reach.set(-0.56, 0.84, 0.44);
     if (side < 0) {
@@ -166,6 +171,11 @@ function Arm({ side, model, lift, carrying, motion, lighterSpark }: {
       </group>
       <group ref={paw} name={side < 0 ? "left-paw" : "right-paw"} position={[side * 0.446, 0.517, 0.083]}>
         {!model.flippers && <Plush geometry={model.paw} />}
+        {!model.flippers && side > 0 && activity?.activity === "phone" && (
+          <group position={[-0.102, 0.035, -0.018]} scale={[0.63, 0.39, 0.41]}>
+            <Plush geometry={model.paw} />
+          </group>
+        )}
         {lighterSpark !== undefined && (
           <group rotation={[0, 0, 0.47]}>
             <BrassLighter spark={lighterSpark} />
@@ -180,13 +190,15 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
+  activity?: ActivityPose;
   lighterSpark?: number;
 };
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighterSpark,
+  motion, activity, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighterSpark,
 }: CharacterProps) {
+  const power = useContext(OverheadPower);
   const [blinkOffset] = useState(() => Math.random() * 5.7);
   // A remote move delivers a fresh outfit object with the same slot IDs.
   const { hat, top, accessory } = outfit ?? {};
@@ -257,11 +269,16 @@ export const CharacterModel = memo(function CharacterModel({
     eyes.current.visible = happy < 0.24 && pose.smile < 0.3;
     eyes.current.scale.y = 0.1 + 0.9 * THREE.MathUtils.smoothstep(Math.abs(time % 5.7 - 5.57), 0.04, 0.125);
     smile.current.visible = !eyes.current.visible;
+    if (headMesh.current) {
+      const material = headMesh.current.material as THREE.MeshStandardMaterial;
+      material.emissive.setRGB(0.44, 0.8, 1);
+      material.emissiveIntensity = (activity?.glow ?? 0) * (0.13 - 0.09 * power.current);
+    }
     head.current.position.y = 1.389 - 0.021 * lag;
     // Keep the model's resting tilt, sip and emotes local to the gaze pivot.
     head.current.rotation.set(motion.headPitch, motion.headYaw, 0, "YXZ");
     expression.current.rotation.set(
-      -0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
+      (activity?.pitch ?? 0) - 0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
       0.19 * glance * (1 - THREE.MathUtils.smoothstep(Math.abs(motion.headYaw), 0, 0.4)) + 0.12 * bank,
       0.07 * glance + 0.026 * sway + happy * 0.095 + pose.tilt,
     );
@@ -288,10 +305,11 @@ export const CharacterModel = memo(function CharacterModel({
     <>
       <Boot side={-1} geometry={model.feet} motion={motion} />
       <Boot side={1} geometry={model.feet} motion={motion} />
+      {activity && <ActivityProps pose={activity} />}
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
-        <Arm side={-1} lighterSpark={lighterSpark} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
-        <Arm side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm activity={activity} side={-1} lighterSpark={lighterSpark} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>
             <Plush geometry={model.head} meshRef={headMesh} />

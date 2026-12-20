@@ -1,9 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { Order, PlayerState } from "../../party/protocol";
+import type { Order, PlayerState, Vec3 } from "../../party/protocol";
 import type { Hearth } from "../../party/hearth";
 import { alcove } from "@/content/rooms/tavern/layout";
 import type { Consumable } from "@/sdk/types";
 import { createSoundEffects } from "./soundEffects";
+
+export function guestDistance([x, , z]: Vec3, [gx, , gz]: Vec3) {
+  return Math.hypot(x - gx, z - gz);
+}
 
 interface AudioScene {
   roomSlug?: string;
@@ -39,6 +43,38 @@ export function useTavernAudio({
     sounds.current?.setScene(!roomSlug || soundMuted, distance, hearth);
   }, [roomSlug, soundMuted, distance, hearth]);
 
+  // One clock for the room. Movement updates the listener and guests
+  // without restarting anyone's cadence or scheduling faraway sounds.
+  const nearby = useRef({ selfPlayer, others });
+  useLayoutEffect(() => {
+    nearby.current = { selfPlayer, others };
+  }, [selfPlayer, others]);
+  useEffect(() => {
+    if (roomSlug !== "tavern" || soundMuted) return;
+    const due = new Map<string, { activity: string; time: number }>();
+    const timer = window.setInterval(() => {
+      const { selfPlayer, others } = nearby.current;
+      const nearest = Object.values(others)
+        .filter((guest) => guest.seatId && guest.activity && guest.activity !== "phone")
+        .map((guest) => ({ guest, meters: guestDistance(selfPlayer.position, guest.position) }))
+        .filter(({ meters }) => meters < 7)
+        .sort((a, b) => a.meters - b.meters).slice(0, 2);
+      for (const id of due.keys()) {
+        if (!nearest.some(({ guest }) => guest.id === id)) due.delete(id);
+      }
+      const now = performance.now();
+      for (const { guest: { id, activity }, meters } of nearest) {
+        if (!activity || activity === "phone") continue;
+        const next = due.get(id);
+        if (next?.activity === activity && now < next.time) continue;
+        if (next?.activity === activity) sounds.current?.playGuest(activity, meters);
+        const interval = activity === "book" ? 4900 + Math.random() * 2300 : 960 + Math.random() * 1900;
+        due.set(id, { activity, time: now + interval });
+      }
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [roomSlug, soundMuted]);
+
   const { heldItem, order, role, seatId } = selfPlayer;
   const item = heldItem ? consumables.get(heldItem) : undefined;
   useEffect(() => {
@@ -66,12 +102,24 @@ export function useTavernAudio({
 
     barSound(last.order, order);
     if (!last.heldItem && item) sounds.current?.play(item.kind === "drink" ? "pickup" : "plate");
-    // The on-duty barista hears guests' tickets progress too. Skip existing
-    // orders received in a welcome or after reconnecting.
-    if (role === "bartender" && others !== last.others) {
-      for (const guest of Object.values(others)) {
-        const before = last.others[guest.id]?.order;
-        if (before && before.id === guest.order?.id) barSound(before, guest.order);
+    if (roomSlug !== "tavern" || others === last.others) return;
+    for (const guest of Object.values(others)) {
+      const before = last.others[guest.id];
+      if (!before) continue;
+      const meters = guestDistance(nearby.current.selfPlayer.position, guest.position);
+      const recipe = guest.heldItem && consumables.get(guest.heldItem);
+      if (recipe && guest.heldItem === before.heldItem && guest.portionsLeft !== undefined &&
+          guest.portionsLeft < (before.portionsLeft ?? recipe.portions)) {
+        sounds.current?.playGuest(recipe.kind === "drink" ? "sip" : "bite", meters);
+      }
+      const ticket = guest.order;
+      if (ticket?.source !== "bar-counter") continue;
+      const sameTicket = before.order?.id === ticket.id;
+      if (sameTicket && before.order?.phase === ticket.phase) continue;
+      if (ticket.phase === "preparing" && consumables.get(ticket.item)?.kind === "drink") {
+        sounds.current?.playGuest("steam", meters);
+      } else if (role === "bartender" && sameTicket) {
+        barSound(before.order, ticket);
       }
     }
   }, [roomSlug, order, role, seatId, heldItem, item, others, consumables]);

@@ -134,7 +134,7 @@ function lounge(m: Model) {
   m.add("box", m.style === "morning" ? "#edc993" : honey, [ledge.x, 1.11, ledge.z], [ledge.width, 0.125, ledge.depth]);
   if (m.style === "morning") m.group([-6.67, 1.18, -5.75], 0, () => bonsai(m));
   if (m.style === "evening") plant(m, -6.834, 1.18, -5.75, 0.89);
-  plant(m, -5.21, 1.18, -5.76, 0.418, "#bf6844");
+  plant(m, ledge.x + ledge.width / 2 - 0.18, 1.18, ledge.z - 0.21, 0.418, "#bf6844");
   for (let x = -6.65; x < -1.8; x += 0.094) {
     for (const z of [-1.965, 1.865]) m.add("box", "#e7c69a", [x, 0.02, z], [0.05, 0.013, 0.166]);
   }

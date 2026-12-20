@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
+import { ActivityPose } from "./avatars/activityPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, EmoteMotion, isEmote } from "./avatars/emotes";
 import { useWorldContext } from "./WorldProvider";
@@ -34,7 +35,11 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [motion] = useState<Motion>(() => ({
     phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
-  const { subscribeNamespaceEvent } = useWorldContext();
+  const { subscribeNamespaceEvent, slides } = useWorldContext();
+  const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
+  const slide = seat ? slides[seat.id] : undefined;
+  const activityPose = useMemo(() => activity && seat
+    ? new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, slide) : undefined, [activity, seat, slide]);
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -46,6 +51,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   useFrame(({ clock }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
+    activityPose?.update(clock.elapsedTime);
     const actor = root.current;
     // The final step and a wave can arrive between frames. Ignore the
     // destination already known when the wave arrived, even if React
@@ -125,6 +131,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
+            activity={activityPose}
             lighterSpark={lighterSpark}
             avatarId={player.avatarId}
             color={player.color}

@@ -50,13 +50,18 @@ function spot(id: string, point: { x: number; z: number }, height: number) {
   servingSpots[id] = [point.x, height, point.z];
 }
 for (const table of tables) {
-  spot(table.id + "-left", offset(table, -0.54, -0.08), 1.05);
-  spot(table.id + "-right", offset(table, 0.54, -0.08), 1.05);
-  spot(table.id + "-front", offset(table, 0, 0.51), 1.05);
+  spot(table.id + "-left", offset(table, -0.62, 0), 1.05);
+  spot(table.id + "-right", offset(table, 0.62, 0), 1.05);
+  spot(table.id + "-front", offset(table, -0.06, 0.67), 1.05);
+  spot(table.id + "-back", offset(table, 0, -0.69), 1.05);
 }
 spot("coffee-left", offset(coffeeTable, -0.83, 0.12), 0.728);
 spot("coffee-right", offset(coffeeTable, 0.89, -0.11), 0.728);
-windowStools.forEach(({ id, x }) => spot(id, { x, z: ledge.z }, 1.18));
+windowStools.forEach(({ id, x }, i) => {
+  spot(id, { x, z: ledge.z }, 1.18);
+  const next = windowStools[i + 1];
+  if (next) spot("window-gap-" + i, { x: (x + next.x) / 2, z: ledge.z }, 1.18);
+});
 
 const chairs = tables.flatMap((table) =>
   [-1, 1].map((side) => ({

@@ -257,3 +257,78 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
   await expect.poll(trace).toMatchObject({ tones: 7, bursts: 5, active: 1 });
   expect(errors).toEqual([]);
 });
+
+test("remote saucers fade with distance and guest sounds share three voices, unlock and mute", async ({ page }) => {
+  let socket: WebSocketRoute;
+  const jun = {
+    id: "jun", name: "Jun", color: "#387779", hatColor: "#b33732", joinedAt: 1,
+    position: [-3.17, 0, -2.7], rotationY: 0, heldItem: "Hot Cocoa", role: null,
+  };
+  const send = (event: object) => socket.send(JSON.stringify(event));
+  const update = (patch: object) => send({ type: "player_updated", player: { ...jun, ...patch } });
+  const saucer = () => send({ type: "serving_changed", guestId: jun.id, settings: {}, heldItem: null });
+  await page.addInitScript(() => {
+    const peaks: number[] = [];
+    Object.assign(window, { peaks });
+    // Freeze only the scheduling clock so even slow WebGL frames exercise the cap.
+    Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value: 0 });
+    const ramp = AudioParam.prototype.linearRampToValueAtTime;
+    AudioParam.prototype.linearRampToValueAtTime = function (value, end) {
+      peaks.push(value);
+      return ramp.call(this, value, end);
+    };
+  });
+  const levels = () => page.evaluate(() => (window as Window & { peaks: number[] }).peaks);
+  const { trace, errors, menu, toggle } = await visit(page, (connection) => {
+    socket = connection;
+    send({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} });
+    saucer();
+  });
+  await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
+  expect(await levels()).toEqual([]);
+  await page.keyboard.press("Shift");
+  await expect.poll(trace).toMatchObject({ loops: 1 });
+  saucer();
+  await expect.poll(levels).toHaveLength(4);
+  const [near] = await levels();
+  expect(near).toBeGreaterThan(0);
+  expect(near).toBeLessThan(0.003);
+  await page.evaluate(() => {
+    Object.defineProperty(AudioContext.prototype, "currentTime", { value: 2 });
+  });
+  update({ position: [6, 0, -2.7] });
+  saucer();
+  update({ position: [1.83, 0, -2.7] });
+  saucer();
+  await expect.poll(levels).toHaveLength(8);
+  expect((await levels())[4] / near).toBeCloseTo((3 / 8) ** 2);
+
+  update({ portionsLeft: 2 });
+  await expect.poll(trace).toMatchObject({ tones: 12, bursts: 1 });
+  update({ heldItem: null, order: { id: "coffee", source: "bar-counter", phase: "preparing", item: "Espresso", direct: true } });
+  await expect.poll(trace).toMatchObject({ tones: 13, bursts: 3 });
+  update({ name: "Ready", heldItem: "Butter Croissant" });
+  const label = page.locator('[data-avatar-id]').filter({ hasText: "Ready" });
+  await expect(label).toHaveCount(1);
+  update({ name: "Eating", heldItem: "Butter Croissant", portionsLeft: 1 });
+  await expect(label).toHaveCount(0);
+  expect(await trace()).toMatchObject({ tones: 13, bursts: 3 });
+
+  await menu.click();
+  await toggle.click();
+  await expect.poll(trace).toMatchObject({ active: 0 });
+  saucer();
+  update({ name: "Ready", heldItem: "Butter Croissant", portionsLeft: 0 });
+  await expect(label).toHaveCount(1);
+  expect(await trace()).toMatchObject({ active: 0, tones: 13, bursts: 3 });
+
+  await toggle.click();
+  await expect.poll(trace).toMatchObject({ loops: 2 });
+  for (const activity of ["laptop", "journal", "book"]) {
+    const before = await trace();
+    update({ activity, seatId: "reading-center", heldItem: null });
+    await expect.poll(async () => (await trace()).bursts, { timeout: 15_000 }).toBeGreaterThan(before.bursts);
+    if (activity === "laptop") expect((await trace()).tones).toBeGreaterThan(before.tones);
+  }
+  expect(errors).toEqual([]);
+});

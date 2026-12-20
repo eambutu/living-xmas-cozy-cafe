@@ -3,7 +3,8 @@
 import React from "react";
 import { useRoomLiveState } from "@sdk";
 import { initialCandles } from "../../party/candles";
-import { Canvas, useThree } from "@react-three/fiber";
+import type { Group } from "three";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
@@ -16,6 +17,7 @@ import { directionalShadows, TavernLighting } from "@/content/rooms/tavern/Light
 import { Serving } from "@/content/interactables/bar-counter/Serving";
 import { EspressoMachine, PastryCupboard } from "@/content/interactables/bar-counter/CoffeeBar";
 import { WorldTargets } from "./WorldTargets";
+import type { ServingTarget } from "./servingTargets";
 import type { Target } from "./interactions";
 
 function PortalMarker({ targetExists }: { targetExists: boolean }) {
@@ -46,6 +48,34 @@ function PortalMarker({ targetExists }: { targetExists: boolean }) {
       <mesh position={[-0.73, 1.08, 0.24]}>
         <sphereGeometry args={[0.091, 12, 8]} />
         <meshStandardMaterial color="#e7b95e" />
+      </mesh>
+    </group>
+  );
+}
+
+function PlacedServing({ target }: { target: ServingTarget }) {
+  const group = React.useRef<Group>(null);
+  const { slides } = useWorldContext();
+  const slide = target.dishId && Object.values(slides).find((item) =>
+    item.dishId === target.dishId && item.destination === target.position);
+  useFrame(({ clock }) => {
+    if (!group.current) return;
+    if (!slide) {
+      group.current.position.set(0, 0, 0);
+      return;
+    }
+    const remaining = 1 - slide.progress(clock.elapsedTime);
+    const [x, , z] = slide.origin;
+    group.current.position.set((x - target.position[0]) * remaining, 0, (z - target.position[2]) * remaining);
+  });
+  return (
+    <group ref={group} name={target.id}>
+      {target.recipe && (
+        <Serving recipe={target.recipe} ready={!target.preparing} remaining={target.remaining} />
+      )}
+      <mesh position={[0, 0.18, 0]}>
+        <cylinderGeometry args={[0.33, 0.33, 0.36, 20]} />
+        <meshBasicMaterial visible={false} />
       </mesh>
     </group>
   );
@@ -93,17 +123,7 @@ function TargetModel({ target }: { target: Target }) {
     case "station":
       return target.section === "machine" ? <EspressoMachine /> : <PastryCupboard />;
     case "serving":
-      return (
-        <group name={target.id}>
-          {target.recipe && (
-            <Serving recipe={target.recipe} ready={!target.preparing} remaining={target.remaining} />
-          )}
-          <mesh position={[0, 0.18, 0]}>
-            <cylinderGeometry args={[0.33, 0.33, 0.36, 20]} />
-            <meshBasicMaterial visible={false} />
-          </mesh>
-        </group>
-      );
+      return <PlacedServing target={target} />;
     case "object": {
       const { item } = target;
       const ItemComp = item.Component;

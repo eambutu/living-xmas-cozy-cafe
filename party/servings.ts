@@ -1,4 +1,5 @@
-import type { Order, PlayerState } from "./protocol";
+import { sideSlots } from "../src/content/rooms/tavern/workspaces";
+import type { Activity, Order, PlayerState } from "./protocol";
 
 // Profiles may still carry legacy props. Only actual café recipes may
 // enter the shared pool, where everyone needs a model and a taste action.
@@ -57,6 +58,9 @@ export function initialSettings(): Settings {
     settings[side + "-right"] = { id: "croissant", item: "Butter Croissant" };
     settings[side + "-front"] = null;
   }
+  for (const center of Object.keys(settings)) {
+    for (const slot of sideSlots(center, settings)) settings[slot] ??= null;
+  }
   for (const slot of traySlots) settings[slot] = null;
   return settings;
 }
@@ -82,6 +86,29 @@ function withinReach(player: PlayerState, slot: string) {
   return false;
 }
 
+export function needsWorkspace(activity?: Activity | null) {
+  return activity === "laptop" || activity === "journal";
+}
+
+export function occupiedWorkspace(slot: string, players: Iterable<PlayerState>) {
+  for (const player of players) {
+    if (player.seatId === slot && needsWorkspace(player.activity)) return true;
+  }
+  return false;
+}
+
+// Return undefined when a guest must clear a coaster first. Sofas have
+// no center setting, so the same props can rest on the guest's lap.
+export function prepareActivity(settings: Settings, player: PlayerState, activity: Activity | null) {
+  const from = player.seatId;
+  if (!from || (activity && player.heldItem)) return;
+  const dish = settings[from];
+  if (!needsWorkspace(activity) || !dish) return { settings };
+  const to = sideSlots(from, settings).find((slot) => settings[slot] === null);
+  if (!to || !withinReach(player, from)) return;
+  return { settings: { ...settings, [from]: null, [to]: dish }, slide: { from, to } };
+}
+
 // Run synchronously in the room, or locally when previewing offline. Match
 // the exact dish a guest saw, even if the same spot has since been refilled.
 export function transfer(
@@ -89,6 +116,7 @@ export function transfer(
   settings: Settings,
   player: PlayerState,
   owner?: PlayerState,
+  players: Iterable<PlayerState> = [player],
 ) {
   if (player.order?.direct) return;
   if (action.type === "take_order") {
@@ -113,6 +141,7 @@ export function transfer(
     return { settings: next, heldItem: dish.item, portionsLeft: dish.portionsLeft };
   }
 
+  if (occupiedWorkspace(action.slot, players)) return;
   if (dish || !player.heldItem || !menu.has(player.heldItem)) return;
   if (player.portionsLeft !== undefined && (player.portionsLeft < 1 || player.portionsLeft > 3)) return;
   const placed = { id: crypto.getRandomValues(new Uint32Array(3)).join("-"), item: player.heldItem, portionsLeft: player.portionsLeft };
