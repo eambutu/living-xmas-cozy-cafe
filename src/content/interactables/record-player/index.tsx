@@ -13,16 +13,15 @@ import {
   type InteractableOverlayProps,
 } from "@sdk";
 import "./player.css";
-import { TRACKS as MUSIC_BOX_TRACKS } from "./audio";
-import { useVinyl, YouTubeControls } from "./player";
 import {
+  MUSIC_BOX_TRACKS, useVinyl, YouTubeControls,
   MAX_QUEUE_LENGTH,
   MAX_TITLE_LENGTH,
   fitsQueuePayloadBudget,
   parseYouTubeVideoId,
   pickPaletteForIndex,
   type QueueTrack,
-} from "./playlist";
+} from "@sdk";
 
 const CUBBY_SLEEVE_COLORS = [
   "#7e2b27",

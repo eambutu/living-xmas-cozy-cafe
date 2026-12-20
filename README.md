@@ -35,7 +35,7 @@ flowchart LR
 2. **Paste a starter prompt into your coding agent** (Devin, Claude Code, Cursor, Codex, etc.):
 
    **Add a cozy interactable (Guestbook):**
-   > Read `AGENTS.md`. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can sign short winter notes that persist across visits. Verify `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass.
+   > Read `AGENTS.md`. Add a brass wishing bell interactable at `src/content/interactables/wishing-bell/index.tsx` in the Tavern. Use `const rings = usePersistentState("wishing-bell", "rings", 0)` and `await rings.save(n => n + 1)` to count rings across visits. Verify `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass.
 
    **Build a new room connected to a portal (Snowy Town Square):**
    > Read `AGENTS.md`. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pine trees, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3 and verify `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass.
@@ -79,7 +79,7 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 | `defineInteractable(config)` | Registers a 3D prop + optional 2D UI modal (`slug`, `roomSlug`, `title`, `promptLabel`, `position`, `interactionRadius`, `Component`, `Overlay`). |
 | `useWorld()` | Access `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`. |
 | `useSpatialChat()` | Access proximity-attenuated chat `{ messages, sendChat, hearingRadius }`. |
-| `useRoomLiveState<T>(ns, key, init)` | Real-time ephemeral room state via PartyServer (e.g., bartender claims, live orders, game turns). |
+| `useRoomLiveState<T>(ns, key, init)` | Real-time room state via PartyServer. Ordinary keys persist in per-room Durable Object SQLite with best-effort restoration. |
 | `useRoomEvent<T>(ns, event, fn)` / `useEmitRoomEvent(ns)` | Broadcast and subscribe to real-time PartyServer room events (e.g., reactions, chimes, serving drinks). |
 | `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). |
 

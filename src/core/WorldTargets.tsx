@@ -5,8 +5,8 @@ import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
 import type { Vec3 } from "@/sdk/types";
-import { paint, usePainting } from "@/content/rooms/tavern/model";
-import { useWorldContext } from "./WorldProvider";
+import { paint, usePainting } from "@/sdk/painting";
+import { useWorldContext } from "./WorldContext";
 import type { RoomProp, Target } from "./interactions";
 import { propPresses } from "./useLookAround";
 import styles from "./WorldTargets.module.css";
@@ -120,9 +120,7 @@ function placement(target: Target): Cue {
     case "portal":
       return { anchor: [0, 2.84, 0.25], radii: [1.27, 0.92] };
     case "station":
-      return target.section === "machine"
-        ? { anchor: [0, 1.59, 0], radii: [1.04, 0.85], height: 0.02 }
-        : { anchor: [0, 1.65, 0], radii: [1.36, 0.73], height: 0.02 };
+      return target.station.cue ?? { anchor: [0, 1.5, 0], radii: [0.6, 0.6] };
     case "serving":
       return { anchor: [0, 0.94, 0], radii: [0.39, 0.39], height: 0.014 };
   }

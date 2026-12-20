@@ -1,10 +1,10 @@
-import { createContext, useContext, useMemo, useRef } from "react";
+import { useContext, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { alcove } from "./layout";
 import { falloff, Scenery, usePainting, type Model } from "./model";
 
-export const HearthContext = createContext(() => ({ level: 1, flight: 1, sinceLanding: 10 }));
+import { HearthContext } from "@sdk";
 
 function flames(m: Model) {
   for (let i = -3; i <= 3; i++) {

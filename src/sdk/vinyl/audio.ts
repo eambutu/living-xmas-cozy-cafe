@@ -287,11 +287,6 @@ export function getTrackById(id: string): TrackDefinition {
   return TRACKS.find((track) => track.id === id) ?? TRACKS[0];
 }
 
-export function isValidTrackId(value: unknown): value is TrackId {
-  return (
-    typeof value === "string" && TRACKS.some((track) => track.id === value)
-  );
-}
 
 /**
  * Self-contained procedural Web Audio synthesizer for warm, gentle winter music.

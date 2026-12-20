@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       content_only: ${{ steps.check.outputs.content_only }}
+      content_targets: ${{ steps.check.outputs.content_targets }}
       docs_only: ${{ steps.check.outputs.docs_only }}
       ci_image: ${{ steps.ci-image.outputs.ci_image }}
     steps:
@@ -31,7 +32,7 @@ jobs:
         run: |
           BASE_SHA="${{ github.event.pull_request.base.sha }}"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
-          FILES=$(git diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA")
+          FILES=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
           echo "Changed files:"
           echo "$FILES"
           if [ -z "$FILES" ]; then
@@ -56,6 +57,14 @@ jobs:
             echo "$NON_CONTENT"
           else
             echo "content_only=true" >> "$GITHUB_OUTPUT"
+            # Only pass validated kind/slug pairs. A deleted file still warrants
+            # exercising its module unless the whole module was removed.
+            TARGETS=$(printf '%s\n' "$FILES" | cut -d/ -f3,4 | sort -u | while read -r target; do
+              if [ -d "src/content/$target" ]; then
+                echo "$target"
+              fi
+            done | paste -sd, -)
+            echo "content_targets=$TARGETS" >> "$GITHUB_OUTPUT"
             echo "All changes are inside src/content/ (eligible for Autoapprover & auto-merge)."
           fi
 
@@ -134,7 +143,7 @@ jobs:
             .next/
             !.next/cache/
             !.next/trace
-            src/core/generated-content.ts
+            src/generated-content.ts
           retention-days: 1
 
   smoke-test:
@@ -261,7 +270,9 @@ jobs:
         if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
-      - name: WebGL Smoke Test (content subset)
+      - name: WebGL Smoke Test (content subset and changed modules)
+        env:
+          CONTENT_TARGETS: ${{ needs.path-guardrail.outputs.content_targets }}
         run: node scripts/run-smoke-shard.mjs --subset=content
 
       - name: Upload Smoke Screenshot

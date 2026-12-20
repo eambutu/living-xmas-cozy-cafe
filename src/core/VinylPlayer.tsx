@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { getTrackById } from "@/content/interactables/record-player/audio";
+import { getTrackById } from "@/sdk/vinyl/audio";
 import {
   RecordPlayerAudio, VinylContext, useTurntable, type ListeningPrefs,
-} from "@/content/interactables/record-player/player";
+} from "@/sdk/vinyl/player";
 import { useWorldContext } from "./WorldProvider";
 
 const preferenceKey = "cozy-cafe:vinyl:v1";

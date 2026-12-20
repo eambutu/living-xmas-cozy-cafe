@@ -280,3 +280,19 @@ for (const width of [1280, 390, 320]) {
     });
   });
 }
+
+test("returning to a tab refreshes disabled modules and closes an active overlay", async ({ page }) => {
+  let disabled: string[] = [];
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled } }));
+  await page.goto("/?open=cafe-cat");
+  await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible();
+  const catMounted = () => page.evaluate(() => !!window.cafeScene?.getObjectByName("interactable:cafe-cat"));
+  await expect.poll(catMounted).toBe(true);
+  disabled = ["cafe-cat"];
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator('[data-overlay="cafe-cat"]')).toHaveCount(0);
+  await expect.poll(catMounted).toBe(false);
+  disabled = [];
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(catMounted).toBe(true);
+});

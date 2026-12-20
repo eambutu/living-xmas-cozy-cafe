@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
-import { BrassLighter } from "@/content/rooms/tavern/Candles";
+import type { ReactNode } from "react";
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
 import { TASTE_MS } from "../useLocalPlayer";
 import { resolveAvatar } from "./catalog";
@@ -118,8 +118,8 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
 
 const up = new THREE.Vector3(0, 1, 0);
 
-function Arm({ side, model, lift, carrying, motion, lighterSpark }: {
-  lighterSpark?: number;
+function Arm({ side, model, lift, carrying, motion, lighter }: {
+  lighter?: ReactNode;
   side: number;
   model: ReturnType<typeof createCharacter>;
   lift: RefObject<number>;
@@ -143,7 +143,7 @@ function Arm({ side, model, lift, carrying, motion, lighterSpark }: {
       0.083 + 0.34 * hold + 0.28 * t + swing * 0.29,
     );
     const pose = motion.emote.pose;
-    if (lighterSpark !== undefined) reach.set(-0.56, 0.84, 0.44);
+    if (lighter !== undefined) reach.set(-0.56, 0.84, 0.44);
     if (side < 0) {
       reach.x -= pose.leftOut * (1 - t);
       reach.y += pose.leftUp * (1 - t);
@@ -166,9 +166,9 @@ function Arm({ side, model, lift, carrying, motion, lighterSpark }: {
       </group>
       <group ref={paw} name={side < 0 ? "left-paw" : "right-paw"} position={[side * 0.446, 0.517, 0.083]}>
         {!model.flippers && <Plush geometry={model.paw} />}
-        {lighterSpark !== undefined && (
+        {lighter !== undefined && (
           <group rotation={[0, 0, 0.47]}>
-            <BrassLighter spark={lighterSpark} />
+            {lighter}
           </group>
         )}
       </group>
@@ -180,12 +180,12 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
-  lighterSpark?: number;
+  lighter?: ReactNode;
 };
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighterSpark,
+  motion, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighter,
 }: CharacterProps) {
   const [blinkOffset] = useState(() => Math.random() * 5.7);
   // A remote move delivers a fresh outfit object with the same slot IDs.
@@ -290,7 +290,7 @@ export const CharacterModel = memo(function CharacterModel({
       <Boot side={1} geometry={model.feet} motion={motion} />
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
-        <Arm side={-1} lighterSpark={lighterSpark} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <Arm side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>

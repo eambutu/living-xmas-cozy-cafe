@@ -502,9 +502,8 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
       cooldownTimerRef.current = null;
     }, PET_COOLDOWN_MS);
 
-    const nextTotal = petStats.value.totalPets + 1;
     emit("pet", { style } satisfies CatPetEvent);
-    void petStats.save({ totalPets: nextTotal });
+    void petStats.save(({ totalPets }) => ({ totalPets: totalPets + 1 }));
   };
 
   return (

@@ -1,4 +1,5 @@
-import type { ComponentType } from "react";
+import type { CandleId } from "../../party/candles";
+import type { ComponentType, ReactNode, RefObject } from "react";
 import type { Order, PlayerState, SpatialChatMessage, Vec3 } from "../../party/protocol";
 
 export type { Order, PlayerState, SpatialChatMessage, Vec3 };
@@ -56,7 +57,24 @@ export interface RoomComponentProps {
   roomSlug: string;
 }
 
+export interface CandlePlacement {
+  wick: CandleId;
+  position: Vec3;
+  height: number;
+}
+
 export interface RoomDefinition extends Furnishings {
+  Lighting?: ComponentType<{ children: ReactNode; ambientColor: string; power: RefObject<number> }>;
+  hearth?: { position: Vec3; Component: ComponentType; candles: CandlePlacement[] };
+  candleKit?: {
+    placements: CandlePlacement[];
+    stand: Vec3;
+    Textures: ComponentType<{ children: ReactNode }>;
+    Candle: ComponentType<{ height: number; burning: boolean; changedAt?: number }>;
+    LighterStand: ComponentType<{ available: boolean }>;
+    Lighter: ComponentType<{ spark?: number }>;
+  };
+  servingSpots?: Record<string, Vec3>;
   slug: string;
   title: string;
   description: string;
@@ -97,7 +115,31 @@ export interface Consumable {
   Component: ComponentType<{ remaining: number }>;
 }
 
+/** All positions are relative to the owning interactable, except cue (relative to the station). */
+export interface Station {
+  id: string;
+  position: Vec3;
+  approach: Vec3;
+  staffApproach?: Vec3;
+  interactionRadius?: number;
+  label: string;
+  section: string;
+  cue?: { anchor: Vec3; radii: [number, number]; height?: number; vertical?: boolean };
+  /** Optional label and camera framing during direct preparation. */
+  preparation?: { kind: Consumable["kind"]; label: string; viewAngle: number };
+  Component: ComponentType;
+}
+
+export interface ServingLayout {
+  tray: Vec3[];
+  worktop: Vec3[];
+  Component: ComponentType<{ name: string; ready: boolean; remaining?: number }>;
+}
+
 export interface InteractableDefinition extends Furnishings {
+  stations?: readonly Station[];
+  candles?: readonly CandlePlacement[];
+  serving?: ServingLayout;
   slug: string;
   roomSlug: string;
   title: string;

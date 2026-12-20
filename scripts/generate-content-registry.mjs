@@ -4,7 +4,7 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 const CONTENT_DIR = path.join(ROOT, "src", "content");
-const OUT_FILE = path.join(ROOT, "src", "core", "generated-content.ts");
+const OUT_FILE = path.join(ROOT, "src", "generated-content.ts");
 const SLUG_RE = /^[a-z0-9-]{2,48}$/;
 
 function discover(kind) {

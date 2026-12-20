@@ -1,18 +1,19 @@
 "use client";
 
 import React, {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { WorldContext } from "./WorldContext";
+export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
-import { HearthContext } from "@/content/rooms/tavern/Hearth";
+import { sharedCounter } from "../../party/servings";
+import { HearthContext } from "@/sdk/style";
 import type {
   ClientMessage,
   PlayerState,
@@ -30,7 +31,7 @@ import type {
   RoomDefinition,
   SpatialChatEntry,
 } from "@/sdk/types";
-import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
+import { ALL_INTERACTABLES, ALL_ROOMS } from "../generated-content";
 import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
@@ -173,16 +174,6 @@ export interface WorldContextValue {
   ) => () => void;
 }
 
-const WorldContext = createContext<WorldContextValue | null>(null);
-
-export function useWorldContext(): WorldContextValue {
-  const ctx = useContext(WorldContext);
-  if (!ctx) {
-    throw new Error("useWorldContext must be used inside <WorldProvider>");
-  }
-  return ctx;
-}
-
 function getPartyHost(): string {
   if (process.env.NEXT_PUBLIC_PARTYKIT_HOST) {
     return process.env.NEXT_PUBLIC_PARTYKIT_HOST;
@@ -265,23 +256,36 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const socketRef = useRef<PartySocket | null>(null);
   const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
 
-  // Fetch runtime kill-switch once on mount
+  // Refresh on return to the tab and within one minute while visible.
   useEffect(() => {
-    let active = true;
-    fetch("/api/kill-switch")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { disabled?: string[] } | null) => {
-        if (active && data?.disabled?.length) {
-          const disabled = new Set(data.disabled);
-          setDisabledSlugs(disabled);
-          setInteraction((slug) => slug && disabled.has(slug) ? null : slug);
-        }
-      })
-      .catch(() => {
-        // Ignore if offline
-      });
+    let inFlight: AbortController | undefined;
+    async function refresh() {
+      if (document.visibilityState !== "visible") return;
+      inFlight?.abort();
+      const controller = inFlight = new AbortController();
+      try {
+        const response = await fetch("/api/kill-switch", { cache: "no-store", signal: controller.signal });
+        if (!response.ok && response.status !== 503) return;
+        const data = await response.json();
+        if (controller.signal.aborted || !Array.isArray(data?.disabled)) return;
+        const disabled = new Set<string>(data.disabled);
+        setDisabledSlugs(previous => {
+          if (data.partial) return new Set([...previous, ...disabled]);
+          return previous.size === disabled.size && [...disabled].every(slug => previous.has(slug))
+            ? previous : disabled;
+        });
+        setInteraction(slug => slug && disabled.has(slug) ? null : slug);
+      } catch {
+        // Keep the last known list through an offline visit.
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      inFlight?.abort();
     };
   }, []);
 
@@ -336,7 +340,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     };
   }, [hearth]);
   const sounds = useTavernAudio({
-    roomSlug: room?.slug, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
+    roomSlug: room?.slug, fireplace: fireplace ? room?.hearth?.position : undefined, hearth, soundMuted, selfPlayer, others, tasting, consumables,
   });
   const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
 
@@ -425,7 +429,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     // Strict Mode may repeat this effect. Consume the one-shot snapshot once.
     const snapshot = initialSnapshot.current ??= consumeReloadSnapshot();
     const params = new URLSearchParams(window.location.search);
-    const target = ALL_INTERACTABLES.find((item) => item.slug === params.get("interactable"));
+    const target = ALL_INTERACTABLES.find((item) => item.slug === (params.get("open") ?? params.get("interactable")));
     const slug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
     const destination = rooms.find((candidate) => candidate.slug === slug) ?? defaultRoom;
     enterRoom(destination, snapshot);
@@ -801,13 +805,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [disabledSlugs, order, updateProfile]);
 
   const canCollect = !!(
-    counter && order?.phase === "ready" && !selfPlayer.heldItem &&
+    counter && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
+    counter.consumables?.some(recipe => recipe.name === order.item) &&
     distance3D(selfPlayer.position, counter.position) <= (counter.interactionRadius ?? 2.8)
   );
   const collectOrder = useCallback(() => {
     if (!canCollect || !order || localPlayer.current.order !== order) return;
-    moveServing({ type: "take_order", owner: selfId, id: order.id });
-  }, [canCollect, localPlayer, order, selfId, moveServing]);
+    if (order.source === sharedCounter) {
+      moveServing({ type: "take_order", owner: selfId, id: order.id });
+    } else {
+      // Personal tickets have no shared plate to reserve in the room inventory.
+      updateProfile({ heldItem: order.item, order: null });
+    }
+  }, [canCollect, localPlayer, order, selfId, moveServing, updateProfile]);
 
   const addFirewood = useCallback(() => {
     if (socketRef.current?.readyState === WebSocket.OPEN) {
@@ -828,7 +838,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   ), [floor, approachFrom, activeRoom.portals, rooms]);
   const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
     selfPlayer, others, floor, portals, roomInteractables, canCollect,
-    settings, tasting, candles, fireplace && activeRoom.slug === "tavern",
+    settings, tasting, candles, fireplace,
     roomProps.filter((prop) => prop.roomSlug === activeRoom.slug),
   ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, roomProps]);
 
@@ -874,7 +884,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         } else {
           const facing = Math.atan2(target.position[0] - position[0], target.position[2] - position[2]);
           moveLocalPlayer(position, facing, null);
-          setActiveInteractableSlug("bar-counter", target.section);
+          setActiveInteractableSlug(target.item.slug, target.station.section);
         }
         break;
       }
@@ -886,13 +896,15 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         setActiveInteractableSlug(target.item.slug);
         break;
       case "serving":
-        if (target.action) moveServing(target.action);
+        if (target.action?.type === "take_order" && target.action.owner === selfId) {
+          if (target.action.id === order?.id) collectOrder();
+        } else if (target.action) moveServing(target.action);
         break;
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
     sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer,
-    departing, cancelTransition,
+    departing, cancelTransition, collectOrder, order,
   ]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.

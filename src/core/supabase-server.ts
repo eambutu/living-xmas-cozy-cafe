@@ -20,13 +20,15 @@ export function getSupabaseAdmin(): SupabaseClient | null {
 
 // Local development / CI fallback when Supabase env vars are not configured.
 const memoryStore = new Map<string, { value: unknown; updatedAt: string }>();
+const MAX_MEMORY_KEYS = 2048;
 
 export function getMemoryState(namespace: string, key: string) {
   return memoryStore.get(`${namespace}:${key}`) ?? null;
 }
 
-export function setMemoryState(namespace: string, key: string, value: unknown) {
-  const entry = { value, updatedAt: new Date().toISOString() };
-  memoryStore.set(`${namespace}:${key}`, entry);
-  return entry;
+export function setMemoryState(namespace: string, key: string, value: unknown, updatedAt: string) {
+  const id = `${namespace}:${key}`;
+  if (memoryStore.size >= MAX_MEMORY_KEYS && !memoryStore.has(id)) return false;
+  memoryStore.set(id, { value, updatedAt });
+  return true;
 }

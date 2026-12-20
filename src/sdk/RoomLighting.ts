@@ -3,7 +3,7 @@
 import { createContext, useContext, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils } from "three";
-import { useWorldContext } from "@/core/WorldProvider";
+import { useWorldContext } from "@/core/WorldContext";
 import { useRoomLiveState } from "./useRoomLiveState";
 
 export const RoomLightingContext = createContext<{

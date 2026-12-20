@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useWorldContext } from "@/core/WorldProvider";
+import { useCallback, useEffect, useMemo, useRef, useLayoutEffect } from "react";
+import { useWorldContext } from "@/core/WorldContext";
 import type {
   InteractableDefinition,
   RoomDefinition,
@@ -9,6 +9,15 @@ import type {
 } from "./types";
 
 export * from "./types";
+export * from "./guestbook";
+export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
+export { paint, usePainting } from "./painting";
+export { TRACKS as MUSIC_BOX_TRACKS } from "./vinyl/audio";
+export { useVinyl, YouTubeControls } from "./vinyl/player";
+export {
+  MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
+  pickPaletteForIndex, type QueueTrack,
+} from "./vinyl/playlist";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
@@ -72,12 +81,12 @@ export function useRoomEvent<T = unknown>(
   event: string,
   handler: (payload: T, meta: { senderId: string; timestamp: number }) => void,
 ) {
-  const ctx = useWorldContext();
-  useEffect(() => {
-    return ctx.subscribeNamespaceEvent(namespace, event, (payload, meta) => {
-      handler(payload as T, meta);
-    });
-  }, [ctx, namespace, event, handler]);
+  const { subscribeNamespaceEvent } = useWorldContext();
+  const latest = useRef(handler);
+  useLayoutEffect(() => { latest.current = handler; }, [handler]);
+  useEffect(() => subscribeNamespaceEvent(namespace, event, (payload, meta) => {
+    latest.current(payload as T, meta);
+  }), [subscribeNamespaceEvent, namespace, event]);
 }
 
 export function useEmitRoomEvent(namespace: string) {
@@ -90,73 +99,4 @@ export function useEmitRoomEvent(namespace: string) {
   );
 }
 
-/**
- * Durable state persisted in Supabase (with automatic in-memory fallback in local dev).
- * Great for guestbooks, tip jars, and arcade high scores.
- */
-export function usePersistentState<T>(
-  namespace: string,
-  key: string,
-  initialValue: T,
-): {
-  value: T;
-  loading: boolean;
-  saving: boolean;
-  error: string | null;
-  save: (next: T) => Promise<void>;
-  refresh: () => Promise<void>;
-} {
-  const [value, setValue] = useState<T>(initialValue);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/state/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}`,
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { value: T | null };
-      if (data.value !== null && data.value !== undefined) {
-        setValue(data.value);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load state");
-    } finally {
-      setLoading(false);
-    }
-  }, [namespace, key]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const save = useCallback(
-    async (next: T) => {
-      setSaving(true);
-      setError(null);
-      setValue(next);
-      try {
-        const res = await fetch(
-          `/api/state/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}`,
-          {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ value: next }),
-          },
-        );
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to save state");
-      } finally {
-        setSaving(false);
-      }
-    },
-    [namespace, key],
-  );
-
-  return { value, loading, saving, error, save, refresh };
-}
+export { usePersistentState } from "./usePersistentState";

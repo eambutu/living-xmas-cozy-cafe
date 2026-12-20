@@ -23,7 +23,7 @@ function seatFocus(seat: Seat): Vec3 {
 
 export function LocalPlayerController() {
   const {
-    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, stand, consumables,
+    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, stand,
     driveTransition, cancelTransition,
     activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact, players,
   } = useWorldContext();
@@ -197,17 +197,14 @@ export function LocalPlayerController() {
     const counter = order && (order.phase === "preparing" || showPickup) && order.source === nearestInteractable?.slug &&
       !paused && !dx && !dz ? nearestInteractable : null;
     // Look past the guest's shoulder at the spout or the swinging door.
-    const section = counter && order?.direct
-      ? (consumables.get(order.item)?.kind === "drink" ? "machine" : "cupboard")
-      : null;
-    const station = section && targets.find((target) =>
-      target.kind === "station" && target.section === section && target.nearby,
+    const station = counter && targets.find((target) =>
+      target.kind === "station" && target.item === counter && target.viewAngle !== undefined && target.nearby,
     );
     // The first frame belongs entirely to this room, including its pitch,
     // zoom and any restored seat. Only smooth subsequent movement.
     const ease = firstFrame.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.12) * 6);
     firstFrame.current = false;
-    const stationAngle = station ? (section === "machine" ? 0.68 : -0.82) : 0;
+    const stationAngle = station?.kind === "station" ? station.viewAngle ?? 0 : 0;
     if (crossing || trip || steering || (counter && !showPickup) || paused || seat !== previousSeat.current) resetLook();
     previousSeat.current = seat;
     const baseYaw = station ? stationAngle : seat?.viewAngle ?? 0;

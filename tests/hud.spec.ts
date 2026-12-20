@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { scheduledStyle } from "../src/content/rooms/tavern/style";
+import { scheduledStyle } from "../src/sdk/style";
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {
   for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {

@@ -1,20 +1,8 @@
 import { useFrame } from "@react-three/fiber";
 import { useContext, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { HearthContext } from "./Hearth";
-import { OverheadPower, useCafeStyle } from "./style";
-
-export const directionalShadows = {
-  "shadow-camera-left": -10,
-  "shadow-camera-right": 10,
-  "shadow-camera-top": 10,
-  "shadow-camera-bottom": -10,
-  "shadow-normalBias": 0.025,
-  "shadow-bias": -0.0003,
-  castShadow: true,
-  "shadow-mapSize-width": 1536,
-  "shadow-mapSize-height": 1536,
-};
+import { HearthContext, directionalShadows } from "@sdk";
+import { OverheadPower, useCafeStyle } from "@sdk";
 
 const { lerp } = THREE.MathUtils;
 const moon = new THREE.Color("#8eafff");

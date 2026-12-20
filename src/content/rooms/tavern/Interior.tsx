@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { Vec3 } from "@sdk";
 import { Model, Scenery, usePainting } from "./model";
 import { bricks, parquet } from "./textiles";
-import { useCafeStyle } from "./style";
+import { useCafeStyle } from "@sdk";
 import { sprig, wreath } from "./decor";
 import { Sunlight } from "./Sunlight";
 import { OutdoorWinterScene } from "./OutdoorWinterScene";

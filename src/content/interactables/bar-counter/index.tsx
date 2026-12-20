@@ -15,10 +15,10 @@ import {
   type Order,
   type PlayerState,
 } from "@sdk";
-import { CoffeeBar } from "./CoffeeBar";
-import { obstacles, pickup, position, seats, workstation } from "./layout";
+import { CoffeeBar, EspressoMachine, PastryCupboard } from "./CoffeeBar";
+import { machineAngle, obstacles, pickup, position, seats, workstation } from "./layout";
 import { MenuIllustration } from "./MenuIllustration";
-import { prepTime } from "./Serving";
+import { prepTime, Serving } from "./Serving";
 import { drinks, menu, pastries, type Recipe } from "./Treats";
 
 const NAMESPACE = "bar-counter";
@@ -108,7 +108,7 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
   const takingOrders = !station && onDuty && queue.length > 0;
 
   function countServing() {
-    void stats.save({ totalServed: stats.value.totalServed + 1 });
+    void stats.save(({ totalServed }) => ({ totalServed: totalServed + 1 }));
   }
 
   function placeOrder(item: Recipe) {
@@ -258,6 +258,36 @@ export default defineInteractable({
   obstacles,
   seats,
   consumables: menu,
+  stations: [
+    {
+      id: "espresso-machine", section: "machine", label: "Make drink", Component: EspressoMachine,
+      position: [-1.93, 1.205, -2.63],
+      // Center the guest in the narrow aisle, square to the angled machine.
+      approach: [-1.93 + 1.33 * Math.sin(machineAngle), 0, -2.63 + 1.33 * Math.cos(machineAngle)],
+      cue: { anchor: [0, 1.59, 0], radii: [1.04, 0.85], height: 0.02 },
+      preparation: { kind: "drink", label: "Brewing", viewAngle: 0.68 },
+    },
+    {
+      id: "pastry-cupboard", section: "cupboard", label: "Take pastry", Component: PastryCupboard,
+      position: [1.516, 1.22, 0],
+      // Keep the barista behind the counter and guests clear of the glass door.
+      approach: [1.516, 0, 1.8], staffApproach: [1.516, 0, workstation.z],
+      cue: { anchor: [0, 1.65, 0], radii: [1.36, 0.73], height: 0.02 },
+      preparation: { kind: "food", label: "Taking", viewAngle: -0.82 },
+    },
+  ],
+  candles: [
+    { wick: "pastry-left", position: [0.81, 2.315, -0.057], height: 0.36 },
+    { wick: "pastry-right", position: [2.15, 2.315, -0.057], height: 0.36 },
+  ],
+  serving: {
+    tray: [0, -0.7, 0.7].map(x => [pickup.x + x, 1.298, pickup.z]),
+    worktop: [-0.95, -0.25, 0.45].map(x => [x, 1.196, -2.51]),
+    Component({ name, ready, remaining }) {
+      const recipe = menu.find(item => item.name === name);
+      return recipe ? <Serving recipe={recipe} ready={ready} remaining={remaining} /> : null;
+    },
+  },
   interactionRadius: 3.55,
   Component: BarCounterMesh,
   Overlay: BarCounterOverlay,

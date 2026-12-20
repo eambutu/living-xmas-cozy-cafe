@@ -11,7 +11,7 @@ out/
 .partykit/
 
 # Generated content registry (rebuilt automatically before dev/build/typecheck)
-src/core/generated-content.ts
+src/generated-content.ts
 
 # Env files
 .env

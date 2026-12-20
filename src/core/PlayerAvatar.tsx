@@ -34,7 +34,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [motion] = useState<Motion>(() => ({
     phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
-  const { subscribeNamespaceEvent } = useWorldContext();
+  const { subscribeNamespaceEvent, activeRoom } = useWorldContext();
+  const Lighter = activeRoom.candleKit?.Lighter;
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -125,7 +126,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
-            lighterSpark={lighterSpark}
+            lighter={Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}

@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { Order, PlayerState } from "../../party/protocol";
+import type { Order, PlayerState, Vec3 } from "../../party/protocol";
 import type { Hearth } from "../../party/hearth";
-import { alcove } from "@/content/rooms/tavern/layout";
 import type { Consumable } from "@/sdk/types";
 import { createSoundEffects } from "./soundEffects";
 
 interface AudioScene {
   roomSlug?: string;
-  fireplace: boolean;
+  fireplace?: Vec3;
   hearth: Hearth;
   soundMuted: boolean;
   selfPlayer: PlayerState;
@@ -30,7 +29,7 @@ export function useTavernAudio({
   }, []);
 
   const [x, , z] = selfPlayer.position;
-  const distance = roomSlug === "tavern" && fireplace ? Math.hypot(x - alcove.x, z - alcove.z) : null;
+  const distance = fireplace ? Math.hypot(x - fireplace[0], z - fireplace[2]) : null;
   const previousRoom = useRef(roomSlug);
   useLayoutEffect(() => {
     const changed = previousRoom.current && previousRoom.current !== roomSlug;
@@ -55,7 +54,7 @@ export function useTavernAudio({
     if (!!last.seatId !== !!seatId) sounds.current?.play(seatId ? "sit" : "stand");
 
     function barSound(before?: Order | null, after?: Order | null) {
-      if (after?.source !== "bar-counter") return;
+      if (!after || !consumables.has(after.item)) return;
       if (before?.id === after.id && before.phase === after.phase) return;
       const recipe = consumables.get(after.item);
       if (after.phase === "preparing" && recipe) {

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback } from "react";
-import { useWorldContext } from "@/core/WorldProvider";
+import { useWorldContext } from "@/core/WorldContext";
 
-/** Ephemeral, real-time room state synchronized across guests via PartyKit. */
+/** Real-time per-room state. PartyServer persists ordinary keys in Durable Object SQLite and restores them best-effort. */
 export function useRoomLiveState<T>(
   namespace: string,
   key: string,

@@ -1,14 +1,13 @@
-import { traySlots, type Settings, type Transfer } from "../../party/servings";
-import { menu, type Recipe } from "@/content/interactables/bar-counter/Treats";
-import { pickup, position } from "@/content/interactables/bar-counter/layout";
-import { servingSpots } from "@/content/rooms/tavern/layout";
-import type { PlayerState, Vec3 } from "@/sdk/types";
+import { sharedCounter, traySlots, type Settings, type Transfer } from "../../party/servings";
+import { toWorld } from "./floor";
+import type { Consumable, InteractableDefinition, RoomDefinition, ServingLayout, PlayerState, Vec3 } from "@/sdk/types";
 
 export interface ServingTarget {
   kind: "serving";
   id: string;
   position: Vec3;
-  recipe?: Recipe;
+  recipe?: Consumable;
+  Component: ServingLayout["Component"];
   remaining?: number;
   preparing?: boolean;
   action?: Transfer;
@@ -16,15 +15,9 @@ export interface ServingTarget {
   nearby: boolean;
 }
 
-const trayPositions: Vec3[] = [0, -0.7, 0.7].map((offset) =>
-  [position[0] + pickup.x + offset, 1.298, position[2] + pickup.z],
-);
-
-const worktop: Vec3[] = [-0.95, -0.25, 0.45].map((offset) =>
-  [position[0] + offset, 1.196, position[2] - 2.51],
-);
-
 export function servingTargets(
+  item: InteractableDefinition,
+  room: RoomDefinition,
   player: PlayerState,
   others: PlayerState[],
   settings: Settings,
@@ -32,6 +25,11 @@ export function servingTargets(
   tasting: boolean,
 ) {
   const targets: ServingTarget[] = [];
+  if (!item.serving) return targets;
+  const shared = item.slug === sharedCounter;
+  const { Component, tray, worktop } = item.serving;
+  const menu = item.consumables ?? [];
+  const trayPositions = tray.map(point => toWorld(item.position, point));
   const [x, , z] = player.position;
   const handsFree = !player.heldItem && !player.order?.direct;
   const carryingTreat = menu.some((recipe) => recipe.name === player.heldItem);
@@ -39,27 +37,29 @@ export function servingTargets(
 
   // Placed dishes always keep their spots. A busy barista can stage
   // tickets along the clear section of the worktop behind the tray.
-  const freeSpots = trayPositions.filter((_, i) => !settings[traySlots[i]]);
-  const ticketSpots = [...freeSpots, ...worktop];
+  const freeSpots = trayPositions.filter((_, i) => !shared || !settings[traySlots[i]]);
+  const ticketSpots = [...freeSpots, ...worktop.map(point => toWorld(item.position, point))];
   let index = 0;
   for (const guest of [player, ...others]) {
     const { order } = guest;
-    if (order?.source !== "bar-counter" || order.direct || order.phase === "queued") continue;
+    if (order?.source !== item.slug || order.direct || order.phase === "queued") continue;
     const recipe = menu.find((recipe) => recipe.name === order.item);
     if (!recipe) continue;
     const spot = ticketSpots[index++];
     if (!spot) break;
     const own = guest === player;
     const preparing = order.phase === "preparing";
-    const available = !preparing && handsFree && (own ? canCollect : inReach(spot));
+    const available = !preparing && handsFree && (own ? canCollect : shared && inReach(spot));
     targets.push({
-      kind: "serving", position: spot, recipe, preparing,
-      id: own ? "pickup:bar-counter" : "pickup:" + guest.id + ":" + order.id,
+      kind: "serving", Component, position: spot, recipe, preparing,
+      id: own ? "pickup:" + item.slug : "pickup:" + guest.id + ":" + order.id,
       action: available ? { type: "take_order", owner: guest.id, id: order.id } : undefined,
       label: "Pick up " + recipe.name,
       nearby: available,
     });
   }
+
+  if (!shared) return targets;
 
   function addSetting(slot: string, spot: Vec3) {
     const dish = settings[slot];
@@ -72,7 +72,7 @@ export function servingTargets(
     if (dish && handsFree && near) action = { type: "take_dish", slot, id: dish.id };
     if (!dish && near && !tasting) action = { type: "set_down", slot };
     targets.push({
-      kind: "serving", id: "setting:" + slot, position: spot,
+      kind: "serving", Component, id: "setting:" + slot, position: spot,
       recipe, remaining: dish?.portionsLeft, action,
       label: dish ? "Pick up " + dish.item : "Set down " + player.heldItem,
       nearby: !!action && near,
@@ -80,8 +80,9 @@ export function servingTargets(
   }
 
   for (const [i, slot] of traySlots.entries()) {
+    if (!trayPositions[i]) continue;
     if (settings[slot] || trayPositions[i] === freeSpots[index]) addSetting(slot, trayPositions[i]);
   }
-  for (const [slot, spot] of Object.entries(servingSpots)) addSetting(slot, spot);
+  for (const [slot, spot] of Object.entries(room.servingSpots ?? {})) addSetting(slot, spot);
   return targets;
 }

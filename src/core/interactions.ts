@@ -1,12 +1,9 @@
 import type { Settings } from "../../party/servings";
 import { servingTargets, type ServingTarget } from "./servingTargets";
-import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Vec3 } from "@/sdk/types";
+import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Station, Vec3 } from "@/sdk/types";
 import { candleTargets, type CandleTarget } from "./candleTargets";
 import type { CandleState } from "../../party/candles";
-import { doorwayApproach, SEAT_REACH, type Floor } from "./floor";
-import { alcove, origin } from "@/content/rooms/tavern/layout";
-import { machineAngle, workstation } from "@/content/interactables/bar-counter/layout";
-
+import { toWorld, doorwayApproach, SEAT_REACH, type Floor } from "./floor";
 export interface RoomProp {
   id: string;
   position: Vec3;
@@ -24,7 +21,7 @@ export type Target = {
   | { kind: "seat"; seat: Seat; occupied: boolean }
   | { kind: "portal"; portal: PortalDefinition; built: boolean; blocked: boolean }
   | { kind: "object"; item: InteractableDefinition }
-  | { kind: "station"; section: "machine" | "cupboard"; spot: Vec3 }
+  | { kind: "station"; item: InteractableDefinition; station: Station; spot: Vec3; viewAngle?: number }
   | ServingTarget
   | ({ kind: "prop" } & RoomProp)
   | { kind: "firewood" }
@@ -104,10 +101,11 @@ export function interactionTargets(
     const distance = Math.hypot(x - prop.position[0], z - prop.position[2]);
     add({ ...prop, kind: "prop", nearby: distance <= (prop.interactionRadius ?? 1.55) }, distance);
   }
-  if (hearth) {
+  const fire = hearth && floor.room.hearth;
+  if (fire) {
     add({
-      kind: "firewood", id: "firewood", label: "Add firewood", position: origin(alcove),
-      nearby: Math.hypot(x - alcove.x, z - alcove.z) <= 3.1,
+      kind: "firewood", id: "firewood", label: "Add firewood", position: fire.position,
+      nearby: Math.hypot(x - fire.position[0], z - fire.position[2]) <= 3.1,
     });
   }
   const occupied = new Set(guests.map((guest) => guest.seatId));
@@ -135,28 +133,23 @@ export function interactionTargets(
       nearestInteractable = item;
       closestObject = distance;
     }
-    if (item.slug === "bar-counter") {
-      const direct = player.order?.direct ? player.order : null;
-      const drink = item.consumables?.find((recipe) => recipe.name === direct?.item)?.kind === "drink";
-      const machine: Vec3 = [ix - 1.93, 1.205, iz - 2.63];
-      const cupboard: Vec3 = [ix + 1.516, 1.22, iz];
+    for (const station of item.stations ?? []) {
+      const position = toWorld(item.position, station.position);
+      const approach = player.role === "bartender" && station.staffApproach
+        ? station.staffApproach : station.approach;
+      const order = player.order;
+      const prep = station.preparation;
+      const preparing = prep && order?.direct && order.source === item.slug &&
+        item.consumables?.some(recipe => recipe.name === order.item && recipe.kind === prep.kind);
       add({
-        kind: "station", id: "espresso-machine", section: "machine", position: machine,
-        // Center the guest in the narrow aisle, square to the angled machine.
-        spot: [machine[0] + 1.33 * Math.sin(machineAngle), 0, machine[2] + 1.33 * Math.cos(machineAngle)],
-        label: direct && drink ? "Brewing · " + direct.item : "Make drink",
-        nearby: Math.hypot(x - machine[0], z - machine[2]) <= 2.45,
-      });
-      add({
-        kind: "station", id: "pastry-cupboard", section: "cupboard", position: cupboard,
-        // Keep the barista on shift in the aisle. Guests need clearance
-        // on the opposite side for the glass door to swing over the rail.
-        spot: [cupboard[0], 0, cupboard[2] + (player.role === "bartender" ? workstation.z : 1.8)],
-        label: direct && !drink ? "Taking · " + direct.item : "Take pastry",
-        nearby: Math.hypot(x - cupboard[0], z - cupboard[2]) <= 2.45,
+        kind: "station", id: item.slug + "." + station.id, item, station, position,
+        spot: toWorld(item.position, approach),
+        label: preparing ? prep.label + " · " + order.item : station.label,
+        viewAngle: preparing ? prep.viewAngle : undefined,
+        nearby: Math.hypot(x - position[0], z - position[2]) <= (station.interactionRadius ?? 2.45),
       });
     }
-    const ready = canCollect && player.order?.source === item.slug;
+    const ready = item.serving && canCollect && player.order?.source === item.slug;
     // When a ticket is ready its tray takes the counter's place in the E
     // ranking. The rest of the counter still responds to the pointer and B.
     add({
@@ -164,12 +157,12 @@ export function interactionTargets(
       label: objectLabel(item, player, guests),
       nearby: nearby && !ready,
     });
-    if (item.slug === "bar-counter") {
-      for (const target of servingTargets(player, guests, settings, canCollect, tasting)) add(target);
+    if (item.serving) {
+      for (const target of servingTargets(item, floor.room, player, guests, settings, canCollect, tasting)) add(target);
     }
   }
   if (candles) {
-    for (const prop of candleTargets(items, hearth, candles, player.id)) {
+    for (const prop of candleTargets(floor.room, items, hearth, candles, player.id)) {
       // Rank a wick by its footprint, even on a high mantel.
       const distance = Math.hypot(prop.position[0] - x, prop.position[2] - z);
       // Once picked up the HUD handles returns. Keep the empty stand

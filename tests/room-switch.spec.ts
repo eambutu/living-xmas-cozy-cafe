@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Scene } from "three";
 import type { ClientMessage, Vec3 } from "../party/protocol";
-import { ALL_ROOMS } from "../src/core/generated-content";
+import { ALL_ROOMS } from "../src/generated-content";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { RoomDefinition } from "../src/sdk/types";
 

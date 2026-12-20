@@ -2,8 +2,9 @@ import { useContext, useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import type { Vec3 } from "@sdk";
-import { OverheadPower, useCafeStyle, type CafeStyle } from "./style";
+import { paint, usePainting, type Vec3 } from "@sdk";
+export { paint, usePainting } from "@sdk";
+import { OverheadPower, useCafeStyle, type CafeStyle } from "@sdk";
 
 const shapes = {
   box: () => new THREE.BoxGeometry(),
@@ -47,23 +48,6 @@ const shapes = {
 };
 type Shape = keyof typeof shapes;
 type Part = { matrix: THREE.Matrix4; color: THREE.Color };
-
-export function paint(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext("2d")!);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
-}
-
-export function usePainting(create: () => THREE.Texture) {
-  const texture = useMemo(create, [create]);
-  useEffect(() => () => texture.dispose(), [texture]);
-  return texture;
-}
 
 export function falloff() {
   return paint(128, 128, (c) => {

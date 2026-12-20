@@ -2,7 +2,7 @@ import { useContext, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, type MeshBasicMaterial } from "three";
 import { paint, usePainting } from "./model";
-import { OverheadPower, useCafeStyle } from "./style";
+import { OverheadPower, useCafeStyle } from "@sdk";
 
 function curtains() {
   return paint(768, 512, (c) => {

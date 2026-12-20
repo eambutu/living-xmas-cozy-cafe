@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
-import { useRoomLiveState } from "@sdk";
+import { useRoomLiveState } from "../useRoomLiveState";
 import { CozyVinylAudioEngine, getTrackById, type TrackId } from "./audio";
 import {
   INITIAL_PLAYBACK_STATE,

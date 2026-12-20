@@ -35,7 +35,7 @@ export class ModuleErrorBoundary extends React.Component<Props, State> {
     if (this.props.mode === "3d") {
       // Safe fallback mesh so a broken community module never white-screens the tavern.
       return (
-        <mesh position={[0, 0.5, 0]}>
+        <mesh name="content-fallback" position={[0, 0.5, 0]}>
           <boxGeometry args={[0.8, 0.8, 0.8]} />
           <meshStandardMaterial color="#991b1b" wireframe />
         </mesh>
@@ -43,7 +43,7 @@ export class ModuleErrorBoundary extends React.Component<Props, State> {
     }
 
     return (
-      <div className="rounded-xl border border-amber-500/40 bg-stone-900/95 p-4 text-sm text-amber-100 shadow-lg">
+      <div data-content-fallback={this.props.moduleSlug} className="rounded-xl border border-amber-500/40 bg-stone-900/95 p-4 text-sm text-amber-100 shadow-lg">
         <p className="font-semibold">
           Module &ldquo;{this.props.moduleSlug}&rdquo; hit a snag
         </p>

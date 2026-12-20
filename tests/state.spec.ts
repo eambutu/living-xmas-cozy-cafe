@@ -1,0 +1,112 @@
+import { expect, test, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+
+// Leave space for both software-rendered canvases during the two-client tests.
+const viewport = { width: 840, height: 640 };
+test.use({ viewport });
+
+test("one CAS wins both concurrent creates and concurrent replacements", async ({ request }) => {
+  const url = "/api/state/cas-test/" + randomUUID();
+  const read = async () => (await request.get(url)).json();
+  let state = await read();
+  expect(state.version).toBeNull();
+  for (const value of [1, 2]) {
+    const { version } = state;
+    const writes = await Promise.all(["a", "b"].map(writer =>
+      request.put(url, { data: { value: { writer, value }, version } }),
+    ));
+    expect(writes.map(r => r.status()).sort()).toEqual([200, 409]);
+    state = await read();
+    expect(state).toEqual(await writes.find(r => r.ok())!.json());
+    expect(state.version).not.toBe(version);
+    expect(state.value.value).toBe(value);
+  }
+});
+
+test("state rejects malformed, unversioned, invalid ink and oversized writes", async ({ request }) => {
+  const url = "/api/state/cas-test/" + randomUUID();
+  const headers = { "content-type": "application/json" };
+  for (const data of ["null", "[]", "{", "42", '{"version":false,"value":1}']) {
+    expect((await request.put(url, { data, headers })).status()).toBe(400);
+  }
+  expect((await request.put(url, { data: { value: 1 } })).status()).toBe(428);
+  expect((await request.put(url, { data: { value: "茶".repeat(5500), version: null } })).status()).toBe(413);
+  expect((await request.get("/api/state/cas-test/" + "x".repeat(65))).status()).toBe(400);
+  const entries = [{
+    id: "a", name: "Pip", message: "Hi", timestamp: 1,
+    strokes: [{ color: 0, size: 1, points: Array(770).fill(1) }],
+  }];
+  const invalid = await request.put("/api/state/guestbook/entries", {
+    data: { value: { entries, totalSigned: 1 }, version: null },
+  });
+  expect(invalid.status()).toBe(400);
+  expect((await (await request.get(url)).json()).version).toBeNull();
+});
+
+async function openBook(page: Page, url: string, note: string, failFirst = false) {
+  await page.routeWebSocket("**/parties/**", () => {});
+  await page.route("**/api/state/guestbook/entries", async route => {
+    if (failFirst && route.request().method() === "PUT") {
+      failFirst = false;
+      return route.fulfill({ status: 503 });
+    }
+    await route.fulfill({ response: await route.fetch({ url }) });
+  });
+  await page.goto("/?open=guestbook");
+  await page.getByLabel("Your note").fill(note);
+  const sign = page.getByRole("button", { name: "Sign Guestbook", exact: true });
+  await expect(sign).toBeEnabled({ timeout: 20_000 });
+  return sign;
+}
+
+test("two guests signing the same empty book retain both entries", async ({ page, browser, baseURL, request }) => {
+  test.setTimeout(90_000);
+  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const second = await browser.newPage({ viewport });
+  try {
+    const buttons = await Promise.all([
+      openBook(page, url, "From Jun"), openBook(second, url, "From Pip"),
+    ]);
+    await Promise.all(buttons.map(button => button.click()));
+    await expect.poll(async () => (await (await request.get(url)).json()).value?.totalSigned).toBe(2);
+    const { value } = await (await request.get(url)).json();
+    expect(value.entries.map((entry: { message: string }) => entry.message).sort()).toEqual(["From Jun", "From Pip"]);
+  } finally {
+    await second.close();
+  }
+});
+
+test("a failed first signature keeps the draft and retries exactly once", async ({ page, baseURL, request }) => {
+  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const sign = await openBook(page, url, "Still here", true);
+  await sign.click();
+  await expect(page.getByRole("alert").filter({ hasText: "draft" })).toBeVisible();
+  await expect(page.getByLabel("Your note")).toHaveValue("Still here");
+  await sign.click();
+  await expect(page.getByRole("status").filter({ hasText: "Signed in" })).toBeVisible();
+  const { value } = await (await request.get(url)).json();
+  expect(value.totalSigned).toBe(1);
+  expect(value.entries).toHaveLength(1);
+});
+
+test("concurrent pets replay increments against the winning version", async ({ page, browser, baseURL, request }) => {
+  test.setTimeout(90_000);
+  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const second = await browser.newPage({ viewport });
+  try {
+    const buttons = await Promise.all([page, second].map(async guest => {
+      await guest.routeWebSocket("**/parties/**", () => {});
+      await guest.route("**/api/state/cafe-cat/stats", async route => {
+        await route.fulfill({ response: await route.fetch({ url }) });
+      });
+      await guest.goto("/?open=cafe-cat");
+      const button = guest.getByRole("button", { name: /Gentle Head Pat/ });
+      await expect(button).toBeEnabled({ timeout: 20_000 });
+      return button;
+    }));
+    await Promise.all(buttons.map(button => button.click()));
+    await expect.poll(async () => (await (await request.get(url)).json()).value?.totalPets).toBe(2);
+  } finally {
+    await second.close();
+  }
+});

@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Vec3 } from "@sdk";
 import { falloff, Model, paint, Scenery, usePainting } from "./model";
-import { type CafeStyle, useCafeStyle } from "./style";
+import { type CafeStyle, useCafeStyle } from "@sdk";
 
 const palettes = {
   holiday: {

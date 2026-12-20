@@ -20,7 +20,7 @@ const DEFAULT_WEIGHT = 25;
 
 // Targeted smoke subset for content-only PRs (src/content/**):
 // verifies boot, style switching, room/interactable rendering, and collision/floor integrity.
-const CONTENT_SUBSET_SPECS = ["smoke.spec.ts", "floor.spec.ts"];
+const CONTENT_SUBSET_SPECS = ["smoke.spec.ts", "floor.spec.ts", "content-slugs.spec.ts"];
 
 function parseArgs(argv) {
   let shardIndex = 1;

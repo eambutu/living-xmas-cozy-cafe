@@ -19,10 +19,21 @@ const eslintConfig = [
       "playwright-report/**",
       "test-results/**",
       "next-env.d.ts",
-      "src/core/generated-content.ts",
+      "src/generated-content.ts",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
+  {
+    files: ["src/core/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["**/content/**"],
+          message: "Read content definitions through the registry and shared features through @sdk.",
+        }],
+      }],
+    },
+  },
   {
     // Sandbox & safety guardrails for open community content PRs
     files: ["src/content/**/*.{ts,tsx}"],

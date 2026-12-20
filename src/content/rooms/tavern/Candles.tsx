@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { falloff, paint, Scenery, usePainting, type Model } from "./model";
 import { brass, walnut } from "./props";
-import { OverheadPower } from "./style";
+import { OverheadPower } from "@sdk";
 
 function smokeTexture() {
   return paint(128, 256, (ctx) => {

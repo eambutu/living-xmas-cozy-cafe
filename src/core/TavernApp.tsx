@@ -5,7 +5,7 @@ import { WorldProvider } from "./WorldProvider";
 import { WorldCanvas } from "./WorldCanvas";
 import { HudOverlay } from "./HudOverlay";
 import { VinylPlayer } from "./VinylPlayer";
-import { CafeStyleContext, cafeStyles, scheduledStyle } from "@/content/rooms/tavern/style";
+import { CafeStyleContext, cafeStyles, scheduledStyle } from "@/sdk/style";
 
 export function TavernApp() {
   const [override, setOverride] = React.useState<number | null>(null);

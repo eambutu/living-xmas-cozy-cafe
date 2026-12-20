@@ -10,12 +10,7 @@ import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
-import { Candle, CandleTextures, LighterStand } from "@/content/rooms/tavern/Candles";
-import { useCafeStyle } from "@/content/rooms/tavern/style";
-import { Hearth } from "@/content/rooms/tavern/Hearth";
-import { directionalShadows, TavernLighting } from "@/content/rooms/tavern/Lighting";
-import { Serving } from "@/content/interactables/bar-counter/Serving";
-import { EspressoMachine, PastryCupboard } from "@/content/interactables/bar-counter/CoffeeBar";
+import { directionalShadows, useCafeStyle } from "@/sdk/style";
 import { WorldTargets } from "./WorldTargets";
 import type { Target } from "./interactions";
 
@@ -53,14 +48,15 @@ function PortalMarker({ targetExists }: { targetExists: boolean }) {
 }
 
 function TargetModel({ target }: { target: Target }) {
-  const { candleTimes, nearestInteractable, activeInteractableSlug, activePortalPrompt, setActiveInteractableSlug } = useWorldContext();
+  const { activeRoom, candleTimes, nearestInteractable, activeInteractableSlug, activePortalPrompt, setActiveInteractableSlug } = useWorldContext();
+  const kit = activeRoom.candleKit;
   switch (target.kind) {
     case "firewood":
-      return <Hearth />;
+      return activeRoom.hearth && <activeRoom.hearth.Component />;
     case "candle":
-      return <Candle height={target.height} burning={target.burning} changedAt={candleTimes[target.wick]} />;
+      return kit && <kit.Candle height={target.height} burning={target.burning} changedAt={candleTimes[target.wick]} />;
     case "lighter":
-      return <LighterStand available={target.available} />;
+      return kit && <kit.LighterStand available={target.available} />;
     case "portal":
       return <PortalMarker targetExists={target.built} />;
     case "seat": {
@@ -90,12 +86,18 @@ function TargetModel({ target }: { target: Target }) {
       );
     }
     case "station":
-      return target.section === "machine" ? <EspressoMachine /> : <PastryCupboard />;
+      return (
+        <ModuleErrorBoundary moduleSlug={target.item.slug} mode="3d">
+          <target.station.Component />
+        </ModuleErrorBoundary>
+      );
     case "serving":
       return (
         <group name={target.id}>
           {target.recipe && (
-            <Serving recipe={target.recipe} ready={!target.preparing} remaining={target.remaining} />
+            <ModuleErrorBoundary moduleSlug={target.id} mode="3d">
+              <target.Component name={target.recipe.name} ready={!target.preparing} remaining={target.remaining} />
+            </ModuleErrorBoundary>
           )}
           <mesh position={[0, 0.18, 0]}>
             <cylinderGeometry args={[0.33, 0.33, 0.36, 20]} />
@@ -111,14 +113,16 @@ function TargetModel({ target }: { target: Target }) {
       };
       return (
         <ModuleErrorBoundary moduleSlug={item.slug} mode="3d">
-          <ItemComp
-            slug={item.slug}
-            isNear={nearestInteractable?.slug === item.slug}
-            isOpen={activeInteractableSlug === item.slug}
-            openOverlay={() => open()}
-            openSection={open}
-            closeOverlay={() => setActiveInteractableSlug(null)}
-          />
+          <group name={"interactable:" + item.slug}>
+            <ItemComp
+              slug={item.slug}
+              isNear={nearestInteractable?.slug === item.slug}
+              isOpen={activeInteractableSlug === item.slug}
+              openOverlay={() => open()}
+              openSection={open}
+              closeOverlay={() => setActiveInteractableSlug(null)}
+            />
+          </group>
         </ModuleErrorBoundary>
       );
     }
@@ -176,31 +180,33 @@ function SceneContent() {
   const { activeRoom } = useWorldContext();
   const lighting = useRoomLightingController();
   const RoomComp = activeRoom.Component;
-  const Lighting = activeRoom.slug === "tavern" ? TavernLighting : RoomLighting;
-  const Textures = activeRoom.slug === "tavern" ? CandleTextures : React.Fragment;
+  const Lighting = activeRoom.Lighting ?? RoomLighting;
+  const Textures = activeRoom.candleKit?.Textures ?? React.Fragment;
   // Let the canvas connect its event target before Drei attaches the DOM labels.
   // Otherwise the first label can be lost when Html changes its portal target.
   const eventTarget = useThree((state) => state.events.connected);
   if (!eventTarget) return null;
 
   return (
-    <Lighting ambientColor={activeRoom.ambientColor ?? "#fde68a"} power={lighting.power}>
-      <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
+    <ModuleErrorBoundary key={activeRoom.slug} moduleSlug={activeRoom.slug} mode="3d">
+      <Lighting ambientColor={activeRoom.ambientColor ?? "#fde68a"} power={lighting.power}>
+        <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
 
-      <Textures>
-        <WorldTargets model={(target) => <TargetModel target={target} />}>
-          {/* Only the room owns its lighting namespace. Interactables render as siblings. */}
-          <RoomLightingContext.Provider value={lighting}>
-            <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
-              <RoomComp roomSlug={activeRoom.slug} />
-            </ModuleErrorBoundary>
-          </RoomLightingContext.Provider>
-        </WorldTargets>
-        {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
-      </Textures>
+        <Textures>
+          <WorldTargets model={(target) => <TargetModel target={target} />}>
+            {/* Only the room owns its lighting namespace. Interactables render as siblings. */}
+            <RoomLightingContext.Provider value={lighting}>
+              <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
+                <group name={"room:" + activeRoom.slug}><RoomComp roomSlug={activeRoom.slug} /></group>
+              </ModuleErrorBoundary>
+            </RoomLightingContext.Provider>
+          </WorldTargets>
+          {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
+        </Textures>
 
-      <LocalPlayerController />
-    </Lighting>
+        <LocalPlayerController />
+      </Lighting>
+    </ModuleErrorBoundary>
   );
 }
 

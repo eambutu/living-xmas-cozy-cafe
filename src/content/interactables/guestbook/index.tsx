@@ -5,70 +5,27 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineInteractable,
+  INITIAL_GUESTBOOK, MAX_ENTRIES, MAX_NAME_LENGTH, MAX_MESSAGE_LENGTH,
+  sanitizeEntries, type GuestbookEntry, type GuestbookState,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
   useWorld,
   type InteractableOverlayProps,
 } from "@sdk";
-import { readStrokes, type Stroke } from "./ink";
+import { offset } from "../../rooms/tavern/layout";
+import type { Stroke } from "./ink";
 import { InkCanvas, SketchPad } from "./SketchPad";
 import { Cocoa, Holly, Quill } from "./Ornaments";
 import styles from "./book.module.css";
 
 const NAMESPACE = "guestbook";
 const STATE_KEY = "entries";
-const MAX_ENTRIES = 40;
 const MAX_ENTRIES_PER_VISITOR = 3;
 const SIGN_COOLDOWN_MS = 15_000;
 const REMOTE_REFRESH_MIN_INTERVAL_MS = 3_000;
-const MAX_NAME_LENGTH = 32;
-const MAX_MESSAGE_LENGTH = 160;
 /** Stay well below the 16 KB /api/state payload limit even with multi-byte UTF-8. */
 const MAX_PAYLOAD_BYTES = 12 * 1024;
-
-interface GuestbookEntry {
-  id: string;
-  authorId?: string;
-  name: string;
-  message: string;
-  strokes?: Stroke[];
-  timestamp: number;
-}
-
-interface GuestbookState {
-  entries: GuestbookEntry[];
-  totalSigned: number;
-}
-
-const INITIAL_GUESTBOOK: GuestbookState = {
-  entries: [],
-  totalSigned: 0,
-};
-
-function sanitizeEntries(raw: unknown): GuestbookEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const entries: GuestbookEntry[] = [];
-  for (const item of raw.slice(0, MAX_ENTRIES)) {
-    if (!item || typeof item !== "object") continue;
-    const { id, authorId, name, message, timestamp } = item;
-    if (
-      typeof id !== "string" || typeof name !== "string" ||
-      typeof message !== "string" || !Number.isFinite(timestamp)
-    ) continue;
-    const strokes = readStrokes(item.strokes);
-    if (!message.trim() && !strokes.length) continue;
-    entries.push({
-      id,
-      authorId: typeof authorId === "string" ? authorId : undefined,
-      name: name.slice(0, MAX_NAME_LENGTH),
-      message: message.slice(0, MAX_MESSAGE_LENGTH),
-      strokes: strokes.length ? strokes : undefined,
-      timestamp,
-    });
-  }
-  return entries;
-}
 
 function isSameVisitor(
   entry: GuestbookEntry,
@@ -328,14 +285,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   const [justSigned, setJustSigned] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const signedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The SDK publishes optimistic writes, even if the first PUT fails and
-  // refreshing an empty book returns null. Keep the last real page for retries.
-  const [write, setWrite] = useState<{
-    previous: GuestbookState;
-    next: GuestbookState;
-  } | null>(null);
-  const state = write && guestbook.value === write.next ? write.previous : guestbook.value;
-  const pendingSaveRef = useRef(false);
+  const state = guestbook.value;
 
   useEffect(() => {
     return () => {
@@ -348,32 +298,6 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!pendingSaveRef.current || guestbook.saving || !write || guestbook.value !== write.next) return;
-    pendingSaveRef.current = false;
-
-    if (guestbook.error) {
-      setSubmitError("Couldn’t save your page. Your draft is still here.");
-      void refresh();
-      return;
-    }
-
-    setSubmitError(null);
-    setWrite(null);
-    emit("signed", { senderId: selfId });
-    setMessageInput("");
-    setStrokes([]);
-    setPage(0);
-    setWriting(false);
-    setJustSigned(true);
-    if (signedTimerRef.current) {
-      clearTimeout(signedTimerRef.current);
-    }
-    signedTimerRef.current = setTimeout(() => {
-      setJustSigned(false);
-    }, 3000);
-  }, [write, guestbook.saving, guestbook.value, guestbook.error, emit, selfId, refresh]);
-
   const entries = useMemo(() => sanitizeEntries(state?.entries), [state?.entries]);
   const totalSigned =
     Number.isSafeInteger(state?.totalSigned) && state.totalSigned >= 0
@@ -383,7 +307,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   const busy = guestbook.loading || guestbook.saving || drawing;
   const canSign = !busy && !guestbook.error && (messageInput.trim() || strokes.length);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedMessage = messageInput.trim().slice(0, MAX_MESSAGE_LENGTH);
     if (!canSign) return;
@@ -419,7 +343,7 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     }
 
     const nextEntry = {
-      id: `${now}-${selfId.slice(0, 6)}`,
+      id: `${now}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`,
       authorId: selfId,
       name: trimmedName,
       message: trimmedMessage,
@@ -440,9 +364,32 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     }
     setJustSigned(false);
     setSubmitError(null);
-    setWrite({ previous: state, next: nextState });
-    pendingSaveRef.current = true;
-    void guestbook.save(nextState);
+    const saved = await guestbook.save((current) => {
+      const pages = sanitizeEntries(current?.entries);
+      if (pages.some(page => page.id === nextEntry.id)) return current;
+      const count = Number.isSafeInteger(current?.totalSigned)
+        ? Math.max(current.totalSigned, pages.length) : pages.length;
+      const merged = appendEntry(nextEntry, pages, count + 1);
+      if (!merged) throw new Error("Page too large");
+      return merged;
+    });
+    if (!saved) {
+      setSubmitError("Couldn’t save your page. Your draft is still here.");
+      void refresh();
+      return;
+    }
+    emit("signed", { senderId: selfId });
+    setMessageInput("");
+    setStrokes([]);
+    setPage(0);
+    setWriting(false);
+    setJustSigned(true);
+    if (signedTimerRef.current) {
+      clearTimeout(signedTimerRef.current);
+    }
+    signedTimerRef.current = setTimeout(() => {
+      setJustSigned(false);
+    }, 3000);
   };
 
   const dialog = useRef<HTMLDialogElement>(null);
@@ -556,7 +503,10 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
   );
 }
 
+const wick = offset({ x: 0, z: 0, rotationY: -0.18 }, 0.43, -0.14);
+
 export default defineInteractable({
+  candles: [{ wick: "guestbook", position: [wick.x, 1.01, wick.z], height: 0.24 }],
   slug: "guestbook",
   roomSlug: "tavern",
   title: "Tavern Guestbook",

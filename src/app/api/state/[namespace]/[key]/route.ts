@@ -1,145 +1,144 @@
 import { NextResponse } from "next/server";
-import {
-  getMemoryState,
-  getSupabaseAdmin,
-  setMemoryState,
-} from "@/core/supabase-server";
+import { getMemoryState, getSupabaseAdmin, setMemoryState } from "@/core/supabase-server";
+import { validGuestbook } from "@/sdk/guestbook";
 
-const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
-const KEY_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+type Context = { params: Promise<{ namespace: string; key: string }> };
 const MAX_PAYLOAD_BYTES = 16 * 1024;
+const writeCounts = new Map<string, number>();
+let resetAt = 0;
 
-// Simple in-process write rate limit per namespace (prevents accidental loops).
-const writeCounts = new Map<string, { count: number; resetAt: number }>();
-
-function allowWrite(namespace: string): boolean {
-  const now = Date.now();
-  const entry = writeCounts.get(namespace);
-  if (!entry || now > entry.resetAt) {
-    writeCounts.set(namespace, { count: 1, resetAt: now + 10_000 });
+// A bounded per-instance guard against runaway clients in both storage modes.
+function allowWrite(namespace: string, caller: string | null) {
+  if (Date.now() >= resetAt) {
+    writeCounts.clear();
+    resetAt = Date.now() + 10_000;
+  }
+  function count(key: string, limit: number) {
+    const previous = writeCounts.get(key) ?? 0;
+    if (previous >= limit || (!previous && writeCounts.size >= 4096)) return false;
+    writeCounts.set(key, previous + 1);
     return true;
   }
-  if (entry.count >= 60) return false;
-  entry.count += 1;
+  return (!caller || count("caller:" + caller, 60)) && count(namespace, 60);
+}
+
+function validParams(namespace: string, key: string) {
+  return /^[a-z0-9-]{2,48}$/.test(namespace) && /^[a-zA-Z0-9._-]{1,64}$/.test(key) &&
+    key !== "." && key !== "..";
+}
+
+function failure(status: number, error: string) {
+  return NextResponse.json({ error }, { status });
+}
+
+function snapshot(value: unknown, version: string | null, storage: "memory" | "supabase") {
+  return NextResponse.json({ value, version, updatedAt: version, storage });
+}
+
+export async function GET(_req: Request, context: Context) {
+  const { namespace, key } = await context.params;
+  if (!validParams(namespace, key)) return failure(400, "Invalid namespace or key");
+
+  try {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      const entry = getMemoryState(namespace, key);
+      return snapshot(entry?.value ?? null, entry?.updatedAt ?? null, "memory");
+    }
+    const { data, error } = await supabase.from("world_state")
+      .select("value, updated_at").eq("namespace", namespace).eq("key", key).maybeSingle();
+    if (error) return failure(500, "Failed to read world state");
+    return snapshot(data?.value ?? null, data?.updated_at ?? null, "supabase");
+  } catch {
+    return failure(500, "Failed to read world state");
+  }
+}
+
+async function readBody(req: Request) {
+  const reader = req.body?.getReader();
+  if (!reader) return null;
+  const bytes = new Uint8Array(MAX_PAYLOAD_BYTES);
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.length > bytes.length) {
+        await reader.cancel();
+        return undefined;
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
+    const body = JSON.parse(text);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+    return body as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function validVersion(version: unknown): version is string | null {
+  // Preserve the exact Postgres timestamp (including the original microseconds).
+  return version === null || (typeof version === "string" &&
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(version) &&
+    Number.isFinite(Date.parse(version)));
+}
+
+function validValue(namespace: string, key: string, value: unknown) {
+  if (value == null) return false;
+  if (namespace === "guestbook" && key === "entries") return validGuestbook(value);
+  if (key === "stats" && (namespace === "cafe-cat" || namespace === "bar-counter")) {
+    const field = namespace === "cafe-cat" ? "totalPets" : "totalServed";
+    const count = (value as Record<string, unknown>)[field];
+    return typeof count === "number" && Number.isSafeInteger(count) && count >= 0;
+  }
   return true;
 }
 
-function validateParams(namespace: string, key: string) {
-  return NAMESPACE_RE.test(namespace) && KEY_RE.test(key);
-}
-
-export async function GET(
-  _req: Request,
-  context: { params: Promise<{ namespace: string; key: string }> },
-) {
+export async function PUT(req: Request, context: Context) {
   const { namespace, key } = await context.params;
-  if (!validateParams(namespace, key)) {
-    return NextResponse.json(
-      { error: "Invalid namespace or key" },
-      { status: 400 },
-    );
+  if (!validParams(namespace, key)) return failure(400, "Invalid namespace or key");
+  if (req.headers.get("sec-fetch-site") === "cross-site") return failure(403, "Cross-site write");
+  if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return failure(415, "Expected application/json");
   }
+  if (!allowWrite(namespace, req.headers.get("x-real-ip"))) return failure(429, "Rate limited");
+  const body = await readBody(req);
+  if (body === undefined) return failure(413, "Payload exceeds 16KB limit");
+  if (!body || !Object.hasOwn(body, "value")) return failure(400, "Invalid state body");
+  if (!Object.hasOwn(body, "version")) return failure(428, "Provide the version from GET");
+  const { value, version } = body;
+  if (!validVersion(version) || !validValue(namespace, key, value)) return failure(400, "Invalid state or version");
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    const entry = getMemoryState(namespace, key);
-    return NextResponse.json({
-      value: entry?.value ?? null,
-      updatedAt: entry?.updatedAt ?? null,
-      storage: "memory",
-    });
-  }
-
-  const { data, error } = await supabase
-    .from("world_state")
-    .select("value, updated_at")
-    .eq("namespace", namespace)
-    .eq("key", key)
-    .maybeSingle();
-
-  if (error) {
-    return NextResponse.json(
-      { error: "Failed to read world state" },
-      { status: 500 },
-    );
-  }
-
-  return NextResponse.json({
-    value: data?.value ?? null,
-    updatedAt: data?.updated_at ?? null,
-    storage: "supabase",
-  });
-}
-
-export async function PUT(
-  req: Request,
-  context: { params: Promise<{ namespace: string; key: string }> },
-) {
-  const { namespace, key } = await context.params;
-  if (!validateParams(namespace, key)) {
-    return NextResponse.json(
-      { error: "Invalid namespace or key" },
-      { status: 400 },
-    );
-  }
-
-  if (!allowWrite(namespace)) {
-    return NextResponse.json({ error: "Rate limited" }, { status: 429 });
-  }
-
-  const raw = await req.text();
-  if (new TextEncoder().encode(raw).length > MAX_PAYLOAD_BYTES) {
-    return NextResponse.json(
-      { error: "Payload exceeds 16KB limit" },
-      { status: 413 },
-    );
-  }
-
-  let body: { value?: unknown };
+  // The token must change even on the same millisecond or on a slower server clock.
+  const updatedAt = new Date(Math.max(Date.now(), version ? Date.parse(version) + 1 : 0)).toISOString();
+  const conflict = () => failure(409, "State changed. Refresh and retry.");
   try {
-    body = JSON.parse(raw) as { value?: unknown };
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      const current = getMemoryState(namespace, key);
+      if ((current?.updatedAt ?? null) !== version) return conflict();
+      if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
+      return snapshot(value, updatedAt, "memory");
+    }
+
+    // The primary key arbitrates first creation. Existing rows are compared and
+    // updated in one statement, so concurrent requests cannot both succeed.
+    const table = supabase.from("world_state");
+    const fields = { value, updated_at: updatedAt };
+    const mutation = version === null
+      ? table.insert({ namespace, key, ...fields })
+      : table.update(fields).eq("namespace", namespace).eq("key", key).eq("updated_at", version);
+    const { data, error } = await mutation.select("updated_at").maybeSingle();
+    if (error?.code === "23505") return conflict();
+    if (error) return failure(500, "Failed to persist world state");
+    if (!data) return conflict();
+    return snapshot(value, data.updated_at, "supabase");
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return failure(500, "Failed to persist world state");
   }
-
-  if (!("value" in body)) {
-    return NextResponse.json(
-      { error: "Body must contain a `value` field" },
-      { status: 400 },
-    );
-  }
-
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    const entry = setMemoryState(namespace, key, body.value);
-    return NextResponse.json({
-      value: entry.value,
-      updatedAt: entry.updatedAt,
-      storage: "memory",
-    });
-  }
-
-  const now = new Date().toISOString();
-  const { error } = await supabase.from("world_state").upsert(
-    {
-      namespace,
-      key,
-      value: body.value,
-      updated_at: now,
-    },
-    { onConflict: "namespace,key" },
-  );
-
-  if (error) {
-    return NextResponse.json(
-      { error: "Failed to persist world state" },
-      { status: 500 },
-    );
-  }
-
-  return NextResponse.json({
-    value: body.value,
-    updatedAt: now,
-    storage: "supabase",
-  });
 }

@@ -100,7 +100,7 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
   const canvas = await visit(page, [0.65, 0, -5.02]);
   const machine = page.getByRole("button", { name: "Make drink" });
   await expect(machine).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "espresso-machine")).toBe(1);
+  await expect.poll(() => haloOpacity(page, "bar-counter.espresso-machine")).toBe(1);
   const mug = () => page.evaluate(() => !!window.cafeScene.getObjectByName("brewing-mug"));
   expect(await mug()).toBe(false);
   // Also catch static, instanced cups (the old scenery used torus handles).
@@ -129,7 +129,7 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
 test("the glass case opens on click and swings out to hand over a pastry", async ({ page }) => {
   const canvas = await visit(page, [5.01, 0, -2.15]);
   await expect(page.getByRole("button", { name: "Take pastry" })).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "pastry-cupboard")).toBe(1);
+  await expect.poll(() => haloOpacity(page, "bar-counter.pastry-cupboard")).toBe(1);
   await canvas.click({ position: await project(page, cupboardPoint) });
   const menu = page.getByRole("dialog", { name: "Pastry cupboard" });
   await expect(menu.getByRole("button", { name: "Matcha Scone" })).toBeVisible();

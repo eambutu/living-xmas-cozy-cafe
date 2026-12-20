@@ -18,6 +18,9 @@ export type Settings = Record<string, Dish | null>;
 
 export const traySlots = ["tray", "tray-left", "tray-right"];
 
+// Only this counter participates in the room server's shared dish inventory.
+export const sharedCounter = "bar-counter";
+
 // Keep abandoned servings on the tray in arrival order. Refill its front
 // three places from the same bounded room inventory as guests collect them.
 export function leaveOrder(settings: Settings, order: Order): Settings {
@@ -67,7 +70,7 @@ export type Transfer =
   | { type: "take_order"; owner: string; id: string };
 
 export function readyOrder(order?: Order | null) {
-  return order?.source === "bar-counter" && !order.direct && order.phase === "ready" && menu.has(order.item) ? order : null;
+  return order?.source === sharedCounter && !order.direct && order.phase === "ready" && menu.has(order.item) ? order : null;
 }
 
 // The client checks the exact plate. Use the furniture footprint here

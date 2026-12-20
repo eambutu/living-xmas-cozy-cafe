@@ -21,6 +21,10 @@ function collider(shape: Footprint) {
   };
 }
 
+export function toWorld([x, y, z]: Vec3, local: Vec3): Vec3 {
+  return [x + local[0], y + local[1], z + local[2]];
+}
+
 export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]) {
   const obstacles = (room.colliders ?? room.obstacles ?? []).map(collider);
   const seats: Seat[] = [...(room.seats ?? [])];
@@ -37,11 +41,11 @@ export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]
         x: x + seat.x,
         z: z + seat.z,
         height: y + seat.height,
-        lookTarget: seat.lookTarget && [x + seat.lookTarget[0], y + seat.lookTarget[1], z + seat.lookTarget[2]],
+        lookTarget: seat.lookTarget && toWorld(item.position, seat.lookTarget),
       });
     }
   }
-  return { bounds: room.bounds, obstacles, seats };
+  return { room, bounds: room.bounds, obstacles, seats };
 }
 
 export type Floor = ReturnType<typeof buildFloor>;
