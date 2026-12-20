@@ -42,13 +42,13 @@ test("idle prompts fade after seven seconds but keep the halo and E, and return 
   await page.setViewportSize({ width: 800, height: 450 });
   await page.clock.install();
   const world = await visit(page, [-7.12, 0, 7.3]);
+  await expect.poll(() => haloOpacity(page, "cafe-cat"), { timeout: 15_000 }).toBe(1);
   // Drive WebGL frames explicitly while native opacity transitions run in real time.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   await page.clock.fastForward(500);
   const canvas = world.locator("canvas");
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   const opacity = (value: "0" | "1") => expect(pet).toHaveCSS("opacity", value, { timeout: 15_000 });
-  await expect.poll(() => haloOpacity(page, "cafe-cat")).toBe(1);
   // Shader compilation can outlast the first countdown. Measure from hover leave below.
   await page.clock.fastForward(7000);
   await opacity("0");
