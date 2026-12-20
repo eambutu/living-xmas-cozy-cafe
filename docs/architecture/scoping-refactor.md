@@ -215,8 +215,8 @@ party/
     activities.ts          # set_activity, seat-bound activity persistence across reconnects
     hearth.ts              # stoke, tavern hearth SQLite load/save (uses party/hearth.ts)
     candles.ts             # candle, wick rate limit & lighter idle return (uses party/candles.ts)
-    emotes.ts              # ns_event validation & cooldown for EMOTE_NAMESPACE (plus future chat action lines)
-    namespace.ts           # generic ns_event & ns_state_set (quota, overheadLightsOn cooldown, persistence)
+    emotes.ts              # EMOTE_NAMESPACE hook registered on namespace.ts (emote cooldown + future chat action lines)
+    namespace.ts           # owns ns_event & ns_state_set (shared rate limit, quota, overheadLightsOn, persistence) + per-namespace hook registry
   handlers/world/
     directory.ts           # presence ticket verification, directory/present/left, roomClosed handoff
     dm.ts                  # dm, dm_failed, inbox/send rate limits
@@ -250,7 +250,9 @@ export interface RoomFeatureHandler {
 }
 ```
 
-Each handler owns its own private per-room state (e.g., `servings.ts` owns `settings`, `barista`, `prep`, `carried`, `departed`; `candles.ts` owns `candles`, `lighterReturn`; `chat.ts` owns `recentChat`, `lastChatAt`) instantiated per `CozyRoomServer` instance via a factory `createServingsHandler()`. `CozyRoomServer` simply instantiates the static handler list in its constructor, builds a `Map<ClientMessage["type"], RoomFeatureHandler>` once, and delegates `onStart`, `onMessage`, `onClose`, and `onAlarm`.
+Each handler owns its own private per-room state (e.g., `servings.ts` owns `settings`, `barista`, `prep`, `carried`, `departed`; `candles.ts` owns `candles`, `lighterReturn`; `chat.ts` owns `recentChat`, `lastChatAt`) instantiated per `CozyRoomServer` instance via a factory `createServingsHandler()`. `CozyRoomServer` simply instantiates the static handler list in its constructor, builds a `Map<ClientMessage["type"], RoomFeatureHandler>` once (rejecting duplicate top-level `type` keys), and delegates `onStart`, `onMessage`, `onClose`, and `onAlarm`.
+
+For features that ride on `ns_event` (such as `emotes.ts` for `EMOTE_NAMESPACE`), `namespace.ts` remains the sole top-level handler for `ns_event` and `ns_state_set`—so it always enforces the shared event rate limit and payload bounds first—and delegates namespace-specific checks (like `EMOTE_COOLDOWN_MS`) to hooks registered via `registerNamespaceEventHook(namespace, hook)`. This preserves both the duplicate-type guard in `createDispatcher()` and the exact rate-limit + emote-cooldown ordering in `party/room.ts`.
 
 **Cloudflare Worker & Durable Object compatibility**:
 - `wrangler.toml` stays completely unchanged (`main = "party/room.ts"`, `CozyRoomServer` and `WorldServer` exported from `party/room.ts`, migrations `v1`/`v2` untouched).
@@ -275,7 +277,7 @@ Aligning with [#131](https://github.com/eambutu/living-xmas-cozy-cafe/issues/131
 | **Presence & Avatars** | `features/presence/` (`PresenceProvider`, `useLocalPlayer`, `useLookAround`, `reloadSnapshot`, `PlayerAvatar`, `avatars/`) | `handlers/presence.ts`, `protocol/presence.ts` | `presence.spec.ts`, `avatars.spec.ts`, `outfits.spec.ts`, `camera.spec.ts`, `rate-limits.spec.ts` |
 | **Tavern Props (Hearth & Candles)** | `features/tavern-props/` (`TavernPropsProvider`, `candleTargets.ts`) | `handlers/hearth.ts`, `handlers/candles.ts`, `hearth.ts`, `candles.ts` | `candles.spec.ts`, `lighting.spec.ts`, `interactions.spec.ts` |
 | **Notifications & Audio** | `features/notifications/` (`NotificationsProvider`, `usePings`, `useBrowserNotifications`, `useTavernAudio`, `soundEffects.ts`) | — | `notifications.spec.ts`, `chimes.spec.ts`, `soundscape.spec.ts` |
-| **Vinyl Controls** | `features/vinyl/` (`VinylPlayer`, `NowPlaying`) | — | `vinyl.spec.ts`, `soundscape.spec.ts` |
+| **Vinyl Controls** | `features/vinyl/` (`VinylPlayer`, `NowPlaying`), `src/sdk/vinyl/**` | — | `vinyl.spec.ts`, `soundscape.spec.ts` |
 | **World Clock & Room Menu** | `features/world-clock/` (`WorldTime`), `features/room-menu/` (`RoomMenu`) | — | `world-clock.spec.ts`, `hud.spec.ts`, `room-switch.spec.ts` |
 | **Live Update** | `features/live-update/` (`useLiveVersion`, `LiveUpdateBanner`) | — | `live-update.spec.ts` |
 | **Room State / Namespace** | — | `handlers/namespace.ts`, `protocol/namespace.ts` | `room-state.spec.ts`, `lighting.spec.ts`, `rate-limits.spec.ts` |
@@ -285,7 +287,7 @@ Aligning with [#131](https://github.com/eambutu/living-xmas-cozy-cafe/issues/131
 - `src/core/hud/HudShell.tsx`, `src/core/hud/slots.ts`
 - `src/core/WorldCanvas.tsx`, `src/core/LocalPlayerController.tsx`, `src/core/WorldTargets.tsx`, `src/core/interactions.ts`
 - `party/room.ts`, `party/world-server.ts`, `party/dispatch.ts`, `party/storage.ts`, `party/protocol/common.ts`
-- `src/sdk/index.ts`, `tests/world.ts`, `tests/fixtures/**`, `playwright.config.ts`, `scripts/run-smoke-shard.mjs`, `package.json`, `pnpm-lock.yaml`, `tests/spec-map.json`
+- `src/sdk/index.ts`, `src/sdk/types.ts`, `src/sdk/menu.css`, `tests/world.ts`, `tests/fixtures/**`, `playwright.config.ts`, `scripts/run-smoke-shard.mjs`, `package.json`, `pnpm-lock.yaml`, `tests/spec-map.json`
 
 ---
 
@@ -362,25 +364,23 @@ Replaying the **last 30 commits on `main`** against #131's selective CI rules be
 
 | Metric | Before refactor (with #131 only) | After scoping refactor | Delta |
 | --- | ---: | ---: | --- |
-| PRs hitting selective CI (1–2 shards) | **8 / 30 (26.7%)** | **17–18 / 30 (~57–60%)** | **+30–33 pp (>2× hit-rate)** |
-| PRs triggering full 8-shard fallback | 22 / 30 (73.3%) | 12–13 / 30 (~40–43%) | −10 full runs per 30 PRs |
+| PRs hitting selective CI (1–2 shards) | **8 / 30 (26.7%)** | **16 / 30 (53.3%)** | **+26.7 pp (2.0× hit-rate)** |
+| PRs triggering full 8-shard fallback | 22 / 30 (73.3%) | 14 / 30 (46.7%) | −8 full runs per 30 PRs |
 | Estimated browser runner-time per selective PR | ~49.8 min (8 shards) when falling back | **~3–8 min (1–2 shards)** | **−84% to −94%** per converted PR |
-| Estimated total PR CI browser runner-time (30-PR window) | ~1,130 runner-min | **~660–710 runner-min** | **−37% to −42% total runner usage** |
+| Estimated total PR CI browser runner-time (30-PR window) | ~1,135 runner-min | **~750–800 runner-min** | **−30% to −34% total runner usage** |
 | PR feedback latency (converted feature PRs) | ~8–10 min (8-shard tail + queue) | **~3–5 min (1–2 shards)** | **~2× faster feedback** |
 
 *Concrete examples from the last 30 commits that convert from full 8-shard fallback to 1–2 shard selective runs*:
-- `#110` café stickers → `stickers.spec.ts` + core (`smoke`, `floor`)
-- `#120` seated activity reconnect persistence → `activities.spec.ts` + core
+- `#120` seated activity reconnect persistence → `activities.spec.ts` + core (`smoke`, `floor`)
 - `#115` persistent follow mode & guest card → `follow.spec.ts`, `participants.spec.ts`, `hud.spec.ts` + core
-- `#112` tap-to-walk & floating joystick → `mobile-controls.spec.ts`, `floor.spec.ts`, `smoke.spec.ts`
+- `#112` tap-to-walk & floating joystick → `mobile-controls.spec.ts`, `floor.spec.ts`, `camera.spec.ts`, `smoke.spec.ts`
 - `#108` Enter to toggle spatial chat focus → `hud.spec.ts` + core
 - `#78` authoritative tavern serving/orders/barista → `serving.spec.ts`, `stations.spec.ts`, `tavern-authority.spec.ts`, `trot.spec.ts` + core
-- `#75` personal music volume sync → `vinyl.spec.ts`, `hud.spec.ts`, `soundscape.spec.ts` + core
 - `#65` move/join/profile relay throttling → `rate-limits.spec.ts`, `presence.spec.ts`, `trot.spec.ts` + core
 - `#77` room title pill menu toggle → `hud.spec.ts`, `room-switch.spec.ts` + core
 - `#61` background chimes & browser notifications → `notifications.spec.ts`, `chimes.spec.ts`, `hud.spec.ts` + core
 
-Genuinely global changes (`#103` heartbeat/eviction, `#71` sandbox hardening, `#72` room routing, `#121`/`#125` CI config, `#107`/`#79` new `@sdk` exports) **correctly stay on full 8-shard fallback**.
+Changes that touch shared SDK or global infrastructure (`#110` edited shared `src/sdk/types.ts`, `#75` edited shared `src/sdk/menu.css`, `#103` heartbeat/eviction, `#71` sandbox hardening, `#72` room routing, `#121`/`#125` CI config, `#107`/`#79` new `@sdk` exports) **correctly stay on full 8-shard fallback** under the fail-safe rule (while pure `src/sdk/vinyl/**` edits without shared CSS changes run selectively).
 
 ### Merge-Conflict Reduction
 
