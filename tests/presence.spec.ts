@@ -11,6 +11,7 @@ test("mentions match whole names, prefer the longest match and ping duplicate na
   });
   expect(resolveMentions("hello@jun.com @Juniper @Jun-2", guests)).toBeUndefined();
   expect(resolveMentions("@ΟΣ", [{ id: "4", name: "οσ" }])?.mentionedIds).toEqual(["4"]);
+  expect(resolveMentions("@α\u0345\u0301", [{ id: "8", name: "ᾴ" }])?.mentionedIds).toEqual(["8"]);
   expect(resolveMentions("@STRASSE!", [{ id: "6", name: "Straße" }])).toEqual({
     mentions: [{ start: 0, end: 8 }], mentionedIds: ["6"],
   });

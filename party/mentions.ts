@@ -5,8 +5,9 @@ export const mentionStarts = /(?<![\p{L}\p{M}\p{N}_@])@/gu;
 // Lowercase first for capital ẞ, then uppercase to expand ß and unify both
 // Greek sigmas. Keep dotless ı distinct from I in locale-independent chat.
 export function foldName(name: string) {
-  // Decompose accents so a prefix still matches while its mark is being typed.
-  return name.toLowerCase().replace(/[^ı]+/gu, (part) => part.toUpperCase()).normalize("NFD");
+  // Order combining marks before expanding any of them into letters.
+  const decomposed = name.normalize("NFD").toLowerCase();
+  return decomposed.replace(/[^ı]+/gu, (part) => part.toUpperCase()).normalize("NFD");
 }
 
 // Match whole guest names, including spaces and punctuation. Prefer the
