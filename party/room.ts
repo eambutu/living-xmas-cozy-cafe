@@ -793,7 +793,10 @@ export class CozyRoomServer extends Server<Env> {
             (player.activity ?? null) === msg.activity ||
             (msg.activity !== null && !isActivity(msg.activity)) || !this.checkEventRateLimit(sender.id)) return;
         const result = prepareActivity(this.settings, player, msg.activity);
-        if (!result || (msg.activity && this.candles.holder === sender.id)) return;
+        if (!result || (msg.activity && this.candles.holder === sender.id)) {
+          if (msg.activity !== null) this.send(sender, { type: "player_updated", player });
+          return;
+        }
         // Reserve the center in the same turn as moving the original dish.
         player.activity = msg.activity;
         this.settings = result.settings;
