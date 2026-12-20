@@ -78,13 +78,14 @@ function WalkDestinationMarker() {
   );
 }
 
-function isVisibleHit(object: THREE.Object3D) {
+function isSolidHit(object: THREE.Object3D) {
+  if (!(object as THREE.Mesh).isMesh) return false;
   for (let current: THREE.Object3D | null = object; current; current = current.parent) {
     if (!current.visible) return false;
   }
   const material = (object as THREE.Mesh).material;
-  if (Array.isArray(material)) return material.some((item) => item.visible);
-  return material ? material.visible : true;
+  const solid = (item: THREE.Material) => item.visible && item.depthWrite && (!item.transparent || item.opacity > 0.25);
+  return Array.isArray(material) ? material.some(solid) : !!material && solid(material);
 }
 
 export function LocalPlayerController() {
@@ -119,7 +120,7 @@ export function LocalPlayerController() {
       );
       raycaster.setFromCamera(pointerNdc, camera);
       const floorY = activeRoom.spawnPosition[1];
-      const hit = raycaster.intersectObjects(scene.children, true).find((item) => isVisibleHit(item.object));
+      const hit = raycaster.intersectObjects(scene.children, true).find((item) => isSolidHit(item.object));
       if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return;
       walkToFloor([hit.point.x, floorY, hit.point.z]);
     },
