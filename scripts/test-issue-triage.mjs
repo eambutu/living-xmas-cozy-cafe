@@ -102,6 +102,13 @@ run("inferIssueLabels preserves existing maintainer/Devin status and area labels
     existingLabels: ["status:queued", "area:social"],
   });
   assert.deepEqual(queuedLabels, ["roadmap"]);
+
+  const intakeLabels = inferIssueLabels({
+    title: "Visitor intake idea",
+    body: "Add a fireplace cat",
+    existingLabels: ["intake"],
+  });
+  assert.deepEqual(intakeLabels, []);
 });
 
 run("inferIssueLabels only ever emits allowlisted labels even on adversarial input", () => {

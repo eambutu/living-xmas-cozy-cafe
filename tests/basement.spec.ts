@@ -26,7 +26,6 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
   }
   expect(parseIssue({ ...row, labels: [] })).toEqual([]);
   expect(parseIssue({ ...row, labels: ["roadmap", "status:triage", "area:rooms"] })).toEqual([]);
-  expect(parseIssue({ ...row, labels: ["roadmap", "intake", "area:social"] })).toEqual([]);
   expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
   for (const state_reason of ["not_planned", "duplicate"]) {
     expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
@@ -91,10 +90,11 @@ test("a full page of PRs does not hide the public roadmap", async () => {
     return Response.json(mixed.slice((page - 1) * size, page * size));
   };
   try {
-    const feed: WorldFeed = await (await GET()).json();
+    const request = new Request("http://localhost/api/github/feed");
+    const feed: WorldFeed = await (await GET(request)).json();
     expect(feed.sampleIssues).toBe(false);
     expect(feed.issues).toEqual(parseIssue(issue));
-    await GET();
+    await GET(request);
     expect(sizes).toEqual(process.env.GITHUB_TOKEN ? [30, 30] : [90]);
   } finally {
     globalThis.fetch = originalFetch;

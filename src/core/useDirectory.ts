@@ -115,7 +115,12 @@ export function useDirectory(
           break;
       }
     });
+    const onPageHide = () => {
+      if (socket.current === world) world.close(1000);
+    };
+    window.addEventListener("pagehide", onPageHide);
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       socket.current = null;
       world.close();
       clear();

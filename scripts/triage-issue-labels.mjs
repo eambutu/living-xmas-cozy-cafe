@@ -252,6 +252,9 @@ function normalizeExistingLabels(existingLabels) {
  */
 export function inferIssueLabels({ title = "", body = "", existingLabels = [] } = {}) {
   const existing = normalizeExistingLabels(existingLabels);
+  // Leave visitor-submitted intake issues on the dedicated AI Triage queue.
+  if (existing.has("intake")) return [];
+
   const toAdd = [];
 
   if (!existing.has("roadmap")) {
