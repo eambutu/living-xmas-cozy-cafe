@@ -132,7 +132,9 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
   await drag(page, x, y, 180, 0);
   await page.waitForFunction(() => window.cafeCamera.rotation.y > 0.13);
   await expect(stand).toBeHidden();
-  await page.mouse.dblclick(40, 360);
+  // The left edge sweeps over the reading nook as the pan settles.
+  const aisle = await project(page, [0, 0, 0]);
+  await page.mouse.dblclick(aisle.x, aisle.y);
   await page.waitForFunction(() => Math.abs(window.cafeCamera.rotation.y) < 0.001);
   await drag(page, x, y, 5, 0);
   await expect(stand).toBeVisible();
