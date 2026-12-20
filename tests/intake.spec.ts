@@ -242,17 +242,26 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     for (const guest of guests) {
       expect(await guest.evaluate(() => window.cafeScene.getObjectByName("idea-intake:pulse")?.visible)).toBe(false);
     }
-    await page.getByRole("button", { name: "Send to the factory" }).click();
+    // Watch both renderers before submitting. On software WebGL the confirmation
+    // checks can finish after the leading spark has already reached the feed.
+    const watchPulse = (guest: Page) => guest.waitForFunction(() => {
+      const surge = window.cafeScene.getObjectByName("idea-intake:pulse");
+      if (!surge?.visible) return false;
+      const trail = surge.children[0] as import("three").InstancedMesh;
+      const matrices = trail.instanceMatrix.array;
+      // A lit spark (nonzero scale) has rounded the bend toward the hologram.
+      for (let offset = 0; offset < matrices.length; offset += 16) {
+        if (matrices[offset] > 0 && matrices[offset + 12] > 0.6) return true;
+      }
+      return false;
+    });
+    await Promise.all([
+      watchPulse(page).then(() => page.screenshot({ path: "smoke-screenshots/intake-pulse.png" })),
+      watchPulse(mobile),
+      page.getByRole("button", { name: "Send to the factory" }).click(),
+    ]);
     await expect(page.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", repoUrl + "/issues/123");
     await expectFit(page);
-    await Promise.all(guests.map(guest => guest.waitForFunction(() =>
-      window.cafeScene.getObjectByName("idea-intake:pulse")?.visible)));
-    await page.waitForFunction(() => {
-      const surge = window.cafeScene.getObjectByName("idea-intake:pulse")!;
-      const trail = surge.children[0] as import("three").InstancedMesh;
-      return trail.instanceMatrix.array[12] > 0.6;
-    });
-    await page.screenshot({ path: "smoke-screenshots/intake-pulse.png" });
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-intake:pulse")?.visible);
   } finally {
     await worker.stop();
