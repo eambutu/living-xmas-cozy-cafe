@@ -7,6 +7,9 @@ export type Vec3 = [number, number, number];
 
 export const TAP_COOLDOWN_MS = 5000;
 export const LOOK_INTERVAL_MS = 100;
+// Relay each guest's movement and profile edits at most this often.
+export const PLAYER_RELAY_INTERVAL_MS = 50;
+export const JOIN_COOLDOWN_MS = 1000;
 
 // Whole degrees relative to the body's forward axis. Positive pitch looks down.
 export interface HeadLook {

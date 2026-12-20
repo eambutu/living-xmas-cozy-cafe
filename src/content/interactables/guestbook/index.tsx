@@ -5,8 +5,9 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineInteractable,
-  INITIAL_GUESTBOOK, MAX_ENTRIES, MAX_NAME_LENGTH, MAX_MESSAGE_LENGTH,
-  guestbookAuthorId, sanitizeEntries, type GuestbookEntry, type GuestbookState,
+  INITIAL_GUESTBOOK, MAX_NAME_LENGTH, MAX_MESSAGE_LENGTH,
+  appendGuestbookEntry, guestbookAuthorId, guestbookSigningError, sanitizeEntries,
+  type GuestbookState,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
@@ -21,63 +22,7 @@ import styles from "./book.module.css";
 
 const NAMESPACE = "guestbook";
 const STATE_KEY = "entries";
-const MAX_ENTRIES_PER_VISITOR = 3;
-const SIGN_COOLDOWN_MS = 15_000;
 const REMOTE_REFRESH_MIN_INTERVAL_MS = 3_000;
-/** Stay well below the 16 KB /api/state payload limit even with multi-byte UTF-8. */
-const MAX_PAYLOAD_BYTES = 12 * 1024;
-
-function isSameVisitor(
-  entry: GuestbookEntry,
-  authorId: string,
-  normalizedName: string,
-): boolean {
-  if (entry.authorId) return entry.authorId === authorId;
-  return entry.name.trim().toLowerCase() === normalizedName;
-}
-
-function signingError(entry: GuestbookEntry & { authorId: string }, pages: GuestbookEntry[]) {
-  const name = entry.name.trim().toLowerCase();
-  const latest = pages.find(page => isSameVisitor(page, entry.authorId, name));
-  if (!latest) return;
-  const elapsed = entry.timestamp - latest.timestamp;
-  if (elapsed < SIGN_COOLDOWN_MS) {
-    const seconds = Math.ceil((SIGN_COOLDOWN_MS - elapsed) / 1000);
-    return `Please wait ${seconds}s before signing again so everyone has space.`;
-  }
-  if (latest.message.trim().toLowerCase() === entry.message.toLowerCase() &&
-      JSON.stringify(latest.strokes ?? []) === JSON.stringify(entry.strokes ?? [])) {
-    return "You already left that exact note in the guestbook.";
-  }
-}
-
-function appendEntry(
-  entry: GuestbookEntry & { authorId: string },
-  previous: GuestbookEntry[],
-  totalSigned: number,
-): GuestbookState | null {
-  const encoder = new TextEncoder();
-  const byteLength = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
-  const normalizedName = entry.name.trim().toLowerCase();
-  const entries: GuestbookEntry[] = [];
-  // Reserve half the space after the SDK envelope for other guests.
-  let available = MAX_PAYLOAD_BYTES - byteLength({ value: { entries, totalSigned } });
-  let visitorBytes = Math.floor(available / 2);
-  let visitorPages = MAX_ENTRIES_PER_VISITOR;
-  for (const candidate of [entry, ...previous]) {
-    if (entries.length >= MAX_ENTRIES) break;
-    const bytes = byteLength(candidate) + 1; // Include a separating comma.
-    if (bytes > available) continue;
-    if (isSameVisitor(candidate, entry.authorId, normalizedName)) {
-      if (!visitorPages || bytes > visitorBytes) continue;
-      visitorPages--;
-      visitorBytes -= bytes;
-    }
-    entries.push(candidate);
-    available -= bytes;
-  }
-  return entries[0] === entry ? { entries, totalSigned } : null;
-}
 
 function formatTimestamp(timestamp: number): string {
   try {
@@ -341,12 +286,12 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       timestamp: now,
     };
 
-    const error = signingError(nextEntry, entries);
+    const error = guestbookSigningError(nextEntry, entries);
     if (error) {
       setSubmitError(error);
       return;
     }
-    const nextState = appendEntry(nextEntry, entries, totalSigned + 1);
+    const nextState = appendGuestbookEntry(nextEntry, entries, totalSigned + 1);
 
     if (!nextState) {
       setSubmitError("This page is too large. Try a shorter note or fewer strokes.");
@@ -362,11 +307,11 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
     const saved = await guestbook.save((current) => {
       const pages = sanitizeEntries(current?.entries);
       if (pages.some(page => page.id === nextEntry.id)) return current;
-      const conflict = signingError(nextEntry, pages);
+      const conflict = guestbookSigningError(nextEntry, pages);
       if (conflict) throw new Error(conflict);
       const count = Number.isSafeInteger(current?.totalSigned)
         ? Math.max(current.totalSigned, pages.length) : pages.length;
-      const merged = appendEntry(nextEntry, pages, count + 1);
+      const merged = appendGuestbookEntry(nextEntry, pages, count + 1);
       if (!merged) throw new Error("Page too large");
       return merged;
     });

@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import type { Vec3 } from "./types";
 import { paint, usePainting } from "./painting";
 import { OverheadPower, useCafeStyle, type CafeStyle } from "./style";
+import { useWorldClock } from "./worldClock";
 
 const shapes = {
   box: () => new THREE.BoxGeometry(),
@@ -115,12 +116,14 @@ export class Model {
   }
 }
 
-export function Scenery({ build, shadows = true, overhead = false }: {
+export function Scenery({ build, shadows = true, overhead = false, outdoor = false }: {
   build: (model: Model) => void;
   shadows?: boolean;
   overhead?: boolean;
+  outdoor?: boolean;
 }) {
   const style = useCafeStyle();
+  const world = useWorldClock();
   const power = useContext(OverheadPower);
   const fade = usePainting(falloff);
   const batches = useMemo(() => {
@@ -156,20 +159,28 @@ export function Scenery({ build, shadows = true, overhead = false }: {
   const transform = useMemo(() => new THREE.Matrix4(), []);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
+    const { daylight, golden, dawn } = world.current;
+    const daylightFill = daylight * (1 - 0.7 * (golden + dawn));
     for (const { shape, batch, parts } of batches) {
+      if (outdoor && shape !== "steam") {
+        if (shape === "haze") batch.material.opacity = 0.62 * (1 - daylightFill);
+        else if (shape === "glow") batch.material.color.setRGB(1, 0.83 + 0.17 * daylightFill, 0.7 + 0.3 * daylightFill);
+        else batch.material.color.setRGB(0.31 + 0.69 * daylight, 0.5 + 0.5 * daylight, 1);
+        continue;
+      }
       if (overhead) {
         const watts = power.current;
         // The filament loses its blue and green first, leaving amber
         // under the ribbing before the shade settles into cool glass.
         if (shape === "bulb") {
-          const glass = style === "morning" ? 0.39 : 0.073;
+          const glass = 0.073 + 0.317 * daylightFill;
           batch.material.color.setRGB(
             glass + (1 - glass) * watts,
             glass + (1 - glass) * watts ** 2,
             2 * glass + (1 - 2 * glass) * watts ** 3,
           );
         }
-        if (shape === "haze") batch.material.opacity = 0.52 * watts;
+        if (shape === "haze") batch.material.opacity = (0.52 - 0.32 * daylightFill) * watts;
         continue;
       }
       if (shape !== "steam" && shape !== "flame" && !(shape === "haze" && style === "holiday")) continue;
