@@ -11,7 +11,7 @@ import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
 import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
-import { useVinyl } from "@/sdk/vinyl/player";
+import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
@@ -44,7 +44,7 @@ function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
         value={time ?? "live"}
         onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
       >
-        <option value="live">Live Cycle (24m)</option>
+        <option value="live">Live (Chicago CT)</option>
         {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
         {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
       </select>
@@ -193,6 +193,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
               toggle={() => setSoundMuted(!soundMuted)}
             />
+            <MusicVolumeSlider />
             <MenuSwitch label="Browser Notifications" {...notifications} />
             {activeRoom.slug === "tavern" && (
               <label className="menu-row flex-wrap justify-between">
@@ -222,7 +223,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               <dt>F</dt><dd>Pick up, sip or eat</dd>
               <dt>R</dt><dd>Start or put away your seated activity</dd>
               <dt>Space</dt><dd>Stand up</dd>
-              <dt>/</dt><dd>Focus chat</dd>
+              <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>
@@ -251,7 +252,8 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
 
 function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
-  const { record, source, listening, soundMuted, updatePrefs } = useVinyl();
+  const { record, source, listening, soundMuted, musicVolume, updatePrefs } = useVinyl();
+  const percent = Math.round(musicVolume * 100);
   // YouTube's native controls can pause the local video independently.
   const caption = source === "youtube" ? "Room platter" : "Now playing";
   const action = listening ? "Mute record player" : "Unmute record player";
@@ -279,7 +281,7 @@ function NowPlaying() {
         </span>
         <span className="min-w-0">
           <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {listening ? caption : "Muted"}
+            {listening ? caption : "Muted"} · {percent}%
           </span>
           <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
         </span>
@@ -287,14 +289,16 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action}
+        title={`${soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
       >
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
-          {listening ? <path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" /> : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
+          {listening && percent > 0 ? (
+            <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
+          ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
         </svg>
       </button>
     </div>
@@ -349,9 +353,11 @@ export function HudOverlay(props: StyleControl) {
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
-    sendChat(chatInput);
-    setChatInput("");
+    if (chatInput.trim()) {
+      sendChat(chatInput);
+      setChatInput("");
+    }
+    chatField.current?.blur();
   };
 
   return (
@@ -511,7 +517,7 @@ export function HudOverlay(props: StyleControl) {
       <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3">
         <PlayerActions chatField={chatField} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
-        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:100px]"}`}>
+        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
           {spatialChat.length > 0 && (
             <div
               ref={chatLog}
