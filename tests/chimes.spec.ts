@@ -4,6 +4,10 @@ import type { PlayerState, ServerMessage, SpatialChatMessage } from "../party/pr
 test("only new arrivals and audible remote chat ring the unlocked chimes", async ({ page }) => {
   test.setTimeout(90_000);
   let connection: WebSocketRoute;
+  let directory: WebSocketRoute;
+  await page.routeWebSocket("**/parties/world-server/**", (socket) => {
+    directory = socket;
+  });
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
     connection = socket;
   });
@@ -82,4 +86,36 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   send({ type: "player_joined", player: { ...guest, id: "moss" } });
   await expect(page.getByTestId("guest-count")).toHaveText("6 guests");
   expect(await notes()).toEqual(burst);
+
+  await page.getByRole("switch", { name: "Notification chimes" }).click();
+  const tavern = connection;
+  await page.getByRole("button", { name: "Backroom Arcade" }).click();
+  await expect.poll(() => connection !== tavern, { timeout: 15_000 }).toBe(true);
+  await setAudioTime(3);
+  const afterDoor = await notes();
+  send({ type: "welcome", selfId: "me", players: { jun: guest }, recentChat: [chat], roomState: {} });
+  send({ type: "player_joined", player: guest });
+  send({ type: "chat", message: chat });
+  send({ type: "presence", roomSlug: "arcade", playerId: "me", token: "test" });
+  await expect.poll(() => !!directory).toBe(true);
+  expect(await notes()).toEqual(afterDoor);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  send({ type: "player_joined", player: { ...guest, id: "birch" } });
+  send({ type: "chat", message: { ...chat, id: "hidden" } });
+  await expect.poll(notes).toEqual([...afterDoor, ...both]);
+  await setAudioTime(4);
+  send({ type: "player_joined", player: { ...guest, id: "aspen" } });
+  send({ type: "chat", message: { ...chat, id: "hidden-burst", text: "Still chatting", timestamp: Date.now() } });
+  await expect(page.getByRole("log")).toContainText("Still chatting");
+  expect(await notes()).toEqual([...afterDoor, ...both]);
+  // The room's quiet gap must not mask an incoming private reply.
+  directory.send(JSON.stringify({ type: "directory", selfId: "mine", guests: [] }));
+  directory.send(JSON.stringify({
+    type: "dm", message: { id: "private", senderId: "jun", recipientId: "mine", text: "Hi" },
+  }));
+  await expect.poll(notes).toEqual([...afterDoor, ...both, ...both.slice(3)]);
 });

@@ -1,6 +1,6 @@
 # Living Xmas Cozy Cafe
 
-**Try it live:** **[living-xmas-cozy-cafe.vercel.app](https://living-xmas-cozy-cafe.vercel.app)**
+**Try it live:** **[cozytavern.club](https://cozytavern.club)**
 
 A cozy, multiplayer 3D winter cafe and open social experiment—**"Vercel for virtual worlds."** Drop in to hang out, chat spatially with nearby guests, or hop behind the bar counter to serve hot cocoa. Then point any coding agent (**Devin, Claude Code, Cursor, Codex, etc.**) at this repo, open a PR with a new 3D room, interactable, or micro-interaction, and watch it pass automated CI guardrails + Devin Review and deploy live to the world.
 
@@ -14,7 +14,7 @@ Every room and interactive prop lives in an isolated plugin folder under `src/co
 flowchart LR
     A["1. Open a PR\nAdd src/content/rooms/<slug>/\nor src/content/interactables/<slug>/"] --> B["2. CI Guardrails\nPath check, typecheck, ESLint,\nNext.js build & Playwright WebGL smoke"]
     B --> C["3. Devin Review\nCozy Vibe & Safety check\n+ Autoapprover (REVIEW.md)"]
-    C --> D["4. Merge & Auto-Deploy\nMerge to main -> Vercel deploys live at\nliving-xmas-cozy-cafe.vercel.app"]
+    C --> D["4. Merge & Auto-Deploy\nMerge to main -> Vercel deploys live at\ncozytavern.club"]
 ```
 
 - **Safe content PRs** touching only `src/content/rooms/**` or `src/content/interactables/**` are eligible for automated approval by Devin Review (`Cozy Vibe & Safety` + Autoapprover) once CI passes.
@@ -104,7 +104,7 @@ Copy `.env.example` to `.env.local` if you want to connect local dev to Supabase
 
 ## Architecture & Deployment
 
-- **Frontend & API (Vercel)**: Next.js 15 + React Three Fiber + Three.js + Tailwind CSS. Pushes to `main` deploy automatically to `https://living-xmas-cozy-cafe.vercel.app`. Configure `NEXT_PUBLIC_PARTYKIT_HOST` (your deployed Cloudflare Worker host, e.g. `living-xmas-cozy-cafe.<your-subdomain>.workers.dev`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `DISABLED_CONTENT_SLUGS`.
+- **Frontend & API (Vercel)**: Next.js 15 + React Three Fiber + Three.js + Tailwind CSS. Pushes to `main` deploy automatically to `https://cozytavern.club`. Configure `NEXT_PUBLIC_PARTYKIT_HOST` (your deployed Cloudflare Worker host, e.g. `living-xmas-cozy-cafe.<your-subdomain>.workers.dev`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `DISABLED_CONTENT_SLUGS`.
 - **Multiplayer (PartyServer / Cloudflare Workers & Durable Objects)**: `party/` and `wrangler.toml` run room presence, spatial chat, and namespaced live state/events. Add `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` to GitHub Actions secrets; pushes to `main` touching `party/` or `wrangler.toml` auto-deploy via `.github/workflows/deploy-partykit.yml` (`wrangler deploy`).
 - **Persistence (Supabase)**: Run `supabase/schema.sql` to back `/api/state/[namespace]/[key]` with durable JSON storage.
 - **Automated Review (Devin Review)**: Reads [`REVIEW.md`](./REVIEW.md), [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md), and [`CODEOWNERS`](./CODEOWNERS) directly from the repo to run `Cozy Vibe & Safety` checks and Autoapprover on safe community PRs.
