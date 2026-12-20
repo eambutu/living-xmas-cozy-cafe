@@ -37,8 +37,10 @@ interface ScoreEntry {
 function leaderboardName(value: string) {
   const name = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 24);
   const compact = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  // Match standalone words so a substring in a name like Ashita is safe.
+  const explicit = /(?:^|[^\p{L}])(?:nsfw|casino|porn|xxxsex|fuck|shit|bitch|nudes)(?:$|[^\p{L}])/iu;
   if (!name || /https?:|www\.|@|\.[a-z]{2,}\b/i.test(name) ||
-      /buynow|promocode|freecrypto|onlyfans|nsfw|casino|porn|xxxsex|fuck|shit|bitch|nudes/.test(compact)) {
+      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(name) || explicit.test(compact)) {
     return "Guest";
   }
   return name;
