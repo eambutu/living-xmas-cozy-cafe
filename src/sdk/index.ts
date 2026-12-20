@@ -9,6 +9,9 @@ import type {
 } from "./types";
 
 export * from "./types";
+export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
+export { useWorldFeed } from "./useWorldFeed";
+export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
@@ -61,6 +64,9 @@ export function useCozySfx() {
     playSoftChime: () => playSfx("brass"),
     playWoodTap: () => playSfx("wood"),
     playCoinBeep: () => playSfx("coin"),
+    playConsoleClick: () => playSfx("console"),
+    playHologram: () => playSfx("hologram"),
+    playVaultChime: () => playSfx("vault"),
   }), [playSfx]);
 }
 

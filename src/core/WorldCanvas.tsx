@@ -61,8 +61,13 @@ function TargetModel({ target }: { target: Target }) {
       return <Candle height={target.height} burning={target.burning} changedAt={candleTimes[target.wick]} />;
     case "lighter":
       return <LighterStand available={target.available} />;
-    case "portal":
+    case "portal": {
+      const Door = target.portal.Component;
+      if (Door) {
+        return <ModuleErrorBoundary moduleSlug={target.portal.id} mode="3d"><Door /></ModuleErrorBoundary>;
+      }
       return <PortalMarker targetExists={target.built} />;
+    }
     case "seat": {
       const { height, rotationY, backrest, Component } = target.seat;
       if (Component) {
@@ -172,11 +177,15 @@ function RoomLighting({ children, ambientColor, power }: {
   );
 }
 
+function CustomLighting({ children }: { children: React.ReactNode }) {
+  return children;
+}
+
 function SceneContent() {
   const { activeRoom } = useWorldContext();
   const lighting = useRoomLightingController();
   const RoomComp = activeRoom.Component;
-  const Lighting = activeRoom.slug === "tavern" ? TavernLighting : RoomLighting;
+  const Lighting = activeRoom.customLighting ? CustomLighting : activeRoom.slug === "tavern" ? TavernLighting : RoomLighting;
   const Textures = activeRoom.slug === "tavern" ? CandleTextures : React.Fragment;
   // Let the canvas connect its event target before Drei attaches the DOM labels.
   // Otherwise the first label can be lost when Html changes its portal target.
