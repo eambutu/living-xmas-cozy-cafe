@@ -20,6 +20,7 @@ import type {
   SpatialChatMessage,
   Vec3,
   WorldGuest,
+  WorldTicket,
 } from "../../party/protocol";
 import type {
   Consumable,
@@ -218,7 +219,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const [connected, setConnected] = useState(false);
   // Intentional room changes detach the old socket before close, keeping
   // the world session alive until the new room announces its player ID.
-  const [inWorld, setInWorld] = useState(false);
+  const [worldTicket, setWorldTicket] = useState<WorldTicket | null>(null);
   const [others, setOthers] = useState<Record<string, PlayerState>>({});
   const floor = useMemo(() => buildFloor(activeRoom, roomInteractables), [activeRoom, roomInteractables]);
   const consumables = useMemo(() => {
@@ -350,7 +351,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [patchLocal]);
 
   const { name, avatarId, outfit, color, hatColor } = selfPlayer;
-  const directory = useDirectory(getPartyHost(), inWorld, activeRoom.slug, selfPlayer, sounds);
+  const directory = useDirectory(getPartyHost(), worldTicket, sounds);
   const roomReady = room !== null;
   useEffect(() => {
     const previous = profile.current;
@@ -449,7 +450,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
-      setInWorld(false);
+      setWorldTicket(null);
       clockOffset = undefined;
       setConnected(false);
       if (!welcomed) return;
@@ -478,8 +479,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         case "serving_changed":
           receiveServing(msg);
           break;
+        case "presence":
+          setWorldTicket(msg);
+          break;
         case "welcome": {
-          setInWorld(true);
           resetSettings(msg.settings);
           patchLocal({ id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
           const guests = { ...msg.players };

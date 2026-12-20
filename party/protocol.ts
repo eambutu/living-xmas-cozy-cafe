@@ -63,8 +63,16 @@ export interface DirectMessage {
   text: string;
 }
 
+// Delivered privately to the joined socket, never part of PlayerState.
+export interface WorldTicket {
+  type: "presence";
+  roomSlug: string;
+  playerId: string;
+  token: string;
+}
+
 export type WorldRequest =
-  | { type: "presence"; guest: Omit<WorldGuest, "id"> }
+  | WorldTicket
   | { type: "dm"; recipientId: string; text: string };
 
 export type WorldEvent =
@@ -117,6 +125,7 @@ export type ClientMessage =
     };
 
 export type ServerMessage =
+  | WorldTicket
   | { type: "hearth_stoked"; hearth: Hearth }
   | {
       type: "serving_changed";

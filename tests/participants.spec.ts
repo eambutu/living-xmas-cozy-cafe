@@ -54,11 +54,16 @@ test("world guests, private delivery, unread badges and walks across and within 
   const jun = await browser.newPage({ viewport: { width: 560, height: 440 } });
   // A third guest listens directly on the wire, without a third WebGL scene.
   const observer = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/world-server/lobby`);
+  const roomSocket = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/arcade`);
   const invite = "Meet me by the arcade cabinets?";
   const reply = "Yes! I'll bring the cocoa.";
   const publicFrames: string[] = [];
   const moves: Extract<ClientMessage, { type: "move" }>[] = [];
   observer.addEventListener("message", (event) => publicFrames.push(String(event.data)));
+  roomSocket.addEventListener("message", (event) => {
+    if (JSON.parse(event.data).type === "presence") observer.send(event.data);
+    else publicFrames.push(event.data);
+  });
   for (const guest of [page, jun]) {
     guest.on("websocket", (socket) => {
       const room = socket.url().includes("/cozy-room-server/");
@@ -111,10 +116,10 @@ test("world guests, private delivery, unread badges and walks across and within 
     await expect(row(page, "Jun")).toContainText("Backroom Arcade");
     await page.keyboard.press("Escape");
 
-    observer.send(JSON.stringify({ type: "presence", guest: {
-      name: "Pip", playerId: "pip", roomSlug: "arcade", avatarId: "mochi-bunny",
+    roomSocket.send(JSON.stringify({
+      type: "join", name: "Pip", avatarId: "mochi-bunny", position: [3, 0, 2],
       color: "#ba6243", hatColor: "#97435a",
-    } }));
+    }));
     await expect(pill(page)).toHaveAccessibleName(/3 guests in world/);
     await pill(jun).click();
     await row(jun, "Maple").getByRole("button", { name: "DM" }).click();
@@ -147,6 +152,7 @@ test("world guests, private delivery, unread badges and walks across and within 
     await expect(pill(page)).toHaveAccessibleName(/Unread DM/);
     expect(await notes()).toEqual(before);
     observer.close();
+    roomSocket.close();
     await expect(pill(page)).toHaveAccessibleName(/2 guests in world/);
     await page.keyboard.down("a");
     await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -5);
@@ -164,6 +170,7 @@ test("world guests, private delivery, unread badges and walks across and within 
   } finally {
     await jun.close();
     observer.close();
+    roomSocket.close();
     await worker.stop();
   }
 });

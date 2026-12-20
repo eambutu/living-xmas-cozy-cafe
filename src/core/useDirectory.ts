@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
-import type { DirectMessage, PlayerState, WorldEvent, WorldGuest, WorldRequest } from "../../party/protocol";
+import type { DirectMessage, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
 import type { useTavernAudio } from "./useTavernAudio";
 
 interface Entry extends WorldGuest {
@@ -18,20 +18,19 @@ function send(socket: PartySocket, request: WorldRequest) {
 }
 
 export function useDirectory(
-  host: string, enabled: boolean, roomSlug: string, player: PlayerState, sounds: ReturnType<typeof useTavernAudio>,
+  host: string, ticket: WorldTicket | null, sounds: ReturnType<typeof useTavernAudio>,
 ) {
   const socket = useRef<PartySocket | null>(null);
   const [selfId, setSelfId] = useState<string>();
   const [guests, setGuests] = useState<Entry[]>([]);
-  const { id: playerId, name, avatarId, color, hatColor } = player;
-  const profile = useRef<WorldRequest | null>(null);
+  const enabled = !!ticket;
+  const latest = useRef<WorldTicket | null>(null);
 
   // Publish only appearance and room changes, never movement or room chat.
   useEffect(() => {
-    if (!enabled || playerId === "local-guest") return;
-    profile.current = { type: "presence", guest: { roomSlug, playerId, name, avatarId, color, hatColor } };
-    if (socket.current?.readyState === WebSocket.OPEN) send(socket.current, profile.current);
-  }, [enabled, roomSlug, playerId, name, avatarId, color, hatColor]);
+    latest.current = ticket;
+    if (ticket && socket.current?.readyState === WebSocket.OPEN) send(socket.current, ticket);
+  }, [ticket]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -44,7 +43,7 @@ export function useDirectory(
       setGuests([]);
     }
     world.addEventListener("open", () => {
-      if (socket.current === world && profile.current) send(world, profile.current);
+      if (socket.current === world && latest.current) send(world, latest.current);
     });
     world.addEventListener("close", () => {
       if (socket.current === world) clear();

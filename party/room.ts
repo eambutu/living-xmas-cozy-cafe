@@ -140,7 +140,8 @@ export interface Env {
   WorldServer: DurableObjectNamespace<WorldServer>;
 }
 
-type WorldConnection = Connection<{ id: string }>;
+type WorldConnection = Connection<{ id: string; revision: number }>;
+type RoomConnection = Connection<{ token: string }>;
 
 export class WorldServer extends Server<Env> {
   private guests = new Map<string, WorldGuest>();
@@ -156,14 +157,13 @@ export class WorldServer extends Server<Env> {
 
   onClose(socket: WorldConnection) {
     const id = socket.state?.id;
-    if (!id) return;
-    this.sockets.delete(id);
+    if (!id || !this.sockets.delete(id)) return;
     this.lastDM.delete(id);
     this.guests.delete(id);
     this.publish({ type: "left", id });
   }
 
-  onMessage(socket: WorldConnection, raw: WSMessage) {
+  async onMessage(socket: WorldConnection, raw: WSMessage) {
     if (typeof raw !== "string" || raw.length > 4096) return;
     let request: WorldRequest;
     try {
@@ -172,23 +172,21 @@ export class WorldServer extends Server<Env> {
       return;
     }
     if (request?.type === "presence") {
-      const profile = request.guest;
-      if (typeof profile?.roomSlug !== "string" || !NAMESPACE_RE.test(profile.roomSlug) ||
-          typeof profile.playerId !== "string" || !/^[\w-]{1,128}$/.test(profile.playerId)) return;
-      // PartySocket's connection ID is client-selected. Bind private delivery
-      // to a server-issued ID and the actual socket, never a supplied ID.
+      const { roomSlug, playerId, token } = request;
+      if (typeof roomSlug !== "string" || !NAMESPACE_RE.test(roomSlug) ||
+          typeof playerId !== "string" || typeof token !== "string" || token.length !== 36) return;
+      // Only the room can vouch for a player. A later room switch or close
+      // supersedes a lookup that's still in flight.
       const id = socket.state?.id ?? crypto.randomUUID();
-      const guest: WorldGuest = {
-        id, roomSlug: profile.roomSlug, playerId: profile.playerId,
-        name: sanitizeName(profile.name),
-        avatarId: resolveAvatar(profile.avatarId),
-        color: sanitizeColor(profile.color, "#c2410c"),
-        hatColor: sanitizeColor(profile.hatColor, "#b91c1c"),
-      };
+      const revision = (socket.state?.revision ?? 0) + 1;
+      socket.setState({ id, revision });
+      const room = this.env.CozyRoomServer.getByName(roomSlug);
+      const profile = await room.worldProfile(playerId, token);
+      if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
+      const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
       this.guests.set(id, guest);
       this.publish({ type: "present", guest });
-      if (!socket.state) {
-        socket.setState({ id });
+      if (!this.sockets.has(id)) {
         this.sockets.set(id, socket);
         socket.send(JSON.stringify({
           type: "directory", selfId: id, guests: [...this.guests.values()],
@@ -376,6 +374,25 @@ export class CozyRoomServer extends Server<Env> {
     });
   }
 
+  getConnectionTags(conn: Connection) {
+    if (this.getConnection(conn.id)) throw new Error("Room connection already in use");
+    return [];
+  }
+
+  worldProfile(playerId: string, token: string) {
+    const connection = this.getConnection<{ token: string }>(playerId);
+    const player = this.players.get(playerId);
+    if (!player || !connection?.state || connection.state.token !== token) return null;
+    const { name, avatarId, color, hatColor } = player;
+    return { name, avatarId, color, hatColor };
+  }
+
+  private announceProfile(conn: RoomConnection) {
+    const token = conn.state?.token ?? crypto.randomUUID();
+    conn.setState({ token });
+    this.send(conn, { type: "presence", roomSlug: this.name, playerId: conn.id, token });
+  }
+
   onConnect(conn: Connection) {
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) {
@@ -419,7 +436,7 @@ export class CozyRoomServer extends Server<Env> {
     this.eventWindow.delete(conn.id);
   }
 
-  async onMessage(sender: Connection, raw: WSMessage) {
+  async onMessage(sender: RoomConnection, raw: WSMessage) {
     if (typeof raw !== "string") {
       this.send(sender, {
         type: "error",
@@ -478,6 +495,7 @@ export class CozyRoomServer extends Server<Env> {
           joinedAt: Date.now(),
         };
         this.players.set(sender.id, player);
+        this.announceProfile(sender);
         this.broadcastMessage({ type: "player_joined", player });
         break;
       }
@@ -550,6 +568,7 @@ export class CozyRoomServer extends Server<Env> {
       case "update_profile": {
         const existing = this.players.get(sender.id);
         if (!existing) return;
+        const { name, avatarId } = existing;
         if (msg.avatarId !== undefined) {
           existing.avatarId = resolveAvatar(msg.avatarId);
         }
@@ -572,6 +591,7 @@ export class CozyRoomServer extends Server<Env> {
         if (msg.role !== undefined) {
           existing.role = sanitizeOptionalString(msg.role, 32);
         }
+        if (name !== existing.name || avatarId !== existing.avatarId) this.announceProfile(sender);
         this.broadcastMessage({ type: "player_updated", player: existing });
         break;
       }
