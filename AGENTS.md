@@ -22,7 +22,7 @@ Import everything from `@sdk` (never import from `@/core/*`):
 
 * `defineRoom({ slug, title, description, spawnPosition, bounds, colliders, seats, portals, Component })` — use the exported `RoomDefinition`, `RoomComponentProps`, `RoomBounds`, `Footprint`, `Seat`, `PortalDefinition` and `Vec3` types.
 * `defineInteractable({ slug, roomSlug, title, promptLabel, position, interactionRadius, Component, Overlay })`
-* `<RoomPropTarget id="bell" position={[1, 0, -2]} label="Ring bell" onInteract={playSoftChime}><Bell /></RoomPropTarget>` — wrap a local model at the room root for automatic brass halos, anchored prompts, E, Q and click/tap.
+* `<RoomPropTarget id="bell" position={[1, 0, -2]} label="Ring bell" onInteract={playSoftChime}><Bell /></RoomPropTarget>` — room components only. Wrap a local model at the room root for automatic brass halos, anchored prompts, E, Q and click/tap. Standalone interactables get their own target from `defineInteractable`.
 * `<WallLightSwitch position={[0, 1.84, -5]} />` and `useRoomLighting()` — room components only. The room owns its synced overhead switch, cooldown and shared dimmer for custom lights.
 * `useCozySfx()` — `playSwitchClick`, `playSoftChime`, `playWoodTap`, `playCoinBeep` respect the global mute setting and gesture unlock.
 * `MenuSheet`, `MenuRule`, `MenuTabs`, `MenuAction` — start every interactable overlay with the [Kissaten menu template](./DESIGN.md#kissaten-menus). Pass the provided `onClose` to the sheet.

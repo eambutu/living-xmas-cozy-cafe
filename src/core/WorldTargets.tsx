@@ -94,7 +94,9 @@ export function RoomPropTarget({
     id, position: [x, y, z], label, interactionRadius, onInteract: () => action.current(),
   }), [registerRoomProp, id, x, y, z, label, interactionRadius]);
   const target = targets.find((item) => item.kind === "prop" && item.id === id);
-  return render && target ? render(target, children, cue, rotationY) : null;
+  // Throw before commit so a plugin cannot register against the room's IDs.
+  if (!render) throw new Error("RoomPropTarget requires a room component");
+  return target ? render(target, children, cue, rotationY) : null;
 }
 
 function placement(target: Target): Cue {
@@ -290,9 +292,9 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   }
 
   return (
-    <RenderTarget.Provider value={renderTarget}>
-      {children}
+    <>
+      <RenderTarget.Provider value={renderTarget}>{children}</RenderTarget.Provider>
       {targets.map((target) => target.kind === "prop" ? null : renderTarget(target, model(target)))}
-    </RenderTarget.Provider>
+    </>
   );
 }
