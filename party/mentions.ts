@@ -2,11 +2,11 @@ import type { PlayerState } from "./protocol";
 
 export const mentionStarts = /(?<![\p{L}\p{M}\p{N}_@])@/gu;
 
-// Lowercasing Greek sigma depends on its position in the word. A partial
-// autocomplete query and the full name must use the same form.
+// Lowercase first for capital ẞ, then uppercase to expand ß and unify both
+// Greek sigmas. Keep dotless ı distinct from I in locale-independent chat.
 export function foldName(name: string) {
   // Decompose accents so a prefix still matches while its mark is being typed.
-  return name.toLowerCase().replaceAll("ς", "σ").normalize("NFD");
+  return name.toLowerCase().replace(/[^ı]+/gu, (part) => part.toUpperCase()).normalize("NFD");
 }
 
 // Match whole guest names, including spaces and punctuation. Prefer the
