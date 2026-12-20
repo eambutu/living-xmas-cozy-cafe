@@ -86,7 +86,8 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 });
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
-  test.setTimeout(90_000);
+  // Two WebGL tabs, a room change and a reload can take over 90s on CI.
+  test.setTimeout(180_000);
   // Limit software WebGL work while both tabs render.
   const viewport = { width: 768, height: 540 };
   await page.setViewportSize(viewport);
