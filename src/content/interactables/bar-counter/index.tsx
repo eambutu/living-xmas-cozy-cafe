@@ -90,16 +90,27 @@ function BarCounterMesh() {
   useEffect(() => {
     if (order?.phase !== "preparing" || !recipe) return;
     let timer: number | undefined;
-    // Wait for one painted frame so the opening animation starts before the prep timer ticks.
-    const raf = window.requestAnimationFrame(() => {
+    let raf: number | undefined;
+    const start = () => {
+      if (timer !== undefined) return;
       timer = window.setTimeout(() => {
         updateProfile(order.direct
           ? { order: null, heldItem: recipe.name }
           : { order: { ...order, phase: "ready" } });
       }, prepTime(recipe));
-    });
+    };
+    const onVisibility = () => { if (document.hidden) start(); };
+    // Wait for one painted frame in foreground tabs so the opening animation
+    // starts before the prep timer ticks, without stalling background tabs.
+    if (document.hidden) {
+      start();
+    } else {
+      document.addEventListener("visibilitychange", onVisibility);
+      raf = window.requestAnimationFrame(start);
+    }
     return () => {
-      window.cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (raf !== undefined) window.cancelAnimationFrame(raf);
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [order, recipe, updateProfile]);
