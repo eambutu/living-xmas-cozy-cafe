@@ -60,6 +60,17 @@ test("the first introduction joins the room and directory, then survives reload"
   }
 });
 
+test("a name link only introduces guests without a saved name", async ({ page }) => {
+  await page.goto("/?name=Jun&style=1");
+  const profile = page.getByRole("button", { name: /Rename Jun/ });
+  await expect(profile).toBeVisible();
+  await expect(page).toHaveURL(/\?style=1$/);
+  await page.goto("/?name=Other");
+  await expect(profile).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).name)).toBe("Jun");
+});
+
 test("a blank link asks for a bounded name before opening the requested menu", async ({ page }) => {
   await page.goto("/?name=%20&open=cafe-cat");
   const input = page.getByRole("textbox", { name: "What should we call you?" });

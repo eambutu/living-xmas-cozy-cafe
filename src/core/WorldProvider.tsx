@@ -490,7 +490,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     }
     const queryName = guestName(params.get("name"));
-    if (queryName) patchLocal({ name: queryName });
+    if (queryName && !localPlayer.current.name) patchLocal({ name: queryName });
     if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
       setActiveInteractableSlug(target.slug, station);
