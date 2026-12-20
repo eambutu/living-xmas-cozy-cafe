@@ -5,12 +5,12 @@ import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
   defineInteractable, MenuAction, MenuRule, MenuSheet, useEmitRoomEvent, useRoomEvent, useCozySfx,
-  useWorldFeed, type InteractableOverlayProps,
+  useWorldFeed, isConsoleCommand, type ConsoleCommand, type InteractableOverlayProps,
 } from "@sdk";
 import { Workstation, desks } from "../../rooms/basement/Pods";
 import { paint, Scenery, usePainting, type Model } from "../../rooms/tavern/model";
 
-const commands = {
+const commands: Record<ConsoleCommand, [string, string]> = {
   status: ["SYSTEM OK", "All paws on deck."],
   agents: ["DEVIN ONLINE", "One agent is tuning the fireplace. One is reviewing snowflakes. The third is looking for the cat."],
   ship: ["PR MERGED", "Confetti deployed to the sandbox. The tavern gets one commit cozier."],
@@ -21,10 +21,6 @@ const commands = {
   meow: ["=^..^=", "The cat has approved your changes and is sleeping on the Enter key."],
   "git blame": ["SANTA", "Co-authored by nine reindeer. Rudolph handled the red status LEDs."],
 };
-type Command = keyof typeof commands;
-function isCommand(value: unknown): value is Command {
-  return typeof value === "string" && Object.hasOwn(commands, value);
-}
 
 function Terminal({ onClose }: InteractableOverlayProps) {
   const { playConsoleClick } = useCozySfx();
@@ -36,7 +32,7 @@ function Terminal({ onClose }: InteractableOverlayProps) {
     const command = text.trim().toLowerCase();
     setInput("");
     playConsoleClick();
-    if (!isCommand(command)) {
+    if (!isConsoleCommand(command)) {
       setReply("Command unknown. Try coffee for a hint.");
       return;
     }
@@ -79,7 +75,7 @@ function companion(m: Model) {
   m.add("haze", "#55e4ff", [0, 0, -0.21], [2.08, 2.08, 1]);
 }
 
-function Reaction({ command }: { command: Command }) {
+function Reaction({ command }: { command: ConsoleCommand }) {
   const badge = usePainting(useCallback(() => paint(512, 112, c => {
     c.fillStyle = "#103357";
     c.fillRect(0, 0, 512, 112);
@@ -108,9 +104,9 @@ function Reaction({ command }: { command: Command }) {
 
 function Console() {
   const orb = useRef<Group>(null!);
-  const [reaction, setReaction] = useState<{ command: Command }>();
+  const [reaction, setReaction] = useState<{ command: ConsoleCommand }>();
   useRoomEvent("devin-console", "celebrate", value => {
-    if (isCommand(value)) setReaction({ command: value });
+    if (isConsoleCommand(value)) setReaction({ command: value });
   });
   useEffect(() => {
     if (!reaction) return;

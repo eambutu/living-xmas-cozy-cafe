@@ -187,7 +187,7 @@ test("rapid console replies stay local after the first room celebration", async 
       await once(socket, "open");
       socket.send(JSON.stringify({ type: "join", name: i ? "Guest" : "Maple" }));
     }));
-    for (const payload of ["ship", "coffee", "meow"]) {
+    for (const payload of ["unknown", "ship", "coffee", "meow"]) {
       operator.send(JSON.stringify({ type: "ns_event", namespace: "devin-console", event: "celebrate", payload }));
     }
     // An unrelated event marks the end of the sequence on both sockets.

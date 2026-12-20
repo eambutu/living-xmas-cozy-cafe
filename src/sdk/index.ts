@@ -9,6 +9,7 @@ import type {
 } from "./types";
 
 export * from "./types";
+export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { useWorldFeed } from "./useWorldFeed";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
