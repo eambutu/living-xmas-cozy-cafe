@@ -25,6 +25,17 @@ export const ROOM_SWITCH_CODE = 4002;
 export const ROOM_JOIN_TIMEOUT_MS = 15_000;
 export const PROP_COOLDOWN_MS = 800;
 
+// Transient namespace events. Only the ID travels over the wire.
+export const EMOTE_NAMESPACE = "cafe-avatars";
+export const EMOTE_EVENT = "emote";
+export const EMOTE_COOLDOWN_MS = 600;
+export const emoteIds = ["wave", "cheer", "dance", "spin", "yawn", "heart", "party", "giggle", "clap"] as const;
+export type EmoteId = typeof emoteIds[number];
+
+export function isEmote(value: unknown): value is EmoteId {
+  return emoteIds.some(id => id === value);
+}
+
 const consoleCommands = [
   "status", "agents", "ship", "coffee", "cozy", "credits", "sudo coffee", "meow", "git blame",
 ] as const;

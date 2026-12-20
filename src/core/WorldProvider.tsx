@@ -38,7 +38,7 @@ import { interactionTargets, portalAccess, type RoomProp, type Target } from "./
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
 import type { CozySound } from "./soundEffects";
-import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
+import { EMOTE_EVENT, EMOTE_NAMESPACE } from "../../party/protocol";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
@@ -349,10 +349,25 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       sinceLanding: (age - LANDING_MS) / 1000,
     };
   }, [hearth]);
+  const subscribeNamespaceEvent = useCallback(
+    (namespace: string, event: string, handler: EventHandler) => {
+      const key = `${namespace}:${event}`;
+      let set = eventListenersRef.current.get(key);
+      if (!set) {
+        set = new Set();
+        eventListenersRef.current.set(key, set);
+      }
+      set.add(handler);
+      return () => {
+        set?.delete(handler);
+      };
+    },
+    [],
+  );
   const sounds = useTavernAudio({
     roomSlug: room?.slug, seats: floor.seats, fireplace: fireplace ? room?.hearth?.position : undefined,
     counter: roomInteractables.find(item => item.slug === sharedCounter)?.position,
-    hearth, soundMuted, selfPlayer, others, tasting, consumables,
+    hearth, soundMuted, selfPlayer, others, tasting, consumables, subscribeNamespaceEvent,
   });
   const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
 
@@ -756,22 +771,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       }
     },
     [selfId, sendSocket, localPlayer],
-  );
-
-  const subscribeNamespaceEvent = useCallback(
-    (namespace: string, event: string, handler: EventHandler) => {
-      const key = `${namespace}:${event}`;
-      let set = eventListenersRef.current.get(key);
-      if (!set) {
-        set = new Set();
-        eventListenersRef.current.set(key, set);
-      }
-      set.add(handler);
-      return () => {
-        set?.delete(handler);
-      };
-    },
-    [],
   );
 
   const commitPassage = useCallback(

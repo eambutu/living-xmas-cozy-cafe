@@ -1,7 +1,8 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
+import type { EmoteId } from "../../party/protocol";
 
 export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
-type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
+type GuestSound = EmoteId | "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
 export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
   | "blow" | "light" | "stoke" | "tap" | "mention";
 
@@ -220,6 +221,55 @@ export function createSoundEffects() {
 
     try {
       switch (kind) {
+        case "wave":
+          note(784, 0, 0.24, 0.012, 880);
+          note(1175, 0.13, 0.35, 0.009);
+          note(1568, 0.19, 0.35, 0.004);
+          break;
+        case "cheer":
+          clink(0.013);
+          note(1760, 0.29, 0.46, 0.007);
+          note(2349, 0.31, 0.24, 0.003);
+          break;
+        case "dance":
+          // Two beats per sway, with a little woody mallet attack.
+          [392, 494, 587, 784, 659, 587].forEach((hz, i) => {
+            const beat = i * 3.4 / 12;
+            note(hz, beat, 0.29, 0.015);
+            note(hz * 3, beat, 0.066, 0.004);
+          });
+          break;
+        case "spin":
+          rustle(1300, 0, 0.69, 0.024, 0.24);
+          note(523, 0.02, 0.56, 0.009, 1568);
+          note(1047, 0.38, 0.35, 0.006);
+          break;
+        case "yawn":
+          rustle(530, 0, 1.1, 0.028, 0.26);
+          note(494, 0, 0.72, 0.009, 440);
+          note(330, 0.37, 0.8, 0.008);
+          break;
+        case "heart":
+          [330, 415, 494, 659, 988].forEach((hz, i) => note(hz, i * 0.092, 0.64, 0.009));
+          break;
+        case "party":
+          note(196, 0, 0.25, 0.015, 392);
+          rustle(1840, 0.26, 0.16, 0.044, 0.003);
+          note(680, 0.26, 0.12, 0.016, 130);
+          note(1318, 0.31, 0.34, 0.007);
+          note(1760, 0.38, 0.3, 0.006);
+          break;
+        case "giggle":
+          [554, 659, 740, 659].forEach((hz, i) => note(hz, i * 0.14, 0.14, 0.011, hz * 1.45));
+          break;
+        case "clap":
+          for (let i = 0; i < 5; i++) {
+            const beat = 0.18 + i * 0.36;
+            rustle(1260, beat, 0.12, 0.04, 0.003);
+            rustle(2350, beat + 0.013, 0.087, 0.023, 0.003);
+            note(312, beat, 0.065, 0.008, 187);
+          }
+          break;
         case "laptop": {
           const taps = 2 + Math.floor(Math.random() * 3);
           let delay = 0;

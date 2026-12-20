@@ -7,7 +7,9 @@ import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
 import { ActivityPose } from "./avatars/activityPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
-import { EMOTE_EVENT, EMOTE_NAMESPACE, EmoteMotion, isEmote } from "./avatars/emotes";
+import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
+import { EmoteBurst } from "./avatars/EmoteBurst";
+import { EmoteMotion } from "./avatars/emotes";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
@@ -34,6 +36,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const start = useRef(player.position);
   const facing = useRef(player.rotationY);
   const [target] = useState(() => new THREE.Vector3(...player.position));
+  const [burst, setBurst] = useState<EmoteId | null>(null);
   const [motion] = useState<Motion>(() => ({
     phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
@@ -52,6 +55,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
     motion.emote.play(payload, performance.now());
+    setBurst(payload);
   }), [subscribeNamespaceEvent, player.id, motion]);
 
   const puffs = useRef<THREE.Group>(null);
@@ -69,6 +73,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const origin = motion.emoteOrigin;
     const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
     motion.emote.update(performance.now(), moved && !seat && !atOrigin);
+    if (burst && !motion.emote.active) setBurst(null);
     const transitioning = seat || motion.sit > 0.01;
     // A change of station is a jump across the bar. Interpolating that jump
     // would drag the guest through the counter, especially for other guests.
@@ -83,7 +88,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
-    figure.current.rotation.y = motion.emote.pose.spin;
+    // Keep boots and tabletop activities anchored to a seat. The torso
+    // carries the swivel and stretch instead of turning through the chair.
+    figure.current.rotation.y = seat ? 0 : motion.emote.pose.spin;
     const tapAge = (Date.now() - tappedAt) / 800;
     figure.current.rotation.z = tapAge >= 0 && tapAge < 1 ? 0.12 * Math.sin(tapAge * Math.PI * 5) * (1 - tapAge) : 0;
     // Drive both local and interpolated guests from actual floor travel.
@@ -138,6 +145,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
         </mesh>
         <group ref={figure} name="pose">
+          {burst && <EmoteBurst key={burst} id={burst} motion={motion.emote} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
