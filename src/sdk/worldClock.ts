@@ -29,17 +29,28 @@ export function worldTimeLabel(hour: number) {
   return `${worldPhase(hour)} · ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
-const { smoothstep } = MathUtils;
+const { clamp, smoothstep } = MathUtils;
+
+function approach(current: number, target: number, maxChange: number) {
+  return clamp(target, current - maxChange, current + maxChange);
+}
 
 /** Continuous weights, including at midnight. Render loops can reuse a sample. */
-export function atmosphere(hour: number, sample = { hour, daylight: 0, dawn: 0, golden: 0, stars: 0 }) {
+export function atmosphere(
+  hour: number,
+  sample = { hour, daylight: 0, dawn: 0, golden: 0, stars: 0 },
+  maxChange = 1,
+) {
   const sunrise = smoothstep(hour, 5.5, 7.5);
   const sunset = smoothstep(hour, 17, 19.5);
+  const dawn = smoothstep(hour, 5.5, 6.5) - smoothstep(hour, 6.5, 7.5);
+  const golden = smoothstep(hour, 16, 17.5) - smoothstep(hour, 17.5, 19.5);
+  const stars = 1 - smoothstep(hour, 5.5, 6.5) + smoothstep(hour, 18.5, 20);
   sample.hour = hour;
-  sample.daylight = sunrise - sunset;
-  sample.dawn = smoothstep(hour, 5.5, 6.5) - smoothstep(hour, 6.5, 7.5);
-  sample.golden = smoothstep(hour, 16, 17.5) - smoothstep(hour, 17.5, 19.5);
-  sample.stars = 1 - smoothstep(hour, 5.5, 6.5) + smoothstep(hour, 18.5, 20);
+  sample.daylight = approach(sample.daylight, sunrise - sunset, maxChange);
+  sample.dawn = approach(sample.dawn, dawn, maxChange);
+  sample.golden = approach(sample.golden, golden, maxChange);
+  sample.stars = approach(sample.stars, stars, maxChange);
   return sample;
 }
 

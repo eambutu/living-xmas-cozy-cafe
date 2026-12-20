@@ -20,6 +20,16 @@ test("one UTC minute advances an hour, wrapping continuously at midnight", () =>
   }
 });
 
+test("a late morning welcome fades out the local night without a flash", () => {
+  const sample = atmosphere(23);
+  for (let frame = 1; frame <= 4; frame++) {
+    atmosphere(10, sample, 0.25);
+    expect(sample.daylight).toBe(frame / 4);
+    expect(sample.stars).toBe(1 - frame / 4);
+  }
+  expect(sample).toEqual(atmosphere(10));
+});
+
 function lighting(page: Page) {
   return page.evaluate(() => {
     const scene = window.cafeScene;
