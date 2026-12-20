@@ -219,10 +219,12 @@ jobs:
 
       - name: Summarize Playwright results (shard ${{ matrix.shard }})
         if: always()
+        continue-on-error: true
         run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (shard ${{ matrix.shard }})" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: playwright-results-shard-${{ matrix.shard }}
@@ -300,10 +302,12 @@ jobs:
 
       - name: Summarize Playwright results (content subset)
         if: always()
+        continue-on-error: true
         run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (content subset)" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: playwright-results-content
