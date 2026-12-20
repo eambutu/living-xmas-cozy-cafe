@@ -1,12 +1,19 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Order, PlayerState, Vec3 } from "../../party/protocol";
 import type { Hearth } from "../../party/hearth";
-import type { Consumable } from "@/sdk/types";
+import type { Consumable, Seat } from "@/sdk/types";
+import { sharedCounter } from "../../party/servings";
 import { createSoundEffects } from "./soundEffects";
+
+export function guestDistance([x, , z]: Vec3, [gx, , gz]: Vec3) {
+  return Math.hypot(x - gx, z - gz);
+}
 
 interface AudioScene {
   roomSlug?: string;
   fireplace?: Vec3;
+  seats: Seat[];
+  counter?: Vec3;
   hearth: Hearth;
   soundMuted: boolean;
   selfPlayer: PlayerState;
@@ -16,7 +23,7 @@ interface AudioScene {
 }
 
 export function useTavernAudio({
-  roomSlug, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
+  roomSlug, seats, fireplace, counter, hearth, soundMuted, selfPlayer, others, tasting, consumables,
 }: AudioScene) {
   const sounds = useRef<ReturnType<typeof createSoundEffects> | null>(null);
   useLayoutEffect(() => {
@@ -37,6 +44,42 @@ export function useTavernAudio({
     if (changed) sounds.current?.stopAll("door");
     sounds.current?.setScene(!roomSlug || soundMuted, distance, hearth);
   }, [roomSlug, soundMuted, distance, hearth]);
+
+  // One clock for the room. Movement updates the listener and guests
+  // without restarting anyone's cadence or scheduling faraway sounds.
+  const nearby = useRef({ selfPlayer, others });
+  useLayoutEffect(() => {
+    nearby.current = { selfPlayer, others };
+  }, [selfPlayer, others]);
+  useEffect(() => {
+    if (!roomSlug || !seats.length || soundMuted) return;
+    const due = new Map<string, { activity: string; time: number }>();
+    const timer = window.setInterval(() => {
+      const { selfPlayer, others } = nearby.current;
+      const nearest = Object.values(others)
+        .filter((guest) => (guest.activity || guest.away) && guest.activity !== "phone" &&
+          seats.some((seat) => seat.id === guest.seatId))
+        .map((guest) => ({ guest, meters: guestDistance(selfPlayer.position, guest.position) }))
+        .filter(({ meters }) => meters < 7)
+        .sort((a, b) => a.meters - b.meters).slice(0, 2);
+      for (const id of due.keys()) {
+        if (!nearest.some(({ guest }) => guest.id === id)) due.delete(id);
+      }
+      const now = performance.now();
+      for (const { guest, meters } of nearest) {
+        const { id } = guest;
+        // A selected activity takes precedence over the automatic away laptop.
+        const activity = guest.activity ?? (guest.away ? "laptop" : null);
+        if (!activity || activity === "phone") continue;
+        const next = due.get(id);
+        if (next?.activity === activity && now < next.time) continue;
+        if (next?.activity === activity) sounds.current?.playGuest(activity, meters);
+        const interval = activity === "book" ? 4900 + Math.random() * 2300 : 960 + Math.random() * 1900;
+        due.set(id, { activity, time: now + interval });
+      }
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [roomSlug, seats, soundMuted]);
 
   const { heldItem, order, role, seatId } = selfPlayer;
   const item = heldItem ? consumables.get(heldItem) : undefined;
@@ -65,15 +108,31 @@ export function useTavernAudio({
 
     barSound(last.order, order);
     if (!last.heldItem && item) sounds.current?.play(item.kind === "drink" ? "pickup" : "plate");
-    // The on-duty barista hears guests' tickets progress too. Skip existing
-    // orders received in a welcome or after reconnecting.
-    if (role === "bartender" && others !== last.others) {
-      for (const guest of Object.values(others)) {
-        const before = last.others[guest.id]?.order;
-        if (before && before.id === guest.order?.id) barSound(before, guest.order);
+    if (others === last.others) return;
+    for (const guest of Object.values(others)) {
+      const before = last.others[guest.id];
+      if (!before) continue;
+      const meters = guestDistance(nearby.current.selfPlayer.position, guest.position);
+      const recipe = guest.heldItem && consumables.get(guest.heldItem);
+      if (recipe && guest.heldItem === before.heldItem && guest.portionsLeft !== undefined &&
+          guest.portionsLeft < (before.portionsLeft ?? recipe.portions)) {
+        sounds.current?.playGuest(recipe.kind === "drink" ? "sip" : "bite", meters);
+      }
+      const ticket = guest.order;
+      if (!counter || ticket?.source !== sharedCounter) continue;
+      const sameTicket = before.order?.id === ticket.id;
+      if (sameTicket && before.order?.phase === ticket.phase) continue;
+      // Queued orders belong to the customer even while the barista pours.
+      const sourceDistance = ticket.direct ? meters : guestDistance(nearby.current.selfPlayer.position, counter);
+      const kind = consumables.get(ticket.item)?.kind;
+      if (ticket.phase === "preparing" && kind === "drink") {
+        sounds.current?.playGuest("steam", sourceDistance);
+      } else if (role === "bartender" && sameTicket) {
+        if (ticket.phase === "ready") sounds.current?.playGuest("serve", sourceDistance);
+        if (ticket.phase === "preparing" && kind) sounds.current?.playGuest("cupboard", sourceDistance);
       }
     }
-  }, [roomSlug, order, role, seatId, heldItem, item, others, consumables]);
+  }, [roomSlug, order, role, seatId, heldItem, item, others, consumables, counter]);
 
   return sounds;
 }

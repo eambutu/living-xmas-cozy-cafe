@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
+import { ActivityPose } from "./avatars/activityPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, EmoteMotion, isEmote } from "./avatars/emotes";
 import { useWorldContext } from "./WorldProvider";
@@ -36,12 +37,17 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [motion] = useState<Motion>(() => ({
     phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
-  const { subscribeNamespaceEvent, activeRoom, directory, selfPlayer, roomSlug, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const { subscribeNamespaceEvent, activeRoom, slides, directory, selfPlayer, roomSlug, activeInteractableSlug, activePortalPrompt } = useWorldContext();
   const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
   const near = Math.hypot(selfPlayer.position[0] - player.position[0], selfPlayer.position[2] - player.position[2]) <= 3.3;
   const canTap = !isSelf && player.away && guest?.away && near && !activeInteractableSlug && !activePortalPrompt;
   const tappedAt = guest?.tappedAt ?? -Infinity;
+  const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
+  const slide = seat ? slides[seat.id] : undefined;
+  const spot = seat && activeRoom.servingSpots?.[seat.id];
+  const activityPose = useMemo(() => activity && seat
+    ? new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, spot, slide) : undefined, [activity, seat, spot, slide]);
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -53,6 +59,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   useFrame(({ clock }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
+    activityPose?.update(clock.elapsedTime);
     const actor = root.current;
     // The final step and a wave can arrive between frames. Ignore the
     // destination already known when the wave arrived, even if React
@@ -134,7 +141,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
-            studying={player.away && !!seat}
+            activity={activityPose}
+            studying={player.away && !!seat && !activityPose}
             lighter={Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
             avatarId={player.avatarId}
             color={player.color}

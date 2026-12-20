@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
@@ -10,6 +10,9 @@ import { TASTE_MS } from "../useLocalPlayer";
 import { resolveAvatar } from "./catalog";
 import { Headphones, Laptop } from "./StudyKit";
 import type { EmoteMotion } from "./emotes";
+import { OverheadPower } from "@/sdk/style";
+import type { ActivityPose } from "./activityPose";
+import { ActivityProps } from "./ActivityProps";
 import { createCharacter } from "./cast";
 
 export interface Motion {
@@ -120,7 +123,8 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
 
 const up = new THREE.Vector3(0, 1, 0);
 
-function Arm({ side, model, lift, carrying, motion, lighter }: {
+function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
+  activity?: ActivityPose;
   lighter?: ReactNode;
   side: number;
   model: ReturnType<typeof createCharacter>;
@@ -144,6 +148,7 @@ function Arm({ side, model, lift, carrying, motion, lighter }: {
       0.517 + 0.19 * hold + 0.4 * t + swing * swing * 0.12,
       0.083 + 0.34 * hold + 0.28 * t + swing * 0.29,
     );
+    if (activity) reach.copy(side < 0 ? activity.left : activity.right);
     const pose = motion.emote.pose;
     if (lighter !== undefined) reach.set(-0.56, 0.84, 0.44);
     if (side < 0) {
@@ -174,6 +179,11 @@ function Arm({ side, model, lift, carrying, motion, lighter }: {
       </group>
       <group ref={paw} name={side < 0 ? "left-paw" : "right-paw"} position={[side * 0.446, 0.517, 0.083]}>
         {!model.flippers && <Plush geometry={model.paw} />}
+        {!model.flippers && side > 0 && activity?.activity === "phone" && (
+          <group position={[-0.102, 0.035, -0.018]} scale={[0.63, 0.39, 0.41]}>
+            <Plush geometry={model.paw} />
+          </group>
+        )}
         {lighter !== undefined && (
           <group rotation={[0, 0, 0.47]}>
             {lighter}
@@ -189,13 +199,15 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
   item?: Consumable;
   preview?: boolean;
   lighter?: ReactNode;
+  activity?: ActivityPose;
   studying?: boolean;
 };
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, studying, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighter,
+  motion, activity, studying, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighter,
 }: CharacterProps) {
+  const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
   const [blinkOffset] = useState(() => Math.random() * 5.7);
   // A remote move delivers a fresh outfit object with the same slot IDs.
@@ -236,7 +248,7 @@ export const CharacterModel = memo(function CharacterModel({
 
   useFrame(({ clock }, delta) => {
     if (!eyes.current || !head.current || !expression.current || !smile.current || !body.current) return;
-    motion.typing = THREE.MathUtils.damp(motion.typing, studying ? 1 : 0, 10, delta);
+    motion.typing = activity ? 0 : THREE.MathUtils.damp(motion.typing, studying ? 1 : 0, 10, delta);
     if (motion.typing < 0.01 && !studying) motion.typing = 0;
     if (!!motion.typing !== kitVisible) setKitVisible(!!motion.typing);
     const t = Math.min(1, (performance.now() - started.current) / TASTE_MS);
@@ -270,6 +282,11 @@ export const CharacterModel = memo(function CharacterModel({
     eyes.current.visible = happy < 0.24 && pose.smile < 0.3;
     eyes.current.scale.y = 0.1 + 0.9 * THREE.MathUtils.smoothstep(Math.abs(time % 5.7 - 5.57), 0.04, 0.125);
     smile.current.visible = !eyes.current.visible;
+    if (headMesh.current) {
+      const material = headMesh.current.material as THREE.MeshStandardMaterial;
+      material.emissive.setRGB(0.44, 0.8, 1);
+      material.emissiveIntensity = (activity?.glow ?? 0) * (0.13 - 0.09 * power.current);
+    }
     head.current.position.y = 1.389 - 0.021 * lag;
     // Keep the model's resting tilt, sip and emotes local to the gaze pivot.
     const nod = 0.47 + 0.052 * Math.sin(time * 3.5);
@@ -278,7 +295,7 @@ export const CharacterModel = memo(function CharacterModel({
       motion.headYaw * (1 - motion.typing), 0, "YXZ",
     );
     expression.current.rotation.set(
-      -0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
+      (activity?.pitch ?? 0) - 0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
       0.19 * glance * (1 - THREE.MathUtils.smoothstep(Math.abs(motion.headYaw), 0, 0.4)) + 0.12 * bank,
       0.07 * glance + 0.026 * sway + happy * 0.095 + pose.tilt,
     );
@@ -305,14 +322,15 @@ export const CharacterModel = memo(function CharacterModel({
     <>
       <Boot side={-1} geometry={model.feet} motion={motion} />
       <Boot side={1} geometry={model.feet} motion={motion} />
-      {(studying || kitVisible) && <Laptop motion={motion} />}
+      {activity && <ActivityProps pose={activity} />}
+      {!activity && (studying || kitVisible) && <Laptop motion={motion} />}
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
-        <Arm side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
-        <Arm side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>
-            {(studying || kitVisible) && <Headphones motion={motion} />}
+            {!activity && (studying || kitVisible) && <Headphones motion={motion} />}
             <Plush geometry={model.head} meshRef={headMesh} />
             <group ref={eyes} position={[0, model.eyeHeight, 0]}>
               <Plush geometry={model.eyes} />

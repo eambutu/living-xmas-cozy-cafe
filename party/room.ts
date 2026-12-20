@@ -1,4 +1,4 @@
-import { beginHandoff, handoffSlot, initialSettings, leaveOrder, readyOrder, transfer } from "./servings";
+import { beginHandoff, handoffSlot, initialSettings, leaveOrder, prepareActivity, readyOrder, transfer } from "./servings";
 import {
   Server,
   routePartykitRequest,
@@ -20,7 +20,7 @@ import type {
   WorldRequest,
   WorldTicket,
 } from "./protocol";
-import { headLook, LOOK_INTERVAL_MS } from "./protocol";
+import { headLook, isActivity, LOOK_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
@@ -469,6 +469,11 @@ export class CozyRoomServer extends Server<Env> {
       if (!this.takeCooldown(prop)) return;
     }
     this.candles = next;
+    const player = this.players.get(senderId);
+    if (action.kind === "take" && player?.activity) {
+      player.activity = null;
+      this.broadcastMessage({ type: "player_updated", player });
+    }
     if (action.kind !== "blow") {
       if (this.lighterReturn !== undefined) clearTimeout(this.lighterReturn);
       if (next.holder) {
@@ -538,11 +543,12 @@ export class CozyRoomServer extends Server<Env> {
   onClose(conn: RoomConnection, code: number) {
     if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
     const order = readyOrder(this.players.get(conn.id)?.order);
+    const departed = this.players.delete(conn.id);
     if (order && this.name === "tavern") {
-      this.settings = leaveOrder(this.settings, order);
+      this.settings = leaveOrder(this.settings, order, [...this.players.values()]);
       this.broadcastMessage({ type: "serving_changed", settings: this.settings });
     }
-    if (this.players.delete(conn.id)) {
+    if (departed) {
       this.broadcastMessage({ type: "player_left", id: conn.id });
     }
     this.nextEmoteAt.delete(conn.id);
@@ -602,6 +608,7 @@ export class CozyRoomServer extends Server<Env> {
           name: sanitizeName(msg.name),
           color: sanitizeColor(msg.color, "#c2410c"),
           avatarId: resolveAvatar(msg.avatarId),
+          preferredActivity: isActivity(msg.preferredActivity) ? msg.preferredActivity : "laptop",
           outfit: sanitizeOutfit(msg.outfit),
           hatColor: sanitizeColor(msg.hatColor, "#b91c1c"),
           position: sanitizeVec3(msg.position, [0, 0, 3]),
@@ -682,6 +689,8 @@ export class CozyRoomServer extends Server<Env> {
             }
           }
         }
+        // Match the local movement path. Seated glances use "look".
+        existing.activity = null;
         existing.seatId = msg.seatId ?? null;
         existing.position = sanitizeVec3(msg.position, existing.position);
         existing.rotationY = Number.isFinite(msg.rotationY)
@@ -691,6 +700,23 @@ export class CozyRoomServer extends Server<Env> {
           { type: "player_updated", player: existing },
           [sender.id],
         );
+        break;
+      }
+
+      case "set_activity": {
+        const player = this.players.get(sender.id);
+        if (!player || !player.seatId || player.seatId !== msg.seatId ||
+            (player.activity ?? null) === msg.activity ||
+            (msg.activity !== null && !isActivity(msg.activity)) || !this.checkEventRateLimit(sender.id)) return;
+        const result = prepareActivity(this.settings, player, msg.activity);
+        if (!result || (msg.activity && this.candles.holder === sender.id)) return;
+        // Reserve the center in the same turn as moving the original dish.
+        player.activity = msg.activity;
+        this.settings = result.settings;
+        this.broadcastMessage({
+          type: "player_updated", player,
+          slide: result.slide && { ...result.slide, settings: this.settings },
+        });
         break;
       }
 
@@ -709,13 +735,14 @@ export class CozyRoomServer extends Server<Env> {
           return;
         }
         const owner = msg.type === "take_order" ? this.players.get(msg.owner) : undefined;
-        const result = transfer(msg, this.settings, player, owner);
+        const result = transfer(msg, this.settings, player, owner, this.players.values());
         if (!result) {
           this.send(sender, { type: "serving_denied" });
           return;
         }
         this.settings = result.settings;
         beginHandoff(this.settings, sender.id, msg.transferId, result.heldItem, result.portionsLeft);
+        if (result.heldItem) player.activity = null;
         player.heldItem = result.heldItem;
         player.portionsLeft = result.portionsLeft;
         if (owner) owner.order = null;
@@ -732,6 +759,7 @@ export class CozyRoomServer extends Server<Env> {
         const existing = this.players.get(sender.id);
         if (!existing) return;
         const { name, avatarId } = existing;
+        if (isActivity(msg.preferredActivity)) existing.preferredActivity = msg.preferredActivity;
         if (msg.avatarId !== undefined) {
           existing.avatarId = resolveAvatar(msg.avatarId);
         }
@@ -743,6 +771,7 @@ export class CozyRoomServer extends Server<Env> {
         }
         if (msg.heldItem !== undefined) {
           existing.heldItem = sanitizeOptionalString(msg.heldItem, 40);
+          if (existing.heldItem) existing.activity = null;
           existing.portionsLeft = undefined;
         }
         if (existing.heldItem && typeof msg.portionsLeft === "number") {

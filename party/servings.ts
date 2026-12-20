@@ -1,5 +1,6 @@
 import surfaces from "../src/content/rooms/tavern/surfaces.json";
-import type { Order, PlayerState } from "./protocol";
+import { gapSpots, sideSlots } from "../src/content/rooms/tavern/workspaces";
+import type { Activity, Order, PlayerState } from "./protocol";
 
 // Profiles may still carry legacy props. Only actual café recipes may
 // enter the shared pool, where everyone needs a model and a taste action.
@@ -24,11 +25,13 @@ export const sharedCounter = "bar-counter";
 
 // Keep abandoned servings on the tray in arrival order. Refill its front
 // three places from the same bounded room inventory as guests collect them.
-export function leaveOrder(settings: Settings, order: Order): Settings {
+export function leaveOrder(settings: Settings, order: Order, players: readonly PlayerState[] = []): Settings {
   let slot = traySlots.find((slot) => !settings[slot]);
   if (!slot) {
     const backlog = Object.keys(settings).filter((key) => key.startsWith("waiting-"));
-    slot = backlog.length < 24 ? "waiting-" + crypto.randomUUID() : Object.keys(settings).find((key) => !settings[key]);
+    slot = backlog.length < 24
+      ? "waiting-" + crypto.randomUUID()
+      : Object.keys(settings).find((key) => !settings[key] && !occupiedWorkspace(key, players));
   }
   return slot ? { ...settings, [slot]: { id: order.id, item: order.item } } : settings;
 }
@@ -56,10 +59,11 @@ export function initialSettings(): Settings {
     "window-0": { id: "latte", item: "Matcha Latte" },
     "window-1": { id: "cider", item: "Mulled Cider" },
   };
-  for (const side of ["west", "east"]) {
+  for (const { id: side } of surfaces.tables) {
     settings[side + "-left"] = { id: "cocoa", item: "Hot Cocoa" };
     settings[side + "-right"] = { id: "croissant", item: "Butter Croissant" };
     settings[side + "-front"] = null;
+    settings[side + "-back"] = null;
   }
   for (const slot of Object.keys(places)) settings[slot] ??= null;
   settings["oak-back-0"] = { id: "shared-scone", item: "Matcha Scone" };
@@ -81,7 +85,7 @@ export function readyOrder(order?: Order | null) {
 
 // Use the same anchors as the renderer. Check each window and oak place
 // separately so a guest at one end cannot take a plate at the other.
-const places: Record<string, { x: number; z: number }> = {};
+const places: Record<string, { x: number; z: number }> = { ...gapSpots };
 surfaces.windowSeats.forEach((x, i) => {
   places["window-" + i] = { x, z: surfaces.ledge.z };
 });
@@ -108,6 +112,34 @@ function withinReach(player: PlayerState, slot: string) {
   return Math.hypot(x - place.x, z - place.z) <= reach;
 }
 
+export function needsWorkspace(activity?: Activity | null) {
+  return activity === "laptop" || activity === "journal";
+}
+
+export function occupiedWorkspace(slot: string, players: Iterable<PlayerState>) {
+  for (const player of players) {
+    if (player.seatId === slot && needsWorkspace(player.activity)) return true;
+  }
+  return false;
+}
+
+// Return undefined when a guest must clear a coaster first. Sofas have
+// no center setting, so the same props can rest on the guest's lap.
+export function prepareActivity(settings: Settings, player: PlayerState, activity: Activity | null) {
+  const from = player.seatId;
+  if (!from || (activity && player.heldItem)) return;
+  if (!needsWorkspace(activity) || !Object.hasOwn(settings, from)) return { settings };
+  // Only center settings have adjacent coasters. Tray and side slots
+  // cannot be reserved as a workspace, even when empty.
+  const sides = sideSlots.get(from);
+  if (!sides?.length || !withinReach(player, from)) return;
+  const dish = settings[from];
+  if (!dish) return { settings };
+  const to = sides.find((slot) => settings[slot] === null);
+  if (!to) return;
+  return { settings: { ...settings, [from]: null, [to]: dish }, slide: { from, to } };
+}
+
 // Run synchronously in the room, or locally when previewing offline. Match
 // the exact dish a guest saw, even if the same spot has since been refilled.
 export function transfer(
@@ -115,6 +147,7 @@ export function transfer(
   settings: Settings,
   player: PlayerState,
   owner?: PlayerState,
+  players: Iterable<PlayerState> = [player],
 ) {
   if (player.order?.direct) return;
   if (action.type === "take_order") {
@@ -139,6 +172,7 @@ export function transfer(
     return { settings: next, heldItem: dish.item, portionsLeft: dish.portionsLeft };
   }
 
+  if (occupiedWorkspace(action.slot, players)) return;
   if (dish || !player.heldItem || !menu.has(player.heldItem)) return;
   if (player.portionsLeft !== undefined && (player.portionsLeft < 1 || player.portionsLeft > 3)) return;
   const placed = { id: crypto.getRandomValues(new Uint32Array(3)).join("-"), item: player.heldItem, portionsLeft: player.portionsLeft };

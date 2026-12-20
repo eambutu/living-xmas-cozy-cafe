@@ -1,0 +1,104 @@
+import { MathUtils, Vector3 } from "three";
+import type { Seat, Vec3 } from "@/sdk/types";
+import type { Activity } from "../../../party/protocol";
+import type { CoasterSlide } from "../coasterSlide";
+
+const { smoothstep } = MathUtils;
+
+// Transform once from the table into the seated figure's local axes.
+function relativeTo(seat: Seat, floorY: number, [x, y, z]: Vec3) {
+  const sin = Math.sin(seat.rotationY);
+  const cos = Math.cos(seat.rotationY);
+  return new Vector3(
+    cos * (x - seat.x) - sin * (z - seat.z),
+    y - floorY,
+    sin * (x - seat.x) + cos * (z - seat.z),
+  );
+}
+
+// One timeline keeps both paws, the moving detail and the eyes in step.
+export class ActivityPose {
+  readonly center: Vector3;
+  readonly left = new Vector3();
+  readonly right = new Vector3();
+  readonly nib = new Vector3();
+  readonly destination?: Vector3;
+  private start?: number;
+  open = 0;
+  lid = 0;
+  sway = 0;
+  turn = 0;
+  scroll = 0;
+  pitch = 0;
+  glow = 0;
+
+  constructor(readonly activity: Activity, seat: Seat, floorY: number, spot?: Vec3, readonly slide?: CoasterSlide) {
+    if (activity === "phone" || activity === "book") {
+      this.center = activity === "book" ? new Vector3(0, 1.07, 0.83) : new Vector3(0, 1, 0.784);
+    } else {
+      this.center = spot ? relativeTo(seat, floorY, spot) : new Vector3(0, 0.63, 0.62);
+    }
+    if (slide) this.destination = relativeTo(seat, floorY, slide.destination);
+  }
+
+  update(time: number) {
+    this.start ??= time;
+    const elapsed = time - this.start;
+    const slideTime = this.slide?.elapsed(time) ?? Infinity;
+    const t = Math.min(elapsed, slideTime - 0.69);
+    if (this.slide && this.destination && t < 0) {
+      const side = Math.sign(this.destination.x - this.center.x);
+      const push = side > 0 ? this.left : this.right;
+      push.lerpVectors(this.center, this.destination, this.slide.progress(time));
+      push.x -= side * 0.32;
+      push.y += 0.16;
+      const free = side > 0 ? this.right : this.left;
+      free.set(side * 0.44, 0.53, 0.1);
+      this.pitch = 0.35 * smoothstep(elapsed, 0, 0.25);
+      return;
+    }
+    this.open = smoothstep(t, 0, 0.28);
+    this.sway = Math.sin(t * 1.68) * 0.05;
+    this.pitch = 0.45 + this.sway;
+    switch (this.activity) {
+      case "laptop": {
+        this.lid = smoothstep(t, 0.16, 0.66);
+        this.glow = this.lid;
+        const glance = smoothstep(Math.sin(t * 1.42), -0.55, 0.22);
+        this.pitch = 0.35 + glance * 0.22;
+        const typing = smoothstep(Math.cos(t * 1.8), -0.95, -0.55);
+        const tap = Math.sin(t * 16) * typing * 0.045;
+        this.left.set(-0.195 + this.sway, 0.212 + tap, 0.03 + this.sway);
+        this.right.set(0.195 + this.sway, 0.212 - tap, 0.03 - this.sway);
+        break;
+      }
+      case "phone": {
+        this.glow = this.open;
+        const beat = t % 1.86;
+        const flick = smoothstep(beat, 0.28, 0.64);
+        this.scroll = (Math.floor(t / 1.86) + smoothstep(beat, 0.31, 0.93)) / 3;
+        this.left.set(-0.176, -0.108, 0);
+        const swipe = flick - smoothstep(beat, 0.81, 1.32);
+        this.right.set(0.192 - swipe * 0.029, -0.156 + 0.152 * swipe, -0.108 + 0.066 * swipe);
+        break;
+      }
+      case "book": {
+        this.turn = smoothstep(t % 6.2, 4.61, 5.55);
+        const sweep = Math.sin(this.turn * Math.PI);
+        this.left.set(-0.366, -0.072, -this.sway);
+        this.right.set(0.366 - 0.5 * sweep, -0.072 + 0.3 * sweep, this.sway - 0.315 * sweep);
+        break;
+      }
+      case "journal": {
+        const line = t % 2.4;
+        const stroke = smoothstep(line, 0, 2) - smoothstep(line, 2, 2.4);
+        this.nib.set(0.064 + 0.211 * stroke, 0.105 + (line > 2 ? 0.046 : 0), 0.103 - 0.049 * (Math.floor(t / 2.4) % 5) + 0.023 * Math.sin(t * 23));
+        this.left.set(-0.274, 0.212, -0.084);
+        this.right.set(0.095, 0.179, 0.042).add(this.nib);
+        this.pitch = 0.54 + this.sway;
+      }
+    }
+    this.left.add(this.center);
+    this.right.add(this.center);
+  }
+}

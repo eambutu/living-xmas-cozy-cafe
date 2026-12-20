@@ -156,29 +156,32 @@ for (const { name, position, verb, portion, slot } of [
     await visit(page, [...position]);
     const saucers = () => page.evaluate((slot) => {
       const count = (id: string) => window.cafeScene.getObjectByName(id)?.getObjectsByProperty("name", "saucer").length ?? 0;
-      return { surface: count("setting:" + slot), held: count("local-player") };
+      return { surface: count("setting:" + slot), coaster: count("setting:east-back"), held: count("local-player") };
     }, slot);
-    await expect.poll(saucers, { timeout: 15_000 }).toEqual({ surface: 1, held: 0 });
+    await expect.poll(saucers, { timeout: 15_000 }).toEqual({ surface: 1, coaster: 0, held: 0 });
     const pickup = page.getByRole("button", { name: "Pick up " + name });
     await expect(pickup).toHaveAttribute("aria-keyshortcuts", "E");
     await page.keyboard.press("e");
     const action = page.getByRole("button", { name: new RegExp("^" + verb + " " + name) });
     await expect(action).toBeEnabled();
-    await expect.poll(saucers).toEqual({ surface: 0, held: 1 });
+    await expect.poll(saucers).toEqual({ surface: 0, coaster: 0, held: 1 });
     await page.screenshot({ path: `smoke-screenshots/held-${slot}.png` });
     await page.keyboard.press("f");
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
-    await page.getByRole("button", { name: "Set down " + name }).click();
+    // Both aisle approaches are closer to the back coaster than the vacated setting.
+    const setDown = page.getByRole("button", { name: "Set down " + name });
+    await expect(setDown).toHaveAttribute("data-target", "setting:east-back");
+    await setDown.click();
     await expect(action).toBeHidden();
-    await expect.poll(saucers).toEqual({ surface: 1, held: 0 });
+    await expect.poll(saucers).toEqual({ surface: 0, coaster: 1, held: 0 });
     await pickup.click();
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
     await action.click();
     await expect(action).toBeEnabled();
-    await expect.poll(saucers).toEqual({ surface: 0, held: 1 });
+    await expect.poll(saucers).toEqual({ surface: 0, coaster: 0, held: 1 });
     await action.click();
     await expect(action).toBeHidden();
-    await expect.poll(saucers).toEqual({ surface: 0, held: 0 });
+    await expect.poll(saucers).toEqual({ surface: 0, coaster: 0, held: 0 });
   });
 }
 

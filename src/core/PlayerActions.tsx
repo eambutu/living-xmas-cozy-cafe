@@ -72,14 +72,23 @@ function Key({ children }: { children: string }) {
 
 const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#ffe3b2]/70 bg-[#294d40]/95 px-3 text-[13px] font-semibold text-[#fff5df] shadow-lg backdrop-blur transition hover:bg-[#39644c] active:scale-95 disabled:cursor-default disabled:bg-[#48583d] max-[360px]:gap-1.5 max-[360px]:px-2.5";
 
+const activityLabels = {
+  laptop: "Open Laptop",
+  phone: "Scroll Phone",
+  book: "Read Book",
+  journal: "Write in Journal",
+};
+
 export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputElement | null> }) {
   const {
-    selfPlayer, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
+    selfPlayer, toggleActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
+  const canUseActivity = !!seatId && !heldItem && !lighter;
+  const blocked = workspaceFull && !selfPlayer.activity;
   const item = heldItem ? consumables.get(heldItem) : undefined;
   const remaining = item ? selfPlayer.portionsLeft ?? item.portions : 0;
   const sip = item?.kind === "drink";
@@ -100,7 +109,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if ((key === "/" || key === " ") && document.querySelector('button[aria-expanded="true"]')) return;
+      if ((key === "/" || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"]')) return;
       if (key === "/") {
         if (e.defaultPrevented || e.isComposing || e.target instanceof HTMLInputElement) return;
         e.preventDefault();
@@ -115,6 +124,8 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
         const isPrimary = action.dataset.target === primary?.id;
         if (isPrimary !== (key === "e")) return;
         action.click();
+      } else if (key === "r" && canUseActivity && !blocked) {
+        toggleActivity();
       } else if (key === " " && seatId) {
         // Space activates the focused button, including Sip and Stand up.
         if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
@@ -129,7 +140,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, chatField, collectOrder, item, nearestInteractable,
-    primary, seatId, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
+    primary, seatId, canUseActivity, blocked, toggleActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
@@ -139,6 +150,12 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up
+        </button>
+      )}
+      {canUseActivity && (
+        <button type="button" className={actionStyle} onClick={toggleActivity} disabled={blocked} aria-keyshortcuts="R">
+          <Key>R</Key>
+          {blocked ? "Clear a side spot" : selfPlayer.activity ? "Put Away" : activityLabels[selfPlayer.preferredActivity ?? "laptop"]}
         </button>
       )}
       {lighter && (

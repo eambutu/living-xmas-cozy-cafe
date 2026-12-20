@@ -1,4 +1,4 @@
-import { sharedCounter, traySlots, type Settings, type Transfer } from "../../party/servings";
+import { occupiedWorkspace, sharedCounter, traySlots, type Settings, type Transfer } from "../../party/servings";
 import { toWorld } from "./floor";
 import type { Consumable, InteractableDefinition, RoomDefinition, ServingLayout, PlayerState, Vec3 } from "@/sdk/types";
 
@@ -8,6 +8,7 @@ export interface ServingTarget {
   position: Vec3;
   recipe?: Consumable;
   Component: ServingLayout["Component"];
+  dishId?: string;
   remaining?: number;
   preparing?: boolean;
   action?: Transfer;
@@ -63,7 +64,7 @@ export function servingTargets(
 
   function addSetting(slot: string, spot: Vec3) {
     const dish = settings[slot];
-    if (dish === undefined) return;
+    if (dish === undefined || (!dish && occupiedWorkspace(slot, [player, ...others]))) return;
     const recipe = dish ? menu.find((recipe) => recipe.name === dish.item) : undefined;
     const near = inReach(spot);
     // Keep the halo mounted through a sip or a step out of reach.
@@ -73,7 +74,7 @@ export function servingTargets(
     if (!dish && near && !tasting) action = { type: "set_down", slot };
     targets.push({
       kind: "serving", Component, id: "setting:" + slot, position: spot,
-      recipe, remaining: dish?.portionsLeft, action,
+      recipe, dishId: dish?.id, remaining: dish?.portionsLeft, action,
       label: dish ? "Pick up " + dish.item : "Set down " + player.heldItem,
       nearby: !!action && near,
     });

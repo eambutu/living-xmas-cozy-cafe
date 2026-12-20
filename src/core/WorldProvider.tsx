@@ -10,9 +10,9 @@ import React, {
 import { WorldContext } from "./WorldContext";
 export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
-import { PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { prepareActivity, sharedCounter } from "../../party/servings";
+import { isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
-import { sharedCounter } from "../../party/servings";
 import { HearthContext } from "@/sdk/style";
 import type {
   ClientMessage,
@@ -36,7 +36,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "../generated-content";
 import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
-import { useTavernAudio } from "./useTavernAudio";
+import { guestDistance, useTavernAudio } from "./useTavernAudio";
 import type { CozySound } from "./soundEffects";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
@@ -82,6 +82,7 @@ function readGuestProfile(fallbackId?: string) {
   const hex = /^#[0-9a-f]{6}$/i;
   const appearance: Partial<PlayerState> = { outfit: sanitizeOutfit(stored.outfit) };
   if (typeof name === "string" && name.trim()) appearance.name = name.trim().slice(0, 24);
+  if (isActivity(stored.preferredActivity)) appearance.preferredActivity = stored.preferredActivity;
   if (isAvatarId(avatarId)) appearance.avatarId = avatarId;
   if (typeof color === "string" && hex.test(color)) appearance.color = color;
   if (typeof hatColor === "string" && hex.test(hatColor)) appearance.hatColor = hatColor;
@@ -157,6 +158,9 @@ export interface WorldContextValue {
   autoWalk: React.RefObject<AutoWalk | null>;
   locateGuest: (guest: WorldGuest) => void;
   stand: () => void;
+  toggleActivity: () => void;
+  workspaceFull: boolean;
+  slides: ReturnType<typeof useServings>["slides"];
   setWorking: (item: InteractableDefinition, working: boolean) => void;
   consumables: Map<string, Consumable>;
   taste: (item: Consumable) => void;
@@ -310,9 +314,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
 
   const {
-    settings, resetSettings, disconnectServings, receiveServing, moveServing, pending,
+    settings, slides, applySlide, resetSettings, disconnectServings, receiveServing, moveServing, pending,
     recoveringServing, abandonServing,
-  } = useServings(localPlayer, patchLocal, applyProfile, sendSocket);
+  } = useServings(localPlayer, patchLocal, applyProfile, sendSocket, activeRoom.servingSpots);
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
     if (!pending.current) reload(activeRoom.slug);
@@ -346,9 +350,35 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     };
   }, [hearth]);
   const sounds = useTavernAudio({
-    roomSlug: room?.slug, fireplace: fireplace ? room?.hearth?.position : undefined, hearth, soundMuted, selfPlayer, others, tasting, consumables,
+    roomSlug: room?.slug, seats: floor.seats, fireplace: fireplace ? room?.hearth?.position : undefined,
+    counter: roomInteractables.find(item => item.slug === sharedCounter)?.position,
+    hearth, soundMuted, selfPlayer, others, tasting, consumables,
   });
   const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
+
+  const slideCoaster = useCallback((slide: Parameters<typeof applySlide>[0], remote = false) => {
+    const motion = applySlide(slide);
+    if (!motion) return;
+    if (remote) sounds.current?.playGuest("slide", guestDistance(localPlayer.current.position, motion.origin));
+    else sounds.current?.play("slide");
+  }, [applySlide, localPlayer, sounds]);
+
+  const workspaceFull = !!selfPlayer.seatId && !selfPlayer.heldItem &&
+    !prepareActivity(settings, selfPlayer, selfPlayer.preferredActivity ?? "laptop");
+  const toggleActivity = useCallback(() => {
+    const player = localPlayer.current;
+    const seatId = player.seatId;
+    if (!seatId || pending.current || candles?.holder === player.id) return;
+    const activity = player.activity ? null : player.preferredActivity ?? "laptop";
+    const result = prepareActivity(settings, player, activity);
+    if (!result) return;
+    if (socketRef.current?.readyState === WebSocket.OPEN) {
+      sendSocket({ type: "set_activity", activity, seatId });
+    } else {
+      if (result.slide) slideCoaster({ ...result.slide, settings: result.settings });
+      patchLocal({ activity });
+    }
+  }, [candles, localPlayer, patchLocal, pending, sendSocket, settings, slideCoaster]);
 
   // Time effects from receipt, independent of server clock and latency.
   // Welcome snapshots restore the wicks silently, without replaying smoke.
@@ -360,9 +390,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       setCandleTimes((prev) => ({ ...prev, spark: -Infinity }));
     }
     if (sender === localPlayer.current.id) {
+      if (action.kind === "take") patchLocal({ activity: null });
       sounds.current?.play(action.kind === "light" || action.kind === "blow" ? action.kind : "brass");
     }
-  }, [localPlayer, sounds]);
+  }, [localPlayer, patchLocal, sounds]);
 
   // Apply preferences after local defaults (including the legacy avatar key)
   // and before enterRoom restores any one-shot reload snapshot or joins.
@@ -372,7 +403,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setSoundMuted(guest.soundMuted ?? false);
   }, [patchLocal]);
 
-  const { name, avatarId, outfit, color, hatColor } = selfPlayer;
+  const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
   const { ping, toast } = usePings(sounds);
   const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping);
   const roomReady = room !== null;
@@ -382,13 +413,16 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     // Only replace preferences changed in this tab. Another tab may have
     // saved a different name or character since this one last rendered.
     const saved = readGuestProfile(previous.visitorId);
-    const appearance = { name, avatarId, outfit, color, hatColor };
+    const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     const next = { ...appearance, soundMuted };
     for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
       const stored = saved.appearance[key];
       if (stored !== undefined && appearance[key] === previous.appearance[key]) {
         next[key] = stored;
       }
+    }
+    if (preferredActivity === previous.appearance.preferredActivity) {
+      next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
     if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
@@ -398,7 +432,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     } catch {
       // Storage is optional. Keep the current preferences for this visit.
     }
-  }, [roomReady, name, avatarId, outfit, color, hatColor, soundMuted]);
+  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted]);
 
   const autoWalk = useRef<AutoWalk | null>(null);
 
@@ -443,8 +477,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     if (snapshot && profile.current) {
       // A restored appearance belongs to this tab. Treat it as the starting
       // point for edits so it cannot replace newer settings from another tab.
-      const { name, avatarId, outfit, color, hatColor } = localPlayer.current;
-      profile.current.appearance = { name, avatarId, outfit, color, hatColor };
+      const { name, avatarId, outfit, color, hatColor, preferredActivity } = localPlayer.current;
+      profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     }
     if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
@@ -482,6 +516,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       welcomed = false;
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
       disconnectServings();
+      patchLocal({ activity: null });
       if (room.slug === "tavern") setRoomState((prev) => {
         const state = prev.tavern?.candles as CandleState | undefined;
         if (!state?.holder) return prev;
@@ -503,13 +538,17 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         case "serving_denied":
         case "serving_changed":
           receiveServing(msg);
+          if (msg.type === "serving_changed" && msg.guestId) {
+            const guest = present.get(msg.guestId);
+            if (guest) sounds.current?.playGuest("saucer", guestDistance(localPlayer.current.position, guest.position));
+          }
           break;
         case "presence":
           setWorldTicket(msg);
           break;
         case "welcome": {
           resetSettings(msg.settings);
-          patchLocal({ id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
+          patchLocal({ activity: null, id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
           const guests = { ...msg.players };
           delete guests[msg.selfId];
           setOthers(guests);
@@ -557,6 +596,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
             const correction = offset - clockOffset;
             clockOffset = offset;
             setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+          }
+          const local = localPlayer.current;
+          if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
+          if (msg.player.id === local.id && local.seatId && msg.player.seatId === local.seatId &&
+              msg.player.activity !== local.activity) {
+            patchLocal({ activity: msg.player.activity });
           }
           // The local client predicts motion and gestures. A delayed profile
           // echo must never rewind a walk, seat transition or bite.
@@ -637,7 +682,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, candleEffect, resetSettings, disconnectServings, receiveServing]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -970,6 +1015,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     autoWalk,
     locateGuest,
     stand,
+    toggleActivity,
+    workspaceFull,
+    slides,
     setWorking,
     consumables,
     taste,

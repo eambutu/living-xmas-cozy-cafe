@@ -23,6 +23,7 @@ export function useLocalPlayer(
     id: "local-guest",
     name: "Guest",
     avatarId: defaultAvatar,
+    preferredActivity: "laptop",
     color: SWEATERS[0],
     hatColor: HATS[0],
     position: spawn,
@@ -69,6 +70,7 @@ export function useLocalPlayer(
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
       seatId: seat ? seat.id : null,
+      activity: null,
       headYaw: 0,
       headPitch: 0,
       role: snapshot?.role ?? null,
@@ -99,7 +101,7 @@ export function useLocalPlayer(
 
   const move = useCallback((position: Vec3, rotationY: number, seatId?: string | null) => {
     if (!seatId) lastStanding.current = position;
-    patchLocal({ position, rotationY, seatId });
+    patchLocal({ position, rotationY, seatId, activity: null });
     const now = performance.now();
     // Never throttle a seat claim, release or the final step of a walk.
     if (seatId !== undefined || now - lastMoveSent.current >= 50) {
@@ -172,7 +174,7 @@ export function useLocalPlayer(
     }
     if (next.name !== undefined) next.name = next.name.trim().slice(0, 24) || "Guest";
     if (next.heldItem !== undefined) next.portionsLeft = patch.portionsLeft;
-    patchLocal(next);
+    patchLocal(next.heldItem ? { ...next, activity: null } : next);
     send({ type: "update_profile", ...next });
   }, [patchLocal, send]);
 
@@ -246,7 +248,7 @@ export function useLocalPlayer(
     const stepping = mat && rotationY === mat.rotationY &&
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
-    send({ type: "join", away: current.current.away, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
+    send({ type: "join", away: current.current.away, preferredActivity: current.current.preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
     if (seatId || origin !== position) send({ type: "move", position, rotationY, seatId });
     const { headYaw = 0, headPitch = 0 } = current.current;
     if (headYaw || headPitch) send({ type: "look", headYaw, headPitch });

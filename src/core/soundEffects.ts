@@ -1,7 +1,8 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
 export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
-export type Sound = CozySound | "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite"
+type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
+export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
   | "blow" | "light" | "stoke" | "tap" | "mention";
 
 // Bake the embers and irregular bursts into one reusable loop, without
@@ -45,6 +46,7 @@ export function createSoundEffects() {
   let muted = true;
   const active = new Map<() => void, Sound | undefined>();
   const busyUntil = new Map<Sound, number>();
+  const guestUntil = new Map<Sound, number>();
 
   function startSource(
     source: AudioScheduledSourceNode, gain: GainNode, at: number, end?: number, kind?: Sound, filter?: BiquadFilterNode,
@@ -83,6 +85,7 @@ export function createSoundEffects() {
     }
     fire = undefined;
     busyUntil.clear();
+    guestUntil.clear();
   }
 
   function audible(background = false) {
@@ -155,20 +158,37 @@ export function createSoundEffects() {
   for (const event of gestures) window.addEventListener(event, unlock, true);
   document.addEventListener("visibilitychange", syncFire);
 
-  function play(kind: Sound, elapsedMs = 0) {
+  function playGuest(kind: GuestSound, meters: number) {
+    const radius = kind === "laptop" || kind === "journal" || kind === "book" ? 7 : 9;
+    if (!audible() || !context || !(meters < radius)) return;
+    // Count whole gestures, including their scheduled tails. The local
+    // guest always has a separate channel for immediate action feedback.
+    for (const [sound, end] of guestUntil) {
+      if (end <= context.currentTime) guestUntil.delete(sound);
+    }
+    if (guestUntil.size >= 3 || guestUntil.has(kind)) return;
+    play(kind, 0, 0.32 * (1 - meters / radius) ** 2);
+    // Keep a quiet gap between profile-driven cues, even if several
+    // tickets or portion updates arrive in quick succession.
+    if (kind === "steam") guestUntil.set(kind, context.currentTime + 3.2);
+    if (kind === "sip" || kind === "bite") guestUntil.set(kind, context.currentTime + 1.25);
+  }
+
+  function play(kind: Sound, elapsedMs = 0, volumeScale = 1) {
     if (!audible(kind === "tap" || kind === "mention") || !context) return;
     const audio = context;
     const start = audio.currentTime;
-    if (start < (busyUntil.get(kind) ?? 0)) return;
+    const busy = volumeScale === 1 ? busyUntil : guestUntil;
+    if (start < (busy.get(kind) ?? 0)) return;
 
     function envelope(delay: number, duration: number, volume: number, attack: number) {
       const gain = audio.createGain();
       const at = start + delay;
       const end = at + duration;
       gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(volume, at + attack);
-      gain.gain.exponentialRampToValueAtTime(0.0001, end);
-      busyUntil.set(kind, Math.max(busyUntil.get(kind) ?? 0, end));
+      gain.gain.linearRampToValueAtTime(volume * volumeScale, at + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0001 * volumeScale, end);
+      busy.set(kind, Math.max(busy.get(kind) ?? 0, end));
       return { gain, at, end };
     }
 
@@ -200,6 +220,34 @@ export function createSoundEffects() {
 
     try {
       switch (kind) {
+        case "laptop": {
+          const taps = 2 + Math.floor(Math.random() * 3);
+          let delay = 0;
+          for (let i = 0; i < taps; i++) {
+            rustle(720 + Math.random() * 470, delay, 0.055, 0.036, 0.003);
+            note(285 + Math.random() * 84, delay, 0.063, 0.008, 154);
+            delay += 0.078 + Math.random() * 0.115;
+          }
+          break;
+        }
+        case "journal":
+          for (let i = 0; i < 4; i++) {
+            rustle(1540 + Math.random() * 900, i * 0.16, 0.12 + Math.random() * 0.1, 0.019, 0.04);
+          }
+          break;
+        case "book":
+          rustle(1170, 0, 0.46, 0.028, 0.15);
+          rustle(2120, 0.23, 0.39, 0.021, 0.09);
+          break;
+        case "steam":
+          note(143, 0, 1.49, 0.01, 112);
+          rustle(2480, 0.12, 1.84, 0.036, 0.36);
+          rustle(560, 0.47, 1.4, 0.027, 0.28);
+          break;
+        case "saucer":
+          clink(0.009);
+          note(310, 0, 0.11, 0.01, 190);
+          break;
         case "hologram":
           note(164.81, 0, 1.1, 0.008, 220);
           note(659.25, 0.025, 0.5, 0.01);
@@ -295,6 +343,11 @@ export function createSoundEffects() {
           rustle(2100, 0.32, 0.35, 0.028, 0.06);
           rustle(1360, 0.48, 0.31, 0.034, 0.05);
           break;
+        case "slide":
+          rustle(760, 0.14, 0.48, 0.032, 0.15);
+          note(1170, 0.62, 0.16, 0.006, 1040);
+          note(1780, 0.64, 0.1, 0.003);
+          break;
         case "plate":
           note(540, 0, 0.13, 0.009, 410);
           note(940, 0.022, 0.18, 0.004);
@@ -356,5 +409,5 @@ export function createSoundEffects() {
     }
   }
 
-  return { play, setScene, stopAll, dispose };
+  return { play, playGuest, setScene, stopAll, dispose };
 }

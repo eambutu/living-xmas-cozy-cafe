@@ -12,14 +12,14 @@ declare global {
 
 test.use({ viewport: { width: 1024, height: 576 } });
 
-async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) {
+async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byFire = !!connect) {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.routeWebSocket("**/parties/cozy-room-server/**", hearthRoom ?? (() => {}));
+  await page.routeWebSocket("**/parties/cozy-room-server/**", connect ?? (() => {}));
   await page.route("**/api/state/bar-counter/stats", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
@@ -53,10 +53,10 @@ async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) 
       trace.level = value;
       return target.call(this, value, at, timeConstant);
     };
-  }, { key: RELOAD_SNAPSHOT_KEY, position: hearthRoom ? [-13.54, 0, -3.1] : [1.97, 0, -1.3] });
+  }, { key: RELOAD_SNAPSHOT_KEY, position: byFire ? [-13.54, 0, -3.1] : [1.97, 0, -1.3] });
   await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  const prompt = page.getByRole("button", { name: hearthRoom ? "Add firewood" : /Sit$/ });
+  const prompt = page.getByRole("button", { name: byFire ? "Add firewood" : /Sit$/ });
   await expect(prompt).toBeVisible({ timeout: 20_000 });
   return {
     prompt,
@@ -256,5 +256,99 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
   await expect.poll(trace).toMatchObject({ tones: 7, bursts: 2 });
   await page.getByRole("button", { name: /^Eat Butter Croissant/ }).click();
   await expect.poll(trace).toMatchObject({ tones: 7, bursts: 5, active: 1 });
+  expect(errors).toEqual([]);
+});
+
+test("remote saucers fade with distance and guest sounds share three voices, unlock and mute", async ({ page }) => {
+  // Rendering a new prop can delay the following React audio effect in software WebGL.
+  const transition = expect.configure({ timeout: 15_000 });
+  let socket: WebSocketRoute;
+  const jun = {
+    id: "jun", name: "Jun", color: "#387779", hatColor: "#b33732", joinedAt: 1,
+    position: [0.97, 0, -1.3], rotationY: 0, heldItem: "Hot Cocoa", role: null,
+  };
+  const send = (event: object) => socket.send(JSON.stringify(event));
+  const update = (patch: object) => send({ type: "player_updated", player: { ...jun, ...patch } });
+  const saucer = () => send({ type: "serving_changed", guestId: jun.id, settings: {}, heldItem: null });
+  await page.addInitScript(() => {
+    const peaks: number[] = [];
+    Object.assign(window, { peaks });
+    // Freeze only the scheduling clock so even slow WebGL frames exercise the cap.
+    Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value: 0 });
+    const ramp = AudioParam.prototype.linearRampToValueAtTime;
+    AudioParam.prototype.linearRampToValueAtTime = function (value, end) {
+      peaks.push(value);
+      return ramp.call(this, value, end);
+    };
+  });
+  const levels = () => page.evaluate(() => (window as Window & { peaks: number[] }).peaks);
+  const { trace, errors, menu, toggle } = await visit(page, (connection) => {
+    socket = connection;
+    send({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} });
+    saucer();
+  }, false);
+  await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
+  expect(await levels()).toEqual([]);
+  await page.keyboard.press("Shift");
+  await transition.poll(trace).toMatchObject({ loops: 1 });
+  saucer();
+  await transition.poll(levels).toHaveLength(4);
+  const [near] = await levels();
+  expect(near).toBeGreaterThan(0);
+  expect(near).toBeLessThan(0.003);
+  await page.evaluate(() => {
+    Object.defineProperty(AudioContext.prototype, "currentTime", { value: 2 });
+  });
+  update({ position: [-10, 0, -1.3] });
+  saucer();
+  update({ position: [-4.03, 0, -1.3] });
+  saucer();
+  await transition.poll(levels).toHaveLength(8);
+  expect((await levels())[4] / near).toBeCloseTo((3 / 8) ** 2);
+
+  update({ portionsLeft: 2 });
+  await transition.poll(trace).toMatchObject({ tones: 12, bursts: 1 });
+  update({ heldItem: null, order: { id: "coffee", source: "bar-counter", phase: "preparing", item: "Espresso", direct: true } });
+  await transition.poll(trace).toMatchObject({ tones: 13, bursts: 3 });
+  update({ name: "Ready", heldItem: "Butter Croissant" });
+  const label = page.locator('[data-avatar-id]').filter({ hasText: "Ready" });
+  await transition(label).toHaveCount(1);
+  update({ name: "Eating", heldItem: "Butter Croissant", portionsLeft: 1 });
+  await transition(label).toHaveCount(0);
+  expect(await trace()).toMatchObject({ tones: 13, bursts: 3 });
+
+  await menu.click();
+  await toggle.click();
+  await transition.poll(trace).toMatchObject({ active: 0 });
+  saucer();
+  update({ name: "Ready", heldItem: "Butter Croissant", portionsLeft: 0 });
+  await transition(label).toHaveCount(1);
+  expect(await trace()).toMatchObject({ active: 0, tones: 13, bursts: 3 });
+
+  // Let the queued pour and recurring activity sounds expire normally.
+  await page.evaluate(() => Reflect.deleteProperty(AudioContext.prototype, "currentTime"));
+  await toggle.click();
+  await transition.poll(trace).toMatchObject({ loops: 2 });
+  // A customer across the room can still have a drink poured at the nearby counter.
+  const ticket = { id: "queued", source: "bar-counter", item: "Espresso" };
+  const customer = { position: [-10, 0, -1.3], heldItem: null };
+  update({ ...customer, name: "Waiting", order: { ...ticket, phase: "queued" } });
+  await transition(label).toHaveCount(0);
+  update({ ...customer, order: { ...ticket, phase: "preparing" } });
+  await transition.poll(trace).toMatchObject({ tones: 14, bursts: 5 });
+
+  for (const activity of ["laptop", "journal", "book"]) {
+    const before = await trace();
+    update({ activity, away: activity === "book", seatId: "east-left", heldItem: null });
+    await expect.poll(async () => (await trace()).bursts, { timeout: 15_000 }).toBeGreaterThan(before.bursts);
+    if (activity === "laptop") expect((await trace()).tones).toBeGreaterThan(before.tones);
+  }
+  // A reader switching tabs keeps the book, with no second laptop or key taps.
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("activity:book")?.visible);
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("laptop"))).toBe(false);
+  const reading = await trace();
+  update({ away: true, seatId: "east-left", heldItem: null });
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("laptop")?.visible);
+  await expect.poll(async () => (await trace()).tones, { timeout: 15_000 }).toBeGreaterThan(reading.tones);
   expect(errors).toEqual([]);
 });

@@ -57,7 +57,7 @@ function coffeeTable(m: Model, quilt = false) {
   m.add("cushion", "#995534", [0, 0.62, 0], [2.56, 0.154, 1.08]);
   m.add("cushion", m.style === "morning" ? "#efc990" : "#c3834c", [0, 0.7, 0], [2.53, 0.054, 1.056]);
   if (quilt) {
-    plant(m, 0, 0.73, 0, 0.41, cream);
+    plant(m, 0, 0.73, 0.29, 0.41, cream);
     return;
   }
   m.group([0, 0.73, 0], 0.26, () => {
@@ -155,8 +155,8 @@ function windowCounter(m: Model) {
   for (const x of [-4.32, -1.8, 1.8, 4.32]) {
     m.add("box", walnut, [x, 0.52, 0], [0.124, 1.04, 0.8]);
   }
-  m.group([-2.7, 1.18, -0.09], 0, () => bonsai(m), 0.76);
-  plant(m, 2.7, 1.18, 0, 0.51, "#bf6844");
+  m.group([0.29 - width / 2, 1.18, -0.09], 0, () => bonsai(m), 0.62);
+  plant(m, width / 2 - 0.24, 1.18, 0, 0.51, "#bf6844");
 }
 
 // A pair of framed records above the slatted listening corner.
