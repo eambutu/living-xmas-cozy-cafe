@@ -120,6 +120,7 @@ export interface WorldContextValue {
   selfPlayer: PlayerState;
   players: Record<string, PlayerState>;
   connected: boolean;
+  serverNow: () => number;
   directory: ReturnType<typeof useDirectory>;
   toast?: string;
   recoveringServing: boolean;
@@ -340,6 +341,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
+  // Retain the last estimate across reconnects and room changes. Offline
+  // guests use device UTC until their first welcome arrives.
+  const clockOffset = useRef<number | undefined>(undefined);
+  const serverNow = useCallback(() => Date.now() - (clockOffset.current ?? 0), []);
   const readFire = useCallback(() => {
     const now = Date.now();
     const age = now - hearth.stokedAt;
@@ -495,7 +500,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
-    let clockOffset: number | undefined;
     let joinSentAt = 0;
     let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
@@ -510,7 +514,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
       setWorldTicket(null);
-      clockOffset = undefined;
       setConnected(false);
       if (!welcomed) return;
       welcomed = false;
@@ -561,19 +564,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           });
           setRawChat(history);
           welcomed = true;
-          if (msg.hearth && msg.serverTime !== undefined) {
-            // Preserve the server's burn age even on a guest's skewed clock.
-            clockOffset = Date.now() - msg.serverTime;
-            setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + clockOffset });
+          if (msg.serverTime !== undefined) {
+            const offset = Date.now() - msg.serverTime;
+            clockOffset.current = offset;
+            if (msg.hearth) setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + offset });
           }
           setCandleTimes({});
           setRoomState(msg.roomState);
           break;
         }
         case "hearth_stoked": {
-          if (!welcomed || clockOffset === undefined) break;
+          if (!welcomed || clockOffset.current === undefined) break;
           const now = Date.now();
-          const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset);
+          const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset.current);
           setHearth({ ...msg.hearth, stokedAt });
           sounds.current?.play("stoke", now - stokedAt);
           break;
@@ -590,12 +593,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         case "player_updated": {
           // The welcome is one-way. Refine its estimate using the midpoint
           // of our join round trip so transit time doesn't shift every log.
-          if (msg.type === "player_joined" && msg.player.id === localPlayer.current.id && clockOffset !== undefined) {
+          if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id && clockOffset.current !== undefined) {
             const midpoint = (joinSentAt + Date.now()) / 2;
             const offset = midpoint - msg.player.joinedAt;
-            const correction = offset - clockOffset;
-            clockOffset = offset;
-            setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+            const correction = offset - clockOffset.current;
+            clockOffset.current = offset;
+            if (room.slug === "tavern") setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
@@ -985,6 +988,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     latestBubbleByPlayer,
     hearingRadius: HEARING_RADIUS,
     nowTick,
+    serverNow,
     soundMuted,
     setSoundMuted,
     playSfx,

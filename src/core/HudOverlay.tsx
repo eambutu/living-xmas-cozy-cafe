@@ -27,24 +27,14 @@ const repoUrl = "https://github.com/" + repo;
 const presets = [6.5, 10, 13, 17.5, 19, 23];
 
 function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
-  const [live, setLive] = useState(worldHour);
-  useEffect(() => {
-    if (time !== null) return;
-    const tick = () => setLive(worldHour());
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [time]);
+  // WorldProvider already refreshes the HUD every second.
+  const { serverNow } = useWorldContext();
 
   return (
     <div className="menu-row flex-wrap justify-between">
       <div>
         <label htmlFor="world-time">World time</label>
-        <span className="menu-note block tabular-nums" data-testid="world-time">{worldTimeLabel(time ?? live)}</span>
+        <span className="menu-note block tabular-nums" data-testid="world-time">{worldTimeLabel(time ?? worldHour(serverNow()))}</span>
       </div>
       <select
         id="world-time"
