@@ -11,6 +11,21 @@ const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const items = ALL_INTERACTABLES.filter((item) => item.roomSlug === tavern.slug);
 const floor = buildFloor(tavern, items);
 
+test("each shared wick belongs to one placement in its room", () => {
+  for (const room of ALL_ROOMS) {
+    const placements = [
+      ...room.candleKit?.placements ?? [],
+      ...room.hearth?.candles ?? [],
+      ...ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug).flatMap(item => item.candles ?? []),
+    ];
+    const seen = new Set<string>();
+    for (const { wick } of placements) {
+      expect(seen.has(wick), `Duplicate candle ${room.slug}/${wick}`).toBe(false);
+      seen.add(wick);
+    }
+  }
+});
+
 test("arcade colliders leave the return mat and all six seat approaches reachable", () => {
   const arcade = ALL_ROOMS.find((room) => room.slug === "arcade")!;
   const layout = buildFloor(arcade, []);

@@ -11,8 +11,11 @@ export type CandleTarget = {
 
 export function candleTargets(room: RoomDefinition, items: InteractableDefinition[], hearth: boolean, state: CandleState, selfId: string) {
   const carrying = state.holder === selfId;
+  const claimed = new Set<CandleId>();
   const props: (CandleTarget & { position: Vec3; label: string; id: string })[] = [];
   function candle(wick: CandleId, position: Vec3, height: number) {
+    if (claimed.has(wick)) return;
+    claimed.add(wick);
     const burning = !state.out.includes(wick);
     props.push({
       kind: "candle", id: "candle:" + wick, wick, position, height, burning,
