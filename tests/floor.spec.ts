@@ -37,6 +37,11 @@ test("the arcade door is in reach across the counter but only opens from the cle
   expect(canStand(behindBar, floor)).toBe(true);
   expect(Math.hypot(door.position[0] - behindBar[0], door.position[2] - behindBar[2])).toBeLessThan(4.2);
   expect(doorwayApproach(behindBar, door, floor)).toBeNull();
+  // A single long slide around the sofa can get within one player radius
+  // of the door, while shorter animation frames leave the guest stranded.
+  const besideSofa: Vec3 = [5.2, 0, 3.62];
+  expect(canStand(besideSofa, floor)).toBe(true);
+  expect(doorwayApproach(besideSofa, door, floor)).toBeNull();
   expect(doorwayApproach([4.36, 0, -0.05], door, floor)?.threshold).toEqual([6.8, 0, -1.75]);
   function promptAt(position: Vec3) {
     const player = {

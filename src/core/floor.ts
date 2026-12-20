@@ -148,7 +148,15 @@ export function doorwayApproach(start: Vec3, portal: PortalDefinition, floor: Fl
   const threshold = clampPosition(portal.position, floor);
   const dx = threshold[0] - start[0];
   const dz = threshold[2] - start[2];
-  if (!atThreshold(walk(start, dx, dz, floor), threshold)) return null;
+  // A slide around a corner depends on how the stride is split across
+  // frames. Only offer the timed walk when the entire straight path fits.
+  const steps = Math.ceil(Math.hypot(dx, dz) / (PLAYER_RADIUS / 2));
+  let previous = start;
+  for (let i = 1; i <= steps; i++) {
+    const next: Vec3 = i === steps ? threshold : [start[0] + dx * i / steps, start[1], start[2] + dz * i / steps];
+    if (!canStand(next, floor) || !clearSegment(previous, next, floor)) return null;
+    previous = next;
+  }
   const rotationY = Math.atan2(portal.position[0] - start[0], portal.position[2] - start[2]);
   return { dx, dz, rotationY, threshold };
 }
