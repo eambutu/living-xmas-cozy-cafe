@@ -57,7 +57,7 @@ export function useTavernAudio({
     const timer = window.setInterval(() => {
       const { selfPlayer, others } = nearby.current;
       const nearest = Object.values(others)
-        .filter((guest) => guest.activity && guest.activity !== "phone" &&
+        .filter((guest) => (guest.activity || guest.away) && guest.activity !== "phone" &&
           seats.some((seat) => seat.id === guest.seatId))
         .map((guest) => ({ guest, meters: guestDistance(selfPlayer.position, guest.position) }))
         .filter(({ meters }) => meters < 7)
@@ -66,7 +66,10 @@ export function useTavernAudio({
         if (!nearest.some(({ guest }) => guest.id === id)) due.delete(id);
       }
       const now = performance.now();
-      for (const { guest: { id, activity }, meters } of nearest) {
+      for (const { guest, meters } of nearest) {
+        const { id } = guest;
+        // A selected activity takes precedence over the automatic away laptop.
+        const activity = guest.activity ?? (guest.away ? "laptop" : null);
         if (!activity || activity === "phone") continue;
         const next = due.get(id);
         if (next?.activity === activity && now < next.time) continue;

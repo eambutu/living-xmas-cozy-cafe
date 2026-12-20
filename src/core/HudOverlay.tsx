@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
+import { ChatField, ChatText } from "./Mentions";
 import { Participants } from "./Participants";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
@@ -245,6 +246,7 @@ export function HudOverlay(props: StyleControl) {
     abandonServing,
     roomInteractables,
     nowTick,
+    toast,
     spatialChat,
     hearingRadius,
     overlaySection,
@@ -292,6 +294,11 @@ export function HudOverlay(props: StyleControl) {
         <CharacterPicker compact={spinning} />
       </div>
 
+      {toast && (
+        <div role="status" className="absolute top-20 z-30 max-w-[90vw] justify-self-center rounded-full border border-[#f4d29a] bg-[#325545] px-4 py-2 text-sm font-bold text-[#fff5df] shadow-lg">
+          {toast}
+        </div>
+      )}
       {recoveringServing && (
         <div role="status" className="row-start-2 mt-2 flex items-center gap-2 justify-self-center rounded-3xl bg-[#fff6e4] py-1 pr-1 pl-3 text-xs shadow-lg">
           Reconnecting to confirm your treat…
@@ -422,7 +429,7 @@ export function HudOverlay(props: StyleControl) {
                     className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                   >
                     <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
-                    {m.text}
+                    <ChatText message={m} />
                   </div>
                 );
               })}
@@ -434,18 +441,7 @@ export function HudOverlay(props: StyleControl) {
             className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
             <EmoteBar key={activeRoom.slug} />
-            <input
-              ref={chatField}
-              type="text"
-              aria-label="Spatial chat"
-              aria-keyshortcuts="/"
-              onFocus={showLatest}
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              maxLength={180}
-              placeholder="Press / to chat…"
-              className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
-            />
+            <ChatField field={chatField} value={chatInput} onChange={setChatInput} onFocus={showLatest} />
             {!chatInput && (
               <span aria-hidden="true" className="pointer-events-none absolute left-12 text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
                 Chat

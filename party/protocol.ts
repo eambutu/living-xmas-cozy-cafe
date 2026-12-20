@@ -5,6 +5,7 @@ import type { Hearth } from "./hearth";
 
 export type Vec3 = [number, number, number];
 
+export const TAP_COOLDOWN_MS = 5000;
 export const LOOK_INTERVAL_MS = 100;
 
 // Whole degrees relative to the body's forward axis. Positive pitch looks down.
@@ -71,6 +72,7 @@ export interface PlayerState extends Partial<HeadLook> {
   heldItem: string | null;
   role: string | null;
   joinedAt: number;
+  away?: boolean;
   seatId?: string | null;
   preferredActivity?: Activity;
   activity?: Activity | null;
@@ -85,11 +87,13 @@ export interface SpatialChatMessage {
   text: string;
   position: Vec3;
   timestamp: number;
+  mentions?: { start: number; end: number }[];
+  mentionedIds?: string[];
 }
 
 // The world socket spans room changes. Only the room-local playerId changes
 // at a doorway, so a private thread can follow its guest across rooms.
-export interface WorldGuest extends Pick<PlayerState, "id" | "name" | "avatarId" | "color" | "hatColor"> {
+export interface WorldGuest extends Pick<PlayerState, "id" | "name" | "avatarId" | "color" | "hatColor" | "away"> {
   roomSlug: string;
   playerId: string;
 }
@@ -111,9 +115,11 @@ export interface WorldTicket {
 
 export type WorldRequest =
   | WorldTicket
+  | { type: "shoulder_tap"; recipientId: string }
   | { type: "dm"; recipientId: string; text: string };
 
 export type WorldEvent =
+  | { type: "shoulder_tap"; senderName: string; senderId: string; recipientId: string }
   | { type: "directory"; selfId: string; guests: WorldGuest[] }
   | { type: "present"; guest: WorldGuest }
   | { type: "left"; id: string }
@@ -121,6 +127,7 @@ export type WorldEvent =
   | { type: "dm_failed"; recipientId: string; reason: string };
 
 export type ClientMessage =
+  | { type: "away"; away: boolean }
   | ({ type: "look" } & HeadLook)
   | { type: "stoke" }
   | { type: "set_activity"; activity: Activity | null; seatId: string }
@@ -130,6 +137,7 @@ export type ClientMessage =
   | {
       type: "join";
       preferredActivity?: Activity;
+      away?: boolean;
       name: string;
       color: string;
       hatColor: string;

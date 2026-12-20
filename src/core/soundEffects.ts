@@ -3,7 +3,7 @@ import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
 type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
 export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
-  | "blow" | "light" | "stoke";
+  | "blow" | "light" | "stoke" | "tap" | "mention";
 
 // Bake the embers and irregular bursts into one reusable loop, without
 // per-crackle timers or nodes.
@@ -88,8 +88,8 @@ export function createSoundEffects() {
     guestUntil.clear();
   }
 
-  function audible() {
-    return !muted && !document.hidden && context?.state === "running";
+  function audible(background = false) {
+    return !muted && (background || !document.hidden) && context?.state === "running";
   }
 
   function syncFire() {
@@ -175,7 +175,7 @@ export function createSoundEffects() {
   }
 
   function play(kind: Sound, elapsedMs = 0, volumeScale = 1) {
-    if (!audible() || !context) return;
+    if (!audible(kind === "tap" || kind === "mention") || !context) return;
     const audio = context;
     const start = audio.currentTime;
     const busy = volumeScale === 1 ? busyUntil : guestUntil;
@@ -306,6 +306,14 @@ export function createSoundEffects() {
           note(659, 0, 0.56, 0.017);
           note(988, 0.1, 0.72, 0.012);
           note(1318, 0, 0.12, 0.004);
+          break;
+        case "tap":
+          note(440, 0, 0.18, 0.014, 392);
+          note(554, 0.14, 0.34, 0.013, 494);
+          break;
+        case "mention":
+          note(784, 0, 0.42, 0.012);
+          note(1175, 0.12, 0.55, 0.009);
           break;
         case "chat":
           note(523, 0, 0.26, 0.013);

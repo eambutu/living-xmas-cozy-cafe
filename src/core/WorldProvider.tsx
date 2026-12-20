@@ -44,6 +44,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { usePings } from "./usePings";
 import { useDirectory } from "./useDirectory";
 import { useRoomTransition, type Passage } from "./useRoomTransition";
 
@@ -120,6 +121,7 @@ export interface WorldContextValue {
   players: Record<string, PlayerState>;
   connected: boolean;
   directory: ReturnType<typeof useDirectory>;
+  toast?: string;
   recoveringServing: boolean;
   abandonServing: () => void;
   spatialChat: SpatialChatEntry[];
@@ -393,7 +395,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [patchLocal]);
 
   const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
-  const directory = useDirectory(getPartyHost(), worldTicket, sounds);
+  const { ping, toast } = usePings(sounds);
+  const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping);
   const roomReady = room !== null;
   useEffect(() => {
     const previous = profile.current;
@@ -621,9 +624,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
           const listener = localPlayer.current;
           const speaker = present.get(message.senderId)?.position ?? message.position;
-          if (welcomed && message.senderId !== listener.id &&
-              chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
-            sounds.current?.play("chat");
+          if (welcomed && message.senderId !== listener.id) {
+            if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
+            else if (chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
+              sounds.current?.play("chat");
+            }
           }
           setRawChat((prev) => [...prev.slice(-29), message]);
           break;
@@ -667,7 +672,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -816,7 +821,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       .map((m) => {
         const senderPos = players[m.senderId]?.position ?? m.position;
         const dist = distance3D(selfPlayer.position, senderPos);
-        return { ...m, distance: dist, clarity: chatClarity(dist) };
+        return { ...m, distance: dist, clarity: m.mentionedIds?.includes(selfId) ? 1 : chatClarity(dist) };
       })
       .filter((m) => m.clarity > AUDIBILITY_THRESHOLD || m.senderId === selfId);
   }, [rawChat, players, selfPlayer.position, selfId]);
@@ -953,6 +958,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     players,
     connected,
     directory,
+    toast,
     recoveringServing,
     abandonServing,
     spatialChat,

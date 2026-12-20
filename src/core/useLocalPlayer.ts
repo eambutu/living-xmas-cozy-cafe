@@ -204,6 +204,34 @@ export function useLocalPlayer(
     }, TASTE_MS);
   }, [move, updateProfile]);
 
+  useEffect(() => {
+    let timer: number | undefined;
+    function setAway(away: boolean) {
+      if (!!current.current.away === away) return;
+      patchLocal({ away });
+      send({ type: "away", away });
+    }
+    function visibility() {
+      if (document.hidden || document.visibilityState === "hidden") {
+        timer ??= window.setTimeout(() => {
+          if (document.hidden || document.visibilityState === "hidden") setAway(true);
+        }, 20_000);
+      } else {
+        window.clearTimeout(timer);
+        timer = undefined;
+        setAway(false);
+      }
+    }
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("focus", visibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("focus", visibility);
+    };
+  }, [patchLocal, send]);
+
   const join = useCallback(() => {
     const { name, avatarId, outfit, color, hatColor, position, rotationY, seatId, role, heldItem, portionsLeft, order } = current.current;
     // Send the remaining portions with the item. A later drop from a full
@@ -215,7 +243,7 @@ export function useLocalPlayer(
     const stepping = mat && rotationY === mat.rotationY &&
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
-    send({ type: "join", preferredActivity: current.current.preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
+    send({ type: "join", away: current.current.away, preferredActivity: current.current.preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
     if (seatId || origin !== position) send({ type: "move", position, rotationY, seatId });
     const { headYaw = 0, headPitch = 0 } = current.current;
     if (headYaw || headPitch) send({ type: "look", headYaw, headPitch });

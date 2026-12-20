@@ -59,11 +59,26 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   send({ type: "chat", message: { ...chat, id: "later" } });
   send({ type: "player_joined", player: { ...guest, id: "cedar" } });
   await expect.poll(notes).toHaveLength(10);
+  const mention: SpatialChatMessage = {
+    ...chat, id: "mention", senderId: "distant", position: [12, 0, 12], text: "Hi @Maple",
+    mentions: [{ start: 3, end: 9 }], mentionedIds: ["me"],
+  };
+  send({ type: "chat", message: mention });
+  await expect.poll(notes).toHaveLength(12);
+  await expect(page.getByRole("status")).toContainText("mentioned you");
+  await expect(page.getByRole("log").locator("mark")).toHaveText("@Maple");
+  await expect(page).toHaveTitle("Living Xmas Cozy Cafe");
   const burst = await notes();
 
   await setAudioTime(2);
+  send({ type: "chat", message: { ...mention, id: "repeat", senderName: "Pip" } });
+  await expect(page.getByRole("log").locator("mark")).toHaveCount(2);
+  await expect(page.getByRole("status")).toContainText("Jun mentioned you");
+  expect(await notes()).toEqual(burst);
+
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   send({ type: "chat", message: { ...chat, id: "muted" } });
+  send({ type: "chat", message: { ...mention, id: "muted-mention" } });
   send({ type: "player_joined", player: { ...guest, id: "moss" } });
   await expect(page.getByTestId("guest-count")).toHaveText("6 guests");
   expect(await notes()).toEqual(burst);

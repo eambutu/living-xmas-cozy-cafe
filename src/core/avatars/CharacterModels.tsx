@@ -8,6 +8,7 @@ import { BrassLighter } from "@/content/rooms/tavern/Candles";
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
 import { TASTE_MS } from "../useLocalPlayer";
 import { resolveAvatar } from "./catalog";
+import { Headphones, Laptop } from "./StudyKit";
 import type { EmoteMotion } from "./emotes";
 import { OverheadPower } from "@/content/rooms/tavern/style";
 import type { ActivityPose } from "./activityPose";
@@ -16,6 +17,7 @@ import { createCharacter } from "./cast";
 
 export interface Motion {
   phase: number;
+  typing: number;
   walk: number;
   bank: number;
   sit: number;
@@ -134,7 +136,7 @@ function Arm({ side, activity, model, lift, carrying, motion, lighterSpark }: {
   const paw = useRef<THREE.Group>(null);
   const direction = useRef(new THREE.Vector3());
   const shoulder = useRef(new THREE.Vector3(side * 0.3, 0.78, 0));
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
     if (!sleeve.current || !paw.current) return;
     const t = lift.current;
     const hold = carrying && side > 0 ? 1 : t;
@@ -157,6 +159,12 @@ function Arm({ side, activity, model, lift, carrying, motion, lighterSpark }: {
       reach.x += pose.rightOut;
       reach.y += pose.rightUp;
       reach.z += pose.rightForward;
+    }
+    if (motion.typing && lighterSpark === undefined) {
+      const stroke = side * Math.sin(clock.elapsedTime * 10);
+      reach.x = THREE.MathUtils.lerp(reach.x, side * 0.237, motion.typing);
+      reach.y = THREE.MathUtils.lerp(reach.y, 0.756 + stroke * 0.035, motion.typing);
+      reach.z = THREE.MathUtils.lerp(reach.z, 0.606, motion.typing);
     }
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
     sleeve.current.position.lerpVectors(shoulder.current, hand, 0.5);
@@ -191,14 +199,16 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
   item?: Consumable;
   preview?: boolean;
   activity?: ActivityPose;
+  studying?: boolean;
   lighterSpark?: number;
 };
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, activity, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighterSpark,
+  motion, activity, studying, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighterSpark,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
+  const [kitVisible, setKitVisible] = useState(false);
   const [blinkOffset] = useState(() => Math.random() * 5.7);
   // A remote move delivers a fresh outfit object with the same slot IDs.
   const { hat, top, accessory } = outfit ?? {};
@@ -236,8 +246,11 @@ export const CharacterModel = memo(function CharacterModel({
     last.current = { name: heldItem, count };
   }, [count, heldItem]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     if (!eyes.current || !head.current || !expression.current || !smile.current || !body.current) return;
+    motion.typing = activity ? 0 : THREE.MathUtils.damp(motion.typing, studying ? 1 : 0, 10, delta);
+    if (motion.typing < 0.01 && !studying) motion.typing = 0;
+    if (!!motion.typing !== kitVisible) setKitVisible(!!motion.typing);
     const t = Math.min(1, (performance.now() - started.current) / TASTE_MS);
     const rise = THREE.MathUtils.smoothstep(t, 0, 0.36);
     const lower = THREE.MathUtils.smoothstep(t, 0.57, 0.97);
@@ -276,7 +289,11 @@ export const CharacterModel = memo(function CharacterModel({
     }
     head.current.position.y = 1.389 - 0.021 * lag;
     // Keep the model's resting tilt, sip and emotes local to the gaze pivot.
-    head.current.rotation.set(motion.headPitch, motion.headYaw, 0, "YXZ");
+    const nod = 0.47 + 0.052 * Math.sin(time * 3.5);
+    head.current.rotation.set(
+      THREE.MathUtils.lerp(motion.headPitch, nod, motion.typing),
+      motion.headYaw * (1 - motion.typing), 0, "YXZ",
+    );
     expression.current.rotation.set(
       (activity?.pitch ?? 0) - 0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
       0.19 * glance * (1 - THREE.MathUtils.smoothstep(Math.abs(motion.headYaw), 0, 0.4)) + 0.12 * bank,
@@ -291,7 +308,7 @@ export const CharacterModel = memo(function CharacterModel({
       // Level the cup through the lean, then layer the tasting gesture on top.
       held.current.quaternion.copy(body.current.quaternion).invert();
       held.current.rotateX(sip ? -0.44 * lift.current : 0.25 + lift.current * 0.28);
-      held.current.scale.setScalar(count === 0 ? 1 - lower : 1);
+      held.current.scale.setScalar((count === 0 ? 1 - lower : 1) * (1 - motion.typing));
     }
     if (sparks.current) {
       sparks.current.visible = happy > 0.01;
@@ -306,12 +323,14 @@ export const CharacterModel = memo(function CharacterModel({
       <Boot side={-1} geometry={model.feet} motion={motion} />
       <Boot side={1} geometry={model.feet} motion={motion} />
       {activity && <ActivityProps pose={activity} />}
+      {!activity && (studying || kitVisible) && <Laptop motion={motion} />}
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
         <Arm activity={activity} side={-1} lighterSpark={lighterSpark} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <Arm activity={activity} side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>
+            {!activity && (studying || kitVisible) && <Headphones motion={motion} />}
             <Plush geometry={model.head} meshRef={headMesh} />
             <group ref={eyes} position={[0, model.eyeHeight, 0]}>
               <Plush geometry={model.eyes} />

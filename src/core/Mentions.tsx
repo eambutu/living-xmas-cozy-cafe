@@ -1,0 +1,131 @@
+import { useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
+import type { SpatialChatEntry } from "@/sdk/types";
+import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
+import { useWorldContext } from "./WorldProvider";
+
+export function ChatText({ message: { text, mentions } }: { message: SpatialChatEntry }) {
+  if (!mentions?.length) return text;
+  let cursor = 0;
+  const parts = [];
+  for (const { start, end } of mentions) {
+    parts.push(text.slice(cursor, start));
+    parts.push(
+      <mark key={start} className="rounded-md bg-[#f9db91] px-0.5 font-bold text-[#783520]">
+        {text.slice(start, end)}
+      </mark>,
+    );
+    cursor = end;
+  }
+  return <>{parts}{text.slice(cursor)}</>;
+}
+
+export function ChatField({ field, value, onChange, onFocus }: {
+  field: RefObject<HTMLInputElement | null>;
+  value: string;
+  onChange: (value: string) => void;
+  onFocus: () => void;
+}) {
+  const { players, selfId } = useWorldContext();
+  const [caret, setCaret] = useState(0);
+  const [selected, setSelected] = useState(0);
+  const before = value.slice(0, caret);
+  const at = Array.from(before.matchAll(mentionStarts)).at(-1)?.index ?? -1;
+  const query = foldName(before.slice(at + 1));
+  const guests = Object.values(players);
+  const exact = guests.some((guest) => foldName(guest.name) === query);
+  const suffix = value.slice(caret).trimStart();
+  const matches = [];
+  if (at >= 0) {
+    for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
+      if (guest.id === selfId || !foldName(guest.name).startsWith(query)) continue;
+      const token = "@" + guest.name;
+      let leading = value.slice(0, at);
+      let trailing = " ";
+      // A longer name on either side can absorb the selected mention.
+      while (leading.length + token.length + trailing.length + suffix.length <= 180) {
+        const prefix = leading + token + trailing;
+        const span = resolveMentions(prefix + suffix, guests)?.mentions.find(
+          ({ start }) => start === leading.length,
+        );
+        if (!span) {
+          leading += " ";
+        } else if (span.end !== leading.length + token.length) {
+          trailing += " ";
+        } else {
+          matches.push({ guest, prefix });
+          break;
+        }
+      }
+      if (matches.length === 5) break;
+    }
+  }
+  const index = Math.min(selected, matches.length - 1);
+  const active = matches[index];
+
+  function complete(prefix: string) {
+    // Position the caret before another keystroke can edit the completed text.
+    flushSync(() => {
+      onChange(prefix + suffix);
+      setCaret(0);
+    });
+    field.current?.setSelectionRange(prefix.length, prefix.length);
+  }
+
+  return (
+    <>
+      {active && (
+        <ul id="mention-options" role="listbox" aria-label="Mention a guest"
+          className="absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl border border-[#d2ac70] bg-[#fff5e2] p-1.5 text-sm shadow-lg">
+          {matches.map(({ guest, prefix }, i) => (
+            <li key={guest.id} role="option" id={`mention-${i}`} aria-selected={i === index}
+              className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 font-bold text-[#325545] aria-selected:bg-[#f4dfb6]"
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setSelected(i)}
+              onClick={() => complete(prefix)}>
+              <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: guest.color }} />
+              <span className="truncate">@{guest.name}</span>
+              {guest.away && <span className="ml-auto shrink-0 text-xs font-medium">Away from tab</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <input
+        ref={field}
+        type="text"
+        aria-label="Spatial chat"
+        aria-keyshortcuts="/"
+        aria-autocomplete="list"
+        aria-controls={active ? "mention-options" : undefined}
+        aria-activedescendant={active ? `mention-${index}` : undefined}
+        onFocus={onFocus}
+        onBlur={() => setCaret(0)}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setCaret(event.target.selectionStart ?? 0);
+          setSelected(0);
+        }}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+        onKeyDown={(event) => {
+          if (!active || event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            setCaret(0);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+            setSelected(next);
+            document.getElementById(`mention-${next}`)?.scrollIntoView({ block: "nearest" });
+          } else if ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !exact)) {
+            event.preventDefault();
+            complete(active.prefix);
+          }
+        }}
+        maxLength={180}
+        placeholder="Press / to chat…"
+        className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
+      />
+    </>
+  );
+}
