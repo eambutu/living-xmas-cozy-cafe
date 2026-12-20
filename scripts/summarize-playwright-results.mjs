@@ -154,15 +154,28 @@ export function summarizePlaywrightReports(reports) {
   };
 }
 
-export function formatMarkdownSummary(summary, title = "Playwright Test Summary") {
-  const lines = [
-    `### ${title}`,
-    "",
+export function formatMarkdownSummary(
+  summary,
+  title = "Playwright Test Summary",
+  { expectedReports = 0 } = {},
+) {
+  const missingReports =
+    expectedReports > 0 && summary.reportCount < expectedReports;
+  const lines = [`### ${title}`, ""];
+
+  if (missingReports) {
+    lines.push(
+      `> **Warning:** Expected ${expectedReports} Playwright report(s), found ${summary.reportCount} — results are incomplete.`,
+      "",
+    );
+  }
+
+  lines.push(
     "| Passed | Flaky (passed on retry) | Failed | Skipped | Flake Rate |",
     "| ---: | ---: | ---: | ---: | ---: |",
     `| ${summary.passed} | ${summary.flaky} | ${summary.failed} | ${summary.skipped} | ${summary.flakeRate.toFixed(1)}% |`,
     "",
-  ];
+  );
 
   if (summary.failedTests.length > 0) {
     lines.push("#### Failed Tests", "");
@@ -197,6 +210,7 @@ export function formatMarkdownSummary(summary, title = "Playwright Test Summary"
   }
 
   if (
+    !missingReports &&
     summary.failedTests.length === 0 &&
     summary.flakyTests.length === 0 &&
     summary.runnerErrors.length === 0
@@ -210,6 +224,7 @@ export function formatMarkdownSummary(summary, title = "Playwright Test Summary"
 function parseCliArgs(argv) {
   let title = "Playwright Test Summary";
   let allowEmpty = false;
+  let expectedReports = 0;
   const paths = [];
 
   for (const arg of argv) {
@@ -217,37 +232,52 @@ function parseCliArgs(argv) {
       title = arg.slice("--title=".length);
     } else if (arg === "--allow-empty") {
       allowEmpty = true;
+    } else if (arg.startsWith("--expected-reports=")) {
+      const parsed = Number(arg.slice("--expected-reports=".length));
+      if (Number.isInteger(parsed) && parsed >= 0) {
+        expectedReports = parsed;
+      }
     } else {
       paths.push(arg);
     }
   }
 
-  return { title, allowEmpty, paths };
+  return { title, allowEmpty, expectedReports, paths };
 }
 
 function main() {
-  const { title, allowEmpty, paths } = parseCliArgs(process.argv.slice(2));
+  const { title, allowEmpty, expectedReports, paths } = parseCliArgs(
+    process.argv.slice(2),
+  );
   const files = collectReportFiles(paths);
 
-  if (files.length === 0) {
+  if (files.length === 0 && expectedReports === 0) {
     if (!allowEmpty) {
-      console.log(`[playwright-summary] No JSON report files found in: ${paths.join(", ") || "(none)"}`);
+      console.log(
+        `[playwright-summary] No JSON report files found in: ${paths.join(", ") || "(none)"}`,
+      );
     }
     process.exit(0);
   }
 
   const reports = [];
+  const parseErrors = [];
   for (const file of files) {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
       reports.push(parsed);
     } catch (err) {
-      console.warn(`[playwright-summary] Failed to parse ${file}: ${err.message}`);
+      const msg = `Failed to parse ${path.basename(file)}: ${err.message}`;
+      console.warn(`[playwright-summary] ${msg}`);
+      parseErrors.push(msg);
     }
   }
 
   const summary = summarizePlaywrightReports(reports);
-  const markdown = formatMarkdownSummary(summary, title);
+  if (parseErrors.length > 0) {
+    summary.runnerErrors.push(...parseErrors);
+  }
+  const markdown = formatMarkdownSummary(summary, title, { expectedReports });
 
   console.log(markdown);
 

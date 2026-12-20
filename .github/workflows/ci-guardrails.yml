@@ -219,7 +219,7 @@ jobs:
 
       - name: Summarize Playwright results (shard ${{ matrix.shard }})
         if: always()
-        run: node scripts/summarize-playwright-results.mjs --title="WebGL Smoke (shard ${{ matrix.shard }})" playwright-report/results.json
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (shard ${{ matrix.shard }})" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()
@@ -300,7 +300,7 @@ jobs:
 
       - name: Summarize Playwright results (content subset)
         if: always()
-        run: node scripts/summarize-playwright-results.mjs --title="WebGL Smoke (content subset)" playwright-report/results.json
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (content subset)" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()
@@ -363,4 +363,13 @@ jobs:
       - name: Publish Playwright flake & failure summary
         if: always()
         continue-on-error: true
-        run: node scripts/summarize-playwright-results.mjs --allow-empty --title="CI Guardrails Playwright Summary" downloaded-playwright-results
+        run: |
+          EXPECTED=3
+          if [ "${{ needs.build.result }}" != "success" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.content_only }}" = "true" ]; then
+            EXPECTED=1
+          fi
+          node scripts/summarize-playwright-results.mjs --allow-empty --expected-reports="$EXPECTED" --title="CI Guardrails Playwright Summary" downloaded-playwright-results

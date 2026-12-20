@@ -129,3 +129,65 @@ test("handles empty report directory cleanly with --allow-empty", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("marks missing reports when fewer than --expected-reports are present", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pw-summary-gap-"));
+  try {
+    const summaryFile = path.join(tmpDir, "step-summary.md");
+    const emptyOut = execFileSync(
+      process.execPath,
+      [
+        path.resolve("scripts/summarize-playwright-results.mjs"),
+        "--allow-empty",
+        "--expected-reports=3",
+        "--title=Missing All",
+        tmpDir,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: summaryFile },
+      },
+    );
+    expect(emptyOut).toContain("Expected 3 Playwright report(s), found 0");
+    expect(emptyOut).not.toContain("No failed or flaky tests.");
+    expect(fs.readFileSync(summaryFile, "utf8")).toContain(
+      "Expected 3 Playwright report(s), found 0",
+    );
+
+    const shard1Dir = path.join(tmpDir, "playwright-results-shard-1");
+    fs.mkdirSync(shard1Dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(shard1Dir, "results.json"),
+      JSON.stringify({
+        suites: [
+          {
+            title: "smoke.spec.ts",
+            file: "smoke.spec.ts",
+            specs: [
+              {
+                title: "boots",
+                tests: [{ status: "expected", results: [{ status: "passed", duration: 500 }] }],
+              },
+            ],
+          },
+        ],
+        errors: [],
+      }),
+    );
+
+    const partialOut = execFileSync(
+      process.execPath,
+      [
+        path.resolve("scripts/summarize-playwright-results.mjs"),
+        "--expected-reports=3",
+        "--title=Partial Run",
+        tmpDir,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(partialOut).toContain("Expected 3 Playwright report(s), found 1");
+    expect(partialOut).not.toContain("No failed or flaky tests.");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
