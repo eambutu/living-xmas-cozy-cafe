@@ -62,7 +62,7 @@ export function CharacterPicker() {
 
   useEffect(() => {
     if (!open) return;
-    function dismiss(event: PointerEvent) {
+    function dismiss(event: Event) {
       if (!panel.current?.contains(event.target as Node)) setOpenedBy(null);
     }
     function escape(event: KeyboardEvent) {
@@ -73,9 +73,11 @@ export function CharacterPicker() {
       }
     }
     document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
     document.addEventListener("keydown", escape);
     return () => {
       document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
       document.removeEventListener("keydown", escape);
     };
   }, [open]);

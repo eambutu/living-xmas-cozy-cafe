@@ -188,7 +188,13 @@ test("the vinyl queue fits its sheet and accepts long titles on narrow screens",
   await expect(player.getByRole("button", { name: "Remove " + title })).toBeAttached();
   expect(await player.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   await player.getByRole("button", { name: /Cozy Music Box/ }).click();
-  await expect(player.getByRole("slider", { name: "Music box volume" })).toBeVisible();
+  const volume = player.getByRole("slider", { name: "Music box volume" });
+  await expect(volume).toBeVisible();
+  const picker = page.getByRole("button", { name: /change character/ });
+  await picker.click();
+  await expect(picker).toHaveAttribute("aria-expanded", "true");
+  await volume.focus();
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Escape");
   await expect(player).toBeHidden();
 });
