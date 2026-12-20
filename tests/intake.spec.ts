@@ -50,14 +50,16 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
   Date.now = () => now;
   try {
     delete process.env.GITHUB_TOKEN;
-    const draft = await submit({ prompt });
+    const longPrompt = "Let friends try a puzzle ".padEnd(69, "a") + " free cryptogram by the fire.";
+    const draft = await submit({ prompt: longPrompt });
     expect(draft.status).toBe(200);
     const data = await draft.json();
     expect(data.mode).toBe("prefill");
     const url = new URL(data.fallbackUrl);
     expect(url.origin + url.pathname).toBe(repoUrl + "/issues/new");
     expect(url.searchParams.get("labels")).toBe("intake");
-    expect(url.searchParams.get("body")).toContain(prompt);
+    expect(url.searchParams.get("body")).toContain(longPrompt);
+    expect(parseIssue({ ...issue, title: url.searchParams.get("title") })).toHaveLength(1);
 
     process.env.GITHUB_TOKEN = "test-only";
     let created = false;
