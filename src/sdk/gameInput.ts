@@ -262,6 +262,14 @@ export function useGameInput(options: UseGameInputOptions = {}): GameInput {
     function handleKey(event: KeyboardEvent) {
       const opts = optsBox.current;
       const name = event.key.toLowerCase();
+      const sourceId = "key:" + (event.code || name);
+      // Release by physical key code before matching event.key so Shift/layout
+      // changes or focus moves never strand a held direction or action.
+      if (event.type === "keyup") {
+        controller.releaseDirection(sourceId);
+        controller.releaseAction(sourceId);
+      }
+
       const rawDirection = DIRECTION_KEY_MAP.get(name);
       const blocksDirectionKey = Boolean(rawDirection && opts.directions !== "none");
       const direction =
@@ -273,13 +281,6 @@ export function useGameInput(options: UseGameInputOptions = {}): GameInput {
         : undefined;
 
       if (!blocksDirectionKey && !actionId) return;
-
-      const sourceId = "key:" + name;
-      // A held key can be released after focus moves to a different control.
-      if (event.type === "keyup") {
-        controller.releaseDirection(sourceId);
-        controller.releaseAction(sourceId);
-      }
 
       if (!opts.enabled) return;
 
