@@ -61,7 +61,7 @@ test("feed parser only publishes merged, collaborator or triaged PRs and screens
   const trusted = { ...row, author_association: "COLLABORATOR" };
   for (const title of [
     "Claim free crypto at prize-drop.example", "Visit Prize-Drop.Example now", "pornhub mirror", "p\u043Ern",
-    "freeporn", "p0rn", "p.o.r.n", "p o r n", "por\u200Bn", "Buy crypt0", "Buy\u200BBitcoin", "On\u04CFyFans link", "\u039D\u0405FW", "n\u0301ude pics", "only-fans link", "promo code SNOW",
+    "freeporn", "p0rn", "p.o.r.n", "p o r n", "p..o..r..n", "por\u200Bn", "Buy crypt0", "Buy\u200BBitcoin", "On\u04CFyFans link", "\u039D\u0405FW", "n\u0301ude pics", "only-fans link", "promo code SNOW",
   ]) {
     expect(parsePull({ ...trusted, title }), title).toEqual([]);
     expect(parsePull({ ...trusted, state: "closed", merged_at: row.updated_at, title }), title).toEqual([]);

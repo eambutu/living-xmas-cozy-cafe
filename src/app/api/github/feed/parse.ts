@@ -36,7 +36,7 @@ function unsafe(text: string) {
   for (const [, tld] of folded.matchAll(domain)) if (!fileExtensions.has(tld)) return true;
   const plain = folded.replace(/[0-9@$]/g, char => leet[char]);
   // Rejoin words spelled out letter by letter, such as "p.o.r.n".
-  const spelled = plain.replace(/\b(\w)[\s._*~-](?=\w\b)/g, "$1");
+  const spelled = plain.replace(/\b(\w)[\s._*~-]+(?=\w\b)/g, "$1");
   return [folded, plain, spelled].some(value => promotion.test(value) || adult.test(value));
 }
 
