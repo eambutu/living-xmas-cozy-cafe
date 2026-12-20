@@ -264,6 +264,8 @@ test.describe("touch", () => {
     await visit(page, "east-right");
     const samples = await observeZoom(page);
     const session = await context.newCDPSession(page);
+    const surface = page.getByTestId("world-canvas").locator(":scope > div").first();
+    await expect(surface).toHaveCSS("touch-action", "none");
     const pair = (radius: number) => [{ x: 195 - radius, y: 510 }, { x: 195 + radius, y: 510 }];
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(90) });
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(117) });
@@ -291,6 +293,7 @@ test.describe("touch", () => {
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steer, pair(90)[1]] });
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [steer, pair(90)[0]] });
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeHidden();
+    await expect(surface).toHaveCSS("touch-action", "pinch-zoom");
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.waitForFunction((values) => values.at(-1) === 1, samples);
     await samples.evaluate((values) => values.splice(0));

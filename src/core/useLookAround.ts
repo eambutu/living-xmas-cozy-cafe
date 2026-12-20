@@ -159,7 +159,9 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", lost, true);
     canvas.addEventListener("lostpointercapture", lost);
+    const touchAction = surface.style.touchAction;
     if (canZoom) {
+      surface.style.touchAction = "none";
       // Drei portals the scene's prop buttons beside the WebGL canvas.
       // Their common Fiber surface excludes the HUD and its scroll panels.
       surface.addEventListener("wheel", wheel, { passive: false });
@@ -178,6 +180,7 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", lost, true);
       canvas.removeEventListener("lostpointercapture", lost);
+      if (canZoom) surface.style.touchAction = touchAction;
       surface.removeEventListener("wheel", wheel);
       surface.removeEventListener("gesturestart", gesture);
       surface.removeEventListener("gesturechange", gesture);
