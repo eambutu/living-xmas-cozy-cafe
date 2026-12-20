@@ -99,13 +99,17 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
 
-test("the empty table spot loses its action but keeps its halo to fade out", async ({ page }) => {
+test("the empty table spot keeps its halo through a sip and a walk out of reach", async ({ page }) => {
   const world = await visit(page, [3, 0, 4.7], true);
   const spot = world.locator('[data-target="setting:east-front"]');
   await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(1);
   const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
   const initial = await haloId();
+  await page.keyboard.press("f");
+  await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled();
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
+  expect(await haloId()).toBe(initial);
   await page.keyboard.down("s");
   await expect(spot).toHaveCount(0);
   await page.keyboard.up("s");

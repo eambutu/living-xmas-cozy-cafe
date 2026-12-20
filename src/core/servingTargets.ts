@@ -34,7 +34,7 @@ export function servingTargets(
   const targets: ServingTarget[] = [];
   const [x, , z] = player.position;
   const handsFree = !player.heldItem && !player.order?.direct;
-  const canPlace = !tasting && menu.some((recipe) => recipe.name === player.heldItem);
+  const carryingTreat = menu.some((recipe) => recipe.name === player.heldItem);
   const inReach = ([sx, , sz]: Vec3) => Math.hypot(sx - x, sz - z) <= 1.85;
 
   // Placed dishes always keep their spots. A busy barista can stage
@@ -66,11 +66,11 @@ export function servingTargets(
     if (dish === undefined) return;
     const recipe = dish ? menu.find((recipe) => recipe.name === dish.item) : undefined;
     const near = inReach(spot);
-    // Keep the same halo mounted across the reach boundary while carrying a treat.
-    if (!dish && !canPlace) return;
+    // Keep the halo mounted through a sip or a step out of reach.
+    if (!dish && !carryingTreat) return;
     let action: Transfer | undefined;
     if (dish && handsFree && near) action = { type: "take_dish", slot, id: dish.id };
-    if (!dish && near) action = { type: "set_down", slot };
+    if (!dish && near && !tasting) action = { type: "set_down", slot };
     targets.push({
       kind: "serving", id: "setting:" + slot, position: spot,
       recipe, remaining: dish?.portionsLeft, action,
