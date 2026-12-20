@@ -11,6 +11,8 @@ interface Row {
   hit?: boolean;
 }
 
+const laneWidth = 56;
+
 export function emblem(c: Canvas, x: number, y: number) {
   glow(c, "#ffba33", x, y, 21);
   c.beginPath();
@@ -27,7 +29,7 @@ export function emblem(c: Canvas, x: number, y: number) {
 function scene(c: Canvas, distance: number, x: number, rows: Row[], lean: number) {
   sky(c, "#181749", "#395b92");
   for (let i = 0; i < 5; i++) {
-    const left = 20 + i * 56;
+    const left = 20 + i * laneWidth;
     box(c, "#b7dbff11", left, 0, 54, 272);
     for (let j = -1; j < 7; j++) {
       const y = (distance % 42) + j * 42;
@@ -103,7 +105,7 @@ export function createGame(): Round {
         lane = clamp(lane + Math.floor(Math.random() * 3) - 1, 0, 4);
         const other = (lane + 1 + Math.floor(Math.random() * 4)) % 5;
         rows.push({
-          y: last.y - 130, star: 48 + lane * 56, obstacle: 48 + other * 56, drift: Math.random() < 0.4,
+          y: last.y - 130, star: 48 + lane * laneWidth, obstacle: 48 + other * laneWidth, drift: Math.random() < 0.4,
         });
       }
       for (const row of rows) {
@@ -122,7 +124,8 @@ export function createGame(): Round {
           row.collected = true;
           flash.start(row.star, row.y);
         }
-        if (!row.hit && Math.abs(row.obstacle - x) < 26) {
+        // Include the exact midpoint so parking on a lane divider carries risk.
+        if (!row.hit && Math.abs(row.obstacle - x) <= laneWidth / 2) {
           row.hit = true;
           combo = 1;
           this.finished = --this.lives! === 0;
