@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
@@ -148,6 +148,21 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
+function PromptButton({ autoFade, seatId, ...props }: ComponentProps<"button"> & {
+  autoFade: boolean;
+  seatId?: string | null;
+}) {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    setIdle(false);
+    if (!autoFade) return;
+    const timer = window.setTimeout(() => setIdle(true), 7000);
+    return () => window.clearTimeout(timer);
+  }, [autoFade, seatId]);
+
+  return <button {...props} data-idle={autoFade && idle || undefined} />;
+}
+
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
     targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
@@ -262,7 +277,9 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
         {highlight}
         {lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
-            <button
+            <PromptButton
+              autoFade={settled && !promoted}
+              seatId={selfPlayer.seatId}
               type="button"
               data-target={id}
               disabled={hint}
@@ -289,7 +306,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
                 </kbd>
               )}
               <span className="truncate">{target.label}</span>
-            </button>
+            </PromptButton>
           </Html>
         )}
       </group>

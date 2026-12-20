@@ -251,6 +251,7 @@ test("vault fades for both the switch operator and a later arrival", async ({ pa
     await visit(peer);
     await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(0.47);
     await peer.screenshot({ path: "smoke-screenshots/basement-night.png" });
+    await page.getByTestId("world-canvas").locator("canvas").hover({ position: await project(page, [-6.52, 1.19, 0.28]) });
     await toggle.click();
     await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(2.17);
   } finally {

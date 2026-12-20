@@ -34,6 +34,53 @@ async function visit(page: Page, position: Vec3, cocoa = false) {
   return page.getByTestId("world-canvas");
 }
 
+test("idle prompts fade after seven seconds but keep the halo and E, and return on hover or movement", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.clock.install();
+  const world = await visit(page, [-7.12, 0, 7.3]);
+  // Drive WebGL frames explicitly while native opacity transitions run in real time.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await page.clock.fastForward(500);
+  const canvas = world.locator("canvas");
+  const pet = world.getByRole("button", { name: "Pet Cinnamon" });
+  const opacity = (value: "0" | "1") => expect(pet).toHaveCSS("opacity", value, { timeout: 15_000 });
+  await opacity("1");
+  await expect.poll(() => haloOpacity(page, "cafe-cat")).toBe(1);
+  await page.clock.fastForward(7000);
+  await opacity("0");
+  await expect(pet).toHaveCSS("pointer-events", "none");
+  await page.screenshot({ path: "smoke-screenshots/idle-halo.png" });
+
+  await canvas.hover({ position: await project(page, [-8.3, 0.38, 7.05]) });
+  await expect(canvas).toHaveCSS("cursor", "pointer");
+  await opacity("1");
+  await page.clock.fastForward(8000);
+  await opacity("1");
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(220); // Bridge between the mesh and its button.
+  await expect(canvas).not.toHaveCSS("cursor", "pointer");
+  await page.clock.fastForward(6999);
+  await opacity("1");
+  await expect(pet).toHaveCSS("pointer-events", "auto");
+  await page.clock.fastForward(1);
+  await opacity("0");
+
+  await page.keyboard.down("a");
+  await page.clock.fastForward(100);
+  await expect(world.locator('[data-target="cafe-cat"]')).toHaveAttribute("aria-hidden", "true");
+  await page.keyboard.up("a");
+  // Let the avatar coast to a stop, then wait for the calm settle pause.
+  for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(100);
+  await page.clock.fastForward(180);
+  await opacity("1");
+  await page.clock.fastForward(7000);
+  await opacity("0");
+  expect(await haloOpacity(page, "cafe-cat")).toBe(1);
+  await page.clock.resume();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
+});
+
 test("the nearest prop owns E and a secondary prop promotes on hover and opens on click", async ({ page }) => {
   const world = await visit(page, [-6.62, 0, 9.15]);
   const record = world.getByRole("button", { name: "Play a record" });
@@ -176,6 +223,7 @@ test("slash focuses chat without typing and the Cinnamon overlay keeps focus", a
   });
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("coffee/");
+  await world.locator("canvas").hover({ position: await project(page, [-8.3, 0.38, 7.05]) });
   await pet.click();
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
   await page.keyboard.press("/");
@@ -262,8 +310,9 @@ for (const width of [1280, 390, 320]) {
       await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > 3.31);
       const order = world.getByRole("button", { name: "Order" });
       await expect(order).toBeInViewport({ ratio: 1 });
-      if (touch) await order.tap();
-      else await order.click();
+      // The prompt may fade while the seated camera swings around the stool.
+      await page.waitForFunction(() => window.cafeCamera.rotation.y < -1.12);
+      await activate(page, [3.332, 1.16, -3.58]);
       await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
     });
 

@@ -127,6 +127,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   await expect.poll(light).toBeGreaterThan(8);
   await expect.poll(async () => (await trace()).level).toBeGreaterThan(quiet * 2);
   await page.screenshot({ path: "smoke-screenshots/hearth-stoked.png" });
+  await page.getByTestId("world-canvas").locator("canvas").hover({ position: await project(page, [-12.54, 0.66, -4.68]) });
   await prompt.click();
   await expect.poll(() => requests).toBe(2);
   expect(hearth.stokedAt).toBe(now - 1450);
