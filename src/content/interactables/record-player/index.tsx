@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
@@ -9,126 +9,20 @@ import {
   MenuRule,
   MenuAction,
   MenuTabs,
-  useRoomLiveState,
   useWorld,
   type InteractableOverlayProps,
 } from "@sdk";
 import "./player.css";
+import { TRACKS as MUSIC_BOX_TRACKS } from "./audio";
+import { useVinyl } from "./player";
 import {
-  CozyVinylAudioEngine,
-  TRACKS as MUSIC_BOX_TRACKS,
-  getTrackById,
-  type TrackDefinition,
-  type TrackId,
-} from "./audio";
-import {
-  INITIAL_PLAYBACK_STATE,
-  INITIAL_QUEUE_TRACKS,
   MAX_QUEUE_LENGTH,
   MAX_TITLE_LENGTH,
-  buildYouTubeEmbedUrl,
   fitsQueuePayloadBudget,
   parseYouTubeVideoId,
   pickPaletteForIndex,
-  resolveCurrentTrack,
-  sanitizePlaybackState,
-  sanitizeQueueTracks,
   type QueueTrack,
-  type RecordPlaybackState,
 } from "./playlist";
-
-const NAMESPACE = "record-player";
-const QUEUE_KEY = "queue";
-const PLAYBACK_KEY = "playback";
-const DEFAULT_VOLUME = 0.25;
-
-type AudioSourceMode = "youtube" | "music-box";
-
-// Pure in-memory local audio preferences (never auto-plays on load; no localStorage).
-interface LocalAudioPrefs {
-  listening: boolean;
-  source: AudioSourceMode;
-  musicBoxTrackId: TrackId;
-  volume: number;
-}
-
-let localAudioPrefs: LocalAudioPrefs = {
-  listening: false,
-  source: "youtube",
-  musicBoxTrackId: "silent-night",
-  volume: DEFAULT_VOLUME,
-};
-const localAudioListeners = new Set<() => void>();
-let sharedAudioEngine: CozyVinylAudioEngine | null = null;
-
-function notifyLocalAudioListeners(): void {
-  for (const listener of localAudioListeners) {
-    listener();
-  }
-}
-
-function subscribeLocalAudio(listener: () => void): () => void {
-  localAudioListeners.add(listener);
-  return () => {
-    localAudioListeners.delete(listener);
-  };
-}
-
-function getLocalAudioSnapshot(): LocalAudioPrefs {
-  return localAudioPrefs;
-}
-
-function getOrCreateAudioEngine(): CozyVinylAudioEngine {
-  if (!sharedAudioEngine) {
-    sharedAudioEngine = new CozyVinylAudioEngine();
-  }
-  return sharedAudioEngine;
-}
-
-function updateLocalAudioPrefs(
-  patch: Partial<LocalAudioPrefs>,
-  turntablePlaying = false,
-): void {
-  localAudioPrefs = { ...localAudioPrefs, ...patch };
-  const activeMusicBox = getTrackById(localAudioPrefs.musicBoxTrackId);
-  if (
-    turntablePlaying &&
-    localAudioPrefs.listening &&
-    localAudioPrefs.source === "music-box"
-  ) {
-    getOrCreateAudioEngine().start(activeMusicBox, localAudioPrefs.volume);
-  } else if (!localAudioPrefs.listening || localAudioPrefs.source !== "music-box") {
-    sharedAudioEngine?.dispose();
-    sharedAudioEngine = null;
-  } else {
-    sharedAudioEngine?.stop();
-  }
-  notifyLocalAudioListeners();
-}
-
-function setLocalVolume(nextVolume: number): void {
-  const clamped = Math.max(0, Math.min(1, nextVolume));
-  localAudioPrefs = { ...localAudioPrefs, volume: clamped };
-  sharedAudioEngine?.setVolume(clamped);
-  notifyLocalAudioListeners();
-}
-
-function disposeSharedAudioEngine(): void {
-  sharedAudioEngine?.dispose();
-  sharedAudioEngine = null;
-  if (localAudioPrefs.listening) {
-    localAudioPrefs = { ...localAudioPrefs, listening: false };
-    notifyLocalAudioListeners();
-  }
-}
-
-function useLocalAudioPrefs(): LocalAudioPrefs {
-  return useSyncExternalStore(
-    subscribeLocalAudio,
-    getLocalAudioSnapshot,
-    getLocalAudioSnapshot,
-  );
-}
 
 const CUBBY_SLEEVE_COLORS = [
   "#7e2b27",
@@ -206,37 +100,7 @@ function animateFloatingNote(
 }
 
 function RecordPlayerMesh() {
-  const [rawTracks] = useRoomLiveState<QueueTrack[]>(
-    NAMESPACE,
-    QUEUE_KEY,
-    INITIAL_QUEUE_TRACKS,
-  );
-  const [rawPlayback] = useRoomLiveState<RecordPlaybackState>(
-    NAMESPACE,
-    PLAYBACK_KEY,
-    INITIAL_PLAYBACK_STATE,
-  );
-  const tracks = sanitizeQueueTracks(rawTracks);
-  const playback = sanitizePlaybackState(rawPlayback, tracks);
-  const { track: currentQueueTrack } = resolveCurrentTrack(
-    tracks,
-    playback.currentTrackId,
-  );
-  const { listening, source, musicBoxTrackId, volume } = useLocalAudioPrefs();
-  const activeMusicBoxTrack = getTrackById(musicBoxTrackId);
-
-  const activeColors =
-    source === "music-box" && listening
-      ? {
-          labelColor: activeMusicBoxTrack.labelColor,
-          accentColor: activeMusicBoxTrack.accentColor,
-          sleeveColor: activeMusicBoxTrack.sleeveColor,
-        }
-      : {
-          labelColor: currentQueueTrack.labelColor,
-          accentColor: currentQueueTrack.accentColor,
-          sleeveColor: currentQueueTrack.sleeveColor,
-        };
+  const { playback, record: activeColors } = useVinyl();
 
   const vinylRef = useRef<THREE.Group>(null);
   const tonearmRef = useRef<THREE.Group>(null);
@@ -246,25 +110,6 @@ function RecordPlayerMesh() {
   const note2Ref = useRef<THREE.Group>(null);
   const isPlayingRef = useRef(playback.isPlaying);
   isPlayingRef.current = playback.isPlaying;
-
-  // Keep local Built-in Music Box Web Audio synchronized with room state when opted in.
-  useEffect(() => {
-    if (listening && source === "music-box" && playback.isPlaying) {
-      getOrCreateAudioEngine().start(activeMusicBoxTrack, volume);
-    } else if (!listening || source !== "music-box") {
-      sharedAudioEngine?.dispose();
-      sharedAudioEngine = null;
-    } else {
-      sharedAudioEngine?.stop();
-    }
-  }, [listening, source, playback.isPlaying, activeMusicBoxTrack, volume]);
-
-  // Dispose Web Audio cleanly when leaving the tavern room or unmounting.
-  useEffect(() => {
-    return () => {
-      disposeSharedAudioEngine();
-    };
-  }, []);
 
   useFrame(({ clock }, delta) => {
     const t = clock.getElapsedTime();
@@ -604,24 +449,10 @@ function RecordPlayerMesh() {
 
 function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const { selfPlayer } = useWorld();
-  const [rawTracks, setRoomTracks] = useRoomLiveState<QueueTrack[]>(
-    NAMESPACE,
-    QUEUE_KEY,
-    INITIAL_QUEUE_TRACKS,
-  );
-  const [rawPlayback, setRoomPlayback] = useRoomLiveState<RecordPlaybackState>(
-    NAMESPACE,
-    PLAYBACK_KEY,
-    INITIAL_PLAYBACK_STATE,
-  );
-  const tracks = sanitizeQueueTracks(rawTracks);
-  const playback = sanitizePlaybackState(rawPlayback, tracks);
-  const { track: currentTrack, index: currentIndex } = resolveCurrentTrack(
-    tracks,
-    playback.currentTrackId,
-  );
-  const { listening, source, musicBoxTrackId, volume } = useLocalAudioPrefs();
-  const activeMusicBoxTrack = getTrackById(musicBoxTrackId);
+  const {
+    tracks, currentTrack, currentIndex, playback, setRoomTracks, setRoomPlayback,
+    listening, soundMuted, source, volume, activeMusicBoxTrack, record, updatePrefs, dockVideo,
+  } = useVinyl();
 
   const [urlInput, setUrlInput] = useState("");
   const [titleInput, setTitleInput] = useState("");
@@ -637,11 +468,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       isPlaying: nextPlaying,
       updatedBy: actorName,
     });
-    if (!nextPlaying) {
-      sharedAudioEngine?.stop();
-    } else if (listening && source === "music-box") {
-      getOrCreateAudioEngine().start(activeMusicBoxTrack, volume);
-    }
   };
 
   const handleStepTrack = (delta: number) => {
@@ -733,7 +559,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
 
   const handleToggleListen = () => {
     if (listening) {
-      updateLocalAudioPrefs({ listening: false }, false);
+      updatePrefs({ muted: true });
       return;
     }
     if (!playback.isPlaying) {
@@ -744,39 +570,18 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
         updatedBy: actorName,
       });
     }
-    updateLocalAudioPrefs({ listening: true }, true);
+    updatePrefs({ muted: false });
   };
-
-  const handleSwitchSource = (nextSource: AudioSourceMode) => {
-    updateLocalAudioPrefs({ source: nextSource }, playback.isPlaying);
-  };
-
-  const handleSelectMusicBoxTrack = (track: TrackDefinition) => {
-    updateLocalAudioPrefs(
-      {
-        source: "music-box",
-        musicBoxTrackId: track.id,
-      },
-      playback.isPlaying,
-    );
-  };
-
-  const embedUrl =
-    source === "youtube" && listening && playback.isPlaying
-      ? buildYouTubeEmbedUrl(currentTrack.videoId, true)
-      : null;
 
   const volumePercent = Math.round(volume * 100);
-
-  const record = source === "music-box" ? activeMusicBoxTrack : currentTrack;
 
   return (
     <MenuSheet title="Vinyl Record Player" eyebrow="Listening bar" onClose={onClose}>
       <MenuTabs label="Music source">
-        <button type="button" aria-pressed={source === "youtube"} onClick={() => handleSwitchSource("youtube")}>
+        <button type="button" aria-pressed={source === "youtube"} onClick={() => updatePrefs({ source: "youtube" })}>
           YouTube Jukebox<span className="@max-[330px]:sr-only"> ({tracks.length})</span>
         </button>
-        <button type="button" aria-pressed={source === "music-box"} onClick={() => handleSwitchSource("music-box")}>
+        <button type="button" aria-pressed={source === "music-box"} onClick={() => updatePrefs({ source: "music-box" })}>
           Cozy Music Box<span className="sr-only"> (Built-in)</span>
         </button>
       </MenuTabs>
@@ -807,7 +612,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       </div>
 
       <div className="transport">
-        <MenuAction onClick={handleToggleListen} aria-pressed={listening}>
+        <MenuAction onClick={handleToggleListen} aria-pressed={listening} disabled={soundMuted}>
           {listening ? "Mute Local Audio" : playback.isPlaying ? "Listen Locally" : "Play & Listen"}
         </MenuAction>
         {source === "youtube" && (
@@ -828,19 +633,12 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
         )}
       </div>
 
+      {soundMuted && <p className="menu-note mt-2">Sound is off. Enable notification chimes in the Cafe menu to listen.</p>}
       {source === "youtube" ? (
         <>
-          {embedUrl ? (
-            <iframe
-              key={currentTrack.videoId}
-              src={embedUrl}
-              title={currentTrack.title}
-              className="mt-3 aspect-video w-full bg-black"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              referrerPolicy="strict-origin-when-cross-origin"
-              allowFullScreen
-            />
-          ) : (
+          {listening && playback.isPlaying ? (
+            <div ref={dockVideo} />
+          ) : !soundMuted && (
             <p className="menu-note mt-2">
               {listening
                 ? "Paused. Spin or choose a record to resume."
@@ -917,7 +715,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               max={100}
               step={1}
               value={volumePercent}
-              onChange={(e) => setLocalVolume(Number(e.target.value) / 100)}
+              onChange={(e) => updatePrefs({ volume: Number(e.target.value) / 100 })}
               aria-label="Music box volume"
               className="min-w-0 flex-1 accent-[var(--pine)]"
             />
@@ -934,7 +732,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               key={track.id}
               type="button"
               aria-pressed={track.id === activeMusicBoxTrack.id}
-              onClick={() => handleSelectMusicBoxTrack(track)}
+              onClick={() => updatePrefs({ musicBoxTrackId: track.id })}
               className="menu-row"
             >
               <span className="size-4 shrink-0 rounded-full border-4 border-[#29221e]" style={{ backgroundColor: track.labelColor }} aria-hidden="true" />
