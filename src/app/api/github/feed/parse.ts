@@ -82,10 +82,10 @@ const advertising = /\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent o
 
 // Check the full visitor text before shortening it for the GitHub title.
 export function unsafeVisitorText(text: string) {
-  const folded = text.normalize("NFKD").toLowerCase().replace(/[\p{Cf}\p{M}]/gu, "");
+  const folded = fold(text.replace(/\p{Cf}/gu, ""));
   const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
   const spelled = words.replace(/\b(\w) (?=\w\b)/g, "$1");
-  return [folded, words, spelled].some(value => promotion.test(value) || adult.test(value) || advertising.test(value));
+  return [folded, words, spelled].some(value => unsafe(value) || advertising.test(value));
 }
 
 export function parseIssue(row: unknown): RoadmapItem[] {
