@@ -594,7 +594,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       welcomed = false;
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
       disconnectServings();
-      patchLocal({ activity: null });
       if (room.slug === "tavern") setRoomState((prev) => {
         const state = prev.tavern?.candles as CandleState | undefined;
         if (!state?.holder) return prev;
@@ -626,9 +625,24 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           break;
         case "welcome": {
           resetSettings(msg.settings);
-          patchLocal({ activity: null, id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
           const guests = { ...msg.players };
           delete guests[msg.selfId];
+          const local = localPlayer.current;
+          const { seatId, activity } = local;
+          const restoreActivity =
+            !!seatId &&
+            !!activity &&
+            !local.heldItem &&
+            !Object.values(guests).some((guest) => guest.seatId === seatId) &&
+            !!prepareActivity(msg.settings ?? {}, local, activity);
+          patchLocal({
+            id: msg.selfId,
+            joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now(),
+            ...(restoreActivity ? {} : { activity: null }),
+          });
+          if (restoreActivity) {
+            sendSocket({ type: "set_activity", activity, seatId });
+          }
           setOthers(guests);
           present = new Map(Object.entries(guests));
           recentIds = new Set();
@@ -773,7 +787,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [room, join, localPlayer, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (text: string) => {
