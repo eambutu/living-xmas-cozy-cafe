@@ -17,6 +17,15 @@ const shapes = {
       .map(([x, y]) => new THREE.Vector2(x, y)),
     24,
   ),
+  drift: () => new THREE.SphereGeometry(1, 9, 6),
+  bough: () => {
+    const segments = 14;
+    const geometry = new THREE.ConeGeometry(1, 1, segments, 1, true);
+    const rim = geometry.attributes.position;
+    for (let i = segments + 1; i < rim.count; i += 2) rim.setY(i, -0.39);
+    geometry.computeVertexNormals();
+    return geometry;
+  },
   cone: () => new THREE.CylinderGeometry(0.08, 1, 1, 20),
   ring: () => new THREE.TorusGeometry(1, 0.12, 6, 24),
   bulb: () => new THREE.SphereGeometry(1, 10, 8),
@@ -56,7 +65,7 @@ export function usePainting(create: () => THREE.Texture) {
   return texture;
 }
 
-function falloff() {
+export function falloff() {
   return paint(128, 128, (c) => {
     const light = c.createRadialGradient(64, 64, 0, 64, 64, 64);
     light.addColorStop(0, "#fff");
@@ -122,7 +131,7 @@ export class Model {
   }
 }
 
-export function Scenery({ build }: { build: (model: Model) => void }) {
+export function Scenery({ build, shadows = true }: { build: (model: Model) => void; shadows?: boolean }) {
   const style = useCafeStyle();
   const fade = usePainting(falloff);
   const batches = useMemo(() => {
@@ -145,14 +154,14 @@ export function Scenery({ build }: { build: (model: Model) => void }) {
       const batch = new THREE.InstancedMesh(shapes[shape](), material, parts.length);
       // Let pointer hits pass through shadows and light halos to the props below.
       if (overlay) batch.raycast = () => {};
-      batch.castShadow = batch.receiveShadow = !overlay && !lit;
+      batch.castShadow = batch.receiveShadow = shadows && !overlay && !lit;
       parts.forEach(({ matrix, color }, index) => {
         batch.setMatrixAt(index, matrix);
         batch.setColorAt(index, color);
       });
       return { shape, batch, parts };
     });
-  }, [build, fade, style]);
+  }, [build, fade, shadows, style]);
 
   const transform = useMemo(() => new THREE.Matrix4(), []);
   useFrame(({ clock }) => {
