@@ -75,7 +75,7 @@ function FactoryPulse() {
   const metrics = [
     { label: "Merged PRs", count: pulls.filter(pr => pr.merged).length, sample: samplePulls },
     { label: "Open PRs", count: pulls.filter(pr => pr.state === "open").length, sample: samplePulls },
-    { label: "Open roadmap", count: issues.filter(issue => issue.state === "open").length, sample: sampleIssues },
+    { label: "Open roadmap", count: issues.filter(issue => issue.state === "open" && issue.status !== "intake").length, sample: sampleIssues },
   ];
   return (
     <>
@@ -96,7 +96,7 @@ function FactoryPulse() {
 function Launchpad({ onClose }: InteractableOverlayProps) {
   const [selection, setSelection] = useState(0);
   const starter = starters[selection];
-  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots.`;
+  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots. Do not merge/rebase main into your branch unless GitHub reports CONFLICTING or a failing check is fixed on main. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.`;
 
   return (
     <MenuSheet title="Point Your Agent Here" eyebrow="Open Agent Factory · B1" onClose={onClose}>

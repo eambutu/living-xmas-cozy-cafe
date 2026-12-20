@@ -192,7 +192,7 @@ test("all nine gestures reach a second guest and their sounds respect distance a
   });
   try {
     await once(peer, "open");
-    peer.send(JSON.stringify({ type: "join", name: "Jun", position: [-9.13, 0, 6.6] }));
+    peer.send(JSON.stringify({ type: "join", name: "Jun", position: [-8.13, 0, 6.28] }));
     await connectToParty(page, worker.port);
     await observeWorld(page);
     await page.setViewportSize({ width: 640, height: 420 });
@@ -243,9 +243,10 @@ test("all nine gestures reach a second guest and their sounds respect distance a
     }));
     emit("heart");
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("emote:heart"));
-    expect((await peaks())[0] / localHeart).toBeCloseTo(0.32 * (1 - 3 / 9) ** 2);
+    expect((await peaks())[0] / localHeart).toBeCloseTo(0.32 * (1 - 4 / 9) ** 2);
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("emote:heart"));
-    peer.send(JSON.stringify({ type: "move", position: [4, 0, 6.28], rotationY: 0 }));
+    // Cross the 9 m hearing radius in a single server-authorized stride.
+    peer.send(JSON.stringify({ type: "move", position: [-2.63, 0, 6.28], rotationY: 0 }));
     emit("party");
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("emote:party"));
     expect(await peaks()).toEqual([]);

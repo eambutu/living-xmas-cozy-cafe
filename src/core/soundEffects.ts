@@ -383,10 +383,11 @@ export function createSoundEffects() {
           break;
         }
         case "arrival":
-          // A rising open fifth with a faint octave on the first strike.
-          note(587, 0, 0.6, 0.017);
-          note(880, 0.13, 0.72, 0.012);
-          note(1175, 0, 0.16, 0.004);
+          // A gentle rising D5–A5–D6 door chime with a faint octave shimmer on the first strike.
+          note(587, 0, 1.15, 0.016);
+          note(1175, 0, 0.28, 0.004);
+          note(880, 0.18, 1.32, 0.012);
+          note(1175, 0.38, 1.42, 0.009);
           break;
         case "tap":
           note(440, 0, 0.18, 0.014, 392);

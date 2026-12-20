@@ -227,6 +227,24 @@ export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
   return planRoute(start, floor, ([x, , z]) => Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH);
 }
 
+export function nearbySeats(
+  [x, , z]: Vec3,
+  floor: Floor,
+  occupied?: ReadonlySet<string | null | undefined>,
+  maxDistance = 3.2,
+): Seat[] {
+  return floor.seats
+    .filter((seat) => !occupied?.has(seat.id) && Math.hypot(x - seat.x, z - seat.z) <= maxDistance)
+    .sort((a, b) => Math.hypot(x - a.x, z - a.z) - Math.hypot(x - b.x, z - b.z));
+}
+
+export function portalRoute(start: Vec3, portal: PortalDefinition, floor: Floor) {
+  const threshold = clampPosition(portal.position, floor);
+  return planRoute(start, floor, (point) =>
+    Math.hypot(point[0] - threshold[0], point[2] - threshold[2]) <= 1.8 && !!doorwayApproach(point, portal, floor),
+  );
+}
+
 // Stop at conversational distance on the nearest reachable side, including
 // when the guest is seated inside a furniture footprint.
 export function guestRoute(start: Vec3, target: Vec3, others: Vec3[], floor: Floor) {
@@ -246,6 +264,11 @@ export function stationRoute(start: Vec3, spot: Vec3, floor: Floor) {
   );
   if (route && (start[0] !== spot[0] || start[2] !== spot[2])) route.unshift(spot);
   return route;
+}
+
+export function floorRoute(start: Vec3, spot: Vec3, floor: Floor) {
+  if (Math.hypot(spot[0] - start[0], spot[2] - start[2]) < 0.15) return null;
+  return stationRoute(start, spot, floor);
 }
 
 // Plan only on click. Keep the route in reverse order for pop().

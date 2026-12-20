@@ -3,8 +3,13 @@ import { flushSync } from "react-dom";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
 import { useWorldContext } from "./WorldProvider";
+import { Sticker } from "./Sticker";
 
-export function ChatText({ message: { text, mentions } }: { message: SpatialChatEntry }) {
+export function ChatText({ message: { text, mentions, stickerId }, stickerSize }: {
+  message: SpatialChatEntry;
+  stickerSize?: number;
+}) {
+  if (stickerId) return <Sticker id={stickerId} size={stickerSize} />;
   if (!mentions?.length) return text;
   let cursor = 0;
   const parts = [];
@@ -94,7 +99,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
         ref={field}
         type="text"
         aria-label="Spatial chat"
-        aria-keyshortcuts="/"
+        aria-keyshortcuts="Enter"
         aria-autocomplete="list"
         aria-controls={active ? "mention-options" : undefined}
         aria-activedescendant={active ? `mention-${index}` : undefined}
@@ -108,6 +113,10 @@ export function ChatField({ field, value, onChange, onFocus }: {
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
         onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) {
+            event.preventDefault();
+            return;
+          }
           if (!active || event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.stopPropagation();
@@ -123,7 +132,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
           }
         }}
         maxLength={180}
-        placeholder="Press / to chat…"
+        placeholder="Press Enter to chat…"
         className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
       />
     </>

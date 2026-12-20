@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { TapButton } from "./TapButton";
+import { Sticker } from "./Sticker";
+import { StickerPicker } from "./StickerPicker";
 import { Portrait } from "./avatars/CharacterPicker";
 import { resolveAvatar } from "./avatars/catalog";
 import { hudPill, hudPillAction } from "./hudStyles";
@@ -46,18 +48,20 @@ function Thread({ peer, back }: { peer: Guest; back: () => void }) {
           <p key={message.id} className={`max-w-[86%] rounded-xl px-3 py-2 wrap-anywhere ${message.senderId === peer.id
             ? "self-start rounded-bl-sm border border-[var(--hairline)] bg-[#fff9e7]"
             : "self-end rounded-br-sm bg-[var(--pine)] text-[#fff4d9]"}`}>
-            {message.text}
+            {message.stickerId ? <Sticker id={message.stickerId} size={68} /> : message.text}
           </p>
         ))}
       </div>
       {peer.error && <p role="alert" className="mb-2 text-[var(--berry)]">{peer.error}</p>}
       <form
         className="menu-bar"
+        style={{ gridTemplateColumns: "auto minmax(0, 1fr) auto" }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (draft.trim()) sendDM(peer.id, draft.trim());
+          if (draft.trim()) sendDM(peer.id, { text: draft.trim() });
         }}
       >
+        <StickerPicker direct onSend={(stickerId) => sendDM(peer.id, { stickerId })} />
         <input autoFocus aria-label="Direct message" placeholder="Write a private message…" maxLength={180}
           value={draft} onChange={(event) => setDraft(event.target.value)} />
         <MenuAction type="submit" disabled={!draft.trim()}>Send</MenuAction>
@@ -66,10 +70,19 @@ function Thread({ peer, back }: { peer: Guest; back: () => void }) {
   );
 }
 
-export function Participants({ compact }: { compact: boolean }) {
-  const { directory, players, selfId, roomSlug, rooms, connected, locateGuest } = useWorldContext();
-  const [open, setOpen] = useState(false);
-  const [thread, setThread] = useState<string>();
+interface ParticipantsProps {
+  compact: boolean;
+  open: boolean;
+  thread?: string;
+  onOpenChange: (open: boolean) => void;
+  onThreadChange: (guestId: string | undefined) => void;
+}
+
+export function Participants({ compact, open, thread, onOpenChange, onThreadChange }: ParticipantsProps) {
+  const {
+    directory, players, selfId, roomSlug, rooms, connected, locateGuest,
+    followingGuest, followGuest, stopFollowing,
+  } = useWorldContext();
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const peer = directory.guests.find((guest) => guest.id === thread);
@@ -82,18 +95,19 @@ export function Participants({ compact }: { compact: boolean }) {
   const label = count === 1 ? "guest" : "guests";
 
   function close() {
-    setOpen(false);
+    onOpenChange(false);
     trigger.current?.focus();
   }
   useEffect(() => {
     if (!open) return;
     function dismiss(event: Event) {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+      if (!panel.current?.contains(event.target as Node)) onOpenChange(false);
     }
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        close();
+        onOpenChange(false);
+        trigger.current?.focus();
       }
     }
     document.addEventListener("pointerdown", dismiss);
@@ -104,7 +118,7 @@ export function Participants({ compact }: { compact: boolean }) {
       document.removeEventListener("focusin", dismiss);
       document.removeEventListener("keydown", escape);
     };
-  }, [open]);
+  }, [open, onOpenChange]);
 
   return (
     <div ref={panel} className="contents">
@@ -115,8 +129,8 @@ export function Participants({ compact }: { compact: boolean }) {
         aria-expanded={open}
         aria-label={`Participants · ${count} ${label} ${online ? "in world" : "in room"}${unread ? " · Unread DM" : ""}`}
         onClick={() => {
-          setOpen(!open);
-          setThread(undefined);
+          onOpenChange(!open);
+          onThreadChange(undefined);
         }}
         className={`${hudPill} ${hudPillAction} mr-auto shrink-0 gap-1.5 px-2 hover:brightness-110 sm:gap-2 sm:px-3.5`}
       >
@@ -139,33 +153,52 @@ export function Participants({ compact }: { compact: boolean }) {
           onClose={close}
           className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(390px,calc(100vw-24px))]"
         >
-          {peer ? <Thread key={peer.id} peer={peer} back={() => setThread(undefined)} /> : (
+          {peer ? <Thread key={peer.id} peer={peer} back={() => onThreadChange(undefined)} /> : (
             <>
               <MenuRule><span className="font-mono">{count}</span> {label} here</MenuRule>
               <ul>
                 {guests.map((guest) => {
                   const self = guest.id === (directory.selfId ?? selfId);
                   const room = rooms.find((room) => room.slug === guest.roomSlug);
+                  const isFollowing = followingGuest?.id === guest.id;
                   return (
-                    <li key={guest.id} className="menu-row">
+                    <li key={guest.id} className="menu-row flex-wrap">
                       <div className="grid shrink-0 place-items-center rounded-full border-2 bg-[#fff4d9]" style={{ borderColor: guest.color }}>
                         <Portrait small id={resolveAvatar(guest.avatarId)} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <strong className="text-base">{guest.name}</strong>{self && <span className="menu-note"> (you)</span>}
                         <p className="menu-note">{room?.title ?? guest.roomSlug}</p>
-                        {guest.away && <span className="inline-block rounded-full bg-[#f5dfad] px-2 py-0.5 text-xs font-semibold text-[#76452b]">Away from tab</span>}
+                        <div className="flex flex-wrap gap-1">
+                          {guest.followingYou && <span className="inline-block rounded-full bg-[#e0ebd9] px-2 py-0.5 text-xs font-semibold text-[#1b483b]">Following you</span>}
+                          {guest.away && <span className="inline-block rounded-full bg-[#f5dfad] px-2 py-0.5 text-xs font-semibold text-[#76452b]">Away from tab</span>}
+                        </div>
                       </div>
                       {!self && (
-                        <div className={`shrink-0 gap-2 ${online && guest.away ? "grid grid-cols-2" : "flex"}`}>
-                          <MenuAction className="relative" disabled={!online} onClick={() => setThread(guest.id)}>
+                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                          <MenuAction className="relative" disabled={!online} onClick={() => onThreadChange(guest.id)}>
                             DM{guest.unread && <Unread />}
                           </MenuAction>
+                          <button
+                            type="button"
+                            className={isFollowing ? "menu-action" : "menu-key"}
+                            aria-pressed={isFollowing}
+                            disabled={!room}
+                            onClick={() => {
+                              if (isFollowing) stopFollowing();
+                              else {
+                                close();
+                                followGuest(guest);
+                              }
+                            }}
+                          >
+                            {isFollowing ? "Following" : "Follow"}
+                          </button>
                           <button type="button" className="menu-key" disabled={!room} onClick={() => {
                             close();
                             locateGuest(guest);
                           }}>Locate</button>
-                          {online && guest.away && <div className="col-span-2"><TapButton guest={guest} directory={directory} /></div>}
+                          {online && guest.away && <TapButton guest={guest} directory={directory} />}
                         </div>
                       )}
                     </li>

@@ -592,6 +592,44 @@ function RetroWoodSign() {
   );
 }
 
+function BeachDoorNoren() {
+  return (
+    <group position={[7.28, 0, -1.75]} rotation={[0, -Math.PI / 2, 0]}>
+      {/* Walnut curtain rod */}
+      <mesh position={[0, 3.65, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.04, 0.04, 2.48, 10]} />
+        <meshStandardMaterial color={WALNUT} roughness={0.8} />
+      </mesh>
+      {/* Coastal sage & cream noren panels hinting at the seaside court */}
+      {([-0.74, 0, 0.74] as const).map((x, idx) => (
+        <group key={idx} position={[x, 3.24, 0]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.7, 0.84, 0.035]} />
+            <meshStandardMaterial color={SAGE} roughness={0.9} />
+          </mesh>
+          <mesh position={[0, -0.34, 0.022]}>
+            <boxGeometry args={[0.7, 0.025, 0.015]} />
+            <meshStandardMaterial color={CREAM} roughness={0.8} />
+          </mesh>
+          <mesh position={[0, 0.04, 0.024]}>
+            <cylinderGeometry args={[0.14, 0.14, 0.018, 12]} />
+            <meshStandardMaterial color="#f5cf86" roughness={0.75} />
+          </mesh>
+        </group>
+      ))}
+      {/* Slatted boardwalk entrance mat */}
+      <mesh position={[0, 0.02, 0.48]} receiveShadow>
+        <boxGeometry args={[2.06, 0.025, 0.88]} />
+        <meshStandardMaterial color="#6e3e2a" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.035, 0.48]} receiveShadow>
+        <boxGeometry args={[1.9, 0.016, 0.74]} />
+        <meshStandardMaterial color="#c89563" roughness={0.82} />
+      </mesh>
+    </group>
+  );
+}
+
 function WindowSnowfall() {
   const snowRef = useRef<THREE.Points>(null);
   const positions = useMemo(
@@ -614,7 +652,7 @@ function WindowSnowfall() {
   });
 
   return (
-    <points ref={snowRef} position={[7.82, 2.75, -1.75]}>
+    <points ref={snowRef} position={[7.82, 2.75, 2.0]}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
@@ -751,8 +789,8 @@ function BackroomArcadeRoom() {
         <meshStandardMaterial color={WALNUT} roughness={0.85} />
       </mesh>
 
-      {/* Frosted winter alley window on right wall */}
-      <group position={[7.86, 2.75, -1.75]} rotation={[0, -Math.PI / 2, 0]}>
+      {/* Frosted winter alley window on right wall (shifted south to clear Beach door) */}
+      <group position={[7.86, 2.75, 2.0]} rotation={[0, -Math.PI / 2, 0]}>
         <WinterSky width={3.4} height={2.4} />
         <mesh position-z={0.006}>
           <planeGeometry args={[3.4, 2.4]} />
@@ -778,8 +816,9 @@ function BackroomArcadeRoom() {
       </group>
       <WindowSnowfall />
 
-      {/* Split noren curtain & slatted mat framing the Tavern return portal */}
+      {/* Split noren curtains & slatted mats framing both doorways */}
       <TavernDoorNoren />
+      <BeachDoorNoren />
       <WallLightSwitch position={[-7.9, 1.84, -0.2]} rotationY={Math.PI / 2} />
 
       {/* Winter prize claw machine & token changer */}
@@ -793,7 +832,7 @@ function BackroomArcadeRoom() {
       <ArcadeBistroTable position={[4.6, 0, 1.8]} />
 
       {/* Knitted winter pouf near the snowy window */}
-      <mesh position={[5.9, 0.24, -0.25]} castShadow receiveShadow>
+      <mesh position={[5.9, 0.24, 3.65]} castShadow receiveShadow>
         <cylinderGeometry args={[0.48, 0.54, 0.48, 14]} />
         <meshStandardMaterial color="#c3834c" roughness={0.94} />
       </mesh>
@@ -850,11 +889,11 @@ export default defineRoom({
     { x: -3.25, z: 2.25, width: 0.96, depth: 1.62, rotationY: -0.1 },
     { x: 4.6, z: 1.8, radius: 0.84 },
     ...stools.map(({ x, z }) => ({ x, z, radius: 0.24 })),
-    { x: 5.9, z: -0.25, radius: 0.54 },
+    { x: 5.9, z: 3.65, radius: 0.54 },
   ],
   seats: [
     ...cushions, ...stools,
-    { id: "pouf", x: 5.9, z: -0.25, height: 0.48, rotationY: -0.56, lookTarget: [4.6, 1, 1.8] },
+    { id: "pouf", x: 5.9, z: 3.65, height: 0.48, rotationY: -2.4, lookTarget: [4.6, 1, 1.8] },
   ],
   ambientColor: "#ffe3ce",
   skyColor: "#633826",
@@ -865,6 +904,13 @@ export default defineRoom({
       position: [-7.6, 0, -1.75],
       rotationY: Math.PI / 2,
       targetRoomSlug: "tavern",
+    },
+    {
+      id: "to-beach",
+      label: "Beach Volleyball Court",
+      position: [7.6, 0, -1.75],
+      rotationY: -Math.PI / 2,
+      targetRoomSlug: "beach",
     },
   ],
   Component: BackroomArcadeRoom,

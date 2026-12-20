@@ -229,15 +229,15 @@ export function EmoteBurst({ id, motion }: { id: EmoteId; motion: EmoteMotion })
 
   return (
     <group ref={root} name={"emote:" + id} position-y={1.58}>
-      <instancedMesh ref={icons} args={[undefined, undefined, count]} frustumCulled={false}>
+      <instancedMesh ref={icons} args={[undefined, undefined, count]} frustumCulled={false} raycast={() => null}>
         <extrudeGeometry args={[shape, bevel]} />
         <meshBasicMaterial vertexColors toneMapped={false} />
       </instancedMesh>
-      <instancedMesh ref={stars} args={[undefined, undefined, sparks]} frustumCulled={false}>
+      <instancedMesh ref={stars} args={[undefined, undefined, sparks]} frustumCulled={false} raycast={() => null}>
         <shapeGeometry args={[glint]} />
         <meshBasicMaterial color="#fff5bb" toneMapped={false} />
       </instancedMesh>
-      <instancedMesh ref={halos} args={[undefined, undefined, count]} frustumCulled={false}>
+      <instancedMesh ref={halos} args={[undefined, undefined, count]} frustumCulled={false} raycast={() => null}>
         <circleGeometry args={[0.5, 12]} />
         <meshBasicMaterial vertexColors transparent opacity={0.32} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </instancedMesh>
