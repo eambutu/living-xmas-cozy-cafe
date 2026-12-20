@@ -339,12 +339,15 @@ export async function publish(api, repo, report) {
   const [owner, name] = repo.split("/");
   const { data } = await api("graphql", "POST", {
     query: `query($owner:String!, $name:String!) { repository(owner:$owner,name:$name) {
-      pinnedIssues(first:10) { nodes { issue { title number } } }
+      pinnedIssues(first:10) { nodes { issue { title number author { ... on Bot { login } } } } }
       label(name:"factory:alert") { id }
     } }`,
     variables: { owner, name },
   });
   const pinned = data.repository.pinnedIssues.nodes.find((n) => n.issue.title === title)?.issue;
+  if (pinned && !["github-actions", "github-actions[bot]"].includes(pinned.author?.login)) {
+    throw new Error("Pinned Factory health issue is not owned by GitHub Actions");
+  }
   let issue = pinned;
   if (!issue) {
     for await (const page of pages(api, "issues?state=all&creator=github-actions%5Bbot%5D&sort=updated")) {

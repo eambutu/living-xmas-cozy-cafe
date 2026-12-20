@@ -134,7 +134,7 @@ test("create and pin once, then edit and remove only the alert label", async () 
         data: {
           repository: {
             label: pinned,
-            pinnedIssues: { nodes: pinned ? [{ issue: { number: 5, title: "Factory health" } }] : [] },
+            pinnedIssues: { nodes: pinned ? [{ issue: { number: 5, title: "Factory health", author: { login: "github-actions" } } }] : [] },
           },
         },
       };
@@ -178,4 +178,14 @@ test("queued placeholders cannot dilute measured queue waits", () => {
   const jobs = [queued, queued, { ...job("build", 25, 20), status: "completed" }];
   const report = health({ now, runs: [{ ...run, jobs }], pulls: [] });
   assert.equal(report.windows["2h"].queueMinutes.p50, 15);
+});
+
+test("a matching human pin stops publication before any mutation", async () => {
+  const issue = { number: 10, title: "Factory health", author: {} };
+  const api = async (path, method, body) => {
+    assert.equal(path, "graphql");
+    assert.ok(body.query.startsWith("query"));
+    return { data: { repository: { pinnedIssues: { nodes: [{ issue }] } } } };
+  };
+  await assert.rejects(publish(api, "a/b", {}), /not owned/);
 });
