@@ -11,7 +11,7 @@ import { WorldContext } from "./WorldContext";
 export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
-import { isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
@@ -684,7 +684,30 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       }
     });
 
+    const sendHeartbeat = () => {
+      if (socketRef.current === sock && sock.readyState === WebSocket.OPEN) {
+        sock.send(JSON.stringify({ type: "ping" } satisfies ClientMessage));
+      }
+    };
+    const heartbeat = window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) sendHeartbeat();
+    };
+    const onPageHide = () => {
+      if (socketRef.current === sock) sock.close(1000);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && socketRef.current === sock) sock.reconnect();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+
     return () => {
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       const switching = socketRef.current !== sock;
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);

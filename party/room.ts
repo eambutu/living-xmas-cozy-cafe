@@ -6,7 +6,15 @@ import {
   type WSMessage,
 } from "partyserver";
 import { resolveMentions } from "./mentions";
-import { isConsoleCommand, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE, TAP_COOLDOWN_MS } from "./protocol";
+import {
+  CONNECTION_TIMEOUT_CODE,
+  CONNECTION_TIMEOUT_MS,
+  isConsoleCommand,
+  PROP_COOLDOWN_MS,
+  ROOM_JOIN_TIMEOUT_MS,
+  ROOM_SWITCH_CODE,
+  TAP_COOLDOWN_MS,
+} from "./protocol";
 import type {
   ClientMessage,
   HeadLook,
@@ -153,6 +161,7 @@ function jsonByteLength(value: unknown): number {
 export interface Env {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
   WorldServer: DurableObjectNamespace<WorldServer>;
+  CONNECTION_TIMEOUT_MS?: string;
 }
 
 interface WorldState {
@@ -187,6 +196,10 @@ export class WorldServer extends Server<Env> {
     this.nextTapAt.delete("receive:" + id);
     this.guests.delete(id);
     this.publish({ type: "left", id });
+  }
+
+  onError(socket: WorldConnection) {
+    this.onClose(socket);
   }
 
   roomClosed(token: string, switching: boolean) {
@@ -324,6 +337,9 @@ export class CozyRoomServer extends Server<Env> {
   private cooldowns = new Map<string, number>();
   private settings = initialSettings();
   private players = new Map<string, PlayerState>();
+  private lastSeen = new Map<string, number>();
+  private connectionTokens = new Map<string, string>();
+  private nextSweepAt = 0;
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
   private nextEmoteAt = new Map<string, number>();
@@ -506,13 +522,70 @@ export class CozyRoomServer extends Server<Env> {
     return { name, avatarId, color, hatColor, away: !!player.away };
   }
 
+  private get connectionTimeoutMs(): number {
+    const configured = Number(this.env.CONNECTION_TIMEOUT_MS);
+    return Number.isFinite(configured) && configured > 0 ? configured : CONNECTION_TIMEOUT_MS;
+  }
+
+  private scheduleSweep(targetAt: number) {
+    if (this.nextSweepAt > 0 && this.nextSweepAt <= targetAt) return;
+    this.nextSweepAt = targetAt;
+    void this.ctx.storage.setAlarm(targetAt).catch(() => {
+      this.nextSweepAt = 0;
+    });
+  }
+
+  async onAlarm(): Promise<void> {
+    this.nextSweepAt = 0;
+    const now = Date.now();
+    const timeout = this.connectionTimeoutMs;
+    const stale: string[] = [];
+    let earliestExpiry = Number.POSITIVE_INFINITY;
+
+    const trackedIds = new Set<string>([...this.lastSeen.keys(), ...this.players.keys()]);
+    for (const id of trackedIds) {
+      const seenAt = this.lastSeen.get(id) ?? 0;
+      const conn = this.getConnection(id);
+      if (!conn || conn.readyState !== WebSocket.OPEN || now - seenAt >= timeout) {
+        stale.push(id);
+      } else {
+        earliestExpiry = Math.min(earliestExpiry, seenAt + timeout);
+      }
+    }
+
+    const cleanups: Promise<void>[] = [];
+    for (const id of stale) {
+      const conn = this.getConnection<{ token: string }>(id);
+      const pending = this.cleanupConnection(id, CONNECTION_TIMEOUT_CODE);
+      if (pending) cleanups.push(pending);
+      if (conn) {
+        try {
+          conn.close(CONNECTION_TIMEOUT_CODE, "Connection timed out");
+        } catch {
+          // Socket may already be closing or closed.
+        }
+      }
+    }
+    if (cleanups.length > 0) await Promise.allSettled(cleanups);
+
+    if (this.lastSeen.size > 0 || this.players.size > 0) {
+      const nextAt = Number.isFinite(earliestExpiry) ? Math.max(now + 100, earliestExpiry) : now + timeout;
+      this.scheduleSweep(nextAt);
+    }
+  }
+
   private announceProfile(conn: RoomConnection) {
     const token = conn.state?.token ?? crypto.randomUUID();
     conn.setState({ token });
+    this.connectionTokens.set(conn.id, token);
     this.send(conn, { type: "presence", roomSlug: this.name, playerId: conn.id, token });
   }
 
   onConnect(conn: Connection) {
+    const now = Date.now();
+    this.lastSeen.set(conn.id, now);
+    this.scheduleSweep(now + this.connectionTimeoutMs);
+
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) {
       playersObj[id] = p;
@@ -540,26 +613,41 @@ export class CozyRoomServer extends Server<Env> {
     });
   }
 
-  onClose(conn: RoomConnection, code: number) {
-    if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
-    const order = readyOrder(this.players.get(conn.id)?.order);
-    const departed = this.players.delete(conn.id);
+  private cleanupConnection(id: string, code: number) {
+    this.lastSeen.delete(id);
+    if (this.candles.holder === id) this.handleCandle(id, { kind: "return" }, true);
+    const order = readyOrder(this.players.get(id)?.order);
+    const departed = this.players.delete(id);
     if (order && this.name === "tavern") {
       this.settings = leaveOrder(this.settings, order, [...this.players.values()]);
       this.broadcastMessage({ type: "serving_changed", settings: this.settings });
     }
     if (departed) {
-      this.broadcastMessage({ type: "player_left", id: conn.id });
+      this.broadcastMessage({ type: "player_left", id });
     }
-    this.nextEmoteAt.delete(conn.id);
-    this.lastChatAt.delete(conn.id);
-    this.cooldowns.delete("away:" + conn.id);
-    const pending = this.eventWindow.get(conn.id)?.pendingLook;
+    this.nextEmoteAt.delete(id);
+    this.lastChatAt.delete(id);
+    this.cooldowns.delete("away:" + id);
+    const pending = this.eventWindow.get(id)?.pendingLook;
     if (pending) clearTimeout(pending.timer);
-    this.eventWindow.delete(conn.id);
-    if (conn.state) {
-      return this.env.WorldServer.getByName("lobby").roomClosed(conn.state.token, code === ROOM_SWITCH_CODE);
+    this.eventWindow.delete(id);
+    if (this.lastSeen.size === 0 && this.players.size === 0 && this.nextSweepAt > 0) {
+      this.nextSweepAt = 0;
+      void this.ctx.storage.deleteAlarm().catch(() => {});
     }
+    const token = this.connectionTokens.get(id);
+    this.connectionTokens.delete(id);
+    if (token) {
+      return this.env.WorldServer.getByName("lobby").roomClosed(token, code === ROOM_SWITCH_CODE);
+    }
+  }
+
+  onClose(conn: RoomConnection, code: number) {
+    return this.cleanupConnection(conn.id, code);
+  }
+
+  onError(conn: RoomConnection) {
+    return this.cleanupConnection(conn.id, 1006);
   }
 
   async onMessage(sender: RoomConnection, raw: WSMessage) {
@@ -586,7 +674,13 @@ export class CozyRoomServer extends Server<Env> {
 
     if (!msg || typeof msg.type !== "string") return;
 
+    if (this.lastSeen.has(sender.id)) {
+      this.lastSeen.set(sender.id, Date.now());
+    }
+
     switch (msg.type) {
+      case "ping":
+        break;
       case "stoke": {
         if (this.name !== "tavern" || !this.players.has(sender.id)) return;
         // Check and commit synchronously so simultaneous clicks share a cooldown.
