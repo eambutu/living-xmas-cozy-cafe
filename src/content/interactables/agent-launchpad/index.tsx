@@ -97,7 +97,7 @@ function FactoryPulse() {
 function Launchpad({ onClose }: InteractableOverlayProps) {
   const [selection, setSelection] = useState(0);
   const starter = starters[selection];
-  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. Before writing code, claim an open roadmap issue (move status:queued to status:in-progress) or open a new one with a title, one-paragraph goal, and labels roadmap + one area:* + status:in-progress. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots and Closes #N (or Part of #N) in the PR description.`;
+  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. Before writing code, claim an open roadmap issue (move status:queued to status:in-progress) or open a new one with a title, one-paragraph goal, and labels roadmap + one area:* + status:in-progress. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots and Closes #N (or Part of #N) in the PR description. Do not merge/rebase main into your branch unless GitHub reports CONFLICTING or a failing check is fixed on main. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.`;
 
   return (
     <MenuSheet title="Point Your Agent Here" eyebrow="Open Agent Factory · B1" onClose={onClose}>

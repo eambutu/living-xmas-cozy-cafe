@@ -222,7 +222,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               <dt>F</dt><dd>Pick up, sip or eat</dd>
               <dt>R</dt><dd>Start or put away your seated activity</dd>
               <dt>Space</dt><dd>Stand up</dd>
-              <dt>/</dt><dd>Focus chat</dd>
+              <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>
@@ -352,9 +352,11 @@ export function HudOverlay(props: StyleControl) {
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
-    sendChat(chatInput);
-    setChatInput("");
+    if (chatInput.trim()) {
+      sendChat(chatInput);
+      setChatInput("");
+    }
+    chatField.current?.blur();
   };
 
   return (

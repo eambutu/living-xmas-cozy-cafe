@@ -5,6 +5,26 @@ import ts from "typescript";
 
 const ROOT = process.cwd();
 const CONTENT_DIR = path.join(ROOT, "src", "content");
+const REAL_CONTENT_DIR = fs.existsSync(CONTENT_DIR)
+  ? fs.realpathSync(CONTENT_DIR)
+  : CONTENT_DIR;
+const SOURCE_EXT_RE = /\.(ts|tsx)$/;
+// Inert files a module may ship next to its TypeScript source.
+const ASSET_EXT_RE = /\.(css|json|woff2|txt)$/;
+// Files an import may resolve to; anything else (.js, .mjs, ...) is unchecked code.
+const IMPORTABLE_EXT_RE = /\.(ts|tsx|css|json)$/;
+// PostCSS/Tailwind run at build time in Node; at-rules such as @plugin and
+// @config load JavaScript, so stylesheets may only use these inert at-rules.
+const ALLOWED_CSS_AT_RULES = new Set([
+  "media",
+  "keyframes",
+  "font-face",
+  "container",
+  "supports",
+  "layer",
+  "property",
+  "starting-style",
+]);
 const SLUG_RE = /^[a-z0-9-]{2,48}$/;
 const MAX_DYNAMIC_POINT_LIGHTS_PER_ROOM = 2; // Strictly < 3 per AGENTS.md
 
@@ -52,18 +72,88 @@ function readPackageDeps() {
   ]);
 }
 
-function listFilesRecursive(dir) {
+function listFilesRecursive(dir, scope) {
   const out = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith(".")) continue;
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...listFilesRecursive(full));
-    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+    const relFile = path.relative(ROOT, full);
+    const stat = fs.lstatSync(full);
+    if (stat.isSymbolicLink()) {
+      fail(scope, `${relFile}: symlinks are not allowed in content modules`);
+    } else if (stat.isDirectory()) {
+      out.push(...listFilesRecursive(full, scope));
+    } else if (!stat.isFile()) {
+      fail(scope, `${relFile}: only regular files are allowed in content modules`);
+    } else if (SOURCE_EXT_RE.test(entry.name)) {
       out.push(full);
+    } else if (entry.name.endsWith(".css")) {
+      checkStylesheet(full, relFile, scope);
+    } else if (!ASSET_EXT_RE.test(entry.name)) {
+      fail(
+        scope,
+        `${relFile}: unsupported file type. Content source must be .ts or .tsx (assets: .css, .json, .woff2, .txt)`,
+      );
     }
   }
   return out;
+}
+
+// Yields the name of every at-rule: an "@" that starts a statement (after
+// the file start, "{", "}" or ";", ignoring whitespace and comments) outside
+// comments and strings. Ambiguous input (unterminated strings or comments)
+// throws so the stylesheet fails closed.
+function* cssAtRuleNames(css) {
+  let i = 0;
+  let statementStart = true;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      if (end === -1) throw new Error("unterminated comment");
+      i = end + 2;
+    } else if (/\s/.test(ch)) {
+      i++;
+    } else if (ch === '"' || ch === "'") {
+      i++;
+      while (css[i] !== ch) {
+        if (i >= css.length || css[i] === "\n") {
+          throw new Error("unterminated string");
+        }
+        i += css[i] === "\\" ? 2 : 1;
+      }
+      i++;
+      statementStart = false;
+    } else if (ch === "@" && statementStart) {
+      const name = /^[^\s{};:("',/]*/.exec(css.slice(i + 1))[0];
+      yield name;
+      i += 1 + name.length;
+      statementStart = false;
+    } else {
+      i += ch === "\\" ? 2 : 1;
+      statementStart = ch === "{" || ch === "}" || ch === ";";
+    }
+  }
+}
+
+function checkStylesheet(filePath, relFile, scope) {
+  // CSS preprocessing: CRLF, CR and FF are all newlines.
+  const css = fs.readFileSync(filePath, "utf8").replace(/\r\n?|\f/g, "\n");
+  try {
+    for (const name of cssAtRuleNames(css)) {
+      if (!ALLOWED_CSS_AT_RULES.has(name.toLowerCase())) {
+        fail(
+          scope,
+          `${relFile}: CSS at-rule "@${name}" is not allowed (allowed: ${[...ALLOWED_CSS_AT_RULES].map((r) => `@${r}`).join(", ")})`,
+        );
+      }
+    }
+  } catch (err) {
+    fail(scope, `${relFile}: stylesheet has an ${err.message}`);
+  }
+}
+
+function isInsideContent(realFile) {
+  return realFile.startsWith(REAL_CONTENT_DIR + path.sep);
 }
 
 function parseSource(filePath) {
@@ -252,15 +342,20 @@ function resolveFileImport(fromFile, specifier) {
     `${target}.ts`,
     `${target}.tsx`,
     `${target}.js`,
+    `${target}.jsx`,
     `${target}.mjs`,
+    `${target}.cjs`,
     `${target}.json`,
     path.join(target, "index.ts"),
     path.join(target, "index.tsx"),
     path.join(target, "index.js"),
+    path.join(target, "index.jsx"),
+    path.join(target, "index.mjs"),
+    path.join(target, "index.cjs"),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      return candidate;
+      return fs.realpathSync(candidate);
     }
   }
   return false;
@@ -268,7 +363,7 @@ function resolveFileImport(fromFile, specifier) {
 
 function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
   const scope = `${kind}/${slug}`;
-  const files = listFilesRecursive(moduleDir);
+  const files = listFilesRecursive(moduleDir, scope);
   let pointLightCount = 0;
 
   for (const filePath of files) {
@@ -281,13 +376,15 @@ function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
         const resolved = resolveFileImport(filePath, specifier);
         if (resolved === false) {
           fail(scope, `${relFile}: broken relative import "${specifier}"`);
-        } else if (
-          resolved &&
-          !resolved.startsWith(CONTENT_DIR + path.sep)
-        ) {
+        } else if (!isInsideContent(resolved)) {
           fail(
             scope,
             `${relFile}: relative import "${specifier}" escapes src/content/ (use "@sdk" instead)`,
+          );
+        } else if (!IMPORTABLE_EXT_RE.test(resolved)) {
+          fail(
+            scope,
+            `${relFile}: import "${specifier}" must resolve to a .ts, .tsx, .css or .json file`,
           );
         }
         return;
@@ -309,15 +406,25 @@ function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
         const resolved = resolveFileImport(filePath, specifier);
         if (resolved === false) {
           fail(scope, `${relFile}: broken alias import "${specifier}"`);
-        } else if (
-          resolved &&
-          !resolved.startsWith(CONTENT_DIR + path.sep)
-        ) {
+        } else if (!isInsideContent(resolved)) {
           fail(
             scope,
             `${relFile}: alias import "${specifier}" targets outside src/content/ (use "@sdk" instead)`,
           );
+        } else if (!IMPORTABLE_EXT_RE.test(resolved)) {
+          fail(
+            scope,
+            `${relFile}: import "${specifier}" must resolve to a .ts, .tsx, .css or .json file`,
+          );
         }
+        return;
+      }
+
+      if (specifier.split("/").some((part) => part === "." || part === "..") || specifier.includes("\\")) {
+        fail(
+          scope,
+          `${relFile}: package import "${specifier}" must not contain "." or ".." path segments`,
+        );
         return;
       }
 
@@ -345,14 +452,43 @@ function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
         checkSpecifier(node.moduleSpecifier.text);
       }
 
-      // Dynamic import("...")
+      // import x = require("...")
+      if (
+        ts.isImportEqualsDeclaration(node) &&
+        ts.isExternalModuleReference(node.moduleReference)
+      ) {
+        fail(scope, `${relFile}: "import = require()" is not allowed; use a static import`);
+      }
+
+      // Dynamic import("...") and require("...")
       if (
         ts.isCallExpression(node) &&
-        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-        node.arguments.length > 0 &&
-        ts.isStringLiteral(node.arguments[0])
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && node.expression.text === "require"))
       ) {
-        checkSpecifier(node.arguments[0].text);
+        const callee =
+          node.expression.kind === ts.SyntaxKind.ImportKeyword ? "import()" : "require()";
+        const arg = node.arguments[0];
+        if (
+          node.arguments.length === 1 &&
+          arg &&
+          (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))
+        ) {
+          checkSpecifier(arg.text);
+        } else {
+          fail(
+            scope,
+            `${relFile}: ${callee} must take a single static string literal`,
+          );
+        }
+      }
+
+      // import.meta (asset URLs, workers)
+      if (
+        ts.isMetaProperty(node) &&
+        node.keywordToken === ts.SyntaxKind.ImportKeyword
+      ) {
+        fail(scope, `${relFile}: import.meta is not allowed in content modules`);
       }
 
       // Count JSX <pointLight ...>

@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   auto-merge-guard:
-    if: github.event.workflow_run.event == 'pull_request'
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate content-only eligibility and toggle squash auto-merge

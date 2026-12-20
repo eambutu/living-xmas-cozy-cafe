@@ -43,6 +43,8 @@ Every PR—including maintainer and core PRs—must link an open `roadmap` issue
 
 Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass, Devin Review approves (or a maintainer approves), and the PR is merged to `main`, Vercel auto-deploys your creation live.
 
+**Keep CI fast (no branch churn):** Do not merge/rebase `main` into your branch unless GitHub reports `CONFLICTING` or a failing check is fixed on `main`. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.
+
 ---
 
 ## Copy-Paste Starter Prompts for Coding Agents
