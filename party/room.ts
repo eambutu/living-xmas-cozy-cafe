@@ -34,6 +34,7 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
+const FOLLOW_COOLDOWN_MS = 500;
 const DM_INBOX_INTERVAL_MS = 250;
 const DM_INBOX_BURST = 4;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
@@ -172,6 +173,7 @@ export class WorldServer extends Server<Env> {
   private nextTapAt = new Map<string, number>();
   private dmLimits = new Map<string, { sendAt: number; inboxAt: number }>();
   private following = new Map<string, string>();
+  private nextFollowAt = new Map<string, number>();
 
   private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
     const data = JSON.stringify(event);
@@ -184,6 +186,7 @@ export class WorldServer extends Server<Env> {
     const id = socket.state?.id;
     if (!id || !this.sockets.delete(id)) return;
     this.dmLimits.delete(id);
+    this.nextFollowAt.delete(id);
     this.nextTapAt.delete("send:" + id);
     this.nextTapAt.delete("receive:" + id);
     const departing = this.guests.get(id);
@@ -299,6 +302,11 @@ export class WorldServer extends Server<Env> {
     if (targetId !== null && (typeof targetId !== "string" || targetId === senderId || !this.guests.has(targetId))) return;
     const previous = this.following.get(senderId) ?? null;
     if (previous === targetId) return;
+    if (targetId !== null) {
+      const now = Date.now();
+      if (now < (this.nextFollowAt.get(senderId) ?? 0)) return;
+      this.nextFollowAt.set(senderId, now + FOLLOW_COOLDOWN_MS);
+    }
     if (previous) {
       const oldTarget = this.sockets.get(previous);
       if (oldTarget?.readyState === WebSocket.OPEN) {
