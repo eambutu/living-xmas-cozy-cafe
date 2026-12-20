@@ -13,6 +13,18 @@ const SOURCE_EXT_RE = /\.(ts|tsx)$/;
 const ASSET_EXT_RE = /\.(css|json|woff2|txt)$/;
 // Files an import may resolve to; anything else (.js, .mjs, ...) is unchecked code.
 const IMPORTABLE_EXT_RE = /\.(ts|tsx|css|json)$/;
+// PostCSS/Tailwind run at build time in Node; at-rules such as @plugin and
+// @config load JavaScript, so stylesheets may only use these inert at-rules.
+const ALLOWED_CSS_AT_RULES = new Set([
+  "media",
+  "keyframes",
+  "font-face",
+  "container",
+  "supports",
+  "layer",
+  "property",
+  "starting-style",
+]);
 const SLUG_RE = /^[a-z0-9-]{2,48}$/;
 const MAX_DYNAMIC_POINT_LIGHTS_PER_ROOM = 2; // Strictly < 3 per AGENTS.md
 
@@ -74,6 +86,8 @@ function listFilesRecursive(dir, scope) {
       fail(scope, `${relFile}: only regular files are allowed in content modules`);
     } else if (SOURCE_EXT_RE.test(entry.name)) {
       out.push(full);
+    } else if (entry.name.endsWith(".css")) {
+      checkStylesheet(full, relFile, scope);
     } else if (!ASSET_EXT_RE.test(entry.name)) {
       fail(
         scope,
@@ -82,6 +96,19 @@ function listFilesRecursive(dir, scope) {
     }
   }
   return out;
+}
+
+function checkStylesheet(filePath, relFile, scope) {
+  const css = fs.readFileSync(filePath, "utf8");
+  for (const match of css.matchAll(/@([^\s{};:("',]*)/g)) {
+    const name = match[1].toLowerCase();
+    if (!ALLOWED_CSS_AT_RULES.has(name)) {
+      fail(
+        scope,
+        `${relFile}: CSS at-rule "@${match[1]}" is not allowed (allowed: ${[...ALLOWED_CSS_AT_RULES].map((r) => `@${r}`).join(", ")})`,
+      );
+    }
+  }
 }
 
 function isInsideContent(realFile) {

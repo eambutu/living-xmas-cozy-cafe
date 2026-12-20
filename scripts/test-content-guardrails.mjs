@@ -25,6 +25,8 @@ const VALIDATOR_CASES = {
   "require-call": /escapes src\/content\//,
   "package-traversal": /must not contain "\." or "\.\." path segments/,
   "import-meta": /import\.meta is not allowed/,
+  "css-plugin": /CSS at-rule "@plugin" is not allowed/,
+  "css-escaped-at-rule": /CSS at-rule "@\\70/,
 };
 
 const SYMLINKS = {

@@ -1,0 +1,8 @@
+@media (prefers-reduced-motion: reduce) {
+  .fixture { animation: none; }
+}
+
+@keyframes fixture-glow {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
