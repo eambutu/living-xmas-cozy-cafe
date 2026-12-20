@@ -86,12 +86,14 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect(world.locator('[data-target="lighter-stand"]')).toBeHidden();
     await page.screenshot({ path: "smoke-screenshots/candle-carried.png" });
     const candle = await project(page, [2.69, 1.42, 2.535]);
-    await canvas.click({ position: candle });
-    await page.waitForFunction(() => {
+    // Start observing before the click returns. The lighter tip only burns
+    // briefly and a slow software renderer can miss the overlap entirely.
+    const relit = page.waitForFunction(() => {
       const tip = window.cafeScene.getObjectByName("lighter-flame");
       const flame = window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame");
       return tip?.visible && flame?.visible && flame.scale.x > 0.95;
     });
+    await Promise.all([relit, canvas.click({ position: candle })]);
     await expect(wick).toHaveAccessibleName("Blow out candle");
     await expect.poll(async () => (await sounds()).slice(6)).toEqual(["noise", "tone", "noise", "noise"]);
     await page.screenshot({ path: "smoke-screenshots/candle-relit.png" });
@@ -104,7 +106,11 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await page.getByRole("switch", { name: "Notification chimes" }).click();
     await page.setViewportSize({ width: 900, height: 540 });
     await page.reload();
+    // Wait for the live room and the projected shortcut after reloading.
+    await expect(page.getByTitle("Connected to PartyKit")).toBeVisible({ timeout: 15_000 });
     await expect(wick).toHaveAccessibleName("Blow out candle", { timeout: 15_000 });
+    await expect(wick).toHaveAttribute("aria-keyshortcuts", "E");
+    await expect(wick).toBeVisible();
     await page.keyboard.press("e");
     await expect(wick).toHaveAccessibleName("Needs candle lighter");
     const peer = await context.newPage();
