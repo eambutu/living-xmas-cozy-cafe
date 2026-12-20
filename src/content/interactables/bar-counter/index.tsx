@@ -32,9 +32,9 @@ function useBarista() {
   const { players, selfId, selfPlayer, updateProfile } = useWorld();
   const [claim, setClaim] = useRoomLiveState<BaristaClaim | null>(NAMESPACE, "bartender", null);
   // The room server owns the claim. A holder who left or stepped away
-  // leaves the counter free.
+  // leaves the counter free for others, but keeps their own shift.
   const holder = claim && Object.hasOwn(players, claim.playerId) ? players[claim.playerId] : undefined;
-  const barista = holder && !holder.away ? holder : undefined;
+  const barista = holder && (!holder.away || holder.id === selfId) ? holder : undefined;
   const onDuty = barista?.id === selfId;
   function toggle() {
     if (barista && !onDuty) return;
