@@ -46,7 +46,10 @@ function leaderboardName(value: string) {
   // Fold accents only for screening. Preserve the player's spelling on the board.
   const folded = name.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
   const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
-  if (!name || /https?:|www\.|@|\.[a-z]{2,}\b/.test(folded) ||
+  // A dot can separate a first name and surname. Screen explicit links
+  // and common bare domains without treating every surname as a suffix.
+  const link = /https?:|www\.|@|\.(?:com|net|org|io|gg|co|app|me|dev|ai|xyz|info|biz|shop|store|link|site|online|tv|ly|xxx)\b/;
+  if (!name || link.test(folded) ||
       /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(folded)) {
     return "Guest";
   }
