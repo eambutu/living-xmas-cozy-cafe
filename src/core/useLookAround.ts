@@ -13,7 +13,7 @@ export function useLookAround(disabled: boolean) {
   useEffect(() => {
     if (disabled) return;
     let press: PointerEvent | undefined;
-    let dragged = false;
+    let consumeClick = false;
     let empty = false;
     const start = new Vector2();
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
@@ -28,8 +28,10 @@ export function useLookAround(disabled: boolean) {
       }
       if (event.target !== canvas || (event.button !== 0 && event.button !== 2)) return;
       empty = false;
-      dragged = false;
-      if (menuOpen()) return;
+      // The menu dismisses on pointerdown, before Fiber sees the click.
+      // Give that whole gesture to the menu, even if it ends back on a prop.
+      consumeClick = menuOpen();
+      if (consumeClick) return;
       press = event;
       start.copy(pan);
       canvas.setPointerCapture(event.pointerId);
@@ -38,8 +40,8 @@ export function useLookAround(disabled: boolean) {
       if (!press || event.pointerId !== press.pointerId) return;
       const dx = event.clientX - press.clientX;
       const dy = event.clientY - press.clientY;
-      if (!dragged && Math.hypot(dx, dy) < 6) return;
-      dragged = true;
+      if (!consumeClick && Math.hypot(dx, dy) < 6) return;
+      consumeClick = true;
       if (press.pointerType === "touch" && propPresses.has(press)) return;
       if (menuOpen()) return cancel();
       // Drag the scenery under the pointer. Scale travel with the viewport.
@@ -54,10 +56,10 @@ export function useLookAround(disabled: boolean) {
     }
     function click(event: MouseEvent) {
       // A drag can end back on the original prop, with zero final delta.
-      if (dragged) event.stopPropagation();
+      if (consumeClick) event.stopPropagation();
     }
     function recenter(event: MouseEvent) {
-      if (empty && !dragged && !menuOpen()) {
+      if (empty && !consumeClick && !menuOpen()) {
         pan.set(0, 0);
         event.preventDefault();
       }

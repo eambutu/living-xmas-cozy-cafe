@@ -100,12 +100,16 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
   await visit(page);
   const stand = page.getByRole("button", { name: /Stand up/ });
   const { x, y } = await project(page, [4.33, 1.416, 1.65]);
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 6, y);
-  await page.mouse.move(x, y);
-  await page.mouse.up();
-  await expect(stand).toBeHidden();
+  for (const dismissMenu of [true, false]) {
+    if (dismissMenu) await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 6, y);
+    await page.mouse.move(x, y);
+    await page.mouse.up();
+    await expect(page.locator("#cafe-menu")).toBeHidden();
+    await expect(stand).toBeHidden();
+  }
   await drag(page, x, y, 180, 0);
   await page.waitForFunction(() => window.cafeCamera.rotation.y > 0.13);
   await expect(stand).toBeHidden();
