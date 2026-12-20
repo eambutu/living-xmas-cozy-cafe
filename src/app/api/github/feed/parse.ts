@@ -1,0 +1,58 @@
+import { repoUrl, type Change, type RoadmapItem } from "@/sdk/worldFeed";
+
+function clean(value: unknown, limit: number) {
+  return typeof value === "string"
+    ? value.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, limit)
+    : "";
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object";
+}
+
+function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
+  const { number, state, user, updated_at } = row;
+  const title = clean(row.title, 256);
+  if (!title || typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
+      (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
+    return null;
+  }
+  return {
+    number, title, state, merged: kind === "pull" && state === "closed" && !!row.merged_at,
+    author: (record(user) && clean(user.login, 64)) || "ghost",
+    updatedAt: new Date(updated_at).toISOString(),
+    url: repoUrl + "/" + kind + "/" + number,
+    labels: Array.isArray(row.labels)
+      ? row.labels.map(label => clean(record(label) ? label.name : label, 50)).filter(Boolean)
+      : [],
+  };
+}
+
+export function parsePull(row: unknown): Change[] {
+  const item = record(row) && parse(row, "pull");
+  return item && (item.merged || item.state === "open") ? [item] : [];
+}
+
+const groups = new Map<string, RoadmapItem["area"]>([
+  ["area:rooms", "Rooms"], ["area:social", "Social"],
+  ["area:cozy-gameplay", "Cozy Gameplay"], ["area:infra-security", "Infra & Security"],
+]);
+
+export function parseIssue(row: unknown): RoadmapItem[] {
+  if (!record(row) || "pull_request" in row) return [];
+  const item = parse(row, "issues");
+  if (!item) return [];
+  const labels = item.labels.map(label => label.toLowerCase());
+  const area = labels.map(label => groups.get(label)).find(Boolean) ?? "Other";
+  const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
+  const dependencies = new Set<number>();
+  if (typeof row.body === "string") {
+    for (const match of row.body.matchAll(/\bdepends on[ \t]*:?[ \t]*(#\d+(?:[ \t]*,[ \t]*#\d+)*)/gi)) {
+      for (const id of match[1].match(/\d+/g) ?? []) {
+        const n = Number(id);
+        if (Number.isSafeInteger(n) && n > 0 && n !== item.number) dependencies.add(n);
+      }
+    }
+  }
+  return [{ ...item, area, status, dependsOn: Array.from(dependencies) }];
+}

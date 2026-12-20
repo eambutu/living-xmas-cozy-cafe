@@ -62,8 +62,13 @@ function TargetModel({ target }: { target: Target }) {
       return <Candle height={target.height} burning={target.burning} changedAt={candleTimes[target.wick]} />;
     case "lighter":
       return <LighterStand available={target.available} />;
-    case "portal":
+    case "portal": {
+      const Door = target.portal.Component;
+      if (Door) {
+        return <ModuleErrorBoundary moduleSlug={target.portal.id} mode="3d"><Door /></ModuleErrorBoundary>;
+      }
       return <PortalMarker targetExists={target.built} />;
+    }
     case "seat": {
       const { height, rotationY, backrest, Component } = target.seat;
       if (Component) {
@@ -151,6 +156,8 @@ function Players({ holder }: { holder?: string | null }) {
 }
 
 function RoomLighting({ children, ambientColor }: { children: React.ReactNode; ambientColor: string }) {
+  const { activeRoom } = useWorldContext();
+  if (activeRoom.customLighting) return children;
   return (
     <>
       <ambientLight intensity={0.55} color={ambientColor} />

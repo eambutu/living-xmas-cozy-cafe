@@ -35,6 +35,7 @@ import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from 
 import { interactionTargets, portalAccess, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useTavernAudio } from "./useTavernAudio";
+import type { Sound } from "./soundEffects";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
@@ -123,6 +124,7 @@ export interface WorldContextValue {
   hearingRadius: number;
   nowTick: number;
   soundMuted: boolean;
+  playSound: (kind: Sound) => void;
   setSoundMuted: (muted: boolean) => void;
   candleTimes: Record<string, number>;
   roomState: Record<string, Record<string, unknown>>;
@@ -424,7 +426,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       const { name, avatarId, outfit, color, hatColor } = localPlayer.current;
       profile.current.appearance = { name, avatarId, outfit, color, hatColor };
     }
-    if (target?.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
+    if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       setActiveInteractableSlug(target.slug);
     }
   }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
@@ -638,6 +640,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
+      if (activeRoom.slug === "basement" && namespace === "vault-glow" && key === "power" &&
+          socketRef.current?.readyState === WebSocket.OPEN) {
+        sendSocket({ type: "ns_state_set", namespace, key, value });
+        return;
+      }
       if (activeRoom.slug === "tavern" && namespace === "tavern") {
         if (key === "candles") return;
         if (key === "overheadLightsOn") {
@@ -903,6 +910,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     hearingRadius: HEARING_RADIUS,
     nowTick,
     soundMuted,
+    playSound: kind => sounds.current?.play(kind),
     setSoundMuted,
     roomState,
     candleTimes,

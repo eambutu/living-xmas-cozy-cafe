@@ -39,6 +39,7 @@ export interface Furnishings {
 }
 
 export interface PortalDefinition {
+  Component?: ComponentType;
   id: string;
   label: string;
   position: Vec3;
@@ -61,6 +62,8 @@ export interface RoomDefinition extends Furnishings {
   /** Local footprints for active plugins that don't declare their own. */
   interactableObstacles?: Record<string, readonly Footprint[]>;
   ambientColor?: string;
+  /** Supply the room's own lighting in Component instead of the default rig. */
+  customLighting?: boolean;
   skyColor?: string;
   portals?: PortalDefinition[];
   Component: ComponentType<RoomComponentProps>;

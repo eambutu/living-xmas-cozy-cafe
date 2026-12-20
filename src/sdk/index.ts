@@ -9,6 +9,8 @@ import type {
 } from "./types";
 
 export * from "./types";
+export { useWorldFeed } from "./useWorldFeed";
+export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
 
 export function defineRoom(def: RoomDefinition): RoomDefinition {
@@ -29,6 +31,7 @@ export function useWorld() {
     selfPlayer: ctx.selfPlayer,
     players: ctx.players,
     connected: ctx.connected,
+    playSound: ctx.playSound,
     switchRoom: ctx.switchRoom,
     updateProfile: ctx.updateProfile,
     canCollect: ctx.canCollect,
