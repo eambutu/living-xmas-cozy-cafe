@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { falloff, paint, Scenery, usePainting, type Model } from "./model";
 import { brass, walnut } from "./props";
+import { OverheadPower } from "./style";
 
 function smokeTexture() {
   return paint(128, 256, (ctx) => {
@@ -38,6 +39,8 @@ function Flame({ burning, changedAt = -Infinity, tip = false }: {
   tip?: boolean;
 }) {
   const flame = useRef<THREE.Group>(null);
+  const glow = useRef<THREE.Sprite>(null!);
+  const power = useContext(OverheadPower);
   const smoke = useRef<THREE.Sprite>(null);
   const { fade, wisp } = useContext(Textures)!;
   useFrame(({ clock }) => {
@@ -50,6 +53,8 @@ function Flame({ burning, changedAt = -Infinity, tip = false }: {
     flame.current.visible = size > 0;
     flame.current.scale.set(size, size * (1 + 0.09 * Math.sin(9 * t) + 0.06 * Math.sin(13 * t)), size);
     flame.current.rotation.z = 0.09 * Math.sin(6 * t);
+    const spread = tip ? 1 : 1 + 0.48 * (1 - power.current);
+    glow.current.scale.set(0.98 * spread, 1.1 * spread, 1);
     if (!smoke.current) return;
     const puff = smoke.current;
     puff.visible = !burning && age < 2.35;
@@ -72,7 +77,7 @@ function Flame({ burning, changedAt = -Infinity, tip = false }: {
           <coneGeometry args={[0.05, 0.16, 10]} />
           <meshBasicMaterial color="#ffcb59" />
         </mesh>
-        <sprite position={[0, 0.12, 0.05]} scale={[0.98, 1.1, 1]} raycast={() => null}>
+        <sprite ref={glow} position={[0, 0.12, 0.05]} raycast={() => null}>
           <spriteMaterial map={fade} color="#ff922e" transparent opacity={0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
         </sprite>
       </group>

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { changeCandles, initialCandles } from "../party/candles";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { haloOpacity, observeWorld, project } from "./world";
+import { connectToParty, haloOpacity, observeWorld, project } from "./world";
 
 test("concurrent candle actions preserve other wicks and only the holder can return or light", () => {
   const taken = changeCandles(initialCandles, "pip", { kind: "take" });
@@ -18,18 +18,8 @@ test("concurrent candle actions preserve other wicks and only the holder can ret
 async function visit(page: Page, port: number, guest = false) {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, port, guest }) => {
-    // Point only the room connection at this test's isolated PartyServer.
-    window.WebSocket = class extends WebSocket {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        const target = new URL(url);
-        if (target.pathname.startsWith("/parties/")) {
-          target.protocol = "ws:";
-          target.host = "127.0.0.1:" + port;
-        }
-        super(target, protocols);
-      }
-    };
+  await connectToParty(page, port);
+  await page.addInitScript(({ key, guest }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position: guest ? [3.55, 0, 4.15] : [1.5, 0, 1.21],
       rotationY: 0, name: guest ? "Jun" : "Maple", color: "#387779",
@@ -47,7 +37,7 @@ async function visit(page: Page, port: number, guest = false) {
       sounds.push("tone");
       tone.call(this, at);
     };
-  }, { key: RELOAD_SNAPSHOT_KEY, port, guest });
+  }, { key: RELOAD_SNAPSHOT_KEY, guest });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }

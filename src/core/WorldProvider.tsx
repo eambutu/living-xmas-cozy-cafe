@@ -225,6 +225,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     Record<string, Record<string, unknown>>
   >({});
   const [candleTimes, setCandleTimes] = useState<Record<string, number>>({});
+  const overheadLightsOn = activeRoom.slug === "tavern" ? roomState.tavern?.overheadLightsOn !== false : undefined;
   const candles = activeRoom.slug === "tavern"
     ? (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles
     : undefined;
@@ -544,6 +545,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         }
         case "ns_state_updated": {
           if (msg.candleAction) candleEffect(msg.candleAction, msg.senderId);
+          if (room.slug === "tavern" && msg.namespace === "tavern" && msg.key === "overheadLightsOn" &&
+              msg.senderId === localPlayer.current.id) {
+            sounds.current?.play(msg.value ? "switchOn" : "switchOff");
+          }
           setRoomState((prev) => ({
             ...prev,
             [msg.namespace]: {
@@ -602,7 +607,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
-      if (activeRoom.slug === "tavern" && namespace === "tavern" && key === "candles") return;
+      if (activeRoom.slug === "tavern" && namespace === "tavern") {
+        if (key === "candles") return;
+        if (key === "overheadLightsOn") {
+          if (typeof value !== "boolean") return;
+          // Follow server order so simultaneous clicks and rate-limited
+          // inputs can't leave a guest seeing a different room.
+          if (socketRef.current?.readyState === WebSocket.OPEN) {
+            sendSocket({ type: "ns_state_set", namespace, key, value });
+            return;
+          }
+          sounds.current?.play(value ? "switchOn" : "switchOff");
+        }
+      }
       // Optimistic local update
       setRoomState((prev) => ({
         ...prev,
@@ -613,7 +630,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       }));
       sendSocket({ type: "ns_state_set", namespace, key, value });
     },
-    [activeRoom.slug, sendSocket],
+    [activeRoom.slug, sendSocket, sounds],
   );
 
   const emitNamespaceEvent = useCallback(
@@ -729,13 +746,16 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
     selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
-    settings, tasting, candles, fireplace && activeRoom.slug === "tavern",
-  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace]);
+    settings, tasting, candles, fireplace && activeRoom.slug === "tavern", overheadLightsOn,
+  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt) return;
     autoWalk.current = null;
     switch (target.kind) {
+      case "light-switch":
+        setNamespaceState("tavern", "overheadLightsOn", !target.on);
+        break;
       case "firewood":
         addFirewood();
         break;
@@ -787,7 +807,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
-    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer,
+    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer, setNamespaceState,
   ]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.

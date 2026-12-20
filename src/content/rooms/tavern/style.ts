@@ -8,6 +8,7 @@ export const cafeStyles = [
 
 export type CafeStyle = (typeof cafeStyles)[number]["id"];
 export const CafeStyleContext = createContext<CafeStyle>("evening");
+export const OverheadPower = createContext({ current: 1 });
 
 export function useCafeStyle() {
   return useContext(CafeStyleContext);
