@@ -16,6 +16,7 @@ async function mockNotifications(page: Page, decision: NotificationPermission) {
       onclick?: () => void;
       closed = false;
       constructor(public title: string, public options: NotificationOptions) {
+        if (sessionStorage.getItem("rejectAlerts")) throw new TypeError("Use a service worker");
         alerts.push(this);
       }
       close() {
@@ -147,4 +148,13 @@ test("only hidden, opted-in guests get grouped live room alerts and private ping
   direct(tap);
   await expect(page).toHaveTitle(/Tap from Jun/);
   expect(await titles()).toEqual(expected);
+
+  // Some mobile browsers grant permission but reject page notifications.
+  await page.evaluate(() => sessionStorage.setItem("rejectAlerts", "true"));
+  await toggle(page).click();
+  await expect(toggle(page)).toBeChecked();
+  direct(tap);
+  await expect(toggle(page)).toContainText("Not supported");
+  await expect(toggle(page)).not.toBeChecked();
+  expect(await preference(page)).toBe("false");
 });

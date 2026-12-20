@@ -29,6 +29,15 @@ export function useBrowserNotifications() {
     if (!on) dismiss();
   }, [dismiss]);
 
+  const save = useCallback((on: boolean) => {
+    apply(on);
+    try {
+      localStorage.setItem(preferenceKey, String(on));
+    } catch {
+      // The switch still works for this visit.
+    }
+  }, [apply]);
+
   useEffect(() => {
     function refresh() {
       const next = permission();
@@ -66,13 +75,7 @@ export function useBrowserNotifications() {
       }
     }
     setAccess(result);
-    const on = !checked && result === "granted";
-    apply(on);
-    try {
-      localStorage.setItem(preferenceKey, String(on));
-    } catch {
-      // The switch still works for this visit.
-    }
+    save(!checked && result === "granted");
   }
 
   const notify = useCallback<Notify>((group, title) => {
@@ -94,9 +97,9 @@ export function useBrowserNotifications() {
     } catch {
       // Some mobile browsers expose the API but require a service worker.
       setAccess("unsupported");
-      apply(false);
+      save(false);
     }
-  }, [apply]);
+  }, [save]);
 
   const blocked = access === "denied" || access === "unsupported";
   const note = access === "unsupported" ? "Not supported" :
