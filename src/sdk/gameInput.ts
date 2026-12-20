@@ -62,7 +62,9 @@ const DIRECTION_KEY_MAP = new Map<string, GameDirection>([
   ["arrowdown", "down"],
 ]);
 
-const EMPTY_ACTIONS: Readonly<Record<string, boolean>> = Object.freeze({});
+const EMPTY_ACTIONS: Readonly<Record<string, boolean>> = Object.freeze(
+  Object.create(null) as Record<string, boolean>,
+);
 const INITIAL_STATE: Readonly<GameInputState> = Object.freeze({
   left: false,
   right: false,
@@ -143,7 +145,7 @@ export function createGameInputController(
 
     let actions: Readonly<Record<string, boolean>> = EMPTY_ACTIONS;
     if (heldActions.size > 0) {
-      const nextActions: Record<string, boolean> = {};
+      const nextActions: Record<string, boolean> = Object.create(null);
       for (const actionId of heldActions.values()) {
         nextActions[actionId] = true;
       }
