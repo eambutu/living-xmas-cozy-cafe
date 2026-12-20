@@ -1,8 +1,12 @@
+import { useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import { MathUtils, type Group } from "three";
+import { useWorld } from "@sdk";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
-import { brass, cream, cup, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
+import { brass, cream, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
 import { candle, sprig, wreath } from "../../rooms/tavern/decor";
 import { pickup } from "./layout";
-import { drinks, pastries } from "./Treats";
+import { drinks, pastries, Steam } from "./Treats";
 
 const enamel = "#d4e1c8",
   steel = "#433935";
@@ -15,14 +19,15 @@ function espresso(m: Model) {
   for (const x of [-0.405, 0.405]) {
     m.add("drum", brass, [x, 0.666, 0.527], [0.136, 0.124, 0.136]);
     m.rod(steel, [x, 0.632, 0.527], [x - 0.224, 0.617, 0.791], 0.042);
-    cup(m, x, 0.187, 0.552);
+    for (let i = -3; i <= 3; i++) {
+      m.add("box", "#918176", [x + i * 0.075, 0.184, 0.533], [0.036, 0.012, 0.203]);
+    }
     m.add("drum", steel, [x, 0.938, 0.621], [0.118, 0.036, 0.118], [Math.PI / 2, 0, 0]);
     m.add("drum", cream, [x, 0.938, 0.642], [0.089, 0.017, 0.089], [Math.PI / 2, 0, 0]);
     m.rod(steel, [x, 0.938, 0.663], [x + 0.04, 0.992, 0.663], 0.01);
     for (let i = 1; i <= 3; i++)
       m.add("bulb", "#f8af4c", [x * 1.44, 0.793 + i * 0.079, 0.615], [0.022, 0.022, 0.026]);
   }
-  for (let i = -1; i <= 1; i++) cup(m, i * 0.46, 1.129, 0.14, i === 0 ? pine : cream);
 }
 
 function pastryCase(m: Model) {
@@ -72,7 +77,6 @@ function shelving(m: Model) {
     }
   }
   m.add("box", walnut, [0, 3.206, -2.923], [2.229, 1.679, 0.136]);
-  m.group([-2.082, 1.205, -2.63], 0.13, () => espresso(m));
   for (let i = 0; i < 3; i++) {
     const x = 1.129 + i * 0.462;
     m.add("pot", steel, [x, 1.481, -2.359], [0.181, 0.6, 0.176]);
@@ -113,7 +117,6 @@ function counter(m: Model) {
   m.add("box", brass, [0, 0.982, 0.61], [5.68, 0.03, 0.07]);
   m.rod(brass, [-2.628, 0.221, 0.738], [2.628, 0.221, 0.738], 0.036);
   for (const x of [-2.613, 0, 2.613]) m.rod(brass, [x, 0.221, 0.738], [x, 0.221, 0.531], 0.035);
-  m.group([1.516, 1.22, 0], 0, () => pastryCase(m));
   plant(m, -2.58, 1.221, -0.048, 0.493, "#ac573c");
   // A lacquered pickup tray with a thin brass rim.
   m.add("cushion", "#63291e", [pickup.x, 1.25, pickup.z], [2.22, 0.061, 0.828]);
@@ -162,16 +165,73 @@ export function CoffeeBar() {
         <planeGeometry args={[2.09, 1.534]} />
         <meshBasicMaterial map={menu} />
       </mesh>
-      {[0.59, 0.66, 2.25].map((x) => (
-        <mesh key={x} position={[x, 1.775, 0.461]} rotation={[0, 0, -0.31]}>
-          <planeGeometry args={[x === 0.59 ? 0.029 : 0.067, 0.945]} />
-          <meshBasicMaterial transparent opacity={0.23} depthWrite={false} color="#fffadb" />
-        </mesh>
-      ))}
-      <mesh position={[1.516, 1.775, 0.44]}>
-        <planeGeometry args={[2.202, 0.975]} />
-        <meshBasicMaterial transparent opacity={0.105} depthWrite={false} color="#fffadb" />
-      </mesh>
     </>
+  );
+}
+
+export function EspressoMachine() {
+  const { players, selfPlayer } = useWorld();
+  // A guest's own pour gets the front spout, even with a busy barista.
+  const brewing = [selfPlayer, ...Object.values(players).filter((guest) => guest !== selfPlayer)].flatMap(({ order }) => {
+    if (order?.source !== "bar-counter" || !order.direct || order.phase !== "preparing") return [];
+    const recipe = drinks.find((drink) => drink.name === order.item);
+    return recipe ? [{ recipe, order }] : [];
+  });
+  return (
+    <group name="espresso-machine" rotation={[0, 0.13, 0]}>
+      <Scenery build={espresso} />
+      {brewing.slice(0, 2).map(({ recipe, order }, i) => (
+        <group key={order.id} name="brewing-mug" position={[i ? -0.405 : 0.405, 0.328, 0.56]}>
+          <group scale={0.76}><recipe.Component remaining={recipe.portions} /></group>
+          <mesh position={[0, 0.196, 0]}>
+            <cylinderGeometry args={[0.019, 0.025, 0.18, 8]} />
+            <meshStandardMaterial color={recipe.liquid} />
+          </mesh>
+          <group position={[0.09, 0.11, 0.27]} scale={1.65}><Steam /></group>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+export function PastryCupboard() {
+  const { players } = useWorld();
+  const opening = Object.values(players).some(({ order }) =>
+    order?.source === "bar-counter" && order.phase === "preparing" &&
+    pastries.some((pastry) => pastry.name === order.item),
+  );
+  const door = useRef<Group>(null);
+  // Keep the glass raised until the last overlapping grab finishes.
+  useFrame((_, delta) => {
+    if (!door.current) return;
+    const target = opening ? -0.96 : 0;
+    const angle = MathUtils.damp(door.current.rotation.x, target, 10, delta);
+    door.current.rotation.x = Math.abs(angle - target) < 0.001 ? target : angle;
+  });
+
+  return (
+    <group>
+      <Scenery build={pastryCase} />
+      <group ref={door} name="cupboard-door" position={[0, 1.045, 0.46]}>
+        <mesh position={[0, -0.49, 0]}>
+          <planeGeometry args={[2.202, 0.975]} />
+          <meshBasicMaterial transparent opacity={0.105} depthWrite={false} color="#fffadb" />
+        </mesh>
+        {[-0.925, -0.855, 0.734].map((x) => (
+          <mesh key={x} position={[x, -0.49, 0.004]} rotation={[0, 0, -0.31]}>
+            <planeGeometry args={[x < -0.9 ? 0.029 : 0.067, 0.945]} />
+            <meshBasicMaterial transparent opacity={0.23} depthWrite={false} color="#fffadb" />
+          </mesh>
+        ))}
+        <mesh position={[0, -0.96, 0]}>
+          <boxGeometry args={[2.23, 0.052, 0.044]} />
+          <meshStandardMaterial color={brass} />
+        </mesh>
+        <mesh position={[0, -0.92, 0.07]}>
+          <boxGeometry args={[0.42, 0.09, 0.12]} />
+          <meshStandardMaterial color={walnut} />
+        </mesh>
+      </group>
+    </group>
   );
 }

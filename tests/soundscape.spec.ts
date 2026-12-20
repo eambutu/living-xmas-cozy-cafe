@@ -207,13 +207,13 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   };
   const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
   await order();
-  await expect.poll(trace).toMatchObject({ bursts: 6, tones: 0 });
-  await expect.poll(trace).toMatchObject({ tones: 3 });
+  await expect.poll(trace).toMatchObject({ bursts: 7, tones: 7 });
+  await expect.poll(trace).toMatchObject({ tones: 10 });
   await pickup();
-  await expect.poll(trace).toMatchObject({ tones: 6 });
+  await expect.poll(trace).toMatchObject({ tones: 13 });
   await sip.click();
   await page.keyboard.press("f");
-  await expect.poll(trace).toMatchObject({ tones: 10, bursts: 7, active: 1 });
+  await expect.poll(trace).toMatchObject({ tones: 17, bursts: 8, active: 1 });
 
   await menu.click();
   await toggle.click();
@@ -225,6 +225,14 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await pickup();
   await sip.click();
   await expect(sip).toHaveAccessibleName(/2 sips left/);
+  expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible();
+  await openBar();
+  await page.getByRole("button", { name: "Pastries" }).click();
+  await page.getByRole("button", { name: "Cinnamon Roll" }).click();
+  await pickup();
+  await page.getByRole("button", { name: /^Eat Cinnamon Roll/ }).click();
   await menu.click();
   await expect(toggle).not.toBeChecked();
   await arcade.click();
@@ -241,8 +249,8 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
   await expect.poll(() => haloOpacity(page, "pickup:bar-counter"), { timeout: 10_000 }).toBeGreaterThan(0);
   const tray = await project(page, [2.99, 1.48, -3.585]);
   await page.getByTestId("world-canvas").locator("canvas").click({ position: tray });
-  await expect.poll(trace).toMatchObject({ tones: 6, bursts: 0 });
+  await expect.poll(trace).toMatchObject({ tones: 7, bursts: 2 });
   await page.getByRole("button", { name: /^Eat Butter Croissant/ }).click();
-  await expect.poll(trace).toMatchObject({ tones: 6, bursts: 3, active: 1 });
+  await expect.poll(trace).toMatchObject({ tones: 7, bursts: 5, active: 1 });
   expect(errors).toEqual([]);
 });

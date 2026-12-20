@@ -31,6 +31,20 @@ export function MenuIllustration({ recipe }: { recipe: Recipe }) {
           {[12, 23, 34].map((x) => <circle key={x} cx={x} cy="25" r="2.6" fill="#e5654c" />)}
         </g>
       )}
+      {recipe.name === "Matcha Scone" && (
+        <g stroke="#667532" strokeLinejoin="round" strokeWidth="1.5">
+          <path d="M6 16 38 21V30L6 31Z" fill="#bfbc64" />
+          <path d="M6 16 17 6 38 21 6 23Z" fill="#91a342" />
+          <path d="M12 17h3m2-5h3m2 6h4" stroke="#fff9ed" strokeWidth="3" />
+        </g>
+      )}
+      {recipe.name === "Chestnut Mont Blanc" && (
+        <g>
+          <rect x="6" y="26" width="34" height="7" rx="3" fill="#df9a47" />
+          <path d="M8 24h30M11 20h24M14 16h18M18 12h10" stroke="#b87545" strokeWidth="4" strokeLinecap="round" />
+          <circle cx="23" cy="7" r="5" fill="#6b3524" />
+        </g>
+      )}
       {recipe.name === "Matcha Roll" && (
         <g>
           <rect x="7" y="7" width="33" height="26" rx="12" fill="#5e7835" />

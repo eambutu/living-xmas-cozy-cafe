@@ -37,8 +37,12 @@ function placement(target: Target): { anchor: Vec3; radii: [number, number]; hei
     }
     case "portal":
       return { anchor: [0, 2.84, 0.25], radii: [1.27, 0.92] };
-    case "pickup":
-      return { anchor: [0, 2.24, 0], radii: [0.39, 0.39], height: 1.31 };
+    case "station":
+      return target.section === "machine"
+        ? { anchor: [0, 1.59, 0], radii: [1.04, 0.85], height: 0.02 }
+        : { anchor: [0, 1.65, 0], radii: [1.36, 0.73], height: 0.02 };
+    case "serving":
+      return { anchor: [0, 0.94, 0], radii: [0.39, 0.39], height: 0.014 };
   }
 }
 
@@ -50,7 +54,8 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   const timer = useRef<number>(undefined);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some(
-    (target) => target.id === hover && (target.kind !== "seat" || !target.occupied),
+    (target) => target.id === hover && (target.kind !== "seat" || !target.occupied) &&
+      (target.kind !== "serving" || target.action),
   );
 
   function promote(id: string) {
@@ -71,6 +76,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
 
   return targets.map((target) => {
     const { id, position, kind } = target;
+    if (target.kind === "serving" && !target.action) {
+      return <group key={id} position={position}>{children(target)}</group>;
+    }
     if (target.kind === "seat" && target.occupied) {
       return target.seat.Component ? <group key={id} position={position}>{children(target)}</group> : null;
     }

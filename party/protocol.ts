@@ -1,3 +1,4 @@
+import type { Settings, Transfer } from "./servings";
 import type { Outfit } from "../src/core/avatars/outfits";
 import type { Hearth } from "./hearth";
 
@@ -7,6 +8,7 @@ export interface Order {
   id: string;
   source: string;
   item: string;
+  direct?: boolean;
   phase: "queued" | "preparing" | "ready";
 }
 
@@ -48,6 +50,8 @@ export interface SpatialChatMessage {
 
 export type ClientMessage =
   | { type: "stoke" }
+  | (Transfer & { transferId: string })
+  | { type: "confirm_serving"; transferId: string }
   | {
       type: "join";
       name: string;
@@ -88,7 +92,17 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "hearth_stoked"; hearth: Hearth }
   | {
+      type: "serving_changed";
+      settings: Settings;
+      guestId?: string;
+      heldItem?: string | null;
+      portionsLeft?: number;
+      collected?: { owner: string; id: string };
+    }
+  | { type: "serving_denied" }
+  | {
       type: "welcome";
+      settings?: Settings;
       selfId: string;
       players: Record<string, PlayerState>;
       recentChat: SpatialChatMessage[];

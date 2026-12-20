@@ -1,6 +1,6 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
-export type Sound = "arrival" | "chat" | "door" | "brew" | "serve" | "pickup" | "sit" | "stand" | "sip" | "bite" | "stoke";
+export type Sound = "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite" | "stoke";
 
 // Bake the embers and irregular bursts into one reusable loop, without
 // per-crackle timers or nodes.
@@ -235,8 +235,25 @@ export function createSoundEffects() {
           note(125, 0.55, 0.28, 0.022, 82);
           break;
         case "brew":
-          rustle(2350, 0, 2.6, 0.027, 0.48);
-          for (let i = 0; i < 5; i++) rustle(620 + 70 * i, 0.25 + i * 0.38, 0.58, 0.041, 0.15);
+          // Burrs spin down, the portafilter locks and the pour rises in pitch.
+          rustle(375, 0, 0.46, 0.086, 0.07);
+          note(146, 0, 0.36, 0.012, 84);
+          note(487, 0.31, 0.11, 0.014, 335);
+          rustle(2350, 0.36, 2.35, 0.029, 0.42);
+          for (let i = 0; i < 5; i++) {
+            rustle(540 + 68 * i, 0.8 + i * 0.36, 0.6, 0.044, 0.14);
+            note(366 + i * 24, 0.85 + i * 0.36, 0.12, 0.004, 520 + i * 28);
+          }
+          break;
+        case "cupboard":
+          note(325, 0, 0.13, 0.014, 182);
+          note(1640, 0.035, 0.19, 0.005);
+          rustle(2100, 0.32, 0.35, 0.028, 0.06);
+          rustle(1360, 0.48, 0.31, 0.034, 0.05);
+          break;
+        case "plate":
+          note(540, 0, 0.13, 0.009, 410);
+          note(940, 0.022, 0.18, 0.004);
           break;
         case "serve":
           clink(0.011);

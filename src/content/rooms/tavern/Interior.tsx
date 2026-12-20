@@ -4,10 +4,11 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Vec3 } from "@sdk";
 import { Model, Scenery, usePainting } from "./model";
-import { bricks, morningStreet, parquet, winterStreet } from "./textiles";
+import { bricks, parquet } from "./textiles";
 import { useCafeStyle } from "./style";
 import { sprig, wreath } from "./decor";
 import { Sunlight } from "./Sunlight";
+import { OutdoorWinterScene } from "./OutdoorWinterScene";
 import { pillars } from "./layout";
 
 const walnut = "#633826";
@@ -183,33 +184,22 @@ function architecture(m: Model) {
   pendant(m, 6.01, 3.537, -3.5, 0.87);
 }
 
-function Snowfall() {
-  const snow = useRef<THREE.Points>(null);
-  const positions = useMemo(
-    () =>
-      Float32Array.from({ length: 450 }, (_, i) => {
-        if (i % 3 === 0) return Math.sin(i * 35.6) * 2.8;
-        if (i % 3 === 1) return Math.cos(i * 2.04) * 1.89;
-        return 0;
-      }),
-    [],
-  );
-  useFrame((_, delta) => {
-    if (!snow.current) return;
-    for (let i = 1; i < positions.length; i += 3) {
-      positions[i] -= delta * (0.18 + (i % 7) * 0.042);
-      if (positions[i] < -1.89) positions[i] = 1.89;
-    }
-    snow.current.geometry.attributes.position.needsUpdate = true;
-  });
-  return (
-    <points ref={snow} position={[-4.65, 3.15, -6.85]}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial size={0.043} transparent opacity={0.87} depthWrite={false} />
-    </points>
-  );
+function rearWall(width: number, top: number, bottom = 0) {
+  const wall = new THREE.Shape();
+  const edge = width / 2;
+  wall.moveTo(-edge, bottom).lineTo(-edge, top).lineTo(edge, top).lineTo(edge, bottom).closePath();
+  const opening = new THREE.Path();
+  opening.moveTo(-7.55, 1.1).lineTo(-1.75, 1.1).lineTo(-1.75, 5.1).lineTo(-7.55, 5.1).closePath();
+  wall.holes.push(opening);
+  return wall;
+}
+
+// Keep the same brick courses as the side walls across the window cutout.
+function mapBricks(geometry: THREE.ShapeGeometry) {
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, position.getX(i) / 16 + 0.5, position.getY(i) / 8);
+  }
 }
 
 export function Interior() {
@@ -226,16 +216,22 @@ export function Interior() {
   });
   const wood = usePainting(parquet);
   const brick = usePainting(bricks);
-  const street = usePainting(morning ? morningStreet : winterStreet);
+  const back = useMemo(() => rearWall(16, 8), []);
+  const surround = useMemo(() => rearWall(160, 32, -32), []);
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
         <planeGeometry args={[18, 18]} />
         <meshStandardMaterial map={wood} color={morning ? "#fffefa" : holiday ? "#a67568" : "#ca9a86"} roughness={0.74} />
       </mesh>
-      <mesh position={[0, 4, -7]} receiveShadow>
-        <planeGeometry args={[16, 8]} />
+      <mesh position={[0, 0, -7]} receiveShadow>
+        <shapeGeometry args={[back]} onUpdate={mapBricks} />
         <meshStandardMaterial map={brick} color={wall} />
+      </mesh>
+      {/* Preserve the room background beyond the walls at high and oblique camera angles. */}
+      <mesh position={[0, 0, -7.01]}>
+        <shapeGeometry args={[surround]} />
+        <meshBasicMaterial color="#633826" />
       </mesh>
       {[-1, 1].map((sign) => (
         <mesh key={sign} position={[sign * 8, 4, 3]} rotation={[0, (-sign * Math.PI) / 2, 0]} receiveShadow>
@@ -243,11 +239,8 @@ export function Interior() {
           <meshStandardMaterial map={brick} color={wall} />
         </mesh>
       ))}
-      <mesh position={[-4.65, 3.1, -6.9]}>
-        <planeGeometry args={[5.8, 4.15]} />
-        <meshBasicMaterial map={street} />
-      </mesh>
-      {morning ? <Sunlight /> : <Snowfall />}
+      <OutdoorWinterScene />
+      {morning && <Sunlight />}
       <Scenery build={architecture} />
       <pointLight ref={light} name="lounge-light" position={holiday ? [-2.71, 1.27, -2.71] : [-4.4, 3.1, -1.9]}
         intensity={holiday ? 12 : morning ? 4 : 15} color={holiday ? "#ff9d4e" : "#ffbb67"} distance={7} />

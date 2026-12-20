@@ -43,6 +43,20 @@ function offset(center: { x: number; z: number; rotationY: number }, right: numb
   return { x: center.x + cos * right + sin * front, z: center.z - sin * right + cos * front };
 }
 
+// The middle of each table stays clear for the centerpiece and books.
+export const servingSpots: Record<string, Vec3> = {};
+function spot(id: string, point: { x: number; z: number }, height: number) {
+  servingSpots[id] = [point.x, height, point.z];
+}
+for (const table of tables) {
+  spot(table.id + "-left", offset(table, -0.54, -0.08), 1.05);
+  spot(table.id + "-right", offset(table, 0.54, -0.08), 1.05);
+  spot(table.id + "-front", offset(table, 0, 0.51), 1.05);
+}
+spot("coffee-left", offset(coffeeTable, -0.83, 0.12), 0.728);
+spot("coffee-right", offset(coffeeTable, 0.89, -0.11), 0.728);
+windowStools.forEach(({ id, x }) => spot(id, { x, z: ledge.z }, 1.18));
+
 const chairs = tables.flatMap((table) =>
   [-1, 1].map((side) => ({
     id: table.id + (side < 0 ? "-left" : "-right"),
