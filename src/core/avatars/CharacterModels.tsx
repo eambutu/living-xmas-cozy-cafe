@@ -13,6 +13,7 @@ import type { EmoteMotion } from "./emotes";
 import { OverheadPower } from "@/sdk/style";
 import type { ActivityPose } from "./activityPose";
 import { ActivityProps } from "./ActivityProps";
+import { createArmIkScratch, solveArmIk } from "./armIk";
 import { createCharacter } from "./cast";
 
 export interface Motion {
@@ -122,6 +123,9 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
 }
 
 const up = new THREE.Vector3(0, 1, 0);
+const elbowPoint = new THREE.Vector3();
+const segmentDir = new THREE.Vector3();
+const ikScratch = createArmIkScratch();
 
 function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
   activity?: ActivityPose;
@@ -132,12 +136,13 @@ function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
   carrying: boolean;
   motion: Motion;
 }) {
-  const sleeve = useRef<THREE.Group>(null);
+  const upper = useRef<THREE.Group>(null);
+  const forearm = useRef<THREE.Group>(null);
   const paw = useRef<THREE.Group>(null);
   const direction = useRef(new THREE.Vector3());
   const shoulder = useRef(new THREE.Vector3(side * 0.3, 0.78, 0));
   useFrame(({ clock }, delta) => {
-    if (!sleeve.current || !paw.current) return;
+    if (!upper.current || !forearm.current || !paw.current) return;
     const t = lift.current;
     const hold = carrying && side > 0 ? 1 : t;
     const swing = -side * Math.cos(motion.phase) * motion.walk * (1 - hold);
@@ -167,14 +172,34 @@ function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
       reach.z = THREE.MathUtils.lerp(reach.z, 0.606, motion.typing);
     }
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
-    sleeve.current.position.lerpVectors(shoulder.current, hand, 0.5);
-    reach.subVectors(hand, shoulder.current);
-    sleeve.current.scale.y = reach.length() / 2 + (model.flippers ? 0.16 : 0.07);
-    sleeve.current.quaternion.setFromUnitVectors(up, reach.normalize());
+    solveArmIk(shoulder.current, hand, side, elbowPoint, ikScratch);
+
+    segmentDir.subVectors(elbowPoint, shoulder.current);
+    const upperLen = segmentDir.length();
+    upper.current.position.lerpVectors(shoulder.current, elbowPoint, 0.5);
+    upper.current.scale.set(1, upperLen / 2 + 0.085, 1);
+    if (upperLen > 1e-4) {
+      upper.current.quaternion.setFromUnitVectors(up, segmentDir.multiplyScalar(1 / upperLen));
+    }
+
+    segmentDir.subVectors(hand, elbowPoint);
+    const foreLen = segmentDir.length();
+    const extraTip = model.flippers ? 0.08 : 0;
+    const taper = model.flippers ? 0.96 : 0.94;
+    forearm.current.position.lerpVectors(elbowPoint, hand, 0.5);
+    forearm.current.scale.set(taper, (foreLen + extraTip) / 2 + 0.08, taper);
+    if (foreLen > 1e-4) {
+      segmentDir.multiplyScalar(1 / foreLen);
+      if (extraTip) forearm.current.position.addScaledVector(segmentDir, extraTip / 2);
+      forearm.current.quaternion.setFromUnitVectors(up, segmentDir);
+    }
   });
   return (
     <>
-      <group ref={sleeve}>
+      <group ref={upper} name={side < 0 ? "left-upper-arm" : "right-upper-arm"}>
+        <Plush geometry={model.sleeve} />
+      </group>
+      <group ref={forearm} name={side < 0 ? "left-forearm" : "right-forearm"}>
         <Plush geometry={model.sleeve} />
       </group>
       <group ref={paw} name={side < 0 ? "left-paw" : "right-paw"} position={[side * 0.446, 0.517, 0.083]}>

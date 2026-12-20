@@ -1,8 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import * as THREE from "three";
 import { unstable_dev } from "wrangler";
 import type { PlayerState } from "../party/protocol";
 import { initialSettings, leaveOrder, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
+import { ActivityPose } from "../src/core/avatars/activityPose";
+import { solveArmIk } from "../src/core/avatars/armIk";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
@@ -48,6 +51,54 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
       { ...player, seatId: seat.id, position: [seat.x, 0, seat.z] }, "laptop");
     expect(servingSpots[result!.slide!.to]).toBeDefined();
   }
+});
+
+test("arm IK bends elbows down and outward for laptop and other poses without clipping the torso", () => {
+  const seat = seats.find((s) => s.id === "east-left")!;
+  const floorY = seat.height - 0.26;
+  const spot = servingSpots[seat.id];
+
+  const checkArm = (side: -1 | 1, hand: THREE.Vector3, minBendRad: number) => {
+    const shoulder = new THREE.Vector3(side * 0.3, 0.78, 0);
+    const elbow = new THREE.Vector3();
+    const { upperLength, forearmLength } = solveArmIk(shoulder, hand, side, elbow);
+    const upper = new THREE.Vector3().subVectors(elbow, shoulder);
+    const forearm = new THREE.Vector3().subVectors(hand, elbow);
+    expect(upper.length()).toBeCloseTo(upperLength, 4);
+    expect(forearm.length()).toBeCloseTo(forearmLength, 4);
+    const bend = upper.angleTo(forearm);
+    expect(bend).toBeGreaterThan(minBendRad);
+    expect(bend).toBeLessThan(Math.PI * 0.65);
+    const torsoDist = (elbow.x / 0.365) ** 2 + ((elbow.y - 0.65) / 0.427) ** 2 + (elbow.z / 0.324) ** 2;
+    expect(torsoDist).toBeGreaterThan(1);
+    return { shoulder, elbow };
+  };
+
+  const laptop = new ActivityPose("laptop", seat, floorY, spot);
+  laptop.update(0);
+  laptop.update(1.5);
+  for (const side of [-1, 1] as const) {
+    const hand = side < 0 ? laptop.left : laptop.right;
+    const { shoulder, elbow } = checkArm(side, hand, 0.6);
+    const mid = new THREE.Vector3().lerpVectors(shoulder, hand, 0.5);
+    expect(elbow.y).toBeLessThan(mid.y - 0.1);
+    expect(side * elbow.x).toBeGreaterThan(side * mid.x + 0.05);
+  }
+
+  for (const activity of ["phone", "book", "journal"] as const) {
+    const pose = new ActivityPose(activity, seat, floorY, spot);
+    pose.update(0);
+    pose.update(1.5);
+    checkArm(-1, pose.left, 0.5);
+    checkArm(1, pose.right, 0.5);
+  }
+
+  // Idle, carry, walk swing, chat typing, and raised wave emote.
+  checkArm(-1, new THREE.Vector3(-0.446, 0.517, 0.083), 0.15);
+  checkArm(1, new THREE.Vector3(0.526, 0.707, 0.423), 0.5);
+  checkArm(-1, new THREE.Vector3(-0.446, 0.637, 0.373), 0.4);
+  checkArm(1, new THREE.Vector3(0.237, 0.756, 0.606), 0.5);
+  checkArm(-1, new THREE.Vector3(-0.956, 1.307, 0.403), 0.25);
 });
 
 async function visit(page: Page, port: number, seated: boolean) {
@@ -130,6 +181,17 @@ test("two guests see the drink slide before the laptop opens, every activity and
           const lid = window.cafeScene.getObjectByName("laptop-lid");
           return lid && lid.rotation.x > 0.23 && !!lid.getObjectByName("screen");
         });
+        const elbowDots = await page.evaluate(() => {
+          const guest = window.cafeScene.getObjectByName("local-player")!;
+          return (["left", "right"] as const).map((side) => {
+            const upper = guest.getObjectByName(`${side}-upper-arm`)!;
+            const forearm = guest.getObjectByName(`${side}-forearm`)!;
+            const u = upper.position.clone().set(0, 1, 0).applyQuaternion(upper.quaternion);
+            const f = forearm.position.clone().set(0, 1, 0).applyQuaternion(forearm.quaternion);
+            return u.dot(f);
+          });
+        });
+        for (const dot of elbowDots) expect(dot).toBeLessThan(0.85);
         for (const slide of slides) {
           const samples = await slide.jsonValue();
           const start = samples[0].offset;
