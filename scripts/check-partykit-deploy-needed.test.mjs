@@ -7,11 +7,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  DEFAULT_DEPLOY_ENVIRONMENT,
   PARTYKIT_DEPLOY_PATHS,
   evaluateDeployNeeded,
-  fetchLastSuccessfulRunSha,
+  fetchLastSuccessfulDeploymentSha,
   isRelevantPartykitPath,
-  selectLastSuccessfulRunSha,
+  recordPartykitDeployment,
 } from "./check-partykit-deploy-needed.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,20 +47,6 @@ test("isRelevantPartykitPath matches only PartyServer deploy paths", () => {
   for (const p of irrelevant) {
     assert.equal(isRelevantPartykitPath(p), false, `expected irrelevant: ${p}`);
   }
-});
-
-test("selectLastSuccessfulRunSha picks most recent completed success on main excluding current run", () => {
-  const runs = [
-    { id: 105, status: "in_progress", conclusion: null, head_branch: "main", head_sha: "sha105" },
-    { id: 104, status: "completed", conclusion: "success", head_branch: "main", head_sha: "sha104" },
-    { id: 103, status: "completed", conclusion: "failure", head_branch: "main", head_sha: "sha103" },
-    { id: 102, status: "completed", conclusion: "success", head_branch: "feature", head_sha: "sha102" },
-    { id: 101, status: "completed", conclusion: "success", head_branch: "main", head_sha: "sha101" },
-  ];
-
-  assert.equal(selectLastSuccessfulRunSha(runs, { currentRunId: 105 }), "sha104");
-  assert.equal(selectLastSuccessfulRunSha(runs, { currentRunId: "104" }), "sha101");
-  assert.equal(selectLastSuccessfulRunSha([], { currentRunId: 105 }), null);
 });
 
 test("evaluateDeployNeeded handles all deploy decision branches", () => {
@@ -102,34 +89,69 @@ test("evaluateDeployNeeded handles all deploy decision branches", () => {
   ]);
 });
 
-test("fetchLastSuccessfulRunSha queries GitHub API and parses workflow_runs", async () => {
-  let requestedUrl = "";
-  let requestedAuth = "";
-  const sha = await fetchLastSuccessfulRunSha({
+test("fetchLastSuccessfulDeploymentSha picks most recent successful deployment SHA", async () => {
+  const requests = [];
+  const sha = await fetchLastSuccessfulDeploymentSha({
     repository: "eambutu/living-xmas-cozy-cafe",
     token: "test-token",
-    currentRunId: "999",
     fetchImpl: async (url, init) => {
-      requestedUrl = url;
-      requestedAuth = init.headers.Authorization;
-      return {
-        ok: true,
-        json: async () => ({
-          workflow_runs: [
-            { id: 999, status: "completed", conclusion: "success", head_branch: "main", head_sha: "current" },
-            { id: 998, status: "completed", conclusion: "success", head_branch: "main", head_sha: "prev-sha" },
+      requests.push({ url, auth: init.headers.Authorization });
+      if (url.includes("/deployments?")) {
+        return {
+          ok: true,
+          json: async () => [
+            { id: 202, sha: "failed-sha" },
+            { id: 201, sha: "deployed-sha" },
+            { id: 200, sha: "older-sha" },
           ],
-        }),
-      };
+        };
+      }
+      if (url.endsWith("/deployments/202/statuses?per_page=1")) {
+        return { ok: true, json: async () => [{ state: "failure" }] };
+      }
+      if (url.endsWith("/deployments/201/statuses?per_page=1")) {
+        return { ok: true, json: async () => [{ state: "success" }] };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
     },
   });
 
+  assert.equal(sha, "deployed-sha");
+  assert.equal(requests.length, 3);
   assert.match(
-    requestedUrl,
-    /\/repos\/eambutu\/living-xmas-cozy-cafe\/actions\/workflows\/deploy-partykit\.yml\/runs\?branch=main&status=success&per_page=10$/,
+    requests[0].url,
+    new RegExp(`/deployments\\?environment=${DEFAULT_DEPLOY_ENVIRONMENT}&per_page=10$`),
   );
-  assert.equal(requestedAuth, "Bearer test-token");
-  assert.equal(sha, "prev-sha");
+  assert.equal(requests[0].auth, "Bearer test-token");
+});
+
+test("recordPartykitDeployment creates deployment and success status for exact SHA", async () => {
+  const calls = [];
+  const recorded = await recordPartykitDeployment({
+    repository: "eambutu/living-xmas-cozy-cafe",
+    token: "test-token",
+    sha: "deadbeef",
+    fetchImpl: async (url, init) => {
+      calls.push({ url, method: init.method, body: JSON.parse(init.body) });
+      if (url.endsWith("/deployments")) {
+        return { ok: true, json: async () => ({ id: 555, sha: "deadbeef" }) };
+      }
+      if (url.endsWith("/deployments/555/statuses")) {
+        return { ok: true, json: async () => ({ state: "success" }) };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    },
+  });
+
+  assert.deepEqual(recorded, { id: 555, sha: "deadbeef" });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].body.ref, "deadbeef");
+  assert.equal(calls[0].body.environment, DEFAULT_DEPLOY_ENVIRONMENT);
+  assert.equal(calls[0].body.auto_merge, false);
+  assert.deepEqual(calls[0].body.required_contexts, []);
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].body.state, "success");
 });
 
 test("CLI dry-run checks git diff between commits in a real repository", () => {
@@ -235,14 +257,16 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   assert.match(autoMerge, /workflow_id:\s*"deploy-partykit\.yml"/);
   assert.match(autoMerge, /ref:\s*"main"/);
 
-  // deploy-partykit.yml: schedule trigger, concurrency queue, main-only guard, Cloudflare secrets, path sync
+  // deploy-partykit.yml: schedule trigger, concurrency queue, main-only guard, Cloudflare secrets, deployment tracking, path sync
+  assert.match(deployPartykit, /^\s*deployments:\s*write\b/m);
   assert.match(deployPartykit, /schedule:\s*\n(?:\s*#.*\n)*\s*-\s*cron:\s*"\*\/10 \* \* \* \*"/);
   assert.match(deployPartykit, /group:\s*deploy-partykit/);
   assert.match(deployPartykit, /cancel-in-progress:\s*false/);
   assert.match(deployPartykit, /if:\s*github\.ref == 'refs\/heads\/main'/);
   assert.match(deployPartykit, /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/);
   assert.match(deployPartykit, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
-  assert.match(deployPartykit, /node scripts\/check-partykit-deploy-needed\.mjs/);
+  assert.match(deployPartykit, /node scripts\/check-partykit-deploy-needed\.mjs\b/);
+  assert.match(deployPartykit, /node scripts\/check-partykit-deploy-needed\.mjs --record-deploy/);
 
   for (const pathPattern of PARTYKIT_DEPLOY_PATHS) {
     assert.ok(

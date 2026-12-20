@@ -20,7 +20,7 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
+  deployments: write
 
 jobs:
   deploy:
@@ -41,7 +41,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
         run: node scripts/check-partykit-deploy-needed.mjs
 
       - uses: pnpm/action-setup@v4
@@ -74,3 +73,10 @@ jobs:
             exit 1
           fi
           pnpm exec wrangler deploy
+
+      - name: Record deployed commit SHA
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/check-partykit-deploy-needed.mjs --record-deploy
