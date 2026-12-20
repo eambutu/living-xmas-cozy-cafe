@@ -130,11 +130,14 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
               type="button"
               role="switch"
               aria-checked={!soundMuted}
-              title={soundMuted ? "Unmute chimes" : "Mute chimes"}
+              title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
               onClick={() => setSoundMuted(!soundMuted)}
               className="menu-row group justify-between"
             >
-              Notification chimes
+              <span className="text-left">
+                Cafe sound
+                <span className="menu-note block">Notification chimes, effects and vinyl</span>
+              </span>
               <span className="w-12 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)]">
                 <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
               </span>
@@ -218,7 +221,7 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={soundMuted ? "Enable notification chimes in the Cafe menu to listen" : action}
+        title={soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"

@@ -633,7 +633,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
         )}
       </div>
 
-      {soundMuted && <p className="menu-note mt-2">Sound is off. Enable notification chimes in the Cafe menu to listen.</p>}
+      {soundMuted && <p className="menu-note mt-2">Enable Cafe sound in the Cafe menu to listen.</p>}
       {source === "youtube" ? (
         <>
           {listening && playback.isPlaying ? (
