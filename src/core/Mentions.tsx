@@ -40,14 +40,23 @@ export function ChatField({ field, value, onChange, onFocus }: {
     for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
       if (guest.id === selfId || !foldName(guest.name).startsWith(query)) continue;
       const token = "@" + guest.name;
-      let prefix = token + " ";
-      // Keep existing text from extending a selected @Jun into @Jun Lee.
-      while (suffix && resolveMentions(prefix + suffix, guests)?.mentions[0].end !== token.length) {
-        prefix += " ";
-        if (at + prefix.length + suffix.length > 180) break;
+      let leading = value.slice(0, at);
+      let trailing = " ";
+      // A longer name on either side can absorb the selected mention.
+      while (leading.length + token.length + trailing.length + suffix.length <= 180) {
+        const prefix = leading + token + trailing;
+        const span = resolveMentions(prefix + suffix, guests)?.mentions.find(
+          ({ start }) => start === leading.length,
+        );
+        if (!span) {
+          leading += " ";
+        } else if (span.end !== leading.length + token.length) {
+          trailing += " ";
+        } else {
+          matches.push({ guest, prefix });
+          break;
+        }
       }
-      if (at + prefix.length + suffix.length > 180) continue;
-      matches.push({ guest, prefix: value.slice(0, at) + prefix });
       if (matches.length === 5) break;
     }
   }
