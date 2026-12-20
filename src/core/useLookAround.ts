@@ -43,6 +43,13 @@ export function useLookAround(
     let pinch: { first: PointerEvent; second: PointerEvent; distance: number; zoom: number } | undefined;
     let consumeClick = false;
     let empty = false;
+    let tapTimer: number | undefined;
+    function clearTapTimer() {
+      if (tapTimer !== undefined) {
+        window.clearTimeout(tapTimer);
+        tapTimer = undefined;
+      }
+    }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
       (target instanceof Element && !!target.closest("button[data-target]"));
@@ -77,6 +84,7 @@ export function useLookAround(
       setZoom(zoom.current * factor);
     }
     function cancel() {
+      clearTapTimer();
       if (press && canvas.hasPointerCapture(press.origin.pointerId)) canvas.releasePointerCapture(press.origin.pointerId);
       press = undefined;
       pinch = undefined;
@@ -87,6 +95,7 @@ export function useLookAround(
         event.pointerId === pinch?.second.pointerId) cancel();
     }
     function down(event: PointerEvent) {
+      clearTapTimer();
       if (!event.isPrimary) {
         // Only pair two touches that began on the world. A finger steering
         // the walk stick or scrolling a panel never joins a pinch.
@@ -147,7 +156,15 @@ export function useLookAround(
       empty = origin.target === canvas && !propPresses.has(origin);
       press = undefined;
       if (empty && !consumeClick && origin.button === 0 && !menuOpen()) {
-        handlersRef.current?.onEmptyTap?.(event);
+        if (origin.pointerType === "mouse" && pan.lengthSq() > 0) {
+          clearTapTimer();
+          tapTimer = window.setTimeout(() => {
+            tapTimer = undefined;
+            if (!menuOpen()) handlersRef.current?.onEmptyTap?.(event);
+          }, 260);
+        } else {
+          handlersRef.current?.onEmptyTap?.(event);
+        }
       }
     }
     function click(event: MouseEvent) {
@@ -155,6 +172,7 @@ export function useLookAround(
       if (consumeClick && event.detail > 0 && sceneTarget(event.target)) event.stopPropagation();
     }
     function recenter(event: MouseEvent) {
+      clearTapTimer();
       if (empty && !consumeClick && !menuOpen()) {
         pan.set(0, 0);
         zoom.current = 1;
