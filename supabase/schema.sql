@@ -23,6 +23,12 @@ begin
     return new;
   end if;
   perform pg_advisory_xact_lock(hashtext('world_state:' || new.namespace));
+  -- A duplicate create must reach the primary key so the API returns 409, not 507.
+  if tg_op = 'INSERT' and exists (
+    select 1 from public.world_state where namespace = new.namespace and key = new.key
+  ) then
+    return new;
+  end if;
   select count(*), coalesce(sum(octet_length(value::text)), 0)
     into key_count, namespace_bytes
     from public.world_state
