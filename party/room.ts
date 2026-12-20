@@ -22,7 +22,7 @@ import type {
 } from "./protocol";
 import { headLook, isActivity, LOOK_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
-import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "./protocol";
+import { EMOTE_CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteChatActions, isEmote } from "./protocol";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
 import { initialHearth, stoke, type Hearth } from "./hearth";
@@ -137,6 +137,7 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
     position: sanitizeVec3(raw.position),
     timestamp: raw.timestamp,
     mentions: Array.isArray(raw.mentions) ? raw.mentions : undefined,
+    kind: raw.kind === "action" ? "action" : undefined,
   };
 }
 
@@ -327,6 +328,7 @@ export class CozyRoomServer extends Server<Env> {
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
   private nextEmoteAt = new Map<string, number>();
+  private nextEmoteChatAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
   private eventWindow = new Map<string, {
     count: number;
@@ -552,6 +554,7 @@ export class CozyRoomServer extends Server<Env> {
       this.broadcastMessage({ type: "player_left", id: conn.id });
     }
     this.nextEmoteAt.delete(conn.id);
+    this.nextEmoteChatAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
     this.cooldowns.delete("away:" + conn.id);
     const pending = this.eventWindow.get(conn.id)?.pendingLook;
@@ -839,14 +842,21 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
+        let emoteAction: { player: PlayerState; text: string; now: number } | undefined;
         if (msg.namespace === EMOTE_NAMESPACE && msg.event === EMOTE_EVENT) {
-          if (!this.players.has(sender.id) || !isEmote(msg.payload)) return;
+          const player = this.players.get(sender.id);
+          if (!player || !isEmote(msg.payload)) return;
           const now = Date.now();
           // Allow a packet to arrive early but charge it against the next
           // interval, preserving the sustained client rate.
           const next = this.nextEmoteAt.get(sender.id) ?? now;
           if (now < next - EMOTE_JITTER_MS) return;
           this.nextEmoteAt.set(sender.id, Math.max(next, now) + EMOTE_COOLDOWN_MS);
+          const actionText = emoteChatActions[msg.payload];
+          if (actionText && now >= (this.nextEmoteChatAt.get(sender.id) ?? 0)) {
+            this.nextEmoteChatAt.set(sender.id, now + EMOTE_CHAT_COOLDOWN_MS);
+            emoteAction = { player, text: actionText, now };
+          }
         }
         if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
           this.send(sender, {
@@ -874,6 +884,23 @@ export class CozyRoomServer extends Server<Env> {
           }
         }
         this.broadcastMessage(event);
+        if (emoteAction) {
+          const actionMsg: SpatialChatMessage = {
+            id: crypto.randomUUID(),
+            senderId: sender.id,
+            senderName: emoteAction.player.name,
+            text: emoteAction.text,
+            position: [...emoteAction.player.position] as Vec3,
+            timestamp: emoteAction.now,
+            kind: "action",
+          };
+          this.recentChat.push(actionMsg);
+          if (this.recentChat.length > MAX_CHAT_HISTORY) {
+            this.recentChat.shift();
+          }
+          this.broadcastMessage({ type: "chat", message: actionMsg });
+          await this.persistChatHistory();
+        }
         break;
       }
 

@@ -8,13 +8,13 @@ export const emotes: Record<EmoteId, { label: string; duration: number }> = {
   yawn: { label: "Yawn", duration: 3200 },
   heart: { label: "Heart", duration: 2600 },
   party: { label: "Party", duration: 2300 },
-  giggle: { label: "Giggle", duration: 2000 },
+  laugh: { label: "Laugh", duration: 2400 },
   clap: { label: "Clap", duration: 1800 },
 };
 
 const rest = {
   leftUp: 0, leftOut: 0, rightUp: 0, rightOut: 0, leftForward: 0, rightForward: 0,
-  tilt: 0, nod: 0, lean: 0, tap: 0, hop: 0, spin: 0, spring: 0, smile: 0,
+  tilt: 0, nod: 0, lean: 0, rock: 0, shrug: 0, tap: 0, hop: 0, spin: 0, spring: 0, smile: 0,
   weight: 0, stretch: 0, toast: 0, blush: 0,
 };
 type Pose = typeof rest;
@@ -116,17 +116,22 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.blush = pose.smile = weight;
       break;
     }
-    case "giggle": {
-      const shake = Math.sin(turn * 5 * t) * weight;
-      pose.leftOut = pose.rightOut = -0.2 * weight;
-      pose.leftUp = pose.rightUp = 0.61 * weight + 0.085 * shake;
-      pose.leftForward = pose.rightForward = 0.56 * weight;
-      pose.nod = 0.19 * shake;
-      pose.lean = 0.12 * shake;
-      pose.tilt = 0.21 * weight;
-      pose.spring = shake;
-      pose.stretch = 0.08 * shake;
-      pose.smile = pose.blush = weight;
+    case "laugh": {
+      const chuckle = Math.sin(turn * 5 * t);
+      const pulse = 0.5 - 0.5 * Math.cos(turn * 5 * t);
+      pose.nod = (-0.42 + 0.14 * chuckle) * weight;
+      pose.rock = (-0.18 + 0.06 * pulse) * weight;
+      pose.shrug = 0.08 * pulse * weight;
+      pose.lean = 0.11 * Math.sin(turn * 2.5 * t) * weight;
+      pose.tilt = 0.16 * Math.sin(turn * 2.5 * t - 0.4) * weight;
+      pose.leftOut = pose.rightOut = (-0.18 + 0.06 * pulse) * weight;
+      pose.leftForward = pose.rightForward = 0.5 * weight;
+      pose.leftUp = pose.rightUp = (0.34 + 0.2 * pulse) * weight;
+      pose.hop = 0.09 * pulse * weight;
+      pose.stretch = (0.09 * pulse - 0.045) * weight;
+      pose.spring = chuckle * weight;
+      pose.smile = weight;
+      pose.blush = 0.85 * weight;
       break;
     }
     case "clap": {

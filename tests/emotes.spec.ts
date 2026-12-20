@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { Scene } from "three";
-import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
+import type { ClientMessage, PlayerState, ServerMessage, SpatialChatMessage } from "../party/protocol";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds } from "../party/protocol";
 import { EmoteMotion, emotes } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -32,6 +32,14 @@ test("cheer hops twice, dance alternates feet and spin exits by the short arc", 
   expect(pose.spin).toBeLessThan(0);
   motion.update(6450, false);
   expect(pose).toEqual(new EmoteMotion().pose);
+  motion.play("laugh", 7000);
+  motion.update(7000 + emotes.laugh.duration * 0.5, false);
+  expect(pose.nod).toBeLessThan(-0.25);
+  expect(pose.rock).toBeLessThan(-0.05);
+  expect(pose.shrug).toBeGreaterThan(0.05);
+  expect(pose.smile).toBeCloseTo(1);
+  motion.update(7000 + emotes.laugh.duration * 0.6, false);
+  expect(pose.shrug).toBeLessThan(0.01);
 });
 
 declare global {
@@ -98,7 +106,18 @@ test("the picker animates the free paw, walking cancels early and room events ta
     id: "greeting", senderName: "Jun", senderId: "jun", text: "Hi!",
     position: [2, 0, 1], timestamp: Date.now(),
   } });
+  send({ type: "chat", message: {
+    id: "jun-laughs", senderName: "Jun", senderId: "jun", text: "laughs",
+    position: [2, 0, 1], timestamp: Date.now(), kind: "action", mentionedIds: ["me"],
+  } });
   const log = page.getByRole("log");
+  const actionLine = log.locator('[data-chat-kind="action"]');
+  await expect(actionLine).toHaveText("Jun laughs");
+  await expect(actionLine).toHaveCSS("font-style", "italic");
+  await expect(page.getByRole("status")).toHaveCount(0);
+  // Action lines stay in the chat log and do not replace spoken overhead bubbles.
+  await expect(page.locator("[data-avatar-id]").filter({ hasText: "Jun" })).toContainText("Hi!");
+  await expect(page.locator("[data-avatar-id]").filter({ hasText: "Jun" })).not.toContainText("laughs");
   await log.focus();
   await expect(log).toHaveCSS("overflow-y", "auto");
   // The walk handler prevents the browser's default arrow-key scrolling.
@@ -267,10 +286,69 @@ test("all nine gestures reach a second guest and their sounds respect distance a
     await page.getByRole("switch", { name: "Notification chimes" }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("8");
-    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("emote:giggle"));
+    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("emote:laugh"));
     expect(await peaks()).toEqual([]);
   } finally {
     peer.close();
+    await worker.stop();
+  }
+});
+
+test("server posts emote action lines with its own cooldown and blocks client forgery", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const phillip = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern`);
+  const jun = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern`);
+  const chats: SpatialChatMessage[] = [];
+  const events: string[] = [];
+  jun.addEventListener("message", (event) => {
+    const frame: ServerMessage = JSON.parse(event.data);
+    if (frame.type === "chat") chats.push(frame.message);
+    if (frame.type === "ns_event" && frame.namespace === EMOTE_NAMESPACE && frame.event === EMOTE_EVENT) {
+      events.push(String(frame.payload));
+    }
+  });
+  const emit = (socket: WebSocket, payload: string) => socket.send(JSON.stringify({
+    type: "ns_event", namespace: EMOTE_NAMESPACE, event: EMOTE_EVENT, payload,
+  }));
+  try {
+    await Promise.all([once(phillip, "open"), once(jun, "open")]);
+    phillip.send(JSON.stringify({ type: "join", name: "phillip", position: [0, 0, 0] }));
+    jun.send(JSON.stringify({ type: "join", name: "Jun", position: [1, 0, 0] }));
+    await expect.poll(() => true).toBe(true);
+
+    // Laugh posts a third-person action line from the server.
+    emit(phillip, "laugh");
+    await expect.poll(() => chats.length).toBe(1);
+    expect(chats[0]).toMatchObject({ senderName: "phillip", text: "laughs", kind: "action" });
+    expect(chats[0].mentions).toBeUndefined();
+    expect(chats[0].mentionedIds).toBeUndefined();
+
+    // A second emote after EMOTE_COOLDOWN_MS plays the emote but respects the longer chat action cooldown.
+    await new Promise((r) => setTimeout(r, EMOTE_COOLDOWN_MS + 80));
+    emit(phillip, "wave");
+    await expect.poll(() => events).toEqual(["laugh", "wave"]);
+    expect(chats).toHaveLength(1);
+
+    // Non-chat emotes (e.g. heart) never post a chat line, while wave from another guest does.
+    emit(jun, "heart");
+    await expect.poll(() => events).toEqual(["laugh", "wave", "heart"]);
+    expect(chats).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, EMOTE_COOLDOWN_MS + 80));
+    emit(jun, "wave");
+    await expect.poll(() => chats.length).toBe(2);
+    expect(chats[1]).toMatchObject({ senderName: "Jun", text: "waves", kind: "action" });
+
+    // Clients cannot forge action messages via normal chat frames.
+    jun.send(JSON.stringify({ type: "chat", text: "laughs", kind: "action" }));
+    await expect.poll(() => chats.length).toBe(3);
+    expect(chats[2]).toMatchObject({ senderName: "Jun", text: "laughs" });
+    expect(chats[2].kind).toBeUndefined();
+  } finally {
+    phillip.close();
+    jun.close();
     await worker.stop();
   }
 });

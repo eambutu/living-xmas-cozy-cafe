@@ -174,6 +174,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
       reach.z = THREE.MathUtils.lerp(reach.z, 0.606, typing);
     }
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
+    shoulder.current.y = 0.78 + pose.shrug;
     sleeve.current.position.lerpVectors(shoulder.current, hand, 0.5);
     reach.subVectors(hand, shoulder.current);
     sleeve.current.scale.y = reach.length() / 2 + (model.flippers ? 0.16 : 0.07);
@@ -280,7 +281,7 @@ export const CharacterModel = memo(function CharacterModel({
     body.current.scale.set(1 - squash * 0.5, 1 + squash, 1 - squash * 0.5);
     body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce) + sit * 0.17 * pose.hop;
     body.current.rotation.set(
-      0.085 * walk,
+      0.085 * walk + pose.rock,
       Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09) + sit * Math.sin(pose.spin) * 0.54,
       -0.053 * sway - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
     );

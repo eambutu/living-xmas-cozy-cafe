@@ -655,7 +655,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
           const listener = localPlayer.current;
           const speaker = present.get(message.senderId)?.position ?? message.position;
-          if (welcomed && message.senderId !== listener.id) {
+          if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
             else if (chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
               sounds.current?.play("chat");
@@ -856,7 +856,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const latestBubbleByPlayer = useMemo(() => {
     const map: Record<string, SpatialChatEntry> = {};
     for (const entry of spatialChat) {
-      if (nowTick - entry.timestamp < 8000) {
+      if (entry.kind !== "action" && nowTick - entry.timestamp < 8000) {
         map[entry.senderId] = entry;
       }
     }

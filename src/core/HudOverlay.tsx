@@ -446,14 +446,24 @@ export function HudOverlay(props: StyleControl) {
               {spatialChat.slice(-12).map((m, i, messages) => {
                 const age = nowTick - m.timestamp;
                 const recent = i >= messages.length - 2 && age < 9000;
+                const action = m.kind === "action";
                 return (
                   <div
                     key={m.id}
+                    data-chat-kind={action ? "action" : "chat"}
                     style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                    className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                    className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                   >
-                    <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
-                    <ChatText message={m} />
+                    {action ? (
+                      <>
+                        <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
+                        <ChatText message={m} />
+                      </>
+                    )}
                   </div>
                 );
               })}

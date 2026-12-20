@@ -13,7 +13,7 @@ const icons: Record<EmoteId, string> = {
   yawn: "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11ZM15 4h5l-5 6h5",
   heart: "M12 21C7 17 2 14 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 6-5 9-10 13Z",
   party: "M3 21 7 8l9 9-13 4ZM6 13l5 5M12 8q4-2 1-6m3 9q3-4 6-2m-4 5 3 1M6 3l1 1m11 1 2-2",
-  giggle: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM6 10l2-2 2 2m4 0 2-2 2 2M7 13h10c-1 7-9 7-10 0Z",
+  laugh: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM6 10l2-2 2 2m4 0 2-2 2 2M7 13h10c-1 7-9 7-10 0Z",
   clap: "M3 13l5-6q2-1 2 1l-2 4 5-6q2-1 2 1l-4 6 5-5q2 0 1 2l-4 5 4-3q2 0 1 2l-5 6q-4 4-9-1l-2-3q-1-2 1-3ZM10 2l1 1m6 1 1-2m2 6 2-1",
 };
 
@@ -97,7 +97,7 @@ export function EmoteBar() {
               }}
               className="flex h-12 cursor-pointer items-center gap-1 rounded-xl px-1.5 text-xs font-semibold text-[#325545] transition hover:bg-[#f4e4ca] focus-visible:bg-[#f4e4ca] focus-visible:outline-2 focus-visible:outline-[#a27342] active:scale-95 active:bg-[#eed5af] motion-reduce:transition-none [@media(max-height:360px)]:h-8"
             >
-              <svg aria-hidden="true" className={id === "heart" || id === "giggle" ? "text-[#b13d35]" : "text-[#975d23]"} width="20" height="20" viewBox="0 0 24 24" fill={id === "heart" ? "#ffb6a4" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+              <svg aria-hidden="true" className={id === "heart" || id === "laugh" ? "text-[#b13d35]" : "text-[#975d23]"} width="20" height="20" viewBox="0 0 24 24" fill={id === "heart" ? "#ffb6a4" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
                 <path d={icons[id]} />
               </svg>
               {emotes[id].label}

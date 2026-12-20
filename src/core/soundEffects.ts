@@ -285,8 +285,12 @@ export function createSoundEffects() {
           note(1318, 0.31, 0.34, 0.007);
           note(1760, 0.38, 0.3, 0.006);
           break;
-        case "giggle":
-          [554, 659, 740, 659].forEach((hz, i) => note(hz, i * 0.14, 0.14, 0.011, hz * 1.45));
+        case "laugh":
+          [440, 392, 349, 311].forEach((hz, i) => {
+            const at = i * 0.18;
+            rustle(960 - i * 65, at, 0.085, 0.017, 0.012);
+            note(hz, at + 0.01, 0.15, 0.012 - i * 0.001, hz * 0.86);
+          });
           break;
         case "clap":
           for (let i = 0; i < 5; i++) {

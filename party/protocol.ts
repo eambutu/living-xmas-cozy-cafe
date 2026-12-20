@@ -29,8 +29,17 @@ export const PROP_COOLDOWN_MS = 800;
 export const EMOTE_NAMESPACE = "cafe-avatars";
 export const EMOTE_EVENT = "emote";
 export const EMOTE_COOLDOWN_MS = 600;
-export const emoteIds = ["wave", "cheer", "dance", "spin", "yawn", "heart", "party", "giggle", "clap"] as const;
+export const EMOTE_CHAT_COOLDOWN_MS = 5000;
+export const emoteIds = ["wave", "cheer", "dance", "spin", "yawn", "heart", "party", "laugh", "clap"] as const;
 export type EmoteId = typeof emoteIds[number];
+
+export const emoteChatActions: Partial<Record<EmoteId, string>> = {
+  wave: "waves",
+  cheer: "cheers",
+  yawn: "yawns",
+  laugh: "laughs",
+  clap: "claps",
+};
 
 export function isEmote(value: unknown): value is EmoteId {
   return emoteIds.some(id => id === value);
@@ -102,6 +111,7 @@ export interface SpatialChatMessage {
   timestamp: number;
   mentions?: { start: number; end: number }[];
   mentionedIds?: string[];
+  kind?: "action";
 }
 
 // The world socket spans room changes. Only the room-local playerId changes

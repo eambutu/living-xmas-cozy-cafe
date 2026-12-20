@@ -13,7 +13,7 @@ const palettes: Record<EmoteId, string[]> = {
   yawn: ["#afccff", "#fff4c4", "#e3d2ff"],
   heart: ["#ff507a", "#ff9eaa", "#ff6c96"],
   party: ["#ffc52f", "#59ffdf", "#ff615b", "#fff9bc"],
-  giggle: ["#70d6ff", "#b6f8ff", "#8ceaff"],
+  laugh: ["#ffd966", "#ff9e6d", "#fff2a8"],
   clap: gold,
 };
 
@@ -60,10 +60,35 @@ function silhouette(id: EmoteId) {
       shape.lineTo(0.14, 0.24);
       shape.lineTo(-0.35, 0.24);
       break;
-    case "giggle":
-      shape.moveTo(0, 0.5);
-      shape.bezierCurveTo(-1, -0.8, 1, -0.8, 0, 0.5);
-      break;
+    case "laugh": {
+      const h = new THREE.Shape();
+      h.moveTo(-0.46, -0.36);
+      h.lineTo(-0.46, 0.44);
+      h.lineTo(-0.3, 0.44);
+      h.lineTo(-0.3, 0.08);
+      h.quadraticCurveTo(-0.14, 0.24, -0.02, 0.04);
+      h.lineTo(-0.02, -0.36);
+      h.lineTo(-0.18, -0.36);
+      h.lineTo(-0.18, -0.02);
+      h.quadraticCurveTo(-0.23, 0.07, -0.3, -0.03);
+      h.lineTo(-0.3, -0.36);
+      h.closePath();
+
+      const a = new THREE.Shape();
+      a.moveTo(0.5, -0.36);
+      a.lineTo(0.5, 0.14);
+      a.lineTo(0.36, 0.14);
+      a.lineTo(0.36, 0.08);
+      a.quadraticCurveTo(0.2, 0.18, 0.08, 0.02);
+      a.quadraticCurveTo(0.02, -0.12, 0.1, -0.27);
+      a.quadraticCurveTo(0.22, -0.4, 0.36, -0.28);
+      a.lineTo(0.36, -0.36);
+      a.closePath();
+      const hole = new THREE.Path();
+      hole.absellipse(0.25, -0.11, 0.09, 0.12, 0, turn, false, 0);
+      a.holes.push(hole);
+      return [h, a];
+    }
     case "party":
       shape.moveTo(-0.21, -0.5);
       shape.lineTo(0.21, -0.5);
@@ -88,7 +113,7 @@ export function EmoteBurst({ id, motion }: { id: EmoteId; motion: EmoteMotion })
   const stamp = useMemo(() => new THREE.Object3D(), []);
   const shape = useMemo(() => silhouette(id), [id]);
   const glint = useMemo(() => star(4, 0.12), []);
-  const count = id === "party" ? 28 : id === "yawn" ? 4 : 10;
+  const count = id === "party" ? 28 : id === "yawn" ? 4 : id === "laugh" ? 5 : 10;
   const sparks = 14;
 
   useLayoutEffect(() => {
@@ -167,18 +192,18 @@ export function EmoteBurst({ id, motion }: { id: EmoteId; motion: EmoteMotion })
           size = 0.21;
           roll = i + age * 11;
           break;
-        case "giggle":
-          age = (t * 2.5 - phase * 0.7 + 1) % 1;
-          x = side * (0.42 + age * 0.83);
-          y = 0.18 + 1.1 * age - 2 * age * age;
-          size = 0.2;
-          roll = side * (1.7 + age);
+        case "laugh":
+          age = (t - phase * 0.48) / 0.52;
+          x = side * (0.48 + 0.58 * age) + 0.09 * Math.sin(age * 9);
+          y = 0.16 + 1.38 * age + 0.08 * Math.abs(Math.sin(age * 10));
+          size = 0.36 + 0.08 * Math.sin(phase * Math.PI);
+          roll = -side * (0.12 + 0.1 * Math.sin(age * 7));
           break;
       }
       const pop = THREE.MathUtils.smoothstep(age, 0, 0.18) * THREE.MathUtils.smoothstep(1 - age, 0, 0.33);
       const scale = size * pop * fade * THREE.MathUtils.smoothstep(t, 0, 0.1);
       stamp.position.set(x, y, depth);
-      stamp.rotation.set(0, Math.sin(angle + 8 * t) * (id === "party" ? 1.44 : 0.42), roll);
+      stamp.rotation.set(0, Math.sin(angle + 8 * t) * (id === "party" ? 1.44 : id === "laugh" ? 0.18 : 0.42), roll);
       stamp.scale.setScalar(scale);
       stamp.updateMatrix();
       icons.current.setMatrixAt(i, stamp.matrix);
