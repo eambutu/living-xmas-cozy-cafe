@@ -15,10 +15,6 @@ on:
     workflows: ["CI Guardrails"]
     types: [completed]
 
-concurrency:
-  group: merge-train
-  cancel-in-progress: false
-
 permissions:
   contents: write
   pull-requests: write
@@ -31,6 +27,9 @@ jobs:
       (github.event_name == 'pull_request_target' && github.event.label.name == 'ready-to-merge') ||
       (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success')
+    concurrency:
+      group: merge-train
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Drain eligible PRs one at a time
@@ -83,6 +82,7 @@ jobs:
                     number
                     state
                     isDraft
+                    baseRefName
                     headRefOid
                     mergeable
                     mergeStateStatus
@@ -177,8 +177,8 @@ jobs:
 
             for (const candidate of candidates) {
               const pr = await fetchFreshPr(candidate.number);
-              if (!pr || pr.state !== "OPEN" || pr.isDraft) {
-                core.info(`PR #${candidate.number} is no longer open/ready — skipping.`);
+              if (!pr || pr.state !== "OPEN" || pr.isDraft || pr.baseRefName !== "main") {
+                core.info(`PR #${candidate.number} is no longer open/ready against main — skipping.`);
                 continue;
               }
 
