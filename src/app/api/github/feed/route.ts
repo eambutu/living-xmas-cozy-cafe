@@ -4,10 +4,10 @@ import { parseIssue, parsePull } from "./parse";
 const ttl = 60_000;
 let cache: { until: number; result: Promise<WorldFeed> } | undefined;
 
-async function list(path: string, signal = AbortSignal.timeout(5000)): Promise<unknown[]> {
+async function list(path: string, signal = AbortSignal.timeout(5000), publicPath = path) {
   const token = process.env.GITHUB_TOKEN;
-  const url = "https://api.github.com/repos/" + repository + "/" + path;
   async function request(auth?: string) {
+    const url = "https://api.github.com/repos/" + repository + "/" + (auth ? path : publicPath);
     return fetch(url, {
       headers: {
         Accept: "application/vnd.github+json",
@@ -18,12 +18,16 @@ async function list(path: string, signal = AbortSignal.timeout(5000)): Promise<u
       cache: "no-store",
     });
   }
+  let authenticated = !!token;
   let response = await request(token);
-  if (token && [401, 403, 429].includes(response.status)) response = await request();
+  if (token && [401, 403, 429].includes(response.status)) {
+    authenticated = false;
+    response = await request();
+  }
   if (!response.ok) throw new Error("Feed unavailable");
   const data: unknown = await response.json();
   if (!Array.isArray(data)) throw new Error("Invalid list");
-  return data;
+  return { rows: data as unknown[], authenticated };
 }
 
 async function roadmap() {
@@ -32,10 +36,16 @@ async function roadmap() {
   const signal = AbortSignal.timeout(5000);
   const items = new Map<number, RoadmapItem>();
   const pageSize = 30;
-  for (let page = 1; page <= 3; page++) {
-    const path = `issues?state=all&per_page=${pageSize}&sort=updated&direction=desc&page=${page}`;
-    const rows = await list(path, signal).catch(() => null);
-    if (!rows) return items.size ? [...items.values()] : null;
+  const maxPages = 3;
+  const path = (size: number, page: number) =>
+    `issues?state=all&per_page=${size}&sort=updated&direction=desc&page=${page}`;
+  // Public requests have a much smaller quota. Get the same window in one call.
+  const publicPath = path(pageSize * maxPages, 1);
+  for (let page = 1; page <= maxPages; page++) {
+    const result = await list(path(pageSize, page), signal, publicPath).catch(() => null);
+    if (!result) return items.size ? [...items.values()] : null;
+    const { rows, authenticated } = result;
+    if (!authenticated) return rows.flatMap(parseIssue).slice(0, pageSize);
     for (const item of rows.flatMap(parseIssue)) {
       if (!items.has(item.number)) items.set(item.number, item);
     }
@@ -46,7 +56,7 @@ async function roadmap() {
 
 async function load(): Promise<WorldFeed> {
   const [pulls, issues] = await Promise.all([
-    list("pulls?state=all&per_page=15&sort=updated&direction=desc").then(rows => rows.flatMap(parsePull)).catch(() => null),
+    list("pulls?state=all&per_page=15&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull)).catch(() => null),
     roadmap(),
   ]);
   return {

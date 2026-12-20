@@ -45,22 +45,23 @@ test("a full page of PRs does not hide the public roadmap", async () => {
     number: 50, state: "open", title: "Basement", updated_at: "2026-12-20T04:51:38Z",
     labels: ["area:rooms"], body: "Depends on #45, #46",
   };
-  const pages: string[] = [];
+  const sizes: number[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/pulls")) return Response.json([]);
-    const page = url.searchParams.get("page") ?? "1";
-    pages.push(page);
-    if (page === "1") return Response.json(Array(30).fill({ ...issue, pull_request: {} }));
-    return Response.json([issue]);
+    const size = Number(url.searchParams.get("per_page"));
+    const page = Number(url.searchParams.get("page"));
+    sizes.push(size);
+    const mixed = [...Array(30).fill({ ...issue, pull_request: {} }), issue];
+    return Response.json(mixed.slice((page - 1) * size, page * size));
   };
   try {
     const feed: WorldFeed = await (await GET()).json();
     expect(feed.sampleIssues).toBe(false);
     expect(feed.issues).toEqual(parseIssue(issue));
     await GET();
-    expect(pages).toEqual(["1", "2"]);
+    expect(sizes).toEqual(process.env.GITHUB_TOKEN ? [30, 30] : [90]);
   } finally {
     globalThis.fetch = originalFetch;
   }
