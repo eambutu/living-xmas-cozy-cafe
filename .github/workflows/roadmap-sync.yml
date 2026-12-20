@@ -2,7 +2,7 @@ name: Sync Roadmap Issue Status
 
 on:
   pull_request_target:
-    types: [opened, edited, reopened]
+    types: [opened, edited, reopened, labeled]
 
 concurrency:
   group: roadmap-sync-${{ github.event.pull_request.number }}
