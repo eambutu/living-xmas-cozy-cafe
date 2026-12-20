@@ -59,6 +59,7 @@ function windowStats(hours, now, runs, pulls, alerts) {
   for (const run of recent) {
     const jobs = (run.jobs ?? []).filter((job) => job.conclusion !== "skipped");
     for (const job of jobs) {
+      if (job.status && !["in_progress", "completed"].includes(job.status)) continue;
       const wait = age(job.started_at, job.created_at);
       if (wait >= 0) waits.push(wait);
     }
@@ -294,8 +295,9 @@ export async function collect(api, now, cache, budget) {
       if (!run.jobs && budget > 0) {
         budget--;
         run.jobs = (await list(api, `actions/runs/${run.id}/jobs`, "jobs")).map(
-          ({ name, conclusion, created_at, started_at, completed_at }) => ({
+          ({ name, status, conclusion, created_at, started_at, completed_at }) => ({
             name,
+            status,
             conclusion,
             created_at,
             started_at,

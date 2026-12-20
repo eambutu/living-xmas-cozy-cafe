@@ -172,3 +172,10 @@ test("history lookup preserves recent jobs and finds older green PR heads after 
   assert.equal(report.windows["24h"].queueMinutes.samples, 4);
   assert.equal(report.windows["24h"].smokeMinutes.samples, 2);
 });
+
+test("queued placeholders cannot dilute measured queue waits", () => {
+  const queued = { ...job("build", 40, 40), status: "queued", conclusion: null };
+  const jobs = [queued, queued, { ...job("build", 25, 20), status: "completed" }];
+  const report = health({ now, runs: [{ ...run, jobs }], pulls: [] });
+  assert.equal(report.windows["2h"].queueMinutes.p50, 15);
+});
