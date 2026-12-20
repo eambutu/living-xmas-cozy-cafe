@@ -37,23 +37,37 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   }, time);
   await enterArcade(page, [-0.2, 0, -4.55]);
   const canvas = page.getByTestId("world-canvas").locator("canvas");
-  const primary = page.locator('[data-target="cabinet-2"]');
-  const secondary = page.locator('[data-target="cabinet-1"]');
+  const primary = page.getByRole("button", { name: "Play Starlight Sleigh" });
+  const secondary = page.getByRole("button", { name: "Play Cocoa Catch" });
+  const cameraX = await page.evaluate(() => window.cafeCamera.position.x);
+  // Playable cabinets sound the coin when the round starts.
+  async function startRound(name: string) {
+    const dialog = page.getByRole("dialog", { name });
+    await dialog.getByRole("button", { name: "Start" }).click();
+    await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+    // The game panel pans the camera away from the next mesh target.
+    await page.waitForFunction(x => Math.abs(window.cafeCamera.position.x - x) < 0.1, cameraX);
+  }
   await expect(primary).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "cabinet-1")).toBe(0.42);
+  await expect.poll(() => haloOpacity(page, "arcade-cocoa")).toBe(0.42);
   expect(await notes()).toEqual([]);
   await advance(1);
   await page.keyboard.press("e");
+  await startRound("Starlight Sleigh");
   await expect.poll(notes).toEqual([784, 1175]);
   const position = await project(page, [-1.6, 1.48, -5.38]);
   await canvas.hover({ position });
   await expect(secondary).toHaveAttribute("aria-keyshortcuts", "Q");
-  await expect.poll(() => haloOpacity(page, "cabinet-1")).toBe(1);
+  await expect.poll(() => haloOpacity(page, "arcade-cocoa")).toBe(1);
   await advance(2);
   await page.keyboard.press("q");
+  await startRound("Cocoa Catch");
   await expect.poll(notes).toHaveLength(4);
   await advance(3);
   await canvas.click({ position });
+  await startRound("Cocoa Catch");
   await expect.poll(notes).toHaveLength(6);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
@@ -61,6 +75,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await menu.click();
   await advance(4);
   await primary.click();
+  await startRound("Starlight Sleigh");
   expect(await notes()).toHaveLength(6);
   await page.screenshot({ path: "smoke-screenshots/arcade-cabinets.png" });
 });
