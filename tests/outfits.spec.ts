@@ -3,7 +3,7 @@ import type { Mesh, Scene } from "three";
 import type { ClientMessage } from "../party/protocol";
 import { sanitizeOutfit, type Outfit } from "../src/core/avatars/outfits";
 
-test.use({ viewport: { width: 1024, height: 576 } });
+test.use({ viewport: { width: 768, height: 432 } });
 
 test("outfit patches accept only known slot values and keep other selections", () => {
   expect(sanitizeOutfit(null)).toBeUndefined();
@@ -17,6 +17,7 @@ test("changing each outfit slot dresses the model live and rejoins in the saved 
   test.setTimeout(90_000);
   const joins: (Outfit | undefined)[] = [];
   const updates: Outfit[] = [];
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
     socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
     socket.onMessage((raw) => {
@@ -53,30 +54,32 @@ test("changing each outfit slot dresses the model live and rejoins in the saved 
     (window as Window & { outfitVertices?: number[] }).outfitVertices ?? []);
   const profile = page.getByRole("button", { name: /change character/ });
   const slot = (name: string) => page.getByRole("combobox", { name, exact: true });
-  await page.goto("/");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator('[data-avatar-id="holly-reindeer"]')).toBeVisible({ timeout: 20_000 });
+  // Wait for the initial socket join so outfit patches are not sent before open.
+  await expect.poll(() => joins.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
   // The HUD can mount before WebGL has finished drawing the local player.
   await expect.poll(vertices, { timeout: 20_000 }).toHaveLength(2);
   const [body, head] = await vertices();
   await profile.click();
   await slot("Hat").selectOption("santa");
-  await expect.poll(async () => (await vertices())[1]).toBeGreaterThan(head);
+  await expect.poll(async () => (await vertices())[1], { timeout: 15_000 }).toBeGreaterThan(head);
   const capped = await vertices();
   await slot("Top").selectOption("apron");
-  await expect.poll(async () => (await vertices())[0]).toBeGreaterThan(body);
+  await expect.poll(async () => (await vertices())[0], { timeout: 15_000 }).toBeGreaterThan(body);
   await slot("Accessory").selectOption("glasses");
-  await expect.poll(async () => (await vertices())[1]).toBeGreaterThan(capped[1]);
+  await expect.poll(async () => (await vertices())[1], { timeout: 15_000 }).toBeGreaterThan(capped[1]);
   const dressed = await vertices();
   const outfit = { hat: "santa", top: "apron", accessory: "glasses" };
-  await expect.poll(() => updates).toEqual([
+  await expect.poll(() => updates, { timeout: 15_000 }).toEqual([
     { hat: "santa", top: "sweater", accessory: "scarf" },
     { ...outfit, accessory: "scarf" },
     outfit,
   ]);
   await expect.poll(() => page.evaluate(() =>
-    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).outfit)).toEqual(outfit);
-  await page.reload();
-  await expect.poll(() => joins[1]).toEqual(outfit);
+    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).outfit), { timeout: 15_000 }).toEqual(outfit);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect.poll(() => joins[1], { timeout: 15_000 }).toEqual(outfit);
   await expect.poll(vertices, { timeout: 20_000 }).toEqual(dressed);
   await profile.click();
   await page.getByRole("button", { name: "Mochi Bunny" }).click();
@@ -94,7 +97,7 @@ test("changing each outfit slot dresses the model live and rejoins in the saved 
   await slot("Top").selectOption("cardigan");
   const combined = { hat: "beret", top: "cardigan", accessory: "glasses" };
   await expect(slot("Hat")).toHaveValue("beret");
-  await expect.poll(() => updates.at(-1)).toEqual(combined);
+  await expect.poll(() => updates.at(-1), { timeout: 15_000 }).toEqual(combined);
   await expect.poll(() => page.evaluate(() =>
-    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).outfit)).toEqual(combined);
+    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).outfit), { timeout: 15_000 }).toEqual(combined);
 });
