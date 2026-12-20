@@ -144,7 +144,8 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   const approaching = page.locator('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
   await expect(approaching).toHaveCSS("opacity", "0", { timeout: 15_000 });
   await page.keyboard.up("a");
-  const sit = page.getByRole("button", { name: "Sit", exact: true });
+  // The pointer can also promote a distant window stool as the camera moves.
+  const sit = page.getByRole("button", { name: "Sit", exact: true }).and(approaching);
   await expect(sit).toBeVisible({ timeout: 15_000 });
   await expect(sit).toHaveAttribute("aria-keyshortcuts", "E");
   await expect(sit).toHaveCSS("opacity", "1");

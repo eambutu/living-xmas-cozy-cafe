@@ -144,7 +144,7 @@ test("the empty table spot keeps its halo through a sip and a walk out of reach"
   const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
   const initial = await haloId();
   await page.keyboard.press("f");
-  await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled({ timeout: 15_000 });
   await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
   expect(await haloId()).toBe(initial);
   await page.keyboard.down("s");

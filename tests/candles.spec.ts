@@ -143,7 +143,8 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect(peerWick).toHaveAccessibleName("Light candle");
     await peer.close();
     await expect(page.getByTestId("guest-count")).toHaveText("1 guest");
-    const returned = await project(page, [3.54, 1.63, 2.89]);
+    // At 900px the cocoa prompt can cover the handle. Aim at the brass base.
+    const returned = await project(page, [3.54, 1.155, 2.89]);
     await canvas.hover({ position: returned });
     await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible();
     await canvas.click({ position: returned });
