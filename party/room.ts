@@ -424,8 +424,10 @@ export class CozyRoomServer extends Server<Env> {
         if (
           parts.length !== 2 || !STATE_NAMESPACES.has(namespace) || !KEY_RE.test(key) ||
           value === undefined || size > MAX_STATE_BYTES ||
-          (bucket && Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE) ||
-          (bucket && namespaceBytes(bucket) + size > MAX_NAMESPACE_BYTES)
+          (namespace === this.name && key === "overheadLightsOn"
+            ? typeof value !== "boolean"
+            : bucket && (Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE ||
+                namespaceBytes(bucket) + size > MAX_NAMESPACE_BYTES))
         ) {
           stale.push(storageKey);
           continue;
@@ -963,10 +965,12 @@ export class CozyRoomServer extends Server<Env> {
           break;
         }
         const existing = bucket ?? {};
+        // The room's boolean light switch is exempt so guest data can't disable it.
         if (
-          (!Object.hasOwn(existing, msg.key) &&
+          !overhead &&
+          ((!Object.hasOwn(existing, msg.key) &&
             Object.keys(existing).length >= MAX_KEYS_PER_NAMESPACE) ||
-          namespaceBytes(existing, msg.key) + size > MAX_NAMESPACE_BYTES
+            namespaceBytes(existing, msg.key) + size > MAX_NAMESPACE_BYTES)
         ) {
           this.send(sender, {
             type: "error",

@@ -77,13 +77,19 @@ test("live state accepts only joined guests and registered namespaces within per
   const big = "x".repeat(8000);
   for (let i = 0; i < 9; i++) mallory.send({ type: "ns_state_set", namespace: "record-player", key: `k${i}`, value: big });
   await expect.poll(() => errors().filter((code) => code === "NAMESPACE_FULL").length).toBe(1);
+  // Filling the room's own namespace can't disable its light switch.
+  for (let i = 0; i < 9; i++) mallory.send({ type: "ns_state_set", namespace: "arcade", key: `k${i}`, value: big });
+  await expect.poll(() => errors().filter((code) => code === "NAMESPACE_FULL").length).toBe(2);
+  await sleep(1100);
+  mallory.send({ type: "ns_state_set", namespace: "arcade", key: "overheadLightsOn", value: false });
+  await expect.poll(() => updates().some((m) => m.type === "ns_state_updated" && m.key === "overheadLightsOn")).toBe(true);
   mallory.send({ type: "ns_state_set", namespace: "bar-counter", key: "bartender", value: { id: "maple" } });
   await expect.poll(() => updates().some((m) => m.type === "ns_state_updated" && m.namespace === "bar-counter")).toBe(true);
 
   const alice = await open("arcade");
   const welcome = alice.welcome.message;
-  expect(welcome.type === "welcome" && Object.keys(welcome.roomState).sort()).toEqual(["bar-counter", "record-player"]);
-  expect(alice.welcome.bytes).toBeLessThan(80 * 1024);
+  expect(welcome.type === "welcome" && Object.keys(welcome.roomState).sort()).toEqual(["arcade", "bar-counter", "record-player"]);
+  expect(alice.welcome.bytes).toBeLessThan(3 * 70 * 1024);
   mallory.socket.close();
   alice.socket.close();
 });
