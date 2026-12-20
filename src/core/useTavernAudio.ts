@@ -3,7 +3,7 @@ import type { Order, PlayerState, Vec3 } from "../../party/protocol";
 import type { Hearth } from "../../party/hearth";
 import { alcove } from "@/content/rooms/tavern/layout";
 import { position as counter } from "@/content/interactables/bar-counter/layout";
-import type { Consumable } from "@/sdk/types";
+import type { Consumable, Seat } from "@/sdk/types";
 import { createSoundEffects } from "./soundEffects";
 
 export function guestDistance([x, , z]: Vec3, [gx, , gz]: Vec3) {
@@ -12,6 +12,7 @@ export function guestDistance([x, , z]: Vec3, [gx, , gz]: Vec3) {
 
 interface AudioScene {
   roomSlug?: string;
+  seats: Seat[];
   fireplace: boolean;
   hearth: Hearth;
   soundMuted: boolean;
@@ -22,7 +23,7 @@ interface AudioScene {
 }
 
 export function useTavernAudio({
-  roomSlug, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
+  roomSlug, seats, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
 }: AudioScene) {
   const sounds = useRef<ReturnType<typeof createSoundEffects> | null>(null);
   useLayoutEffect(() => {
@@ -56,7 +57,8 @@ export function useTavernAudio({
     const timer = window.setInterval(() => {
       const { selfPlayer, others } = nearby.current;
       const nearest = Object.values(others)
-        .filter((guest) => guest.seatId && guest.activity && guest.activity !== "phone")
+        .filter((guest) => guest.activity && guest.activity !== "phone" &&
+          seats.some((seat) => seat.id === guest.seatId))
         .map((guest) => ({ guest, meters: guestDistance(selfPlayer.position, guest.position) }))
         .filter(({ meters }) => meters < 7)
         .sort((a, b) => a.meters - b.meters).slice(0, 2);
@@ -74,7 +76,7 @@ export function useTavernAudio({
       }
     }, 300);
     return () => window.clearInterval(timer);
-  }, [roomSlug, soundMuted]);
+  }, [roomSlug, seats, soundMuted]);
 
   const { heldItem, order, role, seatId } = selfPlayer;
   const item = heldItem ? consumables.get(heldItem) : undefined;

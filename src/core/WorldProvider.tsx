@@ -342,7 +342,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     };
   }, [hearth]);
   const sounds = useTavernAudio({
-    roomSlug: room?.slug, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
+    roomSlug: room?.slug, seats: floor.seats, fireplace, hearth, soundMuted, selfPlayer, others, tasting, consumables,
   });
   const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
 
