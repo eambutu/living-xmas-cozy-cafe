@@ -89,12 +89,19 @@ function BarCounterMesh() {
   // A change of shift must not restart a pour that is already underway.
   useEffect(() => {
     if (order?.phase !== "preparing" || !recipe) return;
-    const timer = window.setTimeout(() => {
-      updateProfile(order.direct
-        ? { order: null, heldItem: recipe.name }
-        : { order: { ...order, phase: "ready" } });
-    }, prepTime(recipe));
-    return () => window.clearTimeout(timer);
+    let timer: number | undefined;
+    // Wait for one painted frame so the opening animation starts before the prep timer ticks.
+    const raf = window.requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        updateProfile(order.direct
+          ? { order: null, heldItem: recipe.name }
+          : { order: { ...order, phase: "ready" } });
+      }, prepTime(recipe));
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [order, recipe, updateProfile]);
 
   return <CoffeeBar />;
