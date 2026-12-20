@@ -41,7 +41,7 @@ function Telemetry({ feed }: { feed: Feed }) {
   return (
     <>
       <p className="mb-2 text-[#abefdf]">Factory health · {feedSource(feed)}</p>
-      <dl className="grid grid-cols-5 gap-1 text-center">
+      <dl className="grid grid-cols-3 gap-1 text-center">
         {stages.map(stage => (
           <div key={stage} className="flex flex-col-reverse justify-end gap-1 rounded bg-[#244059] py-2">
             <dt className="text-[11px] leading-tight">{stage === "In Progress" ? "Active" : stage}</dt>
@@ -56,7 +56,7 @@ function Telemetry({ feed }: { feed: Feed }) {
 
 function Tickets({ feed, pulls }: { feed: Feed; pulls: boolean }) {
   const { lanes, dependencies } = factory(feed);
-  const selected: Stage[] = pulls ? ["In Review", "Shipped"] : ["Queued", "Blocked", "In Progress"];
+  const selected: Stage[] = pulls ? ["In Review", "Shipped"] : ["Intake", "Queued", "Blocked", "In Progress"];
   return (
     <>
       <p className="text-[#9dcbeb]">{feedSource(feed)}</p>

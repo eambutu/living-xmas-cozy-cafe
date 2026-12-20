@@ -11,7 +11,7 @@ import { WorldContext } from "./WorldContext";
 export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
-import { isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
@@ -34,7 +34,7 @@ import type {
   Station,
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../generated-content";
-import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
+import { buildFloor, doorwayArrival, floorRoute, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
@@ -57,6 +57,7 @@ const PARTY_NAME = "cozy-room-server";
 
 type AutoWalk =
   | { targetId: string; route: Vec3[]; floor: Floor }
+  | { destination: Vec3; route: Vec3[]; floor: Floor }
   | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number };
 
 const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
@@ -159,6 +160,7 @@ export interface WorldContextValue {
   primary: Target | null;
   hint: Target | null;
   interact: (target: Target) => void;
+  walkToFloor: (spot: Vec3) => boolean;
   autoWalk: React.RefObject<AutoWalk | null>;
   locateGuest: (guest: WorldGuest) => void;
   followingGuest: WorldGuest | null;
@@ -594,7 +596,6 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       welcomed = false;
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
       disconnectServings();
-      patchLocal({ activity: null });
       if (room.slug === "tavern") setRoomState((prev) => {
         const state = prev.tavern?.candles as CandleState | undefined;
         if (!state?.holder) return prev;
@@ -626,9 +627,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           break;
         case "welcome": {
           resetSettings(msg.settings);
-          patchLocal({ activity: null, id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
           const guests = { ...msg.players };
           delete guests[msg.selfId];
+          const { seatId, activity, heldItem } = localPlayer.current;
+          const restoreActivity = !!seatId && !!activity && !heldItem;
+          patchLocal({
+            id: msg.selfId,
+            joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now(),
+            ...(restoreActivity ? {} : { activity: null }),
+          });
+          if (restoreActivity) {
+            sendSocket({ type: "set_activity", activity, seatId });
+          }
           setOthers(guests);
           present = new Map(Object.entries(guests));
           recentIds = new Set();
@@ -768,12 +778,35 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       }
     });
 
+    const sendHeartbeat = () => {
+      if (socketRef.current === sock && sock.readyState === WebSocket.OPEN) {
+        sock.send(JSON.stringify({ type: "ping" } satisfies ClientMessage));
+      }
+    };
+    const heartbeat = window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) sendHeartbeat();
+    };
+    const onPageHide = () => {
+      if (socketRef.current === sock) sock.close(1000);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && socketRef.current === sock) sock.reconnect();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+
     return () => {
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       const switching = socketRef.current !== sock;
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [room, join, localPlayer, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -1083,6 +1116,16 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     departing, cancelTransition, collectOrder, order, stopFollowing,
   ]);
 
+  const walkToFloor = useCallback((spot: Vec3) => {
+    if (activeInteractableSlug || activePortalPrompt || departing || localPlayer.current.seatId) return false;
+    const route = floorRoute(localPlayer.current.position, spot, floor);
+    if (!route?.length) return false;
+    stopFollowing();
+    cancelTransition(true);
+    autoWalk.current = { destination: spot, route, floor };
+    return true;
+  }, [activeInteractableSlug, activePortalPrompt, departing, localPlayer, floor, stopFollowing, cancelTransition]);
+
   // Resolve deep links before mounting the canvas or exposing a spawn.
   if (!room) return null;
 
@@ -1133,6 +1176,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     primary,
     hint,
     interact,
+    walkToFloor,
     autoWalk,
     locateGuest,
     followingGuest,

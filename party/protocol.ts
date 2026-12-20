@@ -25,7 +25,10 @@ export function headLook(yaw: number, pitch: number): HeadLook {
 }
 
 export const ROOM_SWITCH_CODE = 4002;
+export const CONNECTION_TIMEOUT_CODE = 4000;
 export const ROOM_JOIN_TIMEOUT_MS = 15_000;
+export const HEARTBEAT_INTERVAL_MS = 30_000;
+export const CONNECTION_TIMEOUT_MS = 150_000;
 export const PROP_COOLDOWN_MS = 800;
 
 const consoleCommands = [
@@ -134,6 +137,7 @@ export type WorldEvent =
   | { type: "dm_failed"; recipientId: string; reason: string };
 
 export type ClientMessage =
+  | { type: "ping" }
   | { type: "away"; away: boolean }
   | ({ type: "look" } & HeadLook)
   | { type: "stoke" }
