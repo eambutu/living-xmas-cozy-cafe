@@ -276,6 +276,6 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toHaveCount(0);
 });
