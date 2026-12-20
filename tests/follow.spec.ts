@@ -26,8 +26,8 @@ async function visit(
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
   await page.waitForFunction(() => !!window.cafeCamera);
+  await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
 }
 
 async function localPosition(page: Page): Promise<[number, number, number]> {
@@ -51,7 +51,7 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
   const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
 
   try {
-    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setViewportSize({ width: 640, height: 480 });
     await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
     await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
     for (const guest of [page, phillip]) {
@@ -96,20 +96,8 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
       return d >= 0.85 && d <= 1.65;
     }, { timeout: 20_000 }).toBe(true);
 
-    // Phillip walks away; Kip keeps replanning and follows.
-    await phillip.keyboard.down("s");
-    await phillip.waitForFunction(
-      () => window.cafeScene.getObjectByName("local-player")!.position.z > 1.2,
-      undefined,
-      { timeout: 15_000 },
-    );
-    await phillip.keyboard.up("s");
-    await expect.poll(async () => {
-      const d = await distanceBetween(page, phillip);
-      return d >= 0.85 && d <= 1.65;
-    }, { timeout: 20_000 }).toBe(true);
-
-    // 4. Phillip sits on a window stool; Kip automatically sits on a free nearby stool.
+    // Walk away toward the window aisle so two WebGL clients don't have to
+    // retrace the length of the room before testing nearby seating.
     await phillip.keyboard.down("a");
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.x < -1.2,
@@ -117,6 +105,12 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
       { timeout: 15_000 },
     );
     await phillip.keyboard.up("a");
+    await expect.poll(async () => {
+      const d = await distanceBetween(page, phillip);
+      return d >= 0.85 && d <= 1.65;
+    }, { timeout: 20_000 }).toBe(true);
+
+    // 4. Phillip sits on a window stool; Kip automatically sits on a free nearby stool.
     await phillip.keyboard.down("w");
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.z < -3.5,
