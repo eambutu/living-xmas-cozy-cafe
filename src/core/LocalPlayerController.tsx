@@ -5,7 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Seat, Vec3 } from "@/sdk/types";
 import { useWorldContext } from "./WorldProvider";
-import { followRoute, walk } from "./floor";
+import { followRoute, guestRoute, walk } from "./floor";
 import { useLookAround } from "./useLookAround";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
 
@@ -25,7 +25,7 @@ export function LocalPlayerController() {
   const {
     activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, stand, consumables,
     driveTransition, cancelTransition,
-    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact,
+    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact, players,
   } = useWorldContext();
   const { camera, size } = useThree();
   const keys = useMemo(() => new Set<string>(), []);
@@ -53,6 +53,9 @@ export function LocalPlayerController() {
     };
     if (paused || selfPlayer.seatId) stop();
 
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") autoWalk.current = null;
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (paused || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
       // Arrow keys belong to a focused style slider. WASD still walks.
@@ -72,17 +75,26 @@ export function LocalPlayerController() {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) stop();
     };
 
+    window.addEventListener("keydown", onEscape, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", stop);
     window.addEventListener("focusin", onFocus);
     return () => {
+      window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
   }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition]);
+
+  function advance(route: Vec3[], dt: number) {
+    const { position } = localPlayer.current;
+    const next = followRoute(position, route, MOVE_SPEED * dt, floor);
+    moveLocalPlayer(next, Math.atan2(next[0] - position[0], next[2] - position[2]));
+    wasWalking.current = true;
+  }
 
   useFrame((_, delta) => {
     let dx = walkInput.current.x;
@@ -95,12 +107,50 @@ export function LocalPlayerController() {
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
     const dt = Math.min(delta, 0.075);
-    if (steering || paused) autoWalk.current = null;
+    if (steering || paused) {
+      // A held key may predate the Locate click and have no new keydown.
+      if (autoWalk.current && "playerId" in autoWalk.current) cancelTransition();
+      autoWalk.current = null;
+    }
     const trip = autoWalk.current;
     const crossing = driveTransition(steering || paused);
     if (crossing) {
       velocity.set(0, 0);
       wasWalking.current = true;
+    } else if (trip && "playerId" in trip) {
+      velocity.set(0, 0);
+      const now = performance.now();
+      const target = Object.hasOwn(players, trip.playerId) ? players[trip.playerId] : undefined;
+      // A cross-room trip waits for the destination's welcome snapshot.
+      // Keeping it on autoWalk lets manual steering cancel even this wait.
+      if (trip.roomSlug !== activeRoom.slug || trip.playerId === player.id || now > trip.expires) {
+        autoWalk.current = null;
+      } else if (!target) {
+        if (trip.route) autoWalk.current = null;
+      } else {
+        const [x, , z] = target.position;
+        const end = trip.route?.[0] ?? player.position;
+        const distance = Math.hypot(x - end[0], z - end[2]);
+        // Follow the current route between searches, even if the target
+        // moves every frame. Recheck the standing spot before turning.
+        const moved = distance > 1.9 || distance < 0.9;
+        if (trip.floor !== floor || !trip.route?.length || (moved && now >= trip.replanAt)) {
+          if (!trip.route) trip.expires = now + 45_000;
+          trip.replanAt = now + 400;
+          const others = Object.values(players).filter((p) => p.id !== player.id).map((p) => p.position);
+          trip.route = guestRoute(player.position, target.position, others, floor) ?? undefined;
+          trip.floor = floor;
+        }
+        if (!trip.route) {
+          autoWalk.current = null;
+        } else if (!trip.route.length) {
+          autoWalk.current = null;
+          moveLocalPlayer(player.position, Math.atan2(x - player.position[0], z - player.position[2]), null);
+          wasWalking.current = false;
+        } else {
+          advance(trip.route, dt);
+        }
+      }
     } else if (trip) {
       velocity.set(0, 0);
       // A seat can be claimed or the floor can change while walking.
@@ -112,10 +162,7 @@ export function LocalPlayerController() {
         interact(target);
         wasWalking.current = false;
       } else {
-        const next = followRoute(player.position, trip.route, MOVE_SPEED * dt, floor);
-        const angle = Math.atan2(next[0] - player.position[0], next[2] - player.position[2]);
-        moveLocalPlayer(next, angle);
-        wasWalking.current = true;
+        advance(trip.route, dt);
       }
     } else if (paused || player.seatId) {
       velocity.set(0, 0);

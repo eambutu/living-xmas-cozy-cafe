@@ -5,6 +5,7 @@ import {
   type Connection,
   type WSMessage,
 } from "partyserver";
+import { ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "./protocol";
 import type {
   ClientMessage,
   HeadLook,
@@ -13,6 +14,10 @@ import type {
   ServerMessage,
   SpatialChatMessage,
   Vec3,
+  WorldEvent,
+  WorldGuest,
+  WorldRequest,
+  WorldTicket,
 } from "./protocol";
 import { headLook, LOOK_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
@@ -28,6 +33,8 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
+const DM_INBOX_INTERVAL_MS = 250;
+const DM_INBOX_BURST = 4;
 const PROP_COOLDOWN_MS = 800;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
@@ -136,6 +143,142 @@ function jsonByteLength(value: unknown): number {
 
 export interface Env {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
+  WorldServer: DurableObjectNamespace<WorldServer>;
+}
+
+interface WorldState {
+  id: string;
+  revision: number;
+  nextSync: number;
+  token?: string;
+  checking?: string;
+  pending?: WorldTicket;
+}
+type WorldConnection = Connection<WorldState>;
+type RoomConnection = Connection<{ token: string }>;
+
+export class WorldServer extends Server<Env> {
+  private guests = new Map<string, WorldGuest>();
+  private sockets = new Map<string, WorldConnection>();
+  private dmLimits = new Map<string, { sendAt: number; inboxAt: number }>();
+
+  private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
+    const data = JSON.stringify(event);
+    for (const socket of this.sockets.values()) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data);
+    }
+  }
+
+  onClose(socket: WorldConnection) {
+    const id = socket.state?.id;
+    if (!id || !this.sockets.delete(id)) return;
+    this.dmLimits.delete(id);
+    this.guests.delete(id);
+    this.publish({ type: "left", id });
+  }
+
+  roomClosed(token: string, switching: boolean) {
+    // Only deliberate doorway transitions get a short handoff window. A
+    // validated destination replaces the token and keeps the same thread.
+    if (switching) {
+      setTimeout(() => this.roomClosed(token, false), ROOM_JOIN_TIMEOUT_MS);
+      return;
+    }
+    for (const socket of this.getConnections<WorldState>()) {
+      const state = socket.state;
+      if (state?.token === token) {
+        this.onClose(socket);
+        socket.close(4003, "Room connection ended");
+      } else if (state?.checking === token) {
+        socket.setState({ ...state, revision: state.revision + 1, checking: undefined });
+      }
+    }
+  }
+
+  private async syncProfile(socket: WorldConnection, ticket: WorldTicket) {
+    const { roomSlug, playerId, token } = ticket;
+    if (typeof roomSlug !== "string" || !NAMESPACE_RE.test(roomSlug) ||
+        typeof playerId !== "string" || typeof token !== "string" || token.length !== 36) return;
+    // Coalesce rapid appearance changes without dropping the final edit.
+    const now = Date.now();
+    const state = socket.state;
+    if (state && now < state.nextSync) {
+      if (!state.pending) {
+        setTimeout(() => {
+          if (socket.state?.pending && socket.readyState === WebSocket.OPEN) {
+            void this.syncProfile(socket, socket.state.pending);
+          }
+        }, state.nextSync - now);
+      }
+      socket.setState({ ...state, pending: ticket });
+      return;
+    }
+    // Only the room can vouch for a player. A later room switch or close
+    // supersedes a lookup that's still in flight.
+    const id = state?.id ?? crypto.randomUUID();
+    const revision = (state?.revision ?? 0) + 1;
+    socket.setState({ id, revision, nextSync: now + 300, token: state?.token, checking: token });
+    const room = this.env.CozyRoomServer.getByName(roomSlug);
+    const profile = await room.worldProfile(playerId, token);
+    if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
+    // Claim the verified room connection atomically after the RPC. Two
+    // concurrent registrations must never get separate IDs for one visit.
+    for (const peer of this.sockets.values()) {
+      if (peer !== socket && peer.state?.token === token) {
+        socket.close(4001, "Room connection already listed");
+        return;
+      }
+    }
+    socket.setState({ ...socket.state, token, checking: undefined });
+    const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
+    const existing = this.guests.get(id);
+    if (existing && JSON.stringify(existing) === JSON.stringify(guest)) return;
+    this.guests.set(id, guest);
+    this.publish({ type: "present", guest });
+    if (!this.sockets.has(id)) {
+      this.sockets.set(id, socket);
+      this.dmLimits.set(id, { sendAt: 0, inboxAt: 0 });
+      socket.send(JSON.stringify({
+        type: "directory", selfId: id, guests: [...this.guests.values()],
+      } satisfies WorldEvent));
+    }
+  }
+
+  onMessage(socket: WorldConnection, raw: WSMessage) {
+    if (typeof raw !== "string" || raw.length > 4096) return;
+    let request: WorldRequest;
+    try {
+      request = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (request?.type === "presence") return this.syncProfile(socket, request);
+
+    const senderId = socket.state?.id;
+    if (request?.type !== "dm" || !senderId || this.sockets.get(senderId) !== socket) return;
+    const { recipientId, text } = request;
+    if (typeof recipientId !== "string" || typeof text !== "string" || recipientId === senderId) return;
+    const body = text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
+    if (!body) return;
+    const recipient = this.sockets.get(recipientId);
+    const now = Date.now();
+    const outbox = this.dmLimits.get(senderId);
+    const inbox = this.dmLimits.get(recipientId);
+    const available = recipient?.readyState === WebSocket.OPEN && inbox;
+    if (!available || !outbox || now < outbox.sendAt ||
+        inbox.inboxAt > now + (DM_INBOX_BURST - 1) * DM_INBOX_INTERVAL_MS) {
+      const reason = available ? "Wait a moment and try again." : "This guest has left.";
+      socket.send(JSON.stringify({ type: "dm_failed", recipientId, reason } satisfies WorldEvent));
+      return;
+    }
+    outbox.sendAt = now + CHAT_COOLDOWN_MS;
+    inbox.inboxAt = Math.max(now, inbox.inboxAt) + DM_INBOX_INTERVAL_MS;
+    const data = JSON.stringify({
+      type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, text: body },
+    } satisfies WorldEvent);
+    recipient.send(data);
+    socket.send(data);
+  }
 }
 
 export class CozyRoomServer extends Server<Env> {
@@ -309,6 +452,25 @@ export class CozyRoomServer extends Server<Env> {
     });
   }
 
+  getConnectionTags(conn: Connection) {
+    if (this.getConnection(conn.id)) throw new Error("Room connection already in use");
+    return [];
+  }
+
+  worldProfile(playerId: string, token: string) {
+    const connection = this.getConnection<{ token: string }>(playerId);
+    const player = this.players.get(playerId);
+    if (!player || !connection?.state || connection.state.token !== token) return null;
+    const { name, avatarId, color, hatColor } = player;
+    return { name, avatarId, color, hatColor };
+  }
+
+  private announceProfile(conn: RoomConnection) {
+    const token = conn.state?.token ?? crypto.randomUUID();
+    conn.setState({ token });
+    this.send(conn, { type: "presence", roomSlug: this.name, playerId: conn.id, token });
+  }
+
   onConnect(conn: Connection) {
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) {
@@ -337,7 +499,7 @@ export class CozyRoomServer extends Server<Env> {
     });
   }
 
-  onClose(conn: Connection) {
+  onClose(conn: RoomConnection, code: number) {
     if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
     const order = readyOrder(this.players.get(conn.id)?.order);
     if (order && this.name === "tavern") {
@@ -352,9 +514,12 @@ export class CozyRoomServer extends Server<Env> {
     const pending = this.eventWindow.get(conn.id)?.pendingLook;
     if (pending) clearTimeout(pending.timer);
     this.eventWindow.delete(conn.id);
+    if (conn.state) {
+      return this.env.WorldServer.getByName("lobby").roomClosed(conn.state.token, code === ROOM_SWITCH_CODE);
+    }
   }
 
-  async onMessage(sender: Connection, raw: WSMessage) {
+  async onMessage(sender: RoomConnection, raw: WSMessage) {
     if (typeof raw !== "string") {
       this.send(sender, {
         type: "error",
@@ -418,6 +583,7 @@ export class CozyRoomServer extends Server<Env> {
           entry.pendingLook = undefined;
         }
         this.players.set(sender.id, player);
+        this.announceProfile(sender);
         this.broadcastMessage({ type: "player_joined", player });
         break;
       }
@@ -515,6 +681,7 @@ export class CozyRoomServer extends Server<Env> {
       case "update_profile": {
         const existing = this.players.get(sender.id);
         if (!existing) return;
+        const { name, avatarId } = existing;
         if (msg.avatarId !== undefined) {
           existing.avatarId = resolveAvatar(msg.avatarId);
         }
@@ -537,6 +704,7 @@ export class CozyRoomServer extends Server<Env> {
         if (msg.role !== undefined) {
           existing.role = sanitizeOptionalString(msg.role, 32);
         }
+        if (name !== existing.name || avatarId !== existing.avatarId) this.announceProfile(sender);
         this.broadcastMessage({ type: "player_updated", player: existing });
         break;
       }

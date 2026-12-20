@@ -223,6 +223,16 @@ export function seatRoute(start: Vec3, seat: Seat, floor: Floor) {
   return planRoute(start, floor, ([x, , z]) => Math.hypot(x - seat.x, z - seat.z) <= SEAT_REACH);
 }
 
+// Stop at conversational distance on the nearest reachable side, including
+// when the guest is seated inside a furniture footprint.
+export function guestRoute(start: Vec3, target: Vec3, others: Vec3[], floor: Floor) {
+  return planRoute(start, floor, ([x, , z]) => {
+    const distance = Math.hypot(x - target[0], z - target[2]);
+    return distance >= 1 && distance <= 1.45 &&
+      others.every(([px, , pz]) => Math.hypot(x - px, z - pz) >= 2 * PLAYER_RADIUS);
+  });
+}
+
 // A station needs an exact standing spot. Join it from a nearby grid cell
 // with the same short, collision-checked segment used between cells.
 export function stationRoute(start: Vec3, spot: Vec3, floor: Floor) {

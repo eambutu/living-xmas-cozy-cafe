@@ -20,6 +20,9 @@ export function headLook(yaw: number, pitch: number): HeadLook {
   };
 }
 
+export const ROOM_SWITCH_CODE = 4002;
+export const ROOM_JOIN_TIMEOUT_MS = 15_000;
+
 export interface Order {
   id: string;
   source: string;
@@ -63,6 +66,39 @@ export interface SpatialChatMessage {
   position: Vec3;
   timestamp: number;
 }
+
+// The world socket spans room changes. Only the room-local playerId changes
+// at a doorway, so a private thread can follow its guest across rooms.
+export interface WorldGuest extends Pick<PlayerState, "id" | "name" | "avatarId" | "color" | "hatColor"> {
+  roomSlug: string;
+  playerId: string;
+}
+
+export interface DirectMessage {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  text: string;
+}
+
+// Delivered privately to the joined socket, never part of PlayerState.
+export interface WorldTicket {
+  type: "presence";
+  roomSlug: string;
+  playerId: string;
+  token: string;
+}
+
+export type WorldRequest =
+  | WorldTicket
+  | { type: "dm"; recipientId: string; text: string };
+
+export type WorldEvent =
+  | { type: "directory"; selfId: string; guests: WorldGuest[] }
+  | { type: "present"; guest: WorldGuest }
+  | { type: "left"; id: string }
+  | { type: "dm"; message: DirectMessage }
+  | { type: "dm_failed"; recipientId: string; reason: string };
 
 export type ClientMessage =
   | ({ type: "look" } & HeadLook)
@@ -109,6 +145,7 @@ export type ClientMessage =
 
 export type ServerMessage =
   | ({ type: "look"; id: string } & HeadLook)
+  | WorldTicket
   | { type: "hearth_stoked"; hearth: Hearth }
   | {
       type: "serving_changed";
