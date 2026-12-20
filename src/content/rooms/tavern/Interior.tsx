@@ -182,10 +182,10 @@ function architecture(m: Model) {
   pendant(m, 6.01, 3.537, -3.5, 0.87);
 }
 
-function rearWall(width: number, height: number) {
+function rearWall(width: number, top: number, bottom = 0) {
   const wall = new THREE.Shape();
   const edge = width / 2;
-  wall.moveTo(-edge, 0).lineTo(-edge, height).lineTo(edge, height).lineTo(edge, 0).closePath();
+  wall.moveTo(-edge, bottom).lineTo(-edge, top).lineTo(edge, top).lineTo(edge, bottom).closePath();
   const opening = new THREE.Path();
   opening.moveTo(-7.55, 1.1).lineTo(-1.75, 1.1).lineTo(-1.75, 5.1).lineTo(-7.55, 5.1).closePath();
   wall.holes.push(opening);
@@ -208,7 +208,7 @@ export function Interior() {
   const wood = usePainting(parquet);
   const brick = usePainting(bricks);
   const back = useMemo(() => rearWall(16, 8), []);
-  const surround = useMemo(() => rearWall(160, 32), []);
+  const surround = useMemo(() => rearWall(160, 32, -32), []);
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
