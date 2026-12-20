@@ -602,7 +602,8 @@ export class CozyRoomServer extends Server<Env> {
           portionsLeft: heldItem ? sanitizePortions(msg.portionsLeft) : undefined,
           role: sanitizeOptionalString(msg.role, 32),
           joinedAt: Date.now(),
-          away: msg.away === true,
+          // Only a fresh connection can seed presence from its join snapshot.
+          away: this.players.get(sender.id)?.away ?? (msg.away === true),
         };
         const entry = this.windowFor(sender.id);
         if (entry.pendingLook) {
