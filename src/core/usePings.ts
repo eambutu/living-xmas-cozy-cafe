@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { useTavernAudio } from "./useTavernAudio";
+import type { Notify } from "./useBrowserNotifications";
 
-export function usePings(sounds: ReturnType<typeof useTavernAudio>) {
+export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Notify) {
   const [toast, setToast] = useState<string>();
   const unread = useRef(0);
   const title = useRef("");
@@ -34,6 +35,7 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>) {
   }, [dismissLater]);
 
   const ping = useCallback((kind: "tap" | "mention", sender: string) => {
+    notify(kind, kind === "tap" ? `${sender} tapped you on the shoulder` : `${sender} mentioned you`);
     // Group bursts into one alert without losing any highlighted chat entries.
     if (kind === "mention") {
       const now = performance.now();
@@ -52,7 +54,7 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>) {
     unread.current++;
     const label = kind === "tap" ? "Tap" : "@mention";
     document.title = `(${unread.current}) ${label} from ${sender} — ${title.current}`;
-  }, [dismissLater, sounds]);
+  }, [dismissLater, sounds, notify]);
 
   return { ping, toast };
 }

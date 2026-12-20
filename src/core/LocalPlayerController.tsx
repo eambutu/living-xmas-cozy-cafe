@@ -41,7 +41,8 @@ export function LocalPlayerController() {
   const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
-  const { pan: look, resetLook } = useLookAround(paused);
+  const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
+  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom);
   const previousSeat = useRef(seat);
 
   useEffect(() => {
@@ -202,6 +203,18 @@ export function LocalPlayerController() {
     // The first frame belongs entirely to this room, including its pitch,
     // zoom and any restored seat. Only smooth subsequent movement.
     const ease = firstFrame.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.12) * 6);
+    // Zoom optically so the eye follows the same wall-safe orbit even at
+    // the extremes. Temporarily yield the lens to menus and preparation.
+    const targetZoom = canZoom && !paused ? manualZoom.current : 1;
+    if (camera.zoom !== targetZoom) {
+      const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, dt);
+      camera.zoom = Math.abs(nextZoom - targetZoom) < 0.001 ? targetZoom : nextZoom;
+      camera.updateProjectionMatrix();
+    }
+    // Fit the neutral shot, otherwise the seat and station solvers back
+    // away by exactly the magnification the guest just requested.
+    const projectionX = camera.projectionMatrix.elements[0] / camera.zoom;
+    const projectionY = camera.projectionMatrix.elements[5] / camera.zoom;
     firstFrame.current = false;
     if (crossing || trip || steering || (counter && !showPickup) || paused || seat !== previousSeat.current) resetLook();
     previousSeat.current = seat;
@@ -222,13 +235,13 @@ export function LocalPlayerController() {
       focusZ = focus[2];
       // Fit the near guest as well as the far place setting on narrow screens.
       const span = Math.abs((px - focusX) * Math.cos(baseYaw) - (pz - focusZ) * Math.sin(baseYaw));
-      const fitWidth = (span + 0.72) * camera.projectionMatrix.elements[0];
+      const fitWidth = (span + 0.72) * projectionX;
       // Keep the table centered. Back up until the ray 88px below the top
       // clears the nameplate, leaving space for a chat bubble over the sofa.
       const towardEye = (px - focusX) * Math.sin(baseYaw) + (pz - focusZ) * Math.cos(baseYaw);
       const aboveTable = seat.height + SEATED_NAMEPLATE_HEIGHT - focus[1];
       const top = Math.max(0.55, 1 - 2 * 88 / size.height);
-      const upperSlope = Math.tan(-SEATED_PITCH - Math.atan(top / camera.projectionMatrix.elements[5]));
+      const upperSlope = Math.tan(-SEATED_PITCH - Math.atan(top / projectionY));
       const fitHeight = (aboveTable - towardEye * upperSlope) / (Math.tan(-SEATED_PITCH) - upperSlope);
       zoom = Math.max(0.58, fitWidth / baseDistance, fitHeight / baseDistance);
     } else if (counter) {
@@ -240,7 +253,7 @@ export function LocalPlayerController() {
       focusX += toX / 2;
       focusZ += toZ / 2;
       const halfWidth = Math.abs(toX * Math.cos(yaw) - toZ * Math.sin(yaw)) / 2 + 1;
-      const fitDistance = halfWidth * camera.projectionMatrix.elements[0];
+      const fitDistance = halfWidth * projectionX;
       // On short screens leave room for a raised kettle below the room
       // switcher and for the guest's feet above the touch controls.
       const fitHeight = Math.min(1.1, 350 / size.height);

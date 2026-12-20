@@ -45,6 +45,7 @@ import { changeCandles, initialCandles, type CandleState, type CandleAction } fr
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
 import { usePings } from "./usePings";
+import { useBrowserNotifications } from "./useBrowserNotifications";
 import { useDirectory } from "./useDirectory";
 import { useRoomTransition, type Passage } from "./useRoomTransition";
 
@@ -130,6 +131,7 @@ export interface WorldContextValue {
   nowTick: number;
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
+  notifications: ReturnType<typeof useBrowserNotifications>["notifications"];
   playSfx: (sound: CozySound) => void;
   candleTimes: Record<string, number>;
   roomState: Record<string, Record<string, unknown>>;
@@ -522,8 +524,9 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
   }, [patchLocal]);
 
   const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
-  const { ping, toast } = usePings(sounds);
-  const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping);
+  const { notify, notifications } = useBrowserNotifications();
+  const { ping, toast } = usePings(sounds, notify);
+  const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notify);
   const roomReady = room !== null;
   useEffect(() => {
     const previous = profile.current;
@@ -726,6 +729,7 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
           if (msg.player.id !== localPlayer.current.id) {
             if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id)) {
               sounds.current?.play("arrival");
+              notify("room", `${msg.player.name} arrived in ${room.title}`);
             }
             present.set(msg.player.id, msg.player);
             setOthers((prev) => ({ ...prev, [msg.player.id]: msg.player }));
@@ -756,6 +760,9 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
             else if (chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
               sounds.current?.play("chat");
+              const snippet = Array.from(message.text.replace(/\s+/g, " ").trim());
+              const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");
+              notify("room", `${message.senderName}: ${preview}`);
             }
           }
           setRawChat((prev) => [...prev.slice(-29), message]);
@@ -800,7 +807,7 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -1105,6 +1112,7 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
     nowTick,
     soundMuted,
     setSoundMuted,
+    notifications,
     playSfx,
     roomState,
     candleTimes,
