@@ -60,7 +60,7 @@ async function roadmap() {
       }
       items.set(item.number, item);
     }
-    if (!authenticated || rows.length < pageSize || curated >= pageSize) break;
+    if (!authenticated || rows.length < pageSize || (curated >= pageSize && intake >= pageSize)) break;
   }
   return [...items.values()];
 }

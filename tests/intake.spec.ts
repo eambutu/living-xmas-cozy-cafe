@@ -119,6 +119,14 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     };
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...ideas.flatMap(parseIssue), ...parseIssue(curated)]);
+    const tasks = ideas.map(row => ({ ...row, labels: ["roadmap"] }));
+    globalThis.fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/pulls")) return Response.json([]);
+      return Response.json(url.searchParams.get("page") === "1" ? tasks : [issue]);
+    };
+    feedCache.until = 0;
+    expect((await (await GET(request)).json()).issues).toEqual([...tasks.flatMap(parseIssue), ...parseIssue(issue)]);
 
     const limit = await submit({ prompt });
     expect(limit.status).toBe(429);
