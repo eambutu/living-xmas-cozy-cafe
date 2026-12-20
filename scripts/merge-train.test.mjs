@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import train from "./merge-train.cjs";
+
+const verified = {
+  VERIFIED_PR: "3",
+  VERIFIED_HEAD: "head",
+  VERIFIED_BASE: "main",
+  VERIFIED_MERGE: "snapshot",
+};
+async function run({
+  env = verified,
+  changes = {},
+  main = "main",
+  conclusion = "success",
+} = {}) {
+  const pr = {
+    number: 3,
+    state: "OPEN",
+    baseRefName: "main",
+    baseRef: { target: { oid: "main" } },
+    headRefOid: "head",
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
+    reviewDecision: "APPROVED",
+    changedFiles: 1,
+    labels: { nodes: [{ name: "ready-to-merge" }] },
+    potentialMergeCommit: {
+      oid: "snapshot",
+      parents: { nodes: [{ oid: "main" }, { oid: "head" }] },
+    },
+    ...changes,
+  };
+  const output = {};
+  const github = {
+    graphql: async () => ({
+      repository: {
+        pullRequests: { nodes: [pr], pageInfo: {} },
+        pullRequest: pr,
+      },
+    }),
+    paginate: async () => [{ filename: "package.json" }],
+    rest: {
+      git: { getRef: async () => ({ data: { object: { sha: main } } }) },
+      actions: {
+        listWorkflowRuns: async () => ({
+          data: { workflow_runs: [{ conclusion }] },
+        }),
+      },
+      pulls: {
+        merge: async (args) => {
+          output.mergedHead = args.sha;
+          return { data: { merged: true } };
+        },
+      },
+    },
+  };
+  const core = {
+    info() {},
+    setOutput(k, v) {
+      output[k] = v;
+    },
+    setFailed() {
+      output.failed = true;
+    },
+  };
+  await train({ github, context: { repo: {}, payload: {} }, core }, env);
+  return output;
+}
+
+test("train plans the synthetic merge without merging and only lands a matching snapshot", async () => {
+  assert.deepEqual(await run({ env: {} }), {
+    number: 3,
+    base: "main",
+    head: "head",
+    merge_sha: "snapshot",
+  });
+  assert.deepEqual(await run(), { mergedHead: "head", merged: "true" });
+});
+test("stale snapshots, CI failures and withdrawn approval or readiness prevent merge", async () => {
+  for (const scenario of [
+    { main: "moved" },
+    { conclusion: "failure" },
+    { changes: { headRefOid: "new" } },
+    { changes: { baseRef: { target: { oid: "new" } } } },
+    { env: { ...verified, VERIFIED_MERGE: "old" } },
+    { changes: { reviewDecision: "CHANGES_REQUESTED" } },
+    { changes: { labels: { nodes: [{ name: "content-pr" }] } } },
+  ])
+    assert.deepEqual(await run(scenario), { failed: true });
+});

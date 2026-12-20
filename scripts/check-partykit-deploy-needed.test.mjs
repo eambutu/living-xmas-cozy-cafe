@@ -232,6 +232,10 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
     join(repoRoot, ".github", "workflows", "auto-merge.yml"),
     "utf8",
   );
+  const mergeTrain = readFileSync(
+    join(repoRoot, ".github", "workflows", "merge-train.yml"),
+    "utf8",
+  );
   const deployPartykit = readFileSync(
     join(repoRoot, ".github", "workflows", "deploy-partykit.yml"),
     "utf8",
@@ -240,6 +244,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   // GitHub Actions rejects secrets.* directly inside if: expressions
   for (const [name, content] of [
     ["auto-merge.yml", autoMerge],
+    ["merge-train.yml", mergeTrain],
     ["deploy-partykit.yml", deployPartykit],
   ]) {
     assert.equal(
@@ -249,13 +254,21 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
     );
   }
 
-  // auto-merge.yml: permissions, optional App token with GITHUB_TOKEN fallback, direct-merge dispatch
+  // auto-merge.yml: permissions, optional App token with GITHUB_TOKEN fallback, hands off to merge-train
   assert.match(autoMerge, /^\s*actions:\s*write\b/m);
   assert.match(autoMerge, /actions\/create-github-app-token@/);
   assert.match(autoMerge, /steps\.app-token\.outputs\.token\s*\|\|\s*github\.token/);
   assert.match(autoMerge, /createWorkflowDispatch\(/);
-  assert.match(autoMerge, /workflow_id:\s*"deploy-partykit\.yml"/);
+  assert.match(autoMerge, /workflow_id:\s*"merge-train\.yml"/);
   assert.match(autoMerge, /ref:\s*"main"/);
+
+  // merge-train.yml: permissions, optional App token with GITHUB_TOKEN fallback, dispatches deploy-partykit after merge
+  assert.match(mergeTrain, /^\s*actions:\s*write\b/m);
+  assert.match(mergeTrain, /actions\/create-github-app-token@/);
+  assert.match(mergeTrain, /steps\.app-token\.outputs\.token\s*\|\|\s*github\.token/);
+  assert.match(mergeTrain, /createWorkflowDispatch\(/);
+  assert.match(mergeTrain, /workflow_id:\s*"deploy-partykit\.yml"/);
+  assert.match(mergeTrain, /ref:\s*"main"/);
 
   // deploy-partykit.yml: schedule trigger, concurrency queue, main-only guard, Cloudflare secrets, deployment tracking, path sync
   assert.match(deployPartykit, /^\s*deployments:\s*write\b/m);

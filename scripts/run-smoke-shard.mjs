@@ -2,11 +2,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 // Relative CI duration weights (seconds, measured at workers: 1 on ubuntu-latest)
 // for LPT bin-packing across shards. Newly added tests/*.spec.ts files are
 // auto-discovered and given DEFAULT_WEIGHT.
-const SPEC_WEIGHTS = {
+export const SPEC_WEIGHTS = {
   "interactions.spec.ts": 278,
   "camera.spec.ts": 267,
   "stations.spec.ts": 240,
@@ -37,7 +38,7 @@ const SPEC_WEIGHTS = {
   "rate-limits.spec.ts": 10,
   "floor.spec.ts": 2,
 };
-const DEFAULT_WEIGHT = 60;
+export const DEFAULT_WEIGHT = 60;
 
 // Targeted smoke subset for content-only PRs (src/content/**):
 // verifies boot, style switching, room/interactable rendering, and collision/floor integrity.
@@ -48,12 +49,23 @@ function parseArgs(argv) {
   let shardTotal = 1;
   let subset = "full";
   let dryRun = false;
+  let explicitSpecs = null;
   const passthrough = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--dry-run") {
       dryRun = true;
+      continue;
+    }
+    if (arg.startsWith("--specs=")) {
+      const raw = arg.slice("--specs=".length).trim();
+      explicitSpecs = raw
+        ? raw
+            .split(",")
+            .map((s) => s.trim().replace(/^tests\//, ""))
+            .filter(Boolean)
+        : [];
       continue;
     }
     if (arg.startsWith("--subset=")) {
@@ -88,10 +100,10 @@ function parseArgs(argv) {
     process.exit(2);
   }
 
-  return { shardIndex, shardTotal, subset, dryRun, passthrough };
+  return { shardIndex, shardTotal, subset, dryRun, explicitSpecs, passthrough };
 }
 
-function assignShards(specFiles, shardTotal) {
+export function assignShards(specFiles, shardTotal) {
   const buckets = Array.from({ length: shardTotal }, () => ({
     weight: 0,
     files: [],
@@ -119,7 +131,7 @@ function assignShards(specFiles, shardTotal) {
 
 const SPEC_FILE_RE = /\.(spec|test)\.(?:[cm]?[jt]sx?)$/;
 
-function discoverSpecFiles(dir, prefix = "") {
+export function discoverSpecFiles(dir, prefix = "") {
   const found = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const rel = prefix ? path.posix.join(prefix, entry.name) : entry.name;
@@ -133,45 +145,66 @@ function discoverSpecFiles(dir, prefix = "") {
   return found.sort();
 }
 
-const { shardIndex, shardTotal, subset, dryRun, passthrough } = parseArgs(
-  process.argv.slice(2),
-);
+function main() {
+  const { shardIndex, shardTotal, subset, dryRun, explicitSpecs, passthrough } =
+    parseArgs(process.argv.slice(2));
 
-const testsDir = path.join(process.cwd(), "tests");
-const discoveredSpecs = discoverSpecFiles(testsDir);
-const specFiles =
-  subset === "content"
-    ? CONTENT_SUBSET_SPECS.filter((name) => {
-        if (!discoveredSpecs.includes(name)) {
-          console.error(`Missing required content subset spec: tests/${name}`);
-          process.exit(2);
-        }
-        return true;
-      })
-    : discoveredSpecs;
+  const testsDir = path.join(process.cwd(), "tests");
+  const discoveredSpecs = discoverSpecFiles(testsDir);
+  let specFiles;
+  let label = subset;
+  if (explicitSpecs !== null) {
+    label = "selective";
+    specFiles = [...new Set(explicitSpecs)].filter((name) => {
+      if (!discoveredSpecs.includes(name)) {
+        console.error(`Missing requested spec: tests/${name}`);
+        process.exit(2);
+      }
+      return true;
+    });
+  } else if (subset === "content") {
+    specFiles = CONTENT_SUBSET_SPECS.filter((name) => {
+      if (!discoveredSpecs.includes(name)) {
+        console.error(`Missing required content subset spec: tests/${name}`);
+        process.exit(2);
+      }
+      return true;
+    });
+  } else {
+    specFiles = discoveredSpecs;
+  }
 
-const buckets = assignShards(specFiles, shardTotal);
-const assigned = buckets[shardIndex - 1].files.map((name) =>
-  path.posix.join("tests", name),
-);
+  const buckets = assignShards(specFiles, shardTotal);
+  const assigned = buckets[shardIndex - 1].files.map((name) =>
+    path.posix.join("tests", name),
+  );
 
-console.log(
-  `[smoke-shard] Subset=${subset} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}s): ${assigned.join(", ")}`,
-);
+  console.log(
+    `[smoke-shard] Subset=${label} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}s): ${assigned.join(", ")}`,
+  );
 
-if (dryRun || assigned.length === 0) {
-  process.exit(0);
+  if (assigned.length === 0) throw Error("Empty smoke shard");
+  if (dryRun) {
+    process.exit(0);
+  }
+
+  const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  const result = spawnSync(
+    pnpmBin,
+    ["exec", "playwright", "test", ...assigned, ...passthrough],
+    {
+      stdio: "inherit",
+      shell: process.platform === "win32",
+      env: process.env,
+    },
+  );
+
+  process.exit(result.status ?? 1);
 }
 
-const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-const result = spawnSync(
-  pnpmBin,
-  ["exec", "playwright", "test", ...assigned, ...passthrough],
-  {
-    stdio: "inherit",
-    shell: process.platform === "win32",
-    env: process.env,
-  },
-);
-
-process.exit(result.status ?? 1);
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  main();
+}

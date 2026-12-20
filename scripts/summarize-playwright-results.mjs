@@ -41,7 +41,7 @@ function collectReportFiles(inputs) {
     if (!fs.existsSync(target)) return;
     const stat = fs.statSync(target);
     if (stat.isFile()) {
-      if (target.endsWith(".json")) {
+      if (target.endsWith(".json") && path.basename(target) !== "run-metadata.json") {
         files.push(target);
       }
       return;
@@ -157,11 +157,15 @@ export function summarizePlaywrightReports(reports) {
 export function formatMarkdownSummary(
   summary,
   title = "Playwright Test Summary",
-  { expectedReports = 0 } = {},
+  { expectedReports = 0, shaRange = "" } = {},
 ) {
   const missingReports =
     expectedReports > 0 && summary.reportCount < expectedReports;
   const lines = [`### ${title}`, ""];
+
+  if (shaRange) {
+    lines.push(`**Covered commits:** \`${escapeCell(shaRange)}\``, "");
+  }
 
   if (missingReports) {
     lines.push(
@@ -225,6 +229,8 @@ function parseCliArgs(argv) {
   let title = "Playwright Test Summary";
   let allowEmpty = false;
   let expectedReports = 0;
+  let shaRange = "";
+  let metadataOut = "";
   const paths = [];
 
   for (const arg of argv) {
@@ -237,18 +243,21 @@ function parseCliArgs(argv) {
       if (Number.isInteger(parsed) && parsed >= 0) {
         expectedReports = parsed;
       }
+    } else if (arg.startsWith("--sha-range=")) {
+      shaRange = arg.slice("--sha-range=".length).trim();
+    } else if (arg.startsWith("--metadata-out=")) {
+      metadataOut = arg.slice("--metadata-out=".length).trim();
     } else {
       paths.push(arg);
     }
   }
 
-  return { title, allowEmpty, expectedReports, paths };
+  return { title, allowEmpty, expectedReports, shaRange, metadataOut, paths };
 }
 
 function main() {
-  const { title, allowEmpty, expectedReports, paths } = parseCliArgs(
-    process.argv.slice(2),
-  );
+  const { title, allowEmpty, expectedReports, shaRange, metadataOut, paths } =
+    parseCliArgs(process.argv.slice(2));
   const files = collectReportFiles(paths);
 
   if (files.length === 0 && expectedReports === 0) {
@@ -277,7 +286,34 @@ function main() {
   if (parseErrors.length > 0) {
     summary.runnerErrors.push(...parseErrors);
   }
-  const markdown = formatMarkdownSummary(summary, title, { expectedReports });
+  const markdown = formatMarkdownSummary(summary, title, {
+    expectedReports,
+    shaRange,
+  });
+
+  if (metadataOut) {
+    fs.mkdirSync(path.dirname(metadataOut), { recursive: true });
+    fs.writeFileSync(
+      metadataOut,
+      JSON.stringify(
+        {
+          title,
+          shaRange: shaRange || null,
+          expectedReports,
+          reportCount: summary.reportCount,
+          passed: summary.passed,
+          flaky: summary.flaky,
+          failed: summary.failed,
+          skipped: summary.skipped,
+          flakeRate: Number(summary.flakeRate.toFixed(2)),
+          generatedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ) + "\n",
+      "utf8",
+    );
+  }
 
   console.log(markdown);
 

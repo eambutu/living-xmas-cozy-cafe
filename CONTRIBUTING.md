@@ -80,3 +80,60 @@ To qualify for automatic approval under [`APPROVAL_POLICY.md`](./APPROVAL_POLICY
 ## Roadmap & Factory-First Priority
 
 Open work is tracked in GitHub Issues labeled `roadmap`. Work that improves the underlying software factory—CI speed and reliability, the merge train, deploy automation, roadmap/issue automation, and agent guidance (labeled `priority:high` / `area:factory`)—takes priority over feature work: it gets launched first, has first claim on CI runners, and is merged first.
+
+---
+
+## CI Guardrails, Selective PR Tests & Merge Train
+
+The **`build-and-smoke`** check requires fast checks, a production build and all scheduled shards. Configure the ruleset below to require it. Use the train rather than manual merges: the PR check alone does not enforce pre-merge verification.
+
+- **Selective PR CI (`tests/spec-map.json`)**: PRs run `fast-checks` (`pnpm verify`), `build`, and only the Playwright specs matching changed files: (a) changed `tests/*.spec.ts`, (b) specs mapped via `tests/spec-map.json` (plus `content-slugs.spec.ts` and any spec mentioning a changed `src/content/**/<slug>`), and (c) the always-on ~2-minute core suite (`smoke.spec.ts`, `floor.spec.ts`, `trot.spec.ts`). Shard count scales dynamically from 1 to 8 based on estimated spec weight.
+- **Fail-safe full fallback**: Changes to shared engine files (`WorldProvider.tsx`, `HudOverlay.tsx`, `LocalPlayerController.tsx`, `WorldCanvas.tsx`, `party/room.ts`, `party/protocol.ts`, `src/sdk/index.ts`), test infrastructure (`tests/world.ts`, `tests/fixtures/**`, `playwright.config.ts`, `scripts/run-smoke-shard.mjs`, `tests/spec-map.json`), `package.json`/lockfile, or any unmapped path automatically fall back to the full 8-shard suite.
+- **Non-browser & docs PRs**: PRs touching only docs, `.github/**` or non-runner `scripts/**` run `fast-checks` + `build` and skip browser shards.
+- **Full 8-shard pre-merge train (`.github/workflows/merge-train.yml`)**: The train pins GitHub’s temporary PR merge commit, runs the same CI workflow with all eight shards and no content filter, then rechecks approval, successful PR CI, clean state, base, head and merge SHA before squash. Locked paths need `ready-to-merge`; eligible content gets `content-pr`. Dispatch with `pr_number` to prioritize. A failed run does not merge. The next run recomputes the snapshot. Only one PR is tested at a time. GitHub’s squash endpoint pins the head but has no atomic base guard; keep other writers off `main` during finalization. App-token merges trigger push CI; default-token merges suppress push workflows and explicitly dispatch PartyKit instead.
+- **Non-cancelling `main` push CI**: `push` runs on `main` share a single concurrency group (`cancel-in-progress: false`) so bursts of merges never cancel an in-progress run or queue N×8 shards, and each `main` summary records the exact covered commit range (`<prev>..<head>`).
+- **Dry-run locally**: Preview what PR CI will select for any set of paths with `node scripts/select-smoke-specs.mjs --dry-run <path1> <path2>`.
+
+### `main` Branch Ruleset Reference
+
+The standalone `main` ruleset (from #125, unchanged required context `build-and-smoke` with `strict_required_status_checks_policy: false` so the train can verify a fresh merge result without forcing PR branch churn):
+
+```json
+{
+  "name": "main: require PR and build-and-smoke",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["~DEFAULT_BRANCH"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "pull_request",
+      "parameters": {
+        "dismiss_stale_reviews_on_push": false,
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_approving_review_count": 0,
+        "required_review_thread_resolution": false
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          {
+            "context": "build-and-smoke",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ]
+}
+```

@@ -58,6 +58,11 @@ async function main() {
       "--test",
       "scripts/check-partykit-deploy-needed.test.mjs",
     ]),
+    runStep("test:spec-selector", process.execPath, [
+      "--test",
+      "scripts/select-smoke-specs.test.mjs",
+      "scripts/merge-train.test.mjs",
+    ]),
     runStep("typecheck:web", pnpmBin, ["exec", "tsc", "--noEmit"]),
     runStep("typecheck:party", pnpmBin, [
       "exec",
