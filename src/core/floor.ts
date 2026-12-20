@@ -37,6 +37,7 @@ export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]
         x: x + seat.x,
         z: z + seat.z,
         height: y + seat.height,
+        lookTarget: seat.lookTarget && [x + seat.lookTarget[0], y + seat.lookTarget[1], z + seat.lookTarget[2]],
       });
     }
   }

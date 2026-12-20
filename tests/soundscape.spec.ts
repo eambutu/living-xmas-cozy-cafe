@@ -247,6 +247,9 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
   await page.getByRole("button", { name: "Pastries" }).click();
   await page.getByRole("button", { name: "Butter Croissant" }).click();
   await expect.poll(() => haloOpacity(page, "pickup:bar-counter"), { timeout: 10_000 }).toBeGreaterThan(0);
+  // The halo appears while the camera is still moving back from the menu.
+  // Wait for the pickup view halfway between the guest and the tray.
+  await page.waitForFunction(() => Math.abs(window.cafeCamera.position.x - (1.97 + 2.99) / 2) < 0.02);
   const tray = await project(page, [2.99, 1.48, -3.585]);
   await page.getByTestId("world-canvas").locator("canvas").click({ position: tray });
   await expect.poll(trace).toMatchObject({ tones: 7, bursts: 2 });

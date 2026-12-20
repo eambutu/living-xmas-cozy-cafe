@@ -7,6 +7,7 @@ export const pickup = { x: -0.95, z: 0.115 };
 export const machineAngle = 0.13;
 export const seats: Seat[] = [-1.969, -0.608].map((x, i) => ({
   Component: BarStool,
+  lookTarget: [x, 1.25, 0.12],
   id: "stool-" + i, x, z: 1.35, height: 0.8, rotationY: Math.PI, viewAngle: -1.13,
 }));
 export const counterWidth = 6.8;

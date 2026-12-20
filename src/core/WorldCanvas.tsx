@@ -199,7 +199,7 @@ export function WorldCanvas() {
       {/* Offscreen 3D labels must never scroll the canvas out of view on focus. */}
       <Canvas
         eventPrefix="client"
-        style={{ overflow: "clip" }}
+        style={{ overflow: "clip", touchAction: "pinch-zoom" }}
         shadows="soft"
         flat
         dpr={[1, 1.5]}

@@ -8,6 +8,7 @@ import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/content/rooms/tavern/model";
 import { useWorldContext } from "./WorldProvider";
 import type { Target } from "./interactions";
+import { propPresses } from "./useLookAround";
 import styles from "./WorldTargets.module.css";
 
 // One shared, unlit decal. A narrow brass rim sits inside a soft falloff.
@@ -187,7 +188,12 @@ export function WorldTargets({ children }: { children: (target: Target) => React
       const showModel = target.kind === "seat" ? target.seat.Component :
         target.kind === "portal" || (target.kind === "serving" && target.recipe);
       return (
-        <group key={id} position={position} rotation={[0, rotation, 0]}>
+        <group
+          key={id}
+          position={position}
+          rotation={[0, rotation, 0]}
+          onPointerDown={(e) => propPresses.add(e.nativeEvent)}
+        >
           {showModel && children(target)}
           {highlight}
         </group>
@@ -198,6 +204,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         key={id}
         position={position}
         rotation={[0, rotation, 0]}
+        onPointerDown={(e) => propPresses.add(e.nativeEvent)}
         onPointerMove={(e) => {
           if (paused || e.nativeEvent.target !== canvas) return;
           // Fiber also replays wheel events, which have no pointerType.
@@ -208,7 +215,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         onPointerOut={() => leave(id)}
         onClick={(e) => {
           e.stopPropagation();
-          if (paused || e.nativeEvent.target !== canvas || e.delta > 5) return;
+          if (paused || e.nativeEvent.target !== canvas) return;
           if (hint) {
             autoWalk.current = null;
             if (promoted && !hover.hintOnly) return;

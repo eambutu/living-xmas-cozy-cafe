@@ -5,6 +5,21 @@ import type { Hearth } from "./hearth";
 
 export type Vec3 = [number, number, number];
 
+export const LOOK_INTERVAL_MS = 100;
+
+// Whole degrees relative to the body's forward axis. Positive pitch looks down.
+export interface HeadLook {
+  headYaw: number;
+  headPitch: number;
+}
+
+export function headLook(yaw: number, pitch: number): HeadLook {
+  return {
+    headYaw: Math.round(Math.max(-40, Math.min(40, yaw))),
+    headPitch: Math.round(Math.max(-15, Math.min(15, pitch))),
+  };
+}
+
 export const ROOM_SWITCH_CODE = 4002;
 export const ROOM_JOIN_TIMEOUT_MS = 15_000;
 
@@ -26,7 +41,7 @@ export interface ProfilePatch {
   order?: Order | null;
 }
 
-export interface PlayerState {
+export interface PlayerState extends Partial<HeadLook> {
   id: string;
   name: string;
   color: string;
@@ -86,6 +101,7 @@ export type WorldEvent =
   | { type: "dm_failed"; recipientId: string; reason: string };
 
 export type ClientMessage =
+  | ({ type: "look" } & HeadLook)
   | { type: "stoke" }
   | { type: "candle"; action: CandleAction }
   | (Transfer & { transferId: string })
@@ -128,6 +144,7 @@ export type ClientMessage =
     };
 
 export type ServerMessage =
+  | ({ type: "look"; id: string } & HeadLook)
   | WorldTicket
   | { type: "hearth_stoked"; hearth: Hearth }
   | {

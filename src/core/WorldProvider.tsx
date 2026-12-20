@@ -32,7 +32,7 @@ import type {
 } from "@/sdk/types";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "./generated-content";
 import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
-import { interactionTargets, type Target } from "./interactions";
+import { interactionTargets, portalAccess, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useTavernAudio } from "./useTavernAudio";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
@@ -141,6 +141,7 @@ export interface WorldContextValue {
   localPlayer: React.RefObject<PlayerState>;
   walkInput: React.RefObject<{ x: number; z: number }>;
   moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
+  lookAround: (yaw: number, pitch: number) => void;
   targets: Target[];
   primary: Target | null;
   hint: Target | null;
@@ -284,7 +285,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const {
     player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
-    reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join,
+    reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
@@ -513,6 +514,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset);
           setHearth({ ...msg.hearth, stokedAt });
           sounds.current?.play("stoke", now - stokedAt);
+          break;
+        }
+        case "look": {
+          const player = present.get(msg.id);
+          if (!player) break;
+          const next = { ...player, headYaw: msg.headYaw, headPitch: msg.headPitch };
+          present.set(msg.id, next);
+          setOthers((prev) => ({ ...prev, [msg.id]: next }));
           break;
         }
         case "player_joined":
@@ -800,10 +809,15 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
   }, [hearth, sendSocket, sounds]);
 
+  // Gaze and other guests' updates don't affect the path to a door.
+  const approachFrom = standingPosition();
+  const portals = useMemo(() => portalAccess(
+    floor, approachFrom, activeRoom.portals ?? [], rooms,
+  ), [floor, approachFrom, activeRoom.portals, rooms]);
   const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
-    selfPlayer, others, floor, standingPosition(), activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
+    selfPlayer, others, floor, portals, roomInteractables, canCollect,
     settings, tasting, candles, fireplace && activeRoom.slug === "tavern", overheadLightsOn,
-  ), [selfPlayer, others, floor, standingPosition, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
+  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, overheadLightsOn]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
@@ -907,6 +921,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     walkInput,
     localPlayer,
     moveLocalPlayer,
+    lookAround,
     targets,
     primary,
     hint,

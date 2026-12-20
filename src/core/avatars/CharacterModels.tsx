@@ -16,6 +16,8 @@ export interface Motion {
   walk: number;
   bank: number;
   sit: number;
+  headYaw: number;
+  headPitch: number;
   emote: EmoteMotion;
   emoteOrigin?: PlayerState["position"];
 }
@@ -208,6 +210,7 @@ export const CharacterModel = memo(function CharacterModel({
   const eyes = useRef<THREE.Group>(null);
   const smile = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
+  const expression = useRef<THREE.Group>(null);
   const held = useRef<THREE.Group>(null);
   const sparks = useRef<THREE.Group>(null);
   const lift = useRef(0);
@@ -222,7 +225,7 @@ export const CharacterModel = memo(function CharacterModel({
   }, [count, heldItem]);
 
   useFrame(({ clock }) => {
-    if (!eyes.current || !head.current || !smile.current || !body.current) return;
+    if (!eyes.current || !head.current || !expression.current || !smile.current || !body.current) return;
     const t = Math.min(1, (performance.now() - started.current) / TASTE_MS);
     const rise = THREE.MathUtils.smoothstep(t, 0, 0.36);
     const lower = THREE.MathUtils.smoothstep(t, 0.57, 0.97);
@@ -255,9 +258,11 @@ export const CharacterModel = memo(function CharacterModel({
     eyes.current.scale.y = 0.1 + 0.9 * THREE.MathUtils.smoothstep(Math.abs(time % 5.7 - 5.57), 0.04, 0.125);
     smile.current.visible = !eyes.current.visible;
     head.current.position.y = 1.389 - 0.021 * lag;
-    head.current.rotation.set(
+    // Keep the model's resting tilt, sip and emotes local to the gaze pivot.
+    head.current.rotation.set(motion.headPitch, motion.headYaw, 0, "YXZ");
+    expression.current.rotation.set(
       -0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
-      0.19 * glance + 0.12 * bank,
+      0.19 * glance * (1 - THREE.MathUtils.smoothstep(Math.abs(motion.headYaw), 0, 0.4)) + 0.12 * bank,
       0.07 * glance + 0.026 * sway + happy * 0.095 + pose.tilt,
     );
     if (held.current) {
@@ -287,13 +292,15 @@ export const CharacterModel = memo(function CharacterModel({
         <Plush geometry={model.body} meshRef={bodyMesh} />
         <Arm side={-1} lighterSpark={lighterSpark} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
         <Arm side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
-        <group ref={head} position={[0, 1.389, 0]} rotation={[-0.285, 0, 0]}>
-          <Plush geometry={model.head} meshRef={headMesh} />
-          <group ref={eyes} position={[0, model.eyeHeight, 0]}>
-            <Plush geometry={model.eyes} />
-          </group>
-          <group ref={smile} position={[0, model.eyeHeight, 0]} visible={false}>
-            <Plush geometry={model.smile} />
+        <group ref={head} name="head" position={[0, 1.389, 0]}>
+          <group ref={expression} rotation={[-0.285, 0, 0]}>
+            <Plush geometry={model.head} meshRef={headMesh} />
+            <group ref={eyes} position={[0, model.eyeHeight, 0]}>
+              <Plush geometry={model.eyes} />
+            </group>
+            <group ref={smile} position={[0, model.eyeHeight, 0]} visible={false}>
+              <Plush geometry={model.smile} />
+            </group>
           </group>
         </group>
         {heldItem && (

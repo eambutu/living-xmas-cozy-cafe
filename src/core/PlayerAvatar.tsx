@@ -11,6 +11,10 @@ import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { SceneLabels } from "./SceneLabels";
 
+const NAMEPLATE_HEIGHT = 2.68;
+const SEAT_OFFSET = 0.26;
+export const SEATED_NAMEPLATE_HEIGHT = NAMEPLATE_HEIGHT - SEAT_OFFSET;
+
 interface PlayerAvatarProps {
   player: PlayerState;
   isSelf: boolean;
@@ -28,7 +32,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const facing = useRef(player.rotationY);
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [motion] = useState<Motion>(() => ({
-    phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, emote: new EmoteMotion(),
+    phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const { subscribeNamespaceEvent } = useWorldContext();
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
@@ -63,7 +67,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     actor.rotation.y += turn * (1 - Math.exp(-delta * 16));
     if (seat) height.current = seat.height;
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
-    figure.current.position.y = pose * (height.current - 0.26) + Math.sin(pose * Math.PI) * 0.18;
+    figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     figure.current.rotation.y = motion.emote.pose.spin;
     // Drive both local and interpolated guests from actual floor travel.
@@ -72,6 +76,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const speed = travel / Math.max(0.001, Math.min(delta, 0.075));
     const step = Math.floor(motion.phase / Math.PI);
     motion.sit = pose;
+    const gazeDelta = Math.min(delta, 0.12);
+    motion.headYaw = THREE.MathUtils.damp(motion.headYaw, THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
+    motion.headPitch = THREE.MathUtils.damp(motion.headPitch, THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
     motion.phase += travel * Math.PI / 0.96;
     motion.walk = THREE.MathUtils.damp(motion.walk, THREE.MathUtils.smoothstep(speed, 0.1, 3.5), 16, delta);
     motion.bank = THREE.MathUtils.damp(motion.bank, THREE.MathUtils.clamp(turn, -1, 1) * motion.walk, 12, delta);
@@ -127,7 +134,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             portionsLeft={player.portionsLeft}
             item={item}
           />
-          <Html position={[0, 2.68, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
+          <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
             <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
               {bubble && (
                 <div

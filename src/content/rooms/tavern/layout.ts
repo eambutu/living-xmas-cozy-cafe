@@ -6,12 +6,12 @@ import { BistroChair, FloorCushion, WindowStool } from "./Seating";
 export const { tables, coffeeTable, hearthTable, teaTable, ledge, communal, places } = surfaces;
 export const bay = { x: ledge.x, left: -11.05, right: -1.75, width: 9.3 };
 export const sofas = [
-  { id: "reading", x: -12.13, z: 6.28, rotationY: 0, count: 3, cushionWidth: 1.45, viewAngle: 0.21 },
-  { id: "corner", x: -15.09, z: 8.98, rotationY: Math.PI / 2, count: 2, cushionWidth: 1.49, viewAngle: 0.65 },
-  { id: "hearth", x: 6.54, z: 2.73, rotationY: -1.71, count: 2, cushionWidth: 1.58, viewAngle: -0.53 },
-  { id: "fireside", x: -15.12, z: -1.38, rotationY: 1.91, count: 1, cushionWidth: 1.25, viewAngle: 0.68 },
-  { id: "embers", x: -10.69, z: -1.27, rotationY: -1.95, count: 1, cushionWidth: 1.25, viewAngle: -0.28 },
-  { id: "tea", x: 4, z: 6.92, rotationY: 0, count: 2, cushionWidth: 1.52, viewAngle: -0.15 },
+  { id: "reading", table: coffeeTable, x: -12.13, z: 6.28, rotationY: 0, count: 3, cushionWidth: 1.45, viewAngle: 0.21 },
+  { id: "corner", table: coffeeTable, x: -15.09, z: 8.98, rotationY: Math.PI / 2, count: 2, cushionWidth: 1.49, viewAngle: 0.65 },
+  { id: "hearth", table: tables[1], x: 6.54, z: 2.73, rotationY: -1.71, count: 2, cushionWidth: 1.58, viewAngle: -0.53 },
+  { id: "fireside", table: hearthTable, x: -15.12, z: -1.38, rotationY: 1.91, count: 1, cushionWidth: 1.25, viewAngle: 0.68 },
+  { id: "embers", table: hearthTable, x: -10.69, z: -1.27, rotationY: -1.95, count: 1, cushionWidth: 1.25, viewAngle: -0.28 },
+  { id: "tea", table: teaTable, x: 4, z: 6.92, rotationY: 0, count: 2, cushionWidth: 1.52, viewAngle: -0.15 },
 ].map(({ count, ...sofa }) => ({
   ...sofa,
   width: count * sofa.cushionWidth + 0.64,
@@ -26,6 +26,7 @@ export const bookcase = { x: -15.56, z: 6.05, width: 1.84, depth: 0.72, rotation
 export const cornerPlant = { x: 6.92, z: 0.25, radius: 0.52 };
 export const windowStools = surfaces.windowSeats.map((x, i) => ({
   Component: WindowStool,
+  lookTarget: [x, 1.18, ledge.z] as Vec3,
   id: "window-" + i, x, z: -4.71, height: 0.8, rotationY: Math.PI, viewAngle: 0.36,
 }));
 export const plants = [
@@ -72,6 +73,7 @@ const cushions = [hearthTable, teaTable].flatMap((table, i) =>
     rotationY: table.rotationY + Math.PI + side * 0.16,
     viewAngle: i ? -0.45 : 0.5,
     Component: FloorCushion,
+    lookTarget: [table.x, 0.728, table.z] as Vec3,
   })),
 );
 
@@ -85,6 +87,7 @@ const sharedChairs = [-1, 1].flatMap((side) =>
       height: 0.8,
       rotationY: side < 0 ? 0 : Math.PI,
       Component: BistroChair,
+      lookTarget: [x, 1.05, communal.z] as Vec3,
       viewAngle: -Math.sign(dx) * 0.41,
     };
   }),
@@ -97,6 +100,7 @@ const chairs = tables.flatMap((table) =>
     height: 0.8,
     rotationY: table.rotationY - side * 1.47,
     Component: BistroChair,
+    lookTarget: [table.x, 1.05, table.z] as Vec3,
     viewAngle: -side * 0.35,
   })),
 );
@@ -111,6 +115,7 @@ export const seats: Seat[] = [
       id: sofa.id + (x === 0 ? "-center" : x < 0 ? "-left" : "-right"),
       ...offset(sofa, x, 0.32),
       height: 0.64,
+      lookTarget: [sofa.table.x, sofa.table === tables[1] ? 1.05 : 0.728, sofa.table.z] as Vec3,
       rotationY: sofa.rotationY - Math.sign(x) * 0.15,
       backrest: {
         width: sofa.cushionWidth, height: 0.97, depth: 0.419, setback: 0.703,
