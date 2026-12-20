@@ -18,6 +18,10 @@ declare
   key_count integer;
   namespace_bytes bigint;
 begin
+  -- Never block an update that keeps or shrinks a value, even over budget.
+  if tg_op = 'UPDATE' and octet_length(new.value::text) <= octet_length(old.value::text) then
+    return new;
+  end if;
   perform pg_advisory_xact_lock(hashtext('world_state:' || new.namespace));
   select count(*), coalesce(sum(octet_length(value::text)), 0)
     into key_count, namespace_bytes
