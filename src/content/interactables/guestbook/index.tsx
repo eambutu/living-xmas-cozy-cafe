@@ -370,6 +370,8 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       if (!merged) throw new Error("Page too large");
       return merged;
     });
+    // A late save can finish after the guest has left for another room.
+    if (!dialog.current?.open) return;
     if (!saved) {
       setSubmitError("Couldn’t save your page. Your draft is still here.");
       void refresh();
