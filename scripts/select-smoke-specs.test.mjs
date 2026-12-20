@@ -158,7 +158,7 @@ test("shared engine, test infra, map change, unmapped path, and empty diff all f
 
 test("docs, .github/**, and non-runner scripts skip browser shards", () => {
   const docs = selectSmokeSpecs({
-    changedFiles: ["README.md", "CONTRIBUTING.md"],
+    changedFiles: ["README.md", "guides/README.md", "CONTRIBUTING.md"],
   });
   assert.equal(docs.mode, "none");
   assert.equal(docs.shardCount, 0);

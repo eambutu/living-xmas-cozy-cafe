@@ -40,7 +40,7 @@
     "src/sdk/style.ts",
     "scripts/summarize-playwright-results.mjs"
   ],
-  "noBrowserPaths": ["*.md", "docs/**", ".github/**", "scripts/**"],
+  "noBrowserPaths": ["**/*.md", "docs/**", ".github/**", "scripts/**"],
   "pathMappings": {
     "src/core/avatars/**": [
       "avatars.spec.ts",
