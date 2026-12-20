@@ -164,6 +164,15 @@ test("the room ignores spoofed dishes, tickets, roles and jumps", async () => {
     await expect.poll(() => denied(carried.frames)).toBe(1);
     await expect.poll(() => latest(carried.frames, carried.id)?.heldItem).toBe("Espresso");
 
+    // A burst still gets one denial per transfer, but only one overflow correction.
+    for (let i = 0; i < 30; i++) {
+      carried.send({ type: "set_down", slot: "east-left", transferId: `burst-${i}` });
+    }
+    await expect.poll(() => denied(carried.frames)).toBe(31);
+    const corrections = carried.frames.filter(frame => frame.type === "player_updated" && frame.player.id === carried.id);
+    expect(corrections.length).toBeGreaterThanOrEqual(21);
+    expect(corrections.length).toBeLessThanOrEqual(22);
+
     // A ticket sent as ready is only being prepared, so leaving drops it.
     const june = await connect(worker.port, { position: [0, 0, 3] });
     june.send({ type: "update_profile", order: { id: "t1", source: "bar-counter", item: "Espresso", phase: "ready" } });
