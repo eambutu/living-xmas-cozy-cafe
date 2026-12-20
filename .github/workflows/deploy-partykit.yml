@@ -52,7 +52,7 @@ jobs:
         if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         with:
           node-version: 22
-          cache: pnpm
+          # Production must not restore dependency caches writable by train snapshots.
 
       - name: Install dependencies
         if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'

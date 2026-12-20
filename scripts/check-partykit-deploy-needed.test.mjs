@@ -271,6 +271,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   assert.match(mergeTrain, /ref:\s*"main"/);
 
   // deploy-partykit.yml: schedule trigger, concurrency queue, main-only guard, Cloudflare secrets, deployment tracking, path sync
+  assert.doesNotMatch(deployPartykit, /cache:\s*pnpm|actions\/cache/);
   assert.match(deployPartykit, /^\s*deployments:\s*write\b/m);
   assert.match(deployPartykit, /schedule:\s*\n(?:\s*#.*\n)*\s*-\s*cron:\s*"\*\/10 \* \* \* \*"/);
   assert.match(deployPartykit, /group:\s*deploy-partykit/);

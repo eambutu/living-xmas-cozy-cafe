@@ -42,6 +42,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          package-manager-cache: false
 
       - name: Check modified paths and select Playwright specs
         id: check
@@ -130,7 +131,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ !inputs.merge_sha && 'pnpm' || '' }}
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -153,12 +155,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ !inputs.merge_sha && 'pnpm' || '' }}
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Cache Next.js build
+        if: inputs.merge_sha == ''
         uses: actions/cache@v6
         with:
           path: .next/cache
@@ -214,10 +218,11 @@ jobs:
         if: needs.fast-checks.outputs.ci_image == ''
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ !inputs.merge_sha && 'pnpm' || '' }}
+          package-manager-cache: false
 
       - name: Cache pnpm store (container)
-        if: needs.fast-checks.outputs.ci_image != ''
+        if: inputs.merge_sha == '' && needs.fast-checks.outputs.ci_image != ''
         uses: actions/cache@v6
         with:
           path: /pnpm-store
@@ -239,7 +244,7 @@ jobs:
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright Chromium Headless Shell
-        if: needs.fast-checks.outputs.ci_image == ''
+        if: inputs.merge_sha == '' && needs.fast-checks.outputs.ci_image == ''
         id: pw-cache
         uses: actions/cache@v6
         with:
