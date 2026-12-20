@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import tavern from "../src/content/rooms/tavern";
+import { ALL_ROOMS } from "../src/core/generated-content";
 import { seats } from "../src/content/rooms/tavern/layout";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld, project } from "./world";
 
+const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const table = seats.find((seat) => seat.id === "east-right")!.lookTarget!;
 test.use({ viewport: { width: 960, height: 540 } });
 
