@@ -6,6 +6,7 @@ import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { ChatField, ChatText } from "./Mentions";
 import { Participants } from "./Participants";
+import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
@@ -319,7 +320,13 @@ export function HudOverlay(props: StyleControl) {
     reloadInPlace,
     setWorking,
     sendChat,
+    followingGuest,
+    stopFollowing,
+    setSelectedGuestId,
   } = useWorldContext();
+
+  const [participantsOpen, setParticipantsOpen] = useState(false);
+  const [dmThread, setDmThread] = useState<string>();
 
   const { updateNotice, dismissUpdate } = useLiveVersion();
   const { enabled, playback } = useVinyl();
@@ -350,7 +357,13 @@ export function HudOverlay(props: StyleControl) {
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
         <RoomMenu {...props} spinning={spinning} />
-        <Participants compact={spinning} />
+        <Participants
+          compact={spinning}
+          open={participantsOpen}
+          thread={dmThread}
+          onOpenChange={setParticipantsOpen}
+          onThreadChange={setDmThread}
+        />
         {spinning && <NowPlaying />}
         <CharacterPicker compact={spinning} />
       </div>
@@ -358,6 +371,27 @@ export function HudOverlay(props: StyleControl) {
       {toast && (
         <div role="status" className="absolute top-20 z-30 max-w-[90vw] justify-self-center rounded-full border border-[#f4d29a] bg-[#325545] px-4 py-2 text-sm font-bold text-[#fff5df] shadow-lg">
           {toast}
+        </div>
+      )}
+      {followingGuest && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="following-pill"
+          className="pointer-events-auto row-start-2 mt-2 flex max-w-[min(92vw,24rem)] items-center gap-2 justify-self-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 py-1 pr-1.5 pl-3.5 text-sm font-medium text-[#452d21] shadow-lg backdrop-blur"
+        >
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#36624d]" />
+          <span className="truncate">
+            Following <strong className="font-serif font-semibold">{followingGuest.name}</strong>
+          </span>
+          <span aria-hidden="true" className="text-[#ab7840]">·</span>
+          <button
+            type="button"
+            onClick={stopFollowing}
+            className="min-h-8 shrink-0 cursor-pointer rounded-full bg-[#325545] px-3 py-1 text-xs font-semibold text-[#fff4d9] transition hover:bg-[#416b55] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#912f27]"
+          >
+            Stop
+          </button>
         </div>
       )}
       {recoveringServing && (
@@ -460,6 +494,16 @@ export function HudOverlay(props: StyleControl) {
               </>
             )}
           </MenuSheet>
+        )}
+
+        {!overlayOpen && (
+          <GuestCard
+            onOpenDM={(guestId) => {
+              setSelectedGuestId(null);
+              setDmThread(guestId);
+              setParticipantsOpen(true);
+            }}
+          />
         )}
       </div>
 
