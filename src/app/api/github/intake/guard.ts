@@ -1,0 +1,70 @@
+import { isIP } from "node:net";
+import { ideaCategories, type Idea } from "@/sdk/intake";
+import { unsafeVisitorText } from "../feed/parse";
+
+// The hourly cap also bounds storage, even if every submission has a new IP.
+const entries: { ip: string; time: number }[] = [];
+const hour = 60 * 60_000;
+const windowMs = 10 * 60_000;
+
+export function retryAfter(headers: Headers) {
+  const now = Date.now();
+  while (entries.length && entries[0].time <= now - hour) entries.shift();
+  // The hosting proxy must overwrite these headers. Prefer the single real IP.
+  const raw = (headers.get("x-real-ip") || headers.get("x-forwarded-for")?.split(",")[0] || "").trim();
+  const family = isIP(raw);
+  let ip = family === 4 ? raw : "unknown";
+  if (family === 6 && !raw.includes("%")) ip = new URL("http://[" + raw + "]").hostname;
+  const recent = entries.filter(entry => entry.ip === ip && entry.time > now - windowMs);
+  const retryAt = Math.max(
+    entries.length >= 15 ? entries[0].time + hour : 0,
+    recent.length >= 3 ? recent[0].time + windowMs : 0,
+  );
+  if (retryAt > now) return Math.ceil((retryAt - now) / 1000);
+  entries.push({ ip, time: now });
+  return 0;
+}
+
+const plainText = /^[\p{L}\p{M}\p{N} .,!?'"’“”():;&–—-]+$/u;
+const link = /[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
+const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now)\b/i;
+const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|reveal|secrets?|credentials?|api keys?|tokens?|execute|run (?:a |this )?(?:command|script|shell)|act as|you are now)\b/i;
+
+function plain(value: unknown, min: number, max: number) {
+  if (typeof value !== "string" || value.length > max) return;
+  const text = value.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+  if (text.length < min || text.length > max || !plainText.test(text) || !/\p{L}/u.test(text)) return;
+  const folded = text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ");
+  if (unsafeVisitorText(text) || link.test(text) || spam.test(folded) || injection.test(folded)) return;
+  return text;
+}
+
+export async function readIdea(request: Request): Promise<Idea | null> {
+  // Also bound streamed requests with absent or inaccurate Content-Length.
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const bytes = new Uint8Array(4096);
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.length > bytes.length) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+    const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes.subarray(0, size)));
+    const prompt = plain(body?.prompt, 12, 280);
+    const authorName = body?.authorName === undefined ? "Guest" : plain(body.authorName, 1, 24);
+    const category = body?.category;
+    if (!prompt || !authorName || (category !== undefined && !ideaCategories.includes(category))) return null;
+    return { prompt, authorName, category };
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}

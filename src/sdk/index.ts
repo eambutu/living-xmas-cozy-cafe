@@ -19,7 +19,8 @@ export {
   pickPaletteForIndex, type QueueTrack,
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
-export { useWorldFeed } from "./useWorldFeed";
+export { useWorldFeed, refreshWorldFeed } from "./useWorldFeed";
+export { submitIdea, type Idea, type Receipt } from "./intake";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";

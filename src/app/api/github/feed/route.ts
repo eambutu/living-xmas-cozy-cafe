@@ -1,8 +1,8 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { parseIssue, parsePull } from "./parse";
+import { feedCache } from "./cache";
 
 const ttl = 60_000;
-let cache: { until: number; result: Promise<WorldFeed> } | undefined;
 
 async function list(path: string, signal = AbortSignal.timeout(5000), publicPath = path) {
   const token = process.env.GITHUB_TOKEN;
@@ -70,6 +70,9 @@ async function load(): Promise<WorldFeed> {
 export async function GET() {
   // Coalesce concurrent visitors and cache failures too, so offline clients
   // cannot turn a rate limit into a retry storm.
-  if (!cache || cache.until <= Date.now()) cache = { until: Date.now() + ttl, result: load() };
-  return Response.json(await cache.result);
+  if (!feedCache.result || feedCache.until <= Date.now()) {
+    feedCache.until = Date.now() + ttl;
+    feedCache.result = load();
+  }
+  return Response.json(await feedCache.result);
 }
