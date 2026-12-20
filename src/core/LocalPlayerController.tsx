@@ -7,8 +7,10 @@ import type { Seat, Vec3 } from "@/sdk/types";
 import { useWorldContext } from "./WorldProvider";
 import { followRoute, walk } from "./floor";
 import { useLookAround } from "./useLookAround";
+import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
 
 const MOVE_SPEED = 4.6;
+const SEATED_PITCH = -0.46;
 const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
 function seatFocus(seat: Seat): Vec3 {
@@ -161,12 +163,20 @@ export function LocalPlayerController() {
     let zoom = seat || (counter && order?.phase === "preparing") ? 0.64 : player.heldItem ? 0.8 : order ? 0.9 : 1;
     let focusX = px;
     let focusZ = pz;
-    if (focus) {
+    if (focus && seat) {
       focusX = focus[0];
       focusZ = focus[2];
       // Fit the near guest as well as the far place setting on narrow screens.
       const span = Math.abs((px - focusX) * Math.cos(baseYaw) - (pz - focusZ) * Math.sin(baseYaw));
-      zoom = Math.max(0.58, (span + 0.72) * camera.projectionMatrix.elements[0] / baseDistance);
+      const fitWidth = (span + 0.72) * camera.projectionMatrix.elements[0];
+      // Keep the table centered. Back up until the ray 88px below the top
+      // clears the nameplate, leaving space for a chat bubble over the sofa.
+      const towardEye = (px - focusX) * Math.sin(baseYaw) + (pz - focusZ) * Math.cos(baseYaw);
+      const aboveTable = seat.height + SEATED_NAMEPLATE_HEIGHT - focus[1];
+      const top = Math.max(0.55, 1 - 2 * 88 / size.height);
+      const upperSlope = Math.tan(-SEATED_PITCH - Math.atan(top / camera.projectionMatrix.elements[5]));
+      const fitHeight = (aboveTable - towardEye * upperSlope) / (Math.tan(-SEATED_PITCH) - upperSlope);
+      zoom = Math.max(0.58, fitWidth / baseDistance, fitHeight / baseDistance);
     } else if (counter) {
       // Frame the actual pickup spot, even from a stool or the far end of
       // the counter. Project the span along the camera's horizontal axis,
@@ -195,7 +205,7 @@ export function LocalPlayerController() {
     let height = 8.4 * depth * zoom + (1 - zoom) * 1.45 + (seat ? 0.28 : 0);
     let targetPitch = activeRoom.slug === "tavern" && aspect > 1 && !seat && !player.heldItem ? -0.368 : -0.395;
     if (focus) {
-      targetPitch = -0.46;
+      targetPitch = SEATED_PITCH;
       height = focus[1] - py - distance * Math.tan(targetPitch);
     } else if (sheet) {
       targetPitch = -0.56;

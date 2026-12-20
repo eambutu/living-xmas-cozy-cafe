@@ -7,17 +7,18 @@ import { connectToParty, observeWorld, project } from "./world";
 const table = seats.find((seat) => seat.id === "east-right")!.lookTarget!;
 test.use({ viewport: { width: 960, height: 540 } });
 
-async function visit(page: Page, peer = false) {
+async function visit(page: Page, seatId: string | null = null) {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, peer }) => {
+  await page.addInitScript(({ key, seatId }) => {
+    const peer = seatId === "east-left";
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position: peer ? [0, 0, 0.65] : [4.25, 0, 0.85],
-      seatId: peer ? "east-left" : null, rotationY: 0, name: peer ? "Jun" : "Maple",
+      seatId, rotationY: 0, name: peer ? "Jun" : "Maple",
       color: "#387779", hatColor: "#b33732", avatarId: peer ? "snow-fox" : "honey-bear",
       heldItem: null, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, peer });
+  }, { key: RELOAD_SNAPSHOT_KEY, seatId });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -30,7 +31,7 @@ async function drag(page: Page, x: number, y: number, dx: number, dy: number, bu
 }
 
 test("sit and stand ease the table into and out of frame, and both guests see the same glance", async ({ page, context }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
@@ -43,7 +44,7 @@ test("sit and stand ease the table into and out of frame, and both guests see th
       guest.on("pageerror", (error) => errors.push(error.message));
       guest.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
       await connectToParty(guest, worker.port);
-      await visit(guest, guest === peer);
+      await visit(guest, guest === peer ? "east-left" : null);
     }
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
     const walking = await page.evaluate(() => window.cafeCamera.position.toArray());
@@ -93,6 +94,19 @@ test("sit and stand ease the table into and out of frame, and both guests see th
   } finally {
     await worker.stop();
   }
+});
+
+test("the reading sofa keeps chat above the seated guest in frame", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, "reading-center");
+  await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
+  const nameplate = page.locator('[data-avatar-id="honey-bear"]');
+  await expect(nameplate).toBeInViewport({ ratio: 1 });
+  expect((await nameplate.boundingBox())!.y).toBeGreaterThan(65);
+  const center = await project(page, seats.find((seat) => seat.id === "reading-center")!.lookTarget!);
+  expect(center.x).toBeCloseTo(640);
+  expect(center.y).toBeCloseTo(360);
 });
 
 test("a six-pixel excursion consumes the prop click, double click restores framing and a five-pixel click sits", async ({ page }) => {

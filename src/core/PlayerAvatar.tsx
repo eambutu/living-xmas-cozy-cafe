@@ -11,6 +11,10 @@ import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { SceneLabels } from "./SceneLabels";
 
+const NAMEPLATE_HEIGHT = 2.68;
+const SEAT_OFFSET = 0.26;
+export const SEATED_NAMEPLATE_HEIGHT = NAMEPLATE_HEIGHT - SEAT_OFFSET;
+
 interface PlayerAvatarProps {
   player: PlayerState;
   isSelf: boolean;
@@ -62,7 +66,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     actor.rotation.y += turn * (1 - Math.exp(-delta * 16));
     if (seat) height.current = seat.height;
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
-    figure.current.position.y = pose * (height.current - 0.26) + Math.sin(pose * Math.PI) * 0.18;
+    figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     figure.current.rotation.y = motion.emote.pose.spin;
     // Drive both local and interpolated guests from actual floor travel.
@@ -129,7 +133,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             portionsLeft={player.portionsLeft}
             item={item}
           />
-          <Html position={[0, 2.68, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
+          <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
             <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
               {bubble && (
                 <div
