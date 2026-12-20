@@ -242,7 +242,9 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
   const character = page.getByRole("region", { name: "Your character" });
   await menu.click();
   await expect(cafe.getByRole("heading", { name: "Cafe menu" })).toHaveCSS("font-family", /Fraunces/);
-  await expect(cafe.getByRole("switch")).toHaveCSS("font-family", /DM Sans/);
+  for (const name of ["Cafe sound", "Browser Notifications"]) {
+    await expect(cafe.getByRole("switch", { name })).toHaveCSS("font-family", /DM Sans/);
+  }
   await expect(cafe.locator("code")).toHaveCSS("font-family", /IBM Plex Mono/);
   const families = await page.evaluate(async () => {
     await document.fonts.ready;

@@ -9,21 +9,135 @@ const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const table = seats.find((seat) => seat.id === "east-right")!.lookTarget!;
 test.use({ viewport: { width: 960, height: 540 } });
 
-async function visit(page: Page, seatId: string | null = null) {
+async function visit(page: Page, seatId: string | null = null, roomSlug = "tavern") {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, seatId }) => {
+  await page.addInitScript(({ key, seatId, roomSlug }) => {
     const peer = seatId === "east-left";
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position: peer ? [0, 0, 0.65] : [4.25, 0, 0.85],
+      roomSlug, position: peer ? [0, 0, 0.65] : [4.25, 0, 0.85],
       seatId, rotationY: 0, name: peer ? "Jun" : "Maple",
       color: "#387779", hatColor: "#b33732", avatarId: peer ? "snow-fox" : "honey-bear",
       heldItem: null, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, seatId });
+  }, { key: RELOAD_SNAPSHOT_KEY, seatId, roomSlug });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
+
+// Measure the rendered projection, independent of camera distance or FOV.
+async function observeZoom(page: Page) {
+  return page.evaluateHandle(() => {
+    const scene = window.cafeScene;
+    const initial = window.cafeCamera.projectionMatrix.elements[5];
+    const samples: number[] = [];
+    const render = scene.onAfterRender;
+    scene.onAfterRender = function (...args) {
+      render.apply(this, args);
+      samples.push(window.cafeCamera.projectionMatrix.elements[5] / initial);
+    };
+    return samples;
+  });
+}
+
+for (const [slug, id] of [["tavern", "east-right"], ["arcade", "bistro-1"], ["basement", "cloud-pod-0"]]) {
+  test(`${slug} wheel zoom stays on the seated target at both limits`, async ({ page }) => {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+    await visit(page, id, slug);
+    await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
+    const room = ALL_ROOMS.find((r) => r.slug === slug)!;
+    const target = room.seats!.find((s) => s.id === id)!.lookTarget!;
+    const eye = await page.evaluate(() => window.cafeCamera.position.toArray());
+    const samples = await observeZoom(page);
+    await page.mouse.move(45, 115);
+    for (const scale of [1.4, 0.6]) {
+      await page.mouse.wheel(0, scale > 1 ? -1600 : 1600);
+      await page.waitForFunction(({ samples, scale }) => Math.abs(samples.at(-1)! - scale) < 0.0001, { samples, scale });
+      const frames = await samples.evaluate((values) => values.splice(0));
+      expect(frames.some((value) => Math.abs(value - 1) > 0.01 && Math.abs(value - 1) < 0.39)).toBe(true);
+      expect(frames.every((value) => value >= 0.5999 && value <= 1.4001)).toBe(true);
+      const center = await project(page, target);
+      expect(center.x).toBeCloseTo(480);
+      expect(center.y).toBeCloseTo(270);
+      // No dolly through a wall, pendant or seat, including oblique desks.
+      const current = await page.evaluate(() => window.cafeCamera.position.toArray());
+      current.forEach((value, i) => expect(value).toBeCloseTo(eye[i], 5));
+      expect(current[0]).toBeGreaterThanOrEqual(room.bounds.minX);
+      expect(current[0]).toBeLessThanOrEqual(room.bounds.maxX);
+    }
+  });
+}
+
+test("a trackpad pinch and drag recenter together on empty scenery", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, "bistro-1", "arcade");
+  const samples = await observeZoom(page);
+  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const prevented = await canvas.evaluate((el) => !el.dispatchEvent(new WheelEvent("wheel", {
+    deltaY: 12, ctrlKey: true, bubbles: true, cancelable: true,
+  })));
+  expect(prevented).toBe(true);
+  await page.waitForFunction((values) => values.at(-1)! < 0.9, samples);
+  await drag(page, 380, 400, 100, 0);
+  await page.waitForFunction(() => window.cafeCamera.rotation.y > 0.08);
+  await page.mouse.dblclick(440, 400);
+  await page.waitForFunction((values) => values.at(-1) === 1 && Math.abs(window.cafeCamera.rotation.y) < 0.001, samples);
+});
+
+test("standing up eases zoom back to neutral and walking ignores zoom inputs", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, "east-right");
+  const samples = await observeZoom(page);
+  // A projected action can move under the pointer as the lens changes.
+  await page.getByRole("button", { name: /Pick up Butter Croissant/ }).hover();
+  await page.mouse.wheel(0, -100);
+  await page.waitForFunction((values) => values.at(-1)! > 1.119, samples);
+  await page.keyboard.press("=");
+  await page.waitForFunction((values) => values.at(-1)! > 1.25, samples);
+  await samples.evaluate((values) => values.splice(0));
+  await page.getByRole("button", { name: /Stand up/ }).click();
+  await page.waitForFunction((values) => values.at(-1) === 1, samples);
+  expect(await samples.evaluate((values) => values.splice(0).some((v) => v > 1.01 && v < 1.11))).toBe(true);
+  await page.mouse.move(45, 115);
+  await page.mouse.wheel(0, 600);
+  await page.keyboard.press("-");
+  await page.keyboard.down("s");
+  await page.mouse.wheel(0, -600);
+  await page.keyboard.press("=");
+  await page.waitForFunction((values) => values.length >= 6, samples);
+  await page.keyboard.up("s");
+  expect(await samples.evaluate((values) => values.every((v) => v === 1))).toBe(true);
+});
+
+test("scrolling the menu and chat or typing shortcuts leaves the seated camera alone", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => socket.onMessage((raw) => {
+    if (JSON.parse(String(raw)).type !== "join") return;
+    const recentChat = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), senderId: "jun", senderName: "Jun", text: "Meet at the east table",
+      position: table, timestamp: Date.now(),
+    }));
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat, roomState: {} }));
+  }));
+  await visit(page, "east-right");
+  const samples = await observeZoom(page);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const menu = page.getByRole("region", { name: "Cafe menu" });
+  await menu.hover();
+  await page.mouse.wheel(0, 350);
+  await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press("=");
+  await page.keyboard.press("Escape");
+  const chat = page.getByLabel("Spatial chat", { exact: true });
+  await chat.click();
+  await chat.press("-");
+  await expect(chat).toHaveValue("-");
+  const history = page.getByRole("log", { name: "Nearby spatial chat" });
+  await history.hover();
+  const bottom = await history.evaluate((el) => el.scrollTop);
+  await page.mouse.wheel(0, -350);
+  await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBeLessThan(bottom);
+  expect(await samples.evaluate((values) => values.length > 0 && values.every((v) => v === 1))).toBe(true);
+});
 
 async function drag(page: Page, x: number, y: number, dx: number, dy: number, button: "left" | "right" = "left") {
   await page.mouse.move(x, y);
@@ -145,6 +259,51 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("two canvas touches zoom at the table without turning or using the walk stick", async ({ page, context }) => {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+    await visit(page, "east-right");
+    const samples = await observeZoom(page);
+    const session = await context.newCDPSession(page);
+    const surface = page.getByTestId("world-canvas").locator(":scope > div").first();
+    await expect(surface).toHaveCSS("touch-action", "none");
+    const pair = (radius: number) => [{ x: 195 - radius, y: 510 }, { x: 195 + radius, y: 510 }];
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(90) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(117) });
+    await page.waitForFunction((values) => Math.abs(values.at(-1)! - 1.3) < 0.002, samples);
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(63) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForFunction((values) => Math.abs(values.at(-1)! - 0.7) < 0.002, samples);
+    const center = await project(page, table);
+    expect(center.x).toBeCloseTo(195);
+    expect(center.y).toBeCloseTo(422);
+    await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
+
+    // Move the first finger before adding the second. A 10% spread from
+    // the new positions must not include the earlier one-finger travel.
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [pair(30)[0]] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [pair(100)[0]] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(100) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(110) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForFunction((values) => Math.abs(values.at(-1)! - 0.77) < 0.001, samples);
+
+    const stick = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
+    const steer = { x: stick.x + 12, y: stick.y + 35 };
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steer] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steer, pair(90)[1]] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [steer, pair(90)[0]] });
+    await expect(page.getByRole("button", { name: /Stand up/ })).toBeHidden();
+    await expect(surface).toHaveCSS("touch-action", "pinch-zoom");
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForFunction((values) => values.at(-1) === 1, samples);
+    await samples.evaluate((values) => values.splice(0));
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(90) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(140) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForFunction((values) => values.length >= 3, samples);
+    expect(await samples.evaluate((values) => values.every((v) => v === 1))).toBe(true);
+  });
+
   test("only empty scenery pans, and walking with the stick recenters", async ({ page, context }) => {
     await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
     await visit(page);
