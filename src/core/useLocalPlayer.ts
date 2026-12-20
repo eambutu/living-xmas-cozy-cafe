@@ -139,9 +139,14 @@ export function useLocalPlayer(
 
   useEffect(() => {
     currentFloor.current = floor;
-    const { seatId } = current.current;
-    if (seatId && !floor.seats.some((seat) => seat.id === seatId)) stand();
-  }, [floor, stand]);
+    const { seatId, position, rotationY } = current.current;
+    if (seatId) {
+      if (!floor.seats.some((seat) => seat.id === seatId)) stand();
+    } else if (!canStand(position, floor)) {
+      // A refreshed module list can bring furniture back around a guest.
+      move(restorePosition(position, floor, spawn), rotationY, null);
+    }
+  }, [floor, move, spawn, stand]);
 
   const setWorking = useCallback((item: InteractableDefinition, working: boolean) => {
     const { workstation, slug, position } = item;

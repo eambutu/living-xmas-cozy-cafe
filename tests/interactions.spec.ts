@@ -282,17 +282,32 @@ for (const width of [1280, 390, 320]) {
 }
 
 test("returning to a tab refreshes disabled modules and closes an active overlay", async ({ page }) => {
+  await page.addInitScript(key => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tavern", position: [-1.1, 0, -0.45], rotationY: 0, name: "Maple",
+      color: "#387779", hatColor: "#97435a", avatarId: "honey-bear", savedAt: Date.now(),
+    }));
+  }, RELOAD_SNAPSHOT_KEY);
   let disabled: string[] = [];
   await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled } }));
+  async function refresh(slugs: string[]) {
+    disabled = slugs;
+    const response = page.waitForResponse("**/api/kill-switch");
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(await (await response).json()).toEqual({ disabled });
+  }
   await page.goto("/?open=cafe-cat");
   await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible();
   const catMounted = () => page.evaluate(() => !!window.cafeScene?.getObjectByName("interactable:cafe-cat"));
-  await expect.poll(catMounted).toBe(true);
-  disabled = ["cafe-cat"];
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect(page.locator('[data-overlay="cafe-cat"]')).toHaveCount(0);
-  await expect.poll(catMounted).toBe(false);
-  disabled = [];
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect.poll(catMounted).toBe(true);
+  await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
+  await refresh(["cafe-cat"]);
+  await expect(page.locator('[data-overlay="cafe-cat"]')).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(catMounted, { timeout: 15_000 }).toBe(false);
+  // Walk into the empty cushion space, then re-enable the cat.
+  await page.keyboard.down("a");
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -1.8);
+  await page.keyboard.up("a");
+  await refresh([]);
+  await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -0.1);
 });
