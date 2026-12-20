@@ -5,7 +5,7 @@ import { candleTargets, type CandleTarget } from "./candleTargets";
 import type { CandleState } from "../../party/candles";
 import { SEAT_REACH } from "./floor";
 import { alcove, origin } from "@/content/rooms/tavern/layout";
-import { machineAngle } from "@/content/interactables/bar-counter/layout";
+import { machineAngle, workstation } from "@/content/interactables/bar-counter/layout";
 
 export type Target = {
   id: string;
@@ -123,8 +123,9 @@ export function interactionTargets(
       });
       add({
         kind: "station", id: "pastry-cupboard", section: "cupboard", position: cupboard,
-        // Leave headroom for the glass door to swing out over the rail.
-        spot: [cupboard[0], 0, cupboard[2] + 1.8],
+        // Keep the barista on shift in the aisle. Guests need clearance
+        // on the opposite side for the glass door to swing over the rail.
+        spot: [cupboard[0], 0, cupboard[2] + (player.role === "bartender" ? workstation.z : 1.8)],
         label: direct && !drink ? "Taking · " + direct.item : "Take pastry",
         nearby: Math.hypot(x - cupboard[0], z - cupboard[2]) <= 2.45,
       });
