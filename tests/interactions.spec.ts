@@ -129,7 +129,7 @@ test("the empty table spot keeps its halo through a sip and a walk out of reach"
   expect(await haloId()).toBe(initial);
 });
 
-test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({ page }) => {
+test("slash focuses chat without typing and the Cinnamon overlay keeps focus", async ({ page }) => {
   const world = await visit(page, [-0.9, 0, -0.53]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   await expect(pet).toHaveAttribute("aria-keyshortcuts", "E");
@@ -137,10 +137,21 @@ test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({
   await expect(page.getByRole("button", { name: /Pet Cinnamon/ })).toHaveCount(1);
   await page.screenshot({ path: "smoke-screenshots/cinnamon.png" });
   const chat = page.getByLabel("Spatial chat");
-  await chat.pressSequentially("coffee");
-  await expect(chat).toHaveValue("coffee");
+  await expect(chat).toHaveAttribute("placeholder", "Press / to chat…");
+  await page.keyboard.press("/");
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("");
+  await page.keyboard.type("coffee");
+  await page.keyboard.press("/");
+  await expect(chat).toHaveValue("coffee/");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("/");
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("coffee/");
   await pet.click();
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(chat).not.toBeFocused();
 });
 
 test("click a distant stool, sip cocoa and stand with Space while E belongs to the counter", async ({ page }) => {
@@ -169,6 +180,8 @@ test("click a distant stool, sip cocoa and stand with Space while E belongs to t
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
   await menu.blur();
+  await page.keyboard.press("/");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Space");
   await expect(stand).toBeVisible();
   await page.keyboard.press("Escape");

@@ -162,6 +162,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
               <dt>B</dt><dd>Open nearby object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
               <dt>Space</dt><dd>Stand up</dd>
+              <dt>/</dt><dd>Focus chat</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>
@@ -204,6 +205,7 @@ export function HudOverlay(props: StyleControl) {
   const { updateNotice, dismissUpdate } = useLiveVersion();
 
   const [chatInput, setChatInput] = useState("");
+  const chatField = useRef<HTMLInputElement>(null);
   const chatLog = useRef<HTMLDivElement>(null);
   const lastMessage = spatialChat.at(-1)?.id;
   function showLatest() {
@@ -331,7 +333,7 @@ export function HudOverlay(props: StyleControl) {
       </div>
 
       <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)]">
-        <PlayerActions />
+        <PlayerActions chatField={chatField} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
         <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] ${overlayOpen ? "" : "sm:pointer-coarse:ml-20"}`}>
           {spatialChat.length > 0 && (
@@ -369,17 +371,19 @@ export function HudOverlay(props: StyleControl) {
           >
             <EmoteBar key={activeRoom.slug} />
             <input
+              ref={chatField}
               type="text"
               aria-label="Spatial chat"
+              aria-keyshortcuts="/"
               onFocus={showLatest}
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               maxLength={180}
-              placeholder="Spatial chat…"
-              className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-[#866a52] focus:outline-none @max-[14rem]:placeholder:text-transparent"
+              placeholder="Press / to chat…"
+              className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
             />
             {!chatInput && (
-              <span aria-hidden="true" className="pointer-events-none absolute left-12 text-sm text-[#866a52] peer-focus:hidden @min-[14rem]:hidden">
+              <span aria-hidden="true" className="pointer-events-none absolute left-12 text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
                 Chat
               </span>
             )}
