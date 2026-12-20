@@ -1,7 +1,8 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 
-export type Sound = "tap" | "mention" | "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite"
-  | "blow" | "brass" | "light" | "stoke" | "switchOn" | "switchOff";
+export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff";
+export type Sound = CozySound | "arrival" | "chat" | "door" | "brew" | "cupboard" | "serve" | "pickup" | "plate" | "sit" | "stand" | "sip" | "bite"
+  | "blow" | "light" | "stoke" | "tap" | "mention";
 
 // Bake the embers and irregular bursts into one reusable loop, without
 // per-crackle timers or nodes.
@@ -199,6 +200,14 @@ export function createSoundEffects() {
 
     try {
       switch (kind) {
+        case "coin":
+          note(784, 0, 0.09, 0.014);
+          note(1175, 0.065, 0.18, 0.012);
+          break;
+        case "wood":
+          rustle(1140, 0, 0.056, 0.036, 0.002);
+          note(336, 0, 0.092, 0.012, 164);
+          break;
         case "switchOn":
         case "switchOff": {
           // Spring release, then the lever hits the stop and the brass rings.

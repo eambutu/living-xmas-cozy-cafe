@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
-import type { ClientMessage } from "../party/protocol";
+import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
@@ -150,7 +150,7 @@ test("world guests, private delivery, unread badges and walks across and within 
     }
     await panel(page).getByRole("button", { name: /Guests/ }).click();
     await locate();
-    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
     await checkArrival();
     await expect(pill(jun)).toHaveAccessibleName(/3 guests in world/);
     await page.getByRole("button", { name: "Menu", exact: true }).click();

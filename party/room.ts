@@ -6,7 +6,7 @@ import {
   type WSMessage,
 } from "partyserver";
 import { resolveMentions } from "./mentions";
-import { ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE, TAP_COOLDOWN_MS } from "./protocol";
+import { PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE, TAP_COOLDOWN_MS } from "./protocol";
 import type {
   ClientMessage,
   HeadLook,
@@ -36,7 +36,6 @@ const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
 const DM_INBOX_INTERVAL_MS = 250;
 const DM_INBOX_BURST = 4;
-const PROP_COOLDOWN_MS = 800;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
@@ -836,10 +835,9 @@ export class CozyRoomServer extends Server<Env> {
       }
 
       case "ns_state_set": {
-        if (this.name === "tavern" && msg.namespace === "tavern") {
-          if (msg.key === "candles") return;
-          if (msg.key === "overheadLightsOn" && (!this.players.has(sender.id) || typeof msg.value !== "boolean")) return;
-        }
+        if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "candles") return;
+        const overhead = msg.namespace === this.name && msg.key === "overheadLightsOn";
+        if (overhead && (!this.players.has(sender.id) || typeof msg.value !== "boolean")) return;
         if (!this.checkEventRateLimit(sender.id)) return;
         if (
           typeof msg.namespace !== "string" ||
@@ -904,7 +902,7 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
-        if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "overheadLightsOn") {
+        if (overhead) {
           const on = bucket.overheadLightsOn !== false;
           if (msg.value === on || !this.takeCooldown("light-switch")) return;
         }

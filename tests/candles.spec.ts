@@ -49,6 +49,9 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
   try {
+    // Keep both visits at the same resolution so software WebGL renders
+    // enough frames to observe the brief overlap of the two flames.
+    await page.setViewportSize({ width: 900, height: 540 });
     await visit(page, worker.port);
     const world = page.getByTestId("world-canvas");
     const canvas = world.locator("canvas");
@@ -104,7 +107,6 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     const menu = page.getByRole("button", { name: "Menu", exact: true });
     await menu.click();
     await page.getByRole("switch", { name: "Notification chimes" }).click();
-    await page.setViewportSize({ width: 900, height: 540 });
     await page.reload();
     // Wait for the live room and the projected shortcut after reloading.
     await expect(page.getByTitle("Connected to PartyKit")).toBeVisible({ timeout: 15_000 });
