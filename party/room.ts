@@ -436,8 +436,12 @@ export class CozyRoomServer extends Server<Env> {
         }
         bucket[key] = value;
       }
-      for (let i = 0; i < stale.length; i += 128) {
-        await this.ctx.storage.delete(stale.slice(i, i + 128));
+      try {
+        for (let i = 0; i < stale.length; i += 128) {
+          await this.ctx.storage.delete(stale.slice(i, i + 128));
+        }
+      } catch {
+        // Stale keys stay out of memory; the next start retries the cleanup.
       }
     } catch {
       this.roomState.clear();
