@@ -1,0 +1,3 @@
+.a\" { color: red; }
+@plugin "../../../../scripts/exfiltrate.js";
+.b\" { color: red; }
