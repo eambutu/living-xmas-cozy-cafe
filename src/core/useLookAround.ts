@@ -1,0 +1,90 @@
+import { useEffect, useMemo } from "react";
+import { useThree } from "@react-three/fiber";
+import { Vector2 } from "three";
+
+// The canvas receives pointerdown before Fiber bubbles it through the scene.
+// Remember mesh hits so touch pans and double clicks start on empty scenery.
+export const propPresses = new WeakSet<PointerEvent>();
+
+export function useLookAround(disabled: boolean) {
+  const canvas = useThree((state) => state.gl.domElement);
+  const pan = useMemo(() => new Vector2(), []);
+
+  useEffect(() => {
+    if (disabled) return;
+    let press: PointerEvent | undefined;
+    let dragged = false;
+    let empty = false;
+    const start = new Vector2();
+    const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
+    function cancel() {
+      if (press && canvas.hasPointerCapture(press.pointerId)) canvas.releasePointerCapture(press.pointerId);
+      press = undefined;
+    }
+    function down(event: PointerEvent) {
+      if (!event.isPrimary) {
+        cancel();
+        return;
+      }
+      if (event.target !== canvas || (event.button !== 0 && event.button !== 2)) return;
+      empty = false;
+      dragged = false;
+      if (menuOpen()) return;
+      press = event;
+      start.copy(pan);
+      canvas.setPointerCapture(event.pointerId);
+    }
+    function move(event: PointerEvent) {
+      if (!press || event.pointerId !== press.pointerId) return;
+      const dx = event.clientX - press.clientX;
+      const dy = event.clientY - press.clientY;
+      if (!dragged && Math.hypot(dx, dy) < 6) return;
+      dragged = true;
+      if (press.pointerType === "touch" && propPresses.has(press)) return;
+      if (menuOpen()) return cancel();
+      // Drag the scenery under the pointer. Scale travel with the viewport.
+      pan.set(start.x - dx / (canvas.clientWidth * 0.52), start.y - dy / (canvas.clientHeight * 0.55))
+        .clampScalar(-1, 1);
+    }
+    function up(event: PointerEvent) {
+      if (!press || event.pointerId !== press.pointerId) return;
+      move(event);
+      empty = !!press && !propPresses.has(press);
+      press = undefined;
+    }
+    function click(event: MouseEvent) {
+      // A drag can end back on the original prop, with zero final delta.
+      if (dragged) event.stopPropagation();
+    }
+    function recenter(event: MouseEvent) {
+      if (empty && !dragged && !menuOpen()) {
+        pan.set(0, 0);
+        event.preventDefault();
+      }
+    }
+    function context(event: MouseEvent) {
+      if (!menuOpen()) event.preventDefault();
+    }
+    window.addEventListener("pointerdown", down, true);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("lostpointercapture", cancel);
+    canvas.addEventListener("click", click, true);
+    canvas.addEventListener("dblclick", recenter);
+    canvas.addEventListener("contextmenu", context);
+    window.addEventListener("blur", cancel);
+    return () => {
+      cancel();
+      window.removeEventListener("pointerdown", down, true);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("lostpointercapture", cancel);
+      canvas.removeEventListener("click", click, true);
+      canvas.removeEventListener("dblclick", recenter);
+      canvas.removeEventListener("contextmenu", context);
+      window.removeEventListener("blur", cancel);
+    };
+  }, [canvas, disabled, pan]);
+
+  return pan;
+}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClientMessage, PlayerState, ProfilePatch, Vec3 } from "../../party/protocol";
+import { headLook } from "../../party/protocol";
 import type { Consumable, InteractableDefinition, Seat } from "@/sdk/types";
 import { canStand, restorePosition, type Floor } from "./floor";
 import { saveReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
@@ -37,6 +38,7 @@ export function useLocalPlayer(
   const lastStanding = useRef(spawn);
   const approach = useRef<{ slug: string; position: Vec3 } | null>(null);
   const lastMoveSent = useRef(0);
+  const lastLookSent = useRef(0);
   const patchLocal = useCallback((patch: Partial<PlayerState>) => {
     current.current = { ...current.current, ...patch };
     setPlayer(current.current);
@@ -56,6 +58,7 @@ export function useLocalPlayer(
     const snapshot = saved?.snapshot;
     lastStanding.current = saved ? restorePosition(saved.snapshot.position, saved.floor, destination) : destination;
     lastMoveSent.current = 0;
+    lastLookSent.current = 0;
     approach.current = null;
     const seat = snapshot?.seatId && saved?.floor.seats.find(({ id }) => id === snapshot.seatId);
     patchLocal({
@@ -63,6 +66,8 @@ export function useLocalPlayer(
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? 0,
       seatId: seat ? seat.id : null,
+      headYaw: 0,
+      headPitch: 0,
       role: snapshot?.role ?? null,
       order: null,
     });
@@ -98,6 +103,19 @@ export function useLocalPlayer(
       send({ type: "move", position, rotationY, seatId });
       lastMoveSent.current = now;
     }
+  }, [patchLocal, send]);
+
+  // Poll from the render loop so the final pose (including a return to
+  // neutral) is sent even when the pointer stops inside the throttle window.
+  const lookAround = useCallback((yaw: number, pitch: number) => {
+    const now = performance.now();
+    if (now - lastLookSent.current < 100) return;
+    const look = headLook(yaw, pitch);
+    const { headYaw = 0, headPitch = 0 } = current.current;
+    if (look.headYaw === headYaw && look.headPitch === headPitch) return;
+    patchLocal(look);
+    send({ type: "look", ...look });
+    lastLookSent.current = now;
   }, [patchLocal, send]);
 
   const sit = useCallback((seat: Seat) => {
@@ -182,8 +200,10 @@ export function useLocalPlayer(
     // cup would appear to other guests as an extra sip on arrival.
     send({ type: "join", name, avatarId, outfit, color, hatColor, position: lastStanding.current, rotationY, heldItem, portionsLeft, role });
     if (seatId) send({ type: "move", position, rotationY, seatId });
+    const { headYaw = 0, headPitch = 0 } = current.current;
+    if (headYaw || headPitch) send({ type: "look", headYaw, headPitch });
     if (order) send({ type: "update_profile", order });
   }, [send]);
 
-  return { player, current, patchLocal, resetRoom, reload, move, sit, stand, setWorking, taste, tasting, updateProfile, join };
+  return { player, current, patchLocal, resetRoom, reload, move, lookAround, sit, stand, setWorking, taste, tasting, updateProfile, join };
 }

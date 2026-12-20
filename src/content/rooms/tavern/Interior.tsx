@@ -203,6 +203,16 @@ function mapBricks(geometry: THREE.ShapeGeometry) {
   }
 }
 
+// Continue the open-front set beyond the widest oblique views. Keep the
+// original texel density and light pool in the playable part of the room.
+function extendFloor({ attributes: { uv } }: THREE.PlaneGeometry) {
+  for (let i = 0; i < uv.count; i++) uv.setY(i, 1 + (uv.getY(i) - 1) * 5);
+}
+
+function extendWall({ attributes: { uv } }: THREE.PlaneGeometry) {
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 5);
+}
+
 export function Interior() {
   const style = useCafeStyle();
   const morning = style === "morning";
@@ -210,17 +220,17 @@ export function Interior() {
   const wall = morning ? "#fff9ed" : holiday ? "#ca8366" : "#f5c9b1";
   const wood = usePainting(parquet);
   const brick = usePainting(bricks);
-  const back = useMemo(() => rearWall(16, 8), []);
+  const back = useMemo(() => rearWall(16, 40), []);
   const surround = useMemo(() => rearWall(160, 32, -32), []);
   return (
     <>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
-        <planeGeometry args={[18, 18]} />
-        <meshStandardMaterial map={wood} color={morning ? "#fffefa" : holiday ? "#a67568" : "#ca9a86"} roughness={0.74} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 38]} receiveShadow>
+        <planeGeometry args={[18, 90]} onUpdate={extendFloor} />
+        <meshStandardMaterial map={wood} map-wrapT={THREE.MirroredRepeatWrapping} color={morning ? "#fffefa" : holiday ? "#a67568" : "#ca9a86"} roughness={0.74} />
       </mesh>
       <mesh position={[0, 0, -7]} receiveShadow>
         <shapeGeometry args={[back]} onUpdate={mapBricks} />
-        <meshStandardMaterial map={brick} color={wall} />
+        <meshStandardMaterial map={brick} map-wrapS={THREE.RepeatWrapping} map-wrapT={THREE.RepeatWrapping} color={wall} />
       </mesh>
       {/* Preserve the room background beyond the walls at high and oblique camera angles. */}
       <mesh position={[0, 0, -7.01]}>
@@ -228,8 +238,8 @@ export function Interior() {
         <meshBasicMaterial color="#633826" />
       </mesh>
       {[-1, 1].map((sign) => (
-        <mesh key={sign} position={[sign * 8, 4, 3]} rotation={[0, (-sign * Math.PI) / 2, 0]} receiveShadow>
-          <planeGeometry args={[20, 8]} />
+        <mesh key={sign} position={[sign * 8, 20, 43]} rotation={[0, (-sign * Math.PI) / 2, 0]} receiveShadow>
+          <planeGeometry args={[100, 40]} onUpdate={extendWall} />
           <meshStandardMaterial map={brick} color={wall} />
         </mesh>
       ))}

@@ -158,6 +158,8 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
             <MenuRule>Controls</MenuRule>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px] leading-5 [&_dt]:font-bold [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
+              <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
+              <dt>Double-click</dt><dd>Recenter on empty scenery</dd>
               <dt>E / B</dt><dd>Use highlighted target / open object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>

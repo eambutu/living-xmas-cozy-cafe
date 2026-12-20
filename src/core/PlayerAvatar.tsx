@@ -27,7 +27,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const start = useRef(player.position);
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [motion] = useState<Motion>(() => ({
-    phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, emote: new EmoteMotion(),
+    phase: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const { subscribeNamespaceEvent } = useWorldContext();
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
@@ -71,6 +71,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const speed = travel / Math.max(0.001, Math.min(delta, 0.075));
     const step = Math.floor(motion.phase / Math.PI);
     motion.sit = pose;
+    const gazeDelta = Math.min(delta, 0.12);
+    motion.headYaw = THREE.MathUtils.damp(motion.headYaw, THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
+    motion.headPitch = THREE.MathUtils.damp(motion.headPitch, THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
     motion.phase += travel * Math.PI / 0.96;
     motion.walk = THREE.MathUtils.damp(motion.walk, THREE.MathUtils.smoothstep(speed, 0.1, 3.5), 16, delta);
     motion.bank = THREE.MathUtils.damp(motion.bank, THREE.MathUtils.clamp(turn, -1, 1) * motion.walk, 12, delta);

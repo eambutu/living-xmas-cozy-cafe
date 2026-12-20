@@ -3,15 +3,25 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import type { Seat, Vec3 } from "@/sdk/types";
 import { useWorldContext } from "./WorldProvider";
 import { followRoute, walk } from "./floor";
+import { useLookAround } from "./useLookAround";
 
 const MOVE_SPEED = 4.6;
 const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
+function seatFocus(seat: Seat): Vec3 {
+  return seat.lookTarget ?? [
+    seat.x + Math.sin(seat.rotationY) * 1.4,
+    seat.height + 0.3,
+    seat.z + Math.cos(seat.rotationY) * 1.4,
+  ];
+}
+
 export function LocalPlayerController() {
   const {
-    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, stand, consumables,
+    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, stand, consumables,
     activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact,
   } = useWorldContext();
   const { camera, size } = useThree();
@@ -25,7 +35,10 @@ export function LocalPlayerController() {
   const viewAngle = useRef(0);
   const pitch = useRef(0);
   const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
+  const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
+  const look = useLookAround(paused);
+  const previousSeat = useRef(seat);
 
   useEffect(() => {
     const stop = () => {
@@ -134,18 +147,27 @@ export function LocalPlayerController() {
     );
     // The first frame belongs entirely to this room, including its pitch,
     // zoom and any restored seat. Only smooth subsequent movement.
-    const ease = firstFrame.current ? 1 : 1 - Math.exp(-delta * 6);
+    const ease = firstFrame.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.12) * 6);
     firstFrame.current = false;
     const stationAngle = station ? (section === "machine" ? 0.68 : -0.82) : 0;
-    const yaw = THREE.MathUtils.lerp(viewAngle.current, seat?.viewAngle ?? stationAngle, ease);
-    viewAngle.current = yaw;
+    if (trip || steering || counter || paused || seat !== previousSeat.current) look.set(0, 0);
+    previousSeat.current = seat;
+    const baseYaw = station ? stationAngle : seat?.viewAngle ?? 0;
+    const yaw = THREE.MathUtils.clamp(baseYaw - look.x * 0.56, -1.15, 1.15);
     const aspect = size.width / size.height;
     const depth = THREE.MathUtils.clamp(1.78 / aspect, 0.94, 1.2);
     const baseDistance = 14.65 * depth;
+    const focus = !counter && !paused ? seatedFocus : undefined;
     let zoom = seat || (counter && order?.phase === "preparing") ? 0.64 : player.heldItem ? 0.8 : order ? 0.9 : 1;
     let focusX = px;
     let focusZ = pz;
-    if (counter) {
+    if (focus) {
+      focusX = focus[0];
+      focusZ = focus[2];
+      // Fit the near guest as well as the far place setting on narrow screens.
+      const span = Math.abs((px - focusX) * Math.cos(baseYaw) - (pz - focusZ) * Math.sin(baseYaw));
+      zoom = Math.max(0.58, (span + 0.72) * camera.projectionMatrix.elements[0] / baseDistance);
+    } else if (counter) {
       // Frame the actual pickup spot, even from a stool or the far end of
       // the counter. Project the span along the camera's horizontal axis,
       // allowing one meter on either side for the bear and the tipping pot.
@@ -161,7 +183,7 @@ export function LocalPlayerController() {
       zoom = Math.max(zoom, fitDistance / baseDistance, fitHeight);
     }
     const centerX = (floor.bounds.minX + floor.bounds.maxX) / 2;
-    const offset = counter ? 0 : THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
+    const offset = counter || focus ? 0 : THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
     const distance = baseDistance * zoom;
     // Pan toward the room center to make space for the side panel without
     // moving the camera outside the wall. On phones, look above the sheet.
@@ -170,9 +192,12 @@ export function LocalPlayerController() {
     const pan = activeInteractableSlug && !sheet
       ? (panelOnLeft ? -1 : 1) * distance * 0.26 * panelWidth / size.height
       : -offset * zoom;
-    const height = 8.4 * depth * zoom + (1 - zoom) * 1.45 + (seat ? 0.28 : 0);
+    let height = 8.4 * depth * zoom + (1 - zoom) * 1.45 + (seat ? 0.28 : 0);
     let targetPitch = activeRoom.slug === "tavern" && aspect > 1 && !seat && !player.heldItem ? -0.368 : -0.395;
-    if (sheet) {
+    if (focus) {
+      targetPitch = -0.46;
+      height = focus[1] - py - distance * Math.tan(targetPitch);
+    } else if (sheet) {
       targetPitch = -0.56;
     } else if (counter) {
       targetPitch = size.height <= 500 ? -0.44 : -0.46;
@@ -184,21 +209,43 @@ export function LocalPlayerController() {
       const angle = Math.atan((2 * bottom - 1) / camera.projectionMatrix.elements[5]);
       targetPitch = Math.min(targetPitch, angle - Math.atan2(height, distance));
     }
-    pitch.current = THREE.MathUtils.lerp(pitch.current, targetPitch, ease);
+    // Pan in the neutral view's axes, so a second drag doesn't rotate the
+    // displacement from the first. Tilt slightly as we move across the floor.
+    const { minX, maxX, minZ, maxZ } = floor.bounds;
+    const right = look.x * (maxX - minX) * 0.45;
+    const front = look.y * (maxZ - minZ) * 0.36;
+    const aimX = focusX + right * Math.cos(baseYaw) + front * Math.sin(baseYaw);
+    const aimZ = focusZ - right * Math.sin(baseYaw) + front * Math.cos(baseYaw);
+    pitch.current = THREE.MathUtils.lerp(pitch.current, targetPitch - look.y * 0.085, ease);
     camTarget.set(
-      focusX + pan * Math.cos(yaw),
+      THREE.MathUtils.clamp(aimX + pan * Math.cos(yaw), minX, maxX),
       py + height,
-      focusZ - pan * Math.sin(yaw),
+      THREE.MathUtils.clamp(aimZ - pan * Math.sin(yaw), minZ, maxZ),
     );
+    // Resolve the gaze in body space. Standing guests look straight ahead
+    // until they pan. Keep a forward component even for a glance behind.
+    const sin = Math.sin(player.rotationY);
+    const cos = Math.cos(player.rotationY);
+    const dxLook = focus ? camTarget.x - px : sin * 1.4 + aimX - focusX;
+    const dzLook = focus ? camTarget.z - pz : cos * 1.4 + aimZ - focusZ;
+    const lateral = dxLook * cos - dzLook * sin;
+    const forward = dxLook * sin + dzLook * cos;
+    const turn = Math.atan2(lateral, Math.max(0.8, forward));
+    lookAround(THREE.MathUtils.radToDeg(turn), (seat ? 8 : 0) + look.y * 30);
     // Dampen the pivot and orbit radius separately from the yaw.
     pivot.lerp(camTarget, ease);
     radius.current = THREE.MathUtils.lerp(radius.current, distance, ease);
+    // Constrain the eye as well as the focus, including every intermediate
+    // pose of the orbit. Solve for yaw to keep the optical axis on the pivot.
+    const minYaw = Math.asin(Math.max(-1, (minX - pivot.x) / radius.current));
+    const maxYaw = Math.asin(Math.min(1, (maxX - pivot.x) / radius.current));
+    viewAngle.current = THREE.MathUtils.clamp(THREE.MathUtils.lerp(viewAngle.current, yaw, ease), minYaw, maxYaw);
     camera.position.set(
-      pivot.x + radius.current * Math.sin(yaw),
+      pivot.x + radius.current * Math.sin(viewAngle.current),
       pivot.y,
-      pivot.z + radius.current * Math.cos(yaw),
+      pivot.z + radius.current * Math.cos(viewAngle.current),
     );
-    camera.rotation.set(pitch.current, yaw, 0, "YXZ");
+    camera.rotation.set(pitch.current, viewAngle.current, 0, "YXZ");
   }, -1);
 
   return null;

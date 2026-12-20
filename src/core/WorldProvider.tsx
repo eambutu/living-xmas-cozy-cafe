@@ -131,6 +131,7 @@ export interface WorldContextValue {
   localPlayer: React.RefObject<PlayerState>;
   walkInput: React.RefObject<{ x: number; z: number }>;
   moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
+  lookAround: (yaw: number, pitch: number) => void;
   targets: Target[];
   primary: Target | null;
   hint: Target | null;
@@ -270,7 +271,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const {
     player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
-    reload, sit, stand, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join,
+    reload, sit, stand, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
@@ -492,6 +493,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset);
           setHearth({ ...msg.hearth, stokedAt });
           sounds.current?.play("stoke", now - stokedAt);
+          break;
+        }
+        case "look": {
+          const player = present.get(msg.id);
+          if (!player) break;
+          const next = { ...player, headYaw: msg.headYaw, headPitch: msg.headPitch };
+          present.set(msg.id, next);
+          setOthers((prev) => ({ ...prev, [msg.id]: next }));
           break;
         }
         case "player_joined":
@@ -846,6 +855,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     walkInput,
     localPlayer,
     moveLocalPlayer,
+    lookAround,
     targets,
     primary,
     hint,

@@ -13,6 +13,7 @@ import type {
   SpatialChatMessage,
   Vec3,
 } from "./protocol";
+import { headLook } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
@@ -395,6 +396,16 @@ export class CozyRoomServer extends Server<Env> {
         };
         this.players.set(sender.id, player);
         this.broadcastMessage({ type: "player_joined", player });
+        break;
+      }
+
+      case "look": {
+        const player = this.players.get(sender.id);
+        if (!player || !Number.isFinite(msg.headYaw) || !Number.isFinite(msg.headPitch) ||
+            !this.checkEventRateLimit(sender.id)) return;
+        const look = headLook(msg.headYaw, msg.headPitch);
+        Object.assign(player, look);
+        this.broadcastMessage({ type: "look", id: sender.id, ...look }, [sender.id]);
         break;
       }
 

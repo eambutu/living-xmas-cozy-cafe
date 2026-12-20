@@ -7,6 +7,7 @@ import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/content/rooms/tavern/model";
 import { useWorldContext } from "./WorldProvider";
 import type { Target } from "./interactions";
+import { propPresses } from "./useLookAround";
 
 // One shared, unlit decal. A narrow brass rim sits inside a soft falloff.
 function paintHalo() {
@@ -100,6 +101,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         key={id}
         position={position}
         rotation={[0, rotation, 0]}
+        onPointerDown={(e) => propPresses.add(e.nativeEvent)}
         onPointerMove={(e) => {
           if (paused || e.pointerType !== "mouse" || e.nativeEvent.target !== canvas) return;
           e.stopPropagation();
@@ -108,7 +110,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         onPointerOut={() => leave(id)}
         onClick={(e) => {
           e.stopPropagation();
-          if (paused || e.nativeEvent.target !== canvas || e.delta > 5) return;
+          if (paused || e.nativeEvent.target !== canvas) return;
           if (hint) {
             autoWalk.current = null;
             promote(id);
