@@ -1,0 +1,60 @@
+name: Auto-Triage Issues
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      # Safe: on `issues` events, actions/checkout checks out the default branch
+      # (main), never untrusted fork or PR code.
+      - uses: actions/checkout@v7
+
+      - name: Infer and apply triage labels
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const path = require("node:path");
+            const { pathToFileURL } = require("node:url");
+            const { inferIssueLabels } = await import(
+              pathToFileURL(path.resolve("scripts/triage-issue-labels.mjs")).href
+            );
+
+            const issue = context.payload.issue;
+            if (!issue || issue.pull_request) {
+              core.info("Not a standalone issue — skipping.");
+              return;
+            }
+
+            const labelsToAdd = inferIssueLabels({
+              title: issue.title ?? "",
+              body: issue.body ?? "",
+              existingLabels: issue.labels ?? [],
+            });
+
+            if (labelsToAdd.length === 0) {
+              core.info(
+                `Issue #${issue.number} already has roadmap, status, and area labels — nothing to add.`,
+              );
+              return;
+            }
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              labels: labelsToAdd,
+            });
+            core.info(
+              `Applied labels to issue #${issue.number}: ${labelsToAdd.join(", ")}`,
+            );

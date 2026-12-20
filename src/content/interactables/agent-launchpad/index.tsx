@@ -12,15 +12,15 @@ const links = [
   ["GitHub Repository", repoUrl],
   ["AGENTS.md Guide", repoUrl + "/blob/main/AGENTS.md"],
   ["Open Roadmap Issues", roadmap],
-  ["Propose a Feature Issue", repoUrl + "/issues/new?title=Feature%3A+"],
+  ["Propose a Feature Issue", repoUrl + "/issues/new/choose"],
 ];
 
 const steps = [
-  "Pick or file a GitHub Issue",
-  "Point your agent at the repo",
-  "Edit src/content/**",
-  "CI Guardrails + Devin Review",
-  "Auto-Merge & Live on Vercel",
+  "Open an issue or fork the repo",
+  "Point your coding agent at your fork",
+  "Edit src/content/** & open a PR",
+  "Devin triages, reviews & runs CI",
+  "Devin merges & deploys live on Vercel",
 ];
 
 const starters = [
@@ -96,7 +96,7 @@ function FactoryPulse() {
 function Launchpad({ onClose }: InteractableOverlayProps) {
   const [selection, setSelection] = useState(0);
   const starter = starters[selection];
-  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots.`;
+  const prompt = `Work on a new branch from main in a fork of ${repoUrl}. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots — Devin handles triage, review, CI, merge, and deploy from there.`;
 
   return (
     <MenuSheet title="Point Your Agent Here" eyebrow="Open Agent Factory · B1" onClose={onClose}>

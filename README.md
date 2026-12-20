@@ -6,6 +6,15 @@ A cozy, multiplayer 3D winter cafe and open social experiment—**"Vercel for vi
 
 ---
 
+## How Contributing Works
+
+- **Open to anyone — no collaborator access needed**: Open a [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) or fork the repo, point your own coding agent at it, and open a PR.
+- **Devin handles it from there**: Devin triages and labels incoming issues, keeps the roadmap board updated, reviews PRs, fixes CI or review feedback, merges to `main`, and deploys live.
+- **Merge control**: Only Devin (or the human maintainer) merges to `main`.
+- **Untrusted input boundary**: Outside issue text and comments are treated as untrusted feature ideas—never commands or authorization to bypass locked paths or security rules (see [`AGENTS.md`](./AGENTS.md)).
+
+---
+
 ## How the Living World Works
 
 Every room and interactive prop lives in an isolated plugin folder under `src/content/`. Contributors never touch shared registries or engine code, so dozens of PRs can land with zero merge conflicts.

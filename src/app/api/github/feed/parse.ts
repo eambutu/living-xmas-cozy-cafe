@@ -84,6 +84,9 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (!item) return [];
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
+  // Untriaged community proposals stay off the public roadmap until a
+  // maintainer or Devin reviews them and removes `status:triage` / `intake`.
+  if (labels.includes("status:triage") || labels.includes("intake")) return [];
   // A new proposal only joins the public roadmap once it has been triaged.
   if (!area && !labels.includes("roadmap")) return [];
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];

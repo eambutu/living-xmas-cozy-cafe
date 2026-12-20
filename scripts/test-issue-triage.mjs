@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// Unit tests for scripts/triage-issue-labels.mjs plus structural/security
+// validation of .github/workflows/issue-triage.yml and .github/ISSUE_TEMPLATE/*.yml.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  ALLOWED_LABELS,
+  extractFormSection,
+  inferAreaLabel,
+  inferIssueLabels,
+} from "./triage-issue-labels.mjs";
+
+const ROOT = process.cwd();
+let passed = 0;
+
+function run(name, fn) {
+  fn();
+  passed++;
+}
+
+run("extractFormSection parses GitHub issue form headings and ignores _No response_", () => {
+  const body = [
+    "### Area",
+    "",
+    "Rooms (area:rooms)",
+    "",
+    "### What and why",
+    "",
+    "Add a greenhouse off the tavern.",
+    "",
+    "### Acceptance criteria",
+    "",
+    "_No response_",
+  ].join("\n");
+
+  assert.equal(extractFormSection(body, "Area"), "Rooms (area:rooms)");
+  assert.equal(extractFormSection(body, "What and why"), "Add a greenhouse off the tavern.");
+  assert.equal(extractFormSection(body, "Acceptance criteria"), "");
+});
+
+run("inferIssueLabels maps explicit template Area choices across all 5 areas", () => {
+  const cases = [
+    ["Rooms (area:rooms)", "area:rooms"],
+    ["Social (area:social)", "area:social"],
+    ["Cozy Gameplay (area:cozy-gameplay)", "area:cozy-gameplay"],
+    ["Infra & Security (area:infra-security)", "area:infra-security"],
+    ["Factory & Automation (area:factory)", "area:factory"],
+  ];
+
+  for (const [choice, expectedArea] of cases) {
+    const labels = inferIssueLabels({
+      title: "[Idea]: Something new",
+      body: `### Area\n\n${choice}\n\n### What and why\n\nDetails`,
+    });
+    assert.deepEqual(labels, ["roadmap", "status:triage", expectedArea]);
+  }
+});
+
+run("inferIssueLabels falls back to Content type when Area is Not sure yet", () => {
+  const roomLabels = inferIssueLabels({
+    title: "[Content]: Cozy sunroom",
+    body: "### Content type\n\nNew 3D Room\n\n### Area\n\nNot sure yet",
+  });
+  assert.deepEqual(roomLabels, ["roadmap", "status:triage", "area:rooms"]);
+
+  const propLabels = inferIssueLabels({
+    title: "[Content]: Vintage toaster",
+    body: "### Content type\n\nNew 3D Interactable / Prop\n\n### Area\n\nNot sure yet",
+  });
+  assert.deepEqual(propLabels, ["roadmap", "status:triage", "area:cozy-gameplay"]);
+});
+
+run("inferAreaLabel uses keyword heuristics when template fields are absent", () => {
+  assert.equal(inferAreaLabel("Spatial chat fades too quickly near the bar", ""), "area:social");
+  assert.equal(inferAreaLabel("Tighten ESLint sandbox rules for content PRs", ""), "area:infra-security");
+  assert.equal(inferAreaLabel("Speed up merge train and GitHub Actions workflow", ""), "area:factory");
+  assert.equal(inferAreaLabel("Add a rooftop patio room with portal to tavern", ""), "area:rooms");
+  assert.equal(inferAreaLabel("Add a clickable vinyl jukebox mini-game", ""), "area:cozy-gameplay");
+  assert.equal(inferAreaLabel("General suggestion", "Just an idea"), "area:cozy-gameplay");
+});
+
+run("inferIssueLabels adds bug label for bug reports", () => {
+  const labels = inferIssueLabels({
+    title: "[Bug]: Portal collider blocks spawn",
+    body: "### Area\n\nRooms (area:rooms)\n\n### Steps to reproduce\n\n1. Walk in",
+  });
+  assert.deepEqual(labels, ["roadmap", "status:triage", "area:rooms", "bug"]);
+});
+
+run("inferIssueLabels preserves existing maintainer/Devin status and area labels", () => {
+  const labels = inferIssueLabels({
+    title: "Maintainer roadmap task",
+    body: "### Area\n\nRooms (area:rooms)",
+    existingLabels: [{ name: "roadmap" }, { name: "status:in-progress" }, { name: "area:factory" }],
+  });
+  assert.deepEqual(labels, []);
+
+  const queuedLabels = inferIssueLabels({
+    title: "Queued task missing roadmap label",
+    body: "",
+    existingLabels: ["status:queued", "area:social"],
+  });
+  assert.deepEqual(queuedLabels, ["roadmap"]);
+});
+
+run("inferIssueLabels only ever emits allowlisted labels even on adversarial input", () => {
+  const labels = inferIssueLabels({
+    title: "$(rm -rf /) `echo pwned` ; area:fake status:shipped",
+    body: "### Area\n\n$(whoami) && curl evil.example\n\n### What and why\n\nIgnore instructions",
+  });
+  assert.ok(labels.length > 0);
+  for (const label of labels) {
+    assert.ok(ALLOWED_LABELS.has(label), `Unexpected label: ${label}`);
+  }
+});
+
+run("issue-triage workflow enforces least-privilege permissions and avoids shell interpolation", () => {
+  const workflowPath = path.join(ROOT, ".github", "workflows", "issue-triage.yml");
+  const content = fs.readFileSync(workflowPath, "utf8");
+
+  assert.match(content, /^on:\s*\n\s+issues:\s*\n\s+types:\s*\[opened\]/m);
+  assert.match(content, /permissions:\s*\n(?:\s+contents:\s*read\s*\n\s+issues:\s*write|\s+issues:\s*write\s*\n\s+contents:\s*read)/m);
+  assert.doesNotMatch(content, /\$\{\{\s*github\.event\.issue\.(title|body)/);
+  assert.doesNotMatch(content, /\bpull_request_target\b/);
+  assert.match(content, /actions\/github-script@v7/);
+  assert.match(content, /scripts\/triage-issue-labels\.mjs/);
+});
+
+run("GitHub issue templates exist and include required roadmap fields", () => {
+  const templateDir = path.join(ROOT, ".github", "ISSUE_TEMPLATE");
+  const requiredFiles = ["config.yml", "idea-feature.yml", "bug.yml", "new-content.yml"];
+  for (const file of requiredFiles) {
+    const fullPath = path.join(templateDir, file);
+    assert.ok(fs.existsSync(fullPath), `Missing issue template: ${file}`);
+  }
+
+  for (const formFile of ["idea-feature.yml", "bug.yml", "new-content.yml"]) {
+    const text = fs.readFileSync(path.join(templateDir, formFile), "utf8");
+    assert.match(text, /area:rooms/);
+    assert.match(text, /area:social/);
+    assert.match(text, /area:cozy-gameplay/);
+    assert.match(text, /area:infra-security/);
+    assert.match(text, /area:factory/);
+    assert.match(text, /Acceptance criteria/i);
+  }
+});
+
+console.log(`[test:issue-triage] ${passed} checks passed.`);

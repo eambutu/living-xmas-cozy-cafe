@@ -25,6 +25,8 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     expect(parsePull({ ...row, title })).toEqual([]);
   }
   expect(parseIssue({ ...row, labels: [] })).toEqual([]);
+  expect(parseIssue({ ...row, labels: ["roadmap", "status:triage", "area:rooms"] })).toEqual([]);
+  expect(parseIssue({ ...row, labels: ["roadmap", "intake", "area:social"] })).toEqual([]);
   expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
   for (const state_reason of ["not_planned", "duplicate"]) {
     expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
