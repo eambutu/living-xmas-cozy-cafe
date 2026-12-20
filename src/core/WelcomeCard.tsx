@@ -8,7 +8,8 @@ const flavors = ["Maple", "Cocoa", "Yuzu", "Ginger", "Honey", "Matcha"];
 const friends = ["Fox", "Bear", "Bunny", "Otter", "Finch", "Cat"];
 
 export function WelcomeCard() {
-  const { introduce } = useWorldContext();
+  const { activeRoom, introduce } = useWorldContext();
+  const tavern = activeRoom.slug === "tavern";
   const [name, setName] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const trimmed = guestName(name);
@@ -30,7 +31,7 @@ export function WelcomeCard() {
           <HouseMark />
           <h1 id="welcome-title">
             <span className="menu-caption">Welcome to</span>
-            The Hearth &amp; Mug
+            {tavern ? "The Hearth & Mug" : activeRoom.title}
           </h1>
         </header>
         <form
@@ -62,7 +63,9 @@ export function WelcomeCard() {
             </svg>
             Random cozy name
           </button>
-          <button className={styles.enter} disabled={!trimmed} type="submit">Enter the Tavern</button>
+          <button className={styles.enter} disabled={!trimmed} type="submit">
+            {tavern ? "Enter the Tavern" : "Enter the Room"}
+          </button>
         </form>
       </section>
     </div>
