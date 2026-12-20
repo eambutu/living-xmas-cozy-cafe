@@ -12,6 +12,25 @@ test("mentions match whole names, prefer the longest match and ping duplicate na
   expect(resolveMentions("hello@jun.com @Juniper @Jun-2", guests)).toBeUndefined();
 });
 
+test("Enter sends an exact mention even with a longer match", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    const guests = ["Juniper", "Jun"].map((name) => ({
+      id: name, name, position: [1, 0, 1], rotationY: 0, color: "#387779", hatColor: "#97435a",
+      role: null, heldItem: null, joinedAt: 1,
+    }));
+    socket.send(JSON.stringify({
+      type: "welcome", selfId: "me", recentChat: [], roomState: {},
+      players: Object.fromEntries(guests.map((guest) => [guest.id, guest])),
+    }));
+  });
+  await page.goto("/");
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("@jUn");
+  await expect(page.getByRole("option").first()).toHaveText("@Jun");
+  await chat.press("Enter");
+  await expect(chat).toHaveValue("");
+});
+
 async function visit(page: Page, port: number, name: string, avatarId: string, seatId: string) {
   await connectToParty(page, port);
   await observeWorld(page);

@@ -30,11 +30,13 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const before = value.slice(0, caret);
   const at = before.lastIndexOf("@");
   const query = before.slice(at + 1).toLowerCase();
+  const guests = Object.values(players);
+  const exact = guests.some((guest) => guest.name.toLowerCase() === query);
   const matches = at >= 0 && !/[\p{L}\p{M}\p{N}_@]$/u.test(before.slice(0, at))
-    ? Object.values(players).filter((guest) =>
+    ? guests.filter((guest) =>
       guest.id !== selfId && guest.name.toLowerCase().startsWith(query) &&
       at + guest.name.length + 2 + value.slice(caret).trimStart().length <= 180,
-    ).slice(0, 5)
+    ).sort((a, b) => a.name.length - b.name.length).slice(0, 5)
     : [];
   const index = Math.min(selected, matches.length - 1);
   const active = matches[index];
@@ -92,7 +94,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
             const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
             setSelected(next);
             document.getElementById(`mention-${next}`)?.scrollIntoView({ block: "nearest" });
-          } else if ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && active.name.toLowerCase() !== query)) {
+          } else if ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !exact)) {
             event.preventDefault();
             complete(active.name);
           }
