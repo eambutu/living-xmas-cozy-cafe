@@ -9,6 +9,7 @@ import { Participants } from "./Participants";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
+import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
 import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
@@ -16,11 +17,38 @@ import { PlayerActions, WalkStick } from "./PlayerActions";
 
 interface StyleControl {
   override: number | null;
-  selectStyle: (index: number | null) => void;
+  time: number | null;
+  select: (key: "style" | "time", value: number | null) => void;
 }
 
 const repo = "eambutu/living-xmas-cozy-cafe";
 const repoUrl = "https://github.com/" + repo;
+
+const presets = [6.5, 10, 13, 17.5, 19, 23];
+
+function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
+  // WorldProvider already refreshes the HUD every second.
+  const { serverNow } = useWorldContext();
+
+  return (
+    <div className="menu-row flex-wrap justify-between">
+      <div>
+        <label htmlFor="world-time">World time</label>
+        <span className="menu-note block tabular-nums" data-testid="world-time">{worldTimeLabel(time ?? worldHour(serverNow()))}</span>
+      </div>
+      <select
+        id="world-time"
+        className="text-xs"
+        value={time ?? "live"}
+        onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
+      >
+        <option value="live">Live Cycle (24m)</option>
+        {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
+        {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
+      </select>
+    </div>
+  );
+}
 
 function MenuSwitch({ label, note, checked, disabled, title, toggle }: {
   label: string;
@@ -51,7 +79,7 @@ function MenuSwitch({ label, note, checked, disabled, title, toggle }: {
   );
 }
 
-function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning: boolean }) {
+function RoomMenu({ override, time, select, spinning }: StyleControl & { spinning: boolean }) {
   const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted, notifications } = useWorldContext();
   const [open, setOpen] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy");
@@ -93,11 +121,12 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
     <div ref={panel} className="contents">
-      <div className={`${hudPill} min-w-11 has-[button:hover]:brightness-110 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
+      <h1 aria-labelledby="room-title" className={`min-w-11 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
         <button
           ref={trigger}
           type="button"
           aria-label="Menu"
+          aria-describedby="room-title"
           title="Menu"
           aria-expanded={open}
           aria-controls="cafe-menu"
@@ -105,19 +134,20 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
             setOpen(!open);
             setCopyLabel("Copy");
           }}
-          className={`${hudPillAction} -m-0.5 grid size-11 shrink-0 place-items-center rounded-full`}
+          className={`${hudPill} ${hudPillAction} w-full text-left transition-[filter] hover:brightness-110 focus-visible:brightness-110 motion-reduce:transition-none`}
         >
-          <svg aria-hidden="true" className="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <svg aria-hidden="true" className="mx-2.5 shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
           </svg>
+          <span
+            id="room-title"
+            title={activeRoom.description}
+            className={`line-clamp-2 pr-3 font-serif text-[clamp(13px,3.65vw,16px)] leading-[1.1] font-semibold tracking-tight text-balance wrap-anywhere sm:pr-4 sm:text-lg sm:leading-[1.1] ${spinning ? "max-[520px]:sr-only" : ""}`}
+          >
+            {activeRoom.title}
+          </span>
         </button>
-        <h1
-          title={activeRoom.description}
-          className={`line-clamp-2 pr-3 font-serif text-[clamp(13px,3.65vw,16px)] leading-[1.1] font-semibold tracking-tight text-balance wrap-anywhere sm:pr-4 sm:text-lg sm:leading-[1.1] ${spinning ? "max-[520px]:sr-only" : ""}`}
-        >
-          {activeRoom.title}
-        </h1>
-      </div>
+      </h1>
       {open && (
         <MenuSheet
           id="cafe-menu"
@@ -153,6 +183,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
           </nav>
           <div>
             <MenuRule>Ambience</MenuRule>
+            <WorldTime time={time} select={select} />
             <MenuSwitch
               label="Cafe sound"
               note="Notification chimes, effects and vinyl"
@@ -166,12 +197,12 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
                 Cafe style
                 <select
                   value={override ?? "auto"}
-                  onChange={(event) => selectStyle(event.target.value === "auto" ? null : Number(event.target.value))}
+                  onChange={(event) => select("style", event.target.value === "auto" ? null : Number(event.target.value))}
                   className="flex-[1_1_210px] text-xs"
                 >
                   <option value="auto">Auto (CT){override === null && " · " + cafeStyles.find((s) => s.id === style)?.label}</option>
-                  {cafeStyles.map(({ id, name, time }, i) => (
-                    <option key={id} value={i}>{name}, {time}</option>
+                  {cafeStyles.map(({ id, name }, i) => (
+                    <option key={id} value={i}>{name}</option>
                   ))}
                 </select>
               </label>

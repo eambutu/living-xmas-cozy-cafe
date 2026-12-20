@@ -121,6 +121,7 @@ export interface WorldContextValue {
   selfPlayer: PlayerState;
   players: Record<string, PlayerState>;
   connected: boolean;
+  serverNow: () => number;
   directory: ReturnType<typeof useDirectory>;
   toast?: string;
   recoveringServing: boolean;
@@ -269,6 +270,21 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const socketRef = useRef<PartySocket | null>(null);
   const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
 
+  // Anchor UTC to elapsed time so a device clock correction can't jump the sky.
+  // Keep the estimate through room changes until the next welcome.
+  const serverOrigin = useRef<number | undefined>(undefined);
+  const serverNow = useCallback(() => serverOrigin.current === undefined
+    ? Date.now()
+    : serverOrigin.current + performance.now(), []);
+  // A welcome or join echo queued before sleep can arrive after the tab
+  // refresh, even when the browser reports a short round trip.
+  const syncServerTime = useCallback((utc: number, elapsed = performance.now()) => {
+    const origin = utc - elapsed;
+    if (Number.isFinite(origin) && (serverOrigin.current === undefined || origin > serverOrigin.current)) {
+      serverOrigin.current = origin;
+    }
+  }, []);
+
   // Refresh on return to the tab and within one minute while visible.
   useEffect(() => {
     let inFlight: AbortController | undefined;
@@ -281,6 +297,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         if (!response.ok && response.status !== 503) return;
         const data = await response.json();
         if (controller.signal.aborted || !Array.isArray(data?.disabled)) return;
+        // Some browsers pause performance.now() during sleep. Catch up from
+        // the existing uncached response, allowing for whole-second HTTP dates.
+        const responseTime = Date.parse(response.headers.get("Date") ?? "");
+        if (serverOrigin.current !== undefined && responseTime > serverNow() + 1000) {
+          syncServerTime(responseTime);
+        }
         const disabled = new Set<string>(data.disabled);
         setDisabledSlugs(previous => {
           if (data.partial) return new Set([...previous, ...disabled]);
@@ -300,7 +322,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       document.removeEventListener("visibilitychange", refresh);
       inFlight?.abort();
     };
-  }, []);
+  }, [serverNow, syncServerTime]);
 
   const sendSocket = useCallback((msg: ClientMessage) => {
     const sock = socketRef.current;
@@ -515,8 +537,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
-    let clockOffset: number | undefined;
+    let hearthOffset: number | undefined;
     let joinSentAt = 0;
+    let joinStarted = 0;
     let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
 
@@ -524,13 +547,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       if (socketRef.current !== sock) return;
       setConnected(true);
       joinSentAt = Date.now();
+      joinStarted = performance.now();
       join();
     });
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
       setWorldTicket(null);
-      clockOffset = undefined;
+      hearthOffset = undefined;
       setConnected(false);
       if (!welcomed) return;
       welcomed = false;
@@ -581,19 +605,21 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           });
           setRawChat(history);
           welcomed = true;
-          if (msg.hearth && msg.serverTime !== undefined) {
-            // Preserve the server's burn age even on a guest's skewed clock.
-            clockOffset = Date.now() - msg.serverTime;
-            setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + clockOffset });
+          if (msg.serverTime !== undefined) {
+            syncServerTime(msg.serverTime);
+            if (msg.hearth) {
+              hearthOffset = Date.now() - msg.serverTime;
+              setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + hearthOffset });
+            }
           }
           setCandleTimes({});
           setRoomState(msg.roomState);
           break;
         }
         case "hearth_stoked": {
-          if (!welcomed || clockOffset === undefined) break;
+          if (!welcomed || hearthOffset === undefined) break;
           const now = Date.now();
-          const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset);
+          const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
           setHearth({ ...msg.hearth, stokedAt });
           sounds.current?.play("stoke", now - stokedAt);
           break;
@@ -610,12 +636,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         case "player_updated": {
           // The welcome is one-way. Refine its estimate using the midpoint
           // of our join round trip so transit time doesn't shift every log.
-          if (msg.type === "player_joined" && msg.player.id === localPlayer.current.id && clockOffset !== undefined) {
-            const midpoint = (joinSentAt + Date.now()) / 2;
-            const offset = midpoint - msg.player.joinedAt;
-            const correction = offset - clockOffset;
-            clockOffset = offset;
-            setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+          if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id) {
+            // A delayed echo can be much older than the advancing welcome
+            // estimate. Only refine UTC on a sub-second round trip.
+            const received = performance.now();
+            if (received - joinStarted < 1000) {
+              syncServerTime(msg.player.joinedAt, (joinStarted + received) / 2);
+            }
+            if (hearthOffset !== undefined) {
+              const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
+              const correction = offset - hearthOffset;
+              hearthOffset = offset;
+              setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+            }
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
@@ -708,7 +741,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
+  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -995,6 +1028,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     latestBubbleByPlayer,
     hearingRadius: HEARING_RADIUS,
     nowTick,
+    serverNow,
     soundMuted,
     setSoundMuted,
     notifications,
