@@ -92,6 +92,16 @@ export function useRoomTransition(
   }, []);
 
   useEffect(() => {
+    // Menus consume Escape during bubbling. Cancel travel before they
+    // dismiss themselves, including when opened mid-approach.
+    function onEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") cancel();
+    }
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [cancel]);
+
+  useEffect(() => {
     if (!passage) return;
     // Recover if a hidden tab, disabled CSS transitions or a lost WebGL
     // context prevents transitionend or the destination's first frame.

@@ -180,12 +180,16 @@ test("walk through both doors, joining on the return mat and stepping into each 
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   const enter = page.getByRole("button", { name: "Enter Backroom Arcade" });
   await expect(enter).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
-  // Dispatch both keys together so even a very slow GPU cannot finish
-  // the transition between Playwright calls.
+  // The menu stops Escape from bubbling to window. Dispatch both keys
+  // together so a slow GPU cannot finish the walk between calls.
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const menu = page.getByRole("region", { name: "Cafe menu" });
+  await expect(menu).toBeVisible();
   await page.evaluate(() => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" }));
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
+  await expect(menu).toBeHidden();
   await expect(page.getByTestId("room-veil")).toHaveCSS("transition-delay", "0s");
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0");
   await expect(enter).toBeVisible();

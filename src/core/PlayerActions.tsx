@@ -75,7 +75,7 @@ const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-cent
 export function PlayerActions() {
   const {
     selfPlayer, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
-    activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug, cancelTransition,
+    activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
@@ -89,7 +89,6 @@ export function PlayerActions() {
     function handleKey(e: KeyboardEvent) {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === "Escape") {
-        cancelTransition();
         autoWalk.current = null;
         setActiveInteractableSlug(null);
         setActivePortalPrompt(null);
@@ -117,7 +116,7 @@ export function PlayerActions() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, collectOrder, item, nearestInteractable,
-    primary, seatId, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand, cancelTransition,
+    primary, seatId, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
