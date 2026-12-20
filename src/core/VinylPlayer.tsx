@@ -34,6 +34,8 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (unlocked || prefs.muted) return;
     function unlock(event: Event) {
+      if (!event.isTrusted || navigator.userActivation?.isActive === false) return;
+      if (event instanceof KeyboardEvent && event.key === "Escape") return;
       // A button's click handles the gesture. Don't flip its action between
       // touchend (or Space) and click.
       if (event.type !== "click" && event.target instanceof Element && event.target.closest("button")) return;

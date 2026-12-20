@@ -105,6 +105,8 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
 
   await page.reload();
   await expect(title).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(listen).toBeVisible();
   await expect(frame).toHaveCount(0);
   await page.keyboard.press("ArrowLeft");
   await expect(frame).toBeAttached();
