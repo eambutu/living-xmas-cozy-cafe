@@ -108,6 +108,7 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   send({ type: "chat", message: { ...chat, id: "hidden" } });
   await expect.poll(notes).toEqual([...afterDoor, ...both]);
   await setAudioTime(4);
+  send({ type: "player_joined", player: { ...guest, id: "aspen" } });
   send({ type: "chat", message: { ...chat, id: "hidden-burst", text: "Still chatting", timestamp: Date.now() } });
   await expect(page.getByRole("log")).toContainText("Still chatting");
   expect(await notes()).toEqual([...afterDoor, ...both]);

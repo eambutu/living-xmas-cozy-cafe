@@ -188,9 +188,9 @@ export function createSoundEffects() {
     const audio = context;
     const start = audio.currentTime;
     const busy = volumeScale === 1 ? busyUntil : guestUntil;
-    // Leave a quiet gap after chat bursts while away. Returning to the
+    // Leave a quiet gap between repeated chimes while away. Returning to the
     // cafe immediately restores the usual overlap-only limit.
-    const quietGap = document.hidden && (kind === "chat" || kind === "dm") ? 3.5 : 0;
+    const quietGap = document.hidden && isChime(kind) ? 3.5 : 0;
     const previousEnd = busy.get(kind);
     if (previousEnd !== undefined && start < previousEnd + quietGap) return;
 
