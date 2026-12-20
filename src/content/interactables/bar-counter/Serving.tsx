@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Scenery, type Model } from "../../rooms/tavern/model";
 import { brass, cream, pine, walnut } from "../../rooms/tavern/props";
-import { Steam, type Recipe } from "./Treats";
+import { Saucer, Steam, type Recipe } from "./Treats";
 
 export function prepTime(recipe: Recipe) {
   return recipe.kind === "drink" ? 3200 : 1050;
@@ -76,7 +76,7 @@ function Pour({ recipe }: { recipe: Recipe }) {
 
   return (
     <>
-      <recipe.Component remaining={0} />
+      <recipe.Treat remaining={0} />
       <group ref={pot}><Scenery build={tool} /></group>
       <mesh ref={stream} visible={!cocoa}>
         <cylinderGeometry args={[0.024, 0.035, 1, 8]} />
@@ -109,17 +109,10 @@ export function Serving({ recipe, ready, remaining = recipe.portions }: {
   });
   return (
     <group ref={plate}>
-      <mesh position={[0, 0.02, 0]} castShadow>
-        <cylinderGeometry args={[0.315, 0.22, 0.04, 32]} />
-        <meshStandardMaterial color={cream} />
-      </mesh>
-      <mesh position={[0, 0.041, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.285, 0.009, 6, 32]} />
-        <meshStandardMaterial color={brass} />
-      </mesh>
+      <Saucer />
       <group position={[0, 0.04 + recipe.height, 0]}>
         {ready || recipe.kind === "food" ? (
-          <recipe.Component remaining={remaining} />
+          <recipe.Treat remaining={remaining} />
         ) : (
           <Pour recipe={recipe} />
         )}

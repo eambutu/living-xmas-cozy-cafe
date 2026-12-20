@@ -4,7 +4,7 @@ import { useEffect, useRef, type PointerEvent } from "react";
 import { useWorldContext } from "./WorldProvider";
 
 export function WalkStick() {
-  const { walkInput } = useWorldContext();
+  const { walkInput, autoWalk } = useWorldContext();
   const knob = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -29,6 +29,7 @@ export function WalkStick() {
     const scale = length > 4 ? 1 / Math.max(length, 23) : 0;
     const x = dx * scale;
     const z = dz * scale;
+    if (scale) autoWalk.current = null;
     walkInput.current = { x, z };
     knob.current.style.transform = `translate(${x * 20}px, ${z * 20}px)`;
   }
@@ -70,7 +71,7 @@ const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-cent
 
 export function PlayerActions() {
   const {
-    selfPlayer, primary, targets, interact, stand, seatWalk, nearestInteractable, activeInteractableSlug,
+    selfPlayer, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     consumables, taste, tasting, canCollect, collectOrder,
   } = useWorldContext();
@@ -85,7 +86,7 @@ export function PlayerActions() {
     function handleKey(e: KeyboardEvent) {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === "Escape") {
-        seatWalk.current = null;
+        autoWalk.current = null;
         setActiveInteractableSlug(null);
         setActivePortalPrompt(null);
         if (e.target instanceof HTMLElement) e.target.blur();
@@ -112,7 +113,7 @@ export function PlayerActions() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, collectOrder, item, nearestInteractable,
-    primary, seatId, seatWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
+    primary, seatId, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;

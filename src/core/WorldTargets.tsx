@@ -51,7 +51,7 @@ function placement(target: Target): { anchor: Vec3; radii: [number, number]; hei
 }
 
 export function WorldTargets({ children }: { children: (target: Target) => ReactNode }) {
-  const { targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const { targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, autoWalk } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
   const [hover, setHover] = useState<string | null>(null);
@@ -108,6 +108,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
           e.stopPropagation();
           if (paused || e.nativeEvent.target !== canvas || e.delta > 5) return;
           if (hint) {
+            autoWalk.current = null;
             promote(id);
             timer.current = window.setTimeout(() => setHover(null), 2200);
           } else interact(target);
