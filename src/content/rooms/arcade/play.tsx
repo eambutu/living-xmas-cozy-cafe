@@ -212,14 +212,19 @@ export function Play({
   useRoomEvent<GameSnapshot>(slug, "snap", (snap, meta) => {
     if (meta.senderId === selfId || !snap || typeof snap !== "object") return;
     if (roleRef.current === "p1") return;
+    const p1Id = lobbyRef.current.p1?.id;
+    if (!p1Id || meta.senderId !== p1Id) return;
     mirrorSnapRef.current = snap;
     mirrorSnapAtRef.current = performance.now();
     setHostLeftNotice(false);
+    const safeLives = typeof snap.lives === "number" && Number.isFinite(snap.lives)
+      ? Math.max(0, Math.min(9, Math.floor(snap.lives)))
+      : undefined;
     setHud({
-      score: typeof snap.score === "number" ? snap.score : 0,
-      status: typeof snap.status === "string" ? snap.status : "",
-      lives: snap.lives,
-      winner: snap.winner ?? "",
+      score: typeof snap.score === "number" && Number.isFinite(snap.score) ? Math.max(0, Math.floor(snap.score)) : 0,
+      status: typeof snap.status === "string" ? snap.status.slice(0, 32) : "",
+      lives: safeLives,
+      winner: typeof snap.winner === "string" ? snap.winner.slice(0, 16) : "",
     });
     if (snap.phase === "playing" || snap.phase === "paused" || snap.phase === "over") {
       setPhase(snap.phase);
@@ -242,6 +247,8 @@ export function Play({
   // Graceful round end when host leaves mid-game.
   useRoomEvent<{ id: string }>(slug, "host-left", (_payload, meta) => {
     if (meta.senderId === selfId || roleRef.current === "p1") return;
+    const p1Id = lobbyRef.current.p1?.id;
+    if (p1Id && meta.senderId !== p1Id) return;
     mirrorSnapRef.current = null;
     setHostLeftNotice(true);
     setPhase("over");

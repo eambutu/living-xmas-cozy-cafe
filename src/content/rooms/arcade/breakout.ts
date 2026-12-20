@@ -66,20 +66,21 @@ interface BreakoutSnap {
 export function drawSnapshot(c: Canvas, data: unknown, t: number) {
   if (!data || typeof data !== "object") return attract(c, t);
   const snap = data as Partial<BreakoutSnap>;
-  const level = typeof snap.l === "number" && snap.l >= 1 ? snap.l : 1;
+  const level = typeof snap.l === "number" && Number.isFinite(snap.l) ? clamp(Math.floor(snap.l), 1, 20) : 1;
   const wall = bricks(level);
   if (Array.isArray(snap.h)) {
     for (let i = 0; i < wall.length; i++) {
-      wall[i].hits = typeof snap.h[i] === "number" ? snap.h[i] : 0;
+      const h = snap.h[i];
+      wall[i].hits = typeof h === "number" && Number.isFinite(h) ? clamp(Math.floor(h), 0, 2) : 0;
     }
   }
   scene(
     c,
     t,
     wall,
-    typeof snap.p === "number" ? snap.p : 160,
-    typeof snap.x === "number" ? snap.x : 160,
-    typeof snap.y === "number" ? snap.y : 240,
+    typeof snap.p === "number" && Number.isFinite(snap.p) ? clamp(snap.p, 33, 287) : 160,
+    typeof snap.x === "number" && Number.isFinite(snap.x) ? clamp(snap.x, 0, 320) : 160,
+    typeof snap.y === "number" && Number.isFinite(snap.y) ? clamp(snap.y, 0, 280) : 240,
   );
 }
 

@@ -125,20 +125,20 @@ interface CocoaSnap {
 export function drawSnapshot(c: Canvas, data: unknown, t: number) {
   if (!data || typeof data !== "object") return attract(c, t);
   const snap = data as Partial<CocoaSnap>;
-  const drops: Drop[] = Array.isArray(snap.d)
-    ? snap.d.map(item => ({
-      kind: treats[item[0] ?? 0] ?? "shot",
-      x: item[1] ?? 160,
-      y: item[2] ?? 0,
-    }))
-    : [];
-  scene(
-    c,
-    t,
-    typeof snap.m1 === "number" ? snap.m1 : 160,
-    drops,
-    typeof snap.m2 === "number" ? snap.m2 : null,
-  );
+  const drops: Drop[] = [];
+  if (Array.isArray(snap.d)) {
+    for (const item of snap.d) {
+      if (!Array.isArray(item)) continue;
+      const kindIdx = typeof item[0] === "number" ? Math.floor(item[0]) : 0;
+      const x = typeof item[1] === "number" && Number.isFinite(item[1]) ? clamp(item[1], -20, 340) : 160;
+      const y = typeof item[2] === "number" && Number.isFinite(item[2]) ? clamp(item[2], -30, 300) : 0;
+      drops.push({ kind: treats[kindIdx] ?? "shot", x, y });
+      if (drops.length >= 40) break;
+    }
+  }
+  const m1 = typeof snap.m1 === "number" && Number.isFinite(snap.m1) ? clamp(snap.m1, 30, 286) : 160;
+  const m2 = typeof snap.m2 === "number" && Number.isFinite(snap.m2) ? clamp(snap.m2, 30, 286) : null;
+  scene(c, t, m1, drops, m2);
 }
 
 export function createGame(options?: GameOptions): Round {

@@ -100,8 +100,12 @@ interface LanternSnap {
 function decodeChain(coords: number[] | undefined | null): Tile[] {
   if (!Array.isArray(coords)) return [];
   const out: Tile[] = [];
-  for (let i = 0; i + 1 < coords.length; i += 2) {
-    out.push({ x: coords[i], y: coords[i + 1] });
+  for (let i = 0; i + 1 < coords.length && out.length < 208; i += 2) {
+    const x = coords[i];
+    const y = coords[i + 1];
+    if (typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)) {
+      out.push({ x: Math.max(0, Math.min(15, Math.floor(x))), y: Math.max(0, Math.min(12, Math.floor(y))) });
+    }
   }
   return out;
 }
@@ -111,8 +115,11 @@ export function drawSnapshot(c: Canvas, data: unknown, t: number) {
   const snap = data as Partial<LanternSnap>;
   const c1 = decodeChain(snap.c1);
   const c2 = snap.c2 ? decodeChain(snap.c2) : null;
-  const food = Array.isArray(snap.f) ? { x: snap.f[0] ?? 8, y: snap.f[1] ?? 6 } : { x: 8, y: 6 };
-  scene(c, t, c1, food, Boolean(snap.b), c2);
+  const fx = Array.isArray(snap.f) && typeof snap.f[0] === "number" && Number.isFinite(snap.f[0])
+    ? Math.max(0, Math.min(15, Math.floor(snap.f[0]))) : 8;
+  const fy = Array.isArray(snap.f) && typeof snap.f[1] === "number" && Number.isFinite(snap.f[1])
+    ? Math.max(0, Math.min(12, Math.floor(snap.f[1]))) : 6;
+  scene(c, t, c1, { x: fx, y: fy }, Boolean(snap.b), c2);
 }
 
 function queueTurn(queue: Direction[], heading: Direction, next: Direction) {

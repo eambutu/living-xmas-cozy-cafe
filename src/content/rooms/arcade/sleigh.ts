@@ -93,22 +93,27 @@ interface SleighSnap {
 export function drawSnapshot(c: Canvas, data: unknown, t: number) {
   if (!data || typeof data !== "object") return attract(c, t);
   const snap = data as Partial<SleighSnap>;
-  const rows: Row[] = Array.isArray(snap.r)
-    ? snap.r.map(item => ({
-      y: item[0] ?? 0,
-      star: item[1] ?? 160,
-      obstacle: item[2] ?? 48,
-      drift: Boolean(item[3]),
-      collected: Boolean(item[4]),
-      hit: Boolean(item[5]),
-    }))
-    : [];
+  const rows: Row[] = [];
+  if (Array.isArray(snap.r)) {
+    for (const item of snap.r) {
+      if (!Array.isArray(item)) continue;
+      rows.push({
+        y: typeof item[0] === "number" && Number.isFinite(item[0]) ? clamp(item[0], -200, 360) : 0,
+        star: typeof item[1] === "number" && Number.isFinite(item[1]) ? clamp(item[1], 0, 320) : 160,
+        obstacle: typeof item[2] === "number" && Number.isFinite(item[2]) ? clamp(item[2], 0, 320) : 48,
+        drift: Boolean(item[3]),
+        collected: Boolean(item[4]),
+        hit: Boolean(item[5]),
+      });
+      if (rows.length >= 20) break;
+    }
+  }
   scene(
     c,
-    typeof snap.d === "number" ? snap.d : 0,
-    typeof snap.x === "number" ? snap.x : 160,
+    typeof snap.d === "number" && Number.isFinite(snap.d) ? Math.max(0, snap.d) : 0,
+    typeof snap.x === "number" && Number.isFinite(snap.x) ? clamp(snap.x, 36, 284) : 160,
     rows,
-    typeof snap.ln === "number" ? snap.ln : 0,
+    typeof snap.ln === "number" && Number.isFinite(snap.ln) ? clamp(snap.ln, -1, 1) : 0,
   );
 }
 

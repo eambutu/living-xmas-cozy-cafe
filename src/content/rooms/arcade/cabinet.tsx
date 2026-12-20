@@ -66,8 +66,10 @@ export function Cabinet({
   const liveSnapRef = useRef<{ snap: GameSnapshot; at: number } | null>(null);
   const marqueeGlowRef = useRef<MeshBasicMaterial>(null);
 
-  useRoomEvent<GameSnapshot>(slug, "snap", snap => {
+  useRoomEvent<GameSnapshot>(slug, "snap", (snap, meta) => {
     if (!snap || typeof snap !== "object") return;
+    const p1Id = lobbyRef.current.p1?.id;
+    if (!p1Id || meta.senderId !== p1Id) return;
     liveSnapRef.current = { snap, at: performance.now() };
   });
 
