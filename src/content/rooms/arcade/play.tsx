@@ -441,7 +441,6 @@ export function Play({
     function steer(direction: Direction) {
       if (roleRef.current === "p2") {
         if (fourWay) sendP2Turn(direction);
-        else sendP2Axis(true);
         return;
       }
       if (roleRef.current !== "p1" || state !== "playing") return;
@@ -462,7 +461,7 @@ export function Play({
       if (roleRef.current === "p2") {
         pendingTapAxis = 0;
         pendingTurns.length = 0;
-        if (!fourWay) sendP2Axis(true);
+        if (!fourWay) sendP2Axis();
         return;
       }
       if (roleRef.current === "p1" && state === "playing") {
@@ -474,7 +473,7 @@ export function Play({
 
     handlers.current = { toggle, reset, steer, pause };
     const unsubscribeP2Axis = input.subscribe(() => {
-      if (roleRef.current === "p2" && !fourWay) sendP2Axis(true);
+      if (roleRef.current === "p2" && !fourWay) sendP2Axis();
     });
 
     function animate(now: number) {
