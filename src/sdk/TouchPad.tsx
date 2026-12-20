@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore, type PointerEvent, type RefObject } from "react";
+import { useEffect, useSyncExternalStore, type PointerEvent, type RefObject } from "react";
 import type { GameDirection, GameDirectionMode, GameInput } from "./gameInput";
 import "./menu.css";
 import "./touch-pad.css";
@@ -91,6 +91,21 @@ export function TouchPad({
     input.getSnapshot,
     input.getSnapshot,
   );
+
+  // Fallback release when pointer capture is unavailable and the pointer lifts outside the button.
+  useEffect(() => {
+    const release = (event: globalThis.PointerEvent) => {
+      const sourceId = "ptr:" + event.pointerId;
+      input.releaseDirection(sourceId);
+      input.releaseAction(sourceId);
+    };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    return () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+    };
+  }, [input]);
 
   const directions: readonly GameDirection[] =
     layout === "four-way"
