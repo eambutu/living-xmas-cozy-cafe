@@ -40,9 +40,10 @@ const linkedIssueRef = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|par
 
 function parseLinkedIssues(body: unknown, selfNumber: number): number[] {
   if (typeof body !== "string") return [];
+  const visible = body.replace(/<!--[\s\S]*?-->/g, "");
   const sameRepo = repository.toLowerCase();
   const linked = new Set<number>();
-  for (const match of body.matchAll(linkedIssueRef)) {
+  for (const match of visible.matchAll(linkedIssueRef)) {
     const targetRepo = match[1];
     if (targetRepo && targetRepo.toLowerCase() !== sameRepo) continue;
     const n = Number(match[2]);

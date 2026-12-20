@@ -37,7 +37,7 @@ jobs:
               return;
             }
 
-            const body = pr.body || "";
+            const body = (pr.body || "").replace(/<!--[\s\S]*?-->/g, "");
             const refRe = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|part\s+of)\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
             const sameRepo = `${owner}/${repo}`.toLowerCase();
             const numbers = new Set();

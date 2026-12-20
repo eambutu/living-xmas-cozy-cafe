@@ -48,7 +48,7 @@ test("pull parser keeps same-repo maintainer PRs, filters untrusted fork PRs, an
     number: 88, state: "open", title: "Keep factory view current", updated_at: "2026-12-20T18:00:00Z",
     labels: [], user: { login: "devin-ai-integration[bot]" }, author_association: "CONTRIBUTOR",
     head: { repo: { full_name: repository } },
-    body: `Related #77\nCloses #102\nPart of ${repository}#51\nFixes other/repo#9\nResolves #88`,
+    body: `Related #77\n<!-- Closes #999 -->\nCloses #102\nPart of ${repository}#51\nFixes other/repo#9\nResolves #88`,
   };
   const [sameRepoPr] = parsePull(base);
   expect(sameRepoPr).toBeDefined();
