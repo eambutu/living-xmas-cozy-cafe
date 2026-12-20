@@ -638,7 +638,8 @@ export class CozyRoomServer extends Server<Env> {
             }
           }
         }
-        if (existing.seatId !== msg.seatId) existing.activity = null;
+        // Match the local movement path. Seated glances use "look".
+        existing.activity = null;
         existing.seatId = msg.seatId ?? null;
         existing.position = sanitizeVec3(msg.position, existing.position);
         existing.rotationY = Number.isFinite(msg.rotationY)
