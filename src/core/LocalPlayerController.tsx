@@ -122,7 +122,7 @@ export function LocalPlayerController() {
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
   const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
-    onEmptyTap(event) {
+    onEmptyTap(event, deferred) {
       const rect = gl.domElement.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       pointerNdc.set(
@@ -133,7 +133,9 @@ export function LocalPlayerController() {
       const floorY = activeRoom.spawnPosition[1];
       const hit = raycaster.intersectObjects(scene.children, true).find((item) => isSolidHit(item.object));
       if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return;
-      walkToFloor([hit.point.x, floorY, hit.point.z]);
+      const spot: Vec3 = [hit.point.x, floorY, hit.point.z];
+      if (deferred) return () => { walkToFloor(spot); };
+      walkToFloor(spot);
     },
     onRecenter() {
       if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;

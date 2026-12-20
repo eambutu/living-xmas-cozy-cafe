@@ -16,7 +16,7 @@ async function visit(page: Page, position: Vec3 = [0, 0, 0.65]) {
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => !!window.cafeCamera);
+  await page.waitForFunction(() => !!window.cafeCamera && !!window.cafeScene?.getObjectByName("local-player") && window.cafeCamera.position.y > 2);
 }
 
 function playerPosition(page: Page) {
