@@ -18,7 +18,7 @@ test("mentions match whole names, prefer the longest match and ping duplicate na
 
 test("autocomplete preserves handles and exact names with overlapping suggestions", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
-    const guests = ["Juniper", "Jun", "@jun", "Jun Lee", "οσ"].map((name) => ({
+    const guests = ["Juniper", "Jun", "@jun", "Jun Lee", "οσ", "Jose\u0301"].map((name) => ({
       id: name, name, position: [1, 0, 1], rotationY: 0, color: "#387779", hatColor: "#97435a",
       role: null, heldItem: null, joinedAt: 1,
     }));
@@ -29,6 +29,8 @@ test("autocomplete preserves handles and exact names with overlapping suggestion
   });
   await page.goto("/");
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("@Jose");
+  await expect(page.getByRole("option")).toHaveText("@Jose\u0301");
   await chat.fill("@ΟΣ");
   await expect(page.getByRole("option")).toHaveText("@οσ");
   await chat.fill("Hello @@j");
