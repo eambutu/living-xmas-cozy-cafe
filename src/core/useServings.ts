@@ -42,8 +42,8 @@ export function useServings(
     pending.current = null;
     // An unconfirmed set-down may already be on another guest's plate.
     // Only leave it behind when the guest explicitly chooses to do so.
-    patchLocal({ heldItem: null, portionsLeft: undefined });
-  }, [patchLocal]);
+    updateProfile({ heldItem: null });
+  }, [updateProfile]);
 
   const receiveServing = useCallback((msg: ServingMessage) => {
     if (msg.type === "serving_denied") {
