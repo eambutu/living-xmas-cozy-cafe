@@ -11,8 +11,8 @@ const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowle
 
 export function LocalPlayerController() {
   const {
-    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, stand,
-    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, seatWalk, targets, interact,
+    activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, stand, consumables,
+    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact,
   } = useWorldContext();
   const { camera, size } = useThree();
   const keys = useMemo(() => new Set<string>(), []);
@@ -29,7 +29,7 @@ export function LocalPlayerController() {
 
   useEffect(() => {
     const stop = () => {
-      seatWalk.current = null;
+      autoWalk.current = null;
       keys.clear();
       velocity.set(0, 0);
       walkInput.current.x = 0;
@@ -46,6 +46,7 @@ export function LocalPlayerController() {
       const key = e.key.toLowerCase();
       if (!DIRECTIONS.has(key)) return;
       e.preventDefault();
+      autoWalk.current = null;
       if (localPlayer.current.seatId) stand();
       keys.add(key);
     };
@@ -64,7 +65,7 @@ export function LocalPlayerController() {
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
-  }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, seatWalk]);
+  }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, autoWalk]);
 
   useFrame((_, delta) => {
     let dx = walkInput.current.x;
@@ -77,15 +78,16 @@ export function LocalPlayerController() {
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
     const dt = Math.min(delta, 0.075);
-    if (steering || paused) seatWalk.current = null;
-    const trip = seatWalk.current;
+    if (steering || paused) autoWalk.current = null;
+    const trip = autoWalk.current;
     if (trip) {
       velocity.set(0, 0);
-      // Recheck availability on every step. Another guest may have sat down.
-      const target = targets.find((target) => target.kind === "seat" && !target.occupied && target.seat === trip.seat);
-      if (!target) {
-        seatWalk.current = null;
-      } else if (target.nearby) {
+      // A seat can be claimed or the floor can change while walking.
+      const target = targets.find((target) => target.id === trip.targetId &&
+        (target.kind === "station" || (target.kind === "seat" && !target.occupied)));
+      if (!target || trip.floor !== floor) {
+        autoWalk.current = null;
+      } else if (!trip.route.length) {
         interact(target);
         wasWalking.current = false;
       } else {
@@ -123,11 +125,19 @@ export function LocalPlayerController() {
     const { order } = player;
     const counter = order && order.phase !== "queued" && order.source === nearestInteractable?.slug &&
       !paused && !dx && !dz ? nearestInteractable : null;
+    // Look past the guest's shoulder at the spout or the swinging door.
+    const section = counter && order?.direct
+      ? (consumables.get(order.item)?.kind === "drink" ? "machine" : "cupboard")
+      : null;
+    const station = section && targets.find((target) =>
+      target.kind === "station" && target.section === section && target.nearby,
+    );
     // The first frame belongs entirely to this room, including its pitch,
     // zoom and any restored seat. Only smooth subsequent movement.
     const ease = firstFrame.current ? 1 : 1 - Math.exp(-delta * 6);
     firstFrame.current = false;
-    const yaw = THREE.MathUtils.lerp(viewAngle.current, seat?.viewAngle ?? 0, ease);
+    const stationAngle = station ? (section === "machine" ? 0.68 : -0.82) : 0;
+    const yaw = THREE.MathUtils.lerp(viewAngle.current, seat?.viewAngle ?? stationAngle, ease);
     viewAngle.current = yaw;
     const aspect = size.width / size.height;
     const depth = THREE.MathUtils.clamp(1.78 / aspect, 0.94, 1.2);
@@ -139,11 +149,11 @@ export function LocalPlayerController() {
       // Frame the actual pickup spot, even from a stool or the far end of
       // the counter. Project the span along the camera's horizontal axis,
       // allowing one meter on either side for the bear and the tipping pot.
-      const toTrayX = counter.position[0] + (counter.pickup?.x ?? 0) - px;
-      const toTrayZ = counter.position[2] + (counter.pickup?.z ?? 0) - pz;
-      focusX += toTrayX / 2;
-      focusZ += toTrayZ / 2;
-      const halfWidth = Math.abs(toTrayX * Math.cos(yaw) - toTrayZ * Math.sin(yaw)) / 2 + 1;
+      const toX = (station?.position[0] ?? counter.position[0] + (counter.pickup?.x ?? 0)) - px;
+      const toZ = (station?.position[2] ?? counter.position[2] + (counter.pickup?.z ?? 0)) - pz;
+      focusX += toX / 2;
+      focusZ += toZ / 2;
+      const halfWidth = Math.abs(toX * Math.cos(yaw) - toZ * Math.sin(yaw)) / 2 + 1;
       const fitDistance = halfWidth * camera.projectionMatrix.elements[0];
       // On short screens leave room for a raised kettle below the room
       // switcher and for the guest's feet above the touch controls.

@@ -5,7 +5,7 @@ import { useWorld } from "@sdk";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
 import { sprig, wreath } from "../../rooms/tavern/decor";
-import { pickup } from "./layout";
+import { machineAngle, pickup } from "./layout";
 import { drinks, pastries, Steam } from "./Treats";
 
 const enamel = "#d4e1c8",
@@ -177,11 +177,11 @@ export function EspressoMachine() {
     return recipe ? [{ recipe, order }] : [];
   });
   return (
-    <group name="espresso-machine" rotation={[0, 0.13, 0]}>
+    <group name="espresso-machine" rotation={[0, machineAngle, 0]}>
       <Scenery build={espresso} />
       {brewing.slice(0, 2).map(({ recipe, order }, i) => (
         <group key={order.id} name="brewing-mug" position={[i ? -0.405 : 0.405, 0.328, 0.56]}>
-          <group scale={0.76}><recipe.Component remaining={recipe.portions} /></group>
+          <group scale={0.76}><recipe.Treat remaining={recipe.portions} /></group>
           <mesh position={[0, 0.196, 0]}>
             <cylinderGeometry args={[0.019, 0.025, 0.18, 8]} />
             <meshStandardMaterial color={recipe.liquid} />
