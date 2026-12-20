@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, repoUrl, useWorldFeed, useCozySfx,
+  areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, paint, repoUrl, usePainting, useWorldFeed, useCozySfx,
   type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
-import { paint, usePainting } from "../../rooms/tavern/model";
+import { factory, feedSource, stages, type Feed, type Stage } from "./factory";
+import "./board.css";
 
-// One local selection across the DOM and Fiber roots. Each guest browses independently.
-const tabs = ["PRs", "Roadmap"] as const;
-let selected: typeof tabs[number] = "PRs";
+// Share the guest's view between the DOM and Fiber roots.
+const tabs = ["All", "PRs", "Roadmap"] as const;
+let selected: typeof tabs[number] = "All";
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -21,69 +22,125 @@ function select(tab: typeof selected) {
   listeners.forEach(update => update());
 }
 function useTab() {
-  return useSyncExternalStore(subscribe, () => selected, () => "PRs" as const);
+  return useSyncExternalStore(subscribe, () => selected, () => "All" as const);
 }
 
-function status(item: Change | RoadmapItem) {
-  if ("status" in item) return item.status;
-  return item.merged ? "Merged" : "Open";
+const descriptions: Record<Stage, string> = {
+  Blocked: "Waiting on dependencies",
+  Queued: "Ready for an agent",
+  "In Progress": "Cloud agents at work",
+  "In Review": "CI + Devin Review",
+  Shipped: "Merged pull requests",
+};
+
+function visibleStages(tab: typeof selected) {
+  if (tab === "Roadmap") return stages.slice(0, 3);
+  if (tab === "PRs") return stages.slice(3);
+  return stages;
+}
+
+function Card({ item, dependencies, sampleIssues }: {
+  item: Change | RoadmapItem;
+  dependencies: ReturnType<typeof factory>["dependencies"];
+  sampleIssues: boolean;
+}) {
+  const issue = "area" in item;
+  const sample = issue && sampleIssues;
+  return (
+    <article className="factory-ticket">
+      <a href={item.url} target="_blank" rel="noopener noreferrer">
+        <span className="flex items-center justify-between gap-1 font-mono text-xs font-bold">
+          #{item.number}
+          <span className="text-right font-sans">{issue ? item.area : "Pull request"} ↗</span>
+        </span>
+        <strong>{item.title}</strong>
+      </a>
+      {issue && !!item.dependsOn.length && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {item.dependsOn.map(id => {
+            const state = dependencies.get(id);
+            const label = state === "done" ? "← #" + id + " done" : state === "waiting" ? "Waiting on #" + id : "Verify #" + id;
+            return sample ? <span key={id} data-dep={state}>{label}</span> : (
+              <a key={id} data-dep={state ?? "unknown"} href={repoUrl + "/issues/" + id}
+                target="_blank" rel="noopener noreferrer">{label}</a>
+            );
+          })}
+        </div>
+      )}
+      <p className="menu-note mt-2">{sample ? "Sample issue" : "@" + item.author}</p>
+    </article>
+  );
 }
 
 function FeedOverlay({ onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
+  const { lanes, dependencies } = factory(feed);
   const tab = useTab();
-  const roadmap = tab === "Roadmap";
-  const sample = roadmap ? feed.sampleIssues : feed.samplePulls;
-  function row(item: Change | RoadmapItem) {
-    const issue = "dependsOn" in item;
-    const done = item.state === "closed";
-    return (
-      <div className="menu-row" key={item.number}>
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-2 font-mono text-xs">
-            <span className={"rounded px-1.5 py-0.5 font-bold " + (done ? "bg-[#e8daef] text-[#612971]" : "bg-[#d2ebd7] text-[#125447]")}>
-              {status(item)}
-            </span>
-            <span className="text-[#865123]">#{item.number}</span>
-            {(!issue || !sample) && <span className="menu-note">@{item.author}</span>}
-          </div>
-          {issue && sample ? <strong>{item.title}</strong> : (
-            <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
-              <strong className="text-base">{item.title} ↗</strong>
-            </a>
-          )}
-          {issue && !!item.dependsOn.length && (
-            <div className="mt-1 flex flex-wrap gap-1 border-l-2 border-[#ba8c58] pl-2 font-mono text-xs">
-              {item.dependsOn.map(id => sample ? <span key={id}>← #{id}</span> : (
-                <a key={id} href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer"
-                  className="rounded bg-[#e9d2ae] px-2 py-1 hover:underline" aria-label={"Depends on #" + id}>← #{id}</a>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    );
+  const [focus, setFocus] = useState<Stage>();
+  const [area, setArea] = useState<RoadmapItem["area"]>();
+  const latest = feed.pulls[0];
+  const shown = focus ? [focus] : visibleStages(tab);
+  const closed = feed.issues.filter(item => item.state === "closed" && (!area || item.area === area));
+  function ticket(item: Change | RoadmapItem) {
+    return <Card key={item.number} item={item} dependencies={dependencies} sampleIssues={feed.sampleIssues} />;
   }
   return (
-    <MenuSheet title="Devin World Feed" eyebrow={sample ? "GitHub · Sample archive" : "GitHub · Live"} onClose={onClose}>
-      <MenuTabs label="World feed">
-        {tabs.map(name => <button key={name} aria-pressed={name === tab} onClick={() => select(name)}>{name}</button>)}
-      </MenuTabs>
-      {roadmap ? (
+    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+      <div className="factory-tools">
+        <MenuTabs label="World feed">
+          {tabs.map(name => (
+            <button key={name} aria-pressed={!focus && tab === name} onClick={() => {
+              select(name);
+              setFocus(undefined);
+              setArea(undefined);
+            }}>{name}</button>
+          ))}
+        </MenuTabs>
+        {latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
+          Latest PR #{latest.number} ↗
+        </a>}
+        <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
+          Propose an Idea ↗
+        </a>
+      </div>
+      <div className="factory-stages" role="group" aria-label="Factory pipeline">
+        {stages.map(stage => (
+          <button key={stage} data-stage={stage} aria-pressed={focus === stage} onClick={() => {
+            setFocus(focus === stage ? undefined : stage);
+            setArea(undefined);
+          }}>
+            <b>{lanes[stage].length}</b>
+            <span>{stage}</span>
+          </button>
+        ))}
+      </div>
+      {tab === "Roadmap" && !focus && (
+        <div className="factory-areas" role="group" aria-label="Filter roadmap by area">
+          {areas.filter(name => feed.issues.some(item => item.area === name)).map(name => (
+            <h3 key={name}>
+              <button aria-pressed={area === name} onClick={() => setArea(area === name ? undefined : name)}>{name}</button>
+            </h3>
+          ))}
+        </div>
+      )}
+      <div className="factory-lanes">
+        {shown.map(stage => {
+          const items = lanes[stage].filter(item => !area || ("area" in item && item.area === area));
+          return (
+            <section key={stage} data-stage={stage} data-empty={!items.length}>
+              <h3>{stage}</h3>
+              <p className="menu-note">{descriptions[stage]}</p>
+              <div className="factory-cards">
+                {items.length ? items.map(ticket) : <p className="menu-aside">No tasks here</p>}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      {tab === "Roadmap" && !focus && !!closed.length && (
         <>
-          <a className="menu-action mt-3 block text-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
-            Propose an Idea ↗
-          </a>
-          {!feed.issues.length && <p className="menu-aside mt-4">No recent issues. What should we build next?</p>}
-          {areas.map(area => {
-            const items = feed.issues.filter(item => item.area === area);
-            return items.length ? <section key={area}><MenuRule>{area}</MenuRule>{items.map(row)}</section> : null;
-          })}
-        </>
-      ) : (
-        <>
-          <MenuRule>Recent pull requests</MenuRule>
-          {feed.pulls.map(row)}
+          <MenuRule>Completed issues</MenuRule>
+          <div className="factory-cards">{closed.map(ticket)}</div>
         </>
       )}
     </MenuSheet>
@@ -94,13 +151,12 @@ const radius = 9;
 const arc = 0.96;
 const width = 1728;
 const height = 600;
-const tabX = 1080;
-const tabWidth = 296;
+const tabX = 852;
+const tabWidth = 276;
 
-function display(feed: ReturnType<typeof useWorldFeed>, tab: typeof selected, page: number) {
-  const roadmap = tab === "Roadmap";
-  const sample = roadmap ? feed.sampleIssues : feed.samplePulls;
-  const items: (Change | RoadmapItem)[] = roadmap ? areas.flatMap(area => feed.issues.filter(item => item.area === area)) : feed.pulls;
+function display(feed: Feed, tab: typeof selected, page: number) {
+  const { lanes, dependencies } = factory(feed);
+  const items = visibleStages(tab).flatMap(stage => lanes[stage].map(item => ({ stage, item })));
   const start = page * 3 % Math.max(1, items.length);
   const texture = paint(width, height, c => {
     const bg = c.createLinearGradient(0, 0, width, height);
@@ -113,14 +169,11 @@ function display(feed: ReturnType<typeof useWorldFeed>, tab: typeof selected, pa
     for (let x = 0; x < width; x += 36) c.fillRect(x, 0, 2, height);
     for (let y = 0; y < height; y += 36) c.fillRect(0, y, width, 2);
     c.fillStyle = "#89ffea";
-    c.font = "bold 75px sans-serif";
-    c.fillText("Devin", 58, 105);
-    c.fillStyle = "#e2faff";
-    c.font = "56px sans-serif";
-    c.fillText("World Feed", 300, 103);
-    c.fillStyle = sample ? "#ffce86" : "#69ffe4";
-    c.font = "bold 38px monospace";
-    c.fillText(sample ? "ARCHIVE" : "● LIVE", 743, 98);
+    c.font = "bold 60px sans-serif";
+    c.fillText("Devin World Feed", 58, 74);
+    c.fillStyle = feed.sampleIssues || feed.samplePulls ? "#ffce86" : "#69ffe4";
+    c.font = "bold 30px monospace";
+    c.fillText(feedSource(feed).toUpperCase(), 60, 119);
     tabs.forEach((name, i) => {
       const x = tabX + i * tabWidth;
       c.fillStyle = tab === name ? "#7af7ec" : "#38486d";
@@ -133,30 +186,33 @@ function display(feed: ReturnType<typeof useWorldFeed>, tab: typeof selected, pa
       c.fillText(name, x + tabWidth / 2 - 6, 96);
     });
     c.textAlign = "left";
+    c.font = "bold 36px monospace";
+    stages.forEach((stage, index) => {
+      c.fillStyle = ["#ffae9a", "#ffda83", "#84deff", "#c6acff", "#79ffe5"][index];
+      c.fillText(lanes[stage].length + " " + stage, 58 + index * 330, 189, 302);
+    });
     if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);
     for (let i = 0; i < Math.min(3, items.length); i++) {
-      const item = items[(start + i) % items.length];
-      const y = 155 + i * 141;
-      const accent = item.state === "closed" ? "#c6acff" : "#79ffe5";
+      const { item, stage } = items[(start + i) % items.length];
+      const y = 216 + i * 123;
       c.fillStyle = "#90c2ff44";
       c.fillRect(52, y, width - 104, 3);
-      c.fillStyle = accent;
-      c.fillRect(55, y + 25, 9, 91);
+      c.fillStyle = "#79ffe5";
       c.font = "bold 47px monospace";
-      c.fillText("#" + item.number, 95, y + 65);
+      c.fillText("#" + item.number, 60, y + 55);
       c.font = "bold 33px monospace";
-      c.fillText(status(item).toUpperCase(), 95, y + 110, 226);
-      c.font = "bold 52px sans-serif";
+      c.fillText(stage.toUpperCase(), 60, y + 98, 246);
+      c.font = "bold 49px sans-serif";
       c.fillStyle = "#ecfaff";
       let title = item.title;
       while (c.measureText(title).width > 1260) title = title.slice(0, -1);
-      c.fillText(title + (title.length < item.title.length ? "…" : ""), 350, y + 65);
-      c.font = "36px monospace";
+      c.fillText(title + (title.length < item.title.length ? "…" : ""), 350, y + 55);
+      c.font = "34px monospace";
       c.fillStyle = "#9dddf7";
       const detail = "area" in item
-        ? item.area + item.dependsOn.map(id => "   ← #" + id).join("")
+        ? item.area + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
         : "@" + item.author;
-      c.fillText(detail, 350, y + 111, 1290);
+      c.fillText(detail, 350, y + 98, 1290);
     }
   });
   // View the inside of a cylinder, reading left to right.
@@ -182,7 +238,7 @@ function Wall() {
         if (!event.uv || !(event.nativeEvent.target instanceof HTMLCanvasElement)) return;
         const x = (1 - event.uv.x) * width - tabX;
         const y = (1 - event.uv.y) * height;
-        if (y < 145 && x >= 0 && x < 2 * tabWidth) {
+        if (y < 145 && x >= 0 && x < tabs.length * tabWidth) {
           event.stopPropagation();
           playConsoleClick();
           select(tabs[Math.floor(x / tabWidth)]);
