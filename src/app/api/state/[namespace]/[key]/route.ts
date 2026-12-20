@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
-import { getMemoryState, getSupabaseAdmin, setMemoryState } from "@/core/supabase-server";
+import {
+  MAX_KEYS_PER_NAMESPACE, countMemoryKeys, getMemoryState, getSupabaseAdmin, setMemoryState,
+} from "@/core/supabase-server";
+import { CONTENT_SLUGS } from "@/generated-content-slugs";
 import { validGuestbook } from "@/sdk/guestbook";
 
 type Context = { params: Promise<{ namespace: string; key: string }> };
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const writeCounts = new Map<string, number>();
 let resetAt = 0;
+const MODULE_NAMESPACES = new Set(CONTENT_SLUGS);
 
 // A bounded per-instance guard against runaway clients in both storage modes.
 function allowWrite(namespace: string, caller: string | null) {
@@ -102,6 +106,7 @@ function validValue(namespace: string, key: string, value: unknown) {
 export async function PUT(req: Request, context: Context) {
   const { namespace, key } = await context.params;
   if (!validParams(namespace, key)) return failure(400, "Invalid namespace or key");
+  if (!MODULE_NAMESPACES.has(namespace)) return failure(404, "Unknown module namespace");
   if (req.headers.get("sec-fetch-site") === "cross-site") return failure(403, "Cross-site write");
   if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return failure(415, "Expected application/json");
@@ -117,11 +122,13 @@ export async function PUT(req: Request, context: Context) {
   // The token must change even on the same millisecond or on a slower server clock.
   const updatedAt = new Date(Math.max(Date.now(), version ? Date.parse(version) + 1 : 0)).toISOString();
   const conflict = () => failure(409, "State changed. Refresh and retry.");
+  const quotaFull = () => failure(507, "Namespace storage quota reached");
   try {
     const supabase = getSupabaseAdmin();
     if (!supabase) {
       const current = getMemoryState(namespace, key);
       if ((current?.updatedAt ?? null) !== version) return conflict();
+      if (!current && countMemoryKeys(namespace) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
       if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
       return snapshot(value, updatedAt, "memory");
     }
@@ -129,12 +136,19 @@ export async function PUT(req: Request, context: Context) {
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");
+    if (version === null) {
+      // Fast rejection. The world_state_quota trigger enforces it atomically.
+      const { count, error } = await supabase.from("world_state").select("key", { count: "exact", head: true }).eq("namespace", namespace);
+      if (error) return failure(500, "Failed to persist world state");
+      if ((count ?? 0) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
+    }
     const fields = { value, updated_at: updatedAt };
     const mutation = version === null
       ? table.insert({ namespace, key, ...fields })
       : table.update(fields).eq("namespace", namespace).eq("key", key).eq("updated_at", version);
     const { data, error } = await mutation.select("updated_at").maybeSingle();
     if (error?.code === "23505") return conflict();
+    if (error?.code === "54000") return quotaFull();
     if (error) return failure(500, "Failed to persist world state");
     if (!data) return conflict();
     return snapshot(value, data.updated_at, "supabase");

@@ -110,8 +110,8 @@ test("tavern 3D world boots cleanly with spatial chat and bar interaction", asyn
   ).toBeHidden();
 
   // Verify Supabase / fallback state API responds cleanly
-  const { version } = await (await page.request.get("/api/state/smoke-test/ping")).json();
-  const stateRes = await page.request.put("/api/state/smoke-test/ping", {
+  const { version } = await (await page.request.get("/api/state/tavern/smoke-ping")).json();
+  const stateRes = await page.request.put("/api/state/tavern/smoke-ping", {
     data: { version, value: { ok: true } },
   });
   expect(stateRes.ok()).toBeTruthy();

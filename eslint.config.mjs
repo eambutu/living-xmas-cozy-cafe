@@ -20,6 +20,7 @@ const eslintConfig = [
       "test-results/**",
       "next-env.d.ts",
       "src/generated-content.ts",
+      "src/generated-content-slugs.ts",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
