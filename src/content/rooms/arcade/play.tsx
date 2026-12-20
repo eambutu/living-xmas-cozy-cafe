@@ -183,7 +183,10 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
       // A held key can be released after tabbing into a different menu.
       if (event.type === "keyup") release(name);
       const target = event.target;
-      if (!(target instanceof HTMLElement) || !sheet?.contains(target)) return;
+      // Clicking non-focusable artwork or the score bar sends subsequent
+      // keystrokes to the body. Other focused UI keeps its own shortcuts.
+      if (!(target instanceof HTMLElement)) return;
+      if (target !== document.body && !sheet?.contains(target)) return;
       if (name === " " && target.closest("button")) return;
       if (event.metaKey || event.ctrlKey || event.altKey ||
         target.closest("input,textarea,select,[contenteditable]")) return;
