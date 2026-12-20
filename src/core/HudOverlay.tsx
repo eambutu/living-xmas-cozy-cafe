@@ -150,7 +150,8 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
             <h2 className="mb-1 font-serif text-lg font-bold">Controls</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs leading-5">
               <dt>WASD / arrows</dt><dd>Walk</dd>
-              <dt>E / B</dt><dd>Use highlighted target / open object</dd>
+              <dt>E / Q</dt><dd>Use primary / hovered target</dd>
+              <dt>B</dt><dd>Open nearby object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>

@@ -94,12 +94,13 @@ export function PlayerActions() {
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if (key === "e" && primary) {
-        // The projected prompt can leave a narrow viewport before its
-        // target leaves proximity. Only dispatch E to a visible action.
-        const action = document.querySelector<HTMLButtonElement>('button[data-target][aria-keyshortcuts="E"]');
-        if (action?.dataset.target !== primary.id || !action.getClientRects().length ||
+      if ((key === "e" && primary) || key === "q") {
+        // Projected prompts can leave a narrow viewport while still active.
+        const action = document.querySelector<HTMLButtonElement>(`button[data-target][aria-keyshortcuts="${key.toUpperCase()}"]`);
+        if (!action || !action.getClientRects().length ||
           getComputedStyle(action).visibility !== "visible") return;
+        const isPrimary = action.dataset.target === primary?.id;
+        if (isPrimary !== (key === "e")) return;
         action.click();
       } else if (key === "e" && seatId) stand();
       else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);

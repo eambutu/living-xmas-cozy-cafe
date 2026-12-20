@@ -41,10 +41,38 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await expect(book).toBeInViewport({ ratio: 1 });
   await expect.poll(() => haloOpacity(page, "guestbook")).toBe(1);
   await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(record.locator("kbd")).toHaveText("E");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect(book.locator("kbd")).toHaveText("Q");
   await page.screenshot({ path: "smoke-screenshots/promoted.png" });
   await canvas.click({ position });
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
   await expect(world.getByRole("button")).toHaveCount(0);
+});
+
+test("Q opens only the hovered guestbook and expires after leaving it", async ({ page }) => {
+  const world = await visit(page, [-0.62, 0, 1.65], true);
+  const canvas = world.locator("canvas");
+  const record = world.getByRole("button", { name: "Play a record" });
+  const book = world.getByRole("button", { name: "Sign guestbook" });
+  const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
+  const position = await project(page, [0.35, 0.55, 3.05]);
+  await canvas.hover({ position });
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await canvas.hover({ position: await project(page, [-0.62, 1, 1.65]) });
+  await expect(book).toHaveCount(0);
+  await page.keyboard.press("q");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await canvas.hover({ position });
+  await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect(book.locator("kbd")).toBeVisible();
+  await expect(sip).toHaveAttribute("aria-keyshortcuts", "F");
+  await page.keyboard.press("q");
+  await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sip).toHaveAccessibleName(/3 sips left/);
 });
 
 test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({ page }) => {
@@ -67,6 +95,7 @@ test("click a distant stool to walk over and sit with cocoa", async ({ page }) =
   const backrest = await project(page, [4.33, 1.416, 1.65]);
   await world.locator("canvas").hover({ position: backrest });
   await expect(world.getByRole("button", { name: "Sit" })).toHaveAttribute("data-target", "seat:east-right");
+  await expect(world.getByRole("button", { name: "Sit" })).toHaveAttribute("aria-keyshortcuts", "Q");
   // Select the brass footrest below the seat, in front of the bar.
   const stool = await project(page, [1.97, 0.27, -2.045]);
   await world.locator("canvas").click({ position: stool });

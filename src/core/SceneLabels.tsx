@@ -33,7 +33,12 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
         blocked.push(name.getBoundingClientRect());
       }
 
-      actions.sort((a, b) => Number(b.hasAttribute("aria-keyshortcuts")) - Number(a.hasAttribute("aria-keyshortcuts")));
+      // Place the primary action first so hovering a neighbor doesn't shift it.
+      const priority = (button: HTMLButtonElement) => {
+        const key = button.getAttribute("aria-keyshortcuts");
+        return key === "E" ? 2 : key === "Q" ? 1 : 0;
+      };
+      actions.sort((a, b) => priority(b) - priority(a));
       for (const button of actions) {
         const anchor = button.parentElement!.getBoundingClientRect();
         // Keep the unshifted wrapper measurable so the cue can reappear
@@ -81,7 +86,7 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
 
     // Recheck after Drei moves or mounts a label, and when the chat expands.
     const labels = new MutationObserver(update);
-    labels.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden"] });
+    labels.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden", "aria-keyshortcuts"] });
     const layout = new ResizeObserver(update);
     layout.observe(container);
     controls.forEach((bar) => layout.observe(bar));
