@@ -684,8 +684,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     seatWalk.current = null;
     const seated = !!localPlayer.current.seatId;
     if (seated) stand();
-    sounds.current?.play("door");
-    start(destination, seated, portal);
+    if (start(destination, seated, portal)) sounds.current?.play("door");
   }, [rooms, room, departing, pending, localPlayer, stand, sounds, start]);
 
   // Annotate chat with 3D spatial distance & clarity

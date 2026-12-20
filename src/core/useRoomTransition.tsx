@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { PortalDefinition, RoomDefinition, Vec3 } from "@/sdk/types";
-import { clampPosition, walk, type Floor } from "./floor";
+import { atThreshold, doorwayApproach, walk, type Floor } from "./floor";
 
 const FADE_MS = 230;
 const APPROACH_MS = 330;
@@ -44,7 +44,7 @@ export function useRoomTransition(
   move: Move,
 ) {
   const [passage, setPassage] = useState<Passage | null>(null);
-  const approach = useRef<Stride | null>(null);
+  const approach = useRef<(Stride & { threshold: Vec3 }) | null>(null);
   const step = useRef<Stride | null>(null);
   const committed = useRef(false);
 
@@ -52,18 +52,15 @@ export function useRoomTransition(
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const standMs = seated && !reduced ? 120 : 0;
     approach.current = null;
-    if (portal && !reduced) {
-      const [x, , z] = player.current.position;
-      const [targetX, , targetZ] = clampPosition(portal.position, floor);
-      approach.current = {
-        dx: targetX - x, dz: targetZ - z,
-        rotationY: Math.atan2(portal.position[0] - x, portal.position[2] - z),
-        start: performance.now() + standMs, progress: 0,
-      };
+    if (portal) {
+      const path = doorwayApproach(player.current.position, portal, floor);
+      if (!path) return false;
+      if (!reduced) approach.current = { ...path, start: performance.now() + standMs, progress: 0 };
     }
     step.current = null;
     committed.current = false;
     setPassage({ from: room, to, delay: standMs + (approach.current ? 250 : 0) });
+    return true;
   }, [room, floor, player]);
 
   const cross = useCallback(() => {
@@ -73,6 +70,10 @@ export function useRoomTransition(
     // Send the remaining stride before detaching the departing socket.
     if (approach.current && passage.from === room) {
       advance(approach.current, APPROACH_MS, player.current.position, floor, move);
+      if (!atThreshold(player.current.position, approach.current.threshold)) {
+        setPassage(null);
+        return;
+      }
     }
     const arrival = commit(passage);
     if (arrival === false) setPassage(null);

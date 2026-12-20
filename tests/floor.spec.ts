@@ -2,11 +2,20 @@ import { expect, test } from "@playwright/test";
 import { tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
-import { buildFloor, canStand, doorwayArrival, findSeat, followRoute, seatRoute, restorePosition, walk } from "../src/core/floor";
+import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, followRoute, seatRoute, restorePosition, walk } from "../src/core/floor";
 import type { Vec3 } from "../src/sdk/types";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const floor = buildFloor(tavern, ALL_INTERACTABLES.filter((item) => item.roomSlug === tavern.slug));
+
+test("the arcade door is in reach across the counter but only opens from the clear aisle", () => {
+  const door = tavern.portals!.find((portal) => portal.targetRoomSlug === "arcade")!;
+  const behindBar: Vec3 = [6.5, 0, -4.9];
+  expect(canStand(behindBar, floor)).toBe(true);
+  expect(Math.hypot(door.position[0] - behindBar[0], door.position[2] - behindBar[2])).toBeLessThan(4.2);
+  expect(doorwayApproach(behindBar, door, floor)).toBeNull();
+  expect(doorwayApproach([4.36, 0, -0.05], door, floor)?.threshold).toEqual([6.8, 0, -1.75]);
+});
 
 test("return doors infer their wall, avoid obstacles and fall back when missing or blocked", () => {
   const portal = { id: "return", targetRoomSlug: "garden", label: "Garden", position: [0, 0, 7] as Vec3 };

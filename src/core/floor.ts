@@ -133,9 +133,24 @@ export function doorwayArrival(room: RoomDefinition, from: string, floor: Floor)
   return null;
 }
 
-export function clampPosition([x, y, z]: Vec3, floor: Floor): Vec3 {
+function clampPosition([x, y, z]: Vec3, floor: Floor): Vec3 {
   const { minX, maxX, minZ, maxZ } = floor.bounds;
   return [clamp(x, minX, maxX), y, clamp(z, minZ, maxZ)];
+}
+
+export function atThreshold(position: Vec3, threshold: Vec3) {
+  return Math.hypot(position[0] - threshold[0], position[2] - threshold[2]) <= PLAYER_RADIUS;
+}
+
+// A doorway can be in prompt range across a solid counter. Check the
+// approach before playing the door sound, including with reduced motion.
+export function doorwayApproach(start: Vec3, portal: PortalDefinition, floor: Floor) {
+  const threshold = clampPosition(portal.position, floor);
+  const dx = threshold[0] - start[0];
+  const dz = threshold[2] - start[2];
+  if (!atThreshold(walk(start, dx, dz, floor), threshold)) return null;
+  const rotationY = Math.atan2(portal.position[0] - start[0], portal.position[2] - start[2]);
+  return { dx, dz, rotationY, threshold };
 }
 
 /** A previous deployment may have moved furniture onto a saved position. */
