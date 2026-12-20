@@ -91,7 +91,7 @@ function validVersion(version: unknown): version is string | null {
 const COUNTERS: Record<string, string> = { "cafe-cat": "totalPets", "bar-counter": "totalServed" };
 
 function counterField(namespace: string, key: string) {
-  return key === "stats" ? COUNTERS[namespace] : undefined;
+  return key === "stats" && Object.hasOwn(COUNTERS, namespace) ? COUNTERS[namespace] : undefined;
 }
 
 function isGuestbook(namespace: string, key: string) {

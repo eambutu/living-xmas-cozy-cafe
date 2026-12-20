@@ -99,6 +99,9 @@ test("the guestbook only accepts one new page on top of the stored book", async 
 });
 
 test("shared counters only advance by one from the stored count", async ({ request }) => {
+  const { version } = await (await request.get("/api/state/constructor/stats")).json();
+  const plain = await request.put("/api/state/constructor/stats", { data: { value: "any", version } });
+  expect(plain.status()).toBe(200);
   for (const [namespace, field] of [["cafe-cat", "totalPets"], ["bar-counter", "totalServed"]]) {
     const url = `/api/state/${namespace}/stats`;
     const state = await (await request.get(url)).json();
