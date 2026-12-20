@@ -8,6 +8,7 @@ import { parseIssue } from "../src/app/api/github/feed/parse";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 import { confirmIntake } from "../src/sdk/useWorldFeed";
+import { factory } from "../src/content/interactables/world-feed/factory";
 import { connectToParty, observeWorld, project } from "./world";
 
 const prompt = "Let guests fold paper cranes by the fireplace.";
@@ -119,6 +120,9 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     };
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...ideas.flatMap(parseIssue), ...parseIssue(curated)]);
+    const { lanes } = factory(await (await GET(request)).json());
+    expect(lanes.Intake).toHaveLength(30);
+    expect(lanes.Queued).toEqual(parseIssue(curated));
     const tasks = ideas.map(row => ({ ...row, labels: ["roadmap"] }));
     globalThis.fetch = async input => {
       const url = new URL(String(input));
