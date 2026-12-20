@@ -248,6 +248,10 @@ export function Play({
     const held = new Map<string, Direction>();
     let nudge = 0;
     let nudgeTime = 0;
+    let pendingAxisTimer: number | null = null;
+    let pendingTurn: Direction | null = null;
+    let pendingTurnTimer: number | null = null;
+    const MIN_INPUT_MS = 70;
 
     function change(next: Phase) {
       held.clear();
@@ -333,25 +337,62 @@ export function Play({
       launchRound();
     }
 
-    function sendP2Axis(force = false) {
+    function sendP2Axis(immediate = false) {
       let axis = 0;
       for (const direction of held.values()) {
         if (direction === "right") axis = 1;
         if (direction === "left") axis = -1;
       }
+      if (!immediate && axis === lastSentAxisRef.current) return;
       const now = performance.now();
-      if (!force && axis === lastSentAxisRef.current) return;
-      if (!force && now - lastInputSentRef.current < 50) return;
+      const wait = MIN_INPUT_MS - (now - lastInputSentRef.current);
+      if (wait > 0) {
+        if (pendingAxisTimer === null) {
+          pendingAxisTimer = window.setTimeout(() => {
+            pendingAxisTimer = null;
+            sendP2Axis(true);
+          }, wait);
+        }
+        return;
+      }
+      if (pendingAxisTimer !== null) {
+        window.clearTimeout(pendingAxisTimer);
+        pendingAxisTimer = null;
+      }
       lastSentAxisRef.current = axis;
       lastInputSentRef.current = now;
       feedback.current.emit("input", { axis } satisfies PlayerInputEvent);
+    }
+
+    function sendP2Turn(direction: Direction) {
+      const now = performance.now();
+      const wait = MIN_INPUT_MS - (now - lastInputSentRef.current);
+      if (wait > 0) {
+        pendingTurn = direction;
+        if (pendingTurnTimer === null) {
+          pendingTurnTimer = window.setTimeout(() => {
+            pendingTurnTimer = null;
+            const next = pendingTurn;
+            pendingTurn = null;
+            if (next && roleRef.current === "p2") sendP2Turn(next);
+          }, wait);
+        }
+        return;
+      }
+      if (pendingTurnTimer !== null) {
+        window.clearTimeout(pendingTurnTimer);
+        pendingTurnTimer = null;
+      }
+      pendingTurn = null;
+      lastInputSentRef.current = now;
+      feedback.current.emit("input", { turn: direction } satisfies PlayerInputEvent);
     }
 
     function press(id: string, direction: Direction) {
       if (roleRef.current === "p2") {
         held.set(id, direction);
         if (fourWay) {
-          feedback.current.emit("input", { turn: direction } satisfies PlayerInputEvent);
+          sendP2Turn(direction);
         } else {
           sendP2Axis(true);
         }
@@ -403,6 +444,11 @@ export function Play({
     }
 
     function pause() {
+      if (roleRef.current === "p2") {
+        held.clear();
+        if (!fourWay) sendP2Axis(true);
+        return;
+      }
       if (roleRef.current === "p1" && state === "playing") {
         change("paused");
         feedback.current.updatePhase("paused", { score: game.score, status: game.status });
@@ -490,6 +536,8 @@ export function Play({
     return () => {
       controls.current = null;
       cancelAnimationFrame(frame);
+      if (pendingAxisTimer !== null) window.clearTimeout(pendingAxisTimer);
+      if (pendingTurnTimer !== null) window.clearTimeout(pendingTurnTimer);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("keyup", key, true);
       window.removeEventListener("blur", pause);
