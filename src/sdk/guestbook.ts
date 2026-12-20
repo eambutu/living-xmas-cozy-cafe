@@ -45,6 +45,28 @@ export const MAX_ENTRIES = 40;
 export const MAX_NAME_LENGTH = 32;
 export const MAX_MESSAGE_LENGTH = 160;
 
+let offlineAuthorId: string | undefined;
+
+/** A disconnected tab shares the placeholder player ID with every other tab. */
+export function guestbookAuthorId(selfId: string) {
+  if (selfId !== "local-guest") return selfId;
+  if (offlineAuthorId) return offlineAuthorId;
+  const key = "cozy-cafe:guestbook-author:v1";
+  const fresh = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  try {
+    const saved = sessionStorage.getItem(key);
+    if (saved && /^\d{1,10}(-\d{1,10}){3}$/.test(saved)) {
+      offlineAuthorId = saved;
+      return saved;
+    }
+    sessionStorage.setItem(key, fresh);
+  } catch {
+    // Storage can be unavailable in private browsing. Keep the page identity.
+  }
+  offlineAuthorId = fresh;
+  return fresh;
+}
+
 export interface GuestbookEntry {
   id: string;
   authorId?: string;

@@ -6,7 +6,7 @@ import * as THREE from "three";
 import {
   defineInteractable,
   INITIAL_GUESTBOOK, MAX_ENTRIES, MAX_NAME_LENGTH, MAX_MESSAGE_LENGTH,
-  sanitizeEntries, type GuestbookEntry, type GuestbookState,
+  guestbookAuthorId, sanitizeEntries, type GuestbookEntry, type GuestbookState,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
@@ -35,8 +35,6 @@ function isSameVisitor(
   if (entry.authorId) return entry.authorId === authorId;
   return entry.name.trim().toLowerCase() === normalizedName;
 }
-
-let offlineAuthorId: string | undefined;
 
 function signingError(entry: GuestbookEntry & { authorId: string }, pages: GuestbookEntry[]) {
   const name = entry.name.trim().toLowerCase();
@@ -334,14 +332,9 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       selfPlayer.name.slice(0, MAX_NAME_LENGTH) ||
       "Winter Traveler";
     const now = Date.now();
-    // Before a room welcome, all clients share the placeholder player ID.
-    // Keep one local author per tab across overlay closes.
-    const authorId = selfId === "local-guest"
-      ? (offlineAuthorId ??= crypto.getRandomValues(new Uint32Array(4)).join("-"))
-      : selfId;
     const nextEntry = {
       id: `${now}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`,
-      authorId,
+      authorId: guestbookAuthorId(selfId),
       name: trimmedName,
       message: trimmedMessage,
       strokes: strokes.length ? strokes : undefined,

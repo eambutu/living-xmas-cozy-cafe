@@ -119,6 +119,11 @@ test("a failed first signature keeps the draft and retries exactly once", async 
   const { value } = await (await request.get(url)).json();
   expect(value.totalSigned).toBe(1);
   expect(value.entries).toHaveLength(1);
+  await page.reload();
+  await page.getByLabel("Your note").fill("Still here");
+  await page.getByRole("button", { name: "Sign Guestbook", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /Please wait|already left/ })).toBeVisible();
+  expect((await (await request.get(url)).json()).value.totalSigned).toBe(1);
 });
 
 test("remote pets during a slow load share one trailing refresh", async ({ page }) => {
