@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
+import { TapButton } from "./TapButton";
 import { Portrait } from "./avatars/CharacterPicker";
 import { resolveAvatar } from "./avatars/catalog";
 import { hudPill, hudPillAction } from "./hudStyles";
@@ -153,9 +154,10 @@ export function Participants({ compact }: { compact: boolean }) {
                       <div className="min-w-0 flex-1">
                         <strong className="text-base">{guest.name}</strong>{self && <span className="menu-note"> (you)</span>}
                         <p className="menu-note">{room?.title ?? guest.roomSlug}</p>
+                        {guest.away && <span className="inline-block rounded-full bg-[#f5dfad] px-2 py-0.5 text-xs font-semibold text-[#76452b]">Away from tab</span>}
                       </div>
                       {!self && (
-                        <div className="flex shrink-0 gap-2">
+                        <div className={`shrink-0 gap-2 ${online && guest.away ? "grid grid-cols-2" : "flex"}`}>
                           <MenuAction className="relative" disabled={!online} onClick={() => setThread(guest.id)}>
                             DM{guest.unread && <Unread />}
                           </MenuAction>
@@ -163,6 +165,7 @@ export function Participants({ compact }: { compact: boolean }) {
                             close();
                             locateGuest(guest);
                           }}>Locate</button>
+                          {online && guest.away && <div className="col-span-2"><TapButton guest={guest} directory={directory} /></div>}
                         </div>
                       )}
                     </li>

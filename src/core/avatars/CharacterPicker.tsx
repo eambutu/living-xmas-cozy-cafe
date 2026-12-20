@@ -25,7 +25,7 @@ export function Portrait({ id, small = false }: { id: AvatarId; small?: boolean 
   );
 }
 
-const still = { phase: 0, walk: 0, bank: 0, sit: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion() };
+const still = { phase: 0, typing: 0, walk: 0, bank: 0, sit: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion() };
 const slots = [
   { key: "hat", label: "Hat", options: hats },
   { key: "top", label: "Top", options: tops },

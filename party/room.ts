@@ -5,7 +5,8 @@ import {
   type Connection,
   type WSMessage,
 } from "partyserver";
-import { isConsoleCommand, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "./protocol";
+import { resolveMentions } from "./mentions";
+import { isConsoleCommand, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE, TAP_COOLDOWN_MS } from "./protocol";
 import type {
   ClientMessage,
   HeadLook,
@@ -135,6 +136,7 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
     text,
     position: sanitizeVec3(raw.position),
     timestamp: raw.timestamp,
+    mentions: Array.isArray(raw.mentions) ? raw.mentions : undefined,
   };
 }
 
@@ -167,6 +169,7 @@ type RoomConnection = Connection<{ token: string }>;
 export class WorldServer extends Server<Env> {
   private guests = new Map<string, WorldGuest>();
   private sockets = new Map<string, WorldConnection>();
+  private nextTapAt = new Map<string, number>();
   private dmLimits = new Map<string, { sendAt: number; inboxAt: number }>();
 
   private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
@@ -180,6 +183,8 @@ export class WorldServer extends Server<Env> {
     const id = socket.state?.id;
     if (!id || !this.sockets.delete(id)) return;
     this.dmLimits.delete(id);
+    this.nextTapAt.delete("send:" + id);
+    this.nextTapAt.delete("receive:" + id);
     this.guests.delete(id);
     this.publish({ type: "left", id });
   }
@@ -251,6 +256,28 @@ export class WorldServer extends Server<Env> {
     }
   }
 
+  private tap(senderId: string, recipientId: string) {
+    const sender = this.guests.get(senderId);
+    const target = this.guests.get(recipientId);
+    if (!sender || !target?.away || senderId === recipientId) return;
+    const now = Date.now();
+    // Limit both ends, even if several guests tap the same person at once.
+    const outbox = "send:" + senderId;
+    const inbox = "receive:" + recipientId;
+    if (now < (this.nextTapAt.get(outbox) ?? 0) || now < (this.nextTapAt.get(inbox) ?? 0)) return;
+    this.nextTapAt.set(outbox, now + TAP_COOLDOWN_MS);
+    this.nextTapAt.set(inbox, now + TAP_COOLDOWN_MS);
+
+    // The sender sees the acknowledgement even when tapping across rooms.
+    const data = JSON.stringify({
+      type: "shoulder_tap", senderId, senderName: sender.name, recipientId,
+    } satisfies WorldEvent);
+    for (const [id, peer] of this.sockets) {
+      if (id !== senderId && this.guests.get(id)?.roomSlug !== target.roomSlug) continue;
+      if (peer.readyState === WebSocket.OPEN) peer.send(data);
+    }
+  }
+
   onMessage(socket: WorldConnection, raw: WSMessage) {
     if (!withinFrameLimit(raw, 4096)) return;
     let request: WorldRequest;
@@ -262,7 +289,9 @@ export class WorldServer extends Server<Env> {
     if (request?.type === "presence") return this.syncProfile(socket, request);
 
     const senderId = socket.state?.id;
-    if (request?.type !== "dm" || !senderId || this.sockets.get(senderId) !== socket) return;
+    if (!senderId || this.sockets.get(senderId) !== socket) return;
+    if (request?.type === "shoulder_tap") return this.tap(senderId, request.recipientId);
+    if (request?.type !== "dm") return;
     const { recipientId, text } = request;
     if (typeof recipientId !== "string" || typeof text !== "string" || recipientId === senderId) return;
     const body = text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
@@ -292,7 +321,7 @@ export class CozyRoomServer extends Server<Env> {
   private hearth = initialHearth();
   private candles = initialCandles;
   private lighterReturn?: ReturnType<typeof setTimeout>;
-  private nextPropUse = new Map<string, number>();
+  private cooldowns = new Map<string, number>();
   private settings = initialSettings();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
@@ -423,10 +452,10 @@ export class CozyRoomServer extends Server<Env> {
     return true;
   }
 
-  private useProp(prop: string, cooldown = PROP_COOLDOWN_MS): boolean {
+  private takeCooldown(key: string, duration = PROP_COOLDOWN_MS): boolean {
     const now = Date.now();
-    if (now < (this.nextPropUse.get(prop) ?? 0)) return false;
-    this.nextPropUse.set(prop, now + cooldown);
+    if (now < (this.cooldowns.get(key) ?? 0)) return false;
+    this.cooldowns.set(key, now + duration);
     return true;
   }
 
@@ -437,7 +466,7 @@ export class CozyRoomServer extends Server<Env> {
     // cooldown never delays a relight or a return, including disconnects.
     if (action.kind === "blow" || action.kind === "take") {
       const prop = action.kind === "blow" ? action.id : "lighter";
-      if (!this.useProp(prop)) return;
+      if (!this.takeCooldown(prop)) return;
     }
     this.candles = next;
     if (action.kind !== "blow") {
@@ -469,7 +498,7 @@ export class CozyRoomServer extends Server<Env> {
     const player = this.players.get(playerId);
     if (!player || !connection?.state || connection.state.token !== token) return null;
     const { name, avatarId, color, hatColor } = player;
-    return { name, avatarId, color, hatColor };
+    return { name, avatarId, color, hatColor, away: !!player.away };
   }
 
   private announceProfile(conn: RoomConnection) {
@@ -518,6 +547,7 @@ export class CozyRoomServer extends Server<Env> {
     }
     this.nextEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
+    this.cooldowns.delete("away:" + conn.id);
     const pending = this.eventWindow.get(conn.id)?.pendingLook;
     if (pending) clearTimeout(pending.timer);
     this.eventWindow.delete(conn.id);
@@ -583,6 +613,8 @@ export class CozyRoomServer extends Server<Env> {
           portionsLeft: heldItem ? sanitizePortions(msg.portionsLeft) : undefined,
           role: sanitizeOptionalString(msg.role, 32),
           joinedAt: Date.now(),
+          // Only a fresh connection can seed presence from its join snapshot.
+          away: this.players.get(sender.id)?.away ?? (msg.away === true),
         };
         const entry = this.windowFor(sender.id);
         if (entry.pendingLook) {
@@ -592,6 +624,17 @@ export class CozyRoomServer extends Server<Env> {
         this.players.set(sender.id, player);
         this.announceProfile(sender);
         this.broadcastMessage({ type: "player_joined", player });
+        break;
+      }
+
+      case "away": {
+        const player = this.players.get(sender.id);
+        if (!player || typeof msg.away !== "boolean" || player.away === msg.away) return;
+        // Only throttle entering away. A visible tab must always clear immediately.
+        if (msg.away && !this.takeCooldown("away:" + sender.id, 5000)) return;
+        player.away = msg.away;
+        this.broadcastMessage({ type: "player_updated", player }, [sender.id]);
+        this.announceProfile(sender);
         break;
       }
 
@@ -741,6 +784,7 @@ export class CozyRoomServer extends Server<Env> {
           text,
           position: [...existing.position] as Vec3,
           timestamp: now,
+          ...resolveMentions(text, this.players.values()),
         };
         this.recentChat.push(chatMsg);
         if (this.recentChat.length > MAX_CHAT_HISTORY) {
@@ -795,7 +839,7 @@ export class CozyRoomServer extends Server<Env> {
           if (!this.players.has(sender.id) || !isConsoleCommand(msg.payload)) return;
           // Let the 7.5s celebration finish and the orb rest between broadcasts.
           // The operator still sees the response to each command immediately.
-          if (!this.useProp("devin-console", 10_000)) {
+          if (!this.takeCooldown("devin-console", 10_000)) {
             this.send(sender, event);
             return;
           }
@@ -882,7 +926,7 @@ export class CozyRoomServer extends Server<Env> {
         }
         if (overhead) {
           const on = bucket.overheadLightsOn !== false;
-          if (msg.value === on || !this.useProp("light-switch")) return;
+          if (msg.value === on || !this.takeCooldown("light-switch")) return;
         }
         bucket[msg.key] = msg.value;
         this.broadcastMessage({

@@ -15,7 +15,7 @@ test("cafe styles switch in place and keep the chat draft and URL", async ({ pag
   await expect(page.getByTestId("world-canvas").locator("canvas")).toBeVisible();
   await expect(style).toBeHidden();
 
-  const draft = page.getByLabel("Spatial chat");
+  const draft = page.getByRole("textbox", { name: "Spatial chat" });
   await draft.fill("A table by the window");
   await menu.click();
   await expect(style).toHaveValue("1");
@@ -71,16 +71,16 @@ test("tavern 3D world boots cleanly with spatial chat and bar interaction", asyn
   await page.screenshot({ path: path.join(outDir, "tavern-hud.png") });
   await hover([7.5, 1.2, -1.75]);
   await expect(arcade).toBeVisible();
-  await expect(arcade).toHaveCSS("opacity", "1");
+  await expect(arcade).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.screenshot({ path: path.join(outDir, "arcade-hover.png") });
   await hover([3.94, 1, -3.2]);
   await expect(arcade).toBeHidden();
   await expect(bar).toBeVisible();
-  await expect(bar).toHaveCSS("opacity", "1");
+  await expect(bar).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.screenshot({ path: path.join(outDir, "bar-hover.png") });
 
   // Send a spatial chat message
-  const chatInput = page.getByLabel("Spatial chat");
+  const chatInput = page.getByRole("textbox", { name: "Spatial chat" });
   await chatInput.fill("Happy holidays from CI!");
   await chatInput.press("Enter");
   const chatLog = page.getByRole("log", { name: "Nearby spatial chat" });

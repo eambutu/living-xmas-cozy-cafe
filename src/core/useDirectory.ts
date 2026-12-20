@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
 import type { DirectMessage, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
 import type { useTavernAudio } from "./useTavernAudio";
+import type { usePings } from "./usePings";
 
 interface Entry extends WorldGuest {
+  tappedAt?: number;
+  sentTapAt?: number;
   messages: DirectMessage[];
   unread: boolean;
   error?: string;
@@ -19,6 +22,7 @@ function send(socket: PartySocket, request: WorldRequest) {
 
 export function useDirectory(
   host: string, ticket: WorldTicket | null, sounds: ReturnType<typeof useTavernAudio>,
+  ping: ReturnType<typeof usePings>["ping"],
 ) {
   const socket = useRef<PartySocket | null>(null);
   const [selfId, setSelfId] = useState<string>();
@@ -26,7 +30,7 @@ export function useDirectory(
   const enabled = !!ticket;
   const latest = useRef<WorldTicket | null>(null);
 
-  // Publish only appearance and room changes, never movement or room chat.
+  // Publish only profile, presence and room changes, never movement or room chat.
   useEffect(() => {
     latest.current = ticket;
     if (ticket && socket.current?.readyState === WebSocket.OPEN) send(socket.current, ticket);
@@ -65,6 +69,14 @@ export function useDirectory(
         case "left":
           setGuests((list) => list.filter((guest) => guest.id !== update.id));
           break;
+        case "shoulder_tap": {
+          const tappedAt = Date.now();
+          if (update.recipientId === me) ping("tap", update.senderName);
+          setGuests((list) => list.map((g) => g.id !== update.recipientId ? g : {
+            ...g, tappedAt, sentTapAt: update.senderId === me ? tappedAt : g.sentTapAt,
+          }));
+          break;
+        }
         case "dm": {
           const { message } = update;
           const incoming = message.recipientId === me;
@@ -86,7 +98,7 @@ export function useDirectory(
       world.close();
       clear();
     };
-  }, [enabled, host, sounds]);
+  }, [enabled, host, sounds, ping]);
 
   const markRead = useCallback((id: string) => {
     setGuests((list) => list.map((g) => g.id === id ? { ...g, unread: false } : g));
@@ -97,5 +109,10 @@ export function useDirectory(
     send(socket.current, { type: "dm", recipientId, text });
   }
 
-  return { selfId, guests, markRead, sendDM };
+  function tap(recipientId: string) {
+    if (socket.current?.readyState !== WebSocket.OPEN) return;
+    send(socket.current, { type: "shoulder_tap", recipientId });
+  }
+
+  return { selfId, guests, markRead, sendDM, tap };
 }
