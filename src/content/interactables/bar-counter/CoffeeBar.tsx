@@ -5,7 +5,7 @@ import { useWorld } from "@sdk";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
 import { sprig, wreath } from "../../rooms/tavern/decor";
-import { machineAngle, pickup } from "./layout";
+import { counterWidth, machineAngle, pickup } from "./layout";
 import { drinks, pastries, Steam } from "./Treats";
 
 const enamel = "#d4e1c8",
@@ -95,13 +95,13 @@ function counter(m: Model) {
   }[m.style];
   m.shadow(0, 0, 8.33, 2.673);
   for (let x = -2.5; x <= 2.5; x += 1) m.shadow(x, 0.484, 2.4, 1.07);
-  m.add("box", walnut, [0, 0.574, 0], [5.642, 1.13, 1.035]);
-  for (let i = -19; i <= 19; i++)
+  m.add("box", walnut, [0, 0.574, 0], [counterWidth - 0.3, 1.13, 1.035]);
+  for (let i = -22; i <= 22; i++)
     m.add("box", panel[i % 3 ? 0 : 1], [i * 0.142, 0.591, 0.542], [0.122, 0.883, 0.106]);
-  m.add("box", "#70402c", [0, 1.098, 0], [5.887, 0.179, 1.248]);
-  m.add("box", oak ? cream : honey, [0, 1.184, 0], [5.942, 0.071, 1.262]);
+  m.add("box", "#70402c", [0, 1.098, 0], [counterWidth - 0.055, 0.179, 1.248]);
+  m.add("box", oak ? cream : honey, [0, 1.184, 0], [counterWidth, 0.071, 1.262]);
   if (!oak) {
-    m.add("glow", "#ffdb8b", [0, 1.001, 0.62], [5.69, 0.028, 0.04]);
+    m.add("glow", "#ffdb8b", [0, 1.001, 0.62], [counterWidth - 0.25, 0.028, 0.04]);
     m.add("haze", "#ff9537", [0, 0.94, 0.68], [8.3, 0.65, 1], [-0.395, 0, 0]);
     m.add("haze", "#ffb646", [-2, 1.67, -1.73], [2.13, 1.26, 1], [-0.395, 0, 0]);
   }
@@ -113,10 +113,10 @@ function counter(m: Model) {
       if (i % 2 === 0) m.lamp([x, 2.37, 0.44], 0.036);
     }
   }
-  m.add("box", brass, [0, 0.982, 0.61], [5.68, 0.03, 0.07]);
+  m.add("box", brass, [0, 0.982, 0.61], [counterWidth - 0.26, 0.03, 0.07]);
   m.rod(brass, [-2.628, 0.221, 0.738], [2.628, 0.221, 0.738], 0.036);
   for (const x of [-2.613, 0, 2.613]) m.rod(brass, [x, 0.221, 0.738], [x, 0.221, 0.531], 0.035);
-  plant(m, -2.58, 1.221, -0.048, 0.493, "#ac573c");
+  plant(m, -2.91, 1.221, -0.048, 0.493, "#ac573c");
   // A lacquered pickup tray with a thin brass rim.
   m.add("cushion", "#63291e", [pickup.x, 1.25, pickup.z], [2.22, 0.061, 0.828]);
   m.add("cushion", brass, [pickup.x, 1.28, pickup.z], [2.15, 0.016, 0.768]);

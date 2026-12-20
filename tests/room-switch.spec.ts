@@ -61,7 +61,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("a deep link uses spawn and menu switches from a corner or seat land on the paired mat", async ({ page }) => {
-  test.setTimeout(90_000);
+  // Travel to both far walls of the expanded tavern on software WebGL.
+  test.setTimeout(180_000);
   // Populate the first tavern visit, then withhold welcome in both rooms.
   // Leaving must clear remote players without help from the next socket.
   const joins: Vec3[] = [];
@@ -84,15 +85,16 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
     const frames = await page.evaluate(() => window.roomFrames.splice(0));
     if (joins.length === 1) expect(frames[0].room).toBe(arcade.slug);
     const [x, y, z] = position;
+    const zoom = room === tavern ? 1.14 : 1;
     for (const frame of frames.filter((frame) => frame.room === room.slug)) {
       expect(frame.position).toEqual(position);
       expect(frame.facing).toBeCloseTo(-Math.sign(x) * Math.PI / 2);
       expect(frame.lift).toBe(0);
-      expect(frame.camera[0]).toBeCloseTo(x - Math.sign(x) * 1.78, 6);
-      expect(frame.camera[1]).toBeCloseTo(y + 8.4, 6);
-      expect(frame.camera[2]).toBeCloseTo(z + 14.65, 6);
+      expect(frame.camera[0]).toBeCloseTo(x - Math.sign(x) * 1.78 * zoom, 6);
+      expect(frame.camera[1]).toBeCloseTo(y + 1.45 + (8.4 - 1.45) * zoom, 6);
+      expect(frame.camera[2]).toBeCloseTo(z + 14.65 * zoom, 6);
       expect(frame.yaw).toBe(0);
-      expect(frame.pitch).toBeCloseTo(room === tavern ? -0.368 : -0.395);
+      expect(frame.pitch).toBeCloseTo(room === tavern ? -0.416 : -0.395);
       if (!withVisitor) expect(frame.guests).toBe(1);
     }
     await expect(page.getByTestId("guest-count")).toHaveText(withVisitor ? "2 guests" : "1 guest");
@@ -143,10 +145,11 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   const approaching = page.locator('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
   await expect(approaching).toHaveCSS("opacity", "0", { timeout: 15_000 });
   await page.keyboard.up("a");
-  const sit = page.getByRole("button", { name: "Sit", exact: true });
+  // The pointer can also promote a distant window stool as the camera moves.
+  const sit = page.getByRole("button", { name: "Sit", exact: true }).and(approaching);
   await expect(sit).toBeVisible({ timeout: 15_000 });
   await expect(sit).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect(sit).toHaveCSS("opacity", "1");
+  await expect(sit).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
   await page.getByRole("button", { name: "Menu", exact: true }).click();

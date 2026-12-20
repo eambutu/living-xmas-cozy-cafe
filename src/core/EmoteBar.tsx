@@ -79,7 +79,7 @@ export function EmoteBar() {
           id="emote-bar"
           role="group"
           aria-label="Choose an emote"
-          className="absolute bottom-full left-0 mb-2 grid w-[min(280px,calc(100vw-26px))] grid-cols-5 rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-1.5 shadow-lg"
+          className="absolute bottom-full left-0 mb-[var(--chat-gap,0.5rem)] grid w-[min(280px,calc(100vw-26px))] grid-cols-5 rounded-3xl border border-white/70 bg-[#fff6e4]/98 p-1.5 shadow-lg"
         >
           {emoteIds.map((id, i) => (
             <button

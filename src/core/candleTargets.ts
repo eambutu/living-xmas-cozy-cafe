@@ -1,4 +1,4 @@
-import { alcove, coffeeTable, offset, tables } from "@/content/rooms/tavern/layout";
+import { alcove, coffeeTable, communal, offset, tables } from "@/content/rooms/tavern/layout";
 import type { InteractableDefinition, Vec3 } from "@/sdk/types";
 import type { CandleAction, CandleId, CandleState } from "../../party/candles";
 
@@ -18,11 +18,11 @@ export type CandleTarget = {
 
 export function candleTargets(items: InteractableDefinition[], hearth: boolean, state: CandleState, selfId: string) {
   const carrying = state.holder === selfId;
-  const props: (CandleTarget & { position: Vec3; label: string; id: string })[] = [];
-  function candle(wick: CandleId, position: Vec3, height: number) {
+  const props: (CandleTarget & { position: Vec3; label: string; id: string; reach?: number })[] = [];
+  function candle(wick: CandleId, position: Vec3, height: number, reach?: number) {
     const burning = !state.out.includes(wick);
     props.push({
-      kind: "candle", id: "candle:" + wick, wick, position, height, burning,
+      kind: "candle", id: "candle:" + wick, wick, position, height, burning, reach,
       label: burning ? "Blow out candle" : carrying ? "Light candle" : "Needs candle lighter",
       action: burning ? { kind: "blow", id: wick } : carrying ? { kind: "light", id: wick } : undefined,
     });
@@ -38,6 +38,11 @@ export function candleTargets(items: InteractableDefinition[], hearth: boolean, 
       });
     }
     candle(table.id === "east" ? "east" : "west", on(table, 0.08, 1.05, -0.18), 0.48);
+  }
+  // The shared table has a continuous row of chairs along each edge.
+  // Let a standing guest reach across the chair backs from either aisle.
+  for (const [id, dx] of [["oak-left", -1.56], ["oak-center", 0], ["oak-right", 1.56]] as const) {
+    candle(id, [communal.x + dx, 1.05, communal.z], dx === 0 ? 0.46 : 0.32, 2.95);
   }
   candle("coffee", on({ ...coffeeTable, rotationY: coffeeTable.rotationY + 0.26 }, 0.35, 0.73, -0.123), 0.34);
 

@@ -5,6 +5,8 @@ import type { Vec3 } from "@sdk";
 import { falloff, Model, paint, Scenery, usePainting } from "./model";
 import { type CafeStyle, useCafeStyle } from "./style";
 
+import { bay } from "./layout";
+
 const palettes = {
   holiday: {
     sky: "#101d48", horizon: "#d8959f", far: "#7889bb", near: "#46598d",
@@ -26,14 +28,14 @@ function street(m: Model) {
   const { snow, glass } = palettes[m.style];
   const day = m.style === "morning";
   const iron = "#1a2641";
-  m.add("box", snow, [0, 1.19, -0.24], [5.8, 0.15, 0.48]);
-  for (let i = 0; i < 14; i++) {
-    m.add("drift", snow, [-2.72 + i * 0.42, 1.25, -0.23], [0.35, 0.06 + (i % 3) * 0.02, 0.21]);
+  m.add("box", snow, [0, 1.19, -0.24], [bay.width, 0.15, 0.48]);
+  for (let i = 0; i < 22; i++) {
+    m.add("drift", snow, [bay.left - bay.x + 0.24 + i * 0.42, 1.25, -0.23], [0.35, 0.06 + (i % 3) * 0.02, 0.21]);
   }
 
-  m.add("box", snow, [0, 0.5, -2], [16, 0.44, 4]);
+  m.add("box", snow, [0, 0.5, -2], [24, 0.44, 4]);
   for (let row = 0; row < 5; row++) {
-    for (let col = -13; col <= 9; col++) {
+    for (let col = -21; col <= 19; col++) {
       const x = col * 0.41 + (row % 2) * 0.2;
       const dust = Math.sin(col * 18 + row * 13);
       if (dust < -0.64) continue;
@@ -41,14 +43,14 @@ function street(m: Model) {
         [0.35 + dust * 0.036, 0.03, 0.18 + dust * 0.06], [0, dust * 0.09, 0]);
     }
   }
-  for (let i = -6; i <= 4; i++) {
+  for (let i = -10; i <= 8; i++) {
     const x = i * 1.08;
     m.add("drift", snow, [x, 0.7, -3.85], [0.98, 0.17 + 0.06 * Math.cos(i * 8), 0.52]);
     m.add("box", "#634853", [x, 1.02, -1.66], [0.118, 0.62, 0.12]);
     m.add("drift", snow, [x, 1.34, -1.66], [0.105, 0.056, 0.1]);
   }
-  for (const y of [0.91, 1.17]) m.add("box", "#815857", [-1.08, y, -1.66], [10.8, 0.07, 0.07]);
-  m.add("box", snow, [-1.08, 1.23, -1.66], [10.8, 0.06, 0.1]);
+  for (const y of [0.91, 1.17]) m.add("box", "#815857", [-1.08, y, -1.66], [19.44, 0.07, 0.07]);
+  m.add("box", snow, [-1.08, 1.23, -1.66], [19.44, 0.06, 0.1]);
 
   // A small snowman peeking over the rail.
   m.group([-2.76, 0.72, -2.68], 0.46, () => {
@@ -63,7 +65,7 @@ function street(m: Model) {
     m.add("box", "#cc2e39", [0.1, 0.314, 0.197], [0.092, 0.2, 0.05], [-0.33, 0, 0.16]);
   });
 
-  for (const x of [-4.55, -1.23, 1.85]) {
+  for (const x of [-7.7, -4.55, -1.23, 1.85, 5.08, 8.31]) {
     m.group([x, 0.72, -2.18], 0.27, () => {
       m.add("drum", iron, [0, 0.91, 0], [0.039, 1.82, 0.039]);
       m.add("drum", iron, [0, 0.17, 0], [0.092, 0.34, 0.092]);
@@ -122,11 +124,16 @@ function cottage(m: Model, x: number, depth: number, yaw: number) {
 function village(m: Model) {
   street(m);
   const { snow, pine } = palettes[m.style];
-  m.add("box", snow, [-3, -1.32, -9], [24, 0.56, 11]);
+  m.add("box", snow, [-2, -1.32, -9], [36, 0.56, 11]);
+  cottage(m, -9.12, 9.8, 0.61);
+  cottage(m, 3.7, 9.87, -0.19);
+  cottage(m, 7.3, 10.41, -0.57);
   cottage(m, -3.51, 10.25, 0.38);
   cottage(m, -6.12, 10.01, 0.26);
   cottage(m, 0.54, 10.36, -0.42);
   for (const [x, depth, height] of [
+    [4.86, 6.88, 3.5], [6.4, 7.48, 2.7], [9.07, 6.91, 3.84],
+    [4.51, 12.1, 2.96], [6.26, 12.44, 3.45], [-11.62, 7.13, 3.9],
     [-8.85, 7, 3.6], [-6.8, 7.82, 3.3], [-4.68, 6.46, 1.68],
     [-2.48, 6.5, 2.97], [-1.1, 7.85, 2.57], [0.26, 5.18, 2.51], [1.7, 7.05, 3.79],
     [2.62, 8.8, 3.11], [-10, 12.4, 3.63], [-8.4, 11.7, 3.2], [-6.12, 12, 2.42],
@@ -239,13 +246,13 @@ function Sky({ style }: { style: CafeStyle }) {
 function Snowfall() {
   const mist = usePainting(falloff);
   const snow = useRef<THREE.BufferAttribute>(null);
-  const positions = useMemo(() => new Float32Array(540 * 3), []);
+  const positions = useMemo(() => new Float32Array(780 * 3), []);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     for (let i = 0; i < positions.length; i += 3) {
       // Only x and y drift. Every flake stays at least half a meter beyond the wall.
       const depth = 0.5 + (i * 0.763 % 11);
-      positions[i] = (i * 2.119 % 12) - 7.5 + 0.2 * Math.sin(t * 0.71 + i);
+      positions[i] = (i * 2.119 % 19) - 10.5 + 0.2 * Math.sin(t * 0.71 + i);
       positions[i + 1] = 5.6 - depth * 0.16 - ((i * 2.381 + t * (0.25 + (i % 7) * 0.046)) % 6.7);
       positions[i + 2] = -depth;
     }
@@ -264,7 +271,7 @@ function Snowfall() {
 export function OutdoorWinterScene() {
   const style = useCafeStyle();
   return (
-    <group position={[-4.65, 0, -7]}>
+    <group position={[bay.x, 0, -7]}>
       <Sky style={style} />
       <Scenery build={village} shadows={false} />
       <Snowfall />
