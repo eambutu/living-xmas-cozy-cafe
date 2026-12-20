@@ -512,7 +512,7 @@ export default defineInteractable({
   title: "Tavern Guestbook",
   promptLabel: "Sign guestbook",
   cue: { anchor: [0, 1.67, 0], radii: [0.78, 0.64] },
-  position: [0.35, 0, 3.05],
+  position: [-5.65, 0, 10.55],
   obstacles: [{ x: 0, z: 0, width: 0.82, depth: 0.62, rotationY: -0.18 }],
   interactionRadius: 2.2,
   Component: GuestbookMesh,

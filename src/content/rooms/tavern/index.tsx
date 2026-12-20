@@ -24,7 +24,7 @@ export default defineRoom({
   description:
     "A warm winter hangout—order cocoa at the bar, chat nearby, or open a PR to build a new room.",
   spawnPosition: [0, 0, 0.65],
-  bounds: { minX: -6.8, maxX: 6.8, minZ: -5.8, maxZ: 6.12 },
+  bounds: { minX: -15.2, maxX: 6.8, minZ: -5.8, maxZ: 12.6 },
   Lighting: TavernLighting,
   hearth: { position: origin(alcove), Component: Hearth, candles: mantelCandles },
   candleKit: {

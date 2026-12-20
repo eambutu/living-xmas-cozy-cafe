@@ -171,7 +171,7 @@ export function interactionTargets(
       // The wick's halo is 0.15 m smaller than a serving's. Give the
       // larger target the shortcut when their edges are equally close.
       const rank = prop.kind === "candle" ? distance + 0.15 : distance;
-      add({ ...prop, nearby: !emptyStand && distance <= 1.85 }, rank);
+      add({ ...prop, nearby: !emptyStand && distance <= (prop.reach ?? 1.85) }, rank);
     }
   }
   return { targets, primary, nearestInteractable, hint: hintDistance < closest ? nearestHint : null };

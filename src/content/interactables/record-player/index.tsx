@@ -753,7 +753,7 @@ export default defineInteractable({
   title: "Vinyl Record Player",
   promptLabel: "Play a record",
   cue: { anchor: [0, 1.73, 0], radii: [0.94, 0.72] },
-  position: [-2.05, 0, 2.25],
+  position: [-8.05, 0, 9.75],
   interactionRadius: 2.2,
   Component: RecordPlayerMesh,
   Overlay: RecordPlayerOverlay,

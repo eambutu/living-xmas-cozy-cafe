@@ -551,7 +551,7 @@ export default defineInteractable({
   title: "Sleeping Cafe Cat",
   promptLabel: "Pet Cinnamon",
   cue: { anchor: [0, 1.16, 0], radii: [0.83, 0.76] },
-  position: [-2.3, 0, -0.45],
+  position: [-8.3, 0, 7.05],
   interactionRadius: 2.4,
   Component: CafeCatMesh,
   Overlay: CafeCatOverlay,

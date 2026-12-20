@@ -61,6 +61,7 @@ export interface CandlePlacement {
   wick: CandleId;
   position: Vec3;
   height: number;
+  reach?: number;
 }
 
 export interface RoomDefinition extends Furnishings {

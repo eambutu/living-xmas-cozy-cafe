@@ -154,7 +154,7 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
   // past Cinnamon or put the label behind their head before the assertion.
   await page.evaluate(() => {
     sessionStorage.setItem("cozy-cafe:reload-snapshot:v1", JSON.stringify({
-      roomSlug: "tavern", position: [-1.02, 0, 0.47], rotationY: 0, name: "Maple",
+      roomSlug: "tavern", position: [-7.02, 0, 7.97], rotationY: 0, name: "Maple",
       color: "#387779", hatColor: "#365f4d", avatarId: "honey-bear", savedAt: Date.now(),
     }));
   });

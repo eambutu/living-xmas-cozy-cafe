@@ -211,9 +211,12 @@ export function LocalPlayerController() {
     const yaw = THREE.MathUtils.clamp(baseYaw - look.x * 0.56, -1.15, 1.15);
     const aspect = size.width / size.height;
     const depth = THREE.MathUtils.clamp(1.78 / aspect, 0.94, 1.2);
+    // Widen the walking shot on landscape screens. Keep close-ups and the
+    // phone framing independent of the size of the room.
+    const wide = activeRoom.slug === "tavern" && aspect > 1 && !seat && !player.heldItem && !order;
     const baseDistance = 14.65 * depth;
     const focus = !counter && !paused ? seatedFocus : undefined;
-    let zoom = seat || (counter && order?.phase === "preparing") ? 0.64 : player.heldItem ? 0.8 : order ? 0.9 : 1;
+    let zoom = seat || (counter && order?.phase === "preparing") ? 0.64 : player.heldItem ? 0.8 : order ? 0.9 : wide ? 1.14 : 1;
     let focusX = px;
     let focusZ = pz;
     if (focus && seat) {
@@ -246,7 +249,10 @@ export function LocalPlayerController() {
       zoom = Math.max(zoom, fitDistance / baseDistance, fitHeight);
     }
     const centerX = (floor.bounds.minX + floor.bounds.maxX) / 2;
-    const offset = counter || focus ? 0 : THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
+    // Keep following through the center aisles, then pan away from the side walls.
+    const margin = Math.min(6.8, centerX - floor.bounds.minX);
+    const axis = THREE.MathUtils.clamp(px, floor.bounds.minX + margin, floor.bounds.maxX - margin);
+    const offset = counter || focus ? 0 : THREE.MathUtils.clamp((px - axis) * 0.35, -aspect, aspect);
     const distance = baseDistance * zoom;
     // Pan toward the room center to make space for the side panel without
     // moving the camera outside the wall. On phones, look above the sheet.
@@ -256,7 +262,7 @@ export function LocalPlayerController() {
       ? (panelOnLeft ? -1 : 1) * distance * 0.26 * panelWidth / size.height
       : -offset * zoom;
     let height = 8.4 * depth * zoom + (1 - zoom) * 1.45 + (seat ? 0.28 : 0);
-    let targetPitch = activeRoom.slug === "tavern" && aspect > 1 && !seat && !player.heldItem ? -0.368 : -0.395;
+    let targetPitch = wide ? -0.416 : -0.395;
     if (focus) {
       targetPitch = SEATED_PITCH;
       height = focus[1] - py - distance * Math.tan(targetPitch);
