@@ -28,9 +28,9 @@
 | Touches any file in `src/core/` or `party/` | 17 / 30 (56.7%) | 36 / 50 (72.0%) |
 | Content-only (`src/content/**`) | 4 / 30 (13.3%) | 5 / 50 (10.0%) |
 
-### Co-Edit Hotspots (Conflict Concentration)
+### Co-Edit Hotspots (Within Commits)
 
-A single feature PR routinely modifies the same 4-file triangle (`party/protocol.ts` ↔ `party/room.ts` ↔ `src/core/WorldProvider.tsx` ↔ `src/core/HudOverlay.tsx`):
+A single feature PR routinely modifies the same four-file cluster (`party/protocol.ts` ↔ `party/room.ts` ↔ `src/core/WorldProvider.tsx` ↔ `src/core/HudOverlay.tsx`):
 
 | Co-edited file pair | Co-edits (last 30) | Co-edits (last 50) |
 | --- | ---: | ---: |
@@ -41,12 +41,15 @@ A single feature PR routinely modifies the same 4-file triangle (`party/protocol
 | `src/core/WorldCanvas.tsx` ↔ `src/core/WorldProvider.tsx` | 1 | **9** |
 | `src/core/WorldProvider.tsx` ↔ `src/core/soundEffects.ts` | 1 | **9** |
 | `src/core/WorldProvider.tsx` ↔ `src/core/useDirectory.ts` | 4 | 6 |
-| `src/core/HudOverlay.tsx` ↔ `src/core/PlayerActions.tsx` | 3 | 6 |
+| `src/core/HudOverlay.tsx` ↔ `src/core/PlayerActions.tsx` | 3 | 7 |
 
-### Why This Blocks Both Parallel Agents and Selective CI (#131)
+### Conflict exposure across changes
 
-1. **Merge-conflict amplification**: On `main` right now, 5 of 12 open PRs (`#106` belly-laugh emote, `#73` welcome card, `#70` winter emotes, `#69` kill-switch, `#59` seated activity switcher) edit `WorldProvider.tsx`, `HudOverlay.tsx`, `party/room.ts`, and/or `party/protocol.ts` simultaneously. Every merge on the train forces rebases on unrelated features.
-2. **Selective CI bypass**: Under #131's fail-safe fallback list (`WorldProvider.tsx`, `HudOverlay.tsx`, `LocalPlayerController.tsx`, `WorldCanvas.tsx`, `party/room.ts`, `party/protocol.ts`, `src/sdk/index.ts`, test infra, `package.json`), **22 of the last 30 commits (73.3%)** trigger the full 8-shard WebGL suite (~49.8 runner-minutes across 35 specs), even when the actual behavior change is local to one feature (e.g., `#110` stickers, `#120` seated activity persistence, `#108` Enter chat focus, `#75` music volume sync, `#115` follow mode, `#61` browser notifications).
+Reproduce with `git log -50 --format=%H --name-only 2c9cd45`: group unique paths per hash, count each unordered pair once per commit and repeat for the first 30 groups. The six files above are the roadmap watchlist, not the entire ranking: after the leading four, `tests/hud.spec.ts` and `src/core/WorldTargets.tsx` each changed 11 times, `PlayerActions.tsx` and `soundEffects.ts` 10 each.
+
+Across **49 adjacent commit pairs**, both commits touched `HudOverlay.tsx` in 8 pairs, `WorldProvider.tsx` in 8, `party/room.ts` and `party/protocol.ts` in 6 each, and `WorldTargets.tsx` in 5. Counts overlap. This measures repeated edits, not simultaneous branches or actual Git conflicts. The initial open-PR snapshot also showed 5 of 12 branches touching at least one of the leading four (#106, #73, #70, #69, #59).
+
+Squash history loses conflict resolutions. For direct evidence, a separate scan of 45 recently merged PRs (`gh pr list --state merged --limit 45 --json number,commits`, headlines containing “conflict”) found two explicit merge resolutions, both in [#107](https://github.com/eambutu/living-xmas-cozy-cafe/pull/107): `arcade/play.tsx` and `tests/lighting.spec.ts`. Neither is a shared shell. We can locate exposure in the engine, **not** conclude most actual conflicts occur there.
 
 ---
 
@@ -56,7 +59,7 @@ A single feature PR routinely modifies the same 4-file triangle (`party/protocol
 
 - **Keep `src/content/` and `@sdk` untouched for contributors**: All `@sdk` hooks (`useWorld`, `useSpatialChat`, `useCozySfx`, `useRoomEvent`, `useEmitRoomEvent`, `useRoomLiveState`, `usePersistentState`) keep their exact signatures and behavior.
 - **Static registration, not dynamic `import()`**: Feature registries are plain static TypeScript arrays/maps so Next.js tree-shaking, TypeScript exhaustiveness checking, and Cloudflare Worker bundling work with zero runtime overhead.
-- **Thin, stable shells**: `HudShell.tsx`, `RoomTransportProvider.tsx`, `party/room.ts`, and `LocalPlayerController.tsx` become small, rarely-edited orchestrators. Only edits to those shells (or `@sdk` / test harness) trigger full 8-shard CI fallback.
+- **Thin, stable shells**: `HudShell.tsx`, `RoomTransportProvider.tsx`, `party/room.ts`, and `LocalPlayerController.tsx` become small, rarely-edited orchestrators. Edits to those shells, shared SDK, test harness or unmapped paths trigger full 8-shard CI fallback.
 - **1:1 path-to-spec ownership**: Each feature owns a predictable client folder (`src/core/features/<feature>/`) and, when server-backed, a handler (`party/handlers/<feature>.ts`) and protocol slice (`party/protocol/<feature>.ts`) that map cleanly in `tests/spec-map.json`.
 
 ---
@@ -263,13 +266,15 @@ For features that ride on `ns_event` (such as `emotes.ts` for `EMOTE_NAMESPACE`)
 
 ### 2.4 Per-Feature Folders Mapped 1:1 to `tests/spec-map.json`
 
+Use one map key per feature folder (split clock and menu into two keys with identical suites). Keep `protocol/world.ts` for shared envelopes on full fallback; extract follow payloads to `protocol/follow.ts`. In Phase 2 also isolate sticker and emote payloads in `protocol/{stickers,emotes}.ts`; in 3b delegate sticker validation from chat and DM to `handlers/stickers.ts` without introducing new wire messages. Give `features/stickers/` the Sticker and StickerPicker components and map it and its server files to `stickers`, `participants` and `hud`; chat keeps its own sticker integration coverage.
+
 Aligning with [#131](https://github.com/eambutu/living-xmas-cozy-cafe/issues/131), every feature's client folder, server handler, and protocol slice maps cleanly to its Playwright specs, while the thin core shells remain on the fail-safe full-suite fallback list:
 
 | Feature | Client folder (`src/core/features/...`) | Party files (`party/...`) | Mapped specs in `tests/spec-map.json` |
 | --- | --- | --- | --- |
-| **Chat & Stickers** | `features/chat/` (`ChatProvider`, `SpatialChatBar`, `Mentions`, `Sticker`, `StickerPicker`) | `handlers/chat.ts`, `protocol/chat.ts`, `stickers.ts`, `mentions.ts` | `stickers.spec.ts`, `hud.spec.ts`, `notifications.spec.ts` |
-| **Emotes** | `features/emotes/` (`EmoteBar`, `avatars/emotes.ts`, `avatars/EmoteBurst.tsx`) | `handlers/emotes.ts` | `emotes.spec.ts`, `soundscape.spec.ts` |
-| **Follow** | `features/follow/` (`FollowProvider`, `FollowingPill`, `useFollowStep`) | `handlers/world/follow.ts`, `protocol/world.ts` | `follow.spec.ts`, `participants.spec.ts` |
+| **Chat** | `features/chat/` (`ChatProvider`, `SpatialChatBar`, `Mentions`) | `handlers/chat.ts`, `protocol/chat.ts`, `mentions.ts` | `stickers.spec.ts`, `hud.spec.ts`, `notifications.spec.ts` |
+| **Emotes** | `features/emotes/` (`EmoteBar`, `avatars/emotes.ts`, `avatars/EmoteBurst.tsx`) | `handlers/emotes.ts`, `protocol/emotes.ts` | `emotes.spec.ts`, `soundscape.spec.ts` |
+| **Follow** | `features/follow/` (`FollowProvider`, `FollowingPill`, `useFollowStep`) | `handlers/world/follow.ts`, `protocol/follow.ts` | `follow.spec.ts`, `participants.spec.ts` |
 | **Directory & DMs** | `features/directory/` (`DirectoryProvider`, `useDirectory`, `Participants`, `GuestCard`) | `handlers/world/directory.ts`, `handlers/world/dm.ts`, `handlers/world/shoulder-tap.ts` | `participants.spec.ts`, `presence.spec.ts`, `stickers.spec.ts` |
 | **Servings & Barista** | `features/servings/` (`ServingsProvider`, `useServings`, `servingTargets`, `coasterSlide`, `RecoveringServingBanner`) | `handlers/servings.ts`, `protocol/servings.ts`, `servings.ts`, `barista.ts` | `serving.spec.ts`, `stations.spec.ts`, `tavern-authority.spec.ts` |
 | **Activities** | `features/activities/` (`ActivitiesProvider`, `avatars/activityPose.ts`) | `handlers/activities.ts`, `protocol/activities.ts` | `activities.spec.ts` |
@@ -293,7 +298,7 @@ Aligning with [#131](https://github.com/eambutu/living-xmas-cozy-cafe/issues/131
 
 ## 3. Phased Migration Plan
 
-Each phase is a standalone, low-risk, reviewable PR that keeps `main` green and preserves all `@sdk` and runtime contracts. Phases 1, 2, and 3 are independent of each other and can land in any order (though Phase 1 first gives the fastest relief on `HudOverlay.tsx`, the #1 churn file).
+Each phase is a sequence of independently revertible PRs (one scaffold, then one feature per PR using compatibility exports and the phase checks below) that keeps `main` green and preserves all `@sdk` and runtime contracts. Phases 1, 2, and 3 are independent of each other and can land in any order (though Phase 1 first gives the fastest relief on `HudOverlay.tsx`, the #1 churn file).
 
 ### Phase 0 — Prerequisites & Guardrails (already in flight)
 - **Dependency**: Land [#129](https://github.com/eambutu/living-xmas-cozy-cafe/pull/129) (flaky test fixes) and [#131](https://github.com/eambutu/living-xmas-cozy-cafe/issues/131) (`tests/spec-map.json` + selective PR CI + full 8-shard merge train).
@@ -316,13 +321,13 @@ Each phase is a standalone, low-risk, reviewable PR that keeps `main` green and 
 
 ### Phase 2 — `party/protocol/` Split (Pure Types, Zero Runtime Change)
 - **Exact changes**:
-  - Split `party/protocol.ts` into `party/protocol/{common,presence,movement,chat,servings,activities,hearth,candles,namespace,world}.ts`.
+  - Split `party/protocol.ts` into `party/protocol/{common,presence,movement,chat,servings,activities,hearth,candles,namespace,stickers,emotes,follow,world}.ts`.
   - Keep `party/protocol.ts` as a re-export barrel preserving every exported symbol and union type.
-  - Update `tests/spec-map.json` to map each `party/protocol/<feature>.ts` to its feature specs (only `party/protocol/common.ts` stays in full fallback).
+  - Update `tests/spec-map.json` to map each `party/protocol/<feature>.ts` to its feature specs (shared common and world envelopes stay in full fallback).
 - **Verification**: `pnpm verify` (includes `tsc -p party/tsconfig.json --noEmit` and `pnpm test:worker-imports`), `pnpm build`, and `wrangler deploy --dry-run` (or local `pnpm dev:party` check).
 
 ### Phase 3 — `party/` Handler Registry (`party/room.ts` → `party/dispatch.ts` + `party/handlers/`)
-Split into two small PRs to keep diffs easy to review:
+Split into two stages to keep diffs easy to review:
 - **Phase 3a (WorldServer + Dispatch Infrastructure)**:
   - Add `party/dispatch.ts` and `party/storage.ts`.
   - Move `WorldServer` to `party/world-server.ts` (re-exported from `party/room.ts`) and extract `party/handlers/world/{directory,dm,follow,shoulder-tap}.ts`.
@@ -350,7 +355,7 @@ Split into two incremental PRs so `WorldCompatBridge` keeps everything working a
 ### Phase 5 — `LocalPlayerController.tsx` & Directory Consolidation + Cleanup
 - **Exact changes**:
   - Extract `src/core/features/movement/useTapToWalk.ts`, `WalkDestinationMarker.tsx`, `useKeyboardWalk.ts`, and `src/core/features/follow/useFollowStep.ts` from `LocalPlayerController.tsx`.
-  - Move remaining feature files (`Mentions.tsx`, `Sticker.tsx`, `StickerPicker.tsx`, `EmoteBar.tsx`, `Participants.tsx`, `GuestCard.tsx`, `useDirectory.ts`, `useServings.ts`, `servingTargets.ts`, `coasterSlide.ts`, `candleTargets.ts`, `usePings.ts`, `useBrowserNotifications.ts`, `useTavernAudio.ts`, `soundEffects.ts`, `useLiveVersion.ts`, `VinylPlayer.tsx`) into their `src/core/features/<feature>/` folders with clean imports.
+  - Move remaining feature files (`useLocalPlayer.ts`, `reloadSnapshot.ts`, `useLookAround.ts`, `Mentions.tsx`, `Sticker.tsx`, `StickerPicker.tsx`, `EmoteBar.tsx`, `Participants.tsx`, `GuestCard.tsx`, `useDirectory.ts`, `useServings.ts`, `servingTargets.ts`, `coasterSlide.ts`, `candleTargets.ts`, `usePings.ts`, `useBrowserNotifications.ts`, `useTavernAudio.ts`, `soundEffects.ts`, `useLiveVersion.ts`, `VinylPlayer.tsx`) into their `src/core/features/<feature>/` folders with clean imports.
   - Update `tests/spec-map.json` and document the new feature-folder convention in `AGENTS.md`.
 - **Verification**: `pnpm verify && pnpm build` + full 8-shard suite.
 
@@ -360,32 +365,20 @@ Split into two incremental PRs so `WorldCompatBridge` keeps everything working a
 
 ### Selective Test Hit-Rate & CI Runner Usage
 
-Replaying the **last 30 commits on `main`** against #131's selective CI rules before vs. after this refactor:
+`tests/spec-map.json` does not exist at `2c9cd45`. Instead of assuming every non-shell edit qualifies, model a conservative #131 rollout: retain the four content-only subsets and run all other commits in the 30-change sample in full unless every changed path is accounted for. This is a scenario, not observed CI telemetry. Include changed specs, union all matching rows with `smoke` and `floor`, and let any shared or unknown path override selection.
 
-| Metric | Before refactor (with #131 only) | After scoping refactor | Delta |
-| --- | ---: | ---: | --- |
-| PRs hitting selective CI (1–2 shards) | **8 / 30 (26.7%)** | **16 / 30 (53.3%)** | **+26.7 pp (2.0× hit-rate)** |
-| PRs triggering full 8-shard fallback | 22 / 30 (73.3%) | 14 / 30 (46.7%) | −8 full runs per 30 PRs |
-| Estimated browser runner-time per selective PR | ~49.8 min (8 shards) when falling back | **~3–8 min (1–2 shards)** | **−84% to −94%** per converted PR |
-| Estimated total PR CI browser runner-time (30-PR window) | ~1,135 runner-min | **~750–800 runner-min** | **−30% to −34% total runner usage** |
-| PR feedback latency (converted feature PRs) | ~8–10 min (8-shard tail + queue) | **~3–5 min (1–2 shards)** | **~2× faster feedback** |
+| Candidate | Assumptions after migration | Weighted seconds |
+| --- | --- | ---: |
+| #77 room title toggle | HUD edit moves entirely into `features/room-menu/`; changed HUD spec included in menu row | 48 core + 81 clock + 200 HUD + 117 room switch = 446 |
+| #120 seated reconnect | Provider and room edits confined to activities; `useLocalPlayer` and `reloadSnapshot` move to presence; changed activities spec included | 48 core + 96 activities + 54 presence + 34 avatars + 29 outfits + 267 camera + 10 rate limits = 538 |
 
-*Concrete examples from the last 30 commits that convert from full 8-shard fallback to 1–2 shard selective runs*:
-- `#120` seated activity reconnect persistence → `activities.spec.ts` + core (`smoke`, `floor`)
-- `#115` persistent follow mode & guest card → `follow.spec.ts`, `participants.spec.ts`, `hud.spec.ts` + core
-- `#112` tap-to-walk & floating joystick → `mobile-controls.spec.ts`, `floor.spec.ts`, `camera.spec.ts`, `smoke.spec.ts`
-- `#108` Enter to toggle spatial chat focus → `hud.spec.ts` + core
-- `#78` authoritative tavern serving/orders/barista → `serving.spec.ts`, `stations.spec.ts`, `tavern-authority.spec.ts`, `trot.spec.ts` + core
-- `#65` move/join/profile relay throttling → `rate-limits.spec.ts`, `presence.spec.ts`, `trot.spec.ts` + core
-- `#77` room title pill menu toggle → `hud.spec.ts`, `room-switch.spec.ts` + core
-- `#61` background chimes & browser notifications → `notifications.spec.ts`, `chimes.spec.ts`, `hud.spec.ts` + core
+If both qualify, targeted runs (including content) rise from **4/30 to 6/30 (+6.7 percentage points)**. At `scripts/run-smoke-shard.mjs` weights (35 specs, 2,989 seconds full; 145 seconds content), PR browser work falls from `(26 × 2989 + 4 × 145) / 60` ≈ **1,305 runner-minutes** to `(24 × 2989 + 4 × 145 + 446 + 538) / 60` ≈ **1,222**, saving **83 runner-minutes (~6.4%)** before rounding. If either still touches a shell, retain its full cost. Shared SDK edits (#110 types, #75 menu CSS) and harness changes remain full. No pre-merge savings assumed.
 
-Changes that touch shared SDK or global infrastructure (`#110` edited shared `src/sdk/types.ts`, `#75` edited shared `src/sdk/menu.css`, `#103` heartbeat/eviction, `#71` sandbox hardening, `#72` room routing, `#121`/`#125` CI config, `#107`/`#79` new `@sdk` exports) **correctly stay on full 8-shard fallback** under the fail-safe rule (while pure `src/sdk/vinyl/**` edits without shared CSS changes run selectively).
+Two balanced shards for these examples average 223–269 seconds each versus 374 seconds across eight full shards. A single shard could be slower than full CI. Compare actual p50/p95 time to last required result including setup, imbalance and queueing, runner-minutes, fallback reasons and train-only failures over 30 comparable PRs before and after rollout.
 
 ### Merge-Conflict Reduction
 
-- Today, **42% of the last 50 PRs** touched ≥ 2 of the 6 hot files, and **5 of 12 currently open PRs** collide on `WorldProvider.tsx` / `HudOverlay.tsx` / `party/room.ts` / `party/protocol.ts`.
-- After the refactor, parallel feature PRs (e.g., `#106` laugh emote, `#70` winter emotes, `#59` seated activity switcher, `#110` stickers, `#115` follow) touch **disjoint files** except for one-line additions in `slots.ts` or `party/room.ts` only when introducing a brand-new feature domain—cutting cross-feature merge conflicts by an estimated **60–75%**.
+Target a **25% relative reduction** in feature PRs needing manual conflict resolution, not a forecast from co-edits. Record each PR once at first conflict (including GitHub `CONFLICTING` or reported local resolutions), tag paths, and divide by all feature PRs in equal pre/post windows. Compare the adjacent-pair proxy too. Follow and chat should stop competing for the same provider switch; two emote additions may still collide. Track registry and spec-map conflicts separately so moving contention does not count as success.
 
 ---
 
@@ -395,17 +388,17 @@ Changes that touch shared SDK or global infrastructure (`#110` edited shared `sr
 | --- | --- | --- |
 | **Cloudflare Worker bundling & Durable Object identity** | `wrangler.toml` binds `CozyRoomServer` and `WorldServer` from `main = "party/room.ts"`. Renaming classes or changing exports breaks live Durable Objects. | Keep `wrangler.toml` unchanged and keep `export class CozyRoomServer` + `export { WorldServer }` + `export default` in `party/room.ts`. Verify with `tsc -p party/tsconfig.json --noEmit`, `pnpm test:worker-imports`, and `pnpm test:deploy-check`. |
 | **Worker importing `src/content/`** | `party/` is bundled into the production Worker; auto-merged content PRs must never enter the Worker bundle. | `scripts/check-worker-imports.mjs` already scans `party/` recursively (`readdirSync(..., { recursive: true })`). Keep ESLint's `party/**/*.ts` `no-restricted-imports` rule active. |
-| **Client bundle size & React re-render cascades** | Splitting `WorldProvider` into nested providers could add provider overhead or cause cross-feature re-renders if context values aren't memoized. | Keep static ES imports (tree-shakeable, zero new dependencies). Memoize each feature context value (`useMemo`) and keep high-frequency 60fps movement/head-look state in `useRef`s (same pattern as `localPlayer`, `walkInput`, `autoWalk` today). |
+| **Client bundle size & React re-render cascades** | Splitting `WorldProvider` into nested providers could add provider overhead or cause cross-feature re-renders if context values aren't memoized. | Compare production route JS and Wrangler dry-run compressed bytes against the parent; investigate any increase before landing. Keep static ES imports (tree-shakeable, zero new dependencies). Memoize each feature context value (`useMemo`) and keep high-frequency 60fps movement/head-look state in `useRef`s (same pattern as `localPlayer`, `walkInput`, `autoWalk` today). |
 | **`LocalPlayerController` 60fps hot path** | `useFrame` runs every animation frame; allocating closures or triggering React state updates inside extracted hooks would drop FPS. | Extracted movement/follow hooks expose ref-backed step functions (`stepFollow(dt)`) invoked directly inside `useFrame`, with zero per-frame allocations or `setState` calls. |
 | **Preserving `@sdk` and `src/content/` boundaries** | Community PRs only edit `src/content/**` and import exclusively from `@sdk`. ESLint blocks `src/content/` from importing `@/core/**` and blocks `src/core/` from importing `**/content/**`. | Keep all `@sdk` exports in `src/sdk/index.ts` stable; `src/sdk/index.ts` reads from `WorldCompatBridge` (or focused internal hooks) without changing any public `@sdk` signature. Keep `eslint.config.mjs` rules unchanged. |
 | **`tests/spec-map.json` drift** | A newly added feature folder missing from `spec-map.json` could either silently skip tests or unexpectedly force full fallback. | Rely on #131's fail-safe rule: **unmapped paths default to full 8-shard fallback**. Add a fast check in `pnpm verify` asserting every `src/core/features/*` and `party/handlers/*` entry has a mapping in `tests/spec-map.json`. |
-| **Rebasing currently open PRs** | 5 open PRs currently edit the old monoliths. | Sequence Phase 1–5 after high-priority open PRs (`#129`, `#131`, and ready feature PRs) land on the merge train, or land Phase 1 (HUD) first while open `party/` PRs drain. |
+| **Rebasing currently open PRs** | 5 PRs in the initial snapshot edited the old monoliths. | Sequence Phase 1–5 after high-priority open PRs (`#129`, `#131`, and ready feature PRs) land on the merge train, or land Phase 1 (HUD) first while open `party/` PRs drain. |
 
 ---
 
 ## 6. Decision Checklist for Maintainer Approval
 
-Please confirm before implementation begins:
+Phillip, please confirm before implementation begins. Merging this document alone does not authorize implementation:
 
 - [ ] **Approve overall architecture**: HUD slot registry (`src/core/hud/`), `WorldProvider` split (`src/core/transport/` + `src/core/features/*` with `WorldCompatBridge`), and `party/` handler registry (`party/protocol/*` + `party/handlers/*`).
 - [ ] **Approve folder layout**: `src/core/features/<feature>/` for client feature stores/UI and `party/handlers/<feature>.ts` + `party/protocol/<feature>.ts` for server feature handlers/types.
