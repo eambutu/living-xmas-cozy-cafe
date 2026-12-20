@@ -32,10 +32,13 @@ interface ScoreEntry {
   score: number;
 }
 
-// Allow separators inside a blocked word while keeping letter boundaries
-// around it, so ordinary names like Ashita still appear on the board.
+// Match punctuation within a word, or a sequence of individual letters.
+// Joining whole words across spaces would also flag names like Shi T. Wang.
 const explicitWords = ["nsfw", "casino", "porn", "xxxsex", "fuck", "shit", "bitch", "nudes"];
-const separatedWords = explicitWords.map(word => [...word].join("[^\\p{L}]*"));
+const separatedWords = explicitWords.flatMap(word => [
+  [...word].join("[^\\p{L}\\s]*"),
+  [...word].join("[^\\p{L}]+"),
+]);
 const explicit = new RegExp("(^|[^\\p{L}])(" + separatedWords.join("|") + ")($|[^\\p{L}])", "iu");
 
 function leaderboardName(value: string) {
