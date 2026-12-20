@@ -242,7 +242,7 @@ export class CozyRoomServer extends Server<Env> {
     return true;
   }
 
-  private handleCandle(senderId: string, action: CandleAction) {
+  private handleCandle(senderId: string, action: CandleAction, automatic = false) {
     const next = changeCandles(this.candles, senderId, action);
     if (next === this.candles) return;
     // Limit repeated cycles on one prop across the room. The per-prop
@@ -258,16 +258,18 @@ export class CozyRoomServer extends Server<Env> {
       if (this.lighterReturn !== undefined) clearTimeout(this.lighterReturn);
       if (next.holder) {
         this.lighterReturn = setTimeout(() => {
-          this.handleCandle(senderId, { kind: "return" });
+          this.handleCandle(senderId, { kind: "return" }, true);
         }, LIGHTER_IDLE_MS);
       }
     }
+    // Automatic returns update the stand silently, like a welcome snapshot.
+    const effect: CandleAction = action.kind === "blow" || action.kind === "light"
+      ? { kind: action.kind, id: action.id }
+      : { kind: action.kind };
     this.broadcastMessage({
       type: "ns_state_updated", namespace: "tavern", key: "candles",
       senderId, value: next,
-      candleAction: action.kind === "blow" || action.kind === "light"
-        ? { kind: action.kind, id: action.id }
-        : { kind: action.kind },
+      candleAction: automatic ? undefined : effect,
     });
   }
 
@@ -297,7 +299,7 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   onClose(conn: Connection) {
-    if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" });
+    if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
     if (this.players.delete(conn.id)) {
       this.broadcastMessage({ type: "player_left", id: conn.id });
     }
