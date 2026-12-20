@@ -16,7 +16,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.route("**/api/state/bar-counter/stats", (route) => route.fulfill({ json: { value: null } }));
 
   // Working the counter puts the guest within reach of the tray.
-  await page.goto("/?interactable=bar-counter", { waitUntil: "domcontentloaded" });
+  await page.goto("/?open=bar-counter", { waitUntil: "domcontentloaded" });
   const menu = page.getByRole("dialog", { name: "Winter menu" });
   await menu.getByRole("button", { name: "Work the counter" }).click();
   const openMenu = page.getByRole("button", { name: "0 orders", exact: true });
@@ -48,6 +48,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page).toHaveURL(/\?room=arcade$/);
   await expect(remaining).toBeEnabled();
   // Sending the count later would look like another sip to the new room.
   await expect.poll(() => joins[1]).toMatchObject({

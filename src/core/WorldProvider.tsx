@@ -726,7 +726,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       // A reload in place must not follow a stale deep link back to the
       // first room. Preserve unrelated parameters such as the cafe style.
       const url = new URL(window.location.href);
-      if (url.searchParams.has("room") || url.searchParams.has("interactable")) {
+      if (url.searchParams.has("room") || url.searchParams.has("interactable") || url.searchParams.has("open")) {
+        url.searchParams.delete("open");
         url.searchParams.delete("interactable");
         url.searchParams.set("room", to.slug);
         window.history.replaceState(window.history.state, "", url);
