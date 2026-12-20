@@ -28,7 +28,12 @@ export function getMemoryState(namespace: string, key: string) {
 
 export function setMemoryState(namespace: string, key: string, value: unknown, updatedAt: string) {
   const id = `${namespace}:${key}`;
-  if (memoryStore.size >= MAX_MEMORY_KEYS && !memoryStore.has(id)) return false;
+  // Reclaim the least recently written local key instead of permanently
+  // refusing new entries once the development server reaches capacity.
+  memoryStore.delete(id);
+  if (memoryStore.size >= MAX_MEMORY_KEYS) {
+    const oldest = memoryStore.keys().next();
+    if (!oldest.done) memoryStore.delete(oldest.value);
+  }
   memoryStore.set(id, { value, updatedAt });
-  return true;
 }
