@@ -81,7 +81,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   await menu.click();
   await advance(4);
-  await canvas.hover({ position: await project(page, [1, 1.48, -5.38]) });
+  await hoverPoint(page, [1, 1.48, -5.38]);
   await primary.click();
   await startRound("Starlight Sleigh");
   expect(await notes()).toHaveLength(6);
