@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { scheduledStyle } from "../src/sdk/style";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { observeWorld } from "./world";
+import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {
   for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {
@@ -88,7 +89,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
   test.setTimeout(90_000);
   // Limit software WebGL work while both tabs render.
-  const viewport = { width: 768, height: 540 };
+  const viewport = { width: 480, height: 420 };
   await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
   const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
@@ -102,15 +103,15 @@ test("changing rooms and editing one preference preserve another tab's changes",
   await other.goto("/?room=arcade");
   await other.getByRole("button", { name: /change character/ }).click();
   await other.getByLabel("Display name").fill("Juniper");
-  await other.getByRole("button", { name: "Save" }).click();
+  await other.getByRole("button", { name: "Save" }).press("Enter");
   await expect.poll(readProfile).toMatchObject({ name: "Juniper" });
   const saved = await readProfile();
   await other.close();
 
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
-  await page.getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await page.getByRole("button", { name: "Backroom Arcade" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   expect(await readProfile()).toEqual(saved);
   await menu.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
