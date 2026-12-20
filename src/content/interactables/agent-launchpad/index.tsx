@@ -7,7 +7,7 @@ import {
 import { desks } from "../../rooms/basement/Pods";
 import { Kiosk } from "./Kiosk";
 
-const roadmap = repoUrl + "/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap";
+const roadmap = repoUrl + "/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap+-label%3Astatus%3Atriage+-label%3Aintake";
 const links = [
   ["GitHub Repository", repoUrl],
   ["AGENTS.md Guide", repoUrl + "/blob/main/AGENTS.md"],
