@@ -69,11 +69,33 @@ Favor **warm matte surfaces** (`MeshLambertMaterial`, or `MeshStandardMaterial` 
 The 3D cafe is the hero; UI should stay quiet and out of the way.
 
 * **Keep chrome minimal**: Core HUD anchors a single compact room pill top-left, profile picker top-right, and a fading spatial chat pill bottom-left. Secondary settings (room list, chimes switch, cafe style, controls) live tucked inside the Menu popover—follow the same pattern in interactable overlays instead of cluttering the canvas.
-* **Parchment & warm-glass tokens** (for interactable `Overlay` components):
-  * Surface: `bg-[#fff6e4]/95` (or `#fff6e4`) with `backdrop-blur`, soft borders (`border-white/60` or `border-[#efd4af]`), `rounded-3xl` panels and `rounded-full` pills.
-  * Typography: `font-serif` for titles/headings, clean sans for body; warm espresso ink (`#452d21`) and muted cocoa secondary text (`#755d4d`).
-  * Primary buttons: pine green (`bg-[#325545] text-[#fff4d9] hover:bg-[#416b55]`); subtle secondary surfaces in warm sand (`#f2e4ca` / `#f3e2c8`).
-* **Mobile-friendly widths**: `HudOverlay` mounts interactable overlays inside a responsive sheet (`max-h-[min(100%,45dvh)]` bottom-aligned on mobile, `sm:max-w-[min(50vw,24rem)]` side-aligned on desktop). Verify your overlay at **`320px` and `390px`** widths (and short landscape viewports `≤ 500px` high): keep tap targets comfortable (`min-h-10`), avoid horizontal overflow, and apply `wrap-anywhere` to user-generated strings.
+### Kissaten menus
+
+Use one printed sheet for a menu. Import `MenuSheet`, `MenuRule`, `MenuTabs` and `MenuAction` from `@sdk`. The HUD supplies placement and height. The sheet supplies the walnut binding, pine masthead, engraved house mark, close control, grain, brass rules and keyboard focus treatment.
+
+```tsx
+<MenuSheet title="House specials" eyebrow="Winter menu" onClose={onClose}>
+  <MenuTabs label="Course">
+    <button type="button" aria-pressed={!sweet} onClick={() => setSweet(false)}>Drinks</button>
+    <button type="button" aria-pressed={sweet} onClick={() => setSweet(true)}>Pastries</button>
+  </MenuTabs>
+  <MenuRule>Today's selection</MenuRule>
+  {specials.map(item => (
+    <div key={item.id} className="menu-row">
+      <div className="min-w-0 flex-1">
+        <strong>{item.name}</strong>
+        <p className="menu-note">{item.note}</p>
+      </div>
+      <MenuAction onClick={() => order(item)}>Order</MenuAction>
+    </div>
+  ))}
+</MenuSheet>
+```
+
+* **Print hierarchy** — Set titles and item names in the house serif (`var(--display)`). Use walnut for text, pine for actions, cranberry for a selected track or section heading. Align counts and track numbers with tabular figures. Use one subject illustration, like the platter or a pastry, to tie the sheet to the object.
+* **Rows and controls** — Group adjacent `menu-row` elements for fine dividers. Use `menu-key` for a secondary hardware key and `menu-note` for quiet instructions. Avoid nested rounded cards, dashed callouts and banks of identical pills. Keep the Guestbook’s bespoke binding.
+* **Responsive forms** — Use `<form className="menu-bar">` with a labelled input and `<MenuAction type="submit">`. Size extra fields with `minmax(0, 1fr)` and a container query on the sheet. Keep the action at its natural width. The desktop panel can be only 320px wide. Wrap long names, keep controls around 40px tall and allow one vertical scroll surface. Check desktop, 390px, 320px and short landscape screens. Verify the whole control fits, including its focus outline.
+* **Interaction** — Keep native button, select and input semantics. Give paired choices an accessible group label and `aria-pressed` states. Pass the overlay’s `onClose` to the sheet. The HUD handles Escape. For an anchored popover use `role="region"` and restore focus to the trigger on dismissal by keyboard.
 
 ### 2-Tier 3D World Labels
 

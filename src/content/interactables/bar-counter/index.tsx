@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import {
   defineInteractable,
+  MenuSheet,
+  MenuTabs,
+  MenuRule,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
@@ -93,9 +96,6 @@ function BarCounterMesh() {
   return <CoffeeBar />;
 }
 
-const smallButton = "shrink-0 cursor-pointer rounded-full border border-[#b48d61]/50 bg-[#fff9ed] px-3 py-2 text-xs font-semibold text-[#71482d] transition hover:bg-white active:scale-95";
-const serveButton = "shrink-0 cursor-pointer rounded-full bg-[#345644] px-3.5 py-2 text-xs font-semibold text-[#fff7e5] transition hover:bg-[#426d54] active:scale-95";
-
 function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlayProps) {
   const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
@@ -135,36 +135,31 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
   }
 
   return (
-    <div role="dialog" aria-label={station ?? "Winter menu"} className="bg-[#fff7e8] p-3 text-[#513323] sm:pointer-fine:p-5">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="font-serif text-xl font-bold tracking-tight text-[#305340] sm:pointer-fine:text-2xl">
-            {station ?? "The Hearth & Mug Bar"}
-          </h2>
-          <p className="text-xs text-[#845936] wrap-anywhere">
-            {station ? (showFood ? "Choose a pastry" : "Choose a drink") : barista ? barista.name + " on duty" : "Self-service"} · {stats.value.totalServed} served
-          </p>
-        </div>
-        <button aria-label="Close" type="button" onClick={onClose} className="grid size-10 cursor-pointer place-items-center rounded-full bg-[#f5e6cc] text-[#76482e] hover:bg-[#edd9b8]">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <path d="m3 3 10 10M3 13 13 3" />
-          </svg>
-        </button>
+    <MenuSheet
+      title={station ?? "The Hearth & Mug Bar"}
+      eyebrow={station ? "Counter service" : "Winter menu"}
+      label={station ?? "Winter menu"}
+      onClose={onClose}
+    >
+      <div className="menu-note mb-2 flex justify-between gap-2">
+        <span>{station ? (showFood ? "Choose a pastry" : "Choose a drink") : barista ? barista.name + " on duty" : "Self-service"}</span>
+        <span className="shrink-0 font-mono">{stats.value.totalServed} served</span>
       </div>
 
       {takingOrders && (
-        <div className="mt-3 grid gap-2 rounded-2xl bg-[#eee3c7] p-3">
+        <div>
+          <MenuRule>Order tickets</MenuRule>
           {queue.map((ticket) => (
-            <div key={ticket.guest.id} className="flex items-center justify-between gap-2 text-sm">
+            <div key={ticket.guest.id} className="menu-row justify-between">
               <div className="min-w-0"><p className="truncate text-xs">{ticket.guest.name}</p><strong>{ticket.order.item}</strong></div>
-              <button className={serveButton} type="button" onClick={() => serve(ticket.guest, ticket.order)}>Serve</button>
+              <button className="menu-action shrink-0" type="button" onClick={() => serve(ticket.guest, ticket.order)}>Serve</button>
             </div>
           ))}
         </div>
       )}
 
       {order ? (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#f5e6cc] p-3 text-sm">
+        <div className="menu-row justify-between">
           <div>
             <strong>{order.item}</strong>
             <p className="text-xs">
@@ -172,21 +167,21 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
             </p>
           </div>
           {canCollect && (
-            <button type="button" className={serveButton} onClick={() => { collectOrder(); onClose(); }}>Pick up</button>
+            <button type="button" className="menu-action shrink-0" onClick={() => { collectOrder(); onClose(); }}>Pick up</button>
           )}
           {order.phase === "queued" && (
-            <button type="button" className={smallButton} onClick={() => updateProfile({ order: null })}>Cancel</button>
+            <button type="button" className="menu-key shrink-0" onClick={() => updateProfile({ order: null })}>Cancel</button>
           )}
         </div>
       ) : heldItem ? (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#f5e6cc] p-3 text-sm">
+        <div className="menu-row justify-between">
           {menu.some((item) => item.name === heldItem) ? (
             <p>Finish your {heldItem} before ordering another treat.</p>
           ) : (
             <>
               {/* Items carried over from the old menu have no sip or bite action. */}
               <strong>{heldItem}</strong>
-              <button type="button" className={smallButton} onClick={() => updateProfile({ heldItem: null })}>
+              <button type="button" className="menu-key shrink-0" onClick={() => updateProfile({ heldItem: null })}>
                 Put down
               </button>
             </>
@@ -195,37 +190,36 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
       ) : takingOrders ? null : (
         <>
           {!station && (
-            <div className="mt-2 grid grid-cols-2 gap-1 rounded-full bg-[#f2e2c7] p-1 sm:pointer-fine:mt-3">
+            <MenuTabs label="Winter menu">
               {["Drinks", "Pastries"].map((label, index) => (
                 <button
                   key={label}
                   type="button"
                   onClick={() => setShowFood(index === 1)}
                   aria-pressed={showFood === (index === 1)}
-                  className="cursor-pointer rounded-full py-2 text-sm font-semibold text-[#795239] transition aria-pressed:bg-[#345644] aria-pressed:text-[#fff7e5] aria-pressed:shadow-sm"
                 >
                   {label}
                 </button>
               ))}
-            </div>
+            </MenuTabs>
           )}
-          <div className="mt-1 grid grid-cols-2 gap-x-1 sm:pointer-fine:grid-cols-1 sm:pointer-fine:divide-y sm:pointer-fine:divide-[#b48d61]/25">
+          <div>
             {(showFood ? pastries : drinks).map((item) => (
               <button
                 key={item.name}
                 type="button"
                 aria-label={item.name}
                 onClick={() => placeOrder(item)}
-                className="group flex cursor-pointer items-center gap-1 px-1 py-1.5 text-left transition hover:bg-[#f9edd7] active:scale-[0.98] sm:pointer-fine:gap-3 sm:pointer-fine:py-2.5"
+                className="menu-row group"
               >
                 <MenuIllustration recipe={item} />
-                <span className="flex-1">
-                  <strong className="block font-serif text-sm leading-tight sm:pointer-fine:text-base">{item.name}</strong>
-                  <span className="hidden text-xs leading-snug text-[#795a45] sm:pointer-fine:inline">{item.note}</span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block font-serif text-[17px] leading-tight">{item.name}</strong>
+                  <span className="menu-note block">{item.note}</span>
                 </span>
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#976139" strokeWidth="1.7" strokeLinecap="round" className="hidden shrink-0 transition group-hover:translate-x-0.5 sm:pointer-fine:block">
-                  <path d="m5 3 5 5-5 5" />
-                </svg>
+                <span aria-hidden="true" className="menu-key shrink-0 content-center group-active:translate-y-px">
+                  {barista && !onDuty && !station ? "Order" : showFood ? "Grab" : "Brew"}
+                </span>
               </button>
             ))}
           </div>
@@ -233,11 +227,11 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
       )}
 
       {!station && (!barista || onDuty) && (
-        <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#b48d61]/35 pt-3">
+        <div className="mt-2 flex items-center justify-between gap-2 border-t-3 border-double border-[var(--brass)] pt-3">
           <span className="text-xs text-[#73523e]">{onDuty ? (queue.length ? "Taking orders" : "No orders yet") : "Serve other guests"}</span>
           <button
             type="button"
-            className={smallButton}
+            className="menu-action shrink-0"
             onClick={() => {
               setWorking?.(!onDuty);
               toggle();
@@ -248,7 +242,7 @@ function BarCounterOverlay({ section, onClose, setWorking }: InteractableOverlay
           </button>
         </div>
       )}
-    </div>
+    </MenuSheet>
   );
 }
 

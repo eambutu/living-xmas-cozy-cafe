@@ -166,3 +166,29 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
   await page.keyboard.up("d");
   await expect(cat).toBeHidden();
 });
+
+test("the vinyl queue fits its sheet and accepts long titles on narrow screens", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  const queue = player.getByRole("button", { name: "Queue", exact: true });
+  await expect(queue).toBeDisabled();
+  await player.getByLabel("YouTube URL").fill("https://youtu.be/abcdefghijk");
+  const title = "Winter".repeat(10);
+  await player.getByLabel("Optional track title").fill(title);
+  await expect(queue).toBeEnabled();
+
+  for (const width of [1280, 640, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(queue).toBeInViewport({ ratio: 1 });
+    expect(await player.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+
+  await queue.click();
+  await expect(player.getByRole("button", { name: "Remove " + title })).toBeAttached();
+  expect(await player.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await player.getByRole("button", { name: /Cozy Music Box/ }).click();
+  await expect(player.getByRole("slider", { name: "Music box volume" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(player).toBeHidden();
+});
