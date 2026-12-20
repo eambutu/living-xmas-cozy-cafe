@@ -19,6 +19,7 @@ export {
   pickPaletteForIndex, type QueueTrack,
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
+export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed } from "./useWorldFeed";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";

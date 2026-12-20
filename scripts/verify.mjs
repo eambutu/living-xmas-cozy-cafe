@@ -53,6 +53,7 @@ async function main() {
   const checks = [
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
+    runStep("test:worker-imports", process.execPath, ["scripts/check-worker-imports.mjs"]),
     runStep("typecheck:web", pnpmBin, ["exec", "tsc", "--noEmit"]),
     runStep("typecheck:party", pnpmBin, [
       "exec",
