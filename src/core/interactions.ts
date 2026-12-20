@@ -28,6 +28,16 @@ export type Target = {
   | CandleTarget
 );
 
+/** A station can be in reach even if its counter's origin is across the room. */
+export function orderCameraTarget(source: string, targets: Target[], nearest: InteractableDefinition | null) {
+  for (const target of targets) {
+    if (target.kind === "station" && target.nearby && target.viewAngle !== undefined && target.item.slug === source) {
+      return { counter: target.item, station: target };
+    }
+  }
+  if (nearest?.slug === source) return { counter: nearest, station: undefined };
+}
+
 function objectLabel(item: InteractableDefinition, player: PlayerState, guests: PlayerState[]) {
   const { order } = player;
   if (order?.source === item.slug && order.phase !== "ready") {

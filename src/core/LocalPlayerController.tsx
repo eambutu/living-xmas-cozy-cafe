@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { Seat, Vec3 } from "@/sdk/types";
 import { useWorldContext } from "./WorldProvider";
 import { followRoute, guestRoute, walk } from "./floor";
+import { orderCameraTarget } from "./interactions";
 import { useLookAround } from "./useLookAround";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
 
@@ -194,20 +195,17 @@ export function LocalPlayerController() {
     // Preparation owns the camera. Once ready, show pickup only while the
     // guest is standing at the counter and hasn't panned away.
     const showPickup = order?.phase === "ready" && !seat && look.lengthSq() === 0;
-    const counter = order && (order.phase === "preparing" || showPickup) && order.source === nearestInteractable?.slug &&
-      !paused && !dx && !dz ? nearestInteractable : null;
-    // Look past the guest's shoulder at the spout or the swinging door.
-    const station = counter && targets.find((target) =>
-      target.kind === "station" && target.item === counter && target.viewAngle !== undefined && target.nearby,
-    );
+    const orderTarget = order && (order.phase === "preparing" || showPickup) && !paused && !dx && !dz
+      ? orderCameraTarget(order.source, targets, nearestInteractable) : undefined;
+    const counter = orderTarget?.counter;
+    const station = orderTarget?.station;
     // The first frame belongs entirely to this room, including its pitch,
     // zoom and any restored seat. Only smooth subsequent movement.
     const ease = firstFrame.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.12) * 6);
     firstFrame.current = false;
-    const stationAngle = station?.kind === "station" ? station.viewAngle ?? 0 : 0;
     if (crossing || trip || steering || (counter && !showPickup) || paused || seat !== previousSeat.current) resetLook();
     previousSeat.current = seat;
-    const baseYaw = station ? stationAngle : seat?.viewAngle ?? 0;
+    const baseYaw = station?.viewAngle ?? seat?.viewAngle ?? 0;
     const yaw = THREE.MathUtils.clamp(baseYaw - look.x * 0.56, -1.15, 1.15);
     const aspect = size.width / size.height;
     const depth = THREE.MathUtils.clamp(1.78 / aspect, 0.94, 1.2);

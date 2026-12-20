@@ -4,7 +4,7 @@ import { initialSettings, transfer } from "../party/servings";
 import { communal, servingSpots, tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
-import { interactionTargets, portalAccess } from "../src/core/interactions";
+import { interactionTargets, orderCameraTarget, portalAccess } from "../src/core/interactions";
 import { servingTargets } from "../src/core/servingTargets";
 import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, followRoute, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
 import type { InteractableDefinition, PlayerState, Vec3 } from "../src/sdk/types";
@@ -255,7 +255,16 @@ test("only the selected kettle frames a direct order when two nearby stations se
     color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
     order: { id: "ticket", item: "Chai", source: counter.slug, phase: "preparing", direct: true, stationId: "right" },
   };
-  const { targets } = interactionTargets(player, {}, floor, [], [counter], false, {}, false, undefined, false);
+  const bell: InteractableDefinition = {
+    slug: "bell", roomSlug: tavern.slug, title: "Bell", position: [2, 0, 3.5], Component: () => null,
+  };
+  const { targets, nearestInteractable } = interactionTargets(
+    player, {}, floor, [], [counter, bell], false, {}, false, undefined, false,
+  );
+  expect(nearestInteractable).toBe(bell);
+  expect(orderCameraTarget(counter.slug, targets, nearestInteractable)?.station).toMatchObject({
+    id: "kettles.right", viewAngle: 1,
+  });
   expect(targets.filter(target => target.kind === "station")).toMatchObject([
     { id: "kettles.left", nearby: true, label: "Brew tea", viewAngle: undefined },
     { id: "kettles.right", nearby: true, label: "Brewing · Chai", viewAngle: 1 },
