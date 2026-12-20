@@ -9,7 +9,7 @@ import { Participants } from "./Participants";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
-import { useVinyl } from "@/sdk/vinyl/player";
+import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { PlayerActions, WalkStick } from "./PlayerActions";
@@ -140,6 +140,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
                 <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
               </span>
             </button>
+            <MusicVolumeSlider />
             {activeRoom.slug === "tavern" && (
               <label className="menu-row flex-wrap justify-between">
                 Cafe style
@@ -189,7 +190,8 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
 
 function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
-  const { record, source, listening, soundMuted, updatePrefs } = useVinyl();
+  const { record, source, listening, soundMuted, musicVolume, updatePrefs } = useVinyl();
+  const percent = Math.round(musicVolume * 100);
   // YouTube's native controls can pause the local video independently.
   const caption = source === "youtube" ? "Room platter" : "Now playing";
   const action = listening ? "Mute record player" : "Unmute record player";
@@ -217,7 +219,7 @@ function NowPlaying() {
         </span>
         <span className="min-w-0">
           <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {listening ? caption : "Muted"}
+            {listening ? `${caption} · ${percent}%` : "Muted"}
           </span>
           <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
         </span>
@@ -225,14 +227,16 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action}
+        title={soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : `${action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
       >
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
-          {listening ? <path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" /> : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
+          {listening && percent > 0 ? (
+            <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
+          ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
         </svg>
       </button>
     </div>

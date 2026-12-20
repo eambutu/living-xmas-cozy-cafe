@@ -144,6 +144,41 @@
 .menu-note { font-size: 12px; line-height: 1.45; color: var(--cocoa); }
 .menu-aside { font: italic 500 14px/1.35 var(--display); color: var(--cocoa); }
 
+.music-volume { padding-block: 2px; }
+.music-volume input {
+  min-width: 0;
+  flex: 1;
+  height: 40px;
+  accent-color: var(--pine);
+}
+@media (forced-colors: none) {
+  .music-volume input {
+    appearance: none;
+    background:
+      linear-gradient(#123528, #33634d) left center no-repeat,
+      linear-gradient(#ad804d, #e8c38a) left center no-repeat;
+    --knob: radial-gradient(circle at 38% 28%, #fff4bf, #efc576 35%, #bf8037 74%, #ffdc91);
+    --rim: inset 0 0 0 1px #ffe4a2, 0 1px 2px #40261b77;
+  }
+  .music-volume input::-webkit-slider-thumb {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid #774421;
+    background: var(--knob);
+    box-shadow: var(--rim);
+  }
+  .music-volume input::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid #774421;
+    background: var(--knob);
+    box-shadow: var(--rim);
+  }
+}
+
 /* Rocker switches, inset writing lines and raised enamel keys. */
 .menu-tabs {
   display: grid;

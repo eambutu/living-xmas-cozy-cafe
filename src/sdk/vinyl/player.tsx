@@ -16,7 +16,6 @@ export interface ListeningPrefs {
   muted: boolean;
   source: "youtube" | "music-box";
   musicBoxTrackId: TrackId;
-  volume: number;
 }
 
 export function useTurntable() {
@@ -54,6 +53,8 @@ interface VinylState extends ReturnType<typeof useTurntable>, ListeningPrefs {
   enabled: boolean;
   listening: boolean;
   soundMuted: boolean;
+  musicVolume: number;
+  changeMusicVolume: (volume: number) => void;
   updatePrefs: (patch: Partial<ListeningPrefs>) => void;
 }
 
@@ -65,6 +66,27 @@ export function useVinyl() {
   const activeMusicBoxTrack = getTrackById(state.musicBoxTrackId);
   const record = state.source === "music-box" ? activeMusicBoxTrack : state.currentTrack;
   return { ...state, activeMusicBoxTrack, record };
+}
+
+export function MusicVolumeSlider() {
+  const { musicVolume, changeMusicVolume } = useVinyl();
+  const percent = Math.round(musicVolume * 100);
+  return (
+    <label className="menu-row music-volume">
+      Music volume
+      <input
+        type="range"
+        aria-label="Music volume"
+        aria-valuetext={`${percent}%`}
+        min={0}
+        max={100}
+        value={percent}
+        onChange={event => changeMusicVolume(event.currentTarget.valueAsNumber / 100)}
+        style={{ backgroundSize: `${percent}% 6px, 100% 6px` }}
+      />
+      <span className="w-10 text-right font-mono text-[13px] font-semibold text-[var(--pine)]">{percent}%</span>
+    </label>
+  );
 }
 
 export function YouTubeControls() {
@@ -80,17 +102,77 @@ export function YouTubeControls() {
   );
 }
 
+function YouTubeFrame({ url, title, volume }: { url: string; title: string; volume: number }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  const origin = new URL(url).origin;
+
+  const send = useCallback((message: object) => {
+    frame.current?.contentWindow?.postMessage(JSON.stringify({
+      ...message, id: 1, channel: "widget",
+    }), origin);
+  }, [origin]);
+
+  useLayoutEffect(() => {
+    if (ready) return;
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== origin || event.source !== frame.current?.contentWindow) return;
+      try {
+        const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        if (data?.event === "onReady" || data?.event === "initialDelivery") setReady(true);
+      } catch {
+        // Ignore non-API messages from the embed.
+      }
+    }
+    window.addEventListener("message", onMessage);
+    // Allow for delayed widget initialization, but stop polling a blocked embed.
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      send({ event: "listening" });
+      if (++attempts === 30) window.clearInterval(timer);
+    }, 500);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [origin, ready, send]);
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const percent = Math.round(volume * 100);
+    send({ event: "command", func: "setVolume", args: [percent] });
+    send({ event: "command", func: percent === 0 ? "mute" : "unMute", args: [] });
+  }, [ready, send, volume]);
+
+  // Start muted until the iframe accepts our personal volume setting.
+  const src = `${url}&enablejsapi=1&mute=1&origin=${encodeURIComponent(window.location.origin)}`;
+  return (
+    <iframe
+      ref={frame}
+      src={src}
+      onLoad={() => send({ event: "listening" })}
+      title={title}
+      className="mt-3 aspect-video w-full bg-black"
+      allow="autoplay; encrypted-media; picture-in-picture"
+      referrerPolicy="strict-origin-when-cross-origin"
+      allowFullScreen
+    />
+  );
+}
+
 export function RecordPlayerAudio() {
-  const { listening, source, playback, activeMusicBoxTrack, volume, currentTrack, video, videoHost } = useVinyl();
+  const { listening, source, playback, activeMusicBoxTrack, musicVolume, currentTrack, video, videoHost } = useVinyl();
   const playing = listening && playback.isPlaying;
   const musicBox = listening && source === "music-box";
   const [engine] = useState(() => new CozyVinylAudioEngine());
 
+  useLayoutEffect(() => engine.setVolume(musicVolume), [engine, musicVolume]);
+
   useLayoutEffect(() => {
     if (!musicBox) engine.dispose();
-    else if (playing) engine.start(activeMusicBoxTrack, volume);
+    else if (playing) engine.start(activeMusicBoxTrack);
     else engine.stop(); // Keep the unlocked context for a remote Spin.
-  }, [engine, musicBox, playing, activeMusicBoxTrack, volume]);
+  }, [engine, musicBox, playing, activeMusicBoxTrack]);
 
   useLayoutEffect(() => () => engine.dispose(), [engine]);
 
@@ -110,16 +192,7 @@ export function RecordPlayerAudio() {
         Close
       </button>
       <div ref={video}>
-        {url && (
-          <iframe
-            src={url}
-            title={currentTrack.title}
-            className="mt-3 aspect-video w-full bg-black"
-            allow="autoplay; encrypted-media; picture-in-picture"
-            referrerPolicy="strict-origin-when-cross-origin"
-            allowFullScreen
-          />
-        )}
+        {url && <YouTubeFrame key={url} url={url} title={currentTrack.title} volume={musicVolume} />}
       </div>
     </dialog>
   );

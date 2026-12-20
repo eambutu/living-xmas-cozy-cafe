@@ -19,7 +19,7 @@ import {
   pickPaletteForIndex,
   type QueueTrack,
 } from "@sdk";
-import { useVinyl, YouTubeControls } from "@sdk/vinyl/player";
+import { MusicVolumeSlider, useVinyl, YouTubeControls } from "@sdk/vinyl/player";
 import "./player.css";
 
 const CUBBY_SLEEVE_COLORS = [
@@ -449,7 +449,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const { selfPlayer } = useWorld();
   const {
     tracks, currentTrack, currentIndex, playback, setRoomTracks, setRoomPlayback,
-    listening, soundMuted, source, volume, activeMusicBoxTrack, record, updatePrefs,
+    listening, soundMuted, source, activeMusicBoxTrack, record, updatePrefs,
   } = useVinyl();
 
   const [urlInput, setUrlInput] = useState("");
@@ -571,8 +571,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
     updatePrefs({ muted: false });
   };
 
-  const volumePercent = Math.round(volume * 100);
-
   return (
     <MenuSheet title="Vinyl Record Player" eyebrow="Listening bar" onClose={onClose}>
       <MenuTabs label="Music source">
@@ -631,6 +629,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
         )}
       </div>
 
+      <MusicVolumeSlider />
       {soundMuted && <p className="menu-note mt-2">Enable Cafe sound in the Cafe menu to listen.</p>}
       {source === "youtube" ? (
         <>
@@ -705,20 +704,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
         </>
       ) : (
         <>
-          <label className="menu-row">
-            Volume
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={volumePercent}
-              onChange={(e) => updatePrefs({ volume: Number(e.target.value) / 100 })}
-              aria-label="Music box volume"
-              className="min-w-0 flex-1 accent-[var(--pine)]"
-            />
-            <span className="w-10 text-right">{volumePercent}%</span>
-          </label>
           <MenuRule>Built-in Winter Music Box</MenuRule>
           <p className="menu-note mb-2">
             {listening

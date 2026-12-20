@@ -8,6 +8,21 @@ import {
 import { useWorldContext } from "./WorldProvider";
 
 const preferenceKey = "cozy-cafe:vinyl:v1";
+const volumeKey = "cozy-cafe:music-volume";
+
+function readMusicVolume(): number {
+  try {
+    const stored = localStorage.getItem(volumeKey);
+    // Older listeners saved their music-box level alongside their source.
+    const volume = stored?.trim()
+      ? Number(stored)
+      : JSON.parse(localStorage.getItem(preferenceKey) ?? "{}").volume;
+    if (Number.isFinite(volume)) return Math.max(0, Math.min(1, volume));
+  } catch {
+    // Storage may be unavailable or contain malformed preferences.
+  }
+  return 0.7;
+}
 
 function readPreferences(): ListeningPrefs {
   try {
@@ -16,10 +31,9 @@ function readPreferences(): ListeningPrefs {
       muted: saved.muted !== false,
       source: saved.source === "music-box" ? "music-box" : "youtube",
       musicBoxTrackId: getTrackById(saved.musicBoxTrackId).id,
-      volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(1, saved.volume)) : 0.25,
     };
   } catch {
-    return { muted: true, source: "youtube", musicBoxTrackId: "silent-night", volume: 0.25 };
+    return { muted: true, source: "youtube", musicBoxTrackId: "silent-night" };
   }
 }
 
@@ -28,7 +42,16 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   const enabled = roomInteractables.some(item => item.slug === "record-player");
   const turntable = useTurntable();
   const [prefs, setPrefs] = useState(readPreferences);
+  const [musicVolume, setMusicVolume] = useState(readMusicVolume);
   const [unlocked, setUnlocked] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(volumeKey, String(musicVolume));
+    } catch {
+      // Keep the in-memory choice when storage is unavailable.
+    }
+  }, [musicVolume]);
 
   // Returning listeners still need a gesture in this document.
   useEffect(() => {
@@ -63,8 +86,18 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   }
 
   const listening = enabled && unlocked && !prefs.muted && !soundMuted;
+
+  function changeMusicVolume(volume: number) {
+    setMusicVolume(volume);
+    if (volume > 0 && enabled && turntable.playback.isPlaying && !soundMuted && !listening) {
+      updatePrefs({ muted: false });
+    }
+  }
+
   return (
-    <VinylContext.Provider value={{ ...turntable, ...prefs, enabled, listening, soundMuted, updatePrefs }}>
+    <VinylContext.Provider value={{
+      ...turntable, ...prefs, enabled, listening, soundMuted, updatePrefs, musicVolume, changeMusicVolume,
+    }}>
       {enabled && <RecordPlayerAudio />}
       {children}
     </VinylContext.Provider>
