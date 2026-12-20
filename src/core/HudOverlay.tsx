@@ -153,6 +153,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
               <dt>E / Q</dt><dd>Use primary / hovered target</dd>
               <dt>B</dt><dd>Open nearby object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
+              <dt>Space</dt><dd>Stand up</dd>
               <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>

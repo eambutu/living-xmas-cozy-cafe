@@ -90,7 +90,7 @@ test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
 });
 
-test("click a distant stool to walk over and sit with cocoa", async ({ page }) => {
+test("click a distant stool, sip cocoa and stand with Space while E belongs to the counter", async ({ page }) => {
   const world = await visit(page, [0, 0, 0.65], true);
   // The east chair's wooden top rail is above its cushion.
   const backrest = await project(page, [4.33, 1.416, 1.65]);
@@ -105,11 +105,27 @@ test("click a distant stool to walk over and sit with cocoa", async ({ page }) =
   await expect(stand).toBeVisible({ timeout: 20_000 });
   await expect(sip).toBeVisible();
   await page.waitForFunction(() => window.cafeCamera.rotation.y < -1.12);
+  await expect(stand).toHaveAttribute("aria-keyshortcuts", "Space");
+  await expect(stand.locator("kbd")).toHaveText("Space");
+  await expect(world.getByRole("button", { name: "Set down Hot Cocoa" })).toHaveAttribute("aria-keyshortcuts", "E");
   await page.screenshot({ path: "smoke-screenshots/seated-cocoa.png" });
   await sip.click();
   await expect(sip).toHaveAccessibleName(/2 sips left/);
-  await stand.click();
+
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  await menu.blur();
+  await page.keyboard.press("Space");
+  await expect(stand).toBeVisible();
+  await page.keyboard.press("Escape");
+  const chat = page.getByLabel("Spatial chat");
+  await chat.press("Space");
+  await expect(chat).toHaveValue(" ");
+  await expect(stand).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Space");
   await expect(stand).toBeHidden();
+  await expect(sip).toHaveAccessibleName(/2 sips left/);
 });
 
 test("E only enters the arcade when its nearby doorway prompt is visible", async ({ page }) => {

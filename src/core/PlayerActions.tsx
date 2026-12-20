@@ -60,7 +60,7 @@ export function WalkStick() {
 
 function Key({ children }: { children: string }) {
   return (
-    <kbd className="hidden size-5 place-items-center rounded-md border border-current/35 font-sans text-[11px] font-semibold sm:grid pointer-coarse:hidden">
+    <kbd aria-hidden="true" className="hidden h-5 min-w-5 place-items-center rounded-md border border-current/35 px-1 font-sans text-[11px] font-semibold sm:grid pointer-coarse:hidden">
       {children}
     </kbd>
   );
@@ -102,8 +102,11 @@ export function PlayerActions() {
         const isPrimary = action.dataset.target === primary?.id;
         if (isPrimary !== (key === "e")) return;
         action.click();
-      } else if (key === "e" && seatId) stand();
-      else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
+      } else if (key === " " && seatId) {
+        // Leave Space to range inputs and the room, character and emote menus.
+        if (e.target instanceof HTMLInputElement || document.querySelector('button[aria-expanded="true"]')) return;
+        stand();
+      } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "f" && item) taste(item);
       else if (key === "f" && canCollect) collectOrder();
       else return;
@@ -121,8 +124,8 @@ export function PlayerActions() {
   return (
     <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center">
       {seatId && (
-        <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts={primary ? undefined : "E"}>
-          {!primary && <Key>E</Key>} Stand up
+        <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
+          <Key>Space</Key> Stand up
         </button>
       )}
       {lighter && (
