@@ -6,3 +6,7 @@
   from { opacity: 0.6; }
   to { opacity: 1; }
 }
+
+/* Comments and strings may mention @plugin without being at-rules. */
+.fixture::before { content: "@plugin \"x\""; }
+.fixture::after { content: '@config'; }

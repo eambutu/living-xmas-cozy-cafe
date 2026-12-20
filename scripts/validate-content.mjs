@@ -98,14 +98,40 @@ function listFilesRecursive(dir, scope) {
   return out;
 }
 
+// Yields the name of every at-rule outside comments and strings. Strings end
+// at a newline like CSS bad-strings, so less text is skipped, never more.
+function* cssAtRuleNames(css) {
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "\\") {
+      i += 2;
+    } else if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      i = end === -1 ? css.length : end + 2;
+    } else if (ch === '"' || ch === "'") {
+      i++;
+      while (i < css.length && css[i] !== ch && css[i] !== "\n") {
+        i += css[i] === "\\" && css[i + 1] !== "\n" ? 2 : 1;
+      }
+      i++;
+    } else if (ch === "@") {
+      const name = /^[^\s{};:("',/]*/.exec(css.slice(i + 1))[0];
+      yield name;
+      i += 1 + name.length;
+    } else {
+      i++;
+    }
+  }
+}
+
 function checkStylesheet(filePath, relFile, scope) {
   const css = fs.readFileSync(filePath, "utf8");
-  for (const match of css.matchAll(/@([^\s{};:("',]*)/g)) {
-    const name = match[1].toLowerCase();
-    if (!ALLOWED_CSS_AT_RULES.has(name)) {
+  for (const name of cssAtRuleNames(css)) {
+    if (!ALLOWED_CSS_AT_RULES.has(name.toLowerCase())) {
       fail(
         scope,
-        `${relFile}: CSS at-rule "@${match[1]}" is not allowed (allowed: ${[...ALLOWED_CSS_AT_RULES].map((r) => `@${r}`).join(", ")})`,
+        `${relFile}: CSS at-rule "@${name}" is not allowed (allowed: ${[...ALLOWED_CSS_AT_RULES].map((r) => `@${r}`).join(", ")})`,
       );
     }
   }

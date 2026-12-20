@@ -27,6 +27,7 @@ const VALIDATOR_CASES = {
   "import-meta": /import\.meta is not allowed/,
   "css-plugin": /CSS at-rule "@plugin" is not allowed/,
   "css-escaped-at-rule": /CSS at-rule "@\\70/,
+  "css-escaped-quote": /CSS at-rule "@plugin" is not allowed/,
 };
 
 const SYMLINKS = {
