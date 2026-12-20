@@ -654,6 +654,7 @@ export class CozyRoomServer extends Server<Env> {
       case "set_activity": {
         const player = this.players.get(sender.id);
         if (!player || !player.seatId || player.seatId !== msg.seatId ||
+            (player.activity ?? null) === msg.activity ||
             (msg.activity !== null && !isActivity(msg.activity)) || !this.checkEventRateLimit(sender.id)) return;
         const result = prepareActivity(this.settings, player, msg.activity);
         if (!result || (msg.activity && this.candles.holder === sender.id)) return;
