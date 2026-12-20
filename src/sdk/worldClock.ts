@@ -1,0 +1,54 @@
+import { createContext, useContext, type RefObject } from "react";
+import { MathUtils } from "three";
+
+export const CYCLE_MS = 24 * 60 * 1000;
+
+/** Unix timestamps keep all guests on the same cycle, independent of time zone. */
+export function worldHour(now = Date.now()) {
+  return (now % CYCLE_MS) / 60_000;
+}
+
+export function parseWorldTime(value: string | null) {
+  if (!value || !/^\d+(\.\d+)?$/.test(value)) return null;
+  const hour = Number(value);
+  return hour <= 24 ? hour % 24 : null;
+}
+
+export function worldPhase(hour: number) {
+  if (hour < 5.5 || hour >= 20) return "Starry Night";
+  if (hour < 7.5) return "Dawn";
+  if (hour < 12) return "Morning";
+  if (hour < 16) return "Day";
+  if (hour < 18.5) return "Golden Hour";
+  return "Twilight";
+}
+
+export function worldTimeLabel(hour: number) {
+  const minutes = Math.floor(hour * 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${worldPhase(hour)} · ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
+
+const { smoothstep } = MathUtils;
+
+/** Continuous weights, including at the midnight wrap. */
+export function atmosphere(hour: number) {
+  const sunrise = smoothstep(hour, 5.5, 7.5);
+  const sunset = smoothstep(hour, 17, 19.5);
+  return {
+    hour,
+    daylight: sunrise - sunset,
+    dawn: smoothstep(hour, 5.5, 6.5) - smoothstep(hour, 6.5, 7.5),
+    golden: smoothstep(hour, 16, 17.5) - smoothstep(hour, 17.5, 19.5),
+    stars: 1 - smoothstep(hour, 5.5, 6.5) + smoothstep(hour, 18.5, 20),
+  };
+}
+
+export const WorldClockContext = createContext<Readonly<RefObject<ReturnType<typeof atmosphere>>>>({
+  current: atmosphere(10),
+});
+
+/** Read .current in useFrame. The renderer samples once before room lighting. */
+export function useWorldClock() {
+  return useContext(WorldClockContext);
+}

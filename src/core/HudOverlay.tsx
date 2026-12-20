@@ -9,6 +9,7 @@ import { Participants } from "./Participants";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
+import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
 import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
@@ -16,13 +17,50 @@ import { PlayerActions, WalkStick } from "./PlayerActions";
 
 interface StyleControl {
   override: number | null;
-  selectStyle: (index: number | null) => void;
+  time: number | null;
+  select: (key: "style" | "time", value: number | null) => void;
 }
 
 const repo = "eambutu/living-xmas-cozy-cafe";
 const repoUrl = "https://github.com/" + repo;
 
-function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning: boolean }) {
+const presets = [6.5, 10, 13, 17.5, 19, 23];
+
+function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
+  const [live, setLive] = useState(worldHour);
+  useEffect(() => {
+    if (time !== null) return;
+    const tick = () => setLive(worldHour());
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [time]);
+
+  return (
+    <div className="menu-row flex-wrap justify-between">
+      <div>
+        <label htmlFor="world-time">World time</label>
+        <span className="menu-note block tabular-nums" data-testid="world-time">{worldTimeLabel(time ?? live)}</span>
+      </div>
+      <select
+        id="world-time"
+        className="text-xs"
+        value={time ?? "live"}
+        onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
+      >
+        <option value="live">Live Cycle (24m)</option>
+        {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
+        {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function RoomMenu({ override, time, select, spinning }: StyleControl & { spinning: boolean }) {
   const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted } = useWorldContext();
   const [open, setOpen] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy");
@@ -124,6 +162,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
           </nav>
           <div>
             <MenuRule>Ambience</MenuRule>
+            <WorldTime time={time} select={select} />
             <button
               type="button"
               role="switch"
@@ -145,12 +184,12 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
                 Cafe style
                 <select
                   value={override ?? "auto"}
-                  onChange={(event) => selectStyle(event.target.value === "auto" ? null : Number(event.target.value))}
+                  onChange={(event) => select("style", event.target.value === "auto" ? null : Number(event.target.value))}
                   className="flex-[1_1_210px] text-xs"
                 >
                   <option value="auto">Auto (CT){override === null && " · " + cafeStyles.find((s) => s.id === style)?.label}</option>
-                  {cafeStyles.map(({ id, name, time }, i) => (
-                    <option key={id} value={i}>{name}, {time}</option>
+                  {cafeStyles.map(({ id, name }, i) => (
+                    <option key={id} value={i}>{name}</option>
                   ))}
                 </select>
               </label>

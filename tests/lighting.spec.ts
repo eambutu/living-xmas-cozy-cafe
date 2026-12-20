@@ -113,7 +113,8 @@ async function visit(page: Page, port: number, errors: string[], guest = false) 
       hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, guest });
-  await page.goto(guest ? "/?style=1" : "/?style=2", { waitUntil: "domcontentloaded" });
+  // Even the terracotta Hearth should be bright at 10 with the switch still off.
+  await page.goto(guest ? "/?style=2&time=10" : "/?style=1&time=23", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
   return page.locator('[data-target="light-switch"]');
 }
@@ -160,7 +161,7 @@ test("the brass switch dims the tavern for late arrivals and relights it across 
     const peer = await context.newPage();
     const remote = await visit(peer, worker.port, errors, true);
     await expect.poll(() => lighting(peer), { timeout: 15_000 }).toMatchObject({ up: false, halo: 0 });
-    expect((await lighting(peer)).fill).toBeGreaterThan(off.fill);
+    expect((await lighting(peer)).fill).toBeGreaterThan(on.fill);
     const position = await project(peer, [0.9, 1.84, -6.43]);
     const canvas = peer.getByTestId("world-canvas").locator("canvas");
     await canvas.hover({ position: await project(peer, [0.55, 1.84, -6.55]) });
