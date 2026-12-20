@@ -163,6 +163,7 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
   await page.screenshot({ path: "smoke-screenshots/proximity.png" });
   await page.keyboard.down("d");
   await expect(cat).toBeHidden();
+  await expect(world.locator('[data-target="cafe-cat"]')).toHaveCount(0);
   await page.keyboard.up("d");
   await expect(cat).toBeHidden();
 });

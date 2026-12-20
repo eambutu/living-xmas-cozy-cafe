@@ -80,13 +80,16 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
           button.dataset.offset = offset;
           button.style.translate = offset;
         }
-        blocked.push(best);
+        if (button.ariaHidden !== "true") blocked.push(best);
       }
     };
 
     // Recheck after Drei moves or mounts a label, and when the chat expands.
     const labels = new MutationObserver(update);
-    labels.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden", "aria-keyshortcuts"] });
+    labels.observe(container, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["style", "hidden", "aria-hidden", "aria-keyshortcuts"],
+    });
     const layout = new ResizeObserver(update);
     layout.observe(container);
     controls.forEach((bar) => layout.observe(bar));

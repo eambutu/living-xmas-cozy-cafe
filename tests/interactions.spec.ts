@@ -44,6 +44,7 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await expect(record.locator("kbd")).toHaveText("E");
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
   await expect(book.locator("kbd")).toHaveText("Q");
+  await expect(book).toHaveCSS("opacity", "1");
   await page.screenshot({ path: "smoke-screenshots/promoted.png" });
   await canvas.click({ position });
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
