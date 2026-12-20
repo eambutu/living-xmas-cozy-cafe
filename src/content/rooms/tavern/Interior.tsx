@@ -1,6 +1,4 @@
-import { useContext, useMemo, useRef } from "react";
-import { HearthContext } from "./Hearth";
-import { useFrame } from "@react-three/fiber";
+import { useMemo } from "react";
 import * as THREE from "three";
 import type { Vec3 } from "@sdk";
 import { Model, Scenery, usePainting } from "./model";
@@ -166,7 +164,7 @@ function architecture(m: Model) {
   for (const x of pillars) m.add("box", walnut, [x, 3, -6.78], [0.24, 6, 0.26]);
   m.add("box", walnut, [0, 5.25, -6.8], [16, 0.3, 0.4]);
   if (m.style === "morning") {
-    for (const x of [-6.46, -3.64, 0.66, 5.41, 7.02]) {
+    for (const x of [-6.46, -3.64, -1.38, 5.41, 7.02]) {
       const y = 3.83 + Math.sin(x * 7) * 0.34;
       m.group([x, y, -4.97], 0, () => {
         for (const sign of [-1, 1]) m.rod(bronze, [0, 1.8, 0], [sign * 0.19, 0.05, 0], 0.012);
@@ -178,6 +176,9 @@ function architecture(m: Model) {
     garland(m, -1.6, 5.07, -5.95, 4.6, 0.61);
     garland(m, 3, 5.07, -5.95, 4.8, 0.87);
   }
+}
+
+function pendants(m: Model) {
   if (m.style !== "holiday") pendant(m, -5.8, 3.4, -4.2, 1);
   if (m.style !== "morning") pendant(m, -4.52, 3.72, -4.25, 0.72);
   pendant(m, 1.68, 3.537, -3.5, 0.87);
@@ -207,13 +208,6 @@ export function Interior() {
   const morning = style === "morning";
   const holiday = style === "holiday";
   const wall = morning ? "#fff9ed" : holiday ? "#ca8366" : "#f5c9b1";
-  const light = useRef<THREE.PointLight>(null);
-  const readFire = useContext(HearthContext);
-  useFrame(({ clock }) => {
-    if (!holiday || !light.current) return;
-    const { level } = readFire();
-    light.current.intensity = 4 + level * (8 + 0.65 * Math.sin(5 * clock.elapsedTime));
-  });
   const wood = usePainting(parquet);
   const brick = usePainting(bricks);
   const back = useMemo(() => rearWall(16, 8), []);
@@ -240,11 +234,9 @@ export function Interior() {
         </mesh>
       ))}
       <OutdoorWinterScene />
-      {morning && <Sunlight />}
+      <Sunlight />
       <Scenery build={architecture} />
-      <pointLight ref={light} name="lounge-light" position={holiday ? [-2.71, 1.27, -2.71] : [-4.4, 3.1, -1.9]}
-        intensity={holiday ? 12 : morning ? 4 : 15} color={holiday ? "#ff9d4e" : "#ffbb67"} distance={7} />
-      <pointLight position={[3.7, 3.2, -3.5]} intensity={morning ? 5 : 12} color="#ffc06f" distance={7} />
+      <Scenery build={pendants} overhead />
     </>
   );
 }

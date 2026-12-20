@@ -574,7 +574,10 @@ export class CozyRoomServer extends Server<Env> {
       }
 
       case "ns_state_set": {
-        if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "candles") return;
+        if (this.name === "tavern" && msg.namespace === "tavern") {
+          if (msg.key === "candles") return;
+          if (msg.key === "overheadLightsOn" && (!this.players.has(sender.id) || typeof msg.value !== "boolean")) return;
+        }
         if (!this.checkEventRateLimit(sender.id)) return;
         if (
           typeof msg.namespace !== "string" ||

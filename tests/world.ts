@@ -9,6 +9,22 @@ declare global {
   }
 }
 
+// Point only the room connection at this test's isolated PartyServer.
+export function connectToParty(page: Page, port: number) {
+  return page.addInitScript((port) => {
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        const target = new URL(url);
+        if (target.pathname.startsWith("/parties/")) {
+          target.protocol = "ws:";
+          target.host = "127.0.0.1:" + port;
+        }
+        super(target, protocols);
+      }
+    };
+  }, port);
+}
+
 // Read the actual renderer so clicks follow the room across camera changes.
 export function observeWorld(page: Page) {
   return page.addInitScript(() => {

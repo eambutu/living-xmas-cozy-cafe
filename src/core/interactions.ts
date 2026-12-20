@@ -17,6 +17,7 @@ export type Target = {
   | { kind: "object"; item: InteractableDefinition }
   | { kind: "station"; section: "machine" | "cupboard" }
   | ServingTarget
+  | { kind: "light-switch"; on: boolean }
   | { kind: "firewood" }
   | CandleTarget
 );
@@ -47,6 +48,7 @@ export function interactionTargets(
   tasting: boolean,
   candles: CandleState | undefined,
   hearth: boolean,
+  overheadLightsOn: boolean | undefined,
 ) {
   const targets: Target[] = [];
   let primary: Target | null = null;
@@ -76,6 +78,16 @@ export function interactionTargets(
   }
 
   const guests = Object.values(others);
+  if (overheadLightsOn !== undefined) {
+    // Rank the wall plate by its footprint, alongside the entrance portal.
+    const position: Vec3 = [0.75, 1.84, -6.63];
+    const distance = Math.hypot(x - position[0], z - position[2]);
+    add({
+      kind: "light-switch", id: "light-switch", position, on: overheadLightsOn,
+      label: overheadLightsOn ? "Turn off overhead lights" : "Turn on overhead lights",
+      nearby: distance <= 1.55,
+    }, distance);
+  }
   if (hearth) {
     add({
       kind: "firewood", id: "firewood", label: "Add firewood", position: origin(alcove),
