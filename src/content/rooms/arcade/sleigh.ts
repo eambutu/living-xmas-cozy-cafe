@@ -83,6 +83,35 @@ export function attract(c: Canvas, t: number) {
   scene(c, t * 83, 160 + 56 * Math.sin(t * 1.7), rows, Math.cos(t * 1.7));
 }
 
+interface SleighSnap {
+  d: number;
+  x: number;
+  ln: number;
+  r: [number, number, number, number, number, number][];
+}
+
+export function drawSnapshot(c: Canvas, data: unknown, t: number) {
+  if (!data || typeof data !== "object") return attract(c, t);
+  const snap = data as Partial<SleighSnap>;
+  const rows: Row[] = Array.isArray(snap.r)
+    ? snap.r.map(item => ({
+      y: item[0] ?? 0,
+      star: item[1] ?? 160,
+      obstacle: item[2] ?? 48,
+      drift: Boolean(item[3]),
+      collected: Boolean(item[4]),
+      hit: Boolean(item[5]),
+    }))
+    : [];
+  scene(
+    c,
+    typeof snap.d === "number" ? snap.d : 0,
+    typeof snap.x === "number" ? snap.x : 160,
+    rows,
+    typeof snap.ln === "number" ? snap.ln : 0,
+  );
+}
+
 export function createGame(): Round {
   let x = 160;
   let lean = 0;
@@ -138,6 +167,21 @@ export function createGame(): Round {
     draw(c) {
       scene(c, distance, x, rows, lean);
       flash.draw(c);
+    },
+    snapshot(): SleighSnap {
+      return {
+        d: Math.round(distance),
+        x: Math.round(x),
+        ln: Math.round(lean * 100) / 100,
+        r: rows.map(row => [
+          Math.round(row.y),
+          row.star,
+          row.obstacle,
+          row.drift ? 1 : 0,
+          row.collected ? 1 : 0,
+          row.hit ? 1 : 0,
+        ]),
+      };
     },
   };
 }

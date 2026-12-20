@@ -1,5 +1,5 @@
 import { box, clamp, disc, glow, sky, sparkle, type Canvas } from "./art";
-import type { Round } from "./play";
+import type { GameOptions, Round } from "./play";
 
 const treats = ["shot", "mallow", "pastry", "ice"] as const;
 type Drop = { kind: typeof treats[number]; x: number; y: number };
@@ -44,7 +44,42 @@ function treat(c: Canvas, { kind, x, y }: Drop) {
   }
 }
 
-function scene(c: Canvas, t: number, mug: number, drops: Drop[]) {
+function drawMug(c: Canvas, t: number, mug: number, variant: "p1" | "p2", tag?: string) {
+  const isP2 = variant === "p2";
+  const handleSide = isP2 ? -28 : 28;
+  const handleColor = isP2 ? "#7dd4a0" : "#ffc177";
+  const bodyShade = isP2 ? "#6dc490" : "#ffbc75";
+  const bodyMain = isP2 ? "#dcf7e2" : "#fff3cd";
+  const rim = isP2 ? "#a2ecc0" : "#ffdc92";
+  const cocoa = isP2 ? "#355d47" : "#783426";
+  const eye = isP2 ? "#1e4536" : "#502430";
+  const cheek = isP2 ? "#ffa0ab" : "#ff968a";
+
+  for (let i = 0; i < 3; i++) {
+    const rise = (t * 18 + i * 7 + (isP2 ? 3 : 0)) % 20;
+    disc(c, "#ffecd394", mug - 13 + 11 * i + 3 * Math.sin(rise * 0.4), 216 - rise, 2);
+  }
+  disc(c, handleColor, mug + handleSide, 231, 12);
+  disc(c, "#632e2b", mug + handleSide, 231, 7);
+  box(c, bodyShade, mug - 27, 217, 54, 30, 12);
+  box(c, bodyMain, mug - 27, 217, 54, 26, 12);
+  box(c, rim, mug - 30, 216, 60, 6, 3);
+  box(c, cocoa, mug - 26, 217, 52, 3);
+  for (const side of [-1, 1]) {
+    disc(c, eye, mug + side * 12, 231, 2.5);
+    disc(c, cheek, mug + side * 16, 235, 2.5);
+  }
+  box(c, "#8f4936", mug - 3, 234, 6, 2);
+  if (tag) {
+    box(c, isP2 ? "#215a44" : "#6c3624", mug - 11, 250, 22, 12, 4);
+    c.fillStyle = "#fff6de";
+    c.font = "bold 9px monospace";
+    c.textAlign = "center";
+    c.fillText(tag, mug, 259);
+  }
+}
+
+function scene(c: Canvas, t: number, mug1: number, drops: Drop[], mug2?: number | null) {
   sky(c, "#391833", "#8a3932");
   for (let i = 0; i < 5; i++) {
     box(c, "#421e2c", 4 + i * 64, 60, 56, 172, 27);
@@ -64,71 +99,106 @@ function scene(c: Canvas, t: number, mug: number, drops: Drop[]) {
   box(c, "#d98246", 0, 247, 320, 5);
   box(c, "#f6b664", 0, 257, 320, 2);
   for (const item of drops) treat(c, item);
-  for (let i = 0; i < 3; i++) {
-    const rise = (t * 18 + i * 7) % 20;
-    disc(c, "#ffecd394", mug - 13 + 11 * i + 3 * Math.sin(rise * 0.4), 216 - rise, 2);
-  }
-  disc(c, "#ffc177", mug + 28, 231, 12);
-  disc(c, "#632e2b", mug + 28, 231, 7);
-  box(c, "#ffbc75", mug - 27, 217, 54, 30, 12);
-  box(c, "#fff3cd", mug - 27, 217, 54, 26, 12);
-  box(c, "#ffdc92", mug - 30, 216, 60, 6, 3);
-  box(c, "#783426", mug - 26, 217, 52, 3);
-  for (const side of [-1, 1]) {
-    disc(c, "#502430", mug + side * 12, 231, 2.5);
-    disc(c, "#ff968a", mug + side * 16, 235, 2.5);
-  }
-  box(c, "#8f4936", mug - 3, 234, 6, 2);
+  const twoPlayer = typeof mug2 === "number";
+  drawMug(c, t, mug1, "p1", twoPlayer ? "P1" : undefined);
+  if (twoPlayer) drawMug(c, t, mug2, "p2", "P2");
 }
 
 export function attract(c: Canvas, t: number) {
-  scene(c, t, 155 + Math.cos(t * 2) * 100, treats.map((kind, i) => ({
-    x: 53 + i * 72, y: (i * 63 + t * 95) % 242, kind,
-  })));
+  scene(
+    c,
+    t,
+    108 + Math.cos(t * 2) * 58,
+    treats.map((kind, i) => ({
+      x: 53 + i * 72, y: (i * 63 + t * 95) % 242, kind,
+    })),
+    212 + Math.sin(t * 1.7) * 58,
+  );
 }
 
-export function createGame(): Round {
-  let mug = 160;
+interface CocoaSnap {
+  m1: number;
+  m2: number | null;
+  d: [number, number, number][];
+}
+
+export function drawSnapshot(c: Canvas, data: unknown, t: number) {
+  if (!data || typeof data !== "object") return attract(c, t);
+  const snap = data as Partial<CocoaSnap>;
+  const drops: Drop[] = Array.isArray(snap.d)
+    ? snap.d.map(item => ({
+      kind: treats[item[0] ?? 0] ?? "shot",
+      x: item[1] ?? 160,
+      y: item[2] ?? 0,
+    }))
+    : [];
+  scene(
+    c,
+    t,
+    typeof snap.m1 === "number" ? snap.m1 : 160,
+    drops,
+    typeof snap.m2 === "number" ? snap.m2 : null,
+  );
+}
+
+export function createGame(options?: GameOptions): Round {
+  const twoPlayer = options?.players === 2;
+  let mug1 = twoPlayer ? 105 : 160;
+  let mug2 = 215;
   let time = 0;
   let streak = 0;
-  let next = 0.95;
+  let next = twoPlayer ? 0.8 : 0.95;
   let lastX = 160;
   const drops: Drop[] = [{ kind: "shot", x: 160, y: 47 }];
   const flash = sparkle();
+
   return {
-    score: 0, lives: 3, status: "×1", finished: false,
-    step(dt, axis) {
+    score: 0, lives: 3, status: twoPlayer ? "CO-OP ×1" : "×1", finished: false,
+    step(dt, axis, axis2 = 0) {
       time += dt;
       flash.step(dt);
-      mug = clamp(mug + axis * 305 * dt, 30, 286);
+      mug1 = clamp(mug1 + axis * 305 * dt, 30, 286);
+      if (twoPlayer) mug2 = clamp(mug2 + axis2 * 305 * dt, 30, 286);
       const pace = Math.min(1, time / 85);
       next -= dt;
       if (next <= 0) {
         const kind = treats[Math.floor(Math.random() * treats.length)];
         // Keep consecutive orders reachable even at the fastest tempo.
-        lastX = clamp(lastX + (Math.random() - 0.5) * 235, 23, 297);
+        const span = twoPlayer ? 270 : 235;
+        lastX = clamp(lastX + (Math.random() - 0.5) * span, 23, 297);
         drops.push({ kind, x: lastX, y: -12 });
-        next = 0.98 - pace * 0.47;
+        next = twoPlayer ? 0.82 - pace * 0.38 : 0.98 - pace * 0.47;
       }
       for (const drop of drops) drop.y += (105 + pace * 135) * dt;
       const first = drops[0];
       if (!first || first.y < 209) return;
       drops.shift();
-      const caught = Math.abs(first.x - mug) <= 32;
+      const caught1 = Math.abs(first.x - mug1) <= 32;
+      const caught2 = twoPlayer && Math.abs(first.x - mug2) <= 32;
+      const caught = caught1 || caught2;
       if (caught === (first.kind === "ice")) {
         this.finished = --this.lives! === 0;
         streak = 0;
         flash.start(first.x, first.y, "#ff746b");
       } else if (caught) {
-        this.score += (first.kind === "pastry" ? 25 : 15) * (1 + Math.min(4, Math.floor(streak / 3)));
+        const mult = 1 + Math.min(4, Math.floor(streak / 3));
+        this.score += (first.kind === "pastry" ? 25 : 15) * mult;
         streak++;
-        flash.start(mug, first.y);
+        flash.start(caught1 ? mug1 : mug2, first.y, caught2 && !caught1 ? "#8cf5c0" : "#ffdf81");
       }
-      this.status = "×" + (1 + Math.min(4, Math.floor(streak / 3)));
+      const mult = 1 + Math.min(4, Math.floor(streak / 3));
+      this.status = (twoPlayer ? "CO-OP ×" : "×") + mult;
     },
     draw(c, t) {
-      scene(c, t, mug, drops);
+      scene(c, t, mug1, drops, twoPlayer ? mug2 : null);
       flash.draw(c);
+    },
+    snapshot(): CocoaSnap {
+      return {
+        m1: Math.round(mug1),
+        m2: twoPlayer ? Math.round(mug2) : null,
+        d: drops.map(item => [treats.indexOf(item.kind), Math.round(item.x), Math.round(item.y)]),
+      };
     },
   };
 }
