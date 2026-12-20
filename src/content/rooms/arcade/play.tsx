@@ -47,8 +47,8 @@ function leaderboardName(value: string) {
   const folded = name.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
   const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
   // A dot can separate a first name and surname. Screen explicit links
-  // and common bare domains without treating every surname as a suffix.
-  const link = /https?:|www\.|@|\.(?:com|net|org|io|gg|co|app|me|dev|ai|xyz|info|biz|shop|store|link|site|online|tv|ly|xxx)\b/;
+  // and country-code or common generic domains, leaving other names intact.
+  const link = /https?:|www\.|@|\.(?:[a-z]{2}|com|net|org|app|dev|xyz|info|biz|shop|store|link|site|online|xxx)\b/;
   if (!name || link.test(folded) ||
       /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(folded)) {
     return "Guest";
