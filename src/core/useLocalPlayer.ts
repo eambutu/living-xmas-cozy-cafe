@@ -107,12 +107,17 @@ export function useLocalPlayer(
     if (!current.current.seatId) move([seat.x, 0, seat.z], seat.rotationY, seat.id);
   }, [move]);
 
+  const standingPosition = useCallback(() => {
+    if (!current.current.seatId) return current.current.position;
+    return canStand(lastStanding.current, currentFloor.current) ? lastStanding.current : spawn;
+  }, [spawn]);
+
   const stand = useCallback(() => {
     const seated = current.current;
     if (!seated.seatId) return;
-    const exit = canStand(lastStanding.current, currentFloor.current) ? lastStanding.current : spawn;
+    const exit = standingPosition();
     move(exit, Math.atan2(exit[0] - seated.position[0], exit[2] - seated.position[2]), null);
-  }, [move, spawn]);
+  }, [move, standingPosition]);
 
   useEffect(() => {
     currentFloor.current = floor;
@@ -195,5 +200,5 @@ export function useLocalPlayer(
     if (order) send({ type: "update_profile", order });
   }, [send]);
 
-  return { player, current, patchLocal, resetRoom, reload, move, sit, stand, setWorking, taste, tasting, updateProfile, join };
+  return { player, current, patchLocal, resetRoom, reload, move, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
 }

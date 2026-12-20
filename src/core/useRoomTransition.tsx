@@ -48,12 +48,12 @@ export function useRoomTransition(
   const step = useRef<Stride | null>(null);
   const committed = useRef(false);
 
-  const start = useCallback((to: RoomDefinition, seated: boolean, portal?: PortalDefinition) => {
+  const start = useCallback((to: RoomDefinition, seatExit?: Vec3, portal?: PortalDefinition) => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const standMs = seated && !reduced ? 120 : 0;
+    const standMs = seatExit && !reduced ? 120 : 0;
     approach.current = null;
     if (portal) {
-      const path = doorwayApproach(player.current.position, portal, floor);
+      const path = doorwayApproach(seatExit ?? player.current.position, portal, floor);
       if (!path) return false;
       if (!reduced) approach.current = { ...path, start: performance.now() + standMs, progress: 0 };
     }

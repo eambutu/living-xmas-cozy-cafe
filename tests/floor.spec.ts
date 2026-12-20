@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
+import { interactionTargets } from "../src/core/interactions";
 import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, followRoute, seatRoute, restorePosition, walk } from "../src/core/floor";
 import type { Vec3 } from "../src/sdk/types";
 
@@ -15,6 +16,17 @@ test("the arcade door is in reach across the counter but only opens from the cle
   expect(Math.hypot(door.position[0] - behindBar[0], door.position[2] - behindBar[2])).toBeLessThan(4.2);
   expect(doorwayApproach(behindBar, door, floor)).toBeNull();
   expect(doorwayApproach([4.36, 0, -0.05], door, floor)?.threshold).toEqual([6.8, 0, -1.75]);
+  function promptAt(position: Vec3) {
+    const player = {
+      id: "me", name: "Maple", color: "#387779", hatColor: "#97435a", position, rotationY: 0,
+      heldItem: null, role: null, joinedAt: 0,
+    };
+    return interactionTargets(player, {}, floor, position, [door], ALL_ROOMS, [], false, {}, false, undefined, false);
+  }
+  const blocked = promptAt(behindBar);
+  expect(blocked.primary).toBeNull();
+  expect(blocked.targets.find((target) => target.kind === "portal")).toMatchObject({ blocked: true, nearby: false });
+  expect(promptAt([5.95, 0, -1.75]).primary).toMatchObject({ kind: "portal", blocked: false, nearby: true });
 });
 
 test("return doors infer their wall, avoid obstacles and fall back when missing or blocked", () => {

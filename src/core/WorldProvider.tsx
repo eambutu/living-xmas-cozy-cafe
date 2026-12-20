@@ -271,7 +271,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const {
     player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
-    reload, sit, stand, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join,
+    reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
@@ -682,10 +682,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const destination = rooms.find((candidate) => candidate.slug === slug);
     if (!destination || destination === room || departing || pending.current) return;
     seatWalk.current = null;
-    const seated = !!localPlayer.current.seatId;
-    if (seated) stand();
-    if (start(destination, seated, portal)) sounds.current?.play("door");
-  }, [rooms, room, departing, pending, localPlayer, stand, sounds, start]);
+    const exit = localPlayer.current.seatId ? standingPosition() : undefined;
+    if (!start(destination, exit, portal)) return;
+    if (exit) stand();
+    sounds.current?.play("door");
+  }, [rooms, room, departing, pending, localPlayer, standingPosition, stand, sounds, start]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -743,9 +744,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [hearth, sendSocket, sounds]);
 
   const { targets, primary, hint, nearestInteractable } = useMemo(() => interactionTargets(
-    selfPlayer, others, floor.seats, activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
+    selfPlayer, others, floor, standingPosition(), activeRoom.portals ?? [], rooms, roomInteractables, canCollect,
     settings, tasting, candles, fireplace && activeRoom.slug === "tavern",
-  ), [selfPlayer, others, floor, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace]);
+  ), [selfPlayer, others, floor, standingPosition, activeRoom, rooms, roomInteractables, canCollect, settings, tasting, candles, fireplace]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;

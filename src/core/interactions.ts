@@ -3,7 +3,7 @@ import { servingTargets, type ServingTarget } from "./servingTargets";
 import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Vec3 } from "@/sdk/types";
 import { candleTargets, type CandleTarget } from "./candleTargets";
 import type { CandleState } from "../../party/candles";
-import { SEAT_REACH } from "./floor";
+import { doorwayApproach, SEAT_REACH, type Floor } from "./floor";
 import { alcove, origin } from "@/content/rooms/tavern/layout";
 
 export type Target = {
@@ -13,7 +13,7 @@ export type Target = {
   nearby: boolean;
 } & (
   | { kind: "seat"; seat: Seat; occupied: boolean }
-  | { kind: "portal"; portal: PortalDefinition; built: boolean }
+  | { kind: "portal"; portal: PortalDefinition; built: boolean; blocked: boolean }
   | { kind: "object"; item: InteractableDefinition }
   | { kind: "station"; section: "machine" | "cupboard" }
   | ServingTarget
@@ -38,7 +38,8 @@ function objectLabel(item: InteractableDefinition, player: PlayerState, guests: 
 export function interactionTargets(
   player: PlayerState,
   others: Record<string, PlayerState>,
-  seats: Seat[],
+  floor: Floor,
+  standingPosition: Vec3,
   portals: PortalDefinition[],
   rooms: { slug: string }[],
   items: InteractableDefinition[],
@@ -83,7 +84,7 @@ export function interactionTargets(
     });
   }
   const occupied = new Set(guests.map((guest) => guest.seatId));
-  for (const seat of seats) {
+  for (const seat of floor.seats) {
     const taken = occupied.has(seat.id) || seat.id === player.seatId;
     add({
       kind: "seat", id: "seat:" + seat.id, seat, occupied: taken, label: "Sit",
@@ -93,11 +94,12 @@ export function interactionTargets(
   }
   for (const portal of portals) {
     const built = rooms.some((room) => room.slug === portal.targetRoomSlug);
+    const blocked = built && !doorwayApproach(standingPosition, portal, floor);
     add({
-      kind: "portal", id: "portal:" + portal.id, portal, built,
+      kind: "portal", id: "portal:" + portal.id, portal, built, blocked,
       label: (built ? "Enter " : "Explore ") + portal.label,
       position: portal.position,
-      nearby: Math.hypot(x - portal.position[0], z - portal.position[2]) <= 4.2,
+      nearby: !blocked && Math.hypot(x - portal.position[0], z - portal.position[2]) <= 4.2,
     });
   }
   for (const item of items) {

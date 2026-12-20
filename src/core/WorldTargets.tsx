@@ -59,7 +59,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some(
     (target) => target.id === hover && (target.kind !== "seat" || !target.occupied) &&
-      (target.kind !== "serving" || target.action),
+      (target.kind !== "serving" || target.action) && (target.kind !== "portal" || !target.blocked),
   );
 
   function promote(id: string) {
@@ -80,8 +80,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
 
   return targets.map((target) => {
     const { id, position, kind } = target;
-    if (target.kind === "serving" && !target.action) {
-      return <group key={id} position={position}>{children(target)}</group>;
+    const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
+    if ((kind === "serving" && !target.action) || (kind === "portal" && target.blocked)) {
+      return <group key={id} position={position} rotation={[0, rotation, 0]}>{children(target)}</group>;
     }
     if (target.kind === "seat" && target.occupied) {
       return target.seat.Component ? <group key={id} position={position}>{children(target)}</group> : null;
@@ -92,7 +93,6 @@ export function WorldTargets({ children }: { children: (target: Target) => React
     const ownsKey = target === primary;
     const lit = !paused && (target.nearby || promoted);
     const bright = promoted || ownsKey || target === nearestHint;
-    const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
     return (
       <group
         key={id}
