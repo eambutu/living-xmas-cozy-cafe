@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { AmbientLight, Mesh, MeshBasicMaterial, ShaderMaterial } from "three";
 import { atmosphere, CYCLE_MS, parseWorldTime, worldHour, worldTimeLabel } from "../src/sdk/worldClock";
 import { observeWorld } from "./world";
@@ -46,7 +46,9 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
     json: { disabled: [] },
   }));
   await observeWorld(page);
+  let connection: WebSocketRoute;
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    connection = socket;
     socket.send(JSON.stringify({
       type: "welcome", serverTime, selfId: "guest", players: {}, recentChat: [], roomState: {},
     }));
@@ -60,6 +62,11 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
   // Correct the wall clock mid-visit. Only the elapsed minute should advance the world.
   await page.clock.setSystemTime(serverTime);
   await page.clock.fastForward(60_000);
+  // A stale join echo must not roll the welcome estimate back half a minute.
+  connection!.send(JSON.stringify({
+    type: "player_joined", player: { id: "guest", joinedAt: serverTime },
+  }));
+  await page.clock.fastForward(2_000);
   await expect(hud).toHaveText(/^Morning · 11:\d{2}$/, { timeout: 15_000 });
   await expect.poll(() => lighting(page)).toMatchObject({ stars: 0, rays: 0.36 });
 

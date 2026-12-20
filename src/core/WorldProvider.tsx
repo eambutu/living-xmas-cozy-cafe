@@ -609,7 +609,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           // The welcome is one-way. Refine its estimate using the midpoint
           // of our join round trip so transit time doesn't shift every log.
           if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id) {
-            serverOrigin.current = msg.player.joinedAt - (joinStarted + performance.now()) / 2;
+            // A delayed echo can be much older than the advancing welcome
+            // estimate. Only refine UTC on a sub-second round trip.
+            const received = performance.now();
+            if (received - joinStarted < 1000) {
+              serverOrigin.current = msg.player.joinedAt - (joinStarted + received) / 2;
+            }
             if (hearthOffset !== undefined) {
               const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
               const correction = offset - hearthOffset;
