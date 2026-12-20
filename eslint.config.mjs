@@ -80,7 +80,7 @@ const CONTENT_RESTRICTED_SYNTAX = [
   ...allowMembersOnly("document", DOCUMENT_MEMBERS),
   ...allowMembersOnly("navigator", NAVIGATOR_MEMBERS),
   {
-    selector: `MemberExpression[object.object.name='navigator'][object.property.name='clipboard']:not([computed=false][property.name=/^(${CLIPBOARD_MEMBERS})$/])`,
+    selector: `MemberExpression[object.name='navigator'][property.name='clipboard']:not(MemberExpression[computed=false][property.name=/^(${CLIPBOARD_MEMBERS})$/] > MemberExpression.object)`,
     message: "Only navigator.clipboard.writeText is allowed in src/content/.",
   },
   {
