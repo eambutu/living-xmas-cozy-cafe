@@ -126,7 +126,10 @@ test("two guests see the drink slide before the laptop opens, every activity and
         }, id);
       }
       if (activity === "laptop") {
-        await page.waitForFunction(() => window.cafeScene.getObjectByName("screen")!.parent!.parent!.rotation.x > 0.23);
+        await page.waitForFunction(() => {
+          const lid = window.cafeScene.getObjectByName("laptop-lid");
+          return lid && lid.rotation.x > 0.23 && !!lid.getObjectByName("screen");
+        });
         for (const slide of slides) {
           const samples = await slide.jsonValue();
           const start = samples[0].offset;

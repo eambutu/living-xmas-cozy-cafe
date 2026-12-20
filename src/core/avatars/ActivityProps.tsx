@@ -163,7 +163,7 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
       {activity === "laptop" && (
         <>
           <Scenery build={keyboard} />
-          <group ref={detail} position={[0, 0.064, 0.228]}>
+          <group ref={detail} name="laptop-lid" position={[0, 0.064, 0.228]}>
             <group position-y={0.255}><Screen pose={pose} /></group>
           </group>
         </>

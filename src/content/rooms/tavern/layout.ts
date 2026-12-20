@@ -54,8 +54,8 @@ function spot(id: string, point: { x: number; z: number }, height: number) {
   servingSpots[id] = [point.x, height, point.z];
 }
 for (const table of tables) {
-  spot(table.id + "-left", offset(table, -0.62, 0), 1.05);
-  spot(table.id + "-right", offset(table, 0.62, 0), 1.05);
+  spot(table.id + "-left", offset(table, -0.62, -0.08), 1.05);
+  spot(table.id + "-right", offset(table, 0.62, -0.08), 1.05);
   spot(table.id + "-front", offset(table, -0.06, 0.67), 1.05);
   spot(table.id + "-back", offset(table, 0, -0.69), 1.05);
 }
