@@ -290,7 +290,7 @@ export function useGameInput(options: UseGameInputOptions = {}): GameInput {
         const scope = opts.scopeRef.current?.closest(".menu-sheet") ?? opts.scopeRef.current;
         if (target !== document.body && !scope?.contains(target)) return;
       }
-      if (name === " " && target.closest("button")) return;
+      if ((name === " " || name === "enter") && target.closest("button")) return;
       if (
         event.metaKey ||
         event.ctrlKey ||
