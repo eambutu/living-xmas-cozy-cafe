@@ -376,12 +376,12 @@ export function Play({
 
     function sendP2Axis(immediate = false) {
       const axis = input.current.x;
-      if (axis !== 0) pendingTapAxis = axis;
       const emitAxis = axis !== 0 ? axis : pendingTapAxis;
       if (!immediate && emitAxis === lastSentAxisRef.current) return;
       const now = performance.now();
       const wait = MIN_INPUT_MS - (now - lastInputSentRef.current);
       if (wait > 0) {
+        if (axis !== 0) pendingTapAxis = axis;
         if (pendingAxisTimer === null) {
           pendingAxisTimer = window.setTimeout(() => {
             pendingAxisTimer = null;
