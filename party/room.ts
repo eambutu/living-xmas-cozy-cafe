@@ -97,6 +97,11 @@ function sanitizePortions(value: unknown) {
     : undefined;
 }
 
+function fewest(a?: number, b?: number) {
+  const left = Math.min(a ?? Infinity, b ?? Infinity);
+  return Number.isFinite(left) ? left : undefined;
+}
+
 function sanitizeOrder(order: Order | null): Order | null {
   if (
     !order ||
@@ -776,11 +781,10 @@ export class CozyRoomServer extends Server<Env> {
         } else if (handoff) {
           // The last transfer committed before the socket dropped.
           heldItem = handoff.item || null;
-          portionsLeft = handoff.portionsLeft;
+          portionsLeft = served?.item === heldItem ? fewest(handoff.portionsLeft, served.portionsLeft) : handoff.portionsLeft;
           carried = false;
         } else if (carried && served?.item === heldItem) {
-          const left = Math.min(portionsLeft ?? Infinity, served.portionsLeft ?? Infinity);
-          portionsLeft = Number.isFinite(left) ? left : undefined;
+          portionsLeft = fewest(portionsLeft, served.portionsLeft);
           carried = false;
         }
         if (carried) this.carried.add(sender.id);
