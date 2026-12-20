@@ -21,11 +21,13 @@ export const traySlots = ["tray", "tray-left", "tray-right"];
 
 // Keep abandoned servings on the tray in arrival order. Refill its front
 // three places from the same bounded room inventory as guests collect them.
-export function leaveOrder(settings: Settings, order: Order): Settings {
+export function leaveOrder(settings: Settings, order: Order, players: readonly PlayerState[] = []): Settings {
   let slot = traySlots.find((slot) => !settings[slot]);
   if (!slot) {
     const backlog = Object.keys(settings).filter((key) => key.startsWith("waiting-"));
-    slot = backlog.length < 24 ? "waiting-" + crypto.randomUUID() : Object.keys(settings).find((key) => !settings[key]);
+    slot = backlog.length < 24
+      ? "waiting-" + crypto.randomUUID()
+      : Object.keys(settings).find((key) => !settings[key] && !occupiedWorkspace(key, players));
   }
   return slot ? { ...settings, [slot]: { id: order.id, item: order.item } } : settings;
 }

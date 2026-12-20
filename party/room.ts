@@ -508,7 +508,7 @@ export class CozyRoomServer extends Server<Env> {
     if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
     const order = readyOrder(this.players.get(conn.id)?.order);
     if (order && this.name === "tavern") {
-      this.settings = leaveOrder(this.settings, order);
+      this.settings = leaveOrder(this.settings, order, [...this.players.values()]);
       this.broadcastMessage({ type: "serving_changed", settings: this.settings });
     }
     if (this.players.delete(conn.id)) {

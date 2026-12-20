@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { PlayerState } from "../party/protocol";
-import { initialSettings, prepareActivity, transfer } from "../party/servings";
+import { initialSettings, leaveOrder, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
@@ -27,6 +27,15 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
   expect(prepareActivity(full, player, "laptop")).toBeUndefined();
   expect(prepareActivity(full, player, "book")?.settings).toBe(full);
   expect(prepareActivity(full, player, "phone")?.settings).toBe(full);
+
+  const overflow = { ...prepared.settings };
+  for (const slot of traySlots) overflow[slot] = dish;
+  for (let i = 0; i < 24; i++) overflow["waiting-" + i] = dish;
+  const order = { id: "extra", item: "Espresso", source: "bar-counter", phase: "ready" } as const;
+  const placed = leaveOrder(overflow, order, [{ ...player, activity: "journal" }]);
+  expect(placed[seat.id]).toBeNull();
+  expect(Object.values(placed)).toContainEqual({ id: order.id, item: order.item });
+
   for (const seat of seats) {
     if (!servingSpots[seat.id]) continue;
     const result = prepareActivity({ ...settings, [seat.id]: dish, "east-back": null },
