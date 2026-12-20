@@ -248,7 +248,8 @@ function WorldClock({ time, vignette }: {
   const { activeRoom, serverNow } = useWorldContext();
   const clock = React.useRef(atmosphere(time ?? worldHour(serverNow())));
   useFrame(() => {
-    clock.current = atmosphere(time ?? worldHour(serverNow()));
+    const hour = time ?? worldHour(serverNow());
+    if (hour !== clock.current.hour) atmosphere(hour, clock.current);
     if (vignette.current) {
       const opacity = activeRoom.slug === "tavern" ? 1 - 0.75 * clock.current.daylight : 1;
       vignette.current.style.opacity = opacity.toFixed(2);

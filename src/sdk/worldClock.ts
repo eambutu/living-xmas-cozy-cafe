@@ -31,17 +31,16 @@ export function worldTimeLabel(hour: number) {
 
 const { smoothstep } = MathUtils;
 
-/** Continuous weights, including at the midnight wrap. */
-export function atmosphere(hour: number) {
+/** Continuous weights, including at midnight. Render loops can reuse a sample. */
+export function atmosphere(hour: number, sample = { hour, daylight: 0, dawn: 0, golden: 0, stars: 0 }) {
   const sunrise = smoothstep(hour, 5.5, 7.5);
   const sunset = smoothstep(hour, 17, 19.5);
-  return {
-    hour,
-    daylight: sunrise - sunset,
-    dawn: smoothstep(hour, 5.5, 6.5) - smoothstep(hour, 6.5, 7.5),
-    golden: smoothstep(hour, 16, 17.5) - smoothstep(hour, 17.5, 19.5),
-    stars: 1 - smoothstep(hour, 5.5, 6.5) + smoothstep(hour, 18.5, 20),
-  };
+  sample.hour = hour;
+  sample.daylight = sunrise - sunset;
+  sample.dawn = smoothstep(hour, 5.5, 6.5) - smoothstep(hour, 6.5, 7.5);
+  sample.golden = smoothstep(hour, 16, 17.5) - smoothstep(hour, 17.5, 19.5);
+  sample.stars = 1 - smoothstep(hour, 5.5, 6.5) + smoothstep(hour, 18.5, 20);
+  return sample;
 }
 
 export const WorldClockContext = createContext<Readonly<RefObject<ReturnType<typeof atmosphere>>>>({
