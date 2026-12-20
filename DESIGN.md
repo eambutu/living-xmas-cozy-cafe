@@ -33,7 +33,42 @@ The world is **Y-up**, floor at **`y = 0`**, **`1 unit ≈ 1 meter`**, viewed fr
 | Portal doorway (`PortalMarker`) | `2.04 m W × 2.86 m H` | Door leaf `1.76 m × 2.58 m`; room walls `~6–8 m`, beams `4.6–5.25 m`, pendants `3.4–3.7 m` |
 | Tavern walkable floorplan | `13.6 m × 11.9 m` | `bounds: { minX: -6.8, maxX: 6.8, minZ: -5.8, maxZ: 6.12 }`, spawn `[0, 0, 0.65]` |
 
-Register solid furniture in `obstacles` (circles or rotated boxes) and sittable cushions in `seats` so guests slide smoothly around corners and hop cleanly onto furniture.
+### New Room Default Checklist
+
+* [ ] Keep `spawnPosition` inside `bounds` with a clear walking route. Give every solid furnishing a `colliders` entry. A `Footprint` uses `{ x, z, radius }` or `{ x, z, width, depth, rotationY? }` in meters and radians. Match the mesh exactly. The engine adds the guest radius. Existing rooms can keep `obstacles`, the original name for this field.
+* [ ] Place one `Seat` per cushion, chair or stool. Use a unique ID, cushion-top height, `rotationY` facing the table and a `lookTarget` on its surface. Provide a clear approach within 1.35 m. Coordinates are local to the owning room or interactable.
+* [ ] Pair a `PortalDefinition` targeting `"tavern"` with the Tavern door targeting your slug. Point local +Z inward, leave a clear mat 0.9 m inside each door and walk through both ways. The engine handles the approach and paired arrival. Direct visits use `spawnPosition`.
+* [ ] Wrap each clickable prop at the room root in `RoomPropTarget`. Give it a unique ID, room position, short action label and local child meshes. The default horizontal reach is 1.55 m. Tune `interactionRadius` and the local `cue` anchor and radii to the model. Use `cue.vertical` for wall fixtures.
+* [ ] Mount a `WallLightSwitch` within reach facing inward. Default lights dim automatically. `useRoomLighting()` exposes `on`, `toggle()` and `power.current` (0–1, 620 ms fade). The server accepts one toggle per room every 800 ms. Dim custom lights and haze in `useFrame`, leaving enough glow to navigate.
+* [ ] Use `useCozySfx()` for local feedback and the [Kissaten menu template](#kissaten-menus) for interactable overlays.
+
+For example, a room with a bell on a low plinth can start with this component and definition. Match the outbound door to the folder slug.
+
+```tsx
+import { defineRoom, RoomPropTarget, useCozySfx, WallLightSwitch } from "@sdk";
+
+function ReadingRoom() {
+  const { playSoftChime } = useCozySfx();
+  return (
+    <>
+      <WallLightSwitch position={[1.6, 1.84, -5]} />
+      <RoomPropTarget id="reading-bell" label="Ring bell" position={[-2, 0, -2]}
+        cue={{ anchor: [0, 1.6, 0], radii: [0.58, 0.58] }} onInteract={playSoftChime}>
+        <mesh position-y={0.5}><cylinderGeometry args={[0.4, 0.4, 1]} /></mesh>
+        <mesh position-y={1}><sphereGeometry args={[0.2]} /><meshStandardMaterial color="#ddaa58" /></mesh>
+      </RoomPropTarget>
+    </>
+  );
+}
+
+export default defineRoom({
+  slug: "reading-room", title: "Reading Room", description: "A quiet nook.",
+  bounds: { minX: -4, maxX: 4, minZ: -4, maxZ: 4 }, spawnPosition: [0, 0, 1],
+  colliders: [{ x: -2, z: -2, radius: 0.4 }],
+  portals: [{ id: "return", label: "Tavern", position: [0, 0, -5], targetRoomSlug: "tavern" }],
+  Component: ReadingRoom,
+});
+```
 
 ### Geometry Style
 
@@ -111,7 +146,7 @@ Use one printed sheet for a menu. Import `MenuSheet`, `MenuRule`, `MenuTabs` and
 World labels follow a strict visual hierarchy so real guests always stand out over props:
 
 1. **Tier 1 — Real Players (Highest prominence)**: Warm espresso pill (`bg-[#432619]/95 border-[#ffdda2] text-[13px] font-bold text-[#fff5df]`, `zIndexRange={[8, 6]}`) anchored at `y = 2.68 m`, with cream spatial chat bubbles (`bg-[#fff7df]`) above.
-2. **Tier 2 — World Objects & Portals (Quiet until near or hovered)**: Smaller, softer pill (`bg-[#38251e]/90 border-[#ffe4b4]/40 text-[11px] font-medium text-[#fff3d9]`, `zIndexRange={[3, 2]}`). Reuse `useWorldLabel()` (from `src/content/rooms/tavern/style.ts`) inside interactables so labels stay invisible at a distance, fade (`0.28 → 1`) and scale (`0.78 → 1`) smoothly as a guest walks within `interactionRadius` (or `4.2 m` for portals) or hovers with a mouse, and hide automatically while an overlay is open or when `SceneLabels` detects overlap with the local guest or HUD controls.
+2. **Tier 2 — World Objects & Portals** use the shared brass halos and anchored action prompts. The nearest actionable target gets a bright ring and E. Other nearby rings stay at 42% opacity. Hover promotes a second target to Q. Click or tap the model or prompt directly. `RoomPropTarget`, interactables, seats and portals all use this system automatically.
 
 ---
 
@@ -126,4 +161,5 @@ World labels follow a strict visual hierarchy so real guests always stand out ov
 ### Sound
 
 * **Soft, procedural Web Audio**: Core notification chimes (`src/core/soundEffects.ts`) unlock only after a user gesture (`pointerdown` / `keydown` / `touchend`), synthesize gentle sine-wave notes with tiny gains (`0.003–0.017`), `8 ms` attack, exponential decay, and burst coalescing so overlapping events never blare.
-* **Opt-in & mute-respecting**: Core chimes honor the global **Notification chimes** toggle in the Cafe menu (`soundMuted`). Any interactable that adds music or sound effects (such as `record-player`) must **never autoplay on load**, start silent until the guest explicitly opts in, default to a gentle volume, expose an obvious mute/stop control, and close/dispose its `AudioContext` on unmount.
+* **Room effects** — Call `playSoftChime()`, `playCoinBeep()`, `playWoodTap()` or `playSwitchClick(on)` from `useCozySfx()` on guest input. The engine owns the audio context, gesture unlock, overlap limits and **Notification chimes** mute preference. `WallLightSwitch` already plays its own click.
+* **Music** — Start silent until the guest explicitly opts in, default to a gentle volume, expose an obvious mute/stop control, and dispose of playback resources on unmount.

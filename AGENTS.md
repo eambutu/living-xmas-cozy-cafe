@@ -20,8 +20,12 @@ Do **not** edit `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.git
 
 Import everything from `@sdk` (never import from `@/core/*`):
 
-* `defineRoom({ slug, title, description, spawnPosition, bounds, portals, Component })`
+* `defineRoom({ slug, title, description, spawnPosition, bounds, colliders, seats, portals, Component })` — use the exported `RoomDefinition`, `RoomComponentProps`, `RoomBounds`, `Footprint`, `Seat`, `PortalDefinition` and `Vec3` types.
 * `defineInteractable({ slug, roomSlug, title, promptLabel, position, interactionRadius, Component, Overlay })`
+* `<RoomPropTarget id="bell" position={[1, 0, -2]} label="Ring bell" onInteract={playSoftChime}><Bell /></RoomPropTarget>` — wrap a local model at the room root for automatic brass halos, anchored prompts, E, Q and click/tap.
+* `<WallLightSwitch position={[0, 1.84, -5]} />` and `useRoomLighting()` — synced overhead switch, room-wide cooldown and a shared dimmer for custom lights.
+* `useCozySfx()` — `playSwitchClick`, `playSoftChime`, `playWoodTap`, `playCoinBeep` respect the global mute setting and gesture unlock.
+* `MenuSheet`, `MenuRule`, `MenuTabs`, `MenuAction` — start every interactable overlay with the [Kissaten menu template](./DESIGN.md#kissaten-menus). Pass the provided `onClose` to the sheet.
 * `useWorld()` — `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`
 * `useSpatialChat()` — `{ messages, sendChat, hearingRadius }`
 * `useRoomLiveState<T>(namespace, key, initialValue)` — real-time ephemeral room state via PartyKit (great for live orders, turns, seating)
@@ -33,6 +37,19 @@ Always pass your own folder slug as `namespace` so modules never overwrite each 
 ## 3. 3D & Cozy Design Conventions
 
 For detailed House Style guidance (exact proportions, warm matte palette, Chicago CT day/night themes, parchment overlays, 2-tier 3D labels, motion, and gentle audio), see [**`DESIGN.md`**](./DESIGN.md).
+
+### New Room Default Checklist
+
+Start from the [room example](./DESIGN.md#new-room-default-checklist) and the Backroom Arcade. Keep room code in your own slug folder.
+
+* [ ] Choose clear `bounds` and a safe `spawnPosition`. Match every cabinet, chair, table and other solid furnishing with a `colliders` footprint.
+* [ ] Provide a `seats` entry with cushion height, `rotationY` and `lookTarget` for every stool, chair and bench place. Test sitting and standing.
+* [ ] Add a return portal targeting `tavern`. Check the Tavern has a matching door targeting your slug and leave both mats clear for automatic walk-through. Coordinate a missing outbound door with the Tavern maintainer.
+* [ ] Wrap interactive decor in `RoomPropTarget`. Try E nearby, Q on hover and direct clicks. Use `useCozySfx` for feedback and try the muted state.
+* [ ] Mount `WallLightSwitch` within reach and drive custom fixtures with `useRoomLighting().power`. Keep paths readable with the switch off.
+* [ ] Use the shared Kissaten primitives for any menu overlay.
+
+### Scene conventions
 
 * **Coordinate System**: Y-up, floor at `y = 0`, 1 unit ≈ 1 meter. Keep player spawn points clear of obstacles.
 * **Procedural Low-Poly First**: Build 3D props with Three.js / React Three Fiber primitives (`boxGeometry`, `cylinderGeometry`, `coneGeometry`, `sphereGeometry`, etc.). Do not rely on external CDN URLs or large binary assets.

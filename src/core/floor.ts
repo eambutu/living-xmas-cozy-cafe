@@ -22,11 +22,11 @@ function collider(shape: Footprint) {
 }
 
 export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]) {
-  const obstacles = (room.obstacles ?? []).map(collider);
+  const obstacles = (room.colliders ?? room.obstacles ?? []).map(collider);
   const seats: Seat[] = [...(room.seats ?? [])];
   for (const item of items) {
     const [x, y, z] = item.position;
-    const shapes = item.obstacles ?? room.interactableObstacles?.[item.slug] ?? [];
+    const shapes = item.colliders ?? item.obstacles ?? room.interactableObstacles?.[item.slug] ?? [];
     for (const shape of shapes) {
       obstacles.push(collider({ ...shape, x: x + shape.x, z: z + shape.z }));
     }
@@ -37,6 +37,7 @@ export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]
         x: x + seat.x,
         z: z + seat.z,
         height: y + seat.height,
+        lookTarget: seat.lookTarget && [x + seat.lookTarget[0], y + seat.lookTarget[1], z + seat.lookTarget[2]],
       });
     }
   }

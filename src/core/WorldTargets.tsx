@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/content/rooms/tavern/model";
 import { useWorldContext } from "./WorldProvider";
-import type { Target } from "./interactions";
+import type { RoomProp, Target } from "./interactions";
 import styles from "./WorldTargets.module.css";
 
 // One shared, unlit decal. A narrow brass rim sits inside a soft falloff.
@@ -64,10 +64,43 @@ function Halo({ id, texture, radii, height, vertical, intensity, reducedMotion }
   );
 }
 
-function placement(target: Target): { anchor: Vec3; radii: [number, number]; height?: number } {
+interface Cue {
+  anchor: Vec3;
+  radii: [number, number];
+  height?: number;
+  vertical?: boolean;
+}
+
+export interface RoomPropTargetProps extends RoomProp {
+  children: ReactNode;
+  rotationY?: number;
+  /** Local tooltip anchor and halo size. Set vertical for wall plates. */
+  cue?: Cue;
+}
+
+const RenderTarget = createContext<((target: Target, model: ReactNode, cue?: Cue, rotationY?: number) => ReactNode) | null>(null);
+
+/** Place at the room root. Children keep their room context and use local coordinates. */
+export function RoomPropTarget({
+  id, position: [x, y, z], label, interactionRadius, onInteract, rotationY, cue, children,
+}: RoomPropTargetProps) {
+  const { registerRoomProp, targets } = useWorldContext();
+  const render = useContext(RenderTarget);
+  // Inline handlers and position tuples are common. Only re-register when
+  // ranking data changes, while always invoking the latest committed callback.
+  const action = useRef(onInteract);
+  useLayoutEffect(() => { action.current = onInteract; }, [onInteract]);
+  useLayoutEffect(() => registerRoomProp({
+    id, position: [x, y, z], label, interactionRadius, onInteract: () => action.current(),
+  }), [registerRoomProp, id, x, y, z, label, interactionRadius]);
+  const target = targets.find((item) => item.kind === "prop" && item.id === id);
+  return render && target ? render(target, children, cue, rotationY) : null;
+}
+
+function placement(target: Target): Cue {
   switch (target.kind) {
-    case "light-switch":
-      return { anchor: [0, 0.79, 0.14], radii: [0.36, 0.47] };
+    case "prop":
+      return { anchor: [0, 1.5, 0], radii: [0.6, 0.6] };
     case "firewood":
       return { anchor: [1.63, 1.52, 0.68], radii: [1.52, 1.08] };
     case "candle":
@@ -114,7 +147,7 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
-export function WorldTargets({ children }: { children: (target: Target) => ReactNode }) {
+export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
     targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
   } = useWorldContext();
@@ -164,9 +197,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
     return () => { canvas.style.cursor = ""; };
   }, [canvas, hovering]);
 
-  return targets.map((target) => {
+  function renderTarget(target: Target, content: ReactNode, cue = placement(target), rotationY = 0) {
     const { id, position, kind } = target;
-    const { anchor, radii, height = 0.05 } = placement(target);
+    const { anchor, radii, height = 0.05, vertical = false } = cue;
     const promoted = hovering && hover.id === id;
     const hint = isHint(target);
     const ownsKey = target === primary;
@@ -177,18 +210,18 @@ export function WorldTargets({ children }: { children: (target: Target) => React
     const highlight = (
       <Halo
         id={id} texture={halo} radii={radii} height={height}
-        vertical={kind === "light-switch"}
+        vertical={vertical}
         intensity={lit ? (bright ? 1 : 0.42) : 0}
         reducedMotion={reducedMotion}
       />
     );
-    const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
+    const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : rotationY;
     if (!available(target)) {
       const showModel = target.kind === "seat" ? target.seat.Component :
         target.kind === "portal" || (target.kind === "serving" && target.recipe);
       return (
         <group key={id} position={position} rotation={[0, rotation, 0]}>
-          {showModel && children(target)}
+          {showModel && content}
           {highlight}
         </group>
       );
@@ -218,7 +251,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
           } else interact(target);
         }}
       >
-        {children(target)}
+        {content}
         {highlight}
         {lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
@@ -254,5 +287,12 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         )}
       </group>
     );
-  });
+  }
+
+  return (
+    <RenderTarget.Provider value={renderTarget}>
+      {children}
+      {targets.map((target) => target.kind === "prop" ? null : renderTarget(target, model(target)))}
+    </RenderTarget.Provider>
+  );
 }

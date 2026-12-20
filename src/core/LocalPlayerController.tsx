@@ -196,8 +196,9 @@ export function LocalPlayerController() {
     const depth = THREE.MathUtils.clamp(1.78 / aspect, 0.94, 1.2);
     const baseDistance = 14.65 * depth;
     let zoom = seat || (counter && order?.phase === "preparing") ? 0.64 : player.heldItem ? 0.8 : order ? 0.9 : 1;
-    let focusX = px;
-    let focusZ = pz;
+    const focus = !counter && seat?.lookTarget;
+    let focusX = focus ? (px + focus[0]) / 2 : px;
+    let focusZ = focus ? (pz + focus[2]) / 2 : pz;
     if (counter) {
       // Frame the actual pickup spot, even from a stool or the far end of
       // the counter. Project the span along the camera's horizontal axis,
@@ -214,7 +215,7 @@ export function LocalPlayerController() {
       zoom = Math.max(zoom, fitDistance / baseDistance, fitHeight);
     }
     const centerX = (floor.bounds.minX + floor.bounds.maxX) / 2;
-    const offset = counter ? 0 : THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
+    const offset = counter || focus ? 0 : THREE.MathUtils.clamp((px - centerX) * 0.35, -aspect, aspect);
     const distance = baseDistance * zoom;
     // Pan toward the room center to make space for the side panel without
     // moving the camera outside the wall. On phones, look above the sheet.
