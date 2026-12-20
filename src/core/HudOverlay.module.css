@@ -7,7 +7,18 @@
 
 @media (width < 40rem) {
   .controls:has([data-activities]) .chat {
-    --chat-gap: 120px;
+    --chat-gap: 134px;
+  }
+
+  /* Keep the floating joystick's touch area clear of the first button. */
+  .controls:has([data-activities]) [data-walk-zone] {
+    right: 0;
+  }
+}
+
+@media (width < 22rem) {
+  .controls:has([data-activities]) > :has(> [data-walk-zone]) {
+    margin-left: 0;
   }
 }
 

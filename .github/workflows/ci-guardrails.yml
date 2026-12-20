@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-guardrails-${{ github.workflow }}-${{ github.ref }}
+  group: ci-guardrails-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || format('push-{0}', github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -224,6 +224,21 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Summarize Playwright results (shard ${{ matrix.shard }})
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (shard ${{ matrix.shard }})" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-shard-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
   smoke-test-content:
     needs: [path-guardrail, build]
     if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft != true && needs.build.result == 'success' && needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only == 'true'
@@ -292,6 +307,21 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Summarize Playwright results (content subset)
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (content subset)" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-content
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
   build-and-smoke:
     needs: [path-guardrail, fast-checks, build, smoke-test, smoke-test-content]
     if: always()
@@ -327,4 +357,36 @@ jobs:
             echo "smoke-test=${{ needs.smoke-test.result }}"
             exit 1
           fi
-          echo "Production build and all 6 WebGL smoke shards passed."
+          echo "Production build and all 8 WebGL smoke shards passed."
+
+      - name: Checkout summary script
+        if: always()
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/summarize-playwright-results.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Download Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: playwright-results-*
+          path: downloaded-playwright-results
+
+      - name: Publish Playwright flake & failure summary
+        if: always()
+        continue-on-error: true
+        run: |
+          EXPECTED=8
+          if [ "${{ needs.build.result }}" != "success" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.content_only }}" = "true" ]; then
+            EXPECTED=1
+          fi
+          node scripts/summarize-playwright-results.mjs --allow-empty --expected-reports="$EXPECTED" --title="CI Guardrails Playwright Summary" downloaded-playwright-results

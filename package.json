@@ -15,6 +15,7 @@
     "test:content": "node scripts/validate-content.mjs",
     "test:guardrails": "node scripts/test-content-guardrails.mjs",
     "test:worker-imports": "node scripts/check-worker-imports.mjs",
+    "test:deploy-check": "node --test scripts/check-partykit-deploy-needed.test.mjs",
     "verify": "node scripts/verify.mjs",
     "test:smoke": "playwright test",
     "test:smoke:dev": "SMOKE_MODE=dev playwright test",

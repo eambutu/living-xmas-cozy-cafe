@@ -1,4 +1,4 @@
-import type { Vec3 } from "../../party/protocol";
+import { isActivity, type Activity, type Vec3 } from "../../party/protocol";
 import { isAvatarId } from "./avatars/catalog";
 import { sanitizeOutfit, type Outfit } from "./avatars/outfits";
 
@@ -17,6 +17,7 @@ export interface ReloadSnapshot {
   heldItem: string | null;
   portionsLeft?: number;
   seatId?: string | null;
+  activity?: Activity | null;
   role: string | null;
   savedAt: number;
 }
@@ -96,6 +97,9 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
         ? obj.role.trim().slice(0, 32) || null
         : null;
 
+    const seatId = typeof obj.seatId === "string" ? obj.seatId.slice(0, 64) : null;
+    const activity = seatId && !heldItem && isActivity(obj.activity) ? obj.activity : null;
+
     return {
       roomSlug: obj.roomSlug,
       position: [obj.position[0], obj.position[1], obj.position[2]],
@@ -110,7 +114,8 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
         heldItem && typeof obj.portionsLeft === "number" && Number.isInteger(obj.portionsLeft)
           ? Math.min(20, Math.max(0, obj.portionsLeft))
           : undefined,
-      seatId: typeof obj.seatId === "string" ? obj.seatId.slice(0, 64) : null,
+      seatId,
+      activity,
       role,
       savedAt: obj.savedAt,
     };
