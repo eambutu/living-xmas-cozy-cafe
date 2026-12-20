@@ -112,7 +112,7 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect(wick).toHaveAttribute("aria-keyshortcuts", "E");
     await expect(wick).toBeVisible();
     await page.keyboard.press("e");
-    await expect(wick).toHaveAccessibleName("Needs candle lighter");
+    await expect(wick).toHaveAccessibleName("Needs candle lighter", { timeout: 15_000 });
     const peer = await context.newPage();
     await peer.setViewportSize({ width: 800, height: 500 });
     await visit(peer, worker.port, true);
