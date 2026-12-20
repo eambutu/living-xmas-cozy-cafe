@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import { ALL_ROOMS } from "../src/core/generated-content";
+import { ALL_ROOMS } from "../src/generated-content";
 import { seats } from "../src/content/rooms/tavern/layout";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld, project } from "./world";
