@@ -151,3 +151,28 @@ test("a pickup survives losing the connection before its confirmation", async ({
   await expect.poll(() => confirmed).toBe(true);
   expect(takes).toBe(1);
 });
+
+test("a guest can leave an unconfirmed treat behind and travel offline", async ({ page }) => {
+  let disconnected = false;
+  await visit(page, [1.42, 0, 1.84], (socket) => {
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "join" && !disconnected) {
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: "maple", players: {}, roomState: {}, recentChat: [], settings: initialSettings(),
+        }));
+      }
+      if (message.type === "take_dish") {
+        disconnected = true;
+        void socket.close();
+      }
+    });
+  });
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
+  await page.getByRole("button", { name: "Leave treat behind" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("navigation", { name: "Switch room" })
+    .getByRole("button", { name: "Backroom Arcade" }).click();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toHaveCount(0);
+});

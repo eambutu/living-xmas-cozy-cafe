@@ -33,10 +33,17 @@ export function useServings(
   }, [confirm, player, updateProfile]);
 
   const disconnectServings = useCallback(() => {
+    // Preserve the request until welcome can settle it.
     shared.current = false;
-    // Preserve the request until welcome can settle it. An unsuccessful
-    // pickup leaves the guest's original paw intact.
   }, []);
+
+  const abandonServing = useCallback(() => {
+    if (shared.current || !pending.current) return;
+    pending.current = null;
+    // An unconfirmed set-down may already be on another guest's plate.
+    // Only leave it behind when the guest explicitly chooses to do so.
+    patchLocal({ heldItem: null, portionsLeft: undefined });
+  }, [patchLocal]);
 
   const receiveServing = useCallback((msg: ServingMessage) => {
     if (msg.type === "serving_denied") {
@@ -69,5 +76,8 @@ export function useServings(
     });
   }, [player, send, settings, updateProfile]);
 
-  return { settings, resetSettings, disconnectServings, receiveServing, moveServing, pending };
+  return {
+    settings, resetSettings, disconnectServings, receiveServing, moveServing, pending,
+    recoveringServing: !shared.current && !!pending.current, abandonServing,
+  };
 }

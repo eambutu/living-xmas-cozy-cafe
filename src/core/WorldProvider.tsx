@@ -105,6 +105,7 @@ export interface WorldContextValue {
   players: Record<string, PlayerState>;
   connected: boolean;
   recoveringServing: boolean;
+  abandonServing: () => void;
   spatialChat: SpatialChatEntry[];
   latestBubbleByPlayer: Record<string, SpatialChatEntry>;
   hearingRadius: number;
@@ -263,9 +264,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const selfId = selfPlayer.id;
   const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
 
-  const { settings, resetSettings, disconnectServings, receiveServing, moveServing, pending } = useServings(
-    localPlayer, patchLocal, applyProfile, sendSocket,
-  );
+  const {
+    settings, resetSettings, disconnectServings, receiveServing, moveServing, pending,
+    recoveringServing, abandonServing,
+  } = useServings(localPlayer, patchLocal, applyProfile, sendSocket);
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
     if (!pending.current) reload(activeRoom.slug);
@@ -691,7 +693,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     selfPlayer,
     players,
     connected,
-    recoveringServing: !connected && !!pending.current,
+    recoveringServing,
+    abandonServing,
     spatialChat,
     latestBubbleByPlayer,
     hearingRadius: HEARING_RADIUS,
