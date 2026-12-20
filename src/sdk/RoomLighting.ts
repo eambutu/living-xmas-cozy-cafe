@@ -1,25 +1,25 @@
 "use client";
 
-import { createContext, useContext, useRef, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils } from "three";
 import { useWorldContext } from "@/core/WorldProvider";
 import { useRoomLiveState } from "./useRoomLiveState";
 
-const Lighting = createContext<{
+export const RoomLightingContext = createContext<{
   on: boolean;
   toggle: () => void;
   power: Readonly<RefObject<number>>;
 } | null>(null);
 
-/** Read power.current in useFrame for the room's smooth 0–1 tungsten fade. */
+/** Room components only. Read power.current in useFrame for the smooth 0–1 tungsten fade. */
 export function useRoomLighting() {
-  const lighting = useContext(Lighting);
-  if (!lighting) throw new Error("useRoomLighting requires a room scene");
+  const lighting = useContext(RoomLightingContext);
+  if (!lighting) throw new Error("useRoomLighting requires a room component");
   return lighting;
 }
 
-export function RoomLightingProvider({ children }: { children: ReactNode }) {
+export function useRoomLightingController() {
   const { roomSlug } = useWorldContext();
   const [value, setOn] = useRoomLiveState(roomSlug, "overheadLightsOn", true);
   const on = value !== false;
@@ -34,9 +34,5 @@ export function RoomLightingProvider({ children }: { children: ReactNode }) {
     power.current = MathUtils.smoothstep(travel.current, 0, 1);
   }, -2);
 
-  return (
-    <Lighting.Provider value={{ on, toggle: () => setOn(!on), power }}>
-      {children}
-    </Lighting.Provider>
-  );
+  return { on, toggle: () => setOn(!on), power };
 }

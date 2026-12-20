@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { useRoomLighting, useRoomLiveState } from "@sdk";
-import { RoomLightingProvider } from "@/sdk/RoomLighting";
+import { useRoomLiveState } from "@sdk";
+import { RoomLightingContext, useRoomLightingController } from "@/sdk/RoomLighting";
 import type { AmbientLight, DirectionalLight, HemisphereLight } from "three";
 import { initialCandles } from "../../party/candles";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
@@ -149,8 +149,11 @@ function Players({ holder }: { holder?: string | null }) {
   );
 }
 
-function RoomLighting({ children, ambientColor }: { children: React.ReactNode; ambientColor: string }) {
-  const { power } = useRoomLighting();
+function RoomLighting({ children, ambientColor, power }: {
+  children: React.ReactNode;
+  ambientColor: string;
+  power: React.RefObject<number>;
+}) {
   const fill = React.useRef<AmbientLight>(null!);
   const sky = React.useRef<HemisphereLight>(null!);
   const key = React.useRef<DirectionalLight>(null!);
@@ -171,6 +174,7 @@ function RoomLighting({ children, ambientColor }: { children: React.ReactNode; a
 
 function SceneContent() {
   const { activeRoom } = useWorldContext();
+  const lighting = useRoomLightingController();
   const RoomComp = activeRoom.Component;
   const Lighting = activeRoom.slug === "tavern" ? TavernLighting : RoomLighting;
   const Textures = activeRoom.slug === "tavern" ? CandleTextures : React.Fragment;
@@ -180,14 +184,17 @@ function SceneContent() {
   if (!eventTarget) return null;
 
   return (
-    <Lighting ambientColor={activeRoom.ambientColor ?? "#fde68a"}>
+    <Lighting ambientColor={activeRoom.ambientColor ?? "#fde68a"} power={lighting.power}>
       <color attach="background" args={[activeRoom.skyColor ?? "#0c1222"]} />
 
       <Textures>
         <WorldTargets model={(target) => <TargetModel target={target} />}>
-          <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
-            <RoomComp roomSlug={activeRoom.slug} />
-          </ModuleErrorBoundary>
+          {/* Only the room owns its lighting namespace. Interactables render as siblings. */}
+          <RoomLightingContext.Provider value={lighting}>
+            <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
+              <RoomComp roomSlug={activeRoom.slug} />
+            </ModuleErrorBoundary>
+          </RoomLightingContext.Provider>
         </WorldTargets>
         {activeRoom.slug === "tavern" ? <TavernPlayers /> : <Players />}
       </Textures>
@@ -213,9 +220,7 @@ export function WorldCanvas() {
         camera={{ position: [0, 8.4, 15.3], near: 0.5, fov: 27 }}
       >
         {/* Keep the renderer, but start each room with fresh pose and camera refs. */}
-        <RoomLightingProvider key={activeRoom.slug}>
-          <SceneContent />
-        </RoomLightingProvider>
+        <SceneContent key={activeRoom.slug} />
       </Canvas>
       <div className={`pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(45,18,22,0.41)_100%)] transition-opacity ${morning ? "opacity-30" : ""}`} />
     </div>

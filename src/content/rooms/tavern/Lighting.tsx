@@ -1,7 +1,6 @@
 import { useFrame } from "@react-three/fiber";
-import { useContext, useMemo, useRef, type ReactNode } from "react";
+import { useContext, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { useRoomLighting } from "@sdk";
 import { HearthContext } from "./Hearth";
 import { OverheadPower, useCafeStyle } from "./style";
 
@@ -25,7 +24,11 @@ const daylight = new THREE.Color("#d3ebff");
 const windowDirection = new THREE.Vector3(-7, 9, -5);
 const overheadDirection = new THREE.Vector3(-5, 10, 4);
 
-export function TavernLighting({ children, ambientColor }: { children: ReactNode; ambientColor: string }) {
+export function TavernLighting({ children, ambientColor, power }: {
+  children: ReactNode;
+  ambientColor: string;
+  power: RefObject<number>;
+}) {
   const style = useCafeStyle();
   const morning = style === "morning";
   const holiday = style === "holiday";
@@ -36,7 +39,6 @@ export function TavernLighting({ children, ambientColor }: { children: ReactNode
     key: new THREE.Color(morning ? "#fff1cb" : holiday ? "#ffe5bf" : "#f4e1ef"),
   }), [morning, holiday, ambientColor]);
   const readFire = useContext(HearthContext);
-  const { power } = useRoomLighting();
   const ambient = useRef<THREE.AmbientLight>(null!);
   const sky = useRef<THREE.HemisphereLight>(null!);
   const key = useRef<THREE.DirectionalLight>(null!);
