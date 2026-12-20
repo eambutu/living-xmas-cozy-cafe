@@ -38,7 +38,7 @@ Import everything from `@sdk` (never import from `@/core/*`):
 * `useRoomEvent<T>(namespace, event, handler)` / `useEmitRoomEvent(namespace)` — transient PartyServer events with no replay
 * `usePersistentState<T>(namespace, key, initialValue)` — durable Supabase-backed JSON state via `/api/state/[namespace]/[key]` (great for guestbooks, tip jars, high scores)
 
-For a multi-station prop, add `stations` to the interactable and provide an `Overlay` that reads `section`. The engine scopes each station ID to your slug. Both `position` and the clear standing point `approach` are local to the interactable, and the optional `cue` is local to the station. See the bar counter for staff approaches and preparation camera angles.
+For a multi-station prop, add `stations` to the interactable and provide an `Overlay` that reads `section`. The engine scopes each station ID to your slug. Both `position` and the clear standing point `approach` are local to the interactable, and the optional `cue` is local to the station. Preview a station menu with `?open=<slug>&station=<id>`. See the bar counter for staff approaches and preparation camera angles.
 
 ```tsx
 stations: [

@@ -440,7 +440,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       profile.current.appearance = { name, avatarId, outfit, color, hatColor };
     }
     if (target?.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
-      setActiveInteractableSlug(target.slug);
+      const station = target.stations?.find(candidate => candidate.id === params.get("station"));
+      setActiveInteractableSlug(target.slug, station?.section);
     }
   }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
 
@@ -728,6 +729,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       const url = new URL(window.location.href);
       if (url.searchParams.has("room") || url.searchParams.has("interactable") || url.searchParams.has("open")) {
         url.searchParams.delete("open");
+        url.searchParams.delete("station");
         url.searchParams.delete("interactable");
         url.searchParams.set("room", to.slug);
         window.history.replaceState(window.history.state, "", url);
