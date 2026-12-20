@@ -6,9 +6,9 @@ export interface BaristaClaim {
 }
 
 // Matches the bar counter's own rule: the staff side lies behind the
-// counter at [3.94, 0, -3.7].
+// counter at [3.94, 0, -3.7], inside the tavern's back wall.
 export function atWorkstation([x, , z]: Vec3) {
-  return x > 0.94 && z < -4.45;
+  return x > 0.94 && x <= 6.8 && z < -4.45 && z >= -5.8;
 }
 
 // A holder who left or stepped away no longer keeps the counter.
