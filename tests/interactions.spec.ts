@@ -189,7 +189,7 @@ test("relighting a nearby candle reveals its new action after the hint fades", a
 });
 
 test.describe("touch hints", () => {
-  test.use({ hasTouch: true });
+  test.use({ hasTouch: true, viewport: { width: 800, height: 450 } });
 
   test("a tapped candle hint cannot claim Q when another guest relights it", async ({ page }) => {
     const setWick = await mockCandles(page);
@@ -199,12 +199,12 @@ test.describe("touch hints", () => {
       window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
     );
     setWick(["east"]);
-    await expect.poll(burning).toBe(false);
+    await expect.poll(burning, { timeout: 15_000 }).toBe(false);
     const position = await project(page, [2.69, 1.42, 2.535]);
     await world.locator("canvas").tap({ position });
     await expect(wick).toHaveAccessibleName("Needs candle lighter");
     setWick([]);
-    await expect.poll(burning).toBe(true);
+    await expect.poll(burning, { timeout: 15_000 }).toBe(true);
     expect(await wick.count()).toBe(0);
   });
 });

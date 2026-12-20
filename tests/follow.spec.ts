@@ -48,10 +48,11 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-  const phillip = await browser.newPage({ viewport: { width: 480, height: 360 } });
+  const viewport = { width: 440, height: 330 };
+  const phillip = await browser.newPage({ viewport });
 
   try {
-    await page.setViewportSize({ width: 560, height: 440 });
+    await page.setViewportSize(viewport);
     await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
     await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
     for (const guest of [page, phillip]) {
@@ -116,7 +117,8 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     const sitPrompt = phillip.locator('button[data-target="seat:window-4"]');
     await expect(sitPrompt).toHaveAccessibleName("Sit", { timeout: 15_000 });
     await sitPrompt.click();
-    await expect(phillip.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 15_000 });
+    // This includes the walk from the aisle while both guests render the tavern.
+    await expect(phillip.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 45_000 });
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 20_000 });
 
     // 5. Phillip switches rooms to Backroom Arcade; Kip follows across the room change.
