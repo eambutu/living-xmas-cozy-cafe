@@ -111,6 +111,12 @@ pnpm screenshot:content --changed
 pnpm screenshot:content --room=<your-slug> --interactable=<your-slug>
 ```
 
+### Branch & CI Etiquette (No Churn)
+
+* Do not merge/rebase `main` into your branch unless GitHub reports `CONFLICTING` or a failing check is fixed on `main`.
+* Batch review fixes into one push.
+* Don't push while CI is running unless the push fixes a failure.
+
 ## 6. Test Reliability & Maintenance
 
 * **Core / feature PRs** (`src/core/`, `party/`, `src/sdk/`, `src/app/`): MUST update or add focused Playwright or unit tests covering the new or changed behavior. Never silence or delete failing assertions just to make CI green—understand and fix the root cause, or update the expectation thoughtfully to reflect an intentional UX change.
