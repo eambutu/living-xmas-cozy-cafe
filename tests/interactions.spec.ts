@@ -76,8 +76,8 @@ test("Q opens only the hovered guestbook and expires after leaving it", async ({
   await expect(sip).toHaveAccessibleName(/3 sips left/);
 });
 
-test("walking moves the guestbook out from under a stationary pointer", async ({ page }) => {
-  const world = await visit(page, [-0.62, 0, 1.65]);
+test("walking moves the guestbook away from and back under a stationary pointer", async ({ page }) => {
+  const world = await visit(page, [-1.05, 0, 1.65]);
   const book = world.locator('[data-target="guestbook"]');
   await world.locator("canvas").hover({ position: await project(page, [0.35, 0.55, 3.05]) });
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
@@ -86,6 +86,11 @@ test("walking moves the guestbook out from under a stationary pointer", async ({
   await page.keyboard.up("w");
   await expect(book).toHaveCount(0);
   await expect.poll(() => haloOpacity(page, "guestbook")).toBe(0);
+  await expect(world.locator("canvas")).not.toHaveCSS("cursor", "pointer");
+  await page.keyboard.down("s");
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 1.35);
+  await page.keyboard.up("s");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
 
 test("the empty table spot loses its action but keeps its halo to fade out", async ({ page }) => {

@@ -118,11 +118,12 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some((target) => target.id === hover && available(target));
 
-  // Walking can move a mesh out from under a stationary pointer. Refresh
-  // the hit so the same pointer-out bridge expires Q as on a mouse move.
+  // Walking can move a mesh under a stationary mouse or out from under it.
+  // Replay the canvas hit test for both transitions, including from empty space.
   const lastView = useMemo(() => new Matrix4(), []);
-  useFrame(({ camera, events }) => {
-    if (!hovering) return;
+  useFrame(({ camera, events, internal }) => {
+    const pointer = internal.lastEvent.current;
+    if (paused || !(pointer instanceof PointerEvent) || pointer.pointerType !== "mouse" || pointer.target !== canvas) return;
     camera.updateMatrixWorld();
     if (lastView.equals(camera.matrixWorld)) return;
     lastView.copy(camera.matrixWorld);
