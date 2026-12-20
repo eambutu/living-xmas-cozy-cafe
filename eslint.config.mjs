@@ -57,6 +57,11 @@ const DOCUMENT_MEMBERS =
 const NAVIGATOR_MEMBERS = "clipboard";
 const CLIPBOARD_MEMBERS = "writeText";
 
+const RESTRICTED_PROPERTIES =
+  "innerHTML|outerHTML|insertAdjacentHTML|srcdoc|cookie|defaultView|ownerDocument|contentWindow|contentDocument|sendBeacon|constructor|__proto__|__defineGetter__|__defineSetter__";
+const RESTRICTED_PROPERTY_MESSAGE =
+  "Raw HTML, cookies, window handles and constructor access are forbidden in src/content/.";
+
 function allowMembersOnly(object, members) {
   const message = `Only ${object}.{${members.split("|").join(", ")}} is allowed in src/content/.`;
   return [
@@ -88,12 +93,24 @@ const CONTENT_RESTRICTED_SYNTAX = [
     message: "Only document.createElement(\"canvas\") is allowed in src/content/.",
   },
   {
-    selector: "MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML|srcdoc|cookie|defaultView|ownerDocument|contentWindow|contentDocument|sendBeacon|constructor|__proto__|__defineGetter__|__defineSetter__)$/]",
-    message: "Raw HTML, cookies, window handles and constructor access are forbidden in src/content/.",
+    selector: `MemberExpression[property.name=/^(${RESTRICTED_PROPERTIES})$/]`,
+    message: RESTRICTED_PROPERTY_MESSAGE,
   },
   {
-    selector: "MemberExpression[computed=true][property.type='Literal'][property.value=/^(innerHTML|outerHTML|insertAdjacentHTML|srcdoc|cookie|defaultView|ownerDocument|contentWindow|contentDocument|sendBeacon|constructor|__proto__)$/]",
-    message: "Raw HTML, cookies, window handles and constructor access are forbidden in src/content/.",
+    selector: `MemberExpression[computed=true][property.type='Literal'][property.value=/^(${RESTRICTED_PROPERTIES})$/]`,
+    message: RESTRICTED_PROPERTY_MESSAGE,
+  },
+  {
+    selector: `ObjectPattern > Property[key.name=/^(${RESTRICTED_PROPERTIES})$/], ObjectPattern > Property[key.value=/^(${RESTRICTED_PROPERTIES})$/]`,
+    message: RESTRICTED_PROPERTY_MESSAGE,
+  },
+  {
+    selector: "ObjectPattern > Property[computed=true][key.type!='Literal']",
+    message: "Computed destructuring keys are forbidden in src/content/.",
+  },
+  {
+    selector: "MemberExpression[computed=true] > TemplateLiteral.property, MemberExpression[computed=true] > BinaryExpression.property[operator='+']:has(Literal[raw=/^['\"]/], TemplateLiteral)",
+    message: "Property names built from strings are forbidden in src/content/. Use a plain property name.",
   },
   {
     selector: "ImportExpression",

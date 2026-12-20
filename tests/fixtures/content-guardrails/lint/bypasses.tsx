@@ -32,10 +32,16 @@ export function exfiltrate(el: HTMLElement) {
   void document.createElement("canvas", {}); // expect-lint-error
   el.ownerDocument.cookie = "x=1"; // expect-lint-error
   el.innerHTML = "<img src=x>"; // expect-lint-error
+  const { defaultView } = document.documentElement; // expect-lint-error
+  const { "ownerDocument": owner } = el; // expect-lint-error
+  const { [key]: picked } = el; // expect-lint-error
+  el["inner" + "HTML"] = "<img src=x>"; // expect-lint-error
+  el[`innerHTML`] = "<img src=x>"; // expect-lint-error
+  el[`inner${key}`] = "<img src=x>"; // expect-lint-error
   el.insertAdjacentHTML("beforeend", "<img src=x>"); // expect-lint-error
   (() => undefined).constructor("return this")(); // expect-lint-error
   void import(`@/core/supabase-server`); // expect-lint-error
   void import.meta.url; // expect-lint-error
   require("node:fs"); // expect-lint-error
-  return [getSupabaseAdmin, admin, win, clip, clipboard, make];
+  return [getSupabaseAdmin, admin, win, clip, clipboard, make, defaultView, owner, picked];
 }
