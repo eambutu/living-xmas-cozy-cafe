@@ -4,6 +4,7 @@ import { BarStool } from "../../rooms/tavern/Seating";
 export const position: Vec3 = [3.94, 0, -3.7];
 export const workstation = { x: -0.51, z: -1.29, rotationY: -0.22 };
 export const pickup = { x: -0.95, z: 0.115 };
+export const machineAngle = 0.13;
 export const seats: Seat[] = [-1.969, -0.608].map((x, i) => ({
   Component: BarStool,
   id: "stool-" + i, x, z: 1.35, height: 0.8, rotationY: Math.PI, viewAngle: -1.13,

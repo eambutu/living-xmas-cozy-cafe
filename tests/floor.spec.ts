@@ -2,11 +2,34 @@ import { expect, test } from "@playwright/test";
 import { tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
-import { buildFloor, canStand, findSeat, followRoute, seatRoute, restorePosition, walk } from "../src/core/floor";
-import type { Vec3 } from "../src/sdk/types";
+import { buildFloor, canStand, findSeat, followRoute, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
+import { interactionTargets } from "../src/core/interactions";
+import type { PlayerState, Vec3 } from "../src/sdk/types";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
-const floor = buildFloor(tavern, ALL_INTERACTABLES.filter((item) => item.roomSlug === tavern.slug));
+const items = ALL_INTERACTABLES.filter((item) => item.roomSlug === tavern.slug);
+const floor = buildFloor(tavern, items);
+
+test("the barista can reach both stations without stepping off duty", () => {
+  const start: Vec3 = [bar.position[0] + bar.workstation.x, 0, bar.position[2] + bar.workstation.z];
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: "bartender", position: start, rotationY: bar.workstation.rotationY,
+    color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+  };
+  const { targets } = interactionTargets(player, {}, floor.seats, [], [], items, false, {}, false, undefined, false);
+  const stations = targets.filter((target) => target.kind === "station");
+  expect(stations).toHaveLength(2);
+  for (const { spot } of stations) {
+    const route = stationRoute(start, spot, floor);
+    expect(route?.[0]).toEqual(spot);
+    for (const point of route!) {
+      expect(canStand(point, floor)).toBe(true);
+      expect(point[0]).toBeGreaterThan(bar.position[0] - 3);
+      expect(point[2]).toBeLessThan(bar.position[2] - 0.75);
+    }
+    expect(stationRoute(spot, spot, floor)).toEqual([]);
+  }
+});
 
 test("the cat and record player occupy the floor only while their plugins are active", () => {
   const withoutPlugins = buildFloor(tavern, []);
