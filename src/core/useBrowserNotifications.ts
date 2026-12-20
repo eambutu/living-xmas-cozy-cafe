@@ -82,7 +82,10 @@ export function useBrowserNotifications() {
     if (previous && time - previous.time < 4000) return;
     try {
       // The cafe handles sound separately, including mute and audio unlock.
-      const notification = new Notification(title, { tag: `cozy-cafe:${group}`, silent: true });
+      // Tags are origin-wide. Group only within this page's visit so that
+      // clicking an alert still focuses the tab that received it.
+      const tag = `cozy-cafe:${performance.timeOrigin}:${group}`;
+      const notification = new Notification(title, { tag, silent: true });
       alerts.current.set(group, { time, notification });
       notification.onclick = () => {
         window.focus();
