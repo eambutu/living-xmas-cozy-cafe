@@ -41,7 +41,7 @@ export function WalkStick() {
     <div
       aria-label="Drag to walk"
       role="group"
-      className="pointer-events-auto col-start-1 row-start-1 row-end-3 grid size-[70px] touch-none place-items-center self-center rounded-full border border-[#fff3db]/55 bg-[#39201a]/45 shadow-md select-none sm:row-end-2 sm:hidden sm:pointer-coarse:grid"
+      className="pointer-events-auto col-start-1 row-start-1 row-end-3 grid size-[70px] touch-none place-items-center rounded-full border border-[#fff3db]/55 bg-[#39201a]/45 shadow-md select-none max-sm:mb-3.5 max-sm:ml-4 sm:row-end-2 sm:hidden sm:self-center sm:pointer-coarse:grid"
       onPointerDown={(e) => {
         if (!e.isPrimary) return;
         e.currentTarget.setPointerCapture(e.pointerId);
