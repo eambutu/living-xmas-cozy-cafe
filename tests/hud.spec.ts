@@ -83,7 +83,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
   test.setTimeout(90_000);
-  // Limit software WebGL work while both tabs render the tavern.
+  // Limit software WebGL work while both tabs render.
   const viewport = { width: 768, height: 540 };
   await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
@@ -93,7 +93,9 @@ test("changing rooms and editing one preference preserve another tab's changes",
   const original = await readProfile();
   const other = await context.newPage();
   await other.setViewportSize(viewport);
-  await other.goto("/");
+  // Profile edits are shared across rooms. Use the smaller Arcade scene
+  // in the second tab so the two renderers don't stall the profile form.
+  await other.goto("/?room=arcade");
   await other.getByRole("button", { name: /change character/ }).click();
   await other.getByLabel("Display name").fill("Juniper");
   await other.getByRole("button", { name: "Save" }).click();
