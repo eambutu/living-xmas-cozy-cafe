@@ -966,10 +966,11 @@ export class CozyRoomServer extends Server<Env> {
           const item = sanitizeOptionalString(msg.heldItem, 40);
           if (!isMenuItem(item)) this.hold(existing, item);
         }
-        // Portions only ever go down, one sip or bite at a time.
+        // Portions only ever go down from a recipe's three, one sip or bite at a time.
         if (existing.heldItem && typeof msg.portionsLeft === "number") {
           const portions = sanitizePortions(msg.portionsLeft);
-          if (portions !== undefined && portions < (existing.portionsLeft ?? Infinity)) existing.portionsLeft = portions;
+          const left = existing.portionsLeft ?? (isMenuItem(existing.heldItem) ? 3 : Infinity);
+          if (portions !== undefined && portions < left) existing.portionsLeft = portions;
         }
         if (msg.order !== undefined) {
           const order = requestOrder(existing, sanitizeOrder(msg.order), this.baristaId());
