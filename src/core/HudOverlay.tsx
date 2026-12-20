@@ -59,10 +59,11 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
   }
 
   return (
-    <div ref={panel} className="relative z-20 w-fit max-w-[calc(100vw-108px)] sm:max-w-[55vw]">
+    // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
+    <div ref={panel} className="contents">
       <div
         title={activeRoom.description}
-        className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5"
+        className="pointer-events-auto z-20 flex w-fit max-w-[calc(100vw-108px)] items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:max-w-[55vw] sm:gap-3 sm:pr-4 max-[360px]:gap-1.5"
       >
         <button
           ref={trigger}
@@ -100,7 +101,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
             setOpen(false);
             trigger.current?.focus();
           }}
-          className="absolute top-full left-0 mt-2 max-h-[calc(100dvh-96px)] w-[min(360px,calc(100vw-24px))]"
+          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,calc(100vw-24px))]"
         >
           <nav aria-label="Switch room">
             <MenuRule>Rooms</MenuRule>
