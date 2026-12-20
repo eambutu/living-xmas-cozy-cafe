@@ -262,8 +262,10 @@ export function Play({
     let nudge = 0;
     let nudgeTime = 0;
     let pendingAxisTimer: number | null = null;
-    let pendingTurn: Direction | null = null;
+    let pendingTapAxis = 0;
+    const pendingTurns: Direction[] = [];
     let pendingTurnTimer: number | null = null;
+    let lastToggleAt = 0;
     const MIN_INPUT_MS = 70;
 
     function change(next: Phase) {
@@ -322,13 +324,17 @@ export function Play({
 
     function toggle() {
       if (roleRef.current !== "p1") return;
+      const now = performance.now();
+      if ((state === "playing" || state === "paused") && now - lastToggleAt < 200) return;
       if (state === "playing") {
+        lastToggleAt = now;
         change("paused");
         feedback.current.updatePhase("paused", { score: game.score, status: game.status });
         broadcastSnap("paused");
         return;
       }
       if (state === "paused") {
+        lastToggleAt = now;
         change("playing");
         feedback.current.updatePhase("playing", { score: game.score, status: game.status });
         broadcastSnap("playing");
@@ -356,7 +362,9 @@ export function Play({
         if (direction === "right") axis = 1;
         if (direction === "left") axis = -1;
       }
-      if (!immediate && axis === lastSentAxisRef.current) return;
+      if (axis !== 0) pendingTapAxis = axis;
+      const emitAxis = axis !== 0 ? axis : pendingTapAxis;
+      if (!immediate && emitAxis === lastSentAxisRef.current) return;
       const now = performance.now();
       const wait = MIN_INPUT_MS - (now - lastInputSentRef.current);
       if (wait > 0) {
@@ -372,31 +380,46 @@ export function Play({
         window.clearTimeout(pendingAxisTimer);
         pendingAxisTimer = null;
       }
-      lastSentAxisRef.current = axis;
+      pendingTapAxis = 0;
+      lastSentAxisRef.current = emitAxis;
       lastInputSentRef.current = now;
-      feedback.current.emit("input", { axis } satisfies PlayerInputEvent);
+      feedback.current.emit("input", { axis: emitAxis } satisfies PlayerInputEvent);
+      // If a quick tap was released before we sent it, follow up with neutral 0 after MIN_INPUT_MS.
+      if (emitAxis !== 0 && axis === 0) {
+        pendingAxisTimer = window.setTimeout(() => {
+          pendingAxisTimer = null;
+          sendP2Axis(true);
+        }, MIN_INPUT_MS);
+      }
     }
 
     function sendP2Turn(direction: Direction) {
       const now = performance.now();
       const wait = MIN_INPUT_MS - (now - lastInputSentRef.current);
-      if (wait > 0) {
-        pendingTurn = direction;
+      if (wait > 0 || pendingTurns.length > 0) {
+        if (pendingTurns.length < 2) pendingTurns.push(direction);
         if (pendingTurnTimer === null) {
           pendingTurnTimer = window.setTimeout(() => {
             pendingTurnTimer = null;
-            const next = pendingTurn;
-            pendingTurn = null;
-            if (next && roleRef.current === "p2") sendP2Turn(next);
-          }, wait);
+            const next = pendingTurns.shift();
+            if (next && roleRef.current === "p2") {
+              lastInputSentRef.current = performance.now();
+              feedback.current.emit("input", { turn: next } satisfies PlayerInputEvent);
+              if (pendingTurns.length > 0) {
+                pendingTurnTimer = window.setTimeout(() => {
+                  pendingTurnTimer = null;
+                  const follow = pendingTurns.shift();
+                  if (follow && roleRef.current === "p2") {
+                    lastInputSentRef.current = performance.now();
+                    feedback.current.emit("input", { turn: follow } satisfies PlayerInputEvent);
+                  }
+                }, MIN_INPUT_MS);
+              }
+            }
+          }, Math.max(1, wait));
         }
         return;
       }
-      if (pendingTurnTimer !== null) {
-        window.clearTimeout(pendingTurnTimer);
-        pendingTurnTimer = null;
-      }
-      pendingTurn = null;
       lastInputSentRef.current = now;
       feedback.current.emit("input", { turn: direction } satisfies PlayerInputEvent);
     }
@@ -459,6 +482,8 @@ export function Play({
     function pause() {
       if (roleRef.current === "p2") {
         held.clear();
+        pendingTapAxis = 0;
+        pendingTurns.length = 0;
         if (!fourWay) sendP2Axis(true);
         return;
       }
