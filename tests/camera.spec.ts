@@ -88,8 +88,12 @@ test("standing up eases zoom back to neutral and walking ignores zoom inputs", a
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, "east-right");
   const samples = await observeZoom(page);
-  await page.keyboard.press("=");
+  // A projected action can move under the pointer as the lens changes.
+  await page.getByRole("button", { name: /Pick up Butter Croissant/ }).hover();
+  await page.mouse.wheel(0, -100);
   await page.waitForFunction((values) => values.at(-1)! > 1.119, samples);
+  await page.keyboard.press("=");
+  await page.waitForFunction((values) => values.at(-1)! > 1.25, samples);
   await samples.evaluate((values) => values.splice(0));
   await page.getByRole("button", { name: /Stand up/ }).click();
   await page.waitForFunction((values) => values.at(-1) === 1, samples);
