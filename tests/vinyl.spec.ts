@@ -106,7 +106,11 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await page.route("https://www.youtube-nocookie.com/embed/**", route => {
     loads++;
     return route.fulfill({ contentType: "text/html", body: `
-      <body>Record<script>
+      <body><button>Set YouTube volume</button><script>
+        document.querySelector("button").onclick = () => {
+          parent.postMessage(JSON.stringify({ event: "infoDelivery", info: { volume: 36 } }),
+            new URL(location.href).searchParams.get("origin"));
+        };
         window.addEventListener("message", event => {
           const message = JSON.parse(event.data);
           if (message.event === "listening") {
@@ -142,8 +146,12 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await volume.press("Home");
   await expect(embed).toHaveAttribute("data-volume", "0");
   await expect(embed).toHaveAttribute("data-audible", "muted");
-  await volume.fill("36");
-  await expect(embed).toHaveAttribute("data-audible", "36");
+  await volume.fill("52");
+  await expect(embed).toHaveAttribute("data-audible", "52");
+  await embed.getByRole("button", { name: "Set YouTube volume" }).click();
+  await expect(volume).toHaveValue("36");
+  await expect(pill).toContainText("36%");
+  await expect(embed).toHaveAttribute("data-volume", "52"); // No command echo.
   await menu.click();
   const roomVolume = page.getByRole("region", { name: "Cafe menu" }).getByRole("slider", { name: "Music volume" });
   await expect(roomVolume).toHaveValue("36");

@@ -102,8 +102,11 @@ export function YouTubeControls() {
   );
 }
 
-function YouTubeFrame({ url, title, volume }: { url: string; title: string; volume: number }) {
+function YouTubeFrame({ url, title }: { url: string; title: string }) {
+  const { musicVolume, changeMusicVolume } = useVinyl();
+  const percent = Math.round(musicVolume * 100);
   const frame = useRef<HTMLIFrameElement>(null);
+  const nativeLevel = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const origin = new URL(url).origin;
 
@@ -114,35 +117,46 @@ function YouTubeFrame({ url, title, volume }: { url: string; title: string; volu
   }, [origin]);
 
   useLayoutEffect(() => {
-    if (ready) return;
     function onMessage(event: MessageEvent) {
       if (event.origin !== origin || event.source !== frame.current?.contentWindow) return;
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         if (data?.event === "onReady" || data?.event === "initialDelivery") setReady(true);
+        // Accept changes from the focused YouTube controls, never a stale
+        // report from the hidden player while a cafe slider is moving.
+        if (!ready || data?.event !== "infoDelivery" || document.activeElement !== frame.current) return;
+        const level = data.info?.volume;
+        if (!Number.isInteger(level) || level < 0 || level > 100 || level === percent) return;
+        nativeLevel.current = level;
+        changeMusicVolume(level / 100);
       } catch {
         // Ignore non-API messages from the embed.
       }
     }
     window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [changeMusicVolume, origin, percent, ready]);
+
+  useLayoutEffect(() => {
+    if (ready) return;
     // Allow for delayed widget initialization, but stop polling a blocked embed.
     let attempts = 0;
     const timer = window.setInterval(() => {
       send({ event: "listening" });
       if (++attempts === 30) window.clearInterval(timer);
     }, 500);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("message", onMessage);
-    };
-  }, [origin, ready, send]);
+    return () => window.clearInterval(timer);
+  }, [ready, send]);
 
   useLayoutEffect(() => {
     if (!ready) return;
-    const percent = Math.round(volume * 100);
+    // Echoing a native drag back to YouTube can move its thumb backwards.
+    const fromPlayer = percent === nativeLevel.current;
+    nativeLevel.current = null;
+    if (fromPlayer) return;
     send({ event: "command", func: "setVolume", args: [percent] });
     send({ event: "command", func: percent === 0 ? "mute" : "unMute", args: [] });
-  }, [ready, send, volume]);
+  }, [ready, send, percent]);
 
   // Start muted until the iframe accepts our personal volume setting.
   const src = `${url}&enablejsapi=1&mute=1&origin=${encodeURIComponent(window.location.origin)}`;
@@ -192,7 +206,7 @@ export function RecordPlayerAudio() {
         Close
       </button>
       <div ref={video}>
-        {url && <YouTubeFrame key={url} url={url} title={currentTrack.title} volume={musicVolume} />}
+        {url && <YouTubeFrame key={url} url={url} title={currentTrack.title} />}
       </div>
     </dialog>
   );
