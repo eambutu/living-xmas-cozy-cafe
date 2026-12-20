@@ -38,8 +38,16 @@ function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
   const valid = Array.isArray(value) ? value.filter(entry =>
     typeof entry?.name === "string" && Number.isSafeInteger(entry.score) && entry.score > 0
   ) : [];
-  return [...valid, ...additions].sort((a, b) => b.score - a.score).slice(0, 5)
-    .map(({ name, score }) => ({ name: name.slice(0, 32), score }));
+  // A retry after a lost PUT response can see the original score already
+  // committed. Each distinct name/score pair occupies at most one place.
+  const leaders: ScoreEntry[] = [];
+  for (const entry of [...valid, ...additions].sort((a, b) => b.score - a.score)) {
+    const name = entry.name.slice(0, 32);
+    if (leaders.some(row => row.name === name && row.score === entry.score)) continue;
+    leaders.push({ name, score: entry.score });
+    if (leaders.length === 5) break;
+  }
+  return leaders;
 }
 
 const keys = new Map<string, Direction>([
