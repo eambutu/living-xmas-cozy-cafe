@@ -1,5 +1,7 @@
 import type { PlayerState } from "./protocol";
 
+export const mentionStarts = /(?<![\p{L}\p{M}\p{N}_@])@/gu;
+
 // Match whole guest names, including spaces and punctuation. Prefer the
 // longest name and notify all guests who share it, once per message.
 export function resolveMentions(text: string, players: Iterable<Pick<PlayerState, "id" | "name">>) {
@@ -7,8 +9,7 @@ export function resolveMentions(text: string, players: Iterable<Pick<PlayerState
   const guests = Array.from(players).sort((a, b) => b.name.length - a.name.length);
   const mentions: { start: number; end: number }[] = [];
   const ids = new Set<string>();
-  const starts = /(?<![\p{L}\p{M}\p{N}_@])@/gu;
-  for (const match of text.matchAll(starts)) {
+  for (const match of text.matchAll(mentionStarts)) {
     const start = match.index;
     if (start < (mentions.at(-1)?.end ?? 0)) continue;
     let end = 0;
