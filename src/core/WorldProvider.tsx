@@ -51,7 +51,7 @@ const PARTY_NAME = "cozy-room-server";
 
 type AutoWalk =
   | { targetId: string; route: Vec3[]; floor: Floor }
-  | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number };
+  | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number };
 
 const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
 
@@ -742,7 +742,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
     setActiveInteractableSlug(null);
     setActivePortalPrompt(null);
-    autoWalk.current = { playerId, roomSlug, expires: performance.now() + 15_000 };
+    autoWalk.current = { playerId, roomSlug, expires: performance.now() + 15_000, replanAt: 0 };
   }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, setActiveInteractableSlug]);
 
   // Annotate chat with 3D spatial distance & clarity

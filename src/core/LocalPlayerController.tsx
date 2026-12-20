@@ -100,19 +100,24 @@ export function LocalPlayerController() {
       wasWalking.current = true;
     } else if (trip && "playerId" in trip) {
       velocity.set(0, 0);
+      const now = performance.now();
       const target = Object.hasOwn(players, trip.playerId) ? players[trip.playerId] : undefined;
       // A cross-room trip waits for the destination's welcome snapshot.
       // Keeping it on autoWalk lets manual steering cancel even this wait.
-      if (trip.roomSlug !== activeRoom.slug || trip.playerId === player.id) {
+      if (trip.roomSlug !== activeRoom.slug || trip.playerId === player.id || now > trip.expires) {
         autoWalk.current = null;
       } else if (!target) {
-        if (trip.route || performance.now() > trip.expires) autoWalk.current = null;
+        if (trip.route) autoWalk.current = null;
       } else {
         const [x, , z] = target.position;
         const end = trip.route?.[0] ?? player.position;
         const distance = Math.hypot(x - end[0], z - end[2]);
-        // Recheck occupancy at arrival, or replan sooner if the guest moved.
-        if (!trip.route?.length || trip.floor !== floor || distance > 1.9 || distance < 0.9) {
+        // Follow the current route between searches, even if the target
+        // moves every frame. Recheck the standing spot before turning.
+        const moved = distance > 1.9 || distance < 0.9;
+        if (trip.floor !== floor || !trip.route?.length || (moved && now >= trip.replanAt)) {
+          if (!trip.route) trip.expires = now + 45_000;
+          trip.replanAt = now + 400;
           const others = Object.values(players).filter((p) => p.id !== player.id).map((p) => p.position);
           trip.route = guestRoute(player.position, target.position, others, floor) ?? undefined;
           trip.floor = floor;
