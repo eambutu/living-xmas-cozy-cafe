@@ -34,9 +34,14 @@ export class ActivityPose {
 
   constructor(readonly activity: Activity, seat: Seat, floorY: number, spot?: Vec3, readonly slide?: CoasterSlide) {
     if (activity === "phone" || activity === "book") {
-      this.center = activity === "book" ? new Vector3(0, 1.07, 0.83) : new Vector3(0, 1, 0.784);
+      this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, 0.49);
     } else {
       this.center = spot ? relativeTo(seat, floorY, spot) : new Vector3(0, 0.63, 0.62);
+      if (activity === "laptop") {
+        // Keep the near edge over the lap even at deep serving spots.
+        this.center.z = Math.min(this.center.z, 0.59);
+        this.center.x *= 0.25;
+      }
     }
     if (slide) this.destination = relativeTo(seat, floorY, slide.destination);
   }
@@ -67,9 +72,9 @@ export class ActivityPose {
         const glance = smoothstep(Math.sin(t * 1.42), -0.55, 0.22);
         this.pitch = 0.35 + glance * 0.22;
         const typing = smoothstep(Math.cos(t * 1.8), -0.95, -0.55);
-        const tap = Math.sin(t * 16) * typing * 0.045;
-        this.left.set(-0.195 + this.sway, 0.22 + tap, this.sway);
-        this.right.set(0.195 + this.sway, 0.22 - tap, -this.sway);
+        const tap = Math.sin(t * 16) * typing * 0.028;
+        this.left.set(-0.29 + this.sway * 0.3, 0.165 + tap, -0.205 + this.sway * 0.2);
+        this.right.set(0.29 + this.sway * 0.3, 0.165 - tap, -0.205 - this.sway * 0.2);
         break;
       }
       case "phone": {
@@ -77,16 +82,16 @@ export class ActivityPose {
         const beat = t % 1.86;
         const flick = smoothstep(beat, 0.28, 0.64);
         this.scroll = (Math.floor(t / 1.86) + smoothstep(beat, 0.31, 0.93)) / 3;
-        this.left.set(-0.176, -0.108, 0);
+        this.left.set(-0.21, -0.108, -0.09);
         const swipe = flick - smoothstep(beat, 0.81, 1.32);
-        this.right.set(0.192 - swipe * 0.029, -0.156 + 0.152 * swipe, -0.108 + 0.066 * swipe);
+        this.right.set(0.222 - swipe * 0.029, -0.13 + 0.124 * swipe, -0.11 + 0.026 * swipe);
         break;
       }
       case "book": {
         this.turn = smoothstep(t % 6.2, 4.61, 5.55);
         const sweep = Math.sin(this.turn * Math.PI);
-        this.left.set(-0.366, -0.072, -this.sway);
-        this.right.set(0.366 - 0.5 * sweep, -0.072 + 0.3 * sweep, this.sway - 0.315 * sweep);
+        this.left.set(-0.366, -0.095, -0.13 - this.sway);
+        this.right.set(0.366 - 0.23 * sweep, -0.095 + 0.13 * sweep, this.sway - 0.13 - 0.04 * sweep);
         break;
       }
       case "journal": {
