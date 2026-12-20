@@ -163,9 +163,10 @@ export function WorldTargets({ children }: { children: (target: Target) => React
       />
     );
     if (!available(target)) {
+      const showModel = target.kind === "seat" ? target.seat.Component : target.kind === "serving" && target.recipe;
       return (
         <group key={id} position={position}>
-          {(target.kind !== "seat" || target.seat.Component) && children(target)}
+          {showModel && children(target)}
           {highlight}
         </group>
       );

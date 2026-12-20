@@ -66,10 +66,11 @@ export function servingTargets(
     if (dish === undefined) return;
     const recipe = dish ? menu.find((recipe) => recipe.name === dish.item) : undefined;
     const near = inReach(spot);
-    if (!dish && !(near && canPlace)) return;
+    // Keep the same halo mounted across the reach boundary while carrying a treat.
+    if (!dish && !canPlace) return;
     let action: Transfer | undefined;
     if (dish && handsFree && near) action = { type: "take_dish", slot, id: dish.id };
-    if (!dish) action = { type: "set_down", slot };
+    if (!dish && near) action = { type: "set_down", slot };
     targets.push({
       kind: "serving", id: "setting:" + slot, position: spot,
       recipe, remaining: dish?.portionsLeft, action,

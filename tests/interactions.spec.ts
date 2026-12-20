@@ -88,6 +88,20 @@ test("walking moves the guestbook out from under a stationary pointer", async ({
   await expect.poll(() => haloOpacity(page, "guestbook")).toBe(0);
 });
 
+test("the empty table spot loses its action but keeps its halo to fade out", async ({ page }) => {
+  const world = await visit(page, [3, 0, 4.7], true);
+  const spot = world.locator('[data-target="setting:east-front"]');
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(1);
+  const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
+  const initial = await haloId();
+  await page.keyboard.down("s");
+  await expect(spot).toHaveCount(0);
+  await page.keyboard.up("s");
+  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(0);
+  expect(await haloId()).toBe(initial);
+});
+
 test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({ page }) => {
   const world = await visit(page, [-0.9, 0, -0.53]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
