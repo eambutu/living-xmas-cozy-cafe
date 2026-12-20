@@ -15,6 +15,7 @@ import type {
   WorldEvent,
   WorldGuest,
   WorldRequest,
+  WorldTicket,
 } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
@@ -140,7 +141,12 @@ export interface Env {
   WorldServer: DurableObjectNamespace<WorldServer>;
 }
 
-type WorldConnection = Connection<{ id: string; revision: number }>;
+type WorldConnection = Connection<{
+  id: string;
+  revision: number;
+  nextSync: number;
+  pending?: WorldTicket;
+}>;
 type RoomConnection = Connection<{ token: string }>;
 
 export class WorldServer extends Server<Env> {
@@ -163,7 +169,46 @@ export class WorldServer extends Server<Env> {
     this.publish({ type: "left", id });
   }
 
-  async onMessage(socket: WorldConnection, raw: WSMessage) {
+  private async syncProfile(socket: WorldConnection, ticket: WorldTicket) {
+    const { roomSlug, playerId, token } = ticket;
+    if (typeof roomSlug !== "string" || !NAMESPACE_RE.test(roomSlug) ||
+        typeof playerId !== "string" || typeof token !== "string" || token.length !== 36) return;
+    // Coalesce rapid appearance changes without dropping the final edit.
+    const now = Date.now();
+    const state = socket.state;
+    if (state && now < state.nextSync) {
+      if (!state.pending) {
+        setTimeout(() => {
+          if (socket.state?.pending && socket.readyState === WebSocket.OPEN) {
+            void this.syncProfile(socket, socket.state.pending);
+          }
+        }, state.nextSync - now);
+      }
+      socket.setState({ ...state, pending: ticket });
+      return;
+    }
+    // Only the room can vouch for a player. A later room switch or close
+    // supersedes a lookup that's still in flight.
+    const id = state?.id ?? crypto.randomUUID();
+    const revision = (state?.revision ?? 0) + 1;
+    socket.setState({ id, revision, nextSync: now + 300 });
+    const room = this.env.CozyRoomServer.getByName(roomSlug);
+    const profile = await room.worldProfile(playerId, token);
+    if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
+    const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
+    const existing = this.guests.get(id);
+    if (existing && JSON.stringify(existing) === JSON.stringify(guest)) return;
+    this.guests.set(id, guest);
+    this.publish({ type: "present", guest });
+    if (!this.sockets.has(id)) {
+      this.sockets.set(id, socket);
+      socket.send(JSON.stringify({
+        type: "directory", selfId: id, guests: [...this.guests.values()],
+      } satisfies WorldEvent));
+    }
+  }
+
+  onMessage(socket: WorldConnection, raw: WSMessage) {
     if (typeof raw !== "string" || raw.length > 4096) return;
     let request: WorldRequest;
     try {
@@ -171,29 +216,7 @@ export class WorldServer extends Server<Env> {
     } catch {
       return;
     }
-    if (request?.type === "presence") {
-      const { roomSlug, playerId, token } = request;
-      if (typeof roomSlug !== "string" || !NAMESPACE_RE.test(roomSlug) ||
-          typeof playerId !== "string" || typeof token !== "string" || token.length !== 36) return;
-      // Only the room can vouch for a player. A later room switch or close
-      // supersedes a lookup that's still in flight.
-      const id = socket.state?.id ?? crypto.randomUUID();
-      const revision = (socket.state?.revision ?? 0) + 1;
-      socket.setState({ id, revision });
-      const room = this.env.CozyRoomServer.getByName(roomSlug);
-      const profile = await room.worldProfile(playerId, token);
-      if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
-      const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
-      this.guests.set(id, guest);
-      this.publish({ type: "present", guest });
-      if (!this.sockets.has(id)) {
-        this.sockets.set(id, socket);
-        socket.send(JSON.stringify({
-          type: "directory", selfId: id, guests: [...this.guests.values()],
-        } satisfies WorldEvent));
-      }
-      return;
-    }
+    if (request?.type === "presence") return this.syncProfile(socket, request);
 
     const senderId = socket.state?.id;
     if (request?.type !== "dm" || !senderId || this.sockets.get(senderId) !== socket) return;
