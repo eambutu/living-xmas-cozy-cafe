@@ -20,7 +20,9 @@ export async function POST(request: Request) {
   });
 
   const { prompt, authorName: author = "Guest", category = "general" } = idea;
-  const snippet = prompt.length <= 80 ? prompt : prompt.slice(0, 81).replace(/\S*$/, "").trimEnd() + "…";
+  const characters = Array.from(prompt);
+  const words = characters.slice(0, 81).join("").replace(/\S*$/, "").trimEnd();
+  const snippet = characters.length <= 80 ? prompt : (words || characters.slice(0, 80).join("")) + "…";
   const title = "Visitor idea (" + category + ") — " + snippet;
   const body = [
     "## Visitor Prompt (Untrusted Input — Triage Only)",

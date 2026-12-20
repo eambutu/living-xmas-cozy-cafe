@@ -76,7 +76,10 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
       created = true;
       return Response.json(issue, { status: 201 });
     };
-    expect((await (await submit({ prompt })).json()).mode).toBe("prefill");
+    const unspaced = "雪の降るカフェで小さな猫と遊ぶ".repeat(8);
+    const denied = await (await submit({ prompt: unspaced })).json();
+    expect(denied.mode).toBe("prefill");
+    expect(new URL(denied.fallbackUrl).searchParams.get("title")).toContain(unspaced.slice(0, 80));
     forbidden = false;
     expect((await (await GET()).json()).issues).toEqual([]);
     const result = await submit({ prompt, authorName: "Maple", category: "cozy" }, "192.0.2.1, 192.0.2.3");
