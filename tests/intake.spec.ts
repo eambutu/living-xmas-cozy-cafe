@@ -52,7 +52,8 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
   Date.now = () => now;
   try {
     delete process.env.GITHUB_TOKEN;
-    const longPrompt = "Let friends try a puzzle ".padEnd(69, "a") + " free cryptogram by the fire.";
+    const longPrompt = "Let friends try a puzzle ".padEnd(68, "a") + " free cryptogram by the fire.";
+    expect(longPrompt.slice(0, 80)).toMatch(/free crypto$/);
     const draft = await submit({ prompt: longPrompt });
     expect(draft.status).toBe(200);
     const data = await draft.json();
