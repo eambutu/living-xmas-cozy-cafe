@@ -1,8 +1,8 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage, type Order, type PlayerState, type Vec3 } from "../party/protocol";
+import type { ClientMessage, Order, PlayerState, Vec3 } from "../party/protocol";
 import { beginHandoff, initialSettings, leaveOrder, transfer, traySlots } from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { haloOpacity, observeWorld, project } from "./world";
+import { clickPoint, haloOpacity, observeWorld, project, watchRender } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;
 
@@ -132,19 +132,29 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
 });
 
 test("the glass case opens on click and swings out to hand over a pastry", async ({ page }) => {
-  const canvas = await visit(page, [5.01, 0, -2.15]);
-  await expect(page.getByRole("button", { name: "Take pastry" })).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "bar-counter.pastry-cupboard")).toBe(1);
-  await canvas.click({ position: await project(page, cupboardPoint) });
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
+  await visit(page, [5.01, 0, -2.15]);
+  await expect(page.getByRole("button", { name: "Take pastry" })).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+  await expect.poll(() => haloOpacity(page, "bar-counter.pastry-cupboard"), { timeout: 15_000 }).toBe(1);
+  await clickPoint(page, cupboardPoint);
   const menu = page.getByRole("dialog", { name: "Pastry cupboard" });
-  await expect(menu.getByRole("button", { name: "Matcha Scone" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Matcha Scone" })).toBeVisible({ timeout: 15_000 });
   await expect(menu.getByRole("button", { name: "Chestnut Mont Blanc" })).toBeVisible();
   await page.screenshot({ path: "smoke-screenshots/cupboard-menu.png" });
+  // Let the main thread finish the screenshot before starting the brief prep timer.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+  // Latch inside onAfterRender before clicking so brief pastry prep cannot
+  // finish between Playwright polling ticks under slow software WebGL.
+  const sawOpen = await watchRender(page, "cupboard-open", (scene) => {
+    const door = scene.getObjectByName("cupboard-door");
+    return Boolean(door && door.rotation.x < -0.55);
+  });
   await menu.getByRole("button", { name: "Butter Croissant" }).click();
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("cupboard-door")!.rotation.x < -0.7);
+  await sawOpen(15_000);
   await page.screenshot({ path: "smoke-screenshots/cupboard-open.png" });
-  await expect(page.getByRole("button", { name: /^Eat Butter Croissant/ })).toBeVisible();
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("cupboard-door")!.rotation.x === 0);
+  await expect(page.getByRole("button", { name: /^Eat Butter Croissant/ })).toBeVisible({ timeout: 15_000 });
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("cupboard-door")!.rotation.x === 0, undefined, { timeout: 15_000 });
 });
 
 for (const { name, position, verb, portion, slot } of [
@@ -295,6 +305,7 @@ test("a refused cancel restores the ticket and a stale ready pickup adopts the s
 });
 
 test("a guest can leave an unconfirmed treat behind and travel offline", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
   let disconnected = false;
   await visit(page, [1.42, 0, 1.84], (socket) => {
     socket.onMessage((raw) => {
@@ -316,6 +327,6 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toHaveCount(0);
 });

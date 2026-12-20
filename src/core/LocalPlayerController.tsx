@@ -120,6 +120,8 @@ export function LocalPlayerController() {
   const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
   const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
     onEmptyTap(event, deferred) {
@@ -144,6 +146,15 @@ export function LocalPlayerController() {
   const previousSeat = useRef(seat);
 
   useEffect(() => {
+    if (!paused && !selfPlayer.seatId) return;
+    autoWalk.current = null;
+    keys.clear();
+    velocity.set(0, 0);
+    walkInput.current.x = 0;
+    walkInput.current.z = 0;
+  }, [paused, selfPlayer.seatId, autoWalk, keys, velocity, walkInput]);
+
+  useEffect(() => {
     const stop = () => {
       autoWalk.current = null;
       keys.clear();
@@ -151,7 +162,6 @@ export function LocalPlayerController() {
       walkInput.current.x = 0;
       walkInput.current.z = 0;
     };
-    if (paused || selfPlayer.seatId) stop();
 
     const onEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -161,7 +171,7 @@ export function LocalPlayerController() {
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (paused || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (pausedRef.current || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
       // Arrow keys belong to a focused style slider. WASD still walks.
       if (e.target instanceof HTMLInputElement && e.target.type === "range") {
         if (e.key.startsWith("Arrow")) return;
@@ -193,7 +203,7 @@ export function LocalPlayerController() {
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
-  }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
+  }, [keys, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
 
   function advance(route: Vec3[], dt: number) {
     const { position } = localPlayer.current;
