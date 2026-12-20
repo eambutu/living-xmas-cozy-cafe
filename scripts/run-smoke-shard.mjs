@@ -33,10 +33,30 @@ const SPEC_WEIGHTS = {
   "chimes.spec.ts": 28,
   "outfits.spec.ts": 26,
   "trot.spec.ts": 21,
+  "room-state.spec.ts": 15,
   "rate-limits.spec.ts": 10,
   "floor.spec.ts": 3,
 };
 const DEFAULT_WEIGHT = 60;
+
+// Multi-tab WebGL + Wrangler specs that spawn 2+ browser WebGL contexts and a
+// local PartyServer at once; run these with --workers=1 so two multi-tab tests
+// never contend for SwiftShader CPU on a 4-vCPU runner.
+const SERIAL_SPECS = new Set([
+  "hud.spec.ts",
+  "participants.spec.ts",
+  "lighting.spec.ts",
+  "room-switch.spec.ts",
+  "follow.spec.ts",
+  "activities.spec.ts",
+  "candles.spec.ts",
+  "presence.spec.ts",
+]);
+
+function effectiveWeight(file) {
+  const raw = SPEC_WEIGHTS[file] ?? DEFAULT_WEIGHT;
+  return SERIAL_SPECS.has(file) ? raw : Math.max(1, Math.round(raw / 1.7));
+}
 
 // Targeted smoke subset for content-only PRs (src/content/**):
 // verifies boot, style switching, room/interactable rendering, and collision/floor integrity.
@@ -97,8 +117,7 @@ function assignShards(specFiles, shardTotal) {
   }));
 
   const sorted = [...specFiles].sort((a, b) => {
-    const weightDiff =
-      (SPEC_WEIGHTS[b] ?? DEFAULT_WEIGHT) - (SPEC_WEIGHTS[a] ?? DEFAULT_WEIGHT);
+    const weightDiff = effectiveWeight(b) - effectiveWeight(a);
     return weightDiff !== 0 ? weightDiff : a.localeCompare(b);
   });
 
@@ -110,7 +129,7 @@ function assignShards(specFiles, shardTotal) {
       }
     }
     lightest.files.push(file);
-    lightest.weight += SPEC_WEIGHTS[file] ?? DEFAULT_WEIGHT;
+    lightest.weight += effectiveWeight(file);
   }
 
   return buckets;
@@ -150,12 +169,17 @@ const specFiles =
     : discoveredSpecs;
 
 const buckets = assignShards(specFiles, shardTotal);
-const assigned = buckets[shardIndex - 1].files.map((name) =>
-  path.posix.join("tests", name),
-);
+const shardFiles = buckets[shardIndex - 1].files;
+const parallelSpecs = shardFiles
+  .filter((name) => !SERIAL_SPECS.has(name))
+  .map((name) => path.posix.join("tests", name));
+const serialSpecs = shardFiles
+  .filter((name) => SERIAL_SPECS.has(name))
+  .map((name) => path.posix.join("tests", name));
+const assigned = [...parallelSpecs, ...serialSpecs];
 
 console.log(
-  `[smoke-shard] Subset=${subset} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}): ${assigned.join(", ") || "(none)"}`,
+  `[smoke-shard] Subset=${subset} Shard ${shardIndex}/${shardTotal} (est. wall-clock ${buckets[shardIndex - 1].weight}s): parallel=[${parallelSpecs.join(", ")}] serial=[${serialSpecs.join(", ")}]`,
 );
 
 if (dryRun || assigned.length === 0) {
@@ -163,14 +187,31 @@ if (dryRun || assigned.length === 0) {
 }
 
 const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-const result = spawnSync(
-  pnpmBin,
-  ["exec", "playwright", "test", ...assigned, ...passthrough],
-  {
-    stdio: "inherit",
-    shell: process.platform === "win32",
-    env: process.env,
-  },
+const hasWorkerOverride = passthrough.some(
+  (arg) => arg === "--workers" || arg.startsWith("--workers=") || arg === "-j",
 );
 
-process.exit(result.status ?? 1);
+function runPlaywright(files, extraArgs = []) {
+  if (files.length === 0) return 0;
+  const result = spawnSync(
+    pnpmBin,
+    ["exec", "playwright", "test", ...extraArgs, ...files, ...passthrough],
+    {
+      stdio: "inherit",
+      shell: process.platform === "win32",
+      env: process.env,
+    },
+  );
+  return result.status ?? 1;
+}
+
+const parallelStatus = runPlaywright(parallelSpecs);
+if (parallelStatus !== 0) {
+  process.exit(parallelStatus);
+}
+
+const serialStatus = runPlaywright(
+  serialSpecs,
+  hasWorkerOverride ? [] : ["--workers=1"],
+);
+process.exit(serialStatus);
