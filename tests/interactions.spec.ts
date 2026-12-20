@@ -49,6 +49,11 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await canvas.click({ position });
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
   await expect(world.getByRole("button")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close guestbook" }).click();
+  await expect.poll(() => haloOpacity(page, "record-player")).toBe(1);
+  await expect(book).toHaveCount(0);
+  await page.keyboard.press("q");
+  await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeHidden();
 });
 
 test("Q opens only the hovered guestbook and expires after leaving it", async ({ page }) => {
@@ -81,6 +86,7 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   const book = world.locator('[data-target="guestbook"]');
   await world.locator("canvas").hover({ position: await project(page, [0.35, 0.55, 3.05]) });
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await page.mouse.wheel(0, 80);
   await page.keyboard.down("w");
   await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 0);
   await page.keyboard.up("w");

@@ -120,12 +120,18 @@ export function WorldTargets({ children }: { children: (target: Target) => React
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some((target) => target.id === hover && available(target));
 
-  // Walking can move a mesh under a stationary mouse or out from under it.
-  // Replay the canvas hit test for both transitions, including from empty space.
+  // Re-entering the canvas after closing a dialog can happen without a move.
+  // Give Fiber the new coordinates before replaying hits as the camera moves.
+  const movePointer = useThree((state) => state.events.handlers?.onPointerMove);
+  useEffect(() => {
+    if (!movePointer) return;
+    canvas.addEventListener("pointerenter", movePointer);
+    return () => canvas.removeEventListener("pointerenter", movePointer);
+  }, [canvas, movePointer]);
+
   const lastView = useMemo(() => new Matrix4(), []);
-  useFrame(({ camera, events, internal }) => {
-    const pointer = internal.lastEvent.current;
-    if (paused || !(pointer instanceof PointerEvent) || pointer.pointerType !== "mouse" || pointer.target !== canvas) return;
+  useFrame(({ camera, events }) => {
+    if (paused) return;
     camera.updateMatrixWorld();
     if (lastView.equals(camera.matrixWorld)) return;
     lastView.copy(camera.matrixWorld);
@@ -181,7 +187,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         position={position}
         rotation={[0, rotation, 0]}
         onPointerMove={(e) => {
-          if (paused || e.pointerType !== "mouse" || e.nativeEvent.target !== canvas) return;
+          if (paused || e.nativeEvent.target !== canvas) return;
+          // Fiber also replays wheel events, which have no pointerType.
+          if (e.pointerType !== "mouse" && !(e.nativeEvent instanceof WheelEvent)) return;
           e.stopPropagation();
           promote(id);
         }}
