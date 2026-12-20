@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { ALL_ROOMS } from "../src/generated-content";
-import { seats } from "../src/content/rooms/tavern/layout";
+import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld, project } from "./world";
 
@@ -89,6 +89,9 @@ test("standing up eases zoom back to neutral and walking ignores zoom inputs", a
   await visit(page, "east-right");
   const samples = await observeZoom(page);
   // A projected action can move under the pointer as the lens changes.
+  const [x, y, z] = servingSpots["east-right"];
+  const pastry = await project(page, [x, y + 0.1, z]);
+  await page.mouse.move(pastry.x, pastry.y);
   await page.getByRole("button", { name: /Pick up Butter Croissant/ }).hover();
   await page.mouse.wheel(0, -100);
   await page.waitForFunction((values) => values.at(-1)! > 1.119, samples);

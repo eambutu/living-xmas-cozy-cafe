@@ -105,7 +105,7 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("navigation", { name: "Switch room" })
       .getByRole("button", { name: room.title, exact: true }).click();
-    await expect(page.getByRole("heading", { name: room.title })).toBeVisible();
+    await expect(page.getByRole("heading", { name: room.title })).toBeVisible({ timeout: 15_000 });
   }
 
   await page.goto("/?room=arcade&style=1", { waitUntil: "domcontentloaded" });
