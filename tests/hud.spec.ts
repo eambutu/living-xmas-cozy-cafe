@@ -182,8 +182,7 @@ async function checkMenuPill(page: Page) {
     return { height, backgroundImage, border, boxShadow, color };
   }
   await expect(menu).toHaveCSS("height", "44px");
-  await expect(menu).toHaveCSS("width", "44px");
-  expect(await menu.locator("..").evaluate(surface)).toEqual(await participants.evaluate(surface));
+  expect(await menu.evaluate(surface)).toEqual(await participants.evaluate(surface));
 }
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
@@ -209,7 +208,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await page.waitForFunction(() => !!window.cafeCamera);
       await expect(page.locator("[data-avatar-id]")).toBeVisible();
       await checkMenuPill(page);
-      await expect(page.getByRole("button", { name: "Menu", exact: true }).locator("..")).toHaveCSS("width", "44px");
+      await expect(page.getByRole("button", { name: "Menu", exact: true })).toHaveCSS("width", "44px");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       const stick = page.getByRole("group", { name: "Drag to walk" });
       const pad = (await stick.boundingBox())!;
@@ -251,14 +250,19 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
   expect(families).toEqual(expect.arrayContaining(["Fraunces", "DM Sans", "IBM Plex Mono"]));
   await menu.click();
 
-  for (const width of [1280, 390, 320]) {
-    await page.setViewportSize({ width, height: 844 });
+  const title = menu.getByText("The Hearth & Mug Tavern", { exact: true });
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(viewport);
     await checkMenuPill(page);
-    for (const [trigger, sheet] of [[menu, cafe], [picker, character]]) {
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await menu.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    for (const [trigger, sheet] of [[title, cafe], [picker, character]]) {
       await trigger.click();
       await expect(sheet).toBeInViewport({ ratio: 1 });
       expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await trigger.click();
+      await expect(sheet).toBeHidden();
     }
   }
 });
