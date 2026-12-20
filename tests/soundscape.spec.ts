@@ -55,7 +55,7 @@ async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byF
     };
   }, { key: RELOAD_SNAPSHOT_KEY, position: byFire ? [-13.54, 0, -3.1] : [1.97, 0, -1.3] });
   await observeWorld(page);
-  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await page.goto("/?style=2&time=23", { waitUntil: "domcontentloaded" });
   const prompt = page.getByRole("button", { name: byFire ? "Add firewood" : /Sit$/ });
   await expect(prompt).toBeVisible({ timeout: 20_000 });
   return {
