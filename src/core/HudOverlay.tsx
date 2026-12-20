@@ -22,8 +22,37 @@ interface StyleControl {
 const repo = "eambutu/living-xmas-cozy-cafe";
 const repoUrl = "https://github.com/" + repo;
 
+function MenuSwitch({ label, note, checked, disabled, title, toggle }: {
+  label: string;
+  note: string;
+  checked: boolean;
+  disabled?: boolean;
+  title?: string;
+  toggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      title={title}
+      disabled={disabled}
+      onClick={toggle}
+      className="menu-row group justify-between"
+    >
+      <span className="text-left">
+        {label}
+        <span className="menu-note block">{note}</span>
+      </span>
+      <span className="w-12 shrink-0 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)] group-disabled:opacity-50">
+        <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
+      </span>
+    </button>
+  );
+}
+
 function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning: boolean }) {
-  const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted } = useWorldContext();
+  const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted, notifications } = useWorldContext();
   const [open, setOpen] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy");
   const panel = useRef<HTMLDivElement>(null);
@@ -124,22 +153,14 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
           </nav>
           <div>
             <MenuRule>Ambience</MenuRule>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={!soundMuted}
+            <MenuSwitch
+              label="Cafe sound"
+              note="Notification chimes, effects and vinyl"
+              checked={!soundMuted}
               title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
-              onClick={() => setSoundMuted(!soundMuted)}
-              className="menu-row group justify-between"
-            >
-              <span className="text-left">
-                Cafe sound
-                <span className="menu-note block">Notification chimes, effects and vinyl</span>
-              </span>
-              <span className="w-12 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)]">
-                <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
-              </span>
-            </button>
+              toggle={() => setSoundMuted(!soundMuted)}
+            />
+            <MenuSwitch label="Browser Notifications" {...notifications} />
             {activeRoom.slug === "tavern" && (
               <label className="menu-row flex-wrap justify-between">
                 Cafe style
@@ -161,7 +182,8 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
-              <dt>Double-click</dt><dd>Recenter on empty scenery</dd>
+              <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
+              <dt>Double-click</dt><dd>Reset pan and zoom on empty scenery</dd>
               <dt>E / Q</dt><dd>Use primary / hovered target</dd>
               <dt>B</dt><dd>Open nearby object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
