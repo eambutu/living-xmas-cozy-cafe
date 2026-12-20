@@ -32,6 +32,18 @@ interface ScoreEntry {
   score: number;
 }
 
+// Display names are guest-entered. Hide links, promotions and common
+// explicit terms on both old boards and new submissions.
+function leaderboardName(value: string) {
+  const name = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 24);
+  const compact = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (!name || /https?:|www\.|@|\.[a-z]{2,}\b/i.test(name) ||
+      /buynow|promocode|freecrypto|onlyfans|nsfw|casino|porn|xxxsex|fuck|shit|bitch|nudes/.test(compact)) {
+    return "Guest";
+  }
+  return name;
+}
+
 // Public KV can contain older or malformed entries. Project just the two
 // fields we display before merging with a concurrent player's score.
 function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
@@ -42,7 +54,7 @@ function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
   // committed. Each distinct name/score pair occupies at most one place.
   const leaders: ScoreEntry[] = [];
   for (const entry of [...valid, ...additions].sort((a, b) => b.score - a.score)) {
-    const name = entry.name.slice(0, 32);
+    const name = leaderboardName(entry.name);
     if (leaders.some(row => row.name === name && row.score === entry.score)) continue;
     leaders.push({ name, score: entry.score });
     if (leaders.length === 5) break;
@@ -257,7 +269,7 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
       <MenuRule>Top 5</MenuRule>
       {leaders.map(({ name, score }, i) => (
         <div key={i} className={styles.rank}>
-          <span>{i + 1}</span><strong>{name}</strong><b>{score}</b>
+          <span>{i + 1}</span><strong dir="auto">{name}</strong><b>{score}</b>
         </div>
       ))}
       {!leaders.length && !board.error && <p className="menu-aside">{board.loading ? "Loading…" : "Be first on the board."}</p>}
