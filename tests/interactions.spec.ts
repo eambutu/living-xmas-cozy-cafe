@@ -5,7 +5,19 @@ import { haloOpacity, observeWorld, project } from "./world";
 
 test.beforeEach(async ({ page }) => {
   await observeWorld(page);
-  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.type !== "chat") return;
+      socket.send(JSON.stringify({
+        type: "chat",
+        message: {
+          id: "greeting", senderName: "Maple", senderId: "maple", text: message.text,
+          position: [2, 0, -2], timestamp: Date.now(),
+        },
+      }));
+    });
+  });
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
 });
 
@@ -163,6 +175,10 @@ test("click a distant stool, sip cocoa and stand with Space while E belongs to t
   const chat = page.getByLabel("Spatial chat");
   await chat.press("Space");
   await expect(chat).toHaveValue(" ");
+  await expect(stand).toBeVisible();
+  await chat.fill("Hello!");
+  await chat.press("Enter");
+  await page.getByRole("log", { name: "Nearby spatial chat" }).press("Space");
   await expect(stand).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Space");

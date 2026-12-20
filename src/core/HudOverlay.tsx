@@ -340,7 +340,7 @@ export function HudOverlay(props: StyleControl) {
               role="log"
               tabIndex={0}
               onKeyDown={(event) => {
-                if (event.key.startsWith("Arrow")) event.stopPropagation();
+                if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
               }}
               aria-label="Nearby spatial chat"
               className={`chat-focus absolute bottom-full mb-2 flex max-h-[min(9rem,20dvh)] w-full flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : "max-sm:mb-21"}`}
