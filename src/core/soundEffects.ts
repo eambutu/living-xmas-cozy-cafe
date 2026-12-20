@@ -166,8 +166,12 @@ export function createSoundEffects() {
     for (const [sound, end] of guestUntil) {
       if (end <= context.currentTime) guestUntil.delete(sound);
     }
-    if (guestUntil.size >= 3) return;
+    if (guestUntil.size >= 3 || guestUntil.has(kind)) return;
     play(kind, 0, 0.32 * (1 - meters / radius) ** 2);
+    // Keep a quiet gap between profile-driven cues, even if several
+    // tickets or portion updates arrive in quick succession.
+    if (kind === "steam") guestUntil.set(kind, context.currentTime + 3.2);
+    if (kind === "sip" || kind === "bite") guestUntil.set(kind, context.currentTime + 1.25);
   }
 
   function play(kind: Sound, elapsedMs = 0, volumeScale = 1) {
