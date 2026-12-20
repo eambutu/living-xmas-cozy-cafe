@@ -108,7 +108,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   });
   await page.waitForFunction(() => !!window.cafeScene);
   await expect(prompt).toHaveAttribute("aria-keyshortcuts", "E");
-  expect(await haloOpacity(page, "firewood")).toBe(1);
+  await expect.poll(() => haloOpacity(page, "firewood")).toBe(1);
   await expect.poll(height).toBe(0);
   expect(await light()).toBe(4);
   expect(await trace()).toMatchObject({ loops: 0, active: 0 });

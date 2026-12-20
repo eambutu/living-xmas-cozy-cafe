@@ -76,6 +76,8 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   await page.screenshot({ path: "smoke-screenshots/menu-desktop.png" });
   await chimes.click();
   await expect.poll(readProfile).toEqual({ ...saved, soundMuted: false });
+  // The open Controls list must leave chat clickable on short screens.
+  await page.setViewportSize({ width: 1280, height: 640 });
   await page.getByLabel("Spatial chat").click();
   await expect(panel).toBeHidden();
   expect(errors).toEqual([]);
@@ -159,10 +161,11 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
   await expect(cat).toBeVisible({ timeout: 15_000 });
   await expect(cat).toHaveAttribute("aria-keyshortcuts", "E");
   await expect(cat).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => cat.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.8);
+  await expect(cat).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.screenshot({ path: "smoke-screenshots/proximity.png" });
   await page.keyboard.down("d");
   await expect(cat).toBeHidden();
+  await expect(world.locator('[data-target="cafe-cat"]')).toHaveCount(0);
   await page.keyboard.up("d");
   await expect(cat).toBeHidden();
 });

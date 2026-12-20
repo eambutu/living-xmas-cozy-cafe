@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
+import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/content/rooms/tavern/model";
 import { useWorldContext } from "./WorldProvider";
 import type { Target } from "./interactions";
+import styles from "./WorldTargets.module.css";
 
 // One shared, unlit decal. A narrow brass rim sits inside a soft falloff.
 function paintHalo() {
@@ -22,6 +24,44 @@ function paintHalo() {
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, 256, 256);
   });
+}
+
+function Halo({ id, texture, radii, height, vertical, intensity, reducedMotion }: {
+  id: string;
+  texture: Texture;
+  radii: [number, number];
+  height: number;
+  vertical: boolean;
+  intensity: number;
+  reducedMotion: MediaQueryList;
+}) {
+  const ref = useRef<Mesh<PlaneGeometry, MeshBasicMaterial>>(null);
+  useFrame((_, delta) => {
+    const mesh = ref.current;
+    if (!mesh || mesh.material.opacity === intensity) return;
+    // Converge in ~210 ms, including when the target changes mid-fade.
+    const next = MathUtils.damp(mesh.material.opacity, intensity, 22, delta);
+    const level = reducedMotion.matches || Math.abs(next - intensity) < 0.01 ? intensity : next;
+    mesh.visible = level > 0;
+    mesh.material.opacity = level;
+    mesh.material.color.setScalar(0.8 + 0.2 * level);
+    const scale = 2.54 * (0.88 + 0.12 * level);
+    mesh.scale.set(radii[0] * scale, radii[1] * scale, 1);
+  });
+
+  return (
+    <mesh
+      ref={ref}
+      name={"halo:" + id}
+      visible={false}
+      position={vertical ? [0, 0, 0.08] : [0, height, 0]}
+      rotation={[vertical ? 0 : -Math.PI / 2, 0, 0]}
+      raycast={() => null}
+    >
+      <planeGeometry />
+      <meshBasicMaterial map={texture} transparent opacity={0} depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
 }
 
 function placement(target: Target): { anchor: Vec3; radii: [number, number]; height?: number } {
@@ -52,26 +92,69 @@ function placement(target: Target): { anchor: Vec3; radii: [number, number]; hei
   }
 }
 
+function available(target: Target) {
+  return (target.kind !== "seat" || !target.occupied) && (target.kind !== "serving" || !!target.action);
+}
+
+function isHint(target: Target) {
+  return (target.kind === "candle" || target.kind === "lighter") && !target.action;
+}
+
+function useSettled(walking: boolean) {
+  const [settled, setSettled] = useState(!walking);
+  useEffect(() => {
+    if (walking) {
+      setSettled(false);
+    } else if (!settled) {
+      const timer = window.setTimeout(() => setSettled(true), 180);
+      return () => window.clearTimeout(timer);
+    }
+  }, [walking, settled]);
+  return !walking && settled;
+}
+
 export function WorldTargets({ children }: { children: (target: Target) => ReactNode }) {
-  const { targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, autoWalk } = useWorldContext();
+  const {
+    targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
+  } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
-  const [hover, setHover] = useState<string | null>(null);
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
+  // The controller sends undefined during a walk and null on its final step.
+  const settled = useSettled(selfPlayer.seatId === undefined);
+  const [hover, setHover] = useState<{ id: string; hintOnly: boolean } | null>(null);
   const timer = useRef<number>(undefined);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
-  const hovering = !paused && !!hover && targets.some(
-    (target) => target.id === hover && (target.kind !== "seat" || !target.occupied) &&
-      (target.kind !== "serving" || target.action),
+  const hovering = !paused && !!hover && targets.some((target) =>
+    target.id === hover.id && available(target) && (!hover.hintOnly || isHint(target))
   );
 
-  function promote(id: string) {
+  // Re-entering the canvas after closing a dialog can happen without a move.
+  // Give Fiber the new coordinates before replaying hits as the camera moves.
+  const movePointer = useThree((state) => state.events.handlers?.onPointerMove);
+  useEffect(() => {
+    if (!movePointer) return;
+    canvas.addEventListener("pointerenter", movePointer);
+    return () => canvas.removeEventListener("pointerenter", movePointer);
+  }, [canvas, movePointer]);
+
+  const lastView = useMemo(() => new Matrix4(), []);
+  useFrame(({ camera, events }) => {
+    if (paused) return;
+    camera.updateMatrixWorld();
+    if (lastView.equals(camera.matrixWorld)) return;
+    lastView.copy(camera.matrixWorld);
+    if (canvas.matches(":hover")) events.update?.();
+  });
+
+  function promote(id: string, hintOnly = false) {
     window.clearTimeout(timer.current);
-    setHover(id);
+    setHover(prev => prev?.id === id && prev.hintOnly === hintOnly ? prev : { id, hintOnly });
   }
   function leave(id: string) {
     // Bridge the gap between a mesh and its projected DOM button.
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setHover((prev) => prev === id ? null : prev), 220);
+    timer.current = window.setTimeout(() => setHover((prev) => prev?.id === id ? null : prev), 220);
   }
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -82,18 +165,31 @@ export function WorldTargets({ children }: { children: (target: Target) => React
 
   return targets.map((target) => {
     const { id, position, kind } = target;
-    if (target.kind === "serving" && !target.action) {
-      return <group key={id} position={position}>{children(target)}</group>;
-    }
-    if (target.kind === "seat" && target.occupied) {
-      return target.seat.Component ? <group key={id} position={position}>{children(target)}</group> : null;
-    }
     const { anchor, radii, height = 0.05 } = placement(target);
-    const promoted = hover === id;
-    const hint = (kind === "candle" || kind === "lighter") && !target.action;
+    const promoted = hovering && hover.id === id;
+    const hint = isHint(target);
     const ownsKey = target === primary;
+    const shortcut = ownsKey ? "E" : promoted && !hint ? "Q" : undefined;
     const lit = !paused && (target.nearby || promoted);
     const bright = promoted || ownsKey || target === nearestHint;
+    const quiet = !settled && !promoted;
+    const highlight = (
+      <Halo
+        id={id} texture={halo} radii={radii} height={height}
+        vertical={kind === "light-switch"}
+        intensity={lit ? (bright ? 1 : 0.42) : 0}
+        reducedMotion={reducedMotion}
+      />
+    );
+    if (!available(target)) {
+      const showModel = target.kind === "seat" ? target.seat.Component : target.kind === "serving" && target.recipe;
+      return (
+        <group key={id} position={position}>
+          {showModel && children(target)}
+          {highlight}
+        </group>
+      );
+    }
     const rotation = kind === "portal" ? target.portal.rotationY ?? 0 : 0;
     return (
       <group
@@ -101,7 +197,9 @@ export function WorldTargets({ children }: { children: (target: Target) => React
         position={position}
         rotation={[0, rotation, 0]}
         onPointerMove={(e) => {
-          if (paused || e.pointerType !== "mouse" || e.nativeEvent.target !== canvas) return;
+          if (paused || e.nativeEvent.target !== canvas) return;
+          // Fiber also replays wheel events, which have no pointerType.
+          if (e.pointerType !== "mouse" && !(e.nativeEvent instanceof WheelEvent)) return;
           e.stopPropagation();
           promote(id);
         }}
@@ -111,31 +209,24 @@ export function WorldTargets({ children }: { children: (target: Target) => React
           if (paused || e.nativeEvent.target !== canvas || e.delta > 5) return;
           if (hint) {
             autoWalk.current = null;
-            promote(id);
+            if (promoted && !hover.hintOnly) return;
+            // A tap can reveal a hint but cannot grant Q when the action changes.
+            promote(id, true);
             timer.current = window.setTimeout(() => setHover(null), 2200);
           } else interact(target);
         }}
       >
         {children(target)}
-        {lit && (
-          <mesh
-            name={"halo:" + id}
-            position={kind === "light-switch" ? [0, 0, 0.08] : [0, height, 0]}
-            rotation={[kind === "light-switch" ? 0 : -Math.PI / 2, 0, 0]}
-            scale={[radii[0] * 2.54, radii[1] * 2.54, 1]}
-            raycast={() => null}
-          >
-            <planeGeometry />
-            <meshBasicMaterial map={halo} transparent opacity={bright ? 1 : 0.42} depthWrite={false} toneMapped={false} />
-          </mesh>
-        )}
+        {highlight}
         {lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
             <button
               type="button"
               data-target={id}
               disabled={hint}
-              aria-keyshortcuts={ownsKey ? "E" : undefined}
+              aria-keyshortcuts={shortcut}
+              aria-hidden={quiet || undefined}
+              tabIndex={quiet ? -1 : undefined}
               onPointerEnter={(e) => { if (e.pointerType === "mouse") promote(id); }}
               onPointerLeave={() => leave(id)}
               onPointerMove={(e) => e.stopPropagation()}
@@ -143,10 +234,17 @@ export function WorldTargets({ children }: { children: (target: Target) => React
                 e.stopPropagation();
                 interact(target);
               }}
-              className="pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm transition-colors select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11 motion-reduce:transition-none"
+              className={`${styles.prompt} pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11`}
             >
-              {ownsKey && (
-                <kbd aria-hidden="true" className="-ml-1 grid size-5 shrink-0 place-items-center rounded-md bg-[#395944] text-xs font-medium text-[#fff6e4] pointer-coarse:hidden">E</kbd>
+              {shortcut && (
+                <kbd
+                  aria-hidden="true"
+                  className={`-ml-1 grid size-5 shrink-0 place-items-center rounded-md text-xs font-medium pointer-coarse:hidden ${
+                    ownsKey ? "bg-[#395944] text-[#fff6e4]" : "bg-[#ddaa58] text-[#38251e]"
+                  }`}
+                >
+                  {shortcut}
+                </kbd>
               )}
               <span className="truncate">{target.label}</span>
             </button>

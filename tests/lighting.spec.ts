@@ -53,7 +53,7 @@ test("the brass switch dims the tavern for late arrivals and relights it across 
     const toggle = await visit(page, worker.port, errors);
     await expect(toggle).toHaveAttribute("aria-keyshortcuts", "E");
     await expect(toggle).toHaveAccessibleName("Turn off overhead lights");
-    expect(await haloOpacity(page, "light-switch")).toBe(1);
+    await expect.poll(() => haloOpacity(page, "light-switch")).toBe(1);
     const on = await lighting(page);
     expect(on).toMatchObject({ up: true, lights: 2, bulb: 1 });
     await page.keyboard.press("e");

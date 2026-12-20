@@ -130,11 +130,15 @@ test("a deep link, corner walk and seated room change land at spawn on the first
   // also puts the guestbook candle in reach of E.
   await page.keyboard.down("d");
   await page.keyboard.down("w");
+  // Stop as soon as a stool comes into reach. Its prompt stays quiet in motion.
+  const approaching = page.locator('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
+  await expect(approaching).toHaveCSS("opacity", "0", { timeout: 15_000 });
+  await page.keyboard.up("d");
+  await page.keyboard.up("w");
   const sit = page.getByRole("button", { name: "Sit", exact: true });
   await expect(sit).toBeVisible({ timeout: 15_000 });
   await expect(sit).toHaveAttribute("aria-keyshortcuts", "E");
-  await page.keyboard.up("d");
-  await page.keyboard.up("w");
+  await expect(sit).toHaveCSS("opacity", "1");
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
   await switchTo(arcade);
