@@ -14,6 +14,7 @@
     "generate:content": "node scripts/generate-content-registry.mjs",
     "test:content": "node scripts/validate-content.mjs",
     "test:worker-imports": "node scripts/check-worker-imports.mjs",
+    "test:deploy-check": "node --test scripts/check-partykit-deploy-needed.test.mjs",
     "verify": "node scripts/verify.mjs",
     "test:smoke": "playwright test",
     "test:smoke:dev": "SMOKE_MODE=dev playwright test",

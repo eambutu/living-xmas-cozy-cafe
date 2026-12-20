@@ -53,6 +53,10 @@ async function main() {
   const checks = [
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:worker-imports", process.execPath, ["scripts/check-worker-imports.mjs"]),
+    runStep("test:deploy-check", process.execPath, [
+      "--test",
+      "scripts/check-partykit-deploy-needed.test.mjs",
+    ]),
     runStep("typecheck:web", pnpmBin, ["exec", "tsc", "--noEmit"]),
     runStep("typecheck:party", pnpmBin, [
       "exec",
