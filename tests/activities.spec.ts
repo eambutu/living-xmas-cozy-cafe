@@ -13,6 +13,11 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
     seatId: seat.id, color: "#387779", hatColor: "#b33732", role: null, heldItem: null, joinedAt: 1,
   };
   const settings = initialSettings();
+  for (const seatId of [...traySlots, "east-front", "east-back", "window-gap-0", "coffee-left"]) {
+    const empty = { ...settings, [seatId]: null };
+    expect(prepareActivity(empty, { ...player, seatId }, "laptop")).toBeUndefined();
+  }
+  expect(prepareActivity(settings, { ...player, seatId: "reading-center" }, "journal")).toBeDefined();
   const dish = settings[seat.id]!;
   dish.portionsLeft = 1;
   settings["east-back"] = settings["east-left"];

@@ -104,10 +104,15 @@ export function occupiedWorkspace(slot: string, players: Iterable<PlayerState>) 
 export function prepareActivity(settings: Settings, player: PlayerState, activity: Activity | null) {
   const from = player.seatId;
   if (!from || (activity && player.heldItem)) return;
+  if (!needsWorkspace(activity) || !Object.hasOwn(settings, from)) return { settings };
+  // Only center settings have adjacent coasters. Tray and side slots
+  // cannot be reserved as a workspace, even when empty.
+  const sides = sideSlots(from, settings);
+  if (!sides.length || !withinReach(player, from)) return;
   const dish = settings[from];
-  if (!needsWorkspace(activity) || !dish) return { settings };
-  const to = sideSlots(from, settings).find((slot) => settings[slot] === null);
-  if (!to || !withinReach(player, from)) return;
+  if (!dish) return { settings };
+  const to = sides.find((slot) => settings[slot] === null);
+  if (!to) return;
   return { settings: { ...settings, [from]: null, [to]: dish }, slide: { from, to } };
 }
 
