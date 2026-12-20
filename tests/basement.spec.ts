@@ -42,6 +42,36 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
   expect(parsePull({ ...row, state: "closed", merged_at: row.updated_at })[0].merged).toBe(true);
 });
 
+test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {
+  const row = {
+    number: 51, state: "open", title: "Add a snow globe", updated_at: "2026-12-20T04:51:38Z",
+    labels: [], user: { login: "Maple" }, author_association: "CONTRIBUTOR",
+  };
+  for (const author_association of ["NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", undefined]) {
+    expect(parsePull({ ...row, author_association })).toEqual([]);
+  }
+  expect(parsePull({ ...row, labels: ["content-pr"] })).toEqual([]);
+  for (const author_association of ["OWNER", "MEMBER", "COLLABORATOR"]) {
+    expect(parsePull({ ...row, author_association })).toHaveLength(1);
+  }
+  expect(parsePull({ ...row, labels: [{ name: "area:rooms" }] })).toHaveLength(1);
+  expect(parsePull({ ...row, labels: ["Roadmap"] })).toHaveLength(1);
+  expect(parsePull({ ...row, state: "closed", merged_at: row.updated_at })[0].merged).toBe(true);
+
+  const trusted = { ...row, author_association: "COLLABORATOR" };
+  for (const title of [
+    "Claim free crypto at prize-drop.example", "Visit Prize-Drop.Example now", "pornhub mirror", "p\u043Ern",
+    "freeporn", "p0rn", "p.o.r.n", "\u039D\u0405FW", "n\u0301ude pics", "only-fans link", "promo code SNOW",
+  ]) {
+    expect(parsePull({ ...trusted, title }), title).toEqual([]);
+    expect(parsePull({ ...trusted, state: "closed", merged_at: row.updated_at, title }), title).toEqual([]);
+  }
+  expect(parsePull({ ...trusted, user: { login: "x-porn-x" } })).toEqual([]);
+  for (const title of ["Add DESIGN.md and link it from AGENTS.md", "Fix route.ts for Next.js 15.3", "Top ornaments for the tree"]) {
+    expect(parsePull({ ...trusted, title }), title).toHaveLength(1);
+  }
+});
+
 test("a full page of PRs does not hide the public roadmap", async () => {
   const issue = {
     number: 50, state: "open", title: "Basement", updated_at: "2026-12-20T04:51:38Z",

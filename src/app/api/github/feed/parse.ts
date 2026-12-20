@@ -10,22 +10,51 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object";
 }
 
-// Screen public titles before they reach either the canvas or the menu.
-const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy now|promo code|(?:buy|free) (?:bitcoin|btc|crypto|ethereum)|online casino|limited time offer)\b/i;
-const adult = /\b(?:nsfw|xxx|porn(?:ography)?|onlyfans|nudes?|adult content)\b/i;
+// Screen public text before it reaches either the canvas or the menu. Fold
+// look-alike letters from other scripts first so they cannot dodge the lists.
+const confusables: Record<string, string> = {
+  а: "a", в: "b", с: "c", ԁ: "d", е: "e", ё: "e", һ: "h", н: "h", і: "i", ї: "i", ј: "j", к: "k",
+  м: "m", о: "o", р: "p", ԛ: "q", ѕ: "s", т: "t", у: "y", ү: "y", х: "x", ԝ: "w",
+  α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u",
+  χ: "x", ω: "w", ı: "i", ł: "l", ø: "o", ß: "ss",
+  Α: "a", Β: "b", Ε: "e", Ζ: "z", Η: "h", Ι: "i", Κ: "k", Μ: "m", Ν: "n", Ο: "o", Ρ: "p", Τ: "t", Υ: "y", Χ: "x",
+};
+const leet: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s" };
+const fileExtensions = new Set(["css", "html", "js", "json", "jsx", "lock", "md", "mjs", "png", "sh", "sql", "svg", "toml", "ts", "tsx", "txt", "yaml", "yml"]);
+
+const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy now|promo code|(?:buy|claim|free) (?:bitcoin|btc|crypto|ethereum)|online casino|limited time offer)\b/;
+const domain = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})\b/g;
+const adult = /nsfw|xxx|porn|onlyfans|nude|hentai|adult content/;
+
+function fold(text: string) {
+  const latin = (value: string) => value.replace(/./gu, char => confusables[char] ?? char);
+  return latin(latin(text.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase());
+}
+
+function unsafe(text: string) {
+  const folded = fold(text);
+  if (promotion.test(folded)) return true;
+  for (const [, tld] of folded.matchAll(domain)) if (!fileExtensions.has(tld)) return true;
+  const plain = folded.replace(/[0-9@$]/g, char => leet[char]);
+  return adult.test(plain) || adult.test(plain.replace(/[._*~-]/g, ""));
+}
+
+// Only maintainers can apply these labels, so they mark a reviewed proposal.
+const triagedLabel = (label: string) => label === "roadmap" || label.startsWith("area:");
+const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
   const { number, state, user, updated_at } = row;
   const title = clean(row.title, 256);
-  const normalized = title.normalize("NFKC");
-  if (promotion.test(normalized) || adult.test(normalized)) return null;
+  const author = (record(user) && clean(user.login, 64)) || "ghost";
+  if (unsafe(title) || unsafe(author)) return null;
   if (!title || typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
       (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
     return null;
   }
   return {
     number, title, state, merged: kind === "pull" && state === "closed" && !!row.merged_at,
-    author: (record(user) && clean(user.login, 64)) || "ghost",
+    author,
     updatedAt: new Date(updated_at).toISOString(),
     url: repoUrl + "/" + kind + "/" + number,
     labels: Array.isArray(row.labels)
@@ -36,7 +65,11 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
 
 export function parsePull(row: unknown): Change[] {
   const item = record(row) && parse(row, "pull");
-  return item && (item.merged || item.state === "open") ? [item] : [];
+  if (!item || !(item.merged || item.state === "open")) return [];
+  // Anyone can open a PR on the public repo, so an open PR joins the feed only
+  // once a collaborator wrote it or a maintainer triaged it, like issues.
+  const trusted = typeof row.author_association === "string" && trustedAssociations.has(row.author_association);
+  return item.merged || trusted || item.labels.some(label => triagedLabel(label.toLowerCase())) ? [item] : [];
 }
 
 const groups = new Map<string, RoadmapItem["area"]>([
