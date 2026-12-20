@@ -33,7 +33,7 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
   useEffect(() => {
     if (!canZoom) zoom.current = 1;
     if (disabled || !(surface instanceof HTMLElement)) return;
-    let press: PointerEvent | undefined;
+    let press: { origin: PointerEvent; current: PointerEvent } | undefined;
     let pinch: { first: PointerEvent; second: PointerEvent; distance: number; zoom: number } | undefined;
     let consumeClick = false;
     let empty = false;
@@ -71,13 +71,13 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       setZoom(zoom.current * factor);
     }
     function cancel() {
-      if (press && canvas.hasPointerCapture(press.pointerId)) canvas.releasePointerCapture(press.pointerId);
+      if (press && canvas.hasPointerCapture(press.origin.pointerId)) canvas.releasePointerCapture(press.origin.pointerId);
       press = undefined;
       pinch = undefined;
       gestureZoom = undefined;
     }
     function lost(event: PointerEvent) {
-      if (event.pointerId === press?.pointerId || event.pointerId === pinch?.first.pointerId ||
+      if (event.pointerId === press?.origin.pointerId || event.pointerId === pinch?.first.pointerId ||
         event.pointerId === pinch?.second.pointerId) cancel();
     }
     function down(event: PointerEvent) {
@@ -85,8 +85,9 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
         // Only pair two touches that began on the world. A finger steering
         // the walk stick or scrolling a panel never joins a pinch.
         if (canZoom && event.pointerType === "touch" && sceneTarget(event.target) &&
-          press?.pointerType === "touch" && !menuOpen()) {
-          pinch = { first: press, second: event, distance: Math.max(1, separation(press, event)), zoom: zoom.current };
+          press?.origin.pointerType === "touch" && !menuOpen()) {
+          const first = press.current;
+          pinch = { first, second: event, distance: Math.max(1, separation(first, event)), zoom: zoom.current };
           press = undefined;
           consumeClick = true;
         } else if (press) {
@@ -101,7 +102,7 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
       // Give that whole gesture to the menu, even if it ends back on a prop.
       consumeClick = menuOpen();
       if (consumeClick) return;
-      press = event;
+      press = { origin: event, current: event };
       // Prop labels share drag suppression with their meshes, but keep
       // native button clicks, focus and pointer targeting.
       start.current = event.target === canvas ? pan.clone() : null;
@@ -117,12 +118,15 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
         setZoom(pinch.zoom * scale);
         return;
       }
-      if (!press || event.pointerId !== press.pointerId) return;
-      const dx = event.clientX - press.clientX;
-      const dy = event.clientY - press.clientY;
+      if (!press || event.pointerId !== press.origin.pointerId) return;
+      // A second finger starts a pinch from here, even after a long pan.
+      press.current = event;
+      const { origin } = press;
+      const dx = event.clientX - origin.clientX;
+      const dy = event.clientY - origin.clientY;
       if (!consumeClick && Math.hypot(dx, dy) < 6) return;
       consumeClick = true;
-      if (!start.current || (press.pointerType === "touch" && propPresses.has(press))) return;
+      if (!start.current || (origin.pointerType === "touch" && propPresses.has(origin))) return;
       if (menuOpen()) return cancel();
       // Drag the scenery under the pointer. Scale travel with the viewport.
       pan.set(start.current.x - dx / (canvas.clientWidth * 0.52), start.current.y - dy / (canvas.clientHeight * 0.55))
@@ -131,9 +135,9 @@ export function useLookAround(disabled: boolean, canZoom: boolean) {
     function up(event: PointerEvent) {
       // Lifting either finger ends the gesture. The other cannot become a drag.
       if (pinch) return lost(event);
-      if (!press || event.pointerId !== press.pointerId) return;
+      if (!press || event.pointerId !== press.origin.pointerId) return;
       move(event);
-      empty = press?.target === canvas && !propPresses.has(press);
+      empty = press?.origin.target === canvas && !propPresses.has(press.origin);
       press = undefined;
     }
     function click(event: MouseEvent) {

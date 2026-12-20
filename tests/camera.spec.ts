@@ -276,6 +276,15 @@ test.describe("touch", () => {
     expect(center.y).toBeCloseTo(422);
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
 
+    // Move the first finger before adding the second. A 10% spread from
+    // the new positions must not include the earlier one-finger travel.
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [pair(30)[0]] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [pair(100)[0]] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(100) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(110) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForFunction((values) => Math.abs(values.at(-1)! - 0.77) < 0.001, samples);
+
     const stick = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
     const steer = { x: stick.x + 12, y: stick.y + 35 };
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steer] });
