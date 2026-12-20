@@ -71,7 +71,7 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   await expect.poll(notes).toHaveLength(12);
   await expect(page.getByRole("status")).toContainText("mentioned you");
   await expect(page.getByRole("log").locator("mark")).toHaveText("@Maple");
-  await expect(page).toHaveTitle("Living Xmas Cozy Cafe");
+  await expect(page).toHaveTitle("Cozy Tavern");
   const burst = await notes();
 
   await setAudioTime(2);
