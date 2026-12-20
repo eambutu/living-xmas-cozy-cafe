@@ -122,7 +122,7 @@ export async function PUT(req: Request, context: Context) {
     if (!supabase) {
       const current = getMemoryState(namespace, key);
       if ((current?.updatedAt ?? null) !== version) return conflict();
-      setMemoryState(namespace, key, value, updatedAt);
+      if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
       return snapshot(value, updatedAt, "memory");
     }
 

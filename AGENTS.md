@@ -53,7 +53,7 @@ For a second counter, declare uniquely named `consumables` and a `serving` model
 
 For shared KV changes use a pure updater, e.g. `const saved = await counter.save(n => n + 1)`. It can run again on a newer snapshot after a conflict. Replacement saves check the displayed version and return false on conflict. Keep drafts until success. Anonymous reads and versioned writes are public, so store only shared game data. Use keys matching `^[a-zA-Z0-9._-]{1,64}$` except `.` and `..`, and keep the JSON request within 16 KiB.
 
-Always pass your own folder slug as `namespace` so modules never overwrite each other's state.
+Always pass your own folder slug as `namespace` so modules never overwrite each other's state. Without Supabase credentials, local development and CI use a process-local store. Its entries expire one hour after the last write. At 2,048 live keys, new keys return HTTP 507 until space becomes available.
 
 ## 3. 3D & Cozy Design Conventions
 

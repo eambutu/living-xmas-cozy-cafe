@@ -1,5 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { getMemoryState, setMemoryState } from "../src/core/supabase-server";
+
+test("local capacity protects live keys and reclaims expired ones", () => {
+  const now = new Date().toISOString();
+  expect(setMemoryState("guestbook", "entries", "first", now)).toBe(true);
+  for (let i = 1; i < 2048; i++) {
+    expect(setMemoryState("other", String(i), i, now)).toBe(true);
+  }
+  expect(setMemoryState("other", "extra", 0, now)).toBe(false);
+  expect(getMemoryState("guestbook", "entries")?.value).toBe("first");
+  expect(setMemoryState("guestbook", "entries", "second", now)).toBe(true);
+  setMemoryState("other", "1", 1, new Date(0).toISOString());
+  expect(setMemoryState("other", "extra", 0, now)).toBe(true);
+  expect(getMemoryState("other", "1")).toBeNull();
+  expect(getMemoryState("guestbook", "entries")?.value).toBe("second");
+});
 
 // Leave space for both software-rendered canvases during the two-client tests.
 const viewport = { width: 840, height: 640 };
