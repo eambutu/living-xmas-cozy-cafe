@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { AdditiveBlending, Color, Group, InstancedMesh, Matrix4, Path, Vector2 } from "three";
+import { AdditiveBlending, Color, Group, InstancedMesh, Matrix4, Path, Sprite, Vector2 } from "three";
 import { confirmIntake, falloff, paint, Scenery, usePainting, useRoomEvent, type Model, type Vec3 } from "@sdk";
 import { intakeTrace } from "../../rooms/basement/Deck";
 
@@ -73,6 +73,7 @@ function Surge() {
   const label = usePainting(badge);
   const glow = usePainting(falloff);
   const pulse = useRef<Group>(null!);
+  const banner = useRef<Sprite>(null!);
   const tail = useRef<InstancedMesh>(null!);
   const point = useMemo(() => new Vector2(), []);
   const matrix = useMemo(() => new Matrix4(), []);
@@ -80,10 +81,24 @@ function Surge() {
   useRoomEvent<{ pulse: string }>("idea-intake", "pulse", async payload => {
     if (await confirmIntake(payload?.pulse)) start.current = performance.now();
   });
-  useFrame(() => {
+  useFrame(({ camera, size }) => {
     const elapsed = (performance.now() - start.current) / 1000;
     pulse.current.visible = elapsed < 6;
     if (!pulse.current.visible) return;
+    // On phones the terminal can be at the edge of the walking camera.
+    // Float the badge below the HUD, above the confirmation sheet.
+    const sprite = banner.current;
+    if (size.width < 640) {
+      const depth = 5;
+      const width = 1.55 * depth / camera.projectionMatrix.elements[0];
+      const top = 1 - 2 * 98 / size.height;
+      sprite.position.set(0, top * depth / camera.projectionMatrix.elements[5], -depth);
+      pulse.current.worldToLocal(camera.localToWorld(sprite.position));
+      sprite.scale.set(width, width * 128 / 960, 1);
+    } else {
+      sprite.position.set(0, 2.68, 0);
+      sprite.scale.set(3.08, 0.41, 1);
+    }
     // Two overlapping packets cross the deck. Their tails clear the feed last.
     for (let i = 0; i < sparks; i++) {
       const j = i % 16;
@@ -103,7 +118,7 @@ function Surge() {
         <boxGeometry args={[1, 0.001, 1]} />
         <meshBasicMaterial map={glow} transparent blending={AdditiveBlending} depthWrite={false} />
       </instancedMesh>
-      <sprite position={[0, 2.68, 0]} scale={[3.08, 0.41, 1]} raycast={() => null}>
+      <sprite ref={banner} raycast={() => null}>
         <spriteMaterial map={label} transparent depthWrite={false} />
       </sprite>
     </group>
