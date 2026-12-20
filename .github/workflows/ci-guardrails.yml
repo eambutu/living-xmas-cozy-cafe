@@ -87,7 +87,7 @@ jobs:
                 workflow_id: "ci-guardrails.yml",
                 branch: "main",
                 event: "push",
-                status: "completed",
+                status: "success",
                 per_page: 10,
               });
               const prev = (data.workflow_runs || []).find(
@@ -95,7 +95,7 @@ jobs:
                   r.id < context.runId &&
                   r.head_sha &&
                   r.head_sha !== headSha &&
-                  (r.conclusion === "success" || r.conclusion === "failure"),
+                  r.conclusion === "success",
               );
               if (prev?.head_sha) {
                 fromSha = prev.head_sha;
