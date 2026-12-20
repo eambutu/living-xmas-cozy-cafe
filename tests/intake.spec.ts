@@ -31,6 +31,9 @@ test("intake rejects invalid prompts and metadata before writing", async ({ requ
   expect(response.status()).toBe(400);
   const cozy = "Add a secret room where guests can spend arcade tokens.";
   expect(await readIdea(ideaRequest({ prompt: cozy }))).toMatchObject({ prompt: cozy });
+  const sale = "Put hot cocoa on sale for the winter festival.";
+  expect(await readIdea(ideaRequest({ prompt: sale }))).toMatchObject({ prompt: sale });
+  expect(parseIssue({ ...issue, title: sale })).toHaveLength(1);
   const ad = "Shop our holiday sale for fifty percent off all coats.";
   expect(parseIssue({ ...issue, title: ad })).toEqual([]);
   for (const invalid of [
