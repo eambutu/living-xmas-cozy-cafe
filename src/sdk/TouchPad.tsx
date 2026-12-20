@@ -181,7 +181,10 @@ export function TouchPad({
                   data-mode="tap"
                   data-pressed={pressed ? "true" : undefined}
                   className={`${toneClass} touch-pad-action`}
-                  onClick={() => input.triggerAction(action.id)}
+                  onClick={() => {
+                    focusTargetRef?.current?.focus({ preventScroll: true });
+                    input.triggerAction(action.id);
+                  }}
                 >
                   {action.label}
                 </button>
