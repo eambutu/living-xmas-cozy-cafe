@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import { useWorldContext } from "./WorldProvider";
 
 export function WalkStick() {
@@ -61,7 +61,7 @@ export function WalkStick() {
 
 function Key({ children }: { children: string }) {
   return (
-    <kbd className="hidden size-5 place-items-center rounded-md border border-current/35 font-sans text-[11px] font-semibold sm:grid pointer-coarse:hidden">
+    <kbd aria-hidden="true" className="hidden h-5 min-w-5 place-items-center rounded-md border border-current/35 px-1 font-sans text-[11px] font-semibold sm:grid pointer-coarse:hidden">
       {children}
     </kbd>
   );
@@ -69,7 +69,7 @@ function Key({ children }: { children: string }) {
 
 const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#ffe3b2]/70 bg-[#294d40]/95 px-3 text-[13px] font-semibold text-[#fff5df] shadow-lg backdrop-blur transition hover:bg-[#39644c] active:scale-95 disabled:cursor-default disabled:bg-[#48583d] max-[360px]:gap-1.5 max-[360px]:px-2.5";
 
-export function PlayerActions() {
+export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputElement | null> }) {
   const {
     selfPlayer, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
@@ -84,7 +84,9 @@ export function PlayerActions() {
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.repeat || e.metaKey) return;
+      const altGrSlash = e.key === "/" && e.getModifierState("AltGraph");
+      if ((e.ctrlKey || e.altKey) && !altGrSlash) return;
       if (e.key === "Escape") {
         autoWalk.current = null;
         setActiveInteractableSlug(null);
@@ -95,15 +97,26 @@ export function PlayerActions() {
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if (key === "e" && primary) {
-        // The projected prompt can leave a narrow viewport before its
-        // target leaves proximity. Only dispatch E to a visible action.
-        const action = document.querySelector<HTMLButtonElement>('button[data-target][aria-keyshortcuts="E"]');
-        if (action?.dataset.target !== primary.id || !action.getClientRects().length ||
+      if ((key === "/" || key === " ") && document.querySelector('button[aria-expanded="true"]')) return;
+      if (key === "/") {
+        if (e.defaultPrevented || e.isComposing || e.target instanceof HTMLInputElement) return;
+        e.preventDefault();
+        chatField.current?.focus();
+        return;
+      }
+      if ((key === "e" && primary) || key === "q") {
+        // Projected prompts can leave a narrow viewport while still active.
+        const action = document.querySelector<HTMLButtonElement>(`button[data-target][aria-keyshortcuts="${key.toUpperCase()}"]`);
+        if (!action || !action.getClientRects().length ||
           getComputedStyle(action).visibility !== "visible") return;
+        const isPrimary = action.dataset.target === primary?.id;
+        if (isPrimary !== (key === "e")) return;
         action.click();
-      } else if (key === "e" && seatId) stand();
-      else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
+      } else if (key === " " && seatId) {
+        // Space activates the focused button, including Sip and Stand up.
+        if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
+        stand();
+      } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "f" && item) taste(item);
       else if (key === "f" && canCollect) collectOrder();
       else return;
@@ -112,7 +125,7 @@ export function PlayerActions() {
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [
-    activeInteractableSlug, activePortalPrompt, canCollect, collectOrder, item, nearestInteractable,
+    activeInteractableSlug, activePortalPrompt, canCollect, chatField, collectOrder, item, nearestInteractable,
     primary, seatId, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
@@ -121,8 +134,8 @@ export function PlayerActions() {
   return (
     <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center">
       {seatId && (
-        <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts={primary ? undefined : "E"}>
-          {!primary && <Key>E</Key>} Stand up
+        <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
+          <Key>Space</Key> Stand up
         </button>
       )}
       {lighter && (
