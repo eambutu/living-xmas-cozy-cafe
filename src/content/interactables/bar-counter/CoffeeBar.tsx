@@ -125,6 +125,8 @@ function counter(m: Model) {
 }
 
 function chalkboard() {
+  // Canvas text doesn't inherit the menu's CSS family.
+  const serif = getComputedStyle(document.documentElement).getPropertyValue("--font-serif");
   return paint(768, 560, (c) => {
     c.fillStyle = "#243c35";
     c.fillRect(0, 0, 768, 560);
@@ -133,10 +135,10 @@ function chalkboard() {
     c.strokeRect(19, 19, 730, 522);
     c.textAlign = "center";
     c.fillStyle = "#ffdda0";
-    c.font = "italic bold 84px Georgia, serif";
+    c.font = `italic bold 84px ${serif}`;
     c.fillText("Winter Menu", 384, 126);
     c.fillRect(100, 166, 568, 3);
-    c.font = "44px Georgia, serif";
+    c.font = `44px ${serif}`;
     c.fillStyle = "#fff8dc";
     drinks.forEach((item, i) =>
       c.fillText(item.name, 384, 244 + i * 76),

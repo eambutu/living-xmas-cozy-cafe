@@ -10,7 +10,7 @@
   --cocoa: #79563e;
   --rule: #bd90595c;
   --script: "Guestbook Caveat", cursive;
-  --serif: Georgia, "Times New Roman", serif;
+  --serif: var(--font-serif);
   margin: auto;
   max-width: 100%;
   max-height: 100dvh;
@@ -240,7 +240,7 @@
 
 .left nav button {
   color: var(--pine);
-  font: 600 14px system-ui, sans-serif;
+  font: 600 14px var(--font-sans);
   padding: 0 8px;
 }
 

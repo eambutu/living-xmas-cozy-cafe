@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+@theme inline static {
+  --font-serif: var(--font-fraunces), serif;
+  --font-sans: var(--font-dm-sans), sans-serif;
+  --font-mono: var(--font-plex-mono), monospace;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-optical-sizing: auto;
+}
+
+code, kbd {
+  font-family: var(--font-mono);
+}
+
 html,
 body {
   height: 100%;

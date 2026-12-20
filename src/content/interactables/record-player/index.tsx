@@ -797,8 +797,8 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
         </div>
         <div className="min-w-0" aria-live="polite">
           <p className="menu-caption text-[var(--berry)]">{playback.isPlaying ? "Now spinning" : "On the platter"}</p>
-          <h3 className="my-1 font-serif text-xl leading-[1.06] font-bold text-balance">{record.title}</h3>
-          <p className="menu-note">
+          <h3 className="my-1 font-serif text-xl leading-[1.12] font-semibold tracking-tight text-balance">{record.title}</h3>
+          <p className="menu-aside">
             {source === "music-box"
               ? activeMusicBoxTrack.subtitle
               : `Added by ${currentTrack.addedBy}${playback.updatedBy ? ` · last updated by ${playback.updatedBy}` : ""}`}

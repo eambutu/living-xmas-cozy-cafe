@@ -146,7 +146,7 @@ export function WorldTargets({ children }: { children: (target: Target) => React
               className="pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm transition-colors select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11 motion-reduce:transition-none"
             >
               {ownsKey && (
-                <kbd aria-hidden="true" className="-ml-1 grid size-5 shrink-0 place-items-center rounded-md bg-[#395944] font-sans text-xs text-[#fff6e4] pointer-coarse:hidden">E</kbd>
+                <kbd aria-hidden="true" className="-ml-1 grid size-5 shrink-0 place-items-center rounded-md bg-[#395944] text-xs font-medium text-[#fff6e4] pointer-coarse:hidden">E</kbd>
               )}
               <span className="truncate">{target.label}</span>
             </button>

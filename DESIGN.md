@@ -69,6 +69,15 @@ Favor **warm matte surfaces** (`MeshLambertMaterial`, or `MeshStandardMaterial` 
 The 3D cafe is the hero; UI should stay quiet and out of the way.
 
 * **Keep chrome minimal**: Core HUD anchors a single compact room pill top-left, profile picker top-right, and a fading spatial chat pill bottom-left. Secondary settings (room list, chimes switch, cafe style, controls) live tucked inside the Menu popover—follow the same pattern in interactable overlays instead of cluttering the canvas.
+
+### Winter Kissaten typography
+
+The root layout preloads the Latin faces through `next/font/google`. Next serves the files locally, and `display: optional` prevents a late font swap from moving a control. Use the shared Tailwind utilities or their CSS variables so the HUD, world labels and menus share the same type.
+
+* **Fraunces** (`font-serif`, `--font-serif`) sets the room name, masthead, menu items and Guestbook titles. Let optical sizing follow the text size. The masthead uses weight 680, softness 70, 1.1 line height and −0.02em tracking. For item names, use `<strong>` in a `menu-row` at 16–17px. Reserve `menu-aside` (14px medium italic) for a short invitation or record subtitle.
+* **DM Sans** (`font-sans`, `--font-sans`) is the default for body copy, controls, chat and world labels. Use 14px body copy, 12px `menu-note` for tasting notes and instructions, and the spaced uppercase `menu-caption` for section labels. Keep the Guestbook’s handwritten entries in Caveat.
+* **IBM Plex Mono** (`font-mono`, `--font-mono`) sets keyboard shortcuts, track numbers, served counts and code. Use `<kbd>` for individual keys and `tabular-nums` for changing counts embedded in other text.
+
 ### Kissaten menus
 
 Use one printed sheet for a menu. Import `MenuSheet`, `MenuRule`, `MenuTabs` and `MenuAction` from `@sdk`. The HUD supplies placement and height. The sheet supplies the walnut binding, pine masthead, engraved house mark, close control, grain, brass rules and keyboard focus treatment.

@@ -81,8 +81,8 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
             <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
           </svg>
         </button>
-        <h1 className="truncate font-serif text-base font-bold tracking-tight sm:text-lg max-[360px]:whitespace-normal max-[360px]:text-[13px] max-[360px]:leading-tight">{activeRoom.title}</h1>
-        <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium sm:pl-3">
+        <h1 className="min-w-0 font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg">{activeRoom.title}</h1>
+        <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium tabular-nums sm:pl-3">
           <span
             className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
             title={connected ? "Connected to PartyKit" : "Local preview mode"}
@@ -114,7 +114,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
                   setOpen(false);
                   trigger.current?.focus();
                 }}
-                className="menu-row justify-between font-serif text-[17px] font-bold"
+                className="menu-row justify-between font-serif text-[17px] leading-tight font-semibold tracking-[-.01em]"
               >
                 {room.title}
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -156,7 +156,7 @@ function RoomMenu({ override, selectStyle }: StyleControl) {
           </div>
           <div>
             <MenuRule>Controls</MenuRule>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px] leading-5 [&_dt]:font-bold [&_dt]:text-[var(--pine)]">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] leading-5 [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>E / B</dt><dd>Use highlighted target / open object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
