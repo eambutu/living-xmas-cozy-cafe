@@ -52,6 +52,11 @@ test("changed test spec runs that spec plus core specs in 1 shard", () => {
 });
 
 test("mapped source paths select only mapped specs + core specs", () => {
+  const feed = selectSmokeSpecs({ changedFiles: ["src/app/api/github/feed/route.ts"] });
+  assert.ok(feed.specs.includes("intake.spec.ts"));
+  const floor = selectSmokeSpecs({ changedFiles: ["src/core/floor.ts"] });
+  assert.ok(floor.specs.includes("basement.spec.ts"));
+
   const stickers = selectSmokeSpecs({
     changedFiles: ["party/stickers.ts"],
   });

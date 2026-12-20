@@ -68,6 +68,7 @@
     "party/candles.ts": ["candles.spec.ts"],
     "src/core/coasterSlide.ts": ["activities.spec.ts", "serving.spec.ts"],
     "src/core/floor.ts": [
+      "basement.spec.ts",
       "floor.spec.ts",
       "room-switch.spec.ts",
       "mobile-controls.spec.ts"
@@ -135,7 +136,7 @@
     "src/app/api/github/intake/**": ["intake.spec.ts"],
     "src/sdk/worldFeed.ts": ["basement.spec.ts"],
     "src/sdk/useWorldFeed.ts": ["basement.spec.ts"],
-    "src/app/api/github/feed/**": ["basement.spec.ts"],
+    "src/app/api/github/feed/**": ["basement.spec.ts", "intake.spec.ts"],
     "src/app/api/kill-switch/**": ["smoke.spec.ts", "room-state.spec.ts"]
   }
 }
