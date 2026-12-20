@@ -44,7 +44,7 @@ test.describe("touch controls", () => {
     }
 
     // 1. Tap an open floor spot in the aisle: player walks there and destination marker appears then fades out.
-    const dest: Vec3 = [-1.4, 0, 0.65];
+    const dest: Vec3 = [1.2, 0, 0.65];
     const destScreen = await project(page, dest);
     await tap(destScreen.x, destScreen.y);
 
@@ -57,8 +57,8 @@ test.describe("touch controls", () => {
 
     // 2. Dragging on empty floor still pans the camera without starting a walk.
     const beforeDrag = await playerPosition(page);
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 310, y: 660 }] });
-    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 170, y: 660 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 260, y: 260 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 120, y: 260 }] });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.waitForFunction(() => window.cafeCamera.rotation.y < -0.15);
     const afterDrag = await playerPosition(page);
