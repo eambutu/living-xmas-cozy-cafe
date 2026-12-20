@@ -1,7 +1,10 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { falloff, Scenery, usePainting, type Model } from "./model";
+import { falloff, Scenery, usePainting, type Model } from "@/content/rooms/tavern/model";
+import { RoomPropTarget } from "@/core/WorldTargets";
+import { useRoomLighting } from "./RoomLighting";
+import type { Vec3 } from "./types";
 
 function plate(m: Model) {
   m.add("cushion", "#572918", [0, 0, 0.04], [0.49, 0.72, 0.11]);
@@ -18,7 +21,26 @@ function plate(m: Model) {
   m.add("ball", "#865128", [0, 0, 0.19], [0.077, 0.077, 0.077]);
 }
 
-export function LightSwitch({ on }: { on: boolean }) {
+/** Mount on a wall with local +Z facing into the room. */
+export function WallLightSwitch({ position, rotationY, id = "light-switch" }: {
+  position: Vec3;
+  rotationY?: number;
+  id?: string;
+}) {
+  const { on, toggle } = useRoomLighting();
+  return (
+    <RoomPropTarget
+      id={id} position={position} rotationY={rotationY}
+      label={on ? "Turn off overhead lights" : "Turn on overhead lights"}
+      cue={{ anchor: [0, 0.79, 0.14], radii: [0.36, 0.47], vertical: true }}
+      onInteract={toggle}
+    >
+      <SwitchModel on={on} />
+    </RoomPropTarget>
+  );
+}
+
+function SwitchModel({ on }: { on: boolean }) {
   const lever = useRef<THREE.Group>(null!);
   const indicator = useRef<THREE.Sprite>(null!);
   const fade = usePainting(falloff);

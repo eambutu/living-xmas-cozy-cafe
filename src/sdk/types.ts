@@ -34,6 +34,9 @@ export interface Seat {
 }
 
 export interface Furnishings {
+  /** Solid circles or rotated boxes, before adding the guest's 0.45 m radius. */
+  colliders?: readonly Footprint[];
+  /** Original name for colliders. Use one spelling per module. */
   obstacles?: readonly Footprint[];
   seats?: readonly Seat[];
 }
@@ -42,6 +45,7 @@ export interface PortalDefinition {
   id: string;
   label: string;
   position: Vec3;
+  /** Face local +Z into the room. Pair with a door targeting this room at the destination. */
   rotationY?: number;
   targetRoomSlug: string;
   /** Shown if targetRoomSlug has not been built by a contributor yet */
@@ -56,7 +60,9 @@ export interface RoomDefinition extends Furnishings {
   slug: string;
   title: string;
   description: string;
+  /** Clear floor point for direct entry and unpaired arrivals. */
   spawnPosition: Vec3;
+  /** Limits for the guest's center on the X/Z plane. */
   bounds: RoomBounds;
   /** Local footprints for active plugins that don't declare their own. */
   interactableObstacles?: Record<string, readonly Footprint[]>;

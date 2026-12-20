@@ -61,7 +61,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("a deep link uses spawn and menu switches from a corner or seat land on the paired mat", async ({ page }) => {
-  test.setTimeout(90_000);
+  // Travel to both far walls of the expanded tavern on software WebGL.
+  test.setTimeout(180_000);
   // Populate the first tavern visit, then withhold welcome in both rooms.
   // Leaving must clear remote players without help from the next socket.
   const joins: Vec3[] = [];
@@ -148,7 +149,7 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   const sit = page.getByRole("button", { name: "Sit", exact: true }).and(approaching);
   await expect(sit).toBeVisible({ timeout: 15_000 });
   await expect(sit).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect(sit).toHaveCSS("opacity", "1");
+  await expect(sit).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
   await page.getByRole("button", { name: "Menu", exact: true }).click();

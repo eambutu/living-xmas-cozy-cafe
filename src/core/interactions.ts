@@ -7,6 +7,14 @@ import { doorwayApproach, SEAT_REACH, type Floor } from "./floor";
 import { alcove, origin } from "@/content/rooms/tavern/layout";
 import { machineAngle, workstation } from "@/content/interactables/bar-counter/layout";
 
+export interface RoomProp {
+  id: string;
+  position: Vec3;
+  label: string;
+  interactionRadius?: number;
+  onInteract: () => void;
+}
+
 export type Target = {
   id: string;
   position: Vec3;
@@ -18,7 +26,7 @@ export type Target = {
   | { kind: "object"; item: InteractableDefinition }
   | { kind: "station"; section: "machine" | "cupboard"; spot: Vec3 }
   | ServingTarget
-  | { kind: "light-switch"; on: boolean }
+  | ({ kind: "prop" } & RoomProp)
   | { kind: "firewood" }
   | CandleTarget
 );
@@ -61,7 +69,7 @@ export function interactionTargets(
   tasting: boolean,
   candles: CandleState | undefined,
   hearth: boolean,
-  overheadLightsOn?: boolean,
+  props: readonly RoomProp[] = [],
 ) {
   const targets: Target[] = [];
   let primary: Target | null = null;
@@ -91,15 +99,10 @@ export function interactionTargets(
   }
 
   const guests = Object.values(others);
-  if (overheadLightsOn !== undefined) {
-    // Rank the wall plate by its footprint, alongside the entrance portal.
-    const position: Vec3 = [0.9, 1.84, -6.63];
-    const distance = Math.hypot(x - position[0], z - position[2]);
-    add({
-      kind: "light-switch", id: "light-switch", position, on: overheadLightsOn,
-      label: overheadLightsOn ? "Turn off overhead lights" : "Turn on overhead lights",
-      nearby: distance <= 1.55,
-    }, distance);
+  for (const prop of props) {
+    // Rank by footprint so even a high wall fixture is reachable.
+    const distance = Math.hypot(x - prop.position[0], z - prop.position[2]);
+    add({ ...prop, kind: "prop", nearby: distance <= (prop.interactionRadius ?? 1.55) }, distance);
   }
   if (hearth) {
     add({

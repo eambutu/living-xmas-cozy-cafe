@@ -1,6 +1,6 @@
 "use client";
 
-import { defineRoom } from "@sdk";
+import { defineRoom, WallLightSwitch } from "@sdk";
 import { Interior } from "./Interior";
 import { Lounge } from "./Lounge";
 import { obstacles, seats } from "./layout";
@@ -9,6 +9,7 @@ function TavernRoom() {
   return (
     <>
       <Interior />
+      <WallLightSwitch position={[0.9, 1.84, -6.63]} />
       <Lounge />
     </>
   );

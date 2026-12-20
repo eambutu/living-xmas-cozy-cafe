@@ -58,6 +58,9 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
   try {
+    // Keep both visits at the same resolution so software WebGL renders
+    // enough frames to observe the brief overlap of the two flames.
+    await page.setViewportSize({ width: 900, height: 540 });
     await visit(page, worker.port);
     const world = page.getByTestId("world-canvas");
     const canvas = world.locator("canvas");
@@ -82,7 +85,9 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect.poll(sounds).toEqual(["noise", "noise", "noise"]);
     await page.screenshot({ path: "smoke-screenshots/candle-smoke.png" });
 
-    const stand = await project(page, [3.54, 1.63, 2.89]);
+    // At 900px the cocoa prompt can cover the handle. Aim at the brass base.
+    const brassBase = [3.54, 1.155, 2.89] as const;
+    const stand = await project(page, [...brassBase]);
     await canvas.hover({ position: stand });
     await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible();
     await canvas.click({ position: stand });
@@ -113,7 +118,6 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     const menu = page.getByRole("button", { name: "Menu", exact: true });
     await menu.click();
     await page.getByRole("switch", { name: "Notification chimes" }).click();
-    await page.setViewportSize({ width: 900, height: 540 });
     await page.reload();
     // Wait for the live room and the projected shortcut after reloading.
     await expect(page.getByTitle("Connected to PartyKit")).toBeVisible({ timeout: 15_000 });
@@ -143,8 +147,7 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect(peerWick).toHaveAccessibleName("Light candle");
     await peer.close();
     await expect(page.getByTestId("guest-count")).toHaveText("1 guest");
-    // At 900px the cocoa prompt can cover the handle. Aim at the brass base.
-    const returned = await project(page, [3.54, 1.155, 2.89]);
+    const returned = await project(page, [...brassBase]);
     await canvas.hover({ position: returned });
     await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible();
     await canvas.click({ position: returned });
