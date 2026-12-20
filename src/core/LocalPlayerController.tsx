@@ -109,11 +109,11 @@ export function LocalPlayerController() {
         if (trip.route || performance.now() > trip.expires) autoWalk.current = null;
       } else {
         const [x, , z] = target.position;
-        const others = Object.values(players).filter((p) => p.id !== player.id).map((p) => p.position);
         const end = trip.route?.[0] ?? player.position;
         const distance = Math.hypot(x - end[0], z - end[2]);
-        if (!trip.route || trip.floor !== floor || distance > (trip.route.length ? 1.9 : 1.45) ||
-            others.some(([px, , pz]) => Math.hypot(px - end[0], pz - end[2]) < 0.9)) {
+        // Recheck occupancy at arrival, or replan sooner if the guest moved.
+        if (!trip.route?.length || trip.floor !== floor || distance > 1.9 || distance < 0.9) {
+          const others = Object.values(players).filter((p) => p.id !== player.id).map((p) => p.position);
           trip.route = guestRoute(player.position, target.position, others, floor) ?? undefined;
           trip.floor = floor;
         }
