@@ -12,14 +12,14 @@ declare global {
 
 test.use({ viewport: { width: 1024, height: 576 } });
 
-async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) {
+async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byFire = !!connect) {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.routeWebSocket("**/parties/cozy-room-server/**", hearthRoom ?? (() => {}));
+  await page.routeWebSocket("**/parties/cozy-room-server/**", connect ?? (() => {}));
   await page.route("**/api/state/bar-counter/stats", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
@@ -53,10 +53,10 @@ async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) 
       trace.level = value;
       return target.call(this, value, at, timeConstant);
     };
-  }, { key: RELOAD_SNAPSHOT_KEY, position: hearthRoom ? [-4.17, 0, -2.7] : [1.97, 0, -1.3] });
+  }, { key: RELOAD_SNAPSHOT_KEY, position: byFire ? [-13.54, 0, -3.1] : [1.97, 0, -1.3] });
   await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  const prompt = page.getByRole("button", { name: hearthRoom ? "Add firewood" : /Sit$/ });
+  const prompt = page.getByRole("button", { name: byFire ? "Add firewood" : /Sit$/ });
   await expect(prompt).toBeVisible({ timeout: 20_000 });
   return {
     prompt,
@@ -72,7 +72,8 @@ async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) 
 
 test("the room shares a five-minute burn and cooldown while mute stays personal", async ({ page }) => {
   let now = Date.now();
-  let hearth = { stokedAt: now - 302_000, fromLevel: 1 };
+  // The previous log must be out even at the first toss's backdated start.
+  let hearth = { stokedAt: now - 303_000, fromLevel: 1 };
   let connection: WebSocketRoute;
   let requests = 0;
   function addLog(delay = 0) {
@@ -144,7 +145,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   await menu.click();
   await toggle.click();
   await menu.click();
-  const rack = await project(page, [-1.48, 0.66, -4.32]);
+  const rack = await project(page, [-12.54, 0.66, -4.68]);
   await page.getByTestId("world-canvas").locator("canvas").click({ position: rack });
   await expect.poll(() => requests).toBe(3);
   expect(hearth.stokedAt).toBe(now);
@@ -262,7 +263,7 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
   let socket: WebSocketRoute;
   const jun = {
     id: "jun", name: "Jun", color: "#387779", hatColor: "#b33732", joinedAt: 1,
-    position: [-3.17, 0, -2.7], rotationY: 0, heldItem: "Hot Cocoa", role: null,
+    position: [0.97, 0, -1.3], rotationY: 0, heldItem: "Hot Cocoa", role: null,
   };
   const send = (event: object) => socket.send(JSON.stringify(event));
   const update = (patch: object) => send({ type: "player_updated", player: { ...jun, ...patch } });
@@ -283,7 +284,7 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
     socket = connection;
     send({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} });
     saucer();
-  });
+  }, false);
   await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
   expect(await levels()).toEqual([]);
   await page.keyboard.press("Shift");
@@ -296,9 +297,9 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
   await page.evaluate(() => {
     Object.defineProperty(AudioContext.prototype, "currentTime", { value: 2 });
   });
-  update({ position: [6, 0, -2.7] });
+  update({ position: [-10, 0, -1.3] });
   saucer();
-  update({ position: [1.83, 0, -2.7] });
+  update({ position: [-4.03, 0, -1.3] });
   saucer();
   await expect.poll(levels).toHaveLength(8);
   expect((await levels())[4] / near).toBeCloseTo((3 / 8) ** 2);
@@ -328,7 +329,7 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
   await expect.poll(trace).toMatchObject({ loops: 2 });
   // A customer across the room can still have a drink poured at the nearby counter.
   const ticket = { id: "queued", source: "bar-counter", item: "Espresso" };
-  const customer = { position: [6, 0, -2.7], heldItem: null };
+  const customer = { position: [-10, 0, -1.3], heldItem: null };
   update({ ...customer, name: "Waiting", order: { ...ticket, phase: "queued" } });
   await expect(label).toHaveCount(0);
   update({ ...customer, order: { ...ticket, phase: "preparing" } });
@@ -336,7 +337,7 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
 
   for (const activity of ["laptop", "journal", "book"]) {
     const before = await trace();
-    update({ activity, seatId: "reading-center", heldItem: null });
+    update({ activity, seatId: "east-left", heldItem: null });
     await expect.poll(async () => (await trace()).bursts, { timeout: 15_000 }).toBeGreaterThan(before.bursts);
     if (activity === "laptop") expect((await trace()).tones).toBeGreaterThan(before.tones);
   }

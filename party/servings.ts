@@ -1,4 +1,5 @@
-import { sideSlots } from "../src/content/rooms/tavern/workspaces";
+import surfaces from "../src/content/rooms/tavern/surfaces.json";
+import { gapSpots, sideSlots } from "../src/content/rooms/tavern/workspaces";
 import type { Activity, Order, PlayerState } from "./protocol";
 
 // Profiles may still carry legacy props. Only actual café recipes may
@@ -55,14 +56,17 @@ export function initialSettings(): Settings {
     "window-0": { id: "latte", item: "Matcha Latte" },
     "window-1": { id: "cider", item: "Mulled Cider" },
   };
-  for (const side of ["west", "east"]) {
+  for (const { id: side } of surfaces.tables) {
     settings[side + "-left"] = { id: "cocoa", item: "Hot Cocoa" };
     settings[side + "-right"] = { id: "croissant", item: "Butter Croissant" };
     settings[side + "-front"] = null;
+    settings[side + "-back"] = null;
   }
-  for (const center of Object.keys(settings)) {
-    for (const slot of sideSlots(center, settings)) settings[slot] ??= null;
-  }
+  for (const slot of Object.keys(places)) settings[slot] ??= null;
+  settings["oak-back-0"] = { id: "shared-scone", item: "Matcha Scone" };
+  settings["oak-front-2"] = { id: "shared-coffee", item: "Espresso" };
+  settings["fireside-left"] = { id: "fireside-cocoa", item: "Hot Cocoa" };
+  settings["tea-right"] = { id: "roll", item: "Cinnamon Roll" };
   for (const slot of traySlots) settings[slot] = null;
   return settings;
 }
@@ -76,16 +80,33 @@ export function readyOrder(order?: Order | null) {
   return order?.source === "bar-counter" && !order.direct && order.phase === "ready" && menu.has(order.item) ? order : null;
 }
 
-// The client checks the exact plate. Use the furniture footprint here
-// with a little slack for throttled movement and rotating table layouts.
+// Use the same anchors as the renderer. Check each window and oak place
+// separately so a guest at one end cannot take a plate at the other.
+const places: Record<string, { x: number; z: number }> = { ...gapSpots };
+surfaces.windowSeats.forEach((x, i) => {
+  places["window-" + i] = { x, z: surfaces.ledge.z };
+});
+surfaces.places.forEach((dx, i) => {
+  const { x, z } = surfaces.communal;
+  places["oak-front-" + i] = { x: x + dx, z: z + 0.51 };
+  places["oak-back-" + i] = { x: x + dx, z: z - 0.51 };
+});
+for (const side of ["left", "right"]) {
+  places["tea-" + side] = surfaces.teaTable;
+  places["fireside-" + side] = surfaces.hearthTable;
+}
+
 function withinReach(player: PlayerState, slot: string) {
   const [x, , z] = player.position;
   if (traySlots.includes(slot)) return Math.hypot(x - 3.94, z + 3.7) <= 3.85;
-  if (slot.startsWith("east-")) return Math.hypot(x - 2.72, z - 2.73) <= 2.7;
-  if (slot.startsWith("west-")) return Math.hypot(x + 4.35, z - 4.25) <= 2.7;
-  if (slot.startsWith("coffee-")) return Math.hypot(x + 4.47, z - 1.4) <= 3.05;
-  if (slot.startsWith("window-")) return Math.hypot(x + 5.21, z + 5.78) <= 2.9;
-  return false;
+  for (const table of surfaces.tables) {
+    if (slot.startsWith(table.id + "-")) return Math.hypot(x - table.x, z - table.z) <= 2.7;
+  }
+  if (slot.startsWith("coffee-")) return Math.hypot(x - surfaces.coffeeTable.x, z - surfaces.coffeeTable.z) <= 3.05;
+  const place = places[slot];
+  if (!place) return false;
+  const reach = place === surfaces.teaTable || place === surfaces.hearthTable ? 3.05 : 2.2;
+  return Math.hypot(x - place.x, z - place.z) <= reach;
 }
 
 export function needsWorkspace(activity?: Activity | null) {
@@ -107,8 +128,8 @@ export function prepareActivity(settings: Settings, player: PlayerState, activit
   if (!needsWorkspace(activity) || !Object.hasOwn(settings, from)) return { settings };
   // Only center settings have adjacent coasters. Tray and side slots
   // cannot be reserved as a workspace, even when empty.
-  const sides = sideSlots(from, settings);
-  if (!sides.length || !withinReach(player, from)) return;
+  const sides = sideSlots.get(from);
+  if (!sides?.length || !withinReach(player, from)) return;
   const dish = settings[from];
   if (!dish) return { settings };
   const to = sides.find((slot) => settings[slot] === null);

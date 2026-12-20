@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { tables } from "../src/content/rooms/tavern/layout";
+import { initialCandles } from "../party/candles";
+import { initialSettings, transfer } from "../party/servings";
+import { communal, servingSpots, tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
 import { interactionTargets, portalAccess } from "../src/core/interactions";
@@ -186,8 +188,46 @@ test("a long frame cannot cut across a rounded furniture corner", () => {
 
 test("a guest touching Cinnamon's cushion can walk away toward the bar", () => {
   const angle = Math.PI / 8;
-  const contact: Vec3 = [-2.3 + 0.99 * Math.cos(angle), 0, -0.45 + 0.99 * Math.sin(angle)];
+  const [x, , z] = items.find((item) => item.slug === "cafe-cat")!.position;
+  const contact: Vec3 = [x + 0.99 * Math.cos(angle), 0, z + 0.99 * Math.sin(angle)];
   expect(canStand(contact, floor)).toBe(true);
   const stool = floor.seats.find((seat) => seat.id === "bar-counter.stool-0")!;
   expect(seatRoute(contact, stool, floor)).not.toBeNull();
+});
+
+test("every shared setting accepts a serving from a reachable spot and rejects distant guests", () => {
+  const settings = initialSettings();
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: null, position: tavern.spawnPosition, rotationY: 0,
+    color: "#333333", hatColor: "#333333", heldItem: "Hot Cocoa", joinedAt: 0,
+  };
+  const shared = floor.seats.filter((seat) => seat.id.startsWith("oak-") || seat.id.startsWith("window-"));
+  expect(shared).toHaveLength(13);
+  for (const seat of shared) {
+    const slot = seat.id;
+    const [x, , z] = servingSpots[slot];
+    expect(Math.hypot(x - seat.x, z - seat.z)).toBeLessThan(1.85);
+    expect(settings).toHaveProperty(slot);
+    const action = { type: "set_down", slot } as const;
+    const cleared = { ...settings, [slot]: null };
+    expect(transfer(action, cleared, player)).toBeUndefined();
+    expect(transfer(action, cleared, { ...player, position: [seat.x, 0, seat.z] })?.heldItem).toBeNull();
+  }
+});
+
+test("each communal candle owns E from both aisles beyond the chair backs", () => {
+  const settings = initialSettings();
+  for (const side of [-1, 1]) {
+    for (const [wick, dx] of [["oak-left", -1.56], ["oak-center", 0], ["oak-right", 1.56]] as const) {
+      const position: Vec3 = [communal.x + dx, 0, communal.z + side * 2.8];
+      expect(canStand(position, floor)).toBe(true);
+      const player: PlayerState = {
+        id: "pip", name: "Pip", role: null, position, rotationY: 0,
+        color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+      };
+      const portals = portalAccess(floor, position, tavern.portals ?? [], ALL_ROOMS);
+      const { primary } = interactionTargets(player, {}, floor, portals, items, false, settings, false, initialCandles, true);
+      expect(primary).toMatchObject({ kind: "candle", wick, action: { kind: "blow", id: wick } });
+    }
+  }
 });

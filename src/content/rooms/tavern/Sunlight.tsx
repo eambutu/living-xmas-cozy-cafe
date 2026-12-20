@@ -4,6 +4,8 @@ import { AdditiveBlending, type MeshBasicMaterial } from "three";
 import { paint, usePainting } from "./model";
 import { OverheadPower, useCafeStyle } from "./style";
 
+import { bay } from "./layout";
+
 function curtains() {
   return paint(768, 512, (c) => {
     for (let x = 0; x < 768; x++) {
@@ -62,18 +64,18 @@ export function Sunlight() {
   return (
     <group>
       {morning && (
-        <mesh position={[-4.65, 3.15, -6.58]}>
-          <planeGeometry args={[5.66, 4.02]} />
+        <mesh position={[bay.x, 3.15, -6.58]}>
+          <planeGeometry args={[bay.width - 0.14, 4.02]} />
           <meshBasicMaterial map={voile} opacity={0.38} transparent depthWrite={false} />
         </mesh>
       )}
-      <mesh position={[-1.33, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
-        <planeGeometry args={[13.1, 10.34]} />
+      <mesh position={[bay.x + 4.8, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
+        <planeGeometry args={[20, 10.34]} />
         <meshBasicMaterial ref={raysMaterial} map={shafts} color={morning ? "#ffffff" : "#527fff"}
           transparent depthWrite={false} blending={AdditiveBlending} />
       </mesh>
-      <mesh position={[-1.3, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[13.1, 10]} />
+      <mesh position={[bay.x + 4.8, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[20, 10]} />
         <meshBasicMaterial ref={panesMaterial} map={panes} color={morning ? "#ffffff" : "#497bff"}
           transparent depthWrite={false} blending={AdditiveBlending} />
       </mesh>

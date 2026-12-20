@@ -1,38 +1,42 @@
 import type { Footprint, Seat, Vec3 } from "@sdk";
-import { BistroChair, WindowStool } from "./Seating";
+import surfaces from "./surfaces.json";
+import { gapSpots } from "./workspaces";
+import { BistroChair, FloorCushion, WindowStool } from "./Seating";
 
 // The same axes place the instanced scenery, cushions and collision shapes.
+export const { tables, coffeeTable, hearthTable, teaTable, ledge, communal, places } = surfaces;
+export const bay = { x: ledge.x, left: -11.05, right: -1.75, width: 9.3 };
 export const sofas = [
-  { id: "reading", x: -5.32, z: -1.07, rotationY: 0.165, count: 3, cushionWidth: 1.45, viewAngle: 0 },
-  { id: "hearth", x: 6.54, z: 2.73, rotationY: -1.71, count: 2, cushionWidth: 1.58, viewAngle: -0.53 },
+  { id: "reading", table: coffeeTable, x: -12.13, z: 6.28, rotationY: 0, count: 3, cushionWidth: 1.45, viewAngle: 0.21 },
+  { id: "corner", table: coffeeTable, x: -15.09, z: 8.98, rotationY: Math.PI / 2, count: 2, cushionWidth: 1.49, viewAngle: 0.65 },
+  { id: "hearth", table: tables[1], x: 6.54, z: 2.73, rotationY: -1.71, count: 2, cushionWidth: 1.58, viewAngle: -0.53 },
+  { id: "fireside", table: hearthTable, x: -15.12, z: -1.38, rotationY: 1.91, count: 1, cushionWidth: 1.25, viewAngle: 0.68 },
+  { id: "embers", table: hearthTable, x: -10.69, z: -1.27, rotationY: -1.95, count: 1, cushionWidth: 1.25, viewAngle: -0.28 },
+  { id: "tea", table: teaTable, x: 4, z: 6.92, rotationY: 0, count: 2, cushionWidth: 1.52, viewAngle: -0.15 },
 ].map(({ count, ...sofa }) => ({
   ...sofa,
-  width: count * sofa.cushionWidth + 0.64, // two armrests
+  width: count * sofa.cushionWidth + 0.64,
   depth: 1.5,
   cushions: Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * sofa.cushionWidth),
 }));
-export const tables = [
-  { id: "west", x: -4.35, z: 4.25, rotationY: -0.23 },
-  { id: "east", x: 2.72, z: 2.73, rotationY: 0.57 },
-];
 export const chairOffset = 1.57;
-export const coffeeTable = { x: -4.47, z: 1.4, rotationY: 0.165 };
-// Styles are personal. A raised alcove gives the library, ficus and hearth
-// the same physical boundary, even when two guests see different decor.
-export const alcove = { x: -2.48, z: -5.02, rotationY: 0.08, width: 2.46, depth: 1.62 };
-export const tree = { x: -6.78, z: -3.09, radius: 0.94 };
+// The style-specific library, ficus and fireplace share a raised footprint.
+export const alcove = { x: -13.54, z: -5.38, rotationY: 0.08, width: 2.46, depth: 1.62 };
+export const tree = { x: -14.94, z: 3.34, radius: 0.94 };
+export const bookcase = { x: -15.56, z: 6.05, width: 1.84, depth: 0.72, rotationY: Math.PI / 2 };
 export const cornerPlant = { x: 6.92, z: 0.25, radius: 0.52 };
-export const ledge = { x: -5.61, z: -5.781, width: 3.52, depth: 0.917 };
-export const windowStools = [-5.92, -4.51].map((x, i) => ({
+export const windowStools = surfaces.windowSeats.map((x, i) => ({
   Component: WindowStool,
   lookTarget: [x, 1.18, ledge.z] as Vec3,
-  id: "window-" + i, x, z: -4.63, height: 0.8, rotationY: Math.PI, viewAngle: 0.69,
+  id: "window-" + i, x, z: -4.71, height: 0.8, rotationY: Math.PI, viewAngle: 0.36,
 }));
 export const plants = [
-  { x: -7.28, z: 2.14, scale: 0.88, color: "#fff0cb" },
+  { x: -15.61, z: -5.86, scale: 1.16, color: "#fff0cb" },
   { x: 0.615, z: -6.21, scale: 0.55, color: "#b9663c" },
+  { x: 6.93, z: 7.45, scale: 1.55, color: "#bc673f" },
+  { x: -9.21, z: 5.8, scale: 0.98, color: "#e5b373" },
 ];
-export const pillars = [-7.85, -1.5, 0.7, 7.82];
+export const pillars = [-16.22, -11.25, -1.5, 0.7, 7.82];
 
 export function origin({ x, z }: { x: number; z: number }): Vec3 {
   return [x, 0, z];
@@ -57,11 +61,41 @@ for (const table of tables) {
 }
 spot("coffee-left", offset(coffeeTable, -0.83, 0.12), 0.728);
 spot("coffee-right", offset(coffeeTable, 0.89, -0.11), 0.728);
-windowStools.forEach(({ id, x }, i) => {
-  spot(id, { x, z: ledge.z }, 1.18);
-  const next = windowStools[i + 1];
-  if (next) spot("window-gap-" + i, { x: (x + next.x) / 2, z: ledge.z }, 1.18);
-});
+windowStools.forEach(({ id, x }) => spot(id, { x, z: ledge.z }, 1.18));
+for (const [id, point] of Object.entries(gapSpots)) spot(id, point, point.height);
+
+for (const [id, table] of [["fireside", hearthTable], ["tea", teaTable]] as const) {
+  const front = table === teaTable ? -0.24 : 0;
+  spot(id + "-left", offset(table, -0.88, front), 0.728);
+  spot(id + "-right", offset(table, 0.88, front), 0.728);
+}
+const cushions = [hearthTable, teaTable].flatMap((table, i) =>
+  [-1, 1].map((side) => ({
+    id: (i ? "tea" : "fireside") + (side < 0 ? "-mat-left" : "-mat-right"),
+    ...offset(table, side * 0.79, 1.32),
+    height: 0.34,
+    rotationY: table.rotationY + Math.PI + side * 0.16,
+    viewAngle: i ? -0.45 : 0.5,
+    Component: FloorCushion,
+    lookTarget: [table.x, 0.728, table.z] as Vec3,
+  })),
+);
+
+const sharedChairs = [-1, 1].flatMap((side) =>
+  places.map((dx, i) => {
+    const id = "oak-" + (side < 0 ? "back-" : "front-") + i;
+    const x = communal.x + dx;
+    spot(id, { x, z: communal.z + side * 0.51 }, 1.05);
+    return {
+      id, x, z: communal.z + side * 1.51,
+      height: 0.8,
+      rotationY: side < 0 ? 0 : Math.PI,
+      Component: BistroChair,
+      lookTarget: [x, 1.05, communal.z] as Vec3,
+      viewAngle: -Math.sign(dx) * 0.41,
+    };
+  }),
+);
 
 const chairs = tables.flatMap((table) =>
   [-1, 1].map((side) => ({
@@ -78,14 +112,14 @@ const chairs = tables.flatMap((table) =>
 export const seats: Seat[] = [
   ...windowStools,
   ...chairs,
+  ...sharedChairs,
+  ...cushions,
   ...sofas.flatMap((sofa) =>
     sofa.cushions.map((x) => ({
       id: sofa.id + (x === 0 ? "-center" : x < 0 ? "-left" : "-right"),
       ...offset(sofa, x, 0.32),
       height: 0.64,
-      lookTarget: (sofa.id === "reading"
-        ? [coffeeTable.x, 0.728, coffeeTable.z]
-        : [tables[1].x, 1.05, tables[1].z]) as Vec3,
+      lookTarget: [sofa.table.x, sofa.table === tables[1] ? 1.05 : 0.728, sofa.table.z] as Vec3,
       rotationY: sofa.rotationY - Math.sign(x) * 0.15,
       backrest: {
         width: sofa.cushionWidth, height: 0.97, depth: 0.419, setback: 0.703,
@@ -99,8 +133,11 @@ export const seats: Seat[] = [
 export const obstacles: Footprint[] = [
   ...sofas,
   ...tables.map((table) => ({ ...table, radius: 1.02 })),
-  ...chairs.map((chair) => ({ ...chair, radius: 0.42 })),
-  { ...coffeeTable, width: 2.56, depth: 1.08 },
+  ...[...chairs, ...sharedChairs].map((chair) => ({ ...chair, radius: 0.42 })),
+  ...cushions.map((seat) => ({ ...seat, radius: 0.54 })),
+  ...[coffeeTable, hearthTable, teaTable].map((table) => ({ ...table, width: 2.56, depth: 1.08 })),
+  communal,
+  bookcase,
   alcove,
   tree,
   cornerPlant,

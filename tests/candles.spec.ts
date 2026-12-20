@@ -15,13 +15,22 @@ test("concurrent candle actions preserve other wicks and only the holder can ret
   expect(changeCandles(both, "pip", { kind: "light", id: "east" }).out).toEqual(["west"]);
 });
 
+test("the lighter holder can relight one communal wick without changing the others", () => {
+  const taken = changeCandles(initialCandles, "pip", { kind: "take" });
+  const wicks = ["oak-left", "oak-center", "oak-right"] as const;
+  const dark = wicks.reduce((state, id) => changeCandles(state, "jun", { kind: "blow", id }), taken);
+  expect(dark.out).toEqual(wicks);
+  const relit = changeCandles(dark, "pip", { kind: "light", id: "oak-center" });
+  expect(relit.out).toEqual(["oak-left", "oak-right"]);
+});
+
 async function visit(page: Page, port: number, guest = false) {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await connectToParty(page, port);
   await page.addInitScript(({ key, guest }) => {
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position: guest ? [3.55, 0, 4.15] : [1.5, 0, 1.21],
+      roomSlug: "tavern", position: guest ? [3.55, 0, 4.15] : [1.75, 0, 1.22],
       rotationY: 0, name: guest ? "Jun" : "Maple", color: "#387779",
       hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
     }));
@@ -76,7 +85,9 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect.poll(sounds).toEqual(["noise", "noise", "noise"]);
     await page.screenshot({ path: "smoke-screenshots/candle-smoke.png" });
 
-    const stand = await project(page, [3.54, 1.63, 2.89]);
+    // At 900px the cocoa prompt can cover the handle. Aim at the brass base.
+    const brassBase = [3.54, 1.155, 2.89] as const;
+    const stand = await project(page, [...brassBase]);
     await canvas.hover({ position: stand });
     await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible();
     await canvas.click({ position: stand });
@@ -136,7 +147,7 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect(peerWick).toHaveAccessibleName("Light candle");
     await peer.close();
     await expect(page.getByTestId("guest-count")).toHaveText("1 guest");
-    const returned = await project(page, [3.54, 1.63, 2.89]);
+    const returned = await project(page, [...brassBase]);
     await canvas.hover({ position: returned });
     await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible();
     await canvas.click({ position: returned });

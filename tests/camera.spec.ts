@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
+import { ALL_ROOMS } from "../src/core/generated-content";
 import { seats } from "../src/content/rooms/tavern/layout";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld, project } from "./world";
 
+const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const table = seats.find((seat) => seat.id === "east-right")!.lookTarget!;
 test.use({ viewport: { width: 960, height: 540 } });
 
@@ -82,7 +84,8 @@ test("sit and stand ease the table into and out of frame, and both guests see th
     await page.waitForFunction((frames) => (frames.at(-1)?.pitch ?? 0) > 0.25, samples);
     const glance = await samples.evaluate((frames) => frames.splice(0));
     expect(glance.some((f) => f.yaw > 0.15 && f.yaw < 0.67)).toBe(true);
-    expect(glance.every((f) => Math.abs(f.eye) <= 6.801 && Math.abs(f.yaw) <= 40 * Math.PI / 180 &&
+    expect(glance.every((f) => f.eye >= tavern.bounds.minX - 0.001 && f.eye <= tavern.bounds.maxX + 0.001 &&
+      Math.abs(f.yaw) <= 40 * Math.PI / 180 &&
       Math.abs(f.pitch) <= Math.PI / 12)).toBe(true);
     await page.getByRole("button", { name: /Stand up/ }).click();
     await page.waitForFunction(([x, y, z]) => {
