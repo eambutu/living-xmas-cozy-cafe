@@ -154,3 +154,21 @@ test("create and pin once, then edit and remove only the alert label", async () 
     ["issues/5/labels/factory%3Aalert", "DELETE"],
   ]);
 });
+
+test("history lookup preserves recent jobs and finds older green PR heads after rechecks", async () => {
+  const recheck = { ...bad, id: 3, event: "pull_request", head_sha: "abc" };
+  const old = { ...run, created_at: ago(2000), updated_at: ago(1990), jobs: undefined };
+  const api = async path => {
+    if (path.startsWith("pulls?state=open")) return [{ state: "open", created_at: ago(3000), head: { sha: "abc" }, number: 1 }];
+    if (path.startsWith("pulls")) return [];
+    if (path.includes("branch=main")) return { workflow_runs: [{ ...bad }, old] };
+    if (path.includes("head_sha=")) return { workflow_runs: [{ ...recheck }, { ...old, id: 4, event: "pull_request", head_sha: "abc" }] };
+    if (path.startsWith("actions/workflows")) return { workflow_runs: [{ ...bad }, { ...recheck }] };
+    if (path.startsWith("actions/artifacts")) return { artifacts: [] };
+    return { jobs: run.jobs.slice(0, 2) };
+  };
+  const { report } = await collect(api, now, {}, 10);
+  assert.deepEqual(report.stuckPrs, []);
+  assert.equal(report.windows["24h"].queueMinutes.samples, 4);
+  assert.equal(report.windows["24h"].smokeMinutes.samples, 2);
+});

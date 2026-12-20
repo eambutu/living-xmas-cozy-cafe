@@ -259,17 +259,17 @@ export async function collect(api, now, cache, budget) {
   const byId = new Map(recent.map((r) => [r.id, r]));
   if (!recent.some((r) => mainPush(r) && green(r))) {
     for (const run of await list(api, `${workflow}?branch=main&event=push`, "workflow_runs", green))
-      byId.set(run.id, run);
+      if (!byId.has(run.id)) byId.set(run.id, run);
   }
   for (const pr of pulls.filter((p) => oldOpen(p, now))) {
-    if (recent.some((r) => r.event === "pull_request" && r.head_sha === pr.head.sha)) continue;
+    if (recent.some((r) => r.event === "pull_request" && r.head_sha === pr.head.sha && green(r))) continue;
     for (const r of await list(
       api,
       `${workflow}?event=pull_request&head_sha=${pr.head.sha}`,
       "workflow_runs",
       green,
     ))
-      byId.set(r.id, r);
+      if (!byId.has(r.id)) byId.set(r.id, r);
   }
   const artifacts = new Map();
   if (budget && recent.length) {
