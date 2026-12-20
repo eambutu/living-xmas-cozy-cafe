@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
 import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
@@ -166,6 +167,37 @@ test("the inspection shortcut cycles a nearby hologram", async ({ page }) => {
   await page.screenshot({ path: "smoke-screenshots/basement-diorama.png" });
   await page.keyboard.press("e");
   await page.waitForFunction(() => !!window.cafeScene.getObjectByName("hologram:Live Activity"));
+});
+
+test("rapid console replies stay local after the first room celebration", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const url = "ws://127.0.0.1:" + worker.port + "/parties/cozy-room-server/basement";
+  const operator = new WebSocket(url);
+  const peer = new WebSocket(url);
+  const replies: string[][] = [[], []];
+  try {
+    await Promise.all([operator, peer].map(async (socket, i) => {
+      socket.addEventListener("message", event => {
+        const frame = JSON.parse(event.data);
+        if (frame.type === "ns_event") replies[i].push(frame.payload);
+      });
+      await once(socket, "open");
+      socket.send(JSON.stringify({ type: "join", name: i ? "Guest" : "Maple" }));
+    }));
+    for (const payload of ["ship", "coffee", "meow"]) {
+      operator.send(JSON.stringify({ type: "ns_event", namespace: "devin-console", event: "celebrate", payload }));
+    }
+    // An unrelated event marks the end of the sequence on both sockets.
+    operator.send(JSON.stringify({ type: "ns_event", namespace: "test", event: "marker", payload: "end" }));
+    await expect.poll(() => replies).toEqual([["ship", "coffee", "meow", "end"], ["ship", "end"]]);
+  } finally {
+    operator.close();
+    peer.close();
+    await worker.stop();
+  }
 });
 
 test("vault fades for both the switch operator and a later arrival", async ({ page, context }) => {
