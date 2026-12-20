@@ -397,7 +397,9 @@ function WorldSession({ children, fireplace, disabledSlugs, allRooms, allInterac
   const candles = activeRoom.slug === "tavern"
     ? (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles
     : undefined;
-  const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
+  const [interaction, setInteraction] = useState<string | null>(null);
+  // Hide a just-disabled overlay in the same render, before the effect below clears it.
+  const activeInteractableSlug = interaction && disabledSlugs.has(interaction) ? null : interaction;
   const [selection, setSelection] = useState<string | Station>();
   const overlaySection = typeof selection === "string" ? selection : selection?.section;
   const overlayStationId = typeof selection === "object" ? selection.id : undefined;
