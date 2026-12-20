@@ -80,7 +80,7 @@ export function interactionTargets(
   const guests = Object.values(others);
   if (overheadLightsOn !== undefined) {
     // Rank the wall plate by its footprint, alongside the entrance portal.
-    const position: Vec3 = [0.75, 1.84, -6.63];
+    const position: Vec3 = [1, 1.84, -6.63];
     const distance = Math.hypot(x - position[0], z - position[2]);
     add({
       kind: "light-switch", id: "light-switch", position, on: overheadLightsOn,
