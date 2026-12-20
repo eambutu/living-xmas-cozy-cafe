@@ -135,8 +135,9 @@ test("click a distant stool, sip cocoa and stand with Space while E belongs to t
   await expect(stand.locator("kbd")).toHaveText("Space");
   await expect(world.getByRole("button", { name: "Set down Hot Cocoa" })).toHaveAttribute("aria-keyshortcuts", "E");
   await page.screenshot({ path: "smoke-screenshots/seated-cocoa.png" });
-  await sip.click();
+  await sip.press("Space");
   await expect(sip).toHaveAccessibleName(/2 sips left/);
+  await expect(stand).toBeVisible();
 
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();

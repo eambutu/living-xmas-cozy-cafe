@@ -103,8 +103,9 @@ export function PlayerActions() {
         if (isPrimary !== (key === "e")) return;
         action.click();
       } else if (key === " " && seatId) {
-        // Leave Space to range inputs and the room, character and emote menus.
-        if (e.target instanceof HTMLInputElement || document.querySelector('button[aria-expanded="true"]')) return;
+        // Space activates the focused button, including Sip and Stand up.
+        if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
+        if (document.querySelector('button[aria-expanded="true"]')) return;
         stand();
       } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "f" && item) taste(item);
