@@ -9,28 +9,32 @@ declare global {
     cafeCamera: Camera;
     cafeScene: Scene;
     cafeWatchers?: Map<string, { check: RenderWatcher; matched: boolean }>;
-    cafePartyWelcomed?: boolean;
+    cafePartyWelcomed?: string;
   }
 }
 
 // Point only the room connection at this test's isolated PartyServer.
 export function connectToParty(page: Page, port: number) {
   return page.addInitScript((port) => {
+    let roomGeneration = 0;
     window.WebSocket = class extends WebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         const target = new URL(url);
         const isParty = target.pathname.startsWith("/parties/");
+        const isRoom = target.pathname.startsWith("/parties/cozy-room-server/");
         if (isParty) {
           target.protocol = "ws:";
           target.host = "127.0.0.1:" + port;
-          window.cafePartyWelcomed = false;
         }
         super(target, protocols);
-        if (isParty) {
+        // The directory connects after the room welcome; it must not reset readiness.
+        if (isRoom) {
+          const generation = ++roomGeneration;
+          window.cafePartyWelcomed = undefined;
           this.addEventListener("message", (event) => {
             try {
-              if (JSON.parse(String(event.data))?.type === "welcome") {
-                window.cafePartyWelcomed = true;
+              if (generation === roomGeneration && JSON.parse(String(event.data))?.type === "welcome") {
+                window.cafePartyWelcomed = target.pathname.split("/")[3];
               }
             } catch { /* ignore non-JSON frames */ }
           });
@@ -128,9 +132,9 @@ export async function watchRender(
 }
 
 // Wait for PartyKit connection and the initial welcome snapshot to be applied.
-export async function waitForParty(page: Page, timeout = 15_000) {
+export async function waitForParty(page: Page, room = "tavern", timeout = 15_000) {
   await expect(page.getByTitle("Connected to PartyKit")).toBeVisible({ timeout });
-  await page.waitForFunction(() => window.cafePartyWelcomed === true, undefined, { timeout });
+  await page.waitForFunction((slug) => window.cafePartyWelcomed === slug, room, { timeout });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 }
 
