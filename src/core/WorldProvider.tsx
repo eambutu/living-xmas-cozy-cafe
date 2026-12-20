@@ -1030,8 +1030,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const order = selfPlayer.order;
   const counter = roomInteractables.find((item) => item.slug === order?.source);
   useEffect(() => {
-    if (order && disabledSlugs.has(order.source)) updateProfile({ order: null });
-  }, [disabledSlugs, order, updateProfile]);
+    if (!order || !disabledSlugs.has(order.source)) return;
+    // The room refuses cancellation during preparation. Wait for its ready update.
+    if (connected && order.source === sharedCounter && order.phase === "preparing") return;
+    updateProfile({ order: null });
+  }, [connected, disabledSlugs, order, updateProfile]);
 
   const canCollect = !!(
     counter && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
