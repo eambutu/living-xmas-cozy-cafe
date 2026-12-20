@@ -13,7 +13,7 @@ import type {
   SpatialChatMessage,
   Vec3,
 } from "./protocol";
-import { headLook } from "./protocol";
+import { headLook, LOOK_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
@@ -148,7 +148,12 @@ export class CozyRoomServer extends Server<Env> {
   private roomState = new Map<string, Record<string, unknown>>();
   private nextEmoteAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
-  private eventWindow = new Map<string, { count: number; wicks: number; resetAt: number }>();
+  private eventWindow = new Map<string, {
+    count: number;
+    wicks: number;
+    resetAt: number;
+    lookTimer?: ReturnType<typeof setTimeout>;
+  }>();
 
   private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
@@ -241,12 +246,22 @@ export class CozyRoomServer extends Server<Env> {
     }
   }
 
+  private windowFor(connId: string) {
+    let entry = this.eventWindow.get(connId);
+    if (!entry) {
+      entry = { count: 0, wicks: 0, resetAt: 0 };
+      this.eventWindow.set(connId, entry);
+    }
+    return entry;
+  }
+
   private checkEventRateLimit(connId: string, wick = false): boolean {
     const now = Date.now();
-    let entry = this.eventWindow.get(connId);
-    if (!entry || now > entry.resetAt) {
-      entry = { count: 0, wicks: 0, resetAt: now + 1000 };
-      this.eventWindow.set(connId, entry);
+    const entry = this.windowFor(connId);
+    if (now > entry.resetAt) {
+      entry.count = 0;
+      entry.wicks = 0;
+      entry.resetAt = now + 1000;
     }
     if (entry.count >= 20) return false;
     if (wick) {
@@ -333,6 +348,7 @@ export class CozyRoomServer extends Server<Env> {
     }
     this.nextEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
+    clearTimeout(this.eventWindow.get(conn.id)?.lookTimer);
     this.eventWindow.delete(conn.id);
   }
 
@@ -401,11 +417,19 @@ export class CozyRoomServer extends Server<Env> {
 
       case "look": {
         const player = this.players.get(sender.id);
-        if (!player || !Number.isFinite(msg.headYaw) || !Number.isFinite(msg.headPitch) ||
-            !this.checkEventRateLimit(sender.id)) return;
-        const look = headLook(msg.headYaw, msg.headPitch);
-        Object.assign(player, look);
-        this.broadcastMessage({ type: "look", id: sender.id, ...look }, [sender.id]);
+        if (!player || !Number.isFinite(msg.headYaw) || !Number.isFinite(msg.headPitch)) return;
+        Object.assign(player, headLook(msg.headYaw, msg.headPitch));
+        // Coalesce bursts independently of room actions. Always relay the
+        // latest pose, including a final return to neutral.
+        const entry = this.windowFor(sender.id);
+        if (entry.lookTimer !== undefined) return;
+        entry.lookTimer = setTimeout(() => {
+          entry.lookTimer = undefined;
+          const current = this.players.get(sender.id);
+          if (current?.headYaw === undefined || current.headPitch === undefined) return;
+          const { id, headYaw, headPitch } = current;
+          this.broadcastMessage({ type: "look", id, headYaw, headPitch }, [id]);
+        }, LOOK_INTERVAL_MS);
         break;
       }
 

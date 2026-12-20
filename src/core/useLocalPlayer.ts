@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClientMessage, PlayerState, ProfilePatch, Vec3 } from "../../party/protocol";
-import { headLook } from "../../party/protocol";
+import { headLook, LOOK_INTERVAL_MS } from "../../party/protocol";
 import type { Consumable, InteractableDefinition, Seat } from "@/sdk/types";
 import { canStand, restorePosition, type Floor } from "./floor";
 import { saveReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
@@ -109,7 +109,7 @@ export function useLocalPlayer(
   // neutral) is sent even when the pointer stops inside the throttle window.
   const lookAround = useCallback((yaw: number, pitch: number) => {
     const now = performance.now();
-    if (now - lastLookSent.current < 100) return;
+    if (now - lastLookSent.current < LOOK_INTERVAL_MS) return;
     const look = headLook(yaw, pitch);
     const { headYaw = 0, headPitch = 0 } = current.current;
     if (look.headYaw === headYaw && look.headPitch === headPitch) return;
