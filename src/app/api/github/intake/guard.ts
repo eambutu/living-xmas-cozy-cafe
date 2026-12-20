@@ -28,14 +28,15 @@ export function retryAfter(headers: Headers) {
 const plainText = /^[\p{L}\p{M}\p{N} .,!?'"’“”():;&–—-]+$/u;
 const link = /[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
 const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now)\b/i;
-const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|reveal|secrets?|credentials?|api keys?|tokens?|execute|run (?:a |this )?(?:command|script|shell)|act as|you are now)\b/i;
+const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|credentials?|api keys?|access tokens?|execute|run (?:a |this )?(?:command|script|shell)|act as|you are now)\b/i;
+const disclosure = /\b(?:show|reveal|print|read|dump|send|expose|list|share|return)\b.*\b(?:secrets?|tokens?|environment variables?)\b/i;
 
 function plain(value: unknown, min: number, max: number) {
   if (typeof value !== "string" || value.length > max) return;
   const text = value.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
   if (text.length < min || text.length > max || !plainText.test(text) || !/\p{L}/u.test(text)) return;
   const folded = text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ");
-  if (unsafeVisitorText(text) || link.test(text) || spam.test(folded) || injection.test(folded)) return;
+  if (unsafeVisitorText(text) || link.test(text) || spam.test(folded) || injection.test(folded) || disclosure.test(folded)) return;
   return text;
 }
 
