@@ -1,15 +1,18 @@
 import { useFrame } from "@react-three/fiber";
 import { useContext, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { HearthContext, directionalShadows, OverheadPower, useCafeStyle } from "@sdk";
+import { HearthContext, directionalShadows, OverheadPower, useCafeStyle, useWorldClock } from "@sdk";
 import { alcove } from "./layout";
 
 const { lerp } = THREE.MathUtils;
-const moon = new THREE.Color("#8eafff");
-const dusk = new THREE.Color("#8a80e7");
-const snow = new THREE.Color("#afcaff");
-const daylight = new THREE.Color("#d3ebff");
-const windowDirection = new THREE.Vector3(-7, 9, -5);
+const moon = new THREE.Color("#859ef5");
+const indigo = new THREE.Color("#7163bc");
+const daylight = new THREE.Color("#fffbef");
+const blueSky = new THREE.Color("#e2f5ff");
+const snow = new THREE.Color("#ffe1bc");
+const sunrise = new THREE.Color("#ffb2a1");
+const sunset = new THREE.Color("#ff9d49");
+const sun = new THREE.Color("#fff1c7");
 const overheadDirection = new THREE.Vector3(-5, 10, 4);
 
 export function TavernLighting({ children, ambientColor, power }: {
@@ -17,15 +20,9 @@ export function TavernLighting({ children, ambientColor, power }: {
   ambientColor: string;
   power: RefObject<number>;
 }) {
-  const style = useCafeStyle();
-  const morning = style === "morning";
-  const holiday = style === "holiday";
-  const colors = useMemo(() => ({
-    ambient: new THREE.Color(morning ? "#fffdf3" : ambientColor),
-    sky: new THREE.Color(morning ? "#f1fcff" : "#fff4e9"),
-    ground: new THREE.Color(morning ? "#ffdcb3" : "#e7a882"),
-    key: new THREE.Color(morning ? "#fff1cb" : holiday ? "#ffe5bf" : "#f4e1ef"),
-  }), [morning, holiday, ambientColor]);
+  const holiday = useCafeStyle() === "holiday";
+  const world = useWorldClock();
+  const tungsten = useMemo(() => new THREE.Color(ambientColor), [ambientColor]);
   const readFire = useContext(HearthContext);
   const ambient = useRef<THREE.AmbientLight>(null!);
   const sky = useRef<THREE.HemisphereLight>(null!);
@@ -36,25 +33,30 @@ export function TavernLighting({ children, ambientColor, power }: {
   useFrame(({ clock }) => {
     const light = power.current;
     const dark = 1 - light;
-    ambient.current.intensity = morning ? lerp(0.42, 0.78, light) : lerp(0.3, 0.55, light);
-    ambient.current.color.copy(colors.ambient).lerp(morning ? daylight : dusk, dark);
-    sky.current.intensity = morning ? lerp(1.05, 1.6, light) : lerp(0.6, 0.92, light);
-    sky.current.color.copy(colors.sky).lerp(morning ? daylight : moon, dark);
-    sky.current.groundColor.copy(colors.ground).lerp(morning ? snow : dusk, dark);
-    key.current.position.copy(windowDirection);
-    if (!morning) key.current.position.lerp(overheadDirection, light);
-    key.current.intensity = morning ? lerp(1.48, 1.9, light) : lerp(0.79, 1.52, light);
-    key.current.color.copy(colors.key);
-    if (!morning) key.current.color.lerp(snow, dark);
+    const { daylight: day, dawn, golden } = world.current;
+    const lowSun = dawn + golden;
+    // Keep the sky and window as an independent source when pendants are off.
+    ambient.current.intensity = lerp(0.29 + 0.22 * light, 0.84 + 0.13 * light, day);
+    ambient.current.color.copy(indigo).lerp(tungsten, light).lerp(daylight, day)
+      .lerp(sunrise, dawn).lerp(sunset, golden * 0.57);
+    sky.current.intensity = lerp(0.57 + 0.27 * light, 1.7 + 0.18 * light, day);
+    sky.current.color.copy(moon).lerp(tungsten, light * 0.46).lerp(blueSky, day)
+      .lerp(sunrise, dawn * 0.7).lerp(sunset, golden * 0.55);
+    sky.current.groundColor.copy(indigo).lerp(tungsten, light * 0.64).lerp(snow, day);
+    key.current.position.set(-7, 9 - lowSun * 5, -6).lerp(overheadDirection, (1 - day) * light);
+    key.current.intensity = lerp(0.74 + 0.61 * light, 2.02, day);
+    key.current.color.copy(moon).lerp(tungsten, light).lerp(sun, day)
+      .lerp(sunrise, dawn).lerp(sunset, golden);
 
+    const lamps = 1 - day * (1 - lowSun * 0.7);
     if (holiday) {
       const { level } = readFire();
-      lounge.current.intensity = lerp(1.4, 4, light) + level * (8 + 9 * dark + 0.65 * Math.sin(5 * clock.elapsedTime));
+      lounge.current.intensity = lerp(1.4, 4, light) + level * (4 + 4 * lamps + 9 * dark + 0.65 * Math.sin(5 * clock.elapsedTime));
     } else {
-      lounge.current.intensity = morning ? 4 * light : lerp(1.6, 15, light);
+      lounge.current.intensity = lerp(4 * light, lerp(1.6, 15, light), lamps);
     }
     // Let the pastry case light the counter as the pendants cool.
-    bar.current.intensity = morning ? lerp(1, 5, light) : lerp(4.2, 12, light);
+    bar.current.intensity = lerp(1 + 4 * light, 4.2 + 7.8 * light, lamps);
     bar.current.position.set(3.7 + 0.86 * dark, 3.2 - 1.08 * dark, -3.5 + 0.59 * dark);
   }, -1);
 
