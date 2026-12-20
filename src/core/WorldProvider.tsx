@@ -205,6 +205,7 @@ interface WorldContent {
 }
 
 const KILL_SWITCH_RETRY_MS = [2_000, 5_000, 15_000];
+const KILL_SWITCH_TIMEOUT_MS = 10_000;
 
 function sameSlugs(a: Set<string>, b: Set<string>) {
   return a.size === b.size && [...a].every(slug => b.has(slug));
@@ -226,17 +227,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     let retry: number | undefined;
     let attempts = 0;
     let known = false;
+    let stopped = false;
     async function refresh() {
       if (known && document.visibilityState !== "visible") return;
       window.clearTimeout(retry);
       inFlight?.abort();
       const controller = inFlight = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), KILL_SWITCH_TIMEOUT_MS);
       try {
         const response = await fetch("/api/kill-switch", { cache: "no-store", signal: controller.signal });
         // A partial (503) list only adds to a list that already succeeded.
         const usable = response.ok || (known && response.status === 503);
         const data = usable ? await response.json() : null;
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) throw new Error("Kill switch timed out");
         if (!Array.isArray(data?.disabled) || !data.disabled.every((slug: unknown) => typeof slug === "string")) {
           throw new Error("Kill switch unavailable");
         }
@@ -250,10 +253,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           return sameSlugs(previous, disabled) ? previous : disabled;
         });
       } catch {
-        if (controller.signal.aborted || known) return;
+        if (stopped || inFlight !== controller || known) return;
         // Fail closed: keep community content unloaded until an answer arrives.
         setUnreachable(true);
         retry = window.setTimeout(refresh, KILL_SWITCH_RETRY_MS[Math.min(attempts++, KILL_SWITCH_RETRY_MS.length - 1)]);
+      } finally {
+        window.clearTimeout(timeout);
       }
     }
     void refresh();
@@ -262,6 +267,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const onVisible = () => known && refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      stopped = true;
       window.clearInterval(timer);
       window.clearTimeout(retry);
       document.removeEventListener("visibilitychange", onVisible);
