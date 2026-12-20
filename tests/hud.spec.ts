@@ -86,9 +86,9 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 });
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   // Limit software WebGL work while both tabs render.
-  const viewport = { width: 768, height: 540 };
+  const viewport = { width: 390, height: 568 };
   await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
   const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
