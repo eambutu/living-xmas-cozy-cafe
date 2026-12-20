@@ -26,6 +26,18 @@ export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
+export {
+  useGameInput,
+  createGameInputController,
+  DEFAULT_ACTION_KEYS,
+  type GameDirection,
+  type GameDirectionMode,
+  type GameInput,
+  type GameInputState,
+  type GameInputControllerOptions,
+  type UseGameInputOptions,
+} from "./gameInput";
+export { TouchPad, type TouchPadAction, type TouchPadProps } from "./TouchPad";
 
 export function defineRoom(def: RoomDefinition): RoomDefinition {
   return def;

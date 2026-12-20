@@ -2,13 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  MenuAction, MenuRule, MenuSheet, useCozySfx, usePersistentState, useWorld,
-  type InteractableOverlayProps,
+  MenuRule, MenuSheet, TouchPad, useCozySfx, useGameInput, usePersistentState, useWorld,
+  type GameDirection, type InteractableOverlayProps,
 } from "@sdk";
 import styles from "./play.module.css";
 
 export type Painter = (canvas: CanvasRenderingContext2D, time: number) => void;
-export type Direction = "left" | "right" | "up" | "down";
+export type Direction = GameDirection;
 export interface Round {
   score: number;
   lives?: number;
@@ -96,23 +96,19 @@ function setRetries(slug: string, entries: ScoreEntry[]) {
   for (const notify of listeners) notify();
 }
 
-const keys = new Map<string, Direction>([
-  ["a", "left"], ["arrowleft", "left"], ["d", "right"], ["arrowright", "right"],
-  ["w", "up"], ["arrowup", "up"], ["s", "down"], ["arrowdown", "down"],
-]);
-const arrows = { left: "←", up: "↑", down: "↓", right: "→" };
+const actionKeys = { " ": "toggle" } as const;
 const actions = { ready: "Start", playing: "Pause", paused: "Resume", over: "Restart" };
 type Phase = keyof typeof actions;
 
-interface Controls {
+interface Handlers {
   toggle: () => void;
-  press: (id: string, direction: Direction) => void;
-  release: (id: string) => void;
+  steer: (direction: Direction) => void;
+  pause: () => void;
 }
 
 export function Play({ slug, title, hint, fourWay, createGame, attract, onClose }: PlayProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const controls = useRef<Controls | null>(null);
+  const handlers = useRef<Handlers | null>(null);
   const [phase, setPhase] = useState<Phase>("ready");
   const [hud, setHud] = useState({ score: 0, status: "", lives: undefined as number | undefined });
   const { selfPlayer } = useWorld();
@@ -120,6 +116,14 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
   const board = usePersistentState<ScoreEntry[]>(slug, "highscores", []);
   const leaders = topFive(board.value);
   const unsaved = useSyncExternalStore(subscribe, () => unsavedByCabinet.get(slug), () => undefined);
+  const input = useGameInput({
+    scopeRef: canvas,
+    directions: fourWay ? "four-way" : "horizontal",
+    actionKeys,
+    onDirection: direction => handlers.current?.steer(direction),
+    onAction: () => handlers.current?.toggle(),
+    onBlur: () => handlers.current?.pause(),
+  });
 
   async function submit(entries: ScoreEntry[]) {
     const saved = await board.save(current => topFive(current, entries));
@@ -139,7 +143,6 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
   }, []);
 
   useEffect(() => {
-    const sheet = canvas.current!.closest(".menu-sheet");
     const c = canvas.current!.getContext("2d")!;
     c.setTransform(3, 0, 0, 3, 0, 0);
     let state: Phase = "ready";
@@ -147,12 +150,11 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
     let elapsed = 0;
     let last = performance.now();
     let frame = 0;
-    const held = new Map<string, Direction>();
     let nudge = 0;
     let nudgeTime = 0;
 
     function change(next: Phase) {
-      held.clear();
+      input.clear();
       nudgeTime = 0;
       state = next;
       setPhase(next);
@@ -168,9 +170,8 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
       }
       change("playing");
     }
-    function press(id: string, direction: Direction) {
+    function steer(direction: Direction) {
       if (state !== "playing") return;
-      held.set(id, direction);
       game.turn?.(direction);
       if (direction === "left" || direction === "right") {
         // A short tap between animation frames must still move the paddle.
@@ -178,34 +179,10 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
         nudgeTime = 0.065;
       }
     }
-    function release(id: string) {
-      held.delete(id);
-    }
-    controls.current = { toggle, press, release };
-
-    function key(event: KeyboardEvent) {
-      const name = event.key.toLowerCase();
-      const direction = keys.get(name);
-      if (!direction && name !== " ") return;
-      // A held key can be released after tabbing into a different menu.
-      if (event.type === "keyup") release(name);
-      const target = event.target;
-      // Clicking non-focusable artwork or the score bar sends subsequent
-      // keystrokes to the body. Other focused UI keeps its own shortcuts.
-      if (!(target instanceof HTMLElement)) return;
-      if (target !== document.body && !sheet?.contains(target)) return;
-      if (name === " " && target.closest("button")) return;
-      if (event.metaKey || event.ctrlKey || event.altKey ||
-        target.closest("input,textarea,select,[contenteditable]")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.type === "keyup" || event.repeat) return;
-      if (direction) press(name, direction);
-      else toggle();
-    }
     function pause() {
       if (state === "playing") change("paused");
     }
+    handlers.current = { toggle, steer, pause };
 
     function publish() {
       setHud({ score: game.score, lives: game.lives, status: game.status });
@@ -216,11 +193,7 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
       if (state === "ready") attract(c, now / 1000);
       if (state === "playing") {
         const { score, status, lives } = game;
-        let axis = 0;
-        for (const direction of held.values()) {
-          if (direction === "right") axis = 1;
-          if (direction === "left") axis = -1;
-        }
+        const axis = input.current.x;
         // Substep fast collisions even on slow displays.
         while (dt > 0 && !game.finished) {
           const step = Math.min(1 / 120, dt);
@@ -242,19 +215,13 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
     }
     publish();
     frame = requestAnimationFrame(animate);
-    window.addEventListener("keydown", key, true);
-    window.addEventListener("keyup", key, true);
-    window.addEventListener("blur", pause);
     return () => {
-      controls.current = null;
+      handlers.current = null;
       cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", key, true);
-      window.removeEventListener("keyup", key, true);
-      window.removeEventListener("blur", pause);
+      input.clear();
     };
-  }, [createGame, attract]);
+  }, [createGame, attract, input]);
 
-  const directions: Direction[] = fourWay ? ["left", "up", "down", "right"] : ["left", "right"];
   return (
     <MenuSheet title={title} eyebrow="Backroom Arcade" onClose={onClose} className={styles.sheet}>
       <div className={styles.tube}>
@@ -270,26 +237,12 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
           </div>
         )}
       </div>
-      <div className={styles.controls}>
-        {directions.map(direction => (
-          <button key={direction} type="button" className="menu-key" aria-label={direction}
-            onPointerDown={event => {
-              event.preventDefault();
-              canvas.current?.focus({ preventScroll: true });
-              event.currentTarget.setPointerCapture(event.pointerId);
-              controls.current?.press(String(event.pointerId), direction);
-            }}
-            onLostPointerCapture={event => controls.current?.release(String(event.pointerId))}
-            onClick={event => {
-              if (event.detail === 0) {
-                controls.current?.press("tap", direction);
-                controls.current?.release("tap");
-              }
-            }}
-          >{arrows[direction]}</button>
-        ))}
-        <MenuAction onClick={() => controls.current?.toggle()}>{actions[phase]}</MenuAction>
-      </div>
+      <TouchPad
+        input={input}
+        layout={fourWay ? "four-way" : "horizontal"}
+        focusTargetRef={canvas}
+        actions={[{ id: "toggle", label: actions[phase], tone: "primary", mode: "tap" }]}
+      />
       <p className="menu-note">{hint}</p>
       <p className="menu-note hidden sm:block">Arrows / {fourWay ? "WASD" : "A D"} to steer · Space to {actions[phase].toLowerCase()}</p>
       <MenuRule>Top 5</MenuRule>
