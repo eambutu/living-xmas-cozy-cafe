@@ -5,6 +5,7 @@ import {
   type Connection,
   type WSMessage,
 } from "partyserver";
+import { ROOM_SWITCH_CODE } from "./protocol";
 import type {
   ClientMessage,
   Order,
@@ -143,13 +144,15 @@ export interface Env {
   WorldServer: DurableObjectNamespace<WorldServer>;
 }
 
-type WorldConnection = Connection<{
+interface WorldState {
   id: string;
   revision: number;
   nextSync: number;
   token?: string;
+  checking?: string;
   pending?: WorldTicket;
-}>;
+}
+type WorldConnection = Connection<WorldState>;
 type RoomConnection = Connection<{ token: string }>;
 
 export class WorldServer extends Server<Env> {
@@ -170,6 +173,24 @@ export class WorldServer extends Server<Env> {
     this.dmLimits.delete(id);
     this.guests.delete(id);
     this.publish({ type: "left", id });
+  }
+
+  roomClosed(token: string, switching: boolean) {
+    // Only deliberate doorway transitions get a short handoff window. A
+    // validated destination replaces the token and keeps the same thread.
+    if (switching) {
+      setTimeout(() => this.roomClosed(token, false), 3000);
+      return;
+    }
+    for (const socket of this.getConnections<WorldState>()) {
+      const state = socket.state;
+      if (state?.token === token) {
+        this.onClose(socket);
+        socket.close(4003, "Room connection ended");
+      } else if (state?.checking === token) {
+        socket.setState({ ...state, revision: state.revision + 1, checking: undefined });
+      }
+    }
   }
 
   private async syncProfile(socket: WorldConnection, ticket: WorldTicket) {
@@ -194,7 +215,7 @@ export class WorldServer extends Server<Env> {
     // supersedes a lookup that's still in flight.
     const id = state?.id ?? crypto.randomUUID();
     const revision = (state?.revision ?? 0) + 1;
-    socket.setState({ id, revision, nextSync: now + 300, token: state?.token });
+    socket.setState({ id, revision, nextSync: now + 300, token: state?.token, checking: token });
     const room = this.env.CozyRoomServer.getByName(roomSlug);
     const profile = await room.worldProfile(playerId, token);
     if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
@@ -206,7 +227,7 @@ export class WorldServer extends Server<Env> {
         return;
       }
     }
-    socket.setState({ ...socket.state, token });
+    socket.setState({ ...socket.state, token, checking: undefined });
     const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
     const existing = this.guests.get(id);
     if (existing && JSON.stringify(existing) === JSON.stringify(guest)) return;
@@ -461,7 +482,7 @@ export class CozyRoomServer extends Server<Env> {
     });
   }
 
-  onClose(conn: Connection) {
+  onClose(conn: RoomConnection, code: number) {
     if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
     const order = readyOrder(this.players.get(conn.id)?.order);
     if (order && this.name === "tavern") {
@@ -474,6 +495,9 @@ export class CozyRoomServer extends Server<Env> {
     this.nextEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
     this.eventWindow.delete(conn.id);
+    if (conn.state) {
+      return this.env.WorldServer.getByName("lobby").roomClosed(conn.state.token, code === ROOM_SWITCH_CODE);
+    }
   }
 
   async onMessage(sender: RoomConnection, raw: WSMessage) {

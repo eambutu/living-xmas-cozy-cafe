@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import PartySocket from "partysocket";
+import { ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/content/rooms/tavern/Hearth";
 import type {
@@ -598,8 +599,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
 
     return () => {
+      const switching = socketRef.current !== sock;
       socketRef.current = null;
-      sock.close();
+      sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
   }, [room, join, localPlayer, patchLocal, stand, sounds, candleEffect, resetSettings, disconnectServings, receiveServing]);
 

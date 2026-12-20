@@ -66,8 +66,7 @@ test("world guests, private delivery, unread badges and walks across and within 
     if (JSON.parse(event.data).type === "presence") {
       registration = event.data;
       observer.send(registration);
-    }
-    else publicFrames.push(event.data);
+    } else publicFrames.push(event.data);
   });
   for (const guest of [page, jun]) {
     guest.on("websocket", (socket) => {
@@ -161,9 +160,10 @@ test("world guests, private delivery, unread badges and walks across and within 
     await send(jun, "Welcome to the arcade!");
     await expect(pill(page)).toHaveAccessibleName(/Unread DM/);
     expect(await notes()).toEqual(before);
-    observer.close();
+    // Losing the room alone must also revoke the directory connection.
     roomSocket.close();
     await expect(pill(page)).toHaveAccessibleName(/2 guests in world/);
+    await expect.poll(() => observer.readyState).toBe(WebSocket.CLOSED);
     await page.keyboard.down("a");
     await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -5);
     await page.keyboard.up("a");
