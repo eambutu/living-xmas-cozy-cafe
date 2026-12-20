@@ -322,6 +322,8 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
   await expect(label).toHaveCount(1);
   expect(await trace()).toMatchObject({ active: 0, tones: 13, bursts: 3 });
 
+  // Let the queued pour and recurring activity sounds expire normally.
+  await page.evaluate(() => Reflect.deleteProperty(AudioContext.prototype, "currentTime"));
   await toggle.click();
   await expect.poll(trace).toMatchObject({ loops: 2 });
   // A customer across the room can still have a drink poured at the nearby counter.
