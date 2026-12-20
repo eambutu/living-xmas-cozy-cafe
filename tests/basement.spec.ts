@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
 import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { GET } from "../src/app/api/github/feed/route";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -36,6 +37,32 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     .toMatchObject({ area: "Infra & Security", status: "Queued" });
   expect(parsePull({ ...row, state: "closed" })).toEqual([]);
   expect(parsePull({ ...row, state: "closed", merged_at: row.updated_at })[0].merged).toBe(true);
+});
+
+test("a full page of PRs does not hide the public roadmap", async () => {
+  const issue = {
+    number: 50, state: "open", title: "Basement", updated_at: "2026-12-20T04:51:38Z",
+    labels: ["area:rooms"], body: "Depends on #45, #46",
+  };
+  const pages: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    const page = url.searchParams.get("page") ?? "1";
+    pages.push(page);
+    if (page === "1") return Response.json(Array(30).fill({ ...issue, pull_request: {} }));
+    return Response.json([issue]);
+  };
+  try {
+    const feed: WorldFeed = await (await GET()).json();
+    expect(feed.sampleIssues).toBe(false);
+    expect(feed.issues).toEqual(parseIssue(issue));
+    await GET();
+    expect(pages).toEqual(["1", "2"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("GitHub endpoint serves a cached feed with safe GitHub links", async ({ request }) => {
