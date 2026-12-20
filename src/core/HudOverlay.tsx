@@ -182,12 +182,14 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
 
 function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
-  const { record, listening, soundMuted, updatePrefs } = useVinyl();
+  const { record, source, listening, soundMuted, updatePrefs } = useVinyl();
+  // YouTube's native controls can pause the local video independently.
+  const caption = source === "youtube" ? "Room platter" : "Now playing";
   const action = listening ? "Mute record player" : "Unmute record player";
   return (
     <div
       role="group"
-      aria-label="Now playing"
+      aria-label="Now playing in the room"
       className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
     >
       <button
@@ -208,7 +210,7 @@ function NowPlaying() {
         </span>
         <span className="min-w-0">
           <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {listening ? "Now playing" : "Muted"}
+            {listening ? caption : "Muted"}
           </span>
           <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
         </span>
