@@ -24,6 +24,8 @@ export function useLookAround(disabled: boolean) {
     let consumeClick = false;
     let empty = false;
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
+    const sceneTarget = (target: EventTarget | null) => target === canvas ||
+      (target instanceof Element && !!target.closest("button[data-target]"));
     function cancel() {
       if (press && canvas.hasPointerCapture(press.pointerId)) canvas.releasePointerCapture(press.pointerId);
       press = undefined;
@@ -33,15 +35,17 @@ export function useLookAround(disabled: boolean) {
         cancel();
         return;
       }
-      if (event.target !== canvas || (event.button !== 0 && event.button !== 2)) return;
+      if (!sceneTarget(event.target) || (event.button !== 0 && event.button !== 2)) return;
       empty = false;
       // The menu dismisses on pointerdown, before Fiber sees the click.
       // Give that whole gesture to the menu, even if it ends back on a prop.
       consumeClick = menuOpen();
       if (consumeClick) return;
       press = event;
-      start.current = pan.clone();
-      canvas.setPointerCapture(event.pointerId);
+      // Prop labels share drag suppression with their meshes, but keep
+      // native button clicks, focus and pointer targeting.
+      start.current = event.target === canvas ? pan.clone() : null;
+      if (event.target === canvas) canvas.setPointerCapture(event.pointerId);
     }
     function move(event: PointerEvent) {
       if (!press || event.pointerId !== press.pointerId) return;
@@ -58,12 +62,12 @@ export function useLookAround(disabled: boolean) {
     function up(event: PointerEvent) {
       if (!press || event.pointerId !== press.pointerId) return;
       move(event);
-      empty = !!press && !propPresses.has(press);
+      empty = press?.target === canvas && !propPresses.has(press);
       press = undefined;
     }
     function click(event: MouseEvent) {
       // A drag can end back on the original prop, with zero final delta.
-      if (consumeClick) event.stopPropagation();
+      if (consumeClick && event.detail > 0 && sceneTarget(event.target)) event.stopPropagation();
     }
     function recenter(event: MouseEvent) {
       if (empty && !consumeClick && !menuOpen()) {
@@ -75,20 +79,22 @@ export function useLookAround(disabled: boolean) {
       if (!menuOpen()) event.preventDefault();
     }
     window.addEventListener("pointerdown", down, true);
-    canvas.addEventListener("pointermove", move);
-    canvas.addEventListener("pointerup", up);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
     canvas.addEventListener("lostpointercapture", cancel);
-    canvas.addEventListener("click", click, true);
+    window.addEventListener("click", click, true);
     canvas.addEventListener("dblclick", recenter);
     canvas.addEventListener("contextmenu", context);
     window.addEventListener("blur", cancel);
     return () => {
       cancel();
       window.removeEventListener("pointerdown", down, true);
-      canvas.removeEventListener("pointermove", move);
-      canvas.removeEventListener("pointerup", up);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
       canvas.removeEventListener("lostpointercapture", cancel);
-      canvas.removeEventListener("click", click, true);
+      window.removeEventListener("click", click, true);
       canvas.removeEventListener("dblclick", recenter);
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);

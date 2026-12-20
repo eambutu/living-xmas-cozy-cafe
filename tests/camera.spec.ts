@@ -113,6 +113,11 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page);
   const stand = page.getByRole("button", { name: /Stand up/ });
+  const label = page.locator('[data-target="seat:east-right"]');
+  await label.hover();
+  const box = (await label.boundingBox())!;
+  await drag(page, box.x + box.width / 2, box.y + box.height / 2, 8, 0);
+  await expect(stand).toBeHidden();
   const { x, y } = await project(page, [4.33, 1.416, 1.65]);
   for (const dismissMenu of [true, false]) {
     if (dismissMenu) await page.getByRole("button", { name: "Menu", exact: true }).click();
