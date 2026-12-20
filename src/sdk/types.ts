@@ -164,8 +164,8 @@ export interface InteractableDefinition extends Furnishings {
   Overlay?: ComponentType<InteractableOverlayProps>;
 }
 
-export interface SpatialChatEntry extends SpatialChatMessage {
+export type SpatialChatEntry = SpatialChatMessage & {
   distance: number;
   /** 0..1 attenuation based on 3D distance from the local player */
   clarity: number;
-}
+};

@@ -205,7 +205,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                     className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
                     style={{ opacity: Math.max(0.25, bubble.clarity) }}
                   >
-                    <ChatText message={bubble} />
+                    <ChatText message={bubble} stickerSize={64} />
                   </div>
                 )}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
@@ -220,7 +220,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                     className="pointer-events-none absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
                     style={{ opacity: Math.max(0.25, bubble.clarity) }}
                   >
-                    <ChatText message={bubble} />
+                    <ChatText message={bubble} stickerSize={64} />
                   </div>
                 )}
                 <button

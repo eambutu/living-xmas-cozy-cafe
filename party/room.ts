@@ -11,10 +11,20 @@ import {
   type WSMessage,
 } from "partyserver";
 import { resolveMentions } from "./mentions";
-import { isConsoleCommand, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE, TAP_COOLDOWN_MS } from "./protocol";
+import { isStickerId } from "./stickers";
+import {
+  CONNECTION_TIMEOUT_CODE,
+  CONNECTION_TIMEOUT_MS,
+  isConsoleCommand,
+  PROP_COOLDOWN_MS,
+  ROOM_JOIN_TIMEOUT_MS,
+  ROOM_SWITCH_CODE,
+  TAP_COOLDOWN_MS,
+} from "./protocol";
 import type {
   ClientMessage,
   HeadLook,
+  MessageBody,
   Order,
   PlayerState,
   ServerMessage,
@@ -126,6 +136,15 @@ function sanitizeOrder(order: Order | null): Order | null {
   return { id: order.id, source: order.source, item, phase: order.phase, direct, stationId };
 }
 
+function sanitizeMessageBody(raw: { text?: unknown; stickerId?: unknown }): MessageBody | null {
+  if (raw.stickerId !== undefined) {
+    return raw.text === undefined && isStickerId(raw.stickerId) ? { stickerId: raw.stickerId } : null;
+  }
+  if (typeof raw.text !== "string") return null;
+  const text = raw.text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
+  return text ? { text } : null;
+}
+
 function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   if (!entry || typeof entry !== "object") return null;
   const raw = entry as Record<string, unknown>;
@@ -139,12 +158,8 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   ) {
     return null;
   }
-  if (typeof raw.text !== "string") return null;
-  const text = raw.text
-    .replace(/[\r\n]+/g, " ")
-    .trim()
-    .slice(0, MAX_CHAT_LENGTH);
-  if (!text) return null;
+  const body = sanitizeMessageBody(raw);
+  if (!body) return null;
   if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) {
     return null;
   }
@@ -152,10 +167,10 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
     id: raw.id,
     senderId: raw.senderId,
     senderName: sanitizeName(raw.senderName),
-    text,
+    ...body,
     position: sanitizeVec3(raw.position),
     timestamp: raw.timestamp,
-    mentions: Array.isArray(raw.mentions) ? raw.mentions : undefined,
+    mentions: body.text && Array.isArray(raw.mentions) ? raw.mentions : undefined,
   };
 }
 
@@ -191,6 +206,7 @@ function jsonByteLength(value: unknown): number {
 export interface Env {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
   WorldServer: DurableObjectNamespace<WorldServer>;
+  CONNECTION_TIMEOUT_MS?: string;
 }
 
 interface WorldState {
@@ -242,6 +258,10 @@ export class WorldServer extends Server<Env> {
     }
     this.guests.delete(id);
     this.publish({ type: "left", id });
+  }
+
+  onError(socket: WorldConnection) {
+    this.onClose(socket);
   }
 
   roomClosed(token: string, switching: boolean) {
@@ -380,9 +400,9 @@ export class WorldServer extends Server<Env> {
     if (request?.type === "shoulder_tap") return this.tap(senderId, request.recipientId);
     if (request?.type === "follow") return this.setFollow(senderId, request.targetId);
     if (request?.type !== "dm") return;
-    const { recipientId, text } = request;
-    if (typeof recipientId !== "string" || typeof text !== "string" || recipientId === senderId) return;
-    const body = text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
+    const { recipientId } = request;
+    if (typeof recipientId !== "string" || recipientId === senderId) return;
+    const body = sanitizeMessageBody(request);
     if (!body) return;
     const recipient = this.sockets.get(recipientId);
     const now = Date.now();
@@ -398,7 +418,7 @@ export class WorldServer extends Server<Env> {
     outbox.sendAt = now + CHAT_COOLDOWN_MS;
     inbox.inboxAt = Math.max(now, inbox.inboxAt) + DM_INBOX_INTERVAL_MS;
     const data = JSON.stringify({
-      type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, text: body },
+      type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, ...body },
     } satisfies WorldEvent);
     recipient.send(data);
     socket.send(data);
@@ -412,6 +432,9 @@ export class CozyRoomServer extends Server<Env> {
   private cooldowns = new Map<string, number>();
   private settings = initialSettings();
   private players = new Map<string, PlayerState>();
+  private lastSeen = new Map<string, number>();
+  private connectionTokens = new Map<string, string>();
+  private nextSweepAt = 0;
   private barista: string | null = null;
   private prep = new Map<string, ReturnType<typeof setTimeout>>();
   private strides = new Map<string, Stride & { timer?: ReturnType<typeof setTimeout> }>();
@@ -746,13 +769,70 @@ export class CozyRoomServer extends Server<Env> {
     return { name, avatarId, color, hatColor, away: !!player.away };
   }
 
+  private get connectionTimeoutMs(): number {
+    const configured = Number(this.env.CONNECTION_TIMEOUT_MS);
+    return Number.isFinite(configured) && configured > 0 ? configured : CONNECTION_TIMEOUT_MS;
+  }
+
+  private scheduleSweep(targetAt: number) {
+    if (this.nextSweepAt > 0 && this.nextSweepAt <= targetAt) return;
+    this.nextSweepAt = targetAt;
+    void this.ctx.storage.setAlarm(targetAt).catch(() => {
+      this.nextSweepAt = 0;
+    });
+  }
+
+  async onAlarm(): Promise<void> {
+    this.nextSweepAt = 0;
+    const now = Date.now();
+    const timeout = this.connectionTimeoutMs;
+    const stale: string[] = [];
+    let earliestExpiry = Number.POSITIVE_INFINITY;
+
+    const trackedIds = new Set<string>([...this.lastSeen.keys(), ...this.players.keys()]);
+    for (const id of trackedIds) {
+      const seenAt = this.lastSeen.get(id) ?? 0;
+      const conn = this.getConnection(id);
+      if (!conn || conn.readyState !== WebSocket.OPEN || now - seenAt >= timeout) {
+        stale.push(id);
+      } else {
+        earliestExpiry = Math.min(earliestExpiry, seenAt + timeout);
+      }
+    }
+
+    const cleanups: Promise<void>[] = [];
+    for (const id of stale) {
+      const conn = this.getConnection<{ token: string }>(id);
+      const pending = this.cleanupConnection(id, CONNECTION_TIMEOUT_CODE);
+      if (pending) cleanups.push(pending);
+      if (conn) {
+        try {
+          conn.close(CONNECTION_TIMEOUT_CODE, "Connection timed out");
+        } catch {
+          // Socket may already be closing or closed.
+        }
+      }
+    }
+    if (cleanups.length > 0) await Promise.allSettled(cleanups);
+
+    if (this.lastSeen.size > 0 || this.players.size > 0) {
+      const nextAt = Number.isFinite(earliestExpiry) ? Math.max(now + 100, earliestExpiry) : now + timeout;
+      this.scheduleSweep(nextAt);
+    }
+  }
+
   private announceProfile(conn: RoomConnection) {
     const token = conn.state?.token ?? crypto.randomUUID();
     conn.setState({ token });
+    this.connectionTokens.set(conn.id, token);
     this.send(conn, { type: "presence", roomSlug: this.name, playerId: conn.id, token });
   }
 
   onConnect(conn: Connection) {
+    const now = Date.now();
+    this.lastSeen.set(conn.id, now);
+    this.scheduleSweep(now + this.connectionTimeoutMs);
+
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) {
       playersObj[id] = p;
@@ -781,38 +861,53 @@ export class CozyRoomServer extends Server<Env> {
     });
   }
 
-  onClose(conn: RoomConnection, code: number) {
-    if (this.candles.holder === conn.id) this.handleCandle(conn.id, { kind: "return" }, true);
-    if (this.barista === conn.id) this.changeBaristaHolder(conn.id, false);
-    const leaving = this.players.get(conn.id);
+  private cleanupConnection(id: string, code: number) {
+    this.lastSeen.delete(id);
+    if (this.candles.holder === id) this.handleCandle(id, { kind: "return" }, true);
+    if (this.barista === id) this.changeBaristaHolder(id, false);
+    const leaving = this.players.get(id);
     const order = readyOrder(leaving?.order);
-    if (leaving?.heldItem && isMenuItem(leaving.heldItem) && !this.carried.has(conn.id)) {
+    if (leaving?.heldItem && isMenuItem(leaving.heldItem) && !this.carried.has(id)) {
       if (this.departed.size >= MAX_DEPARTED) this.departed.delete(this.departed.keys().next().value!);
-      this.departed.set(conn.id, { item: leaving.heldItem, portionsLeft: leaving.portionsLeft });
+      this.departed.set(id, { item: leaving.heldItem, portionsLeft: leaving.portionsLeft });
     }
-    const departed = this.players.delete(conn.id);
-    for (const timer of [this.prep.get(conn.id), this.strides.get(conn.id)?.timer]) if (timer) clearTimeout(timer);
-    this.prep.delete(conn.id);
-    this.strides.delete(conn.id);
-    this.carried.delete(conn.id);
+    const departed = this.players.delete(id);
+    for (const timer of [this.prep.get(id), this.strides.get(id)?.timer]) if (timer) clearTimeout(timer);
+    this.prep.delete(id);
+    this.strides.delete(id);
+    this.carried.delete(id);
     if (order && this.name === "tavern") {
       this.settings = leaveOrder(this.settings, order, [...this.players.values()]);
       this.broadcastMessage({ type: "serving_changed", settings: this.settings });
     }
     if (departed) {
-      this.broadcastMessage({ type: "player_left", id: conn.id });
+      this.broadcastMessage({ type: "player_left", id });
     }
-    this.nextEmoteAt.delete(conn.id);
-    this.lastChatAt.delete(conn.id);
-    this.cooldowns.delete("away:" + conn.id);
-    this.cooldowns.delete("join:" + conn.id);
-    const limits = this.eventWindow.get(conn.id);
+    this.nextEmoteAt.delete(id);
+    this.lastChatAt.delete(id);
+    this.cooldowns.delete("away:" + id);
+    this.cooldowns.delete("join:" + id);
+    const limits = this.eventWindow.get(id);
     if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
     if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
-    this.eventWindow.delete(conn.id);
-    if (conn.state) {
-      return this.env.WorldServer.getByName("lobby").roomClosed(conn.state.token, code === ROOM_SWITCH_CODE);
+    this.eventWindow.delete(id);
+    if (this.lastSeen.size === 0 && this.players.size === 0 && this.nextSweepAt > 0) {
+      this.nextSweepAt = 0;
+      void this.ctx.storage.deleteAlarm().catch(() => {});
     }
+    const token = this.connectionTokens.get(id);
+    this.connectionTokens.delete(id);
+    if (token) {
+      return this.env.WorldServer.getByName("lobby").roomClosed(token, code === ROOM_SWITCH_CODE);
+    }
+  }
+
+  onClose(conn: RoomConnection, code: number) {
+    return this.cleanupConnection(conn.id, code);
+  }
+
+  onError(conn: RoomConnection) {
+    return this.cleanupConnection(conn.id, 1006);
   }
 
   async onMessage(sender: RoomConnection, raw: WSMessage) {
@@ -839,7 +934,13 @@ export class CozyRoomServer extends Server<Env> {
 
     if (!msg || typeof msg.type !== "string") return;
 
+    if (this.lastSeen.has(sender.id)) {
+      this.lastSeen.set(sender.id, Date.now());
+    }
+
     switch (msg.type) {
+      case "ping":
+        break;
       case "stoke": {
         if (this.name !== "tavern" || !this.players.has(sender.id)) return;
         // Check and commit synchronously so simultaneous clicks share a cooldown.
@@ -988,7 +1089,10 @@ export class CozyRoomServer extends Server<Env> {
             (player.activity ?? null) === msg.activity ||
             (msg.activity !== null && !isActivity(msg.activity)) || !this.checkEventRateLimit(sender.id)) return;
         const result = prepareActivity(this.settings, player, msg.activity);
-        if (!result || (msg.activity && this.candles.holder === sender.id)) return;
+        if (!result || (msg.activity && this.candles.holder === sender.id)) {
+          if (msg.activity !== null) this.send(sender, { type: "player_updated", player });
+          return;
+        }
         // Reserve the center in the same turn as moving the original dish.
         player.activity = msg.activity;
         this.settings = result.settings;
@@ -1082,19 +1186,18 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
-        if (typeof msg.text !== "string") return;
-        const text = msg.text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
-        if (!text) return;
+        const body = sanitizeMessageBody(msg);
+        if (!body) return;
 
         this.lastChatAt.set(sender.id, now);
         const chatMsg: SpatialChatMessage = {
           id: crypto.randomUUID(),
           senderId: sender.id,
           senderName: existing.name,
-          text,
+          ...body,
           position: [...existing.position] as Vec3,
           timestamp: now,
-          ...resolveMentions(text, this.players.values()),
+          ...(body.text && resolveMentions(body.text, this.players.values())),
         };
         this.recentChat.push(chatMsg);
         if (this.recentChat.length > MAX_CHAT_HISTORY) {

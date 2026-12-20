@@ -3,8 +3,13 @@ import { flushSync } from "react-dom";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
 import { useWorldContext } from "./WorldProvider";
+import { Sticker } from "./Sticker";
 
-export function ChatText({ message: { text, mentions } }: { message: SpatialChatEntry }) {
+export function ChatText({ message: { text, mentions, stickerId }, stickerSize }: {
+  message: SpatialChatEntry;
+  stickerSize?: number;
+}) {
+  if (stickerId) return <Sticker id={stickerId} size={stickerSize} />;
   if (!mentions?.length) return text;
   let cursor = 0;
   const parts = [];

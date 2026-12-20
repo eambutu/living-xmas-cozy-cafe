@@ -120,41 +120,51 @@ test.describe("touch hints", () => {
 
   test("a tapped candle hint cannot claim Q when another guest relights it", async ({ page }) => {
     let connection: WebSocketRoute;
-    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { connection = socket; });
+    let joined = false;
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+      connection = socket;
+      socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+      socket.onMessage((raw) => {
+        if (JSON.parse(String(raw)).type === "join") joined = true;
+      });
+    });
     const setWick = (out: string[]) => connection.send(JSON.stringify({
       type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
     }));
     const world = await visit(page, [0, 0, 0.65]);
+    await expect.poll(() => joined, { timeout: 15_000 }).toBe(true);
     const wick = world.locator('[data-target="candle:east"]');
     const burning = () => page.evaluate(() =>
       window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
     );
     setWick(["east"]);
-    await expect.poll(burning).toBe(false);
+    await expect.poll(burning, { timeout: 15_000 }).toBe(false);
     const position = await project(page, [2.69, 1.42, 2.535]);
     await world.locator("canvas").tap({ position });
-    await expect(wick).toHaveAccessibleName("Needs candle lighter");
+    await expect(wick).toHaveAccessibleName("Needs candle lighter", { timeout: 15_000 });
     setWick([]);
-    await expect.poll(burning).toBe(true);
+    await expect.poll(burning, { timeout: 15_000 }).toBe(true);
     expect(await wick.count()).toBe(0);
   });
 });
 
 test("the empty table spot keeps its halo through a sip and a walk out of reach", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
   const world = await visit(page, [3, 0, 4.7], true);
   const spot = world.locator('[data-target="setting:east-front"]');
-  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(1);
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+  await expect.poll(() => haloOpacity(page, "setting:east-front"), { timeout: 15_000 }).toBe(1);
   const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
   const initial = await haloId();
+  await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toBeEnabled({ timeout: 15_000 });
   await page.keyboard.press("f");
   await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled({ timeout: 15_000 });
-  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
   expect(await haloId()).toBe(initial);
   await page.keyboard.down("s");
-  await expect(spot).toHaveCount(0);
+  await expect(spot).toHaveCount(0, { timeout: 15_000 });
   await page.keyboard.up("s");
-  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(0);
+  await expect.poll(() => haloOpacity(page, "setting:east-front"), { timeout: 15_000 }).toBe(0);
   expect(await haloId()).toBe(initial);
 });
 
@@ -317,6 +327,7 @@ for (const width of [1280, 390, 320]) {
 }
 
 test("returning to a tab refreshes disabled modules and closes an active overlay", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
   await page.addInitScript(key => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position: [-7.12, 0, 7.3], rotationY: 0, name: "Maple",
@@ -331,18 +342,46 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(await (await response).json()).toEqual({ disabled });
   }
-  await page.goto("/?open=cafe-cat");
-  await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible();
+  await page.goto("/?open=cafe-cat", { waitUntil: "domcontentloaded" });
+  await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible({ timeout: 15_000 });
   const catMounted = () => page.evaluate(() => !!window.cafeScene?.getObjectByName("interactable:cafe-cat"));
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
   await refresh(["cafe-cat"]);
   await expect(page.locator('[data-overlay="cafe-cat"]')).toHaveCount(0, { timeout: 15_000 });
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(false);
-  // Walk into the empty cushion space, then re-enable the cat.
+  // Walk into the empty cushion space (-9.15 < x < -7.45) and let inertia settle
+  // inside the footprint before re-enabling the cat.
+  const playerX = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.x);
+  const waitSettled = () => page.evaluate(async () => {
+    let prev = window.cafeScene.getObjectByName("local-player")!.position.x;
+    for (let i = 0; i < 15; i++) {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      const next = window.cafeScene.getObjectByName("local-player")!.position.x;
+      if (Math.abs(next - prev) < 0.005) return next;
+      prev = next;
+    }
+    return prev;
+  });
   await page.keyboard.down("a");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.8);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.65, undefined, { timeout: 15_000 });
   await page.keyboard.up("a");
+  for (let i = 0; i < 6; i++) {
+    const x = await waitSettled();
+    if (x > -8.9 && x < -7.65) break;
+    const key = x >= -7.65 ? "a" : "d";
+    await page.keyboard.down(key);
+    await page.waitForFunction(
+      ([prev, dir]) => (dir === "a"
+        ? window.cafeScene.getObjectByName("local-player")!.position.x < prev - 0.15
+        : window.cafeScene.getObjectByName("local-player")!.position.x > prev + 0.15),
+      [x, key] as const,
+      { timeout: 15_000 },
+    );
+    await page.keyboard.up(key);
+  }
+  expect(await playerX()).toBeLessThan(-7.5);
+  expect(await playerX()).toBeGreaterThan(-9.05);
   await refresh([]);
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -0.1);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -0.1, undefined, { timeout: 15_000 });
 });

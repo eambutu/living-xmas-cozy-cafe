@@ -2,6 +2,7 @@ import type { CandleAction } from "./candles";
 import type { Settings, Transfer } from "./servings";
 import type { Outfit } from "../src/core/avatars/outfits";
 import type { Hearth } from "./hearth";
+import type { StickerId } from "./stickers";
 
 export type Vec3 = [number, number, number];
 
@@ -25,7 +26,10 @@ export function headLook(yaw: number, pitch: number): HeadLook {
 }
 
 export const ROOM_SWITCH_CODE = 4002;
+export const CONNECTION_TIMEOUT_CODE = 4000;
 export const ROOM_JOIN_TIMEOUT_MS = 15_000;
+export const HEARTBEAT_INTERVAL_MS = 30_000;
+export const CONNECTION_TIMEOUT_MS = 150_000;
 export const PROP_COOLDOWN_MS = 800;
 
 // Transient namespace events. Only the ID travels over the wire.
@@ -96,16 +100,19 @@ export interface PlayerState extends Partial<HeadLook> {
   order?: Order | null;
 }
 
-export interface SpatialChatMessage {
+export type MessageBody =
+  | { text: string; stickerId?: never }
+  | { stickerId: StickerId; text?: never };
+
+export type SpatialChatMessage = MessageBody & {
   id: string;
   senderId: string;
   senderName: string;
-  text: string;
   position: Vec3;
   timestamp: number;
   mentions?: { start: number; end: number }[];
   mentionedIds?: string[];
-}
+};
 
 // The world socket spans room changes. Only the room-local playerId changes
 // at a doorway, so a private thread can follow its guest across rooms.
@@ -114,12 +121,11 @@ export interface WorldGuest extends Pick<PlayerState, "id" | "name" | "avatarId"
   playerId: string;
 }
 
-export interface DirectMessage {
+export type DirectMessage = MessageBody & {
   id: string;
   senderId: string;
   recipientId: string;
-  text: string;
-}
+};
 
 // Delivered privately to the joined socket, never part of PlayerState.
 export interface WorldTicket {
@@ -133,7 +139,7 @@ export type WorldRequest =
   | WorldTicket
   | { type: "shoulder_tap"; recipientId: string }
   | { type: "follow"; targetId: string | null }
-  | { type: "dm"; recipientId: string; text: string };
+  | ({ type: "dm"; recipientId: string } & MessageBody);
 
 export type WorldEvent =
   | { type: "shoulder_tap"; senderName: string; senderId: string; recipientId: string }
@@ -145,6 +151,7 @@ export type WorldEvent =
   | { type: "dm_failed"; recipientId: string; reason: string };
 
 export type ClientMessage =
+  | { type: "ping" }
   | { type: "away"; away: boolean }
   | ({ type: "look" } & HeadLook)
   | { type: "stoke" }
@@ -174,10 +181,7 @@ export type ClientMessage =
       seatId?: string | null;
     }
   | ({ type: "update_profile" } & ProfilePatch)
-  | {
-      type: "chat";
-      text: string;
-    }
+  | ({ type: "chat" } & MessageBody)
   | {
       type: "ns_event";
       namespace: string;

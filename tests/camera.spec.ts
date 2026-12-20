@@ -288,10 +288,12 @@ test.describe("touch", () => {
     await page.waitForFunction((values) => Math.abs(values.at(-1)! - 0.77) < 0.001, samples);
 
     const stick = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
-    const steer = { x: stick.x + 12, y: stick.y + 35 };
+    const steer = { x: stick.x + stick.width / 2, y: stick.y + stick.height / 2 };
+    const dragged = { x: steer.x - 36, y: steer.y };
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steer] });
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steer, pair(90)[1]] });
-    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [steer, pair(90)[0]] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [dragged] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [dragged, pair(90)[1]] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [dragged, pair(90)[0]] });
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeHidden();
     await expect(surface).toHaveCSS("touch-action", "pinch-zoom");
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -322,10 +324,10 @@ test.describe("touch", () => {
     await page.keyboard.press("Escape");
     await swipe(310, 660, -150, 0);
     await page.waitForFunction(() => window.cafeCamera.rotation.y < -0.3);
-    const stick = await page.getByRole("group", { name: "Drag to walk" }).boundingBox();
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchStart", touchPoints: [{ x: stick!.x + 12, y: stick!.y + 35 }],
-    });
+    const stick = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
+    const center = { x: stick.x + stick.width / 2, y: stick.y + stick.height / 2 };
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: center.x - 36, y: center.y }] });
     await page.waitForFunction(() => Math.abs(window.cafeCamera.rotation.y) < 0.01);
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   });
