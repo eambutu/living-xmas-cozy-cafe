@@ -56,7 +56,13 @@ async function roadmap() {
 
 async function load(): Promise<WorldFeed> {
   const [pulls, issues] = await Promise.all([
-    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull).slice(0, 30)).catch(() => null),
+    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => {
+      const parsed = rows.flatMap(parsePull);
+      const open = parsed.filter(pr => pr.state === "open");
+      const merged = parsed.filter(pr => pr.merged);
+      return [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }).catch(() => null),
     roadmap(),
   ]);
   return {
