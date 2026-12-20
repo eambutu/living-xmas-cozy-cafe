@@ -1,4 +1,5 @@
 import { useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
 import { useWorldContext } from "./WorldProvider";
@@ -54,9 +55,12 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const active = matches[index];
 
   function complete(prefix: string) {
-    onChange(prefix + suffix);
-    setCaret(0);
-    requestAnimationFrame(() => field.current?.setSelectionRange(prefix.length, prefix.length));
+    // Position the caret before another keystroke can edit the completed text.
+    flushSync(() => {
+      onChange(prefix + suffix);
+      setCaret(0);
+    });
+    field.current?.setSelectionRange(prefix.length, prefix.length);
   }
 
   return (
