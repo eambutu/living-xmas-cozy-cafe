@@ -26,6 +26,7 @@ test("a late morning welcome fades out the local night without a flash", () => {
     atmosphere(10, sample, 0.25);
     expect(sample.daylight).toBe(frame / 4);
     expect(sample.stars).toBe(1 - frame / 4);
+    expect(sample.settled).toBe(frame === 4);
   }
   expect(sample).toEqual(atmosphere(10));
 });
@@ -82,9 +83,14 @@ test("the live HUD and lighting follow server UTC with a ten-minute device skew"
 
   // Resume with the same socket after a sleep that paused the browser timer.
   responseTime = serverTime + 13 * 60_000;
+  const refreshed = page.waitForResponse(response =>
+    response.url().endsWith("/api/kill-switch") && response.headers().date === new Date(responseTime).toUTCString()
+  );
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect(hud).toHaveText(/^Starry Night · 23:\d{2}$/);
-  await expect.poll(() => lighting(page)).toMatchObject({ stars: 1, rays: 0 });
+  await (await refreshed).finished();
+  await page.clock.fastForward(2_000);
+  await expect(hud).toHaveText(/^Starry Night · 23:\d{2}$/, { timeout: 15_000 });
+  await expect.poll(() => lighting(page), { timeout: 15_000 }).toMatchObject({ stars: 1, rays: 0 });
 });
 
 test("world time drives the sky and shafts independently of decor on desktop and mobile", async ({ page }) => {

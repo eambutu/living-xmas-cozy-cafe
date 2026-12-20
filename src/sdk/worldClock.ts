@@ -38,7 +38,7 @@ function approach(current: number, target: number, maxChange: number) {
 /** Continuous weights, including at midnight. Render loops can reuse a sample. */
 export function atmosphere(
   hour: number,
-  sample = { hour, daylight: 0, dawn: 0, golden: 0, stars: 0 },
+  sample = { hour, daylight: 0, dawn: 0, golden: 0, stars: 0, settled: true },
   maxChange = 1,
 ) {
   const sunrise = smoothstep(hour, 5.5, 7.5);
@@ -51,6 +51,8 @@ export function atmosphere(
   sample.dawn = approach(sample.dawn, dawn, maxChange);
   sample.golden = approach(sample.golden, golden, maxChange);
   sample.stars = approach(sample.stars, stars, maxChange);
+  sample.settled = sample.daylight === sunrise - sunset && sample.dawn === dawn &&
+    sample.golden === golden && sample.stars === stars;
   return sample;
 }
 

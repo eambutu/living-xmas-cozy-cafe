@@ -248,11 +248,10 @@ function WorldClock({ time, vignette }: {
   const { activeRoom, serverNow } = useWorldContext();
   const clock = React.useRef(atmosphere(time ?? worldHour(serverNow())));
   useFrame((_, delta) => {
-    if (time === null) {
-      // Fade a large UTC correction over a second, even after a stalled frame.
-      atmosphere(worldHour(serverNow()), clock.current, Math.min(delta, 0.25));
-    } else if (time !== clock.current.hour) {
-      atmosphere(time, clock.current);
+    const hour = time ?? worldHour(serverNow());
+    if (hour !== clock.current.hour || !clock.current.settled) {
+      // Fade clock corrections and menu changes, even after a stalled frame.
+      atmosphere(hour, clock.current, Math.min(delta, 0.25));
     }
     if (vignette.current) {
       const opacity = activeRoom.slug === "tavern" ? 1 - 0.75 * clock.current.daylight : 1;
