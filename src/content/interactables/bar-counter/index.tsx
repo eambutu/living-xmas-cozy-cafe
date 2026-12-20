@@ -31,11 +31,15 @@ interface BaristaClaim {
 function useBarista() {
   const { players, selfId, selfPlayer, updateProfile } = useWorld();
   const [claim, setClaim] = useRoomLiveState<BaristaClaim | null>(NAMESPACE, "bartender", null);
-  const barista = claim && players[claim.playerId];
+  // The room server owns the claim. A holder who left or stepped away
+  // leaves the counter free for others, but keeps their own shift.
+  const holder = claim && Object.hasOwn(players, claim.playerId) ? players[claim.playerId] : undefined;
+  const barista = holder && (!holder.away || holder.id === selfId) ? holder : undefined;
   const onDuty = barista?.id === selfId;
   function toggle() {
     if (barista && !onDuty) return;
     setClaim(onDuty ? null : { playerId: selfId, playerName: selfPlayer.name });
+    // Shown right away. The server sets the role once the claim lands.
     updateProfile({ role: onDuty ? null : "bartender" });
   }
   return { barista, onDuty, toggle };

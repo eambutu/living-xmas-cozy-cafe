@@ -8,15 +8,19 @@
   --hairline: #b08a565e;
   --display: var(--font-serif);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75 .42' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath opacity='.14' filter='url(%23f)' d='M0 0h140v140H0z'/%3E%3C/svg%3E");
+  --paper: var(--grain), linear-gradient(100deg, #f2debb, #fff4d9 14%, #ffefd0 83%, #f5e2c3);
+  display: flex;
+  flex-direction: column;
   container-type: inline-size;
   pointer-events: auto;
   color: var(--walnut);
-  background: var(--grain), linear-gradient(100deg, #f2debb, #fff4d9 14%, #ffefd0 83%, #f5e2c3);
+  background: var(--paper);
   border: 3px solid #58301e;
   border-radius: 7px;
   box-shadow: inset 0 0 0 1px #e1b673, inset 0 0 12px #88501938, 0 3px #351e15, 0 14px 36px #210e0866;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-top: 108px;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
   scrollbar-color: #90643d #e7c99a;
@@ -33,6 +37,10 @@
 }
 
 .menu-masthead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: 20% 1fr auto;
   align-items: center;
@@ -110,6 +118,27 @@
   height: 5px;
   background: linear-gradient(to right, var(--brass) 5px, transparent 5px calc(100% - 5px), var(--brass) 0);
 }
+@media (pointer: coarse) {
+  .menu-sheet[role="dialog"] {
+    border-radius: 16px 16px 8px 8px;
+    scroll-padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  .menu-sheet[role="dialog"] .menu-paper {
+    padding-bottom: calc(17px + env(safe-area-inset-bottom));
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .menu-sheet {
+    scroll-padding-top: 76px;
+  }
+  .menu-masthead {
+    grid-template-columns: 14% 1fr auto;
+    padding: 8px 10px 8px 3cqi;
+  }
+  .menu-masthead h2 {
+    font-size: clamp(17px, 5cqi, 22px);
+  }
+}
 
 .menu-rule {
   display: flex;
@@ -143,6 +172,41 @@
 }
 .menu-note { font-size: 12px; line-height: 1.45; color: var(--cocoa); }
 .menu-aside { font: italic 500 14px/1.35 var(--display); color: var(--cocoa); }
+
+.music-volume { padding-block: 2px; }
+.music-volume input {
+  min-width: 0;
+  flex: 1;
+  height: 40px;
+  accent-color: var(--pine);
+}
+@media (forced-colors: none) {
+  .music-volume input {
+    appearance: none;
+    background:
+      linear-gradient(#123528, #33634d) left center no-repeat,
+      linear-gradient(#ad804d, #e8c38a) left center no-repeat;
+    --knob: radial-gradient(circle at 38% 28%, #fff4bf, #efc576 35%, #bf8037 74%, #ffdc91);
+    --rim: inset 0 0 0 1px #ffe4a2, 0 1px 2px #40261b77;
+  }
+  .music-volume input::-webkit-slider-thumb {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid #774421;
+    background: var(--knob);
+    box-shadow: var(--rim);
+  }
+  .music-volume input::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid #774421;
+    background: var(--knob);
+    box-shadow: var(--rim);
+  }
+}
 
 /* Rocker switches, inset writing lines and raised enamel keys. */
 .menu-tabs {

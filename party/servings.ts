@@ -3,11 +3,21 @@ import type { Activity, Order, PlayerState } from "./protocol";
 
 // Profiles may still carry legacy props. Only actual café recipes may
 // enter the shared pool, where everyone needs a model and a taste action.
+const drinks = new Set(["Hot Cocoa", "Matcha Latte", "Espresso", "Mulled Cider"]);
 const menu = new Set([
-  "Hot Cocoa", "Matcha Latte", "Espresso", "Mulled Cider",
+  ...drinks,
   "Butter Croissant", "Strawberry Shortcake", "Matcha Scone",
   "Chestnut Mont Blanc", "Matcha Roll", "Gingerbread", "Cinnamon Roll",
 ]);
+
+export function isMenuItem(item: string | null | undefined) {
+  return !!item && menu.has(item);
+}
+
+// Match the bar counter's prepTime so the server's ticket finishes with the pour.
+export function prepTime(item: string) {
+  return drinks.has(item) ? 3200 : 1050;
+}
 
 interface Dish {
   id: string;
@@ -80,6 +90,30 @@ export type Transfer =
 
 export function readyOrder(order?: Order | null) {
   return order?.source === sharedCounter && !order.direct && order.phase === "ready" && menu.has(order.item) ? order : null;
+}
+
+// Decide what the room stores when a guest asks for an order change.
+// Returns undefined when the request is refused. Only the server advances
+// the shared counter's tickets past preparing; the barista starts queued
+// ones, and guests start their own only while nobody is on duty.
+export function requestOrder(player: PlayerState, requested: Order | null, barista?: string): Order | null | undefined {
+  const current = player.order ?? null;
+  if (!requested) {
+    if (!current || (current.source === sharedCounter && current.phase === "preparing")) return;
+    return null;
+  }
+  if (requested.source !== sharedCounter) {
+    // Other counters keep personal tickets that never enter the shared pool.
+    return current?.source === sharedCounter ? undefined : requested;
+  }
+  if (current) {
+    const start = current.id === requested.id && current.source === sharedCounter &&
+      current.phase === "queued" && requested.phase === "preparing" && (!barista || barista === player.id);
+    return start ? { ...current, phase: "preparing" } : undefined;
+  }
+  if (player.heldItem || !menu.has(requested.item)) return;
+  const queued = !requested.direct && !!barista && barista !== player.id;
+  return { ...requested, phase: queued ? "queued" : "preparing" };
 }
 
 // Use the same anchors as the renderer. Check each window and oak place

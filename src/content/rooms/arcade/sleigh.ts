@@ -83,6 +83,40 @@ export function attract(c: Canvas, t: number) {
   scene(c, t * 83, 160 + 56 * Math.sin(t * 1.7), rows, Math.cos(t * 1.7));
 }
 
+interface SleighSnap {
+  d: number;
+  x: number;
+  ln: number;
+  r: [number, number, number, number, number, number][];
+}
+
+export function drawSnapshot(c: Canvas, data: unknown, t: number) {
+  if (!data || typeof data !== "object") return attract(c, t);
+  const snap = data as Partial<SleighSnap>;
+  const rows: Row[] = [];
+  if (Array.isArray(snap.r)) {
+    for (const item of snap.r) {
+      if (!Array.isArray(item)) continue;
+      rows.push({
+        y: typeof item[0] === "number" && Number.isFinite(item[0]) ? clamp(item[0], -200, 360) : 0,
+        star: typeof item[1] === "number" && Number.isFinite(item[1]) ? clamp(item[1], 0, 320) : 160,
+        obstacle: typeof item[2] === "number" && Number.isFinite(item[2]) ? clamp(item[2], 0, 320) : 48,
+        drift: Boolean(item[3]),
+        collected: Boolean(item[4]),
+        hit: Boolean(item[5]),
+      });
+      if (rows.length >= 20) break;
+    }
+  }
+  scene(
+    c,
+    typeof snap.d === "number" && Number.isFinite(snap.d) ? Math.max(0, snap.d) : 0,
+    typeof snap.x === "number" && Number.isFinite(snap.x) ? clamp(snap.x, 36, 284) : 160,
+    rows,
+    typeof snap.ln === "number" && Number.isFinite(snap.ln) ? clamp(snap.ln, -1, 1) : 0,
+  );
+}
+
 export function createGame(): Round {
   let x = 160;
   let lean = 0;
@@ -138,6 +172,21 @@ export function createGame(): Round {
     draw(c) {
       scene(c, distance, x, rows, lean);
       flash.draw(c);
+    },
+    snapshot(): SleighSnap {
+      return {
+        d: Math.round(distance),
+        x: Math.round(x),
+        ln: Math.round(lean * 100) / 100,
+        r: rows.map(row => [
+          Math.round(row.y),
+          row.star,
+          row.obstacle,
+          row.drift ? 1 : 0,
+          row.collected ? 1 : 0,
+          row.hit ? 1 : 0,
+        ]),
+      };
     },
   };
 }
