@@ -40,9 +40,11 @@ const explicit = new RegExp("(^|[^\\p{L}])(" + separatedWords.join("|") + ")($|[
 
 function leaderboardName(value: string) {
   const name = value.normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 24);
-  const compact = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  if (!name || /https?:|www\.|@|\.[a-z]{2,}\b/i.test(name) ||
-      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(name)) {
+  // Fold accents only for screening. Preserve the player's spelling on the board.
+  const folded = name.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
+  const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
+  if (!name || /https?:|www\.|@|\.[a-z]{2,}\b/.test(folded) ||
+      /buynow|promocode|freecrypto|onlyfans/.test(compact) || explicit.test(folded)) {
     return "Guest";
   }
   return name;
