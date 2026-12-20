@@ -83,6 +83,9 @@ Inside `src/content/**`:
 * No `eval`, `new Function`, or `dangerouslySetInnerHTML`.
 * No direct `fetch`, `XMLHttpRequest`, or `WebSocket` calls—use `@sdk` hooks.
 * No `document.cookie`, `window.location` redirects, or `localStorage` access.
+* No `process`, `globalThis`, `self`, `require`, dynamic `import()` or `import.meta`. Use only the listed `window`, `document` and `navigator` members (see `eslint.config.mjs`).
+* Write source as `.ts`/`.tsx` only. Symlinks are rejected, and `eslint-disable` comments have no effect.
+* Content runs only in the browser. It is never rendered on the server.
 * No new npm dependencies.
 
 ## 5. Before Opening Your PR

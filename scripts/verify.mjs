@@ -52,6 +52,7 @@ async function main() {
   const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   const checks = [
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
+    runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
     runStep("typecheck:web", pnpmBin, ["exec", "tsc", "--noEmit"]),
     runStep("typecheck:party", pnpmBin, [
       "exec",
