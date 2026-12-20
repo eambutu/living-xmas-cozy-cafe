@@ -15,13 +15,22 @@ test("concurrent candle actions preserve other wicks and only the holder can ret
   expect(changeCandles(both, "pip", { kind: "light", id: "east" }).out).toEqual(["west"]);
 });
 
+test("the lighter holder can relight one communal wick without changing the others", () => {
+  const taken = changeCandles(initialCandles, "pip", { kind: "take" });
+  const wicks = ["oak-left", "oak-center", "oak-right"] as const;
+  const dark = wicks.reduce((state, id) => changeCandles(state, "jun", { kind: "blow", id }), taken);
+  expect(dark.out).toEqual(wicks);
+  const relit = changeCandles(dark, "pip", { kind: "light", id: "oak-center" });
+  expect(relit.out).toEqual(["oak-left", "oak-right"]);
+});
+
 async function visit(page: Page, port: number, guest = false) {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await connectToParty(page, port);
   await page.addInitScript(({ key, guest }) => {
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position: guest ? [3.55, 0, 4.15] : [1.5, 0, 1.21],
+      roomSlug: "tavern", position: guest ? [3.55, 0, 4.15] : [1.75, 0, 1.22],
       rotationY: 0, name: guest ? "Jun" : "Maple", color: "#387779",
       hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
     }));

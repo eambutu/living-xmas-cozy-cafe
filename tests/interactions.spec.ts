@@ -35,7 +35,7 @@ async function visit(page: Page, position: Vec3, cocoa = false) {
 }
 
 test("the nearest prop owns E and a secondary prop promotes on hover and opens on click", async ({ page }) => {
-  const world = await visit(page, [-0.62, 0, 1.65]);
+  const world = await visit(page, [-6.62, 0, 9.15]);
   const record = world.getByRole("button", { name: "Play a record" });
   const book = world.getByRole("button", { name: "Sign guestbook" });
   await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
@@ -47,7 +47,7 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await page.screenshot({ path: "smoke-screenshots/nearby.png" });
 
   const canvas = world.locator("canvas");
-  const position = await project(page, [0.35, 0.55, 3.05]);
+  const position = await project(page, [-5.65, 0.55, 10.55]);
   await canvas.hover({ position });
   await expect(canvas).toHaveCSS("cursor", "pointer");
   await expect(book).toBeInViewport({ ratio: 1 });
@@ -69,15 +69,15 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
 });
 
 test("Q opens only the hovered guestbook and expires after leaving it", async ({ page }) => {
-  const world = await visit(page, [-0.62, 0, 1.65], true);
+  const world = await visit(page, [-6.62, 0, 9.15], true);
   const canvas = world.locator("canvas");
   const record = world.getByRole("button", { name: "Play a record" });
   const book = world.getByRole("button", { name: "Sign guestbook" });
   const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
-  const position = await project(page, [0.35, 0.55, 3.05]);
+  const position = await project(page, [-5.65, 0.55, 10.55]);
   await canvas.hover({ position });
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
-  await canvas.hover({ position: await project(page, [-0.62, 1, 1.65]) });
+  await canvas.hover({ position: await project(page, [-6.62, 1, 9.15]) });
   await expect(book).toHaveCount(0);
   await page.keyboard.press("q");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -94,19 +94,19 @@ test("Q opens only the hovered guestbook and expires after leaving it", async ({
 });
 
 test("walking moves the guestbook away from and back under a stationary pointer", async ({ page }) => {
-  const world = await visit(page, [-1.05, 0, 1.65]);
+  const world = await visit(page, [-7.05, 0, 9.15]);
   const book = world.locator('[data-target="guestbook"]');
-  await world.locator("canvas").hover({ position: await project(page, [0.35, 0.55, 3.05]) });
+  await world.locator("canvas").hover({ position: await project(page, [-5.65, 0.55, 10.55]) });
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
   await page.mouse.wheel(0, 80);
   await page.keyboard.down("w");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 0);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 7.5);
   await page.keyboard.up("w");
   await expect(book).toHaveCount(0);
   await expect.poll(() => haloOpacity(page, "guestbook")).toBe(0);
   await expect(world.locator("canvas")).not.toHaveCSS("cursor", "pointer");
   await page.keyboard.down("s");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 1.35);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 8.85);
   await page.keyboard.up("s");
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
@@ -155,7 +155,7 @@ test("the empty table spot keeps its halo through a sip and a walk out of reach"
 });
 
 test("slash focuses chat without typing and the Cinnamon overlay keeps focus", async ({ page }) => {
-  const world = await visit(page, [-0.9, 0, -0.53]);
+  const world = await visit(page, [-6.9, 0, 6.97]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   await expect(pet).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "cafe-cat")).toBe(1);
@@ -268,10 +268,10 @@ for (const width of [1280, 390, 320]) {
     });
 
     test("directly select Cinnamon and enter a room through the door", async ({ page }) => {
-      const world = await visit(page, [-1.12, 0, -0.2]);
+      const world = await visit(page, [-7.12, 0, 7.3]);
       await expect(world.getByRole("button", { name: "Pet Cinnamon" })).toBeInViewport({ ratio: 1 });
       if (touch) await page.screenshot({ path: `smoke-screenshots/cinnamon-${width}.png` });
-      await activate(page, [-2.3, 0.38, -0.45]);
+      await activate(page, [-8.3, 0.38, 7.05]);
       await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
       await visit(page, [6.68, 0, -1.6]);
       await expect(world.getByRole("button", { name: "Enter Backroom Arcade" })).toBeInViewport({ ratio: 1 });

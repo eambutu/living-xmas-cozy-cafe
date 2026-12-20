@@ -7,8 +7,11 @@ import { useCafeStyle } from "./style";
 import { sprig, wreath } from "./decor";
 import { Sunlight } from "./Sunlight";
 import { OutdoorWinterScene } from "./OutdoorWinterScene";
-import { pillars } from "./layout";
+import { bay, pillars, communal } from "./layout";
 
+// Keep the east doorway and the entire service wall on their original axes.
+const center = -4.2;
+const width = 24.4;
 const walnut = "#633826";
 const chestnut = "#965334";
 const bronze = "#a27342";
@@ -23,20 +26,20 @@ function paneling(m: Model, width: number) {
 }
 
 function windows(m: Model) {
-  for (const x of [-7.55, -4.65, -1.75]) {
+  for (const x of [bay.left, bay.x, bay.right]) {
     m.add("box", walnut, [x, 3, -6.76], [0.19, 4.4, 0.25]);
     m.add("box", chestnut, [x, 3, -6.61], [0.1, 4.4, 0.05]);
   }
-  for (const x of [-6.1, -3.2]) m.add("box", walnut, [x, 3, -6.78], [0.075, 4.3, 0.11]);
-  for (const y of [1.04, 2.45, 4.02, 5.1]) m.add("box", walnut, [-4.65, y, -6.76], [5.88, 0.09, 0.14]);
-  m.add("box", chestnut, [-4.65, 1.16, -6.68], [6, 0.14, 0.54]);
+  for (const x of [bay.x - bay.width / 4, bay.x + bay.width / 4]) m.add("box", walnut, [x, 3, -6.78], [0.075, 4.3, 0.11]);
+  for (const y of [1.04, 2.45, 4.02, 5.1]) m.add("box", walnut, [bay.x, y, -6.76], [bay.width + 0.08, 0.09, 0.14]);
+  m.add("box", chestnut, [bay.x, 1.16, -6.68], [bay.width + 0.2, 0.14, 0.54]);
   if (m.style === "holiday") {
     for (const y of [1.25, 2.5, 4.07]) {
-      for (let i = 0; i < 32; i++)
-        m.add("bulb", "#dfebff", [-7.45 + i * 0.18, y, -6.71], [0.15, 0.04 + 0.04 * Math.cos(i), 0.06]);
+      for (let i = 0; i < 52; i++)
+        m.add("bulb", "#dfebff", [bay.left + 0.1 + i * 0.18, y, -6.71], [0.15, 0.04 + 0.04 * Math.cos(i), 0.06]);
     }
   }
-  for (const x of [-7.365, -4.65, -1.917]) {
+  for (const x of [bay.left + 0.21, bay.x, bay.right - 0.21]) {
     for (let i = -3; i <= 3; i++) {
       m.add(
         "drum",
@@ -148,23 +151,23 @@ function ivy(m: Model, x: number, y: number, z: number) {
 }
 
 function architecture(m: Model) {
-  m.group([0, 0, -6.94], 0, () => paneling(m, 16));
+  m.group([center, 0, -6.94], 0, () => paneling(m, width));
   for (const sign of [-1, 1]) {
-    m.group([sign * 7.96, 0, 3], (-sign * Math.PI) / 2, () => {
-      paneling(m, 20);
-      for (let x = -10; x <= 10; x += 2.5) m.add("box", walnut, [x, 3, 0], [0.16, 6, 0.24]);
-      m.add("box", walnut, [0, 4.6, 0], [20, 0.24, 0.22]);
+    m.group([center + sign * (width / 2 - 0.04), 0, 6], (-sign * Math.PI) / 2, () => {
+      paneling(m, 26);
+      for (let x = -13; x <= 13; x += 2.5) m.add("box", walnut, [x, 3, 0], [0.16, 6, 0.24]);
+      m.add("box", walnut, [0, 4.6, 0], [26, 0.24, 0.22]);
     });
   }
   windows(m);
   doorway(m);
-  ivy(m, -7.257, 5.483, -6.42);
+  ivy(m, bay.left + 0.3, 5.483, -6.42);
   ivy(m, 0.989, 3.863, -6.343);
   ivy(m, 6.945, 3.854, -6.3);
   for (const x of pillars) m.add("box", walnut, [x, 3, -6.78], [0.24, 6, 0.26]);
-  m.add("box", walnut, [0, 5.25, -6.8], [16, 0.3, 0.4]);
+  m.add("box", walnut, [center, 5.25, -6.8], [width, 0.3, 0.4]);
   if (m.style === "morning") {
-    for (const x of [-6.46, -3.64, -1.38, 5.41, 7.02]) {
+    for (const x of [-14.57, -10.86, -6.41, -3.64, -1.38, 5.41, 7.02]) {
       const y = 3.83 + Math.sin(x * 7) * 0.34;
       m.group([x, y, -4.97], 0, () => {
         for (const sign of [-1, 1]) m.rod(bronze, [0, 1.8, 0], [sign * 0.19, 0.05, 0], 0.012);
@@ -172,25 +175,40 @@ function architecture(m: Model) {
       }, 1.29);
     }
   } else {
-    garland(m, -7.8, 5.07, -5.95, 6.2, 0.82);
+    garland(m, -16.2, 5.07, -5.95, 5, 0.63);
+    garland(m, -11.2, 5.07, -5.95, 4.8, 0.82);
+    garland(m, -6.4, 5.07, -5.95, 4.8, 0.67);
     garland(m, -1.6, 5.07, -5.95, 4.6, 0.61);
     garland(m, 3, 5.07, -5.95, 4.8, 0.87);
   }
 }
 
 function pendants(m: Model) {
-  if (m.style !== "holiday") pendant(m, -5.8, 3.4, -4.2, 1);
+  pendant(m, -10.43, 3.53, -4.64, 0.85);
+  if (m.style !== "holiday") pendant(m, -6.4, 3.4, -4.2, 1);
   if (m.style !== "morning") pendant(m, -4.52, 3.72, -4.25, 0.72);
   pendant(m, 1.68, 3.537, -3.5, 0.87);
   pendant(m, 6.01, 3.537, -3.5, 0.87);
+  for (const dx of [-2.1, 0, 2.1]) {
+    m.group([communal.x + dx, 3.64, communal.z], 0, () => {
+      m.rod(walnut, [0, 0, 0], [0, 4.5, 0], 0.018);
+      m.add("drum", bronze, [0, 0.29, 0], [0.084, 0.32, 0.084]);
+      m.add("cone", "#d39c50", [0, 0.04, 0], [0.47, 0.37, 0.47]);
+      m.add("drum", bronze, [0, -0.14, 0], [0.48, 0.055, 0.48]);
+      m.add("bulb", "#ffdf92", [0, -0.176, 0], [0.435, 0.055, 0.435]);
+      m.lamp([0, -0.19, 0], 0.132, 2.32);
+    });
+  }
 }
 
-function rearWall(width: number, top: number, bottom = 0) {
+function rearWall(span: number, top: number, bottom = 0) {
   const wall = new THREE.Shape();
-  const edge = width / 2;
-  wall.moveTo(-edge, bottom).lineTo(-edge, top).lineTo(edge, top).lineTo(edge, bottom).closePath();
+  const edge = span / 2;
+  wall.moveTo(center - edge, bottom).lineTo(center - edge, top)
+    .lineTo(center + edge, top).lineTo(center + edge, bottom).closePath();
   const opening = new THREE.Path();
-  opening.moveTo(-7.55, 1.1).lineTo(-1.75, 1.1).lineTo(-1.75, 5.1).lineTo(-7.55, 5.1).closePath();
+  opening.moveTo(bay.left, 1.1).lineTo(bay.right, 1.1)
+    .lineTo(bay.right, 5.1).lineTo(bay.left, 5.1).closePath();
   wall.holes.push(opening);
   return wall;
 }
@@ -199,7 +217,7 @@ function rearWall(width: number, top: number, bottom = 0) {
 function mapBricks(geometry: THREE.ShapeGeometry) {
   const { position, uv } = geometry.attributes;
   for (let i = 0; i < position.count; i++) {
-    uv.setXY(i, position.getX(i) / 16 + 0.5, position.getY(i) / 8);
+    uv.setXY(i, (position.getX(i) - center) / width + 0.5, position.getY(i) / 8);
   }
 }
 
@@ -210,12 +228,12 @@ export function Interior() {
   const wall = morning ? "#fff9ed" : holiday ? "#ca8366" : "#f5c9b1";
   const wood = usePainting(parquet);
   const brick = usePainting(bricks);
-  const back = useMemo(() => rearWall(16, 8), []);
+  const back = useMemo(() => rearWall(width, 8), []);
   const surround = useMemo(() => rearWall(160, 32, -32), []);
   return (
     <>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 2]} receiveShadow>
-        <planeGeometry args={[18, 18]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[center, 0, 6]} receiveShadow>
+        <planeGeometry args={[width, 26]} />
         <meshStandardMaterial map={wood} color={morning ? "#fffefa" : holiday ? "#a67568" : "#ca9a86"} roughness={0.74} />
       </mesh>
       <mesh position={[0, 0, -7]} receiveShadow>
@@ -228,8 +246,8 @@ export function Interior() {
         <meshBasicMaterial color="#633826" />
       </mesh>
       {[-1, 1].map((sign) => (
-        <mesh key={sign} position={[sign * 8, 4, 3]} rotation={[0, (-sign * Math.PI) / 2, 0]} receiveShadow>
-          <planeGeometry args={[20, 8]} />
+        <mesh key={sign} position={[center + sign * width / 2, 4, 6]} rotation={[0, (-sign * Math.PI) / 2, 0]} receiveShadow>
+          <planeGeometry args={[26, 8]} />
           <meshStandardMaterial map={brick} color={wall} />
         </mesh>
       ))}

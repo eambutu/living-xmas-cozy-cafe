@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { tables } from "../src/content/rooms/tavern/layout";
+import { initialSettings, transfer } from "../party/servings";
+import { servingSpots, tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/core/generated-content";
 import { interactionTargets } from "../src/core/interactions";
@@ -170,8 +171,29 @@ test("a long frame cannot cut across a rounded furniture corner", () => {
 
 test("a guest touching Cinnamon's cushion can walk away toward the bar", () => {
   const angle = Math.PI / 8;
-  const contact: Vec3 = [-2.3 + 0.99 * Math.cos(angle), 0, -0.45 + 0.99 * Math.sin(angle)];
+  const [x, , z] = items.find((item) => item.slug === "cafe-cat")!.position;
+  const contact: Vec3 = [x + 0.99 * Math.cos(angle), 0, z + 0.99 * Math.sin(angle)];
   expect(canStand(contact, floor)).toBe(true);
   const stool = floor.seats.find((seat) => seat.id === "bar-counter.stool-0")!;
   expect(seatRoute(contact, stool, floor)).not.toBeNull();
+});
+
+test("every shared setting accepts a serving from a reachable spot and rejects distant guests", () => {
+  const settings = initialSettings();
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: null, position: tavern.spawnPosition, rotationY: 0,
+    color: "#333333", hatColor: "#333333", heldItem: "Hot Cocoa", joinedAt: 0,
+  };
+  const shared = floor.seats.filter((seat) => seat.id.startsWith("oak-") || seat.id.startsWith("window-"));
+  expect(shared).toHaveLength(13);
+  for (const seat of shared) {
+    const slot = seat.id;
+    const [x, , z] = servingSpots[slot];
+    expect(Math.hypot(x - seat.x, z - seat.z)).toBeLessThan(1.85);
+    expect(settings).toHaveProperty(slot);
+    const action = { type: "set_down", slot } as const;
+    const cleared = { ...settings, [slot]: null };
+    expect(transfer(action, cleared, player)).toBeUndefined();
+    expect(transfer(action, cleared, { ...player, position: [seat.x, 0, seat.z] })?.heldItem).toBeNull();
+  }
 });

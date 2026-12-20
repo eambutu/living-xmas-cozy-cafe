@@ -1,6 +1,7 @@
 // A fixed set of wicks keeps the room snapshot bounded. Only the mantel
 // depends on the guest's personal decor setting.
 const candleIds = [
+  "oak-left", "oak-center", "oak-right",
   "east", "west", "coffee", "guestbook", "pastry-left", "pastry-right",
   "mantel-left", "mantel-left-short", "mantel-right", "mantel-right-short",
 ] as const;

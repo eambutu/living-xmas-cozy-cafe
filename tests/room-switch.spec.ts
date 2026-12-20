@@ -84,15 +84,16 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
     const frames = await page.evaluate(() => window.roomFrames.splice(0));
     if (joins.length === 1) expect(frames[0].room).toBe(arcade.slug);
     const [x, y, z] = position;
+    const zoom = room === tavern ? 1.14 : 1;
     for (const frame of frames.filter((frame) => frame.room === room.slug)) {
       expect(frame.position).toEqual(position);
       expect(frame.facing).toBeCloseTo(-Math.sign(x) * Math.PI / 2);
       expect(frame.lift).toBe(0);
-      expect(frame.camera[0]).toBeCloseTo(x - Math.sign(x) * 1.78, 6);
-      expect(frame.camera[1]).toBeCloseTo(y + 8.4, 6);
-      expect(frame.camera[2]).toBeCloseTo(z + 14.65, 6);
+      expect(frame.camera[0]).toBeCloseTo(x - Math.sign(x) * 1.78 * zoom, 6);
+      expect(frame.camera[1]).toBeCloseTo(y + 1.45 + (8.4 - 1.45) * zoom, 6);
+      expect(frame.camera[2]).toBeCloseTo(z + 14.65 * zoom, 6);
       expect(frame.yaw).toBe(0);
-      expect(frame.pitch).toBeCloseTo(room === tavern ? -0.368 : -0.395);
+      expect(frame.pitch).toBeCloseTo(room === tavern ? -0.416 : -0.395);
       if (!withVisitor) expect(frame.guests).toBe(1);
     }
     await expect(page.getByTestId("guest-count")).toHaveText(withVisitor ? "2 guests" : "1 guest");

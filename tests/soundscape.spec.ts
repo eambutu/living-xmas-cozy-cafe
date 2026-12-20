@@ -53,7 +53,7 @@ async function visit(page: Page, hearthRoom?: (socket: WebSocketRoute) => void) 
       trace.level = value;
       return target.call(this, value, at, timeConstant);
     };
-  }, { key: RELOAD_SNAPSHOT_KEY, position: hearthRoom ? [-4.17, 0, -2.7] : [1.97, 0, -1.3] });
+  }, { key: RELOAD_SNAPSHOT_KEY, position: hearthRoom ? [-14.85, 0, -3.45] : [1.97, 0, -1.3] });
   await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   const prompt = page.getByRole("button", { name: hearthRoom ? "Add firewood" : /Sit$/ });
@@ -144,7 +144,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   await menu.click();
   await toggle.click();
   await menu.click();
-  const rack = await project(page, [-1.48, 0.66, -4.32]);
+  const rack = await project(page, [-12.54, 0.66, -4.68]);
   await page.getByTestId("world-canvas").locator("canvas").click({ position: rack });
   await expect.poll(() => requests).toBe(3);
   expect(hearth.stokedAt).toBe(now);

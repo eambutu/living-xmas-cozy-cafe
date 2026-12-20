@@ -1,4 +1,4 @@
-import { alcove, coffeeTable, offset, tables } from "@/content/rooms/tavern/layout";
+import { alcove, coffeeTable, communal, offset, tables } from "@/content/rooms/tavern/layout";
 import type { InteractableDefinition, Vec3 } from "@/sdk/types";
 import type { CandleAction, CandleId, CandleState } from "../../party/candles";
 
@@ -38,6 +38,9 @@ export function candleTargets(items: InteractableDefinition[], hearth: boolean, 
       });
     }
     candle(table.id === "east" ? "east" : "west", on(table, 0.08, 1.05, -0.18), 0.48);
+  }
+  for (const [id, dx] of [["oak-left", -1.56], ["oak-center", 0], ["oak-right", 1.56]] as const) {
+    candle(id, [communal.x + dx, 1.05, communal.z], dx === 0 ? 0.46 : 0.32);
   }
   candle("coffee", on({ ...coffeeTable, rotationY: coffeeTable.rotationY + 0.26 }, 0.35, 0.73, -0.123), 0.34);
 
