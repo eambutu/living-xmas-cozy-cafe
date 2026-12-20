@@ -311,7 +311,7 @@ export class CozyRoomServer extends Server<Env> {
   private hearth = initialHearth();
   private candles = initialCandles;
   private lighterReturn?: ReturnType<typeof setTimeout>;
-  private nextPropUse = new Map<string, number>();
+  private cooldowns = new Map<string, number>();
   private settings = initialSettings();
   private players = new Map<string, PlayerState>();
   private recentChat: SpatialChatMessage[] = [];
@@ -442,10 +442,10 @@ export class CozyRoomServer extends Server<Env> {
     return true;
   }
 
-  private useProp(prop: string): boolean {
+  private takeCooldown(key: string, duration = PROP_COOLDOWN_MS): boolean {
     const now = Date.now();
-    if (now < (this.nextPropUse.get(prop) ?? 0)) return false;
-    this.nextPropUse.set(prop, now + PROP_COOLDOWN_MS);
+    if (now < (this.cooldowns.get(key) ?? 0)) return false;
+    this.cooldowns.set(key, now + duration);
     return true;
   }
 
@@ -456,7 +456,7 @@ export class CozyRoomServer extends Server<Env> {
     // cooldown never delays a relight or a return, including disconnects.
     if (action.kind === "blow" || action.kind === "take") {
       const prop = action.kind === "blow" ? action.id : "lighter";
-      if (!this.useProp(prop)) return;
+      if (!this.takeCooldown(prop)) return;
     }
     this.candles = next;
     if (action.kind !== "blow") {
@@ -537,6 +537,7 @@ export class CozyRoomServer extends Server<Env> {
     }
     this.nextEmoteAt.delete(conn.id);
     this.lastChatAt.delete(conn.id);
+    this.cooldowns.delete("away:" + conn.id);
     const pending = this.eventWindow.get(conn.id)?.pendingLook;
     if (pending) clearTimeout(pending.timer);
     this.eventWindow.delete(conn.id);
@@ -618,6 +619,8 @@ export class CozyRoomServer extends Server<Env> {
       case "away": {
         const player = this.players.get(sender.id);
         if (!player || typeof msg.away !== "boolean" || player.away === msg.away) return;
+        // Only throttle entering away. A visible tab must always clear immediately.
+        if (msg.away && !this.takeCooldown("away:" + sender.id, 5000)) return;
         player.away = msg.away;
         this.broadcastMessage({ type: "player_updated", player }, [sender.id]);
         this.announceProfile(sender);
@@ -903,7 +906,7 @@ export class CozyRoomServer extends Server<Env> {
         }
         if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "overheadLightsOn") {
           const on = bucket.overheadLightsOn !== false;
-          if (msg.value === on || !this.useProp("light-switch")) return;
+          if (msg.value === on || !this.takeCooldown("light-switch")) return;
         }
         bucket[msg.key] = msg.value;
         this.broadcastMessage({
