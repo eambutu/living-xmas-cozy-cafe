@@ -139,10 +139,14 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
 
   // The stools are directly west of the arcade door.
   await page.keyboard.down("a");
+  // Stop as soon as a stool comes into reach. Its prompt stays quiet in motion.
+  const approaching = page.locator('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
+  await expect(approaching).toHaveCSS("opacity", "0", { timeout: 15_000 });
+  await page.keyboard.up("a");
   const sit = page.getByRole("button", { name: "Sit", exact: true });
   await expect(sit).toBeVisible({ timeout: 15_000 });
   await expect(sit).toHaveAttribute("aria-keyshortcuts", "E");
-  await page.keyboard.up("a");
+  await expect(sit).toHaveCSS("opacity", "1");
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
   await page.getByRole("button", { name: "Menu", exact: true }).click();

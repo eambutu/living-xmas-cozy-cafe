@@ -120,6 +120,8 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
   await page.screenshot({ path: "smoke-screenshots/machine-brewing.png" });
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toBeVisible();
   await expect.poll(mug).toBe(false);
+  // Let the camera return from the brewing view before projecting the click.
+  await page.waitForFunction(() => Math.abs(window.cafeCamera.rotation.y) < 0.01);
   await canvas.click({ position: await project(page, machinePoint) });
   await expect(menu).toBeVisible();
 });

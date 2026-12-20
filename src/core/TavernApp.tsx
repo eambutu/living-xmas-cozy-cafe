@@ -4,6 +4,7 @@ import React from "react";
 import { WorldProvider } from "./WorldProvider";
 import { WorldCanvas } from "./WorldCanvas";
 import { HudOverlay } from "./HudOverlay";
+import { VinylPlayer } from "./VinylPlayer";
 import { CafeStyleContext, cafeStyles, scheduledStyle } from "@/content/rooms/tavern/style";
 
 export function TavernApp() {
@@ -47,8 +48,10 @@ export function TavernApp() {
     <WorldProvider fireplace={style.id === "holiday"}>
       <CafeStyleContext.Provider value={style.id}>
         <main data-cafe-style={style.id} className="relative h-dvh w-screen overflow-hidden bg-stone-950">
-          <WorldCanvas />
-          <HudOverlay override={override} selectStyle={selectStyle} />
+          <VinylPlayer>
+            <WorldCanvas />
+            <HudOverlay override={override} selectStyle={selectStyle} />
+          </VinylPlayer>
         </main>
       </CafeStyleContext.Provider>
     </WorldProvider>

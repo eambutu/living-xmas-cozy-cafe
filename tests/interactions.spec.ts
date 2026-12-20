@@ -1,11 +1,23 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
 import { haloOpacity, observeWorld, project } from "./world";
 
 test.beforeEach(async ({ page }) => {
   await observeWorld(page);
-  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.type !== "chat") return;
+      socket.send(JSON.stringify({
+        type: "chat",
+        message: {
+          id: "greeting", senderName: "Maple", senderId: "maple", text: message.text,
+          position: [2, 0, -2], timestamp: Date.now(),
+        },
+      }));
+    });
+  });
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
 });
 
@@ -41,13 +53,108 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await expect(book).toBeInViewport({ ratio: 1 });
   await expect.poll(() => haloOpacity(page, "guestbook")).toBe(1);
   await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(record.locator("kbd")).toHaveText("E");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect(book.locator("kbd")).toHaveText("Q");
+  await expect(book).toHaveCSS("opacity", "1");
   await page.screenshot({ path: "smoke-screenshots/promoted.png" });
   await canvas.click({ position });
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
   await expect(world.getByRole("button")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close guestbook" }).click();
+  await expect.poll(() => haloOpacity(page, "record-player")).toBe(1);
+  await expect(book).toHaveCount(0);
+  await page.keyboard.press("q");
+  await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeHidden();
 });
 
-test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({ page }) => {
+test("Q opens only the hovered guestbook and expires after leaving it", async ({ page }) => {
+  const world = await visit(page, [-0.62, 0, 1.65], true);
+  const canvas = world.locator("canvas");
+  const record = world.getByRole("button", { name: "Play a record" });
+  const book = world.getByRole("button", { name: "Sign guestbook" });
+  const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
+  const position = await project(page, [0.35, 0.55, 3.05]);
+  await canvas.hover({ position });
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await canvas.hover({ position: await project(page, [-0.62, 1, 1.65]) });
+  await expect(book).toHaveCount(0);
+  await page.keyboard.press("q");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await canvas.hover({ position });
+  await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect(book.locator("kbd")).toBeVisible();
+  await expect(sip).toHaveAttribute("aria-keyshortcuts", "F");
+  await page.keyboard.press("q");
+  await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sip).toHaveAccessibleName(/3 sips left/);
+});
+
+test("walking moves the guestbook away from and back under a stationary pointer", async ({ page }) => {
+  const world = await visit(page, [-1.05, 0, 1.65]);
+  const book = world.locator('[data-target="guestbook"]');
+  await world.locator("canvas").hover({ position: await project(page, [0.35, 0.55, 3.05]) });
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+  await page.mouse.wheel(0, 80);
+  await page.keyboard.down("w");
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 0);
+  await page.keyboard.up("w");
+  await expect(book).toHaveCount(0);
+  await expect.poll(() => haloOpacity(page, "guestbook")).toBe(0);
+  await expect(world.locator("canvas")).not.toHaveCSS("cursor", "pointer");
+  await page.keyboard.down("s");
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 1.35);
+  await page.keyboard.up("s");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
+});
+
+test.describe("touch hints", () => {
+  test.use({ hasTouch: true });
+
+  test("a tapped candle hint cannot claim Q when another guest relights it", async ({ page }) => {
+    let connection: WebSocketRoute;
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { connection = socket; });
+    const setWick = (out: string[]) => connection.send(JSON.stringify({
+      type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
+    }));
+    const world = await visit(page, [0, 0, 0.65]);
+    const wick = world.locator('[data-target="candle:east"]');
+    const burning = () => page.evaluate(() =>
+      window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
+    );
+    setWick(["east"]);
+    await expect.poll(burning).toBe(false);
+    const position = await project(page, [2.69, 1.42, 2.535]);
+    await world.locator("canvas").tap({ position });
+    await expect(wick).toHaveAccessibleName("Needs candle lighter");
+    setWick([]);
+    await expect.poll(burning).toBe(true);
+    expect(await wick.count()).toBe(0);
+  });
+});
+
+test("the empty table spot keeps its halo through a sip and a walk out of reach", async ({ page }) => {
+  const world = await visit(page, [3, 0, 4.7], true);
+  const spot = world.locator('[data-target="setting:east-front"]');
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(1);
+  const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
+  const initial = await haloId();
+  await page.keyboard.press("f");
+  await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled();
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
+  expect(await haloId()).toBe(initial);
+  await page.keyboard.down("s");
+  await expect(spot).toHaveCount(0);
+  await page.keyboard.up("s");
+  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(0);
+  expect(await haloId()).toBe(initial);
+});
+
+test("slash focuses chat without typing and the Cinnamon overlay keeps focus", async ({ page }) => {
   const world = await visit(page, [-0.9, 0, -0.53]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   await expect(pet).toHaveAttribute("aria-keyshortcuts", "E");
@@ -55,18 +162,33 @@ test("the anchored pill opens Cinnamon and chat keeps typed shortcuts", async ({
   await expect(page.getByRole("button", { name: /Pet Cinnamon/ })).toHaveCount(1);
   await page.screenshot({ path: "smoke-screenshots/cinnamon.png" });
   const chat = page.getByLabel("Spatial chat");
-  await chat.pressSequentially("coffee");
-  await expect(chat).toHaveValue("coffee");
+  await expect(chat).toHaveAttribute("placeholder", "Press / to chat…");
+  await page.keyboard.press("/");
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("");
+  await page.keyboard.type("coffee");
+  await page.keyboard.press("/");
+  await expect(chat).toHaveValue("coffee/");
+  await page.keyboard.press("Escape");
+  // Some layouts report Ctrl+Alt when AltGr produces a slash.
+  await page.dispatchEvent("body", "keydown", {
+    key: "/", ctrlKey: true, altKey: true, modifierAltGraph: true,
+  });
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("coffee/");
   await pet.click();
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(chat).not.toBeFocused();
 });
 
-test("click a distant stool to walk over and sit with cocoa", async ({ page }) => {
+test("click a distant stool, sip cocoa and stand with Space while E belongs to the counter", async ({ page }) => {
   const world = await visit(page, [0, 0, 0.65], true);
   // The east chair's wooden top rail is above its cushion.
   const backrest = await project(page, [4.33, 1.416, 1.65]);
   await world.locator("canvas").hover({ position: backrest });
   await expect(world.getByRole("button", { name: "Sit" })).toHaveAttribute("data-target", "seat:east-right");
+  await expect(world.getByRole("button", { name: "Sit" })).toHaveAttribute("aria-keyshortcuts", "Q");
   // Select the brass footrest below the seat, in front of the bar.
   const stool = await project(page, [1.97, 0.27, -2.045]);
   await world.locator("canvas").click({ position: stool });
@@ -75,11 +197,34 @@ test("click a distant stool to walk over and sit with cocoa", async ({ page }) =
   await expect(stand).toBeVisible({ timeout: 20_000 });
   await expect(sip).toBeVisible();
   await page.waitForFunction(() => window.cafeCamera.rotation.y < -1.12);
+  await expect(stand).toHaveAttribute("aria-keyshortcuts", "Space");
+  await expect(stand.locator("kbd")).toHaveText("Space");
+  await expect(world.getByRole("button", { name: "Set down Hot Cocoa" })).toHaveAttribute("aria-keyshortcuts", "E");
   await page.screenshot({ path: "smoke-screenshots/seated-cocoa.png" });
-  await sip.click();
+  await sip.press("Space");
   await expect(sip).toHaveAccessibleName(/2 sips left/);
-  await stand.click();
+  await expect(stand).toBeVisible();
+
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  await menu.blur();
+  await page.keyboard.press("/");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Space");
+  await expect(stand).toBeVisible();
+  await page.keyboard.press("Escape");
+  const chat = page.getByLabel("Spatial chat");
+  await chat.press("Space");
+  await expect(chat).toHaveValue(" ");
+  await expect(stand).toBeVisible();
+  await chat.fill("Hello!");
+  await chat.press("Enter");
+  await page.getByRole("log", { name: "Nearby spatial chat" }).press("Space");
+  await expect(stand).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Space");
   await expect(stand).toBeHidden();
+  await expect(sip).toHaveAccessibleName(/2 sips left/);
 });
 
 test("E only enters the arcade when its nearby doorway prompt is visible", async ({ page }) => {
