@@ -30,6 +30,8 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_CHAT_LENGTH = 180;
 const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
+const DM_INBOX_INTERVAL_MS = 250;
+const DM_INBOX_BURST = 4;
 const PROP_COOLDOWN_MS = 800;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
@@ -152,7 +154,7 @@ type RoomConnection = Connection<{ token: string }>;
 export class WorldServer extends Server<Env> {
   private guests = new Map<string, WorldGuest>();
   private sockets = new Map<string, WorldConnection>();
-  private lastDM = new Map<string, number>();
+  private dmLimits = new Map<string, { sendAt: number; inboxAt: number }>();
 
   private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
     const data = JSON.stringify(event);
@@ -164,7 +166,7 @@ export class WorldServer extends Server<Env> {
   onClose(socket: WorldConnection) {
     const id = socket.state?.id;
     if (!id || !this.sockets.delete(id)) return;
-    this.lastDM.delete(id);
+    this.dmLimits.delete(id);
     this.guests.delete(id);
     this.publish({ type: "left", id });
   }
@@ -202,6 +204,7 @@ export class WorldServer extends Server<Env> {
     this.publish({ type: "present", guest });
     if (!this.sockets.has(id)) {
       this.sockets.set(id, socket);
+      this.dmLimits.set(id, { sendAt: 0, inboxAt: 0 });
       socket.send(JSON.stringify({
         type: "directory", selfId: id, guests: [...this.guests.values()],
       } satisfies WorldEvent));
@@ -226,13 +229,17 @@ export class WorldServer extends Server<Env> {
     if (!body) return;
     const recipient = this.sockets.get(recipientId);
     const now = Date.now();
-    const available = recipient?.readyState === WebSocket.OPEN;
-    if (!available || now - (this.lastDM.get(senderId) ?? 0) < CHAT_COOLDOWN_MS) {
+    const outbox = this.dmLimits.get(senderId);
+    const inbox = this.dmLimits.get(recipientId);
+    const available = recipient?.readyState === WebSocket.OPEN && inbox;
+    if (!available || !outbox || now < outbox.sendAt ||
+        inbox.inboxAt > now + (DM_INBOX_BURST - 1) * DM_INBOX_INTERVAL_MS) {
       const reason = available ? "Wait a moment and try again." : "This guest has left.";
       socket.send(JSON.stringify({ type: "dm_failed", recipientId, reason } satisfies WorldEvent));
       return;
     }
-    this.lastDM.set(senderId, now);
+    outbox.sendAt = now + CHAT_COOLDOWN_MS;
+    inbox.inboxAt = Math.max(now, inbox.inboxAt) + DM_INBOX_INTERVAL_MS;
     const data = JSON.stringify({
       type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, text: body },
     } satisfies WorldEvent);
