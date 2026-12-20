@@ -120,6 +120,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await mobile.setViewportSize({ width: 390, height: 844 });
     await page.setViewportSize({ width: 1440, height: 900 });
     const guests = [page, mobile];
+    let published = false;
     for (const guest of guests) {
       await guest.addInitScript(({ key, phone }) => {
         sessionStorage.setItem(key, JSON.stringify({
@@ -130,7 +131,9 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       }, { key: RELOAD_SNAPSHOT_KEY, phone: guest === mobile });
       await connectToParty(guest, worker.port);
       await observeWorld(guest);
-      await guest.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await guest.route("**/api/github/feed", route => route.fulfill({
+        json: published ? { ...sampleFeed, sampleIssues: false, issues: parseIssue(issue) } : sampleFeed,
+      }));
       await guest.goto("/?room=basement", { waitUntil: "domcontentloaded" });
       await guest.waitForFunction(() => !!window.cafeScene?.getObjectByName("idea-intake:pulse"));
       await expect(guest.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
@@ -148,10 +151,13 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await mobile.keyboard.down("d");
     await mobile.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > 2.1);
     await mobile.keyboard.up("d");
-    await page.route("**/api/github/intake", route => route.fulfill({ json: {
-      mode: "created", number: issue.number, issueUrl: repoUrl + "/issues/123", queued: true,
-      author: "Guest", snippet: prompt,
-    } }));
+    await page.route("**/api/github/intake", route => {
+      published = true;
+      return route.fulfill({ json: {
+        mode: "created", number: issue.number, issueUrl: repoUrl + "/issues/123", queued: true,
+        author: "Guest", snippet: prompt,
+      } });
+    });
     const point = await project(page, [-3.65, 1.14, 3.82]);
     await page.mouse.click(point.x, point.y);
     await fillPrompt(page);

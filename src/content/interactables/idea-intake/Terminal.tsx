@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Color, Group, InstancedMesh, Matrix4, Path, Vector2 } from "three";
-import { falloff, paint, refreshWorldFeed, Scenery, usePainting, useRoomEvent, type Model, type Vec3 } from "@sdk";
+import { confirmIntake, falloff, paint, Scenery, usePainting, useRoomEvent, type Model, type Vec3 } from "@sdk";
 import { intakeTrace } from "../../rooms/basement/Deck";
 
 const [x, z] = intakeTrace[0];
@@ -77,12 +77,8 @@ function Surge() {
   const point = useMemo(() => new Vector2(), []);
   const matrix = useMemo(() => new Matrix4(), []);
   const start = useRef(-Infinity);
-  useRoomEvent("idea-intake", "pulse", () => {
-    // Render only our fixed badge. Event payloads come from other visitors.
-    const now = performance.now();
-    if (now - start.current < 1000) return;
-    start.current = now;
-    refreshWorldFeed();
+  useRoomEvent<{ number: number }>("idea-intake", "pulse", async payload => {
+    if (await confirmIntake(payload?.number)) start.current = performance.now();
   });
   useFrame(() => {
     const elapsed = (performance.now() - start.current) / 1000;

@@ -7,11 +7,13 @@ const listeners = new Set<() => void>();
 let lastPulse = -Infinity;
 let revision = 0;
 
-// Room events can request a refresh, but never supply feed content.
-export function refreshWorldFeed() {
-  if (performance.now() - lastPulse < 5000) return;
+// A room event alone cannot prove that GitHub accepted an idea.
+export async function confirmIntake(number: number) {
+  if (!Number.isSafeInteger(number) || number < 1 || performance.now() - lastPulse < 1000) return false;
+  if (!feed.sampleIssues && feed.issues.some(item => item.number === number)) return false;
   lastPulse = performance.now();
-  void refresh();
+  await refresh();
+  return !feed.sampleIssues && feed.issues.some(item => item.number === number && item.status === "intake");
 }
 
 async function refresh() {
