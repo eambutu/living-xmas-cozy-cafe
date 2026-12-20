@@ -67,6 +67,32 @@ jobs:
     with:
       merge_sha: ${{ needs.plan.outputs.merge_sha }}
 
+  dequeue-failed:
+    needs: [plan, verify]
+    if: failure() && needs.verify.result == 'failure' && needs.plan.outputs.number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          NUMBER: ${{ needs.plan.outputs.number }}
+          HEAD_SHA: ${{ needs.plan.outputs.head }}
+          BASE_SHA: ${{ needs.plan.outputs.base }}
+        with:
+          script: |
+            const issue_number = Number(process.env.NUMBER);
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: issue_number });
+            if (pr.state !== "open" || pr.head.sha !== process.env.HEAD_SHA || pr.base.sha !== process.env.BASE_SHA) return;
+            for (const { name } of pr.labels) {
+              if (!["ready-to-merge", "content-pr"].includes(name)) continue;
+              await github.rest.issues.removeLabel({ ...context.repo, issue_number, name });
+            }
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.createComment({ ...context.repo, issue_number,
+              body: `Full [train verification](${url}) failed at ${pr.head.sha}. Removed from queue; reapply the queue label after resolving the failure.` });
+
   finalize:
     needs: [plan, verify]
     runs-on: ubuntu-latest
