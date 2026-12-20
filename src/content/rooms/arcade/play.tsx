@@ -132,6 +132,7 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
   }, []);
 
   useEffect(() => {
+    const sheet = canvas.current!.closest(".menu-sheet");
     const c = canvas.current!.getContext("2d")!;
     c.setTransform(3, 0, 0, 3, 0, 0);
     let state: Phase = "ready";
@@ -179,10 +180,13 @@ export function Play({ slug, title, hint, fourWay, createGame, attract, onClose 
       const name = event.key.toLowerCase();
       const direction = keys.get(name);
       if (!direction && name !== " ") return;
+      // A held key can be released after tabbing into a different menu.
       if (event.type === "keyup") release(name);
-      if (name === " " && event.target instanceof HTMLElement && event.target.closest("button")) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !sheet?.contains(target)) return;
+      if (name === " " && target.closest("button")) return;
       if (event.metaKey || event.ctrlKey || event.altKey ||
-        (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]"))) return;
+        target.closest("input,textarea,select,[contenteditable]")) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.type === "keyup" || event.repeat) return;
