@@ -10,9 +10,10 @@ export const LOOK_INTERVAL_MS = 100;
 export const MAX_NAME_LENGTH = 24;
 
 export function guestName(value: unknown): string {
-  return typeof value === "string"
-    ? value.replace(/[\r\n\t]+/g, " ").trim().slice(0, MAX_NAME_LENGTH).trimEnd()
-    : "";
+  if (typeof value !== "string") return "";
+  const bounded = value.replace(/[\r\n\t]+/g, " ").trim().slice(0, MAX_NAME_LENGTH);
+  // maxLength counts UTF-16 units. Drop lone surrogates left by a cut pair.
+  return bounded.replace(/[\uD800-\uDFFF]/gu, "").trim();
 }
 
 // Whole degrees relative to the body's forward axis. Positive pitch looks down.

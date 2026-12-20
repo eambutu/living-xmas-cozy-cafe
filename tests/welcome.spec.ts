@@ -1,9 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import { MAX_NAME_LENGTH, ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
+import { guestName, MAX_NAME_LENGTH, ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { connectToParty, observeWorld } from "./world";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+
+test("the display name limit keeps complete emoji at the boundary", () => {
+  const fox = "\u{1F98A}";
+  const prefix = "M".repeat(MAX_NAME_LENGTH - 2);
+  expect(guestName(prefix + fox)).toBe(prefix + fox);
+  expect(guestName(prefix + "y" + fox)).toBe(prefix + "y");
+});
 
 test("the first introduction joins the room and directory, then survives reload", async ({ page, browser }) => {
   test.setTimeout(120_000);
