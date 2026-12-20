@@ -63,6 +63,7 @@ export function servingTargets(
 
   function addSetting(slot: string, spot: Vec3) {
     const dish = settings[slot];
+    if (dish === undefined) return;
     const recipe = dish ? menu.find((recipe) => recipe.name === dish.item) : undefined;
     const near = inReach(spot);
     if (!dish && !(near && canPlace)) return;

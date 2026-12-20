@@ -33,7 +33,9 @@ export function useServings(
   }, [confirm, player, updateProfile]);
 
   const disconnectServings = useCallback(() => {
-    // Preserve the request until welcome can settle it.
+    // Keep the pending request for welcome, but never make a local copy
+    // of dishes from the last shared snapshot while reconnecting.
+    if (shared.current) setSettings({});
     shared.current = false;
   }, []);
 

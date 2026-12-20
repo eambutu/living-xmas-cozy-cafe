@@ -170,6 +170,7 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
   });
   await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
   await page.getByRole("button", { name: "Leave treat behind" }).click();
+  await expect(page.getByRole("button", { name: "Pick up Hot Cocoa" })).toHaveCount(0);
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
