@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { PlayerState } from "../party/protocol";
 import { initialSettings, leaveOrder, prepareActivity, transfer, traySlots } from "../party/servings";
@@ -169,6 +169,32 @@ test("standing before the server replies keeps the new choice", async ({ page })
   await page.getByRole("button", { name: "Stand up" }).click();
   await page.locator('[data-target="seat:east-right"]').click();
   await expect(page.getByRole("button", { name: "Read Book" })).toBeVisible();
+});
+
+test("the latest seated choice across tabs wins even with delayed room replies", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  let room: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { room = socket; });
+  await visit(page, true);
+  const key = "cozy-cafe:guest-profile:v1";
+  const readProfile = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
+  await page.getByRole("button", { name: "Book", exact: true }).click();
+  await expect.poll(readProfile).toMatchObject({ preferredActivity: "book" });
+
+  // Simulate another tab changing the profile before this tab's Book arrives.
+  const newer = { ...await readProfile(), name: "Juniper", preferredActivity: "journal" };
+  await page.evaluate(({ key, newer }) => localStorage.setItem(key, JSON.stringify(newer)), { key, newer });
+  room!.send(JSON.stringify({
+    type: "player_updated", player: { id: "local-guest", seatId: "east-left", activity: "book" },
+  }));
+  await waitForProp(page, "book");
+  expect(await readProfile()).toEqual(newer);
+
+  await page.getByRole("button", { name: "Stand up" }).click();
+  await page.locator('[data-target="seat:east-right"]').click();
+  await page.getByRole("button", { name: "Read Book" }).click();
+  await page.getByRole("button", { name: "Stand up" }).click();
+  expect(await readProfile()).toEqual({ ...newer, preferredActivity: "book" });
 });
 
 test("short landscape phones keep recent chat above the open emote picker", async ({ page }) => {

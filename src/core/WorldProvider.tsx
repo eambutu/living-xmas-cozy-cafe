@@ -96,6 +96,14 @@ function readGuestProfile(fallbackId?: string) {
   };
 }
 
+function writeGuestProfile({ visitorId, appearance, soundMuted }: ReturnType<typeof readGuestProfile>) {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId, ...appearance, soundMuted }));
+  } catch {
+    // Storage is optional. Keep the current preferences for this visit.
+  }
+}
+
 function chatClarity(distance: number) {
   const fade = (distance - FULL_CLARITY_RADIUS) / (HEARING_RADIUS - FULL_CLARITY_RADIUS);
   return Math.max(0, Math.min(1, 1 - fade));
@@ -405,8 +413,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     if (!seatId || pending.current || candles?.holder === player.id) return;
     const result = prepareActivity(settings, player, activity);
     if (!result) return;
-    // Save the choice even if we stand before the room confirms the prop.
-    if (activity) patchLocal({ preferredActivity: activity });
+    if (activity) {
+      // The click, even a repeat, determines save order across tabs. Room replies can arrive later.
+      const saved = readGuestProfile(profile.current?.visitorId);
+      saved.appearance.preferredActivity = activity;
+      writeGuestProfile(saved);
+      if (profile.current) profile.current.appearance.preferredActivity = activity;
+      patchLocal({ preferredActivity: activity });
+    }
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       sendSocket({ type: "set_activity", activity, seatId });
     } else {
@@ -438,7 +452,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setSoundMuted(guest.soundMuted ?? false);
   }, [patchLocal]);
 
-  const { name, avatarId, outfit, color, hatColor, preferredActivity, activity } = selfPlayer;
+  const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
   const { notify, notifications } = useBrowserNotifications();
   const { ping, notice, toast } = usePings(sounds, notify);
   const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notice, notify);
@@ -450,27 +464,24 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     // saved a different name or character since this one last rendered.
     const saved = readGuestProfile(previous.visitorId);
     const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
-    const next = { ...appearance, soundMuted };
+    const next = { ...appearance };
     for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
       const stored = saved.appearance[key];
       if (stored !== undefined && appearance[key] === previous.appearance[key]) {
         next[key] = stored;
       }
     }
-    // Restarting the same activity also counts as a choice across tabs.
-    const started = activity && activity !== previous.appearance.activity;
-    if (!started && preferredActivity === previous.appearance.preferredActivity) {
+    if (preferredActivity === previous.appearance.preferredActivity) {
       next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
-    if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
-    profile.current = { visitorId: saved.visitorId, appearance: { ...appearance, activity }, soundMuted };
-    try {
-      localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId: saved.visitorId, ...next }));
-    } catch {
-      // Storage is optional. Keep the current preferences for this visit.
-    }
-  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, activity, soundMuted]);
+    profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
+    writeGuestProfile({
+      visitorId: saved.visitorId,
+      appearance: next,
+      soundMuted: soundMuted === previous.soundMuted ? saved.soundMuted ?? soundMuted : soundMuted,
+    });
+  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted]);
 
   const autoWalk = useRef<AutoWalk | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
