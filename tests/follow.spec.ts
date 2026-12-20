@@ -48,13 +48,15 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-  const viewport = { width: 440, height: 330 };
-  const phillip = await browser.newPage({ viewport });
+  const phillip = await browser.newPage({ viewport: { width: 440, height: 330 } });
 
   try {
-    await page.setViewportSize(viewport);
-    await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
-    await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
+    // Use the desktop Participants panel so the touch stick clears its back button.
+    await page.setViewportSize({ width: 640, height: 480 });
+    await Promise.all([
+      visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]),
+      visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]),
+    ]);
     for (const guest of [page, phillip]) {
       await expect(participantsPill(guest)).toHaveAccessibleName(/2 guests in world/, { timeout: 15_000 });
     }
