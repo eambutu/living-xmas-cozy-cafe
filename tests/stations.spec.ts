@@ -4,8 +4,6 @@ import { beginHandoff, initialSettings, leaveOrder, transfer, traySlots } from "
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { haloOpacity, observeWorld, project } from "./world";
 
-test.describe.configure({ mode: "parallel" });
-
 type Move = Extract<ClientMessage, { type: "move" }>;
 
 function recordMoves(moves: Move[], orders?: Order[]) {

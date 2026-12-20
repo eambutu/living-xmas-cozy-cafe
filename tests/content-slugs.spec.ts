@@ -2,8 +2,6 @@ import { expect, test } from "@playwright/test";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { observeWorld } from "./world";
 
-test.describe.configure({ mode: "parallel" });
-
 // Full shards exercise all modules. The content job selects only changed folders.
 const targets = process.env.CONTENT_TARGETS?.split(",").filter(Boolean) ?? [
   ...ALL_ROOMS.map(room => "rooms/" + room.slug),
