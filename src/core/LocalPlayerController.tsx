@@ -78,18 +78,24 @@ function WalkDestinationMarker() {
   );
 }
 
+function isVisibleHit(object: THREE.Object3D) {
+  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+    if (!current.visible) return false;
+  }
+  const material = (object as THREE.Mesh).material;
+  if (Array.isArray(material)) return material.some((item) => item.visible);
+  return material ? material.visible : true;
+}
+
 export function LocalPlayerController() {
   const {
     activeRoom, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, stand,
     driveTransition, cancelTransition,
     activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact, walkToFloor, players,
   } = useWorldContext();
-  const { camera, gl, size } = useThree();
+  const { camera, gl, scene, size } = useThree();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
-  const floorPlane = useMemo(() => new THREE.Plane(), []);
-  const hitPoint = useMemo(() => new THREE.Vector3(), []);
-  const upAxis = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const keys = useMemo(() => new Set<string>(), []);
   const velocity = useMemo(() => new THREE.Vector2(), []);
   const wasWalking = useRef(false);
@@ -113,9 +119,9 @@ export function LocalPlayerController() {
       );
       raycaster.setFromCamera(pointerNdc, camera);
       const floorY = activeRoom.spawnPosition[1];
-      floorPlane.set(upAxis, -floorY);
-      if (!raycaster.ray.intersectPlane(floorPlane, hitPoint)) return;
-      walkToFloor([hitPoint.x, floorY, hitPoint.z]);
+      const hit = raycaster.intersectObjects(scene.children, true).find((item) => isVisibleHit(item.object));
+      if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return;
+      walkToFloor([hit.point.x, floorY, hit.point.z]);
     },
     onRecenter() {
       if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;

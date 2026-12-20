@@ -137,7 +137,7 @@ test.describe("touch controls", () => {
 test.describe("desktop mouse click-to-walk", () => {
   test.use({ viewport: { width: 960, height: 540 } });
 
-  test("clicking open floor walks there without breaking prop click-to-interact", async ({ page }) => {
+  test("clicking open floor walks there while clicking a bare tabletop does not", async ({ page }) => {
     await visit(page, [0, 0, 0.65]);
     const dest: Vec3 = [1.8, 0, 0.65];
     const destScreen = await project(page, dest);
@@ -149,5 +149,14 @@ test.describe("desktop mouse click-to-walk", () => {
       return Math.hypot(x - dest[0], z - dest[2]);
     }, { timeout: 10000 }).toBeLessThan(0.15);
     await expect.poll(async () => (await markerState(page)).visible).toBe(false);
+
+    // Clicking the bare east bistro tabletop (y ≈ 1.0m) must not walk behind the table.
+    const beforeTable = await playerPosition(page);
+    const tabletop = await project(page, [2.85, 1.02, 1.85]);
+    await page.mouse.click(tabletop.x, tabletop.y);
+    await page.waitForTimeout(200);
+    const afterTable = await playerPosition(page);
+    expect(Math.hypot(afterTable[0] - beforeTable[0], afterTable[2] - beforeTable[2])).toBeLessThan(0.05);
+    expect((await markerState(page)).visible).toBe(false);
   });
 });
