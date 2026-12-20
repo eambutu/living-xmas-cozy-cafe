@@ -47,6 +47,7 @@ test("the first introduction joins the room and directory, then survives reload"
     await expect(input).toHaveValue(/\S/);
     await input.fill("  Maple Tea  ");
     expect(await page.evaluate(() => localStorage.getItem("cozy-cafe:guest-profile:v1"))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem("cozy-cafe:avatar"))).toBeNull();
     expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("local-player"))).toBe(false);
     await expect(guests).toHaveCount(1);
     expect(sockets).toEqual([]);
