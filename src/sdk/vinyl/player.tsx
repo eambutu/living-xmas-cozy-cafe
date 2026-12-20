@@ -106,7 +106,7 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
   const { musicVolume, changeMusicVolume } = useVinyl();
   const percent = Math.round(musicVolume * 100);
   const frame = useRef<HTMLIFrameElement>(null);
-  const nativeLevel = useRef<number | null>(null);
+  const playerLevel = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const origin = new URL(url).origin;
 
@@ -127,7 +127,7 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
         if (!ready || data?.event !== "infoDelivery" || document.activeElement !== frame.current) return;
         const level = data.info?.volume;
         if (!Number.isInteger(level) || level < 0 || level > 100 || level === percent) return;
-        nativeLevel.current = level;
+        playerLevel.current = level;
         changeMusicVolume(level / 100);
       } catch {
         // Ignore non-API messages from the embed.
@@ -149,13 +149,13 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
   }, [ready, send]);
 
   useLayoutEffect(() => {
-    if (!ready) return;
     // Echoing a native drag back to YouTube can move its thumb backwards.
-    const fromPlayer = percent === nativeLevel.current;
-    nativeLevel.current = null;
-    if (fromPlayer) return;
+    if (!ready || playerLevel.current === percent) return;
+    const previous = playerLevel.current ?? 0;
+    playerLevel.current = percent;
     send({ event: "command", func: "setVolume", args: [percent] });
-    send({ event: "command", func: percent === 0 ? "mute" : "unMute", args: [] });
+    if (percent === 0) send({ event: "command", func: "mute", args: [] });
+    else if (percent > previous) send({ event: "command", func: "unMute", args: [] });
   }, [ready, send, percent]);
 
   // Start muted until the iframe accepts our personal volume setting.

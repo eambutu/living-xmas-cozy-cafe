@@ -106,7 +106,8 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await page.route("https://www.youtube-nocookie.com/embed/**", route => {
     loads++;
     return route.fulfill({ contentType: "text/html", body: `
-      <body><button>Set YouTube volume</button><script>
+      <body><button>Set YouTube volume</button><button id="mute">Mute video</button><script>
+        document.getElementById("mute").onclick = () => { document.body.dataset.audible = "muted"; };
         document.querySelector("button").onclick = () => {
           parent.postMessage(JSON.stringify({ event: "infoDelivery", info: { volume: 36 } }),
             new URL(location.href).searchParams.get("origin"));
@@ -143,6 +144,10 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await expect.poll(() => loads).toBe(1);
   await title.click();
   await expect(frame).toBeVisible();
+  await embed.getByRole("button", { name: "Mute video" }).click();
+  await volume.press("ArrowLeft");
+  await expect(embed).toHaveAttribute("data-volume", "69");
+  await expect(embed).toHaveAttribute("data-audible", "muted");
   await volume.press("Home");
   await expect(embed).toHaveAttribute("data-volume", "0");
   await expect(embed).toHaveAttribute("data-audible", "muted");
