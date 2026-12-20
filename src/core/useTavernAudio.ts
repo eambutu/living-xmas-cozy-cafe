@@ -57,8 +57,9 @@ export function useTavernAudio({
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (id, { senderId, position }) => {
     if (!isEmote(id)) return;
     const listener = nearby.current.selfPlayer;
-    if (senderId === listener.id) sounds.current?.play(id);
-    else if (position) sounds.current?.playGuest(id, guestDistance(listener.position, position));
+    sounds.current?.stopEmote(senderId);
+    if (senderId === listener.id) sounds.current?.play(id, 0, 1, senderId);
+    else if (position) sounds.current?.playGuest(id, guestDistance(listener.position, position), senderId);
   }), [subscribeNamespaceEvent]);
 
   useEffect(() => {

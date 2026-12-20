@@ -131,6 +131,7 @@ export interface WorldContextValue {
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
   playSfx: (sound: CozySound) => void;
+  stopEmoteSound: (senderId: string) => void;
   candleTimes: Record<string, number>;
   roomState: Record<string, Record<string, unknown>>;
   activeInteractableSlug: string | null;
@@ -370,6 +371,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     hearth, soundMuted, selfPlayer, others, tasting, consumables, subscribeNamespaceEvent,
   });
   const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
+  const stopEmoteSound = useCallback((senderId: string) => sounds.current?.stopEmote(senderId), [sounds]);
 
   const slideCoaster = useCallback((slide: Parameters<typeof applySlide>[0], remote = false) => {
     const motion = applySlide(slide);
@@ -987,6 +989,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     soundMuted,
     setSoundMuted,
     playSfx,
+    stopEmoteSound,
     roomState,
     candleTimes,
     activeInteractableSlug,

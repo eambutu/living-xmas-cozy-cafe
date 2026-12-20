@@ -45,12 +45,13 @@ export function createSoundEffects() {
   let fire: { gain: GainNode; source: AudioBufferSourceNode; stop: () => void } | undefined;
   let distance: number | null = null;
   let muted = true;
-  const active = new Map<() => void, Sound | undefined>();
+  type Cue = { kind: Sound; senderId?: string; busy: Map<Sound, number>; end: number };
+  const active = new Map<() => void, Cue | undefined>();
   const busyUntil = new Map<Sound, number>();
   const guestUntil = new Map<Sound, number>();
 
   function startSource(
-    source: AudioScheduledSourceNode, gain: GainNode, at: number, end?: number, kind?: Sound, filter?: BiquadFilterNode,
+    source: AudioScheduledSourceNode, gain: GainNode, at: number, end?: number, cue?: Cue, filter?: BiquadFilterNode,
   ) {
     function release() {
       source.onended = null;
@@ -69,7 +70,7 @@ export function createSoundEffects() {
     gain.connect(source.context.destination);
     try {
       source.start(at);
-      active.set(stop, kind);
+      active.set(stop, cue);
       if (end !== undefined) source.stop(end);
     } catch (error) {
       if (active.has(stop)) stop();
@@ -81,12 +82,22 @@ export function createSoundEffects() {
 
   function stopAll(except?: Sound) {
     fire?.stop();
-    for (const [stop, kind] of active) {
-      if (!except || kind !== except) stop();
+    for (const [stop, cue] of active) {
+      if (!except || cue?.kind !== except) stop();
     }
     fire = undefined;
     busyUntil.clear();
     guestUntil.clear();
+  }
+
+  function stopEmote(senderId: string) {
+    for (const [stop, cue] of active) {
+      if (cue?.senderId !== senderId) continue;
+      stop();
+      // Only release this guest's channel. Another guest can reuse the
+      // same sound while the last source's ended event is still pending.
+      if (cue.busy.get(cue.kind) === cue.end) cue.busy.delete(cue.kind);
+    }
   }
 
   function audible(background = false) {
@@ -159,7 +170,7 @@ export function createSoundEffects() {
   for (const event of gestures) window.addEventListener(event, unlock, true);
   document.addEventListener("visibilitychange", syncFire);
 
-  function playGuest(kind: GuestSound, meters: number) {
+  function playGuest(kind: GuestSound, meters: number, senderId?: string) {
     const radius = kind === "laptop" || kind === "journal" || kind === "book" ? 7 : 9;
     if (!audible() || !context || !(meters < radius)) return;
     // Count whole gestures, including their scheduled tails. The local
@@ -168,19 +179,20 @@ export function createSoundEffects() {
       if (end <= context.currentTime) guestUntil.delete(sound);
     }
     if (guestUntil.size >= 3 || guestUntil.has(kind)) return;
-    play(kind, 0, 0.32 * (1 - meters / radius) ** 2);
+    play(kind, 0, 0.32 * (1 - meters / radius) ** 2, senderId);
     // Keep a quiet gap between profile-driven cues, even if several
     // tickets or portion updates arrive in quick succession.
     if (kind === "steam") guestUntil.set(kind, context.currentTime + 3.2);
     if (kind === "sip" || kind === "bite") guestUntil.set(kind, context.currentTime + 1.25);
   }
 
-  function play(kind: Sound, elapsedMs = 0, volumeScale = 1) {
+  function play(kind: Sound, elapsedMs = 0, volumeScale = 1, senderId?: string) {
     if (!audible(kind === "tap" || kind === "mention") || !context) return;
     const audio = context;
     const start = audio.currentTime;
     const busy = volumeScale === 1 ? busyUntil : guestUntil;
     if (start < (busy.get(kind) ?? 0)) return;
+    const cue = { kind, senderId, busy, end: start };
 
     function envelope(delay: number, duration: number, volume: number, attack: number) {
       const gain = audio.createGain();
@@ -189,7 +201,8 @@ export function createSoundEffects() {
       gain.gain.setValueAtTime(0, at);
       gain.gain.linearRampToValueAtTime(volume * volumeScale, at + attack);
       gain.gain.exponentialRampToValueAtTime(0.0001 * volumeScale, end);
-      busy.set(kind, Math.max(busy.get(kind) ?? 0, end));
+      cue.end = Math.max(cue.end, end);
+      busy.set(kind, cue.end);
       return { gain, at, end };
     }
 
@@ -198,7 +211,7 @@ export function createSoundEffects() {
       const oscillator = audio.createOscillator();
       oscillator.frequency.value = frequency;
       if (to !== frequency) oscillator.frequency.exponentialRampToValueAtTime(to, end);
-      startSource(oscillator, gain, at, end, kind);
+      startSource(oscillator, gain, at, end, cue);
     }
 
     function rustle(hz: number, delay: number, duration: number, volume: number, attack = 0.01) {
@@ -210,7 +223,7 @@ export function createSoundEffects() {
       filter.type = "bandpass";
       filter.frequency.value = hz;
       filter.Q.value = 0.85;
-      startSource(source, gain, at, end, kind, filter);
+      startSource(source, gain, at, end, cue, filter);
     }
 
     function clink(volume: number) {
@@ -459,5 +472,5 @@ export function createSoundEffects() {
     }
   }
 
-  return { play, playGuest, setScene, stopAll, dispose };
+  return { play, playGuest, setScene, stopEmote, stopAll, dispose };
 }

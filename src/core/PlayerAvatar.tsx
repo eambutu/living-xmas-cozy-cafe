@@ -40,7 +40,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [motion] = useState<Motion>(() => ({
     phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
-  const { subscribeNamespaceEvent, activeRoom, slides, directory, selfPlayer, roomSlug, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const { subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, selfPlayer, roomSlug, activeInteractableSlug, activePortalPrompt } = useWorldContext();
   const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
   const near = Math.hypot(selfPlayer.position[0] - player.position[0], selfPlayer.position[2] - player.position[2]) <= 3.3;
@@ -57,6 +57,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     motion.emote.play(payload, performance.now());
     setBurst(payload);
   }), [subscribeNamespaceEvent, player.id, motion]);
+  useEffect(() => () => stopEmoteSound(player.id), [player.id, stopEmoteSound]);
 
   const puffs = useRef<THREE.Group>(null);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
@@ -72,7 +73,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     target.fromArray(player.position);
     const origin = motion.emoteOrigin;
     const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
-    motion.emote.update(performance.now(), moved && !seat && !atOrigin);
+    const interrupted = moved && !seat && !atOrigin;
+    if (interrupted && motion.emote.active) stopEmoteSound(player.id);
+    motion.emote.update(performance.now(), interrupted);
     if (burst && !motion.emote.active) setBurst(null);
     const transitioning = seat || motion.sit > 0.01;
     // A change of station is a jump across the bar. Interpolating that jump

@@ -3,7 +3,7 @@ import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { Scene } from "three";
 import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
-import { EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds } from "../party/protocol";
+import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds } from "../party/protocol";
 import { EmoteMotion, emotes } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
@@ -230,6 +230,38 @@ test("all nine gestures reach a second guest and their sounds respect distance a
     emit("party");
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("emote:party"));
     expect(await peaks()).toEqual([]);
+
+    // Advance the input clock independently of Web Audio so even a slow
+    // renderer repeats Clap before its scheduled beats have finished.
+    const restart = await page.evaluate(cooldown => {
+      const now = performance.now;
+      const stop = AudioScheduledSourceNode.prototype.stop;
+      let cancelled = 0;
+      AudioScheduledSourceNode.prototype.stop = function (at) {
+        if (at === undefined) cancelled++;
+        stop.call(this, at);
+      };
+      const clap = () => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "9", bubbles: true }));
+        return window.emotePeaks.splice(0);
+      };
+      try {
+        const next = performance.now();
+        performance.now = () => next - cooldown;
+        const first = clap();
+        performance.now = () => next;
+        const second = clap();
+        return { first, second, cancelled };
+      } finally {
+        performance.now = now;
+        AudioScheduledSourceNode.prototype.stop = stop;
+      }
+    }, EMOTE_COOLDOWN_MS);
+    expect(restart.first.length).toBeGreaterThan(0);
+    expect(restart.cancelled).toEqual(restart.first.length);
+    expect(restart.second).toEqual(restart.first);
+    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("emote:clap"));
+    await page.waitForFunction(() => !window.cafeScene.getObjectByName("emote:clap"));
 
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("switch", { name: "Notification chimes" }).click();
