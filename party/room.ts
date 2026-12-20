@@ -26,6 +26,7 @@ import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
 import { initialHearth, stoke, type Hearth } from "./hearth";
+import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "../src/generated-slugs";
 
 const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
 const KEY_RE = /^[a-zA-Z0-9._-]{1,64}$/;
@@ -47,7 +48,12 @@ function withinFrameLimit(raw: WSMessage, limit: number): raw is string {
 }
 const MAX_STATE_BYTES = 8192;
 const MAX_KEYS_PER_NAMESPACE = 32;
-const MAX_NAMESPACES = 64;
+const MAX_NAMESPACE_BYTES = 64 * 1024;
+
+// Only registered rooms get a Durable Object, and only registered content
+// gets live-state storage, so each module's quota is its own.
+const KNOWN_ROOMS = new Set(ROOM_SLUGS);
+const STATE_NAMESPACES = new Set([...ROOM_SLUGS, ...INTERACTABLE_SLUGS]);
 const WORLD_BOUND = 200;
 
 const STORAGE_CHAT_KEY = "chat_history";
@@ -140,6 +146,14 @@ function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   };
 }
 
+function namespaceBytes(bucket: Record<string, unknown>, except?: string): number {
+  let total = 0;
+  for (const [key, value] of Object.entries(bucket)) {
+    if (key !== except) total += jsonByteLength(value);
+  }
+  return total;
+}
+
 function jsonByteLength(value: unknown): number {
   try {
     const serialized = JSON.stringify(value);
@@ -209,7 +223,7 @@ export class WorldServer extends Server<Env> {
 
   private async syncProfile(socket: WorldConnection, ticket: WorldTicket) {
     const { roomSlug, playerId, token } = ticket;
-    if (typeof roomSlug !== "string" || !NAMESPACE_RE.test(roomSlug) ||
+    if (typeof roomSlug !== "string" || !KNOWN_ROOMS.has(roomSlug) ||
         typeof playerId !== "string" || typeof token !== "string" || token.length !== 36) return;
     // Coalesce rapid appearance changes without dropping the final edit.
     const now = Date.now();
@@ -397,29 +411,33 @@ export class CozyRoomServer extends Server<Env> {
         prefix: STORAGE_STATE_PREFIX,
       });
       this.roomState.clear();
+      const stale: string[] = [];
       for (const [storageKey, value] of entries) {
         if (!storageKey.startsWith(STORAGE_STATE_PREFIX)) continue;
         const remainder = storageKey.slice(STORAGE_STATE_PREFIX.length);
         const parts = remainder.split(":");
-        if (parts.length !== 2) continue;
         const [namespace, key] = parts;
-        if (!NAMESPACE_RE.test(namespace) || !KEY_RE.test(key)) continue;
-        if (value === undefined || jsonByteLength(value) > MAX_STATE_BYTES) {
+        const size = jsonByteLength(value);
+        let bucket = parts.length === 2 ? this.roomState.get(namespace) : undefined;
+        // Garbage-collect anything a registered module could not have saved,
+        // including state left behind by removed modules.
+        if (
+          parts.length !== 2 || !STATE_NAMESPACES.has(namespace) || !KEY_RE.test(key) ||
+          value === undefined || size > MAX_STATE_BYTES ||
+          (bucket && Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE) ||
+          (bucket && namespaceBytes(bucket) + size > MAX_NAMESPACE_BYTES)
+        ) {
+          stale.push(storageKey);
           continue;
         }
-        let bucket = this.roomState.get(namespace);
         if (!bucket) {
-          if (this.roomState.size >= MAX_NAMESPACES) continue;
           bucket = Object.create(null) as Record<string, unknown>;
           this.roomState.set(namespace, bucket);
         }
-        if (
-          !Object.hasOwn(bucket, key) &&
-          Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE
-        ) {
-          continue;
-        }
         bucket[key] = value;
+      }
+      for (let i = 0; i < stale.length; i += 128) {
+        await this.ctx.storage.delete(stale.slice(i, i + 128));
       }
     } catch {
       this.roomState.clear();
@@ -886,9 +904,10 @@ export class CozyRoomServer extends Server<Env> {
       }
 
       case "ns_state_set": {
+        if (!this.players.has(sender.id)) return;
         if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "candles") return;
         const overhead = msg.namespace === this.name && msg.key === "overheadLightsOn";
-        if (overhead && (!this.players.has(sender.id) || typeof msg.value !== "boolean")) return;
+        if (overhead && typeof msg.value !== "boolean") return;
         if (!this.checkEventRateLimit(sender.id)) return;
         if (
           typeof msg.namespace !== "string" ||
@@ -903,7 +922,16 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
-        if (jsonByteLength(msg.value) > MAX_STATE_BYTES) {
+        if (!STATE_NAMESPACES.has(msg.namespace)) {
+          this.send(sender, {
+            type: "error",
+            code: "UNKNOWN_NAMESPACE",
+            message: "Namespace is not a registered room or interactable",
+          });
+          return;
+        }
+        const size = jsonByteLength(msg.value);
+        if (size > MAX_STATE_BYTES) {
           this.send(sender, {
             type: "error",
             code: "PAYLOAD_TOO_LARGE",
@@ -930,28 +958,22 @@ export class CozyRoomServer extends Server<Env> {
           await this.persistRoomStateKey(msg.namespace, msg.key, msg.value);
           break;
         }
-        if (!bucket) {
-          if (this.roomState.size >= MAX_NAMESPACES) {
-            this.send(sender, {
-              type: "error",
-              code: "NAMESPACE_FULL",
-              message: "Room namespace limit reached",
-            });
-            return;
-          }
-          bucket = Object.create(null) as Record<string, unknown>;
-          this.roomState.set(msg.namespace, bucket);
-        }
+        const existing = bucket ?? {};
         if (
-          !Object.hasOwn(bucket, msg.key) &&
-          Object.keys(bucket).length >= MAX_KEYS_PER_NAMESPACE
+          (!Object.hasOwn(existing, msg.key) &&
+            Object.keys(existing).length >= MAX_KEYS_PER_NAMESPACE) ||
+          namespaceBytes(existing, msg.key) + size > MAX_NAMESPACE_BYTES
         ) {
           this.send(sender, {
             type: "error",
             code: "NAMESPACE_FULL",
-            message: "Namespace key limit reached",
+            message: "Namespace storage limit reached",
           });
           return;
+        }
+        if (!bucket) {
+          bucket = Object.create(null) as Record<string, unknown>;
+          this.roomState.set(msg.namespace, bucket);
         }
         if (overhead) {
           const on = bucket.overheadLightsOn !== false;
@@ -976,7 +998,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     const room = /^\/parties\/cozy-room-server\/([^/]+)\/?$/.exec(path);
-    if (path !== "/parties/world-server/lobby" && (!room || !NAMESPACE_RE.test(room[1]))) {
+    if (path !== "/parties/world-server/lobby" && (!room || !KNOWN_ROOMS.has(room[1]))) {
       return new Response("Unknown room", { status: 404 });
     }
     return (

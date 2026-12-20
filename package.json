@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "pnpm run generate:content && next dev --port 3000",
-    "dev:party": "wrangler dev --port 1999",
+    "dev:party": "pnpm run generate:content && wrangler dev --port 1999",
     "dev:all": "concurrently -n web,party -c cyan,magenta \"pnpm dev\" \"pnpm dev:party\"",
     "build": "pnpm run generate:content && next build",
     "build:ci": "CI_SKIP_NEXT_CHECKS=1 pnpm run generate:content && CI_SKIP_NEXT_CHECKS=1 next build --no-lint",

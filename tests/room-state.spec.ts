@@ -1,0 +1,89 @@
+import { expect, test } from "@playwright/test";
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
+import { unstable_dev, type Unstable_DevWorker } from "wrangler";
+import type { ClientMessage, ServerMessage } from "../party/protocol";
+
+let worker: Unstable_DevWorker;
+
+test.beforeAll(async () => {
+  worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+});
+
+test.afterAll(() => worker?.stop());
+
+async function open(room: string) {
+  const socket = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/${room}`);
+  const messages: ServerMessage[] = [];
+  const welcome = new Promise<{ message: ServerMessage; bytes: number }>((resolve) => {
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data) as ServerMessage;
+      messages.push(message);
+      if (message.type === "welcome") resolve({ message, bytes: new TextEncoder().encode(event.data).length });
+    });
+  });
+  await once(socket, "open");
+  const send = (msg: ClientMessage) => socket.send(JSON.stringify(msg));
+  return { socket, messages, welcome: await welcome, send };
+}
+
+test("the worker only routes registered rooms", async () => {
+  for (const room of ["not-a-real-room", "junk-0001"]) {
+    const response = await worker.fetch(`/parties/cozy-room-server/${room}`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("Unknown room");
+  }
+  expect(await (await worker.fetch("/parties/cozy-room-server/tavern")).text()).not.toBe("Unknown room");
+});
+
+test("lobby presence for an unknown room is ignored", async () => {
+  const lobby = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/world-server/lobby`);
+  const events: string[] = [];
+  lobby.addEventListener("message", (event) => events.push(event.data));
+  await once(lobby, "open");
+  lobby.send(JSON.stringify({
+    type: "presence", roomSlug: "not-a-real-room", playerId: "p", token: crypto.randomUUID(),
+  }));
+  await sleep(500);
+  expect(events).toEqual([]);
+  lobby.close();
+});
+
+test("live state accepts only joined guests and registered namespaces within per-module quotas", async () => {
+  test.setTimeout(30_000);
+  const mallory = await open("arcade");
+  const errors = () => mallory.messages.filter((m) => m.type === "error").map((m) => m.type === "error" && m.code);
+  const updates = () => mallory.messages.filter((m) => m.type === "ns_state_updated");
+
+  // Not joined yet: ignored outright, even for a registered module.
+  mallory.send({ type: "ns_state_set", namespace: "bar-counter", key: "junk", value: "x" });
+  mallory.send({ type: "join", name: "Mallory", color: "#387779", hatColor: "#97435a", position: [0, 0, 3], rotationY: 0 } as ClientMessage);
+  await expect.poll(() => mallory.messages.some((m) => m.type === "player_joined")).toBe(true);
+  expect(updates()).toEqual([]);
+
+  // 65 distinct unregistered namespaces, paced under the per-connection rate limit.
+  for (let i = 0; i < 65; i++) {
+    mallory.send({ type: "ns_state_set", namespace: `junk-${i}`, key: "k", value: "x".repeat(100) });
+    if (i % 15 === 14) await sleep(1100);
+  }
+  await expect.poll(() => errors().filter((code) => code === "UNKNOWN_NAMESPACE").length).toBe(65);
+  expect(updates()).toEqual([]);
+  await sleep(1100);
+
+  // A registered module can still save, and its byte budget is its own.
+  const big = "x".repeat(8000);
+  for (let i = 0; i < 9; i++) mallory.send({ type: "ns_state_set", namespace: "record-player", key: `k${i}`, value: big });
+  await expect.poll(() => errors().filter((code) => code === "NAMESPACE_FULL").length).toBe(1);
+  mallory.send({ type: "ns_state_set", namespace: "bar-counter", key: "bartender", value: { id: "maple" } });
+  await expect.poll(() => updates().some((m) => m.type === "ns_state_updated" && m.namespace === "bar-counter")).toBe(true);
+
+  const alice = await open("arcade");
+  const welcome = alice.welcome.message;
+  expect(welcome.type === "welcome" && Object.keys(welcome.roomState).sort()).toEqual(["bar-counter", "record-player"]);
+  expect(alice.welcome.bytes).toBeLessThan(80 * 1024);
+  mallory.socket.close();
+  alice.socket.close();
+});
