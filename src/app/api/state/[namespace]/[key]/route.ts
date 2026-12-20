@@ -137,8 +137,10 @@ export async function PUT(req: Request, context: Context) {
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");
     if (version === null) {
-      // Fast rejection. The world_state_quota trigger enforces it atomically.
-      const { count, error } = await supabase.from("world_state").select("key", { count: "exact", head: true }).eq("namespace", namespace);
+      // Fast rejection. The world_state_quota trigger enforces it atomically. Excluding
+      // this key lets a create that lost a race still return 409 so clients can replay.
+      const { count, error } = await supabase.from("world_state").select("key", { count: "exact", head: true })
+        .eq("namespace", namespace).neq("key", key);
       if (error) return failure(500, "Failed to persist world state");
       if ((count ?? 0) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
     }
