@@ -1094,9 +1094,8 @@ export class CozyRoomServer extends Server<Env> {
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.key === BARISTA_KEY) {
           // Treat the write as a claim or release. Refusals restore the
           // sender's optimistic copy.
-          const changed = this.players.has(sender.id) && this.checkEventRateLimit(sender.id) &&
-            this.changeBaristaHolder(sender.id, msg.value != null);
-          if (!changed) this.sendBarista(sender.id, sender);
+          if (!this.players.has(sender.id) || !this.checkEventRateLimit(sender.id)) return;
+          if (!this.changeBaristaHolder(sender.id, msg.value != null)) this.sendBarista(sender.id, sender);
           return;
         }
         const overhead = msg.namespace === this.name && msg.key === "overheadLightsOn";
