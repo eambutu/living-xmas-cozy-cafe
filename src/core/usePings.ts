@@ -5,14 +5,15 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>) {
   const [toast, setToast] = useState<string>();
   const unread = useRef(0);
   const title = useRef("");
-  const timer = useRef<number | undefined>(undefined);
+  const timing = useRef<{ dismiss?: number; nextMention: number }>({ nextMention: 0 });
 
   const dismissLater = useCallback(() => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(undefined), 4500);
+    window.clearTimeout(timing.current.dismiss);
+    timing.current.dismiss = window.setTimeout(() => setToast(undefined), 4500);
   }, []);
 
   useEffect(() => {
+    const timers = timing.current;
     function restore() {
       if (!unread.current) return;
       document.title = title.current;
@@ -28,11 +29,17 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>) {
       document.removeEventListener("visibilitychange", checkVisibility);
       window.removeEventListener("focus", checkVisibility);
       if (unread.current) document.title = title.current;
-      window.clearTimeout(timer.current);
+      window.clearTimeout(timers.dismiss);
     };
   }, [dismissLater]);
 
   const ping = useCallback((kind: "tap" | "mention", sender: string) => {
+    // Group bursts into one alert without losing any highlighted chat entries.
+    if (kind === "mention") {
+      const now = performance.now();
+      if (now < timing.current.nextMention) return;
+      timing.current.nextMention = now + 5000;
+    }
     sounds.current?.play(kind);
     setToast(kind === "tap" ? `${sender} tapped your shoulder!` : `${sender} mentioned you in chat`);
     if (!document.hidden && document.visibilityState === "visible") {
@@ -40,7 +47,7 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>) {
       return;
     }
     // Keep the latest toast for the guest to see when they come back.
-    window.clearTimeout(timer.current);
+    window.clearTimeout(timing.current.dismiss);
     if (!unread.current) title.current = document.title;
     unread.current++;
     const label = kind === "tap" ? "Tap" : "@mention";

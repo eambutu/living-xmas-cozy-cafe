@@ -71,6 +71,11 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   const burst = await notes();
 
   await setAudioTime(2);
+  send({ type: "chat", message: { ...mention, id: "repeat", senderName: "Pip" } });
+  await expect(page.getByRole("log").locator("mark")).toHaveCount(2);
+  await expect(page.getByRole("status")).toContainText("Jun mentioned you");
+  expect(await notes()).toEqual(burst);
+
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   send({ type: "chat", message: { ...chat, id: "muted" } });
   send({ type: "chat", message: { ...mention, id: "muted-mention" } });
