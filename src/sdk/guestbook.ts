@@ -125,3 +125,79 @@ export function validGuestbook(value: unknown): boolean {
       (raw.strokes === undefined || (Array.isArray(raw.strokes) && raw.strokes.length === (page.strokes?.length ?? 0)));
   });
 }
+
+export const MAX_ENTRIES_PER_VISITOR = 3;
+export const SIGN_COOLDOWN_MS = 15_000;
+/** Stay well below the 16 KB /api/state payload limit even with multi-byte UTF-8. */
+export const MAX_GUESTBOOK_BYTES = 12 * 1024;
+
+function isSameVisitor(entry: GuestbookEntry, authorId: string, normalizedName: string) {
+  if (entry.authorId) return entry.authorId === authorId;
+  return entry.name.trim().toLowerCase() === normalizedName;
+}
+
+export function guestbookSigningError(entry: GuestbookEntry & { authorId: string }, pages: GuestbookEntry[]) {
+  const name = entry.name.trim().toLowerCase();
+  const latest = pages.find(page => isSameVisitor(page, entry.authorId, name));
+  if (!latest) return;
+  const elapsed = entry.timestamp - latest.timestamp;
+  if (elapsed < SIGN_COOLDOWN_MS) {
+    const seconds = Math.ceil((SIGN_COOLDOWN_MS - elapsed) / 1000);
+    return `Please wait ${seconds}s before signing again so everyone has space.`;
+  }
+  if (latest.message.trim().toLowerCase() === entry.message.toLowerCase() &&
+      JSON.stringify(latest.strokes ?? []) === JSON.stringify(entry.strokes ?? [])) {
+    return "You already left that exact note in the guestbook.";
+  }
+}
+
+/** Prepend a page, dropping a visitor's oldest pages and any that no longer fit. */
+export function appendGuestbookEntry(
+  entry: GuestbookEntry & { authorId: string },
+  previous: GuestbookEntry[],
+  totalSigned: number,
+): GuestbookState | null {
+  const encoder = new TextEncoder();
+  const byteLength = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+  const normalizedName = entry.name.trim().toLowerCase();
+  const entries: GuestbookEntry[] = [];
+  // Reserve half the space after the SDK envelope for other guests.
+  let available = MAX_GUESTBOOK_BYTES - byteLength({ value: { entries, totalSigned } });
+  let visitorBytes = Math.floor(available / 2);
+  let visitorPages = MAX_ENTRIES_PER_VISITOR;
+  for (const candidate of [entry, ...previous]) {
+    if (entries.length >= MAX_ENTRIES) break;
+    const bytes = byteLength(candidate) + 1; // Include a separating comma.
+    if (bytes > available) continue;
+    if (isSameVisitor(candidate, entry.authorId, normalizedName)) {
+      if (!visitorPages || bytes > visitorBytes) continue;
+      visitorPages--;
+      visitorBytes -= bytes;
+    }
+    entries.push(candidate);
+    available -= bytes;
+  }
+  return entries[0] === entry ? { entries, totalSigned } : null;
+}
+
+/**
+ * Server check for a guestbook write: the next book must be exactly the stored
+ * book with one new signed page appended. Returns the canonical book to store.
+ */
+export function acceptGuestbookAppend(stored: unknown, next: unknown): GuestbookState | null {
+  if (!validGuestbook(next)) return null;
+  const book = stored as Partial<GuestbookState> | null | undefined;
+  const pages = sanitizeEntries(book?.entries);
+  const count = Number.isSafeInteger(book?.totalSigned)
+    ? Math.max(book!.totalSigned!, pages.length) : pages.length;
+  const proposed = { entries: sanitizeEntries((next as GuestbookState).entries), totalSigned: (next as GuestbookState).totalSigned };
+  const current = { entries: pages, totalSigned: count };
+  // A replayed save of an already stored page leaves the book unchanged.
+  if (stored != null && JSON.stringify(proposed) === JSON.stringify(current)) return current;
+  const [entry] = proposed.entries;
+  if (!entry?.authorId || pages.some(page => page.id === entry.id)) return null;
+  const signed = entry as GuestbookEntry & { authorId: string };
+  if (guestbookSigningError(signed, pages)) return null;
+  const expected = appendGuestbookEntry(signed, pages, count + 1);
+  return expected && JSON.stringify(expected) === JSON.stringify(proposed) ? expected : null;
+}

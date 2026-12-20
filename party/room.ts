@@ -28,7 +28,7 @@ import type {
   WorldRequest,
   WorldTicket,
 } from "./protocol";
-import { headLook, isActivity, LOOK_INTERVAL_MS } from "./protocol";
+import { headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
 import { resolveAvatar } from "../src/core/avatars/catalog";
@@ -349,6 +349,8 @@ export class CozyRoomServer extends Server<Env> {
     wicks: number;
     resetAt: number;
     pendingLook?: { timer: ReturnType<typeof setTimeout>; pose: HeadLook };
+    nextRelayAt: number;
+    pendingRelay?: { timer: ReturnType<typeof setTimeout>; echo: boolean };
   }>();
 
   private send(conn: Connection, msg: ServerMessage) {
@@ -445,7 +447,7 @@ export class CozyRoomServer extends Server<Env> {
   private windowFor(connId: string) {
     let entry = this.eventWindow.get(connId);
     if (!entry) {
-      entry = { count: 0, wicks: 0, resetAt: 0 };
+      entry = { count: 0, wicks: 0, resetAt: 0, nextRelayAt: 0 };
       this.eventWindow.set(connId, entry);
     }
     return entry;
@@ -466,6 +468,32 @@ export class CozyRoomServer extends Server<Env> {
     }
     entry.count += 1;
     return true;
+  }
+
+  // Coalesce move and profile relays into the latest snapshot so one guest
+  // can't fan out an unbounded stream of player_updated frames.
+  private relayPlayer(connId: string, echo: boolean) {
+    const entry = this.windowFor(connId);
+    if (entry.pendingRelay) {
+      entry.pendingRelay.echo ||= echo;
+      return;
+    }
+    const wait = entry.nextRelayAt - Date.now();
+    if (wait <= 0) return this.flushPlayer(connId, echo);
+    entry.pendingRelay = { timer: setTimeout(() => this.flushPlayer(connId), wait), echo };
+  }
+
+  private flushPlayer(connId: string, echo = false) {
+    const entry = this.eventWindow.get(connId);
+    const player = this.players.get(connId);
+    if (!entry || !player) return;
+    if (entry.pendingRelay) {
+      clearTimeout(entry.pendingRelay.timer);
+      echo ||= entry.pendingRelay.echo;
+      entry.pendingRelay = undefined;
+    }
+    entry.nextRelayAt = Date.now() + PLAYER_RELAY_INTERVAL_MS;
+    this.broadcastMessage({ type: "player_updated", player }, echo ? undefined : [connId]);
   }
 
   private takeCooldown(key: string, duration = PROP_COOLDOWN_MS): boolean {
@@ -628,8 +656,10 @@ export class CozyRoomServer extends Server<Env> {
     this.nextEmoteAt.delete(id);
     this.lastChatAt.delete(id);
     this.cooldowns.delete("away:" + id);
-    const pending = this.eventWindow.get(id)?.pendingLook;
-    if (pending) clearTimeout(pending.timer);
+    this.cooldowns.delete("join:" + id);
+    const limits = this.eventWindow.get(id);
+    if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
+    if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
     this.eventWindow.delete(id);
     if (this.lastSeen.size === 0 && this.players.size === 0 && this.nextSweepAt > 0) {
       this.nextSweepAt = 0;
@@ -696,6 +726,7 @@ export class CozyRoomServer extends Server<Env> {
         break;
       }
       case "join": {
+        if (!this.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS)) return;
         const heldItem = sanitizeOptionalString(msg.heldItem, 40);
         const player: PlayerState = {
           id: sender.id,
@@ -721,6 +752,11 @@ export class CozyRoomServer extends Server<Env> {
         if (entry.pendingLook) {
           clearTimeout(entry.pendingLook.timer);
           entry.pendingLook = undefined;
+        }
+        // player_joined carries the full snapshot.
+        if (entry.pendingRelay) {
+          clearTimeout(entry.pendingRelay.timer);
+          entry.pendingRelay = undefined;
         }
         this.players.set(sender.id, player);
         this.announceProfile(sender);
@@ -790,10 +826,7 @@ export class CozyRoomServer extends Server<Env> {
         existing.rotationY = Number.isFinite(msg.rotationY)
           ? msg.rotationY
           : existing.rotationY;
-        this.broadcastMessage(
-          { type: "player_updated", player: existing },
-          [sender.id],
-        );
+        this.relayPlayer(sender.id, false);
         break;
       }
 
@@ -878,7 +911,7 @@ export class CozyRoomServer extends Server<Env> {
           existing.role = sanitizeOptionalString(msg.role, 32);
         }
         if (name !== existing.name || avatarId !== existing.avatarId) this.announceProfile(sender);
-        this.broadcastMessage({ type: "player_updated", player: existing });
+        this.relayPlayer(sender.id, true);
         break;
       }
 
@@ -941,6 +974,8 @@ export class CozyRoomServer extends Server<Env> {
           const next = this.nextEmoteAt.get(sender.id) ?? now;
           if (now < next - EMOTE_JITTER_MS) return;
           this.nextEmoteAt.set(sender.id, Math.max(next, now) + EMOTE_COOLDOWN_MS);
+          // Deliver a coalesced final step before the gesture it precedes.
+          if (this.eventWindow.get(sender.id)?.pendingRelay) this.flushPlayer(sender.id);
         }
         if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
           this.send(sender, {
