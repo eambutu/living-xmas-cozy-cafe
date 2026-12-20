@@ -1,0 +1,169 @@
+import { expect, test, type Page } from "@playwright/test";
+import { unstable_dev } from "wrangler";
+import type { ClientMessage } from "../party/protocol";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { connectToParty, observeWorld } from "./world";
+
+const pill = (page: Page) => page.getByRole("button", { name: /^Participants/ });
+const panel = (page: Page) => page.getByRole("region", { name: "Participants" });
+const row = (page: Page, name: string) => panel(page).getByRole("listitem").filter({ hasText: name });
+const log = (page: Page) => page.getByRole("log", { name: "Direct messages" });
+
+async function visit(page: Page, port: number, name: string, avatarId: string, roomSlug: string) {
+  await connectToParty(page, port);
+  await observeWorld(page);
+  await page.addInitScript(({ key, name, avatarId, roomSlug }) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      name, avatarId, roomSlug, rotationY: 0, position: roomSlug === "arcade" ? [0, 0, 1.4] : [0, 0, 3],
+      color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
+    }));
+  }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug });
+  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await expect(pill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeCamera);
+}
+
+async function send(page: Page, text: string) {
+  await page.getByLabel("Direct message", { exact: true }).fill(text);
+  await panel(page).getByRole("button", { name: "Send" }).click();
+  await expect(log(page)).toContainText(text);
+}
+
+async function capture(page: Page, view: string) {
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    await expect(pill(page)).toBeInViewport({ ratio: 1 });
+    const elements = [page.getByRole("main"), page.locator("[data-hud-controls]").filter({ has: pill(page) })];
+    if (view !== "pill") {
+      await expect(panel(page)).toBeInViewport({ ratio: 1 });
+      elements.push(panel(page));
+    }
+    for (const element of elements) {
+      expect(await element.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    if (width !== 320) await page.screenshot({ path: `smoke-screenshots/participants-${view}-${width}.png` });
+  }
+}
+
+test("world guests, private delivery, unread badges and walks across and within rooms", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const jun = await browser.newPage({ viewport: { width: 560, height: 440 } });
+  // A third guest listens directly on the wire, without a third WebGL scene.
+  const observer = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/world-server/lobby`);
+  const invite = "Meet me by the arcade cabinets?";
+  const reply = "Yes! I'll bring the cocoa.";
+  const publicFrames: string[] = [];
+  const moves: Extract<ClientMessage, { type: "move" }>[] = [];
+  observer.addEventListener("message", (event) => publicFrames.push(String(event.data)));
+  for (const guest of [page, jun]) {
+    guest.on("websocket", (socket) => {
+      const room = socket.url().includes("/cozy-room-server/");
+      if (!room) return;
+      socket.on("framereceived", ({ payload }) => publicFrames.push(String(payload)));
+      if (guest === page) socket.on("framesent", ({ payload }) => {
+        const frame: ClientMessage = JSON.parse(String(payload));
+        if (frame.type === "move") moves.push(frame);
+      });
+    });
+  }
+
+  async function locate() {
+    await row(page, "Jun").getByRole("button", { name: "Locate" }).click();
+    await expect(panel(page)).toBeHidden();
+  }
+
+  async function checkArrival() {
+    await expect.poll(() => moves.at(-1)?.seatId, { timeout: 45_000 }).toBeNull();
+    expect(moves.length).toBeGreaterThan(3);
+    const { position: [x, , z], rotationY } = moves.at(-1)!;
+    const distance = Math.hypot(x, z - 1.4);
+    expect(distance).toBeGreaterThanOrEqual(1);
+    expect(distance).toBeLessThanOrEqual(1.45);
+    expect(rotationY).toBeCloseTo(Math.atan2(-x, 1.4 - z));
+    await page.waitForFunction(([x, z]) => {
+      const player = window.cafeScene.getObjectByName("players:arcade")?.getObjectByName("local-player");
+      return player?.position.x === x && player.position.z === z;
+    }, [x, z]);
+  }
+
+  try {
+    await page.addInitScript(() => {
+      const start = OscillatorNode.prototype.start;
+      const notes: number[] = [];
+      Object.assign(window, { notes });
+      OscillatorNode.prototype.start = function (at) {
+        notes.push(this.frequency.value);
+        start.call(this, at);
+      };
+    });
+    const notes = () => page.evaluate(() => (window as Window & { notes: number[] }).notes);
+    await page.setViewportSize({ width: 390, height: 640 });
+    await visit(page, worker.port, "Maple", "honey-bear", "tavern");
+    await visit(jun, worker.port, "Jun", "snow-fox", "arcade");
+    for (const guest of [page, jun]) await expect(pill(guest)).toHaveAccessibleName(/2 guests in world/);
+    await pill(page).click();
+    await expect(row(page, "Maple")).toContainText("(you)");
+    await expect(row(page, "Maple")).toContainText("The Hearth & Mug Tavern");
+    await expect(row(page, "Jun")).toContainText("Backroom Arcade");
+    await page.keyboard.press("Escape");
+
+    observer.send(JSON.stringify({ type: "presence", guest: {
+      name: "Pip", playerId: "pip", roomSlug: "arcade", avatarId: "mochi-bunny",
+      color: "#ba6243", hatColor: "#97435a",
+    } }));
+    await expect(pill(page)).toHaveAccessibleName(/3 guests in world/);
+    await pill(jun).click();
+    await row(jun, "Maple").getByRole("button", { name: "DM" }).click();
+    await send(jun, invite);
+    await expect(pill(page)).toHaveAccessibleName(/Unread DM/);
+    await expect.poll(notes).toHaveLength(2);
+    await capture(page, "pill");
+    await pill(page).click();
+    await expect(row(page, "Jun").getByLabel("Unread DM")).toBeVisible();
+    await capture(page, "directory");
+    await row(page, "Jun").getByRole("button", { name: /DM/ }).click();
+    await expect(log(page)).toContainText(invite);
+    await expect(pill(page)).not.toHaveAccessibleName(/Unread DM/);
+    await send(page, reply);
+    await expect(log(jun)).toContainText(reply);
+    await capture(page, "thread");
+    for (const guest of [page, jun]) {
+      await expect(guest.getByRole("log", { name: "Nearby spatial chat" })).toHaveCount(0);
+    }
+    await panel(page).getByRole("button", { name: /Guests/ }).click();
+    await locate();
+    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+    await checkArrival();
+    await expect(pill(jun)).toHaveAccessibleName(/3 guests in world/);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("switch", { name: "Notification chimes" }).click();
+    await page.keyboard.press("Escape");
+    const before = await notes();
+    await send(jun, "Welcome to the arcade!");
+    await expect(pill(page)).toHaveAccessibleName(/Unread DM/);
+    expect(await notes()).toEqual(before);
+    observer.close();
+    await expect(pill(page)).toHaveAccessibleName(/2 guests in world/);
+    await page.keyboard.down("a");
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -5);
+    await page.keyboard.up("a");
+    await expect.poll(() => moves.at(-1)?.seatId).toBeNull();
+    moves.length = 0;
+    await pill(page).click();
+    await locate();
+    await checkArrival();
+    for (const text of [invite, reply, "Welcome to the arcade!"]) {
+      expect(publicFrames.some((frame) => frame.includes(text))).toBe(false);
+    }
+    await jun.close();
+    await expect(pill(page)).toHaveAccessibleName(/1 guest in world/);
+  } finally {
+    await jun.close();
+    observer.close();
+    await worker.stop();
+  }
+});

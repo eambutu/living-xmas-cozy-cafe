@@ -4,9 +4,14 @@ compatibility_date = "2025-01-01"
 
 [durable_objects]
 bindings = [
-  { name = "CozyRoomServer", class_name = "CozyRoomServer" }
+  { name = "CozyRoomServer", class_name = "CozyRoomServer" },
+  { name = "WorldServer", class_name = "WorldServer" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["CozyRoomServer"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["WorldServer"]

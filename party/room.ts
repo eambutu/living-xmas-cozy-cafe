@@ -12,6 +12,9 @@ import type {
   ServerMessage,
   SpatialChatMessage,
   Vec3,
+  WorldEvent,
+  WorldGuest,
+  WorldRequest,
 } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
@@ -134,6 +137,87 @@ function jsonByteLength(value: unknown): number {
 
 export interface Env {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
+  WorldServer: DurableObjectNamespace<WorldServer>;
+}
+
+type WorldConnection = Connection<{ id: string }>;
+
+export class WorldServer extends Server<Env> {
+  private guests = new Map<string, WorldGuest>();
+  private sockets = new Map<string, WorldConnection>();
+  private lastDM = new Map<string, number>();
+
+  private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
+    const data = JSON.stringify(event);
+    for (const socket of this.sockets.values()) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data);
+    }
+  }
+
+  onClose(socket: WorldConnection) {
+    const id = socket.state?.id;
+    if (!id) return;
+    this.sockets.delete(id);
+    this.lastDM.delete(id);
+    this.guests.delete(id);
+    this.publish({ type: "left", id });
+  }
+
+  onMessage(socket: WorldConnection, raw: WSMessage) {
+    if (typeof raw !== "string" || raw.length > 4096) return;
+    let request: WorldRequest;
+    try {
+      request = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (request?.type === "presence") {
+      const profile = request.guest;
+      if (typeof profile?.roomSlug !== "string" || !NAMESPACE_RE.test(profile.roomSlug) ||
+          typeof profile.playerId !== "string" || !/^[\w-]{1,128}$/.test(profile.playerId)) return;
+      // PartySocket's connection ID is client-selected. Bind private delivery
+      // to a server-issued ID and the actual socket, never a supplied ID.
+      const id = socket.state?.id ?? crypto.randomUUID();
+      const guest: WorldGuest = {
+        id, roomSlug: profile.roomSlug, playerId: profile.playerId,
+        name: sanitizeName(profile.name),
+        avatarId: resolveAvatar(profile.avatarId),
+        color: sanitizeColor(profile.color, "#c2410c"),
+        hatColor: sanitizeColor(profile.hatColor, "#b91c1c"),
+      };
+      this.guests.set(id, guest);
+      this.publish({ type: "present", guest });
+      if (!socket.state) {
+        socket.setState({ id });
+        this.sockets.set(id, socket);
+        socket.send(JSON.stringify({
+          type: "directory", selfId: id, guests: [...this.guests.values()],
+        } satisfies WorldEvent));
+      }
+      return;
+    }
+
+    const senderId = socket.state?.id;
+    if (request?.type !== "dm" || !senderId || this.sockets.get(senderId) !== socket) return;
+    const { recipientId, text } = request;
+    if (typeof recipientId !== "string" || typeof text !== "string" || recipientId === senderId) return;
+    const body = text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
+    if (!body) return;
+    const recipient = this.sockets.get(recipientId);
+    const now = Date.now();
+    const available = recipient?.readyState === WebSocket.OPEN;
+    if (!available || now - (this.lastDM.get(senderId) ?? 0) < CHAT_COOLDOWN_MS) {
+      const reason = available ? "Wait a moment and try again." : "This guest has left.";
+      socket.send(JSON.stringify({ type: "dm_failed", recipientId, reason } satisfies WorldEvent));
+      return;
+    }
+    this.lastDM.set(senderId, now);
+    const data = JSON.stringify({
+      type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, text: body },
+    } satisfies WorldEvent);
+    recipient.send(data);
+    socket.send(data);
+  }
 }
 
 export class CozyRoomServer extends Server<Env> {

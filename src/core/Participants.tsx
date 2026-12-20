@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from "react";
+import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
+import { Portrait } from "./avatars/CharacterPicker";
+import { resolveAvatar } from "./avatars/catalog";
+import { useWorldContext, type WorldContextValue } from "./WorldProvider";
+
+type Guest = WorldContextValue["directory"]["guests"][number];
+
+function Unread() {
+  return (
+    <span role="img" aria-label="Unread DM" className="absolute -top-1 -right-1 size-3.5 rounded-full border-2 border-[#fff2d3] bg-[#bd392d] shadow-sm" />
+  );
+}
+
+function Thread({ peer, back }: { peer: Guest; back: () => void }) {
+  const { directory: { markRead, sendDM } } = useWorldContext();
+  const [draft, setDraft] = useState("");
+  const log = useRef<HTMLDivElement>(null);
+  const last = peer.messages.at(-1);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (last && last.senderId !== peer.id) setDraft((text) => text.trim() === last.text ? "" : text);
+  }, [last, peer.id]);
+
+  useEffect(() => {
+    if (!peer.unread) return;
+    function read() {
+      if (!document.hidden) markRead(peer.id);
+    }
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [markRead, peer.id, peer.unread]);
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 border-b-3 border-double border-[var(--brass)] pb-2">
+        <button className="menu-key" type="button" onClick={back}>← Guests</button>
+        <span className="menu-caption text-[var(--berry)]">Private DM</span>
+      </div>
+      <div ref={log} role="log" aria-label="Direct messages" className="my-3 flex max-h-[min(35dvh,18rem)] min-h-24 flex-col gap-2 overflow-y-auto overscroll-contain">
+        {!last && <p className="menu-aside m-auto text-center">Only you and {peer.name} can read this conversation.</p>}
+        {peer.messages.map((message) => (
+          <p key={message.id} className={`max-w-[86%] rounded-xl px-3 py-2 wrap-anywhere ${message.senderId === peer.id
+            ? "self-start rounded-bl-sm border border-[var(--hairline)] bg-[#fff9e7]"
+            : "self-end rounded-br-sm bg-[var(--pine)] text-[#fff4d9]"}`}>
+            {message.text}
+          </p>
+        ))}
+      </div>
+      {peer.error && <p role="alert" className="mb-2 text-[var(--berry)]">{peer.error}</p>}
+      <form
+        className="menu-bar"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (draft.trim()) sendDM(peer.id, draft.trim());
+        }}
+      >
+        <input autoFocus aria-label="Direct message" placeholder="Write a private message…" maxLength={180}
+          value={draft} onChange={(event) => setDraft(event.target.value)} />
+        <MenuAction type="submit" disabled={!draft.trim()}>Send</MenuAction>
+      </form>
+    </>
+  );
+}
+
+export function Participants({ compact }: { compact: boolean }) {
+  const { directory, players, selfId, roomSlug, rooms, connected, locateGuest } = useWorldContext();
+  const [open, setOpen] = useState(false);
+  const [thread, setThread] = useState<string>();
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const peer = directory.guests.find((guest) => guest.id === thread);
+  const unread = directory.guests.some((guest) => guest.unread);
+  const online = !!directory.selfId;
+  const guests: Guest[] = online ? directory.guests : Object.values(players).map((player) => ({
+    ...player, roomSlug, playerId: player.id, messages: [], unread: false,
+  }));
+  const count = guests.length;
+  const label = count === 1 ? "guest" : "guests";
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: Event) {
+      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close();
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={panel} className="contents">
+      <button
+        ref={trigger}
+        type="button"
+        aria-controls="participants"
+        aria-expanded={open}
+        aria-label={`Participants · ${count} ${label} ${online ? "in world" : "in room"}${unread ? " · Unread DM" : ""}`}
+        onClick={() => {
+          setOpen(!open);
+          setThread(undefined);
+        }}
+        className="pointer-events-auto relative z-20 mr-auto flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] px-2 text-[#fff4d9] shadow-[inset_0_1px_1px_#fff3,0_2px_0_#48301e,0_4px_10px_#24130855] hover:brightness-110 focus-visible:outline-[#fff4d9] active:translate-y-px sm:gap-2 sm:px-3.5"
+      >
+        <span title={connected ? "Connected to PartyKit" : "Local preview mode"}
+          className={`size-2 rounded-full ${online ? "bg-[#ffd37e] shadow-[0_0_7px_#ffd37e]" : "bg-[#b8b59b]"}`} />
+        <svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5a3.4 3.4 0 0 1 0 6.5M18 14.5c3 .9 4 2.3 4 5" />
+        </svg>
+        <span data-testid="guest-count" className="font-mono text-base font-semibold tabular-nums">
+          {count}<span className={`font-serif text-base ${compact ? "max-sm:sr-only" : "max-[450px]:sr-only"}`}> {label}</span>
+        </span>
+        {unread && <Unread />}
+      </button>
+      {open && (
+        <MenuSheet
+          id="participants" role="region" label="Participants"
+          eyebrow={peer ? "Direct message" : online ? "Across all rooms" : "This room"}
+          title={peer?.name ?? "Participants"}
+          onClose={close}
+          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(390px,calc(100vw-24px))]"
+        >
+          {peer ? <Thread key={peer.id} peer={peer} back={() => setThread(undefined)} /> : (
+            <>
+              <MenuRule><span className="font-mono">{count}</span> {label} here</MenuRule>
+              <ul>
+                {guests.map((guest) => {
+                  const self = guest.id === (directory.selfId ?? selfId);
+                  const room = rooms.find((room) => room.slug === guest.roomSlug);
+                  return (
+                    <li key={guest.id} className="menu-row">
+                      <div className="grid shrink-0 place-items-center rounded-full border-2 bg-[#fff4d9]" style={{ borderColor: guest.color }}>
+                        <Portrait small id={resolveAvatar(guest.avatarId)} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <strong className="text-base">{guest.name}</strong>{self && <span className="menu-note"> (you)</span>}
+                        <p className="menu-note">{room?.title ?? guest.roomSlug}</p>
+                      </div>
+                      {!self && (
+                        <div className="flex shrink-0 gap-2">
+                          <MenuAction className="relative" disabled={!online} onClick={() => setThread(guest.id)}>
+                            DM{guest.unread && <Unread />}
+                          </MenuAction>
+                          <button type="button" className="menu-key" disabled={!room} onClick={() => {
+                            close();
+                            locateGuest(guest);
+                          }}>Locate</button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </MenuSheet>
+      )}
+    </div>
+  );
+}

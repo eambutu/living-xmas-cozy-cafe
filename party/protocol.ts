@@ -49,6 +49,31 @@ export interface SpatialChatMessage {
   timestamp: number;
 }
 
+// The world socket spans room changes. Only the room-local playerId changes
+// at a doorway, so a private thread can follow its guest across rooms.
+export interface WorldGuest extends Pick<PlayerState, "id" | "name" | "avatarId" | "color" | "hatColor"> {
+  roomSlug: string;
+  playerId: string;
+}
+
+export interface DirectMessage {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  text: string;
+}
+
+export type WorldRequest =
+  | { type: "presence"; guest: Omit<WorldGuest, "id"> }
+  | { type: "dm"; recipientId: string; text: string };
+
+export type WorldEvent =
+  | { type: "directory"; selfId: string; guests: WorldGuest[] }
+  | { type: "present"; guest: WorldGuest }
+  | { type: "left"; id: string }
+  | { type: "dm"; message: DirectMessage }
+  | { type: "dm_failed"; recipientId: string; reason: string };
+
 export type ClientMessage =
   | { type: "stoke" }
   | { type: "candle"; action: CandleAction }

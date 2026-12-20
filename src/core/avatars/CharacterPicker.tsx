@@ -10,7 +10,7 @@ import { accessories, hats, resolveOutfit, tops } from "./outfits";
 import portraits from "./portraits.webp";
 
 // The grid and header use a single 4 × 3 sprite sheet.
-function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
+export function Portrait({ id, small = false }: { id: AvatarId; small?: boolean }) {
   const index = avatars.findIndex((avatar) => avatar.id === id);
   return (
     <span
@@ -94,7 +94,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
           setName(selfPlayer.name);
           setOpenedBy(open ? null : event.detail === 0 ? "keyboard" : "pointer");
         }}
-        className={`pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3.5 pl-1.5 font-semibold shadow-lg backdrop-blur hover:bg-[#ffefd0] ${compact ? "max-sm:pr-1.5 max-sm:[&>svg:last-child]:hidden" : ""}`}
+        className={`pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3.5 pl-1.5 font-semibold shadow-lg backdrop-blur hover:bg-[#ffefd0] ${compact ? "max-sm:pr-1.5 max-sm:[&>svg:last-child]:hidden" : "max-[360px]:pr-1.5 max-[360px]:[&>svg:last-child]:hidden"}`}
       >
         <Portrait id={selected} small />
         <span className={`hidden truncate ${compact ? "max-w-[min(14vw,11rem)] md:inline" : "max-w-44 sm:inline"}`}>{selfPlayer.name}</span>

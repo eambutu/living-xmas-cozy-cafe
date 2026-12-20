@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
+import { Participants } from "./Participants";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/content/rooms/tavern/style";
 import { useVinyl } from "@/content/interactables/record-player/player";
@@ -20,12 +21,11 @@ const repo = "eambutu/living-xmas-cozy-cafe";
 const repoUrl = "https://github.com/" + repo;
 
 function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning: boolean }) {
-  const { activeRoom, rooms, players, connected, switchRoom, soundMuted, setSoundMuted } = useWorldContext();
+  const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted } = useWorldContext();
   const [open, setOpen] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy");
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const playerCount = Object.keys(players).length;
   const style = useCafeStyle();
 
   useEffect(() => {
@@ -64,7 +64,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
     <div ref={panel} className="contents">
       <div
         title={activeRoom.description}
-        className={`pointer-events-auto z-20 mr-auto flex min-w-0 items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5 ${spinning ? "max-w-[37vw] shrink-0" : "max-w-[calc(100vw-108px)] sm:max-w-[55vw]"}`}
+        className={`pointer-events-auto z-20 flex min-w-0 items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3 pl-1.5 shadow-lg backdrop-blur sm:gap-3 sm:pr-4 max-[360px]:gap-1.5 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0 max-[520px]:pr-1.5" : ""}`}
       >
         <button
           ref={trigger}
@@ -83,15 +83,7 @@ function RoomMenu({ override, selectStyle, spinning }: StyleControl & { spinning
             <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
           </svg>
         </button>
-        {/* Reserve the room name's measure so a late serif load can't move the guest count. */}
-        <h1 className={`min-w-0 font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg ${spinning ? "max-[520px]:sr-only" : ""} w-[12.5em]`}>{activeRoom.title}</h1>
-        <span data-testid="guest-count" className="flex shrink-0 items-center gap-1.5 border-l border-[#714027]/20 pl-2 text-xs font-medium tabular-nums sm:pl-3">
-          <span
-            className={`size-2 rounded-full ${connected ? "bg-[#60814c]" : "bg-[#d4903b]"}`}
-            title={connected ? "Connected to PartyKit" : "Local preview mode"}
-          />
-          <span>{playerCount}<span className="max-sm:sr-only"> {playerCount === 1 ? "guest" : "guests"}</span></span>
-        </span>
+        <h1 className={`min-w-0 font-serif text-[clamp(13px,3.65vw,16px)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-lg ${spinning ? "max-[520px]:sr-only" : ""}`}>{activeRoom.title}</h1>
       </div>
       {open && (
         <MenuSheet
@@ -289,6 +281,7 @@ export function HudOverlay(props: StyleControl) {
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] p-3 text-[#452d21] sm:p-5 [@media(max-height:500px)]:p-2">
       <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
         <RoomMenu {...props} spinning={spinning} />
+        <Participants compact={spinning} />
         {spinning && <NowPlaying />}
         <CharacterPicker compact={spinning} />
       </div>
