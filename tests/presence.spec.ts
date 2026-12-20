@@ -11,6 +11,9 @@ test("mentions match whole names, prefer the longest match and ping duplicate na
   });
   expect(resolveMentions("hello@jun.com @Juniper @Jun-2", guests)).toBeUndefined();
   expect(resolveMentions("@ΟΣ", [{ id: "4", name: "οσ" }])?.mentionedIds).toEqual(["4"]);
+  expect(resolveMentions("@i\u0307pek! @İpek", [{ id: "5", name: "İpek" }])).toEqual({
+    mentions: [{ start: 0, end: 6 }, { start: 8, end: 13 }], mentionedIds: ["5"],
+  });
 });
 
 test("autocomplete preserves handles and exact names with overlapping suggestions", async ({ page }) => {

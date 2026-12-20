@@ -5,29 +5,36 @@ export const mentionStarts = /(?<![\p{L}\p{M}\p{N}_@])@/gu;
 // Lowercasing Greek sigma depends on its position in the word. A partial
 // autocomplete query and the full name must use the same form.
 export function foldName(name: string) {
-  return name.toLowerCase().replaceAll("ς", "σ");
+  return name.toLowerCase().replaceAll("ς", "σ").normalize();
 }
 
 // Match whole guest names, including spaces and punctuation. Prefer the
 // longest name and notify all guests who share it, once per message.
 export function resolveMentions(text: string, players: Iterable<Pick<PlayerState, "id" | "name">>) {
   if (!text.includes("@")) return;
-  const guests = Array.from(players).sort((a, b) => b.name.length - a.name.length);
+  const guests = new Map<string, string[]>();
+  for (const player of players) {
+    const name = foldName(player.name);
+    const matches = guests.get(name) ?? [];
+    matches.push(player.id);
+    guests.set(name, matches);
+  }
+  // Case folding can change string length (İ → i plus a combining dot).
+  // Keep highlight offsets in the original message and try longest spans first.
+  const ends = Array.from(text.matchAll(/(?=[^\p{L}\p{M}\p{N}_-]|$)/gu), (match) => match.index).reverse();
   const mentions: { start: number; end: number }[] = [];
   const ids = new Set<string>();
   for (const match of text.matchAll(mentionStarts)) {
     const start = match.index;
     if (start < (mentions.at(-1)?.end ?? 0)) continue;
-    let end = 0;
-    for (const guest of guests) {
-      const next = start + 1 + guest.name.length;
-      if (end && next < end) break;
-      if (foldName(text.slice(start + 1, next)) !== foldName(guest.name)) continue;
-      if (/^[\p{L}\p{M}\p{N}_-]/u.test(text.slice(next))) continue;
-      ids.add(guest.id);
-      end = next;
+    for (const end of ends) {
+      if (end <= start + 1) break;
+      const matches = guests.get(foldName(text.slice(start + 1, end)));
+      if (!matches) continue;
+      for (const id of matches) ids.add(id);
+      mentions.push({ start, end });
+      break;
     }
-    if (end) mentions.push({ start, end });
   }
   if (mentions.length) return { mentions, mentionedIds: [...ids] };
 }
