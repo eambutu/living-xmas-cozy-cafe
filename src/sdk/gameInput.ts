@@ -304,8 +304,8 @@ export function useGameInput(options: UseGameInputOptions = {}): GameInput {
       event.stopPropagation();
       if (event.type === "keyup" || event.repeat) return;
 
-      if (direction) controller.pressDirection(sourceId, direction);
-      else if (actionId) controller.pressAction(sourceId, actionId);
+      if (actionId) controller.pressAction(sourceId, actionId);
+      else if (direction) controller.pressDirection(sourceId, direction);
     }
 
     function handleBlur() {
