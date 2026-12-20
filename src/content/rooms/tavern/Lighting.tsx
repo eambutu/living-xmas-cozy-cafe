@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useContext, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
+import { alcove } from "./layout";
 import { HearthContext } from "./Hearth";
 import { OverheadPower, useCafeStyle } from "./style";
 
@@ -74,8 +75,10 @@ export function TavernLighting({ children, ambientColor, power }: {
     <OverheadPower.Provider value={power}>
       <ambientLight ref={ambient} name="tavern-fill" />
       <hemisphereLight ref={sky} />
-      <directionalLight ref={key} {...directionalShadows} />
-      <pointLight ref={lounge} name="lounge-light" position={holiday ? [-2.71, 1.27, -2.71] : [-4.4, 3.1, -1.9]}
+      <directionalLight ref={key} {...directionalShadows}
+        shadow-camera-left={-22} shadow-camera-right={22}
+        shadow-camera-top={22} shadow-camera-bottom={-22} />
+      <pointLight ref={lounge} name="lounge-light" position={holiday ? [alcove.x, 1.31, alcove.z + 1.95] : [alcove.x + 0.8, 3.1, alcove.z + 2.75]}
         color={holiday ? "#ff9d4e" : "#ffbb67"} distance={7} />
       <pointLight ref={bar} color="#ffc06f" distance={7} />
       {children}

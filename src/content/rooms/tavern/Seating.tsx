@@ -30,3 +30,17 @@ export function WindowStool() {
 export function BarStool() {
   return <Scenery build={barStool} />;
 }
+
+function floorCushion(m: Model) {
+  const fabric = m.style === "holiday" ? "#bd4643" : m.style === "morning" ? "#8eaa73" : "#577065";
+  m.shadow(0, 0, 1.65, 1.55);
+  m.add("cushion", walnut, [0, 0.081, 0], [1.01, 0.15, 0.93]);
+  m.add("cushion", fabric, [0, 0.219, 0], [1.07, 0.235, 0.99]);
+  for (const side of [-1, 1]) {
+    m.add("box", "#f4d5a1", [side * 0.32, 0.337, 0], [0.037, 0.005, 0.75]);
+  }
+}
+
+export function FloorCushion() {
+  return <Scenery build={floorCushion} />;
+}

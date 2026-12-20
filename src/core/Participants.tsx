@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { Portrait } from "./avatars/CharacterPicker";
 import { resolveAvatar } from "./avatars/catalog";
+import { hudPill, hudPillAction } from "./hudStyles";
 import { useWorldContext, type WorldContextValue } from "./WorldProvider";
 
 type Guest = WorldContextValue["directory"]["guests"][number];
@@ -116,7 +117,7 @@ export function Participants({ compact }: { compact: boolean }) {
           setOpen(!open);
           setThread(undefined);
         }}
-        className="pointer-events-auto relative z-20 mr-auto flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] px-2 text-[#fff4d9] shadow-[inset_0_1px_1px_#fff3,0_2px_0_#48301e,0_4px_10px_#24130855] hover:brightness-110 focus-visible:outline-[#fff4d9] active:translate-y-px sm:gap-2 sm:px-3.5"
+        className={`${hudPill} ${hudPillAction} mr-auto shrink-0 gap-1.5 px-2 hover:brightness-110 sm:gap-2 sm:px-3.5`}
       >
         <span title={connected ? "Connected to PartyKit" : "Local preview mode"}
           className={`size-2 rounded-full ${online ? "bg-[#ffd37e] shadow-[0_0_7px_#ffd37e]" : "bg-[#b8b59b]"}`} />

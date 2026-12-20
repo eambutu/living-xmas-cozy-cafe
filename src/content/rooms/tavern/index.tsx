@@ -22,7 +22,7 @@ export default defineRoom({
   description:
     "A warm winter hangout—order cocoa at the bar, chat nearby, or open a PR to build a new room.",
   spawnPosition: [0, 0, 0.65],
-  bounds: { minX: -6.8, maxX: 6.8, minZ: -5.8, maxZ: 6.12 },
+  bounds: { minX: -15.2, maxX: 6.8, minZ: -5.8, maxZ: 12.6 },
   obstacles,
   seats,
   interactableObstacles: {
@@ -35,7 +35,7 @@ export default defineRoom({
     {
       id: "to-basement",
       label: "Basement Hatch",
-      position: [7.6, 0, 5.78],
+      position: [7.6, 0, 11.45],
       rotationY: -Math.PI / 2,
       targetRoomSlug: "basement",
       Component: Hatch,

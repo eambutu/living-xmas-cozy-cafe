@@ -123,7 +123,7 @@ async function visit(page: Page, roomSlug = "basement", position?: number[]) {
 test("E takes the basement hatch to the upstairs mat and back", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 960, height: 540 });
-  await visit(page, "tavern", [6, 0, 5.78]);
+  await visit(page, "tavern", [6.5, 0, 11.45]);
   for (const [target, slug] of [["to-basement", "basement"], ["upstairs", "tavern"]]) {
     const prompt = page.locator('[data-target="portal:' + target + '"]');
     await expect(prompt).toHaveAttribute("aria-keyshortcuts", "E");
