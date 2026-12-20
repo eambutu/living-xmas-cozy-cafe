@@ -44,6 +44,9 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
   await page.screenshot({ path: "smoke-screenshots/machine-brewing.png" });
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toBeVisible();
   await expect.poll(mug).toBe(false);
+  // The handoff pans from the pickup tray back to the guest. Project
+  // after the camera pulls back, or the click can land on the bar.
+  await page.waitForFunction(() => window.cafeCamera.position.z > 6.65);
   await canvas.click({ position: await project(page, [1.86, 2.1, -5.72]) });
   await expect(menu).toBeVisible();
 });

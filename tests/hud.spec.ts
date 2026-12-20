@@ -159,7 +159,7 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
   await expect(cat).toBeVisible({ timeout: 15_000 });
   await expect(cat).toHaveAttribute("aria-keyshortcuts", "E");
   await expect(cat).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => cat.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.8);
+  await expect(cat).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.screenshot({ path: "smoke-screenshots/proximity.png" });
   await page.keyboard.down("d");
   await expect(cat).toBeHidden();
