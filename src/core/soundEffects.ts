@@ -5,6 +5,10 @@ type GuestSound = "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" |
 export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
   | "blow" | "light" | "stoke" | "tap" | "mention";
 
+function isChime(kind?: Sound) {
+  return kind === "arrival" || kind === "chat" || kind === "tap" || kind === "mention";
+}
+
 // Bake the embers and irregular bursts into one reusable loop, without
 // per-crackle timers or nodes.
 function fireplaceBuffer(audio: AudioContext) {
@@ -78,13 +82,16 @@ export function createSoundEffects() {
     return stop;
   }
 
-  function stopAll(except?: Sound) {
+  function stopAll(except?: Sound | "chimes") {
+    const keep = (kind?: Sound) => except === "chimes" ? isChime(kind) : except && kind === except;
     fire?.stop();
     for (const [stop, kind] of active) {
-      if (!except || kind !== except) stop();
+      if (!keep(kind)) stop();
     }
     fire = undefined;
-    busyUntil.clear();
+    for (const kind of busyUntil.keys()) {
+      if (!keep(kind)) busyUntil.delete(kind);
+    }
     guestUntil.clear();
   }
 
@@ -94,7 +101,9 @@ export function createSoundEffects() {
 
   function syncFire() {
     if (!audible() || !context) {
-      stopAll();
+      // A hidden tab still receives chimes. Scene updates must not cut
+      // their tails short or reset burst coalescing between messages.
+      stopAll(audible(true) ? "chimes" : undefined);
       return;
     }
     if (distance === null || !hearth) {
@@ -175,7 +184,7 @@ export function createSoundEffects() {
   }
 
   function play(kind: Sound, elapsedMs = 0, volumeScale = 1) {
-    if (!audible(kind === "tap" || kind === "mention") || !context) return;
+    if (!audible(isChime(kind)) || !context) return;
     const audio = context;
     const start = audio.currentTime;
     const busy = volumeScale === 1 ? busyUntil : guestUntil;
@@ -303,9 +312,10 @@ export function createSoundEffects() {
           break;
         }
         case "arrival":
-          note(659, 0, 0.56, 0.017);
-          note(988, 0.1, 0.72, 0.012);
-          note(1318, 0, 0.12, 0.004);
+          // A rising open fifth with a faint octave on the first strike.
+          note(587, 0, 0.6, 0.017);
+          note(880, 0.13, 0.72, 0.012);
+          note(1175, 0, 0.16, 0.004);
           break;
         case "tap":
           note(440, 0, 0.18, 0.014, 392);
@@ -316,8 +326,8 @@ export function createSoundEffects() {
           note(1175, 0.12, 0.55, 0.009);
           break;
         case "chat":
-          note(523, 0, 0.26, 0.013);
-          note(1570, 0, 0.07, 0.003);
+          note(659, 0, 0.23, 0.014);
+          note(523, 0.08, 0.28, 0.011);
           break;
         case "door":
           rustle(1450, 0, 0.1, 0.045);
