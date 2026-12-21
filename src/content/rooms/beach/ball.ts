@@ -1,11 +1,14 @@
 import { MathUtils, Vector3 } from "three";
-import { BALL_RADIUS, BEACH_COURT, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
+import { BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
 import { blockDeflectTarget, bumpDuration, canBlockAtNet, contactHeight } from "./aim";
 
-export { BALL_RADIUS };
+export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS };
+
+export const SPIKE_MIN_SWEET_Y = 2.15;
+export const SPIKE_MAX_SWEET_Y = 3.65;
+export const SPIKE_NET_REACH = 2.8;
 
 const { clamp } = MathUtils;
-const HIT_COOLDOWN_MS = 500;
 
 // Keep the entire ball inside the chalk, including both sand bounces.
 const courtX = (x: number) => clamp(x, BEACH_COURT.minX + BALL_RADIUS, BEACH_COURT.maxX - BALL_RADIUS);
@@ -37,9 +40,16 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
   if (!isFiniteVec3(origin) || !isFiniteVec3(target) || !isFiniteVec3(velocity) || launchedAt === null) {
     return INITIAL_BALL;
   }
+  const isSpike = hit === "spike";
+  const maxOutX = BEACH_COURT.maxX + 1.4;
+  const minOutX = BEACH_COURT.minX - 1.4;
   return {
     origin: [courtX(origin[0]), clamp(origin[1], BALL_RADIUS, 8), courtZ(origin[2])],
-    target: [courtX(target[0]), BALL_RADIUS, courtZ(target[2])],
+    target: [
+      isSpike ? clamp(target[0], minOutX, maxOutX) : courtX(target[0]),
+      BALL_RADIUS,
+      courtZ(target[2]),
+    ],
     velocity: [clamp(velocity[0], -18, 18), clamp(velocity[1], -18, 18), clamp(velocity[2], -18, 18)],
     flightDuration: typeof flightDuration === "number" && Number.isFinite(flightDuration)
       ? clamp(flightDuration, 0, 4) : 0,
@@ -55,7 +65,9 @@ export function launchBall(
   airborne: boolean, now: number, lastHit: number,
   bump?: { target: [number, number]; dive: boolean; bot: boolean },
 ): VolleyballState | null {
-  if (!bump?.bot && hit !== "block" && now - lastHit < HIT_COOLDOWN_MS) return null;
+  if (!bump?.bot && hit !== "block" && now - lastHit < BEACH_HIT_COOLDOWN_MS) return null;
+  // Prevent players from bumping, setting, or spiking a ball still on the opponent's side.
+  if (!bump?.bot && hit !== "block" && (player[0] < NET_X) !== (cur.x < NET_X)) return null;
   const inReach = Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
   if (!inReach && hit !== "block" && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
 
@@ -74,14 +86,28 @@ export function launchBall(
     [targetX, targetZ] = blockDeflectTarget(blockerOnWest, cur.z, player[2]);
     duration = 0.68;
   } else if (hit === "spike") {
-    if (!airborne || Math.abs(player[0] - NET_X) > 1.25) return null;
-    // Strike overhead towards the far baseline, clearing the tape even at full reach.
+    const distFromNet = Math.abs(player[0] - NET_X);
+    if (!airborne || distFromNet > SPIKE_NET_REACH) return null;
     x = player[0];
-    y = Math.max(3.35, cur.y);
     z = player[2];
-    targetX = NET_X + (x < NET_X ? 4 : -4);
+    const side = x < NET_X ? 1 : -1;
     targetZ = clamp(cur.z, -2, 2);
-    duration = 0.58;
+    if (cur.y < SPIKE_MIN_SWEET_Y) {
+      // Too low: spike drives into the net and drops on the hitter's side.
+      y = Math.max(1.2, cur.y);
+      targetX = NET_X - side * 0.28;
+      duration = 0.34;
+    } else if (cur.y > SPIKE_MAX_SWEET_Y) {
+      // Too high: mistimed swing sends the spike sailing long past the baseline.
+      y = Math.min(4.6, cur.y);
+      targetX = NET_X + side * 6.4;
+      duration = 0.72;
+    } else {
+      // Sweet spot: strike overhead towards the far court, clearing the tape even off the net.
+      y = Math.max(3.35, cur.y);
+      targetX = NET_X + side * 4;
+      duration = 0.58 + 0.08 * Math.max(0, distFromNet - 1.25);
+    }
   } else if (hit === "set") {
     targetX = x;
     targetZ = z;
@@ -117,11 +143,12 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
     return { inAir: false, settled: true, falling: false };
   }
   const t = clamp(elapsed, 0, duration);
-  // Match shots can go wide; PartyServer awards the point at first contact.
+  // Match shots and mistimed long spikes can travel past the chalk lines.
+  const allowWide = match || (state.hit === "spike" && (state.target[0] < BEACH_COURT.minX || state.target[0] > BEACH_COURT.maxX));
   const rawX = origin[0] + vx * t;
   const rawZ = origin[2] + vz * t;
-  const x = match ? rawX : courtX(rawX);
-  const z = match ? rawZ : courtZ(rawZ);
+  const x = allowWide ? rawX : courtX(rawX);
+  const z = allowWide ? rawZ : courtZ(rawZ);
   if (elapsed < duration) {
     out.set(x, clamp(origin[1] + vy * t - 0.5 * GRAVITY * t * t, BALL_RADIUS, 8), z);
     return { inAir: true, settled: false, falling: vy < GRAVITY * t };

@@ -1,0 +1,134 @@
+@font-face {
+  font-family: "Wish Ink";
+  src: url("../guestbook/caveat-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
+.tree :global(.menu-paper) {
+  padding-top: 0;
+  text-align: center;
+}
+
+.scene {
+  position: relative;
+  margin: 0 -3cqi 4px;
+  padding: 17cqi 12% 22px;
+  overflow: hidden;
+  background:
+    var(--grain),
+    radial-gradient(circle 14cqi at 7% 20cqi, #ffc04ec4, transparent),
+    radial-gradient(circle 14cqi at 93% 26cqi, #ffc04ec4, transparent),
+    radial-gradient(1.5px 1.5px at 30% 60%, #fff, transparent) 0 0 / 49px 51px,
+    radial-gradient(2px 2px at 70% 50%, #fff, transparent) 0 0 / 39px 67px,
+    linear-gradient(#12263a, #29485c 64%, #76949b);
+  border-bottom: 3px double var(--brass);
+}
+
+.scene > svg {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+}
+
+.scene > svg:last-of-type { inset: auto 0 0; }
+
+.swing {
+  position: relative;
+  transform-origin: 50% -9cqi;
+  filter: drop-shadow(2px 5px 5px #0b161b80);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .swing { animation: settle .8s ease-out; }
+}
+
+@keyframes settle {
+  from { transform: rotate(-5deg); }
+  40% { transform: rotate(2.5deg); }
+  75% { transform: rotate(-1deg); }
+}
+
+.tag {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 184px;
+  clip-path: polygon(0 21px, 21px 0, calc(100% - 21px) 0, 100% 21px, 100% 100%, 0 100%);
+  padding: 32px 16px 12px;
+  background:
+    radial-gradient(circle at 50% 15px, #512f20 4px, #e8ad4c 5px, #a85c26 7px, transparent 8px),
+    var(--grain), linear-gradient(108deg, #f2cf94, #fff3cf 27%, #fff6dc 68%, #f3d69e);
+  outline: 1px solid #ad703673;
+  outline-offset: -6px;
+  font: 500 clamp(21px, 6.5cqi, 25px)/1.12 "Wish Ink", var(--display);
+}
+
+.swing::after {
+  position: absolute;
+  content: "";
+  left: 50%;
+  bottom: calc(100% - 17px);
+  transform: translateX(-50%);
+  width: 9px;
+  height: calc(10cqi + 17px);
+  border: 3px solid #b43122;
+  border-radius: 50%;
+  box-shadow: 1px 0 #ff9073, -1px 0 #641716;
+}
+
+.tag textarea {
+  width: 100%;
+  text-align: center;
+  resize: none;
+  line-height: 1.25;
+  background: repeating-linear-gradient(transparent 0 calc(1.25em - 1px), #9b632c47 0 1.25em);
+}
+
+.tag textarea::placeholder { color: var(--cocoa); }
+
+.signature {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 21px;
+  color: var(--berry);
+}
+
+.signature svg { flex: none; transform: rotate(-13deg); }
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.row button, .tree .write {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 42px;
+  border-radius: 4px;
+  padding-inline: 5px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.row button:disabled { opacity: .55; }
+.row button:not(:disabled):not(:global(.menu-action)):hover { background-color: #bd905929; }
+.row button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--berry); }
+.row button span { font: 24px/1 var(--display); }
+.row :global(.menu-action), .tree .write { flex: 1; font-size: 15px; }
+.row :global(.menu-key) { padding-inline: 18px; }
+.tree .write { width: 100%; }
+.tree form > p:not(:empty) { margin-top: 8px; }
+
+@container (width < 330px) {
+  .row button { font-size: 12px; padding-inline: 3px; }
+  .tag { padding-inline: 12px; }
+}

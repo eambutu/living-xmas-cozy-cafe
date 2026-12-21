@@ -590,7 +590,8 @@ export default defineRoom({
   bounds: { minX: -9.0, maxX: 9.0, minZ: -6.2, maxZ: 6.2 },
   Lighting: BeachLighting,
   colliders: [
-    // Volleyball net poles
+    // Volleyball net & poles
+    { x: NET_X, z: 0, width: 0.08, depth: 6.92 },
     { x: NET_X, z: -3.5, radius: 0.22 },
     { x: NET_X, z: 3.5, radius: 0.22 },
     { x: -4, z: 3.85, width: 1.66, depth: 0.38 },

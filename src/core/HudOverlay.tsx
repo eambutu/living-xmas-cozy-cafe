@@ -4,6 +4,9 @@ import { flushSync } from "react-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { MenuRule, MenuSheet } from "@/sdk/Menu";
+import { useSubmittedIssues } from "@/sdk/submitIdea";
+import { useWorldFeed } from "@/sdk/useWorldFeed";
+import { FactoryUpdates, ideaUpdates } from "./FactoryUpdates";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { WelcomeCard } from "./WelcomeCard";
 import { GuestGuide, ThingsToTry } from "./GuestGuide";
@@ -13,18 +16,27 @@ import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { MenuSwitch } from "./MenuSwitch";
-import { useVinyl } from "@/sdk/vinyl/player";
+import { RecordPlayerAudio, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
 import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
+const menuSummary = "cursor-pointer py-3 font-serif text-base font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
+
 function RoomMenu({ spinning }: { spinning: boolean }) {
   const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
+  const saved = useSubmittedIssues();
+  const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -34,8 +46,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        setOpen(false);
-        trigger.current?.focus();
+        close();
       }
     }
     document.addEventListener("pointerdown", dismiss);
@@ -56,7 +67,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
           ref={trigger}
           type="button"
           aria-label="Menu"
-          aria-describedby="room-title"
+          aria-describedby="room-title factory-count"
           title="Menu"
           aria-expanded={open}
           aria-controls="cafe-menu"
@@ -73,6 +84,13 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
           >
             {activeRoom.title}
           </span>
+          <span id="factory-count" aria-live="polite" aria-atomic="true">
+            {updates.length > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-5 rounded-full border border-[#f4ce88] bg-[#912f27] px-1 text-center text-xs leading-5 font-bold">
+                {updates.length}<span className="sr-only"> Factory {updates.length === 1 ? "update" : "updates"}</span>
+              </span>
+            )}
+          </span>
         </button>
       </h1>
       {open && (
@@ -81,42 +99,36 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
           role="region"
           title="Cafe menu"
           eyebrow="Hearth & Mug"
-          onClose={() => {
-            setOpen(false);
-            trigger.current?.focus();
-          }}
+          onClose={close}
           className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,100%)]"
         >
+          <FactoryUpdates updates={updates} />
+          <MenuSwitch label="Browser Notifications" {...notifications} />
           <nav aria-label="Switch room">
-            <MenuRule>Rooms</MenuRule>
-            {rooms.map((room) => (
-              <button
-                key={room.slug}
-                type="button"
-                aria-current={room.slug === activeRoom.slug ? "location" : undefined}
-                onClick={() => {
-                  switchRoom(room.slug);
-                  setOpen(false);
-                  trigger.current?.focus();
-                }}
-                className="menu-row justify-between font-serif text-[17px] leading-tight font-semibold tracking-[-.01em]"
-              >
-                {room.title}
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d={room.slug === activeRoom.slug ? "M4 12l5 5L20 6" : "M9 6l6 6-6 6"} />
-                </svg>
-              </button>
-            ))}
+            <details className="border-t border-[var(--hairline)]">
+              <summary className={menuSummary}>Rooms</summary>
+              {rooms.map((room) => (
+                <button
+                  key={room.slug}
+                  type="button"
+                  aria-current={room.slug === activeRoom.slug ? "location" : undefined}
+                  onClick={() => {
+                    switchRoom(room.slug);
+                    close();
+                  }}
+                  className="menu-row justify-between font-serif text-[17px] leading-tight font-semibold tracking-[-.01em]"
+                >
+                  {room.title}
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d={room.slug === activeRoom.slug ? "M4 12l5 5L20 6" : "M9 6l6 6-6 6"} />
+                  </svg>
+                </button>
+              ))}
+            </details>
           </nav>
-          <ThingsToTry onReplay={() => {
-            setOpen(false);
-            trigger.current?.focus();
-          }} />
-          <div>
-            <MenuRule>Notifications</MenuRule>
-            <MenuSwitch label="Browser Notifications" {...notifications} />
-          </div>
-          <div>
+          <details className="border-t border-[var(--hairline)]">
+            <summary className={menuSummary}>Help &amp; controls</summary>
+            <ThingsToTry onReplay={close} />
             <MenuRule>Controls</MenuRule>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 pointer-coarse:hidden [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
               <dt>WASD / arrows</dt><dd>Walk</dd>
@@ -140,10 +152,8 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
               <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
               <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
             </dl>
-          </div>
-          <div className="menu-note mt-4 border-t-3 border-double border-[var(--brass)] pt-2">
-            <p>Type <code>/</code> in chat for commands. Use <code>/triage &lt;idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
-          </div>
+            <p className="menu-note mt-3">Type <code>/</code> in chat for commands. Use <code>/triage &lt;idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
+          </details>
         </MenuSheet>
       )}
     </div>
@@ -218,7 +228,15 @@ function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
 
 export function HudOverlay() {
   const { selfPlayer } = useWorldContext();
-  return selfPlayer.name ? <GuestHud /> : <WelcomeCard />;
+  if (!selfPlayer.name) return <WelcomeCard />;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(min-width:480px)_and_(max-height:500px)]:flex-row-reverse">
+      <RecordPlayerAudio />
+      <div className={styles.hudViewport}>
+        <GuestHud />
+      </div>
+    </div>
+  );
 }
 
 function GuestHud() {

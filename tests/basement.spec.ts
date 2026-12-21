@@ -85,7 +85,7 @@ test("pull parser keeps same-repo maintainer PRs, filters untrusted fork PRs, an
     labels: ["roadmap", "area:infra-security", "status:in-progress"], user: { login: "eambutu" }, body: "",
   });
   const live = factory({ pulls: [sameRepoPr], issues: [inProgressIssue], samplePulls: false, sampleIssues: false });
-  expect(live.lanes["Checks unknown"].map(item => item.number)).toEqual([102]);
+  expect(live.lanes["Open PR"].map(item => item.number)).toEqual([102]);
   expect(live.linkedPulls.get(102)?.map(pr => pr.number)).toEqual([88]);
   const sample = factory({ pulls: [sameRepoPr], issues: [inProgressIssue], samplePulls: false, sampleIssues: true });
   expect(sample.linkedPulls.size).toBe(0);
@@ -104,21 +104,24 @@ test("only fresh CI Guardrails on the current PR head can signal readiness", () 
     pullChecks(fork, { workflow_runs: [{ ...unlinked, ...changes }] }, fork, others).checks;
   expect(infer({})).toBe("unknown");
   expect(infer({ conclusion: "failure" })).toBe("failed");
-  expect(infer({ status: "queued", conclusion: null })).toBe("running");
-  expect(infer({ conclusion: "failure" }, [{ ...fork, state: "closed", number: 168 }])).toBe("unknown");
-  expect(infer({ conclusion: "failure", head_branch: "other" })).toBe("unknown");
-  expect(infer({ conclusion: "failure", created_at: "2000-01-01" })).toBe("unknown");
-  expect(infer({ conclusion: "failure" }, [{ ...fork, state: "open", number: 168 }])).toBe("unknown");
+  expect(infer({ status: "queued", conclusion: null })).toBe("pending");
+  expect(infer({ conclusion: "failure" }, [{ ...fork, state: "closed", number: 168 }])).toBe("not-found");
+  expect(infer({ conclusion: "failure", head_branch: "other" })).toBe("not-found");
+  expect(infer({ conclusion: "failure", created_at: "2000-01-01" })).toBe("not-found");
+  expect(infer({ conclusion: "failure" }, [{ ...fork, state: "open", number: 168 }])).toBe("not-found");
   expect(check({})).toBe("passed");
-  expect(check({ status: "queued", conclusion: null })).toBe("running");
+  expect(check({ status: "queued", conclusion: null })).toBe("pending");
   expect(check({ status: "in_progress", conclusion: null })).toBe("running");
   expect(check({ conclusion: "failure" })).toBe("failed");
-  expect(check({ head_sha: "older" })).toBe("unknown");
-  expect(check({ pull_requests: [{ number: 168 }] })).toBe("unknown");
-  expect(check({ updated_at: "2000-01-01" })).toBe("unknown");
-  expect(check({ conclusion: "cancelled" })).toBe("unknown");
+  expect(check({ head_sha: "older" })).toBe("not-found");
+  expect(check({ pull_requests: [{ number: 168 }] })).toBe("not-found");
+  expect(check({ updated_at: "2000-01-01" })).toBe("stale");
+  expect(check({ updated_at: "invalid" })).toBe("unknown");
+  expect(pullChecks(row, { workflow_runs: [{ ...run, conclusion: "cancelled" }, run] }, row).checks).toBe("cancelled");
+  expect(pullChecks(row, { workflow_runs: [] }, row).checks).toBe("not-found");
+  expect(pullChecks(row, null, row).checks).toBe("unknown");
   expect(pullChecks(row, null, { ...row, mergeable: false }).conflicts).toBe(true);
-  expect(pullChecks(row, { workflow_runs: [run] }, null).checks).toBe("unknown");
+  expect(pullChecks(row, { workflow_runs: [run] }, null).checks).toBe("merge-unconfirmed");
   expect(pullChecks(row, { workflow_runs: [run] }, { ...row, head: { sha: "new" } }).checks).toBe("unknown");
 });
 
@@ -130,13 +133,15 @@ test("the wall and overlay share one stage per linked task across tabs", () => {
   const feed = { issues: [issue], pulls: [pr], sampleIssues: false, samplePulls: false };
   expect(factory({ ...feed, pulls: [] }).lanes.Building).toEqual([issue]);
   for (const [stage, fields] of [
-    ["Building", { draft: true }], ["In CI", { checks: "running" }],
+    ["Building", { draft: true }], ["Checks pending", { checks: "running" }], ["Checks pending", { checks: "pending" }],
     ["Needs Fix", { checks: "failed" }], ["Needs Fix", { conflicts: true }],
-    ["Ready / In Review", { checks: "passed" }], ["Checks unknown", {}],
+    ["Ready / In Review", { checks: "passed" }], ["Open PR", {}], ["Open PR", { checks: "unknown" }],
+    ["Open PR", { checks: "not-found" }], ["Open PR", { checks: "stale" }],
+    ["Open PR", { checks: "cancelled" }], ["Open PR", { checks: "merge-unconfirmed" }],
   ] as const) {
-    for (const tab of ["All", "PRs", "Roadmap"] as const) {
+    for (const tab of ["All", "PRs", "Roadmap", "My Tasks"] as const) {
       const pull = { ...pr, ...fields };
-      const { lanes } = factory({ ...feed, pulls: [pull] }, tab);
+      const { lanes } = factory({ ...feed, pulls: [pull] }, tab, [issue.number]);
       const expected = tab === "PRs" ? pull : issue;
       expect(lanes[stage]).toEqual([expected]);
       expect(Object.values(lanes).flat()).toEqual([expected]);
@@ -149,8 +154,38 @@ test("the wall and overlay share one stage per linked task across tabs", () => {
   const standalone = { ...pr, number: 170, linkedIssues: [999], checks: "running" as const };
   const multiple = factory({ ...feed, pulls: [pr, { ...pr, number: 169, conflicts: true }, standalone] });
   expect(multiple.lanes["Needs Fix"]).toEqual([issue]);
-  expect(multiple.lanes["In CI"]).toEqual([standalone]);
+  expect(multiple.lanes["Checks pending"]).toEqual([standalone]);
   expect(Object.values(multiple.lanes).flat()).toHaveLength(2);
+});
+
+test("Factory distinguishes unlinked tasks, open PRs and confirmed checks", async ({ page }) => {
+  const row = { state: "open", updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" } };
+  const issues = [
+    "Plant a winter herb garden", "Add a reading nook", "Light the snowy path", "Send a postcard",
+  ].flatMap((title, index) => parseIssue({ ...row, title, number: 100 + index, labels: ["area:rooms"] }));
+  const pulls = issues.slice(1).flatMap(issue => parsePull({
+    ...row, number: issue.number + 10, title: issue.title, body: "Closes #" + issue.number, labels: ["roadmap"],
+  }));
+  pulls[0].draft = true;
+  pulls[2].checks = "pending";
+  const feed: WorldFeed = { issues, pulls, sampleIssues: false, samplePulls: false };
+  await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?open=world-feed");
+  const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(sheet.getByRole("article").filter({ hasText: issues[0].title })).toContainText("No linked PR in this feed");
+  await expect(sheet.getByRole("link", { name: /PR #111 · Draft/ })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: /PR #112 · Checks unavailable here/ })).toHaveAttribute("href", pulls[1].url);
+  await expect(sheet.getByRole("link", { name: /PR #113 · Checks pending/ })).toBeVisible();
+  await expect(sheet.getByRole("article")).toHaveCount(4);
+  await page.screenshot({ path: "smoke-screenshots/factory-states.png" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await sheet.getByRole("button", { name: "PRs", exact: true }).click();
+  await sheet.getByRole("button", { name: "1 Open PR" }).click();
+  await expect(sheet.getByRole("article")).toHaveCount(1);
+  await expect(sheet.getByRole("link", { name: /Checks unavailable here/ })).toHaveAttribute("href", pulls[1].url + "/checks");
+  await page.screenshot({ path: "smoke-screenshots/factory-open-pr.png" });
 });
 
 test("factory plain-text search matches literal tokens across fields and composes with filters", () => {
@@ -208,7 +243,7 @@ test("factory plain-text search matches literal tokens across fields and compose
 
   // Composing search with tab and area filters updates stage lane counts accurately.
   const allFiltered = filterLanes(board.lanes, { query: "factory #201", linkedPulls: board.linkedPulls });
-  expect(allFiltered["In CI"]).toEqual([issueA]);
+  expect(allFiltered["Checks pending"]).toEqual([issueA]);
   expect(allFiltered.Queued).toEqual([]);
   expect(allFiltered["Ready / In Review"]).toEqual([]);
 
@@ -219,7 +254,7 @@ test("factory plain-text search matches literal tokens across fields and compose
     linkedPulls: roadmapBoard.linkedPulls,
   });
   expect(areaAndSearch.Queued).toEqual([issueB]);
-  expect(areaAndSearch["In CI"]).toEqual([]);
+  expect(areaAndSearch["Checks pending"]).toEqual([]);
 
   const wrongArea = filterLanes(roadmapBoard.lanes, {
     query: "rooftop",
@@ -231,7 +266,7 @@ test("factory plain-text search matches literal tokens across fields and compose
   const mineBoard = factory(feed, "My Tasks", [154, 155]);
   const mineFiltered = filterLanes(mineBoard.lanes, { query: "cedar", linkedPulls: mineBoard.linkedPulls });
   expect(mineFiltered.Queued).toEqual([issueB]);
-  expect(mineFiltered["In CI"]).toEqual([]);
+  expect(mineFiltered["Checks pending"]).toEqual([]);
 });
 
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {
@@ -299,7 +334,8 @@ test("optional CI requests never use the public list budget", async () => {
       };
       const response = await GET(new Request("http://localhost/api/github/feed"));
       const feed: WorldFeed = await response.json();
-      expect(factory(feed).lanes["Checks unknown"]).toHaveLength(1);
+      expect(factory(feed).lanes["Open PR"]).toHaveLength(1);
+      expect(factory(feed).lanes["Checks pending"]).toHaveLength(0);
       expect(calls).toHaveLength(authenticated ? 4 : 2);
     }
   } finally {
@@ -463,6 +499,44 @@ test("wall, holo inspection, console Easter eggs and a pod respond to clicks", a
   await expect(page.getByRole("button", { name: /Stand/ })).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
 });
+
+for (const [device, width, height] of [
+  ["desktop", 1280, 720],
+  ["tablet", 1024, 768],
+  ["phone", 390, 844],
+] as const) {
+  test.describe(`Factory board on ${device}`, () => {
+    const touch = device !== "desktop";
+    test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
+
+    test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const cards = sheet.getByRole("article");
+      const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
+      if (touch) await card.scrollIntoViewIfNeeded();
+      else await card.hover();
+      const before = await sheet.evaluate(el => el.scrollTop);
+      if (touch) {
+        const session = await page.context().newCDPSession(page);
+        const { x, y } = await card.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        });
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 160 }] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        await page.mouse.wheel(0, 160);
+      }
+      await expect.poll(() => sheet.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
+      await sheet.evaluate(el => el.scrollTop = el.scrollHeight);
+      await expect(cards.last()).toBeInViewport({ ratio: 1 });
+      await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
 
 test("Basement world-feed search filters cards, isolates keyboard shortcuts, and clears on Escape", async ({ page }) => {
   test.setTimeout(90_000);

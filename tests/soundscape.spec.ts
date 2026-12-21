@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { fireLevel, stoke } from "../party/hearth";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { haloOpacity, observeWorld, project } from "./world";
+import { haloOpacity, observeWorld, project, openRooms } from "./world";
 
 declare global {
   interface Window {
@@ -191,7 +191,7 @@ test("one hearth follows distance and visibility, seats and doors release their 
   await expect.poll(trace).toMatchObject({ active: 0 });
   await toggle.click();
   await expect.poll(trace).toMatchObject({ loops: 3, active: 1 });
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await openRooms(page);
   await arcade.click();
   await expect.poll(trace).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
   expect(errors).toEqual([]);
@@ -239,7 +239,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await page.getByRole("button", { name: /^Eat Cinnamon Roll/ }).click();
   await profile.click();
   await expect(toggle).not.toBeChecked();
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await openRooms(page);
   await arcade.click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });

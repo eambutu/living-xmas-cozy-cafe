@@ -11,7 +11,7 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { BEACH_COURT, beachMoveStart } from "./beachCourt";
+export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, beachMoveStart } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
@@ -26,8 +26,9 @@ export {
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
-export type { Idea, Receipt } from "./intake";
+export { MAX_IDEA_LENGTH, ideaValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues } from "./submitIdea";
+export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";

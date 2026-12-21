@@ -72,3 +72,41 @@ if (deflected) {
   check(deflected.target[0] === expectedX && deflected.target[0] > NET_X, "Deflected target is on opponent side");
   check(sanitizeBallState(deflected, 1300).hit === "block", "sanitizeBallState preserves hit=block");
 }
+
+// 4. Opponents cannot bump, set, or spike a ball still on the other side of the net
+check(
+  launchBall("set", INITIAL_BALL, new Vector3(1.4, 2.2, 0), [0.4, 0, 0], false, 2000, 0) === null,
+  "West player cannot set a ball on the east side",
+);
+check(
+  launchBall("spike", INITIAL_BALL, new Vector3(1.4, 3.0, 0), [0.4, 0, 0], true, 2000, 0) === null,
+  "West player cannot spike a ball on the east side",
+);
+check(
+  launchBall("bump", INITIAL_BALL, new Vector3(1.4, 1.0, 0), [0.4, 0, 0], false, 2000, 0, {
+    target: [3, 0],
+    dive: false,
+    bot: false,
+  }) === null,
+  "West player cannot bump a ball on the east side",
+);
+
+// 5. Mistimed spikes go into the net (too low) or long out of bounds (too high)
+const lowSpike = launchBall("spike", INITIAL_BALL, new Vector3(0.2, 1.6, 0), [0.2, 0, 0], true, 3000, 0);
+check(Boolean(lowSpike) && lowSpike!.target[0] < NET_X, "Too-low west spike hits into the net and stays on west side");
+
+const highSpike = launchBall("spike", INITIAL_BALL, new Vector3(0.2, 4.1, 0), [0.2, 0, 0], true, 3000, 0);
+check(Boolean(highSpike) && highSpike!.target[0] > 6.6, "Too-high west spike sails long past the east baseline");
+
+const sweetSpike = launchBall("spike", INITIAL_BALL, new Vector3(0.2, 3.0, 0), [0.2, 0, 0], true, 3000, 0);
+check(
+  Boolean(sweetSpike) && sweetSpike!.target[0] > NET_X && sweetSpike!.target[0] < 6.6,
+  "Sweet-spot spike lands cleanly in the opponent's court",
+);
+
+// 6. Players can spike off the net (up to 2.8m from NET_X)
+const offNetSpike = launchBall("spike", INITIAL_BALL, new Vector3(-1.4, 3.0, 0), [-1.4, 0, 0], true, 3000, 0);
+check(
+  Boolean(offNetSpike) && offNetSpike!.target[0] > NET_X,
+  "Player 2.4m off the net can still spike over the tape",
+);

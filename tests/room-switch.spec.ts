@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openRooms } from "./world";
 import type { Scene } from "three";
 import type { ClientMessage, Vec3 } from "../party/protocol";
 import { ALL_ROOMS } from "../src/generated-content";
@@ -104,7 +105,7 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   }
 
   async function switchTo(room: RoomDefinition) {
-    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await openRooms(page);
     await page.getByRole("navigation", { name: "Switch room" })
       .getByRole("button", { name: room.title, exact: true }).click();
     await expect(page.getByRole("heading", { name: room.title })).toBeVisible();
@@ -156,7 +157,7 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   await expect(sit).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
   await page.waitForFunction(() => (window.roomFrames.at(-1)?.lift ?? 0) > 0.4);
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await openRooms(page);
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: arcade.title, exact: true }).evaluate((button) => {
       button.click();

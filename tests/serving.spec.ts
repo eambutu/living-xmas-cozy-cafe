@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openRooms } from "./world";
 import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage } from "../party/protocol";
 
 // Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
@@ -44,7 +45,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.getByRole("button", { name: "Sip Hot Cocoa, 3 sips left" }).click();
   const remaining = page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" });
   await expect(remaining).toBeEnabled();
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await openRooms(page);
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });

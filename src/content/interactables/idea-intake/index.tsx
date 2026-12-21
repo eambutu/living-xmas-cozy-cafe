@@ -2,21 +2,19 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  defineInteractable, MenuAction, MenuRule, MenuSheet, submitIdea, useCozySfx, useEmitRoomEvent, useWorld,
-  useSubmittedIssues, type Idea, type InteractableOverlayProps, type Receipt,
+  defineInteractable, ideaValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
+  submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useWorld, useSubmittedIssues,
+  type InteractableOverlayProps, type Receipt,
 } from "@sdk";
+import { Screenshot } from "./Screenshot";
 import { position, Terminal } from "./Terminal";
 
-const categories = {
-  room: "New room", interactable: "Interactive prop", cozy: "Cozy detail", social: "Social activity",
-};
-
-function Confirmation({ result }: { result: Receipt }) {
+function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () => void }) {
   const saved = useSubmittedIssues();
   const draft = result.mode === "prefill";
   return (
-    <div role="status">
-      <p>
+    <>
+      <p role="status">
         {draft ? "Draft not submitted. Posting uses your own GitHub account." : (
           <>
             {result.queued ? "Queued for AI triage" : "Issue created, not queued"}
@@ -24,11 +22,19 @@ function Confirmation({ result }: { result: Receipt }) {
           </>
         )}
       </p>
-      <a className="menu-action mt-4 block text-center" target="_blank" rel="noopener noreferrer"
+      {draft && result.bodyToCopy && (
+        <label className="mt-3 block text-sm">
+          This idea is too long for a link. Copy this text into the GitHub issue description.
+          <textarea readOnly value={result.bodyToCopy} rows={4} onFocus={event => event.target.select()}
+            className="mt-2 block w-full rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base" />
+        </label>
+      )}
+      <a className="mt-3 inline-block underline underline-offset-2" target="_blank" rel="noopener noreferrer"
         href={draft ? result.fallbackUrl : result.issueUrl}>
         {draft ? "Open GitHub draft" : "View issue #" + result.number} ↗
       </a>
-    </div>
+      {!draft && <MenuAction className="mt-4 w-full" onClick={onAnother}>Submit another</MenuAction>}
+    </>
   );
 }
 
@@ -36,11 +42,14 @@ const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before t
 
 function Prompt({ onClose, section }: InteractableOverlayProps) {
   const fromChat = section !== undefined;
-  const [prompt, setPrompt] = useState(section ?? "");
-  const [category, setCategory] = useState<Idea["category"]>("cozy");
+  const [draft, setDraft] = useState(section);
+  const prompt = draft ?? "";
   const [result, setResult] = useState<Receipt>();
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [image, setImage] = useState<Blob>();
+  const [screenshotUrl, setScreenshotUrl] = useState<string>();
   const emit = useEmitRoomEvent("idea-intake");
   const { roomSlug } = useWorld();
   const inBasement = useRef(false);
@@ -50,8 +59,8 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   }, [roomSlug]);
   const { playSoftChime } = useCozySfx();
   const normalized = prompt.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
-  const validLength = prompt.length <= 280 && normalized.length >= 12 && normalized.length <= 280;
-  const feedback = !validLength && (fromChat || prompt.length > 0) ? "Use 12–280 characters of plain text." : error;
+  const validLength = prompt.length <= MAX_IDEA_LENGTH && normalized.length >= 12 && normalized.length <= MAX_IDEA_LENGTH;
+  const feedback = !validLength && draft !== undefined ? `Use 12–${MAX_IDEA_LENGTH} characters of plain text.` : error;
 
   // Keep the receipt in reach until the bounded submit finishes.
   useEffect(() => {
@@ -64,20 +73,32 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   }, [sending]);
 
   async function submit() {
-    if (sending || !validLength) return;
+    if (sending || preparing || !validLength) return;
     setSending(true);
     setError("");
+    let url = screenshotUrl;
     try {
-      const receipt = await submitIdea({ prompt: prompt.trim(), category });
+      if (image && !url) {
+        url = await uploadIntakeScreenshot(image);
+        setScreenshotUrl(url);
+      }
+      const receipt = await submitIdea({ prompt: prompt.trim(), screenshotUrl: url });
       setResult(receipt);
+      setDraft(undefined);
+      setImage(undefined);
+      setScreenshotUrl(undefined);
       if (!fromChat && inBasement.current && receipt.mode === "created" && receipt.queued) {
         emit("pulse", { pulse: receipt.pulse });
       }
       playSoftChime();
     } catch (reason) {
+      if (image && !url) {
+        setError("Screenshot upload failed. Retry later or remove it to send just the idea.");
+        return;
+      }
       const message = reason instanceof Error ? reason.message : "";
       // The SDK forwards the intake's validation and throttle messages, but transport errors are ambiguous.
-      setError(/^(Use 12–280|Please submit from|The idea tube is full)/.test(message) ? message : uncertain);
+      setError(message === ideaValidationMessage || /^(Please submit from|The idea tube is full)/.test(message) ? message : uncertain);
     } finally {
       setSending(false);
     }
@@ -85,27 +106,30 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
 
   return (
     <MenuSheet title="Prompt a Change" eyebrow="Factory idea drop" onClose={() => { if (!sending) onClose(); }}>
-      {result ? <Confirmation result={result} /> : (
+      {result ? <Confirmation result={result} onAnother={() => setResult(undefined)} /> : (
         <>
-          <MenuRule>What should we build?</MenuRule>
-          <select aria-label="Category" value={category} disabled={sending}
-            onChange={event => setCategory(event.target.value as Idea["category"])} className="min-h-10 font-bold">
-            {Object.entries(categories).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-          <textarea aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={280}
-            value={prompt} disabled={sending} onChange={event => { setPrompt(event.target.value); setError(""); }}
+          <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
+          <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
+            onKeyDown={event => {
+              if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (!event.repeat) void submit();
+            }}
+            value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
           <div className="mt-1 flex gap-2 text-sm">
-            {feedback && <p role="alert" className="text-[#912f27]">{feedback}</p>}
-            <span id="idea-count" className="menu-note ml-auto tabular-nums">{prompt.length}/280</span>
+            {feedback ? <p role="alert" className="text-[#912f27]">{feedback}</p>
+              : <span className="menu-note">Omit personal details.</span>}
+            <span id="idea-count" className="menu-note ml-auto shrink-0 whitespace-nowrap tabular-nums">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
-          <p id="idea-notice" className="my-3 text-sm">
-            Posts publicly on GitHub or gives you a draft to post from your account.
-            No café name or ID. Snippets may appear on the Basement World Feed. Omit personal details.
-          </p>
-          <MenuAction onClick={submit} disabled={sending || !validLength} aria-describedby="idea-notice" className="w-full">
-            {sending ? "Sending…" : "Send idea"}
+          <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
+            onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
+          <MenuAction onClick={submit} disabled={sending || preparing || !validLength} className="mt-3 w-full"
+            aria-keyshortcuts="Meta+Enter Control+Enter"
+            aria-describedby={image ? "image-notice" : undefined}
+            title="Posts publicly. Omit personal details.">
+            {sending ? "Sending…" : "Send request to factory"}
           </MenuAction>
         </>
       )}

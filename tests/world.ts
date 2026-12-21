@@ -13,6 +13,11 @@ declare global {
   }
 }
 
+export async function openRooms(page: Page) {
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("navigation", { name: "Switch room" }).locator("summary").click();
+}
+
 // Point only the room connection at this test's isolated PartyServer.
 export function connectToParty(page: Page, port: number) {
   return page.addInitScript((port) => {

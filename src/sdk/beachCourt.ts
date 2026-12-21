@@ -3,6 +3,7 @@ import type { PlayerState } from "./types";
 // Painted sidelines, not the larger walkable sand or spectator seats.
 export const BEACH_COURT = Object.freeze({ minX: -4.6, maxX: 6.6, minZ: -3.2, maxZ: 3.2 });
 export const BEACH_HOP_MS = 800;
+export const BEACH_HIT_COOLDOWN_MS = 500;
 
 // A peer's clock estimate may lead ours. Start on receipt rather than
 // scheduling a future move; reject timestamps beyond the rally window.

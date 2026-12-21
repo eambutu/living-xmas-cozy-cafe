@@ -118,12 +118,18 @@ function PracticeBear({ team, partner = false }: { team?: CourtSide; partner?: b
   );
 }
 
-function jog(body: Vector3, x: number, z: number, delta: number) {
-  const dx = x - body.x;
+const NET_CLEARANCE = 0.49;
+
+export function clampBearX(x: number, side: CourtSide) {
+  return side === "east" ? Math.max(NET_X + NET_CLEARANCE, x) : Math.min(NET_X - NET_CLEARANCE, x);
+}
+
+function jog(body: Vector3, x: number, z: number, delta: number, side: CourtSide) {
+  const dx = clampBearX(x, side) - body.x;
   const dz = z - body.z;
   const distance = Math.hypot(dx, dz);
   const stride = Math.min(1, delta * 4.8 / Math.max(distance, 0.01));
-  body.x += dx * stride;
+  body.x = clampBearX(body.x + dx * stride, side);
   body.z += dz * stride;
   body.y = distance > 0.1 ? Math.abs(Math.sin(performance.now() * 0.014)) * 0.09 : 0;
 }
@@ -136,7 +142,7 @@ function CourtBear({ id, side, lane, target }: {
   const home = NET_X + sign * (lane > 0 ? 1.65 : 3);
   useFrame((_, delta) => {
     if (!bear.current) return;
-    jog(bear.current.position, target ? target[0] + sign * 0.5 : home, target?.[2] ?? lane, delta);
+    jog(bear.current.position, target ? target[0] + sign * 0.5 : home, target?.[2] ?? lane, delta, side);
   });
   return (
     <group name={id} ref={bear} position={[home, 0, lane]} rotation={[0, -sign * 1.16, 0]}>
@@ -172,7 +178,7 @@ export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean, 
     const moving = elapsed < ball.flightDuration;
     const body = bear.current.position;
     jog(body, incoming ? moving ? ball.target[0] : pos.x : home,
-      incoming ? moving ? ball.target[2] : pos.z : 0, delta);
+      incoming ? moving ? ball.target[2] : pos.z : 0, delta, side);
 
     if (!incoming || (pos.x >= NET_X) !== east || elapsed < ball.flightDuration * 0.7 ||
       pos.y > 1.6 || Math.hypot(pos.x - body.x, pos.z - body.z) > 1.25) return false;
