@@ -42,10 +42,14 @@ export function aimTarget(
   onWest: boolean,
   player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
   matchServe = false,
+  keys?: ReadonlySet<string>,
 ): [number, number] {
   const moving = player.walking && player.seatId === undefined;
-  const x = moving ? Math.sin(player.rotationY) : 0;
-  const z = moving ? Math.cos(player.rotationY) : 0;
+  const held = (key: string, arrow: string) => keys?.has(key) || keys?.has(arrow) ? 1 : 0;
+  const dx = held("d", "arrowright") - held("a", "arrowleft");
+  const dz = held("s", "arrowdown") - held("w", "arrowup");
+  const x = dx || dz ? dx : moving ? Math.sin(player.rotationY) : 0;
+  const z = dx || dz ? dz : moving ? Math.cos(player.rotationY) : 0;
   const scale = Math.max(Math.abs(x), Math.abs(z)) || 1;
   // A scored serve starts 4.2m back and has a fixed 1.55s server arc.
   const depth = 3 + (onWest ? 1.5 : -1.5) * x / scale;

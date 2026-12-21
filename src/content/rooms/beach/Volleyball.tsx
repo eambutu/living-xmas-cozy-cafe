@@ -187,6 +187,34 @@ function sampleBallPosition(
   return { inAir: false, falling: false };
 }
 
+// Observe rather than capture movement: the walk controller still owns WASD.
+// A quick W + H can arrive before the next movement frame updates the avatar.
+function useAimKeys() {
+  const held = useRef(new Set<string>());
+  useEffect(() => {
+    const keys = held.current;
+    function press(event: KeyboardEvent) {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]")) return;
+      const key = event.key.toLowerCase();
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) keys.add(key);
+    }
+    const release = (event: KeyboardEvent) => keys.delete(event.key.toLowerCase());
+    const reset = () => keys.clear();
+    window.addEventListener("keydown", press);
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", reset);
+    window.addEventListener("focusin", reset);
+    return () => {
+      window.removeEventListener("keydown", press);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", reset);
+      window.removeEventListener("focusin", reset);
+    };
+  }, []);
+  return held;
+}
+
 export function BeachVolleyball() {
   const [rawBall, setBall] = useRoomLiveState<VolleyballState>(
     "beach",
@@ -220,6 +248,7 @@ export function BeachVolleyball() {
   });
   const lastLocalBumpRef = useRef(-Infinity);
   const lastDive = useRef(-Infinity);
+  const aimKeys = useAimKeys();
   const paws = useRef<THREE.Group>(null);
   const practice = usePractice(anchorX, anchorZ, !!match?.ball, freeBall.launchedAt);
   const lastRemoteEventRef = useRef(0);
@@ -296,7 +325,7 @@ export function BeachVolleyball() {
     const nextSide: "west" | "east" = onWest ? "east" : "west";
     const [targetX, targetZ] = bot
       ? returnTarget(onWest, selfPlayer.position)
-      : aimTarget(onWest, selfPlayer, !!match?.ball && !ball.rally);
+      : aimTarget(onWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
     if (match?.ball) {
       emitEvent("court", { action: "bump", deadline: match.deadline, x: targetX, z: targetZ });
       return;
@@ -329,7 +358,7 @@ export function BeachVolleyball() {
     }
     setBall(next);
     emitEvent("bump", next);
-  }, [ball, canHit, emitEvent, match, playSoftChime, playWoodTap, selfPlayer, setBall, standing, serverNow]);
+  }, [aimKeys, ball, canHit, emitEvent, match, playSoftChime, playWoodTap, selfPlayer, setBall, standing, serverNow]);
 
   const handleBump = () => launch(false);
   const playing = canHit && !!selfPlayer.name && onCourt(selfPlayer);

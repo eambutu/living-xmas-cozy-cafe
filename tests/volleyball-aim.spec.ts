@@ -126,8 +126,7 @@ for (const touch of [false, true]) {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       } else {
         await page.keyboard.down("w");
-        await page.clock.fastForward(100);
-        await expect(page.getByRole("button", { name: /Stop solo practice/ })).toHaveCount(0);
+        // Aim must work before a render frame has updated the guest's heading.
         await page.keyboard.press("h");
         await page.keyboard.up("w");
       }
