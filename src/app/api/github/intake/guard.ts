@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { ideaCategories, type Idea } from "@/sdk/intake";
+import { ideaCategories, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
 import { unsafeVisitorText } from "../feed/parse";
 
 // The hourly cap also bounds storage, even if every submission has a new IP.
@@ -89,11 +89,11 @@ export async function readBounded(request: Request, limit: number) {
 }
 
 export async function readIdea(request: Request): Promise<Idea | null> {
-  const bytes = await readBounded(request, 4096);
+  const bytes = await readBounded(request, 3 * MAX_IDEA_LENGTH + 512);
   if (!bytes) return null;
   try {
     const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
-    const prompt = plain(body?.prompt, 12, 280);
+    const prompt = plain(body?.prompt, 12, MAX_IDEA_LENGTH);
     const authorName = body?.authorName === undefined ? "Guest" : plain(body.authorName, 1, 24);
     const category = body?.category;
     if (!prompt || !authorName || (category !== undefined && !ideaCategories.includes(category))) return null;

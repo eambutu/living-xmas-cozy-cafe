@@ -1,5 +1,5 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
-import type { Receipt } from "@/sdk/intake";
+import { ideaValidationMessage, type Receipt } from "@/sdk/intake";
 import { feedCache } from "../feed/cache";
 import { invalidateInstallationToken, resolveIntakeAuth } from "./auth";
 import { readIdea, retryAfter } from "./guard";
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     return error(400, "Please send a JSON prompt.");
   }
   const idea = await readIdea(request);
-  if (!idea) return error(400, "Use 12–280 characters of cozy, plain text. Leave out links, markup and agent instructions.");
+  if (!idea) return error(400, ideaValidationMessage);
   const wait = retryAfter(request.headers);
   if (wait) return error(429, "The idea tube is full. Try again in " + Math.ceil(wait / 60) + " min.", {
     "Retry-After": String(wait),
