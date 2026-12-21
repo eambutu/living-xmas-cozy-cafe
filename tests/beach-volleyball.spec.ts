@@ -164,6 +164,9 @@ test("short phones keep court actions clear of the walk zone", async ({ page }) 
   }
   await bump.tap();
   await expect(dock).toContainText("Rally 1");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole("button", { name: "Emotes", exact: true }).tap();
+  await expect(page.getByRole("group", { name: "Choose an emote" })).toBeInViewport({ ratio: 1 });
 });
 
 test("a quick set, jump and spike connects once when the set cooldown ends", async ({ page }) => {

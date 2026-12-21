@@ -18,6 +18,11 @@
       --chat-gap: 6px;
     }
 
+    & .chat :global(#emote-bar) {
+      left: auto;
+      right: 0;
+    }
+
     & .chat > div:first-child {
       max-height: var(--court-log-height);
       padding-block: 4px;
