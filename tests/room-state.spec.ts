@@ -39,6 +39,55 @@ test("the worker only routes registered rooms", async () => {
   expect(await (await worker.fetch("/parties/cozy-room-server/tavern")).text()).not.toBe("Unknown room");
 });
 
+test("cooler pours use the latest step even before the player relay", async () => {
+  const guest = await open("beach");
+  try {
+    const pour = { type: "ns_event", namespace: "water-cooler", event: "pour" } as const;
+    guest.send({
+      type: "join", name: "Pip", color: "#387779", hatColor: "#97435a",
+      position: [7.07, 0, -4], rotationY: 0,
+    });
+    guest.send({ type: "update_profile", heldItem: "Lemonade" });
+    guest.send({ ...pour, payload: "Lemonade" });
+    guest.send({ type: "move", position: [7.07, 0, -4.15], rotationY: 0 });
+    guest.send({ type: "update_profile", heldItem: "Ice water" });
+    guest.send({ ...pour, payload: "Lemonade" });
+    guest.send({ ...pour, payload: "Ice water" });
+    guest.send({ ...pour, payload: "Ice water" });
+    guest.send({ type: "ns_event", namespace: "beach", event: "done", payload: null });
+    await expect.poll(() => guest.messages.some(m => m.type === "ns_event" && m.event === "done")).toBe(true);
+    expect(guest.messages.flatMap(m => m.type === "ns_event" && m.event === "pour" ? [m.payload] : []))
+      .toEqual(["Ice water"]);
+  } finally {
+    guest.socket.close();
+  }
+});
+
+test("two guests can use the same tap back to back", async () => {
+  const pip = await open("beach");
+  const jun = await open("beach");
+  try {
+    for (const [guest, name] of [[pip, "Pip"], [jun, "Jun"]] as const) {
+      guest.send({
+        type: "join", name, color: "#387779", hatColor: "#97435a",
+        position: [7.07, 0, -4.3], rotationY: 0,
+      });
+      guest.send({ type: "update_profile", heldItem: "Lemonade" });
+    }
+    await expect.poll(() => pip.messages.filter(m => m.type === "player_joined").length).toBe(2);
+    const pour = { type: "ns_event", namespace: "water-cooler", event: "pour", payload: "Lemonade" } as const;
+    pip.send(pour);
+    jun.send(pour);
+    for (const guest of [pip, jun]) {
+      await expect.poll(() => new Set(guest.messages.flatMap(m =>
+        m.type === "ns_event" && m.event === "pour" ? [m.senderId] : [])).size).toBe(2);
+    }
+  } finally {
+    pip.socket.close();
+    jun.socket.close();
+  }
+});
+
 test("lobby presence for an unknown room is ignored", async () => {
   const lobby = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/world-server/lobby`);
   const events: string[] = [];

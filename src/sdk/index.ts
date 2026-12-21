@@ -19,11 +19,16 @@ export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type Ca
 export { paint, usePainting } from "./painting";
 export { Scenery, Model, falloff } from "./model";
 export { TRACKS as MUSIC_BOX_TRACKS } from "./vinyl/audio";
+export { DISCO_FLOOR, DISCO_PARTNERS, discoBeat } from "./vinyl/disco";
+export { DISCO_COOLDOWN_MS, DISCO_LEAD_MS } from "../../party/protocol";
+export { DancingPlush } from "@/core/avatars/DancingPlush";
+export { DiscoListeningControls, useDiscoSong } from "./vinyl/player";
 export {
   MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
   pickPaletteForIndex, type QueueTrack,
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
+export { atCooler, waterCooler } from "../../party/water-cooler";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
 export { MAX_IDEA_LENGTH, ideaValidationMessage, type Idea, type Receipt } from "./intake";
@@ -36,8 +41,9 @@ export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
-  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight, returnAnchor, contact as volleyContact,
-  type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall,
+  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,
+  courtSide, serverId, bumpFlight, blockFlight, returnAnchor, contact as volleyContact,
+  type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall, type VolleyHit,
 } from "../../party/volleyball";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
 export {

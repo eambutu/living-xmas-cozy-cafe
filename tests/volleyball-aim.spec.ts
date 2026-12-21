@@ -1,7 +1,9 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { bumpFlight, contact } from "../party/volleyball";
-import { aimTarget, bumpDuration, canDive, contactHeight, NET_X } from "../src/content/rooms/beach/aim";
+import {
+  aimTarget, bumpDuration, canDive, contactHeight, NET_X, sameSideBumpTarget, shouldBumpSameSide,
+} from "../src/content/rooms/beach/aim";
 import type { VolleyballState } from "../src/content/rooms/beach/Volleyball";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
@@ -34,6 +36,35 @@ test("movement steers across the opposite half and clears the tape even on short
       }
     }
   }
+});
+
+test("same-side bumps stay near the net on the hitter's side and respect serve, solo, and send-over overrides", () => {
+  for (const west of [true, false]) {
+    const side = west ? -1 : 1;
+    const [cx, cz] = sameSideBumpTarget(west, { walking: false, rotationY: 0 });
+    expect((cx - NET_X) * side).toBeCloseTo(1.5);
+    expect(cz).toBe(0);
+
+    const mate = { position: [NET_X + side * 1.3, 0, 1.4] as [number, number, number] };
+    const [mx, mz] = sameSideBumpTarget(west, { walking: false, rotationY: 0 }, mate);
+    expect((mx - NET_X) * side).toBeGreaterThanOrEqual(1.2);
+    expect((mx - NET_X) * side).toBeLessThanOrEqual(1.8);
+    expect(mz).toBeCloseTo(1.4);
+
+    const [ax, az] = sameSideBumpTarget(west, { walking: false, rotationY: 0 }, null, new Set(["w", west ? "a" : "d"]));
+    expect((ax - NET_X) * side).toBeCloseTo(1.8);
+    expect(az).toBeLessThan(-1.5);
+  }
+
+  const active = { rally: 1, launchedAt: 1000, sideTouches: 0 };
+  expect(shouldBumpSameSide({ ball: active, settled: false, now: 2000 })).toBe(true);
+  expect(shouldBumpSameSide({ ball: active, settled: false, now: 2000, sendOver: true })).toBe(false);
+  expect(shouldBumpSameSide({ ball: active, settled: false, now: 2000, soloPractice: true })).toBe(false);
+  expect(shouldBumpSameSide({ ball: active, settled: false, now: 2000, bot: true })).toBe(false);
+  expect(shouldBumpSameSide({ ball: { ...active, rally: 0 }, settled: false, now: 2000 })).toBe(false);
+  expect(shouldBumpSameSide({ ball: active, settled: true, now: 2000 })).toBe(false);
+  expect(shouldBumpSameSide({ ball: { ...active, sideTouches: 1 }, settled: false, now: 2000, inMatch: true })).toBe(true);
+  expect(shouldBumpSameSide({ ball: { ...active, sideTouches: 2 }, settled: false, now: 2000, inMatch: true })).toBe(false);
 });
 
 test("dives only rescue low falling shots just beyond reach, once per cooldown", () => {
@@ -82,8 +113,22 @@ test("bumping a low incoming ball extends reach for a high save, not a second di
     await page.clock.fastForward(100);
     await expect.poll(() => shots.length).toBe(expected);
     expect(shots[expected - 1].flightDuration).toBeGreaterThan(1.8);
-    expect(shots[expected - 1].target[0]).toBeGreaterThan(NET_X);
+    expect(shots[expected - 1].target[0]).toBeLessThan(NET_X);
   }
+  // Explicit over-net hotkey (G) sends the ball across the net during a rally.
+  const launchedAt = await page.evaluate(() => Date.now());
+  send({
+    type: "ns_state_updated", namespace: "beach", key: "volleyball",
+    value: {
+      origin: [4, 1, 0], target: [-1, 0.24, 0], velocity: [-5 / 1.55, 6.02, 0],
+      flightDuration: 1.55, launchedAt, lastSide: "west", rally: 2,
+    },
+  });
+  await page.clock.fastForward(1100);
+  await page.keyboard.press("g");
+  await page.clock.fastForward(100);
+  await expect.poll(() => shots.length).toBe(3);
+  expect(shots[2].target[0]).toBeGreaterThan(NET_X);
 });
 
 for (const touch of [false, true]) {

@@ -8,6 +8,8 @@ const ideas: Entries = [];
 const uploads: Entries = [];
 const hour = 60 * 60_000;
 const windowMs = 10 * 60_000;
+export const MAX_PER_IP_WINDOW = 9;
+export const MAX_PER_HOUR = 45;
 
 export function retryAfter(headers: Headers, action: "idea" | "upload" = "idea") {
   // An attachment must not cost the guest a second idea.
@@ -21,8 +23,8 @@ export function retryAfter(headers: Headers, action: "idea" | "upload" = "idea")
   if (family === 6 && !raw.includes("%")) ip = new URL("http://[" + raw + "]").hostname;
   const recent = entries.filter(entry => entry.ip === ip && entry.time > now - windowMs);
   const retryAt = Math.max(
-    entries.length >= 15 ? entries[0].time + hour : 0,
-    recent.length >= 3 ? recent[0].time + windowMs : 0,
+    entries.length >= MAX_PER_HOUR ? entries[0].time + hour : 0,
+    recent.length >= MAX_PER_IP_WINDOW ? recent[0].time + windowMs : 0,
   );
   if (retryAt > now) return Math.ceil((retryAt - now) / 1000);
   entries.push({ ip, time: now });
