@@ -7,7 +7,8 @@ import { verifyPulse } from "../intake/pulse";
 const ttl = 60_000;
 
 async function github(path: string, signal = AbortSignal.timeout(5000), publicPath?: string, token?: string | null) {
-  const authToken = token === undefined ? process.env.GITHUB_TOKEN : token;
+  const fallbackToken = process.env.GITHUB_TOKEN?.trim() || null;
+  let activeToken = token === undefined ? fallbackToken : token;
   async function request(auth?: string | null) {
     const url = "https://api.github.com/repos/" + repository + "/" + (auth ? path : publicPath ?? path);
     return fetch(url, {
@@ -20,22 +21,27 @@ async function github(path: string, signal = AbortSignal.timeout(5000), publicPa
       cache: "no-store",
     });
   }
-  let authenticated = !!authToken;
-  let response = await request(authToken);
-  if (authToken && response.status === 401) invalidateInstallationToken(authToken);
-  if (authToken && publicPath && [401, 403, 429].includes(response.status)) {
+  let authenticated = !!activeToken;
+  let response = await request(activeToken);
+  if (activeToken && response.status === 401) invalidateInstallationToken(activeToken);
+  if (activeToken && fallbackToken && fallbackToken !== activeToken && [401, 403, 429].includes(response.status)) {
+    activeToken = fallbackToken;
+    response = await request(activeToken);
+  }
+  if (activeToken && publicPath && [401, 403, 429].includes(response.status)) {
     authenticated = false;
+    activeToken = null;
     response = await request();
   }
   if (!response.ok) throw new Error("Feed unavailable");
   const data: unknown = await response.json();
-  return { data, authenticated };
+  return { data, authenticated, token: activeToken };
 }
 
 async function list(path: string, signal?: AbortSignal, publicPath?: string, token?: string | null) {
-  const { data, authenticated } = await github(path, signal, publicPath ?? path, token);
+  const { data, authenticated, token: activeToken } = await github(path, signal, publicPath ?? path, token);
   if (!Array.isArray(data)) throw new Error("Invalid list");
-  return { rows: data as unknown[], authenticated };
+  return { rows: data as unknown[], authenticated, token: activeToken };
 }
 
 async function roadmap(token: string | null) {
@@ -54,11 +60,13 @@ async function roadmap(token: string | null) {
     `issues?state=all&per_page=${size}&sort=updated&direction=desc&page=${page}`;
   // Public requests have a much smaller quota. Get the same window in one call.
   const publicPath = path(pageSize * maxPages, 1);
+  let activeToken = token;
   for (let page = 1; page <= maxPages; page++) {
-    const result = await list(path(pageSize, page), signal, publicPath, token).catch(() => null);
+    const result = await list(path(pageSize, page), signal, publicPath, activeToken).catch(() => null);
     if (!result) return { health, issues: items.size ? [...items.values()] : null };
     const { rows } = result;
     authenticated = result.authenticated;
+    activeToken = result.token;
     health ??= rows.map(row => parseHealth(row)).find(Boolean);
     // Keep chronological order with independent budgets for tasks and ideas.
     for (const item of rows.flatMap(parseIssue)) {
@@ -83,7 +91,7 @@ async function roadmap(token: string | null) {
       "issues?state=open&creator=github-actions%5Bbot%5D&per_page=10&sort=updated&direction=desc",
       signal,
       undefined,
-      token,
+      activeToken,
     ).catch(() => null);
     health ??= fallback?.rows.map(row => parseHealth(row)).find(Boolean);
   }
@@ -92,13 +100,13 @@ async function roadmap(token: string | null) {
 
 async function pullWindow(token: string | null) {
   const signal = AbortSignal.timeout(5000);
-  const { rows, authenticated } = await list("pulls?state=all&per_page=50&sort=updated&direction=desc", signal, undefined, token);
+  const { rows, authenticated, token: activeToken } = await list("pulls?state=all&per_page=50&sort=updated&direction=desc", signal, undefined, token);
   const parsed = rows.flatMap(row => parsePull(row).map(item => ({ item, row })));
   const open = parsed.filter(({ item }) => item.state === "open");
   const merged = parsed.filter(({ item }) => item.merged);
   // Share one workflow window. Mergeability is only available on individual
   // pulls; bound that fan-out and keep the feed usable if enrichment fails.
-  const read = (path: string) => github(path, signal, undefined, token).then(result => result.data).catch(() => null);
+  const read = (path: string) => github(path, signal, undefined, activeToken).then(result => result.data).catch(() => null);
   const active = open.filter(({ item }) => !item.draft);
   let recentCi: WorldFeed["recentCi"];
   // Keep the public quota for the two lists, including on token failures.
