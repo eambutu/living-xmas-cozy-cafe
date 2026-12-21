@@ -60,17 +60,29 @@ function Play({ onClose }: InteractableOverlayProps) {
     if (senderId !== selfId && isPrize(prize)) void shelf.refresh();
   });
 
-  async function save(delivery: Win) {
+  async function saveOne(delivery: Win) {
     // A failed initial read never calls the updater or attempts a write.
     let before = delivery.before;
+    let changed = false;
     const saved = await shelf.save(value => {
-      before = delivery.before ?? shelfOf(value);
-      return collect(value, delivery);
+      const current = shelfOf(value);
+      before = delivery.before ?? current;
+      const next = collect(value, delivery);
+      changed = next[delivery.prize] !== current[delivery.prize];
+      return next;
     });
     if (!saved) {
       setRetries([...retries, { ...delivery, before }]);
-      if (delivery.before) void shelf.refresh();
-    } else if (win.current) emit("collected", delivery.prize);
+      return;
+    }
+    return changed ? delivery.prize : undefined;
+  }
+
+  async function save(deliveries: Win[]) {
+    const results = await Promise.all(deliveries.map(saveOne));
+    const changed = results.find(isPrize);
+    if (changed && win.current) emit("collected", changed);
+    if (retries.length && win.current) void shelf.refresh();
   }
 
   const input = useGameInput({
@@ -94,7 +106,7 @@ function Play({ onClose }: InteractableOverlayProps) {
   useLayoutEffect(() => {
     win.current = prize => {
       visit[prize]++;
-      void save({ prize, id: crypto.getRandomValues(new Uint32Array(2)).join("-") });
+      void save([{ prize, id: crypto.getRandomValues(new Uint32Array(2)).join("-") }]);
       emit("win", prize);
     };
     return () => { win.current = null; };
@@ -173,7 +185,7 @@ function Play({ onClose }: InteractableOverlayProps) {
       {retryable.length > 0 ? (
         <button type="button" className="menu-key" disabled={shelf.saving} onClick={() => {
           setRetries([]);
-          retryable.forEach(delivery => void save(delivery));
+          void save(retryable);
         }}>Retry {retryable.length} unconfirmed {retryable.length === 1 ? "win" : "wins"}</button>
       ) : shelf.error && <p className="menu-note">Arcade collection unavailable. Reopen it to retry.</p>}
     </MenuSheet>
