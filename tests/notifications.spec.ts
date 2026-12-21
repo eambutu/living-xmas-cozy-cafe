@@ -72,6 +72,7 @@ test("a denied or unavailable API leaves a disabled switch with a reason", async
 });
 
 test("a visible but unfocused window counts live chat until both visible and focused", async ({ page }) => {
+  await page.clock.install();
   let room: WebSocketRoute;
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { room = socket; });
   const send = (message: ServerMessage) => room.send(JSON.stringify(message));
@@ -97,6 +98,9 @@ test("a visible but unfocused window counts live chat until both visible and foc
   send({ type: "chat", message: { ...mention, id: "second", senderName: "Pip" } });
   const badge = `(3) @mention from Pip — ${title}`;
   await expect(page).toHaveTitle(badge);
+  const toast = page.getByRole("status").filter({ hasText: "mentioned you" });
+  await expect(toast).toBeVisible();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page).toHaveTitle(badge);
   await page.evaluate(() => {
@@ -105,6 +109,9 @@ test("a visible but unfocused window counts live chat until both visible and foc
   });
   await expect(page).toHaveTitle(title);
 
+  // Another trip away for ordinary chat must not restart the mention toast.
+  await page.clock.fastForward(3000);
+  await expect(toast).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
   });
@@ -117,6 +124,9 @@ test("a visible but unfocused window counts live chat until both visible and foc
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect(page).toHaveTitle(title);
+  await page.clock.fastForward(1600);
+  await expect(toast).not.toBeVisible();
+  await page.clock.resume();
 
   // Closing every room unmounts the world without navigating or regaining focus.
   await page.evaluate(() => { document.hasFocus = () => false; });

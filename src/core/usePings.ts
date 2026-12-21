@@ -28,7 +28,7 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
     function checkVisibility() {
       if (unread.current && isActive()) {
         restore();
-        dismissLater();
+        if (timers.dismiss === undefined) dismissLater();
       }
     }
     document.addEventListener("visibilitychange", checkVisibility);
@@ -68,6 +68,7 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
     }
     // Keep the latest toast for the guest to see when they come back.
     window.clearTimeout(timing.current.dismiss);
+    timing.current.dismiss = undefined;
   }, [dismissLater, sounds, notify]);
 
   const notice = useCallback((text: string) => {
