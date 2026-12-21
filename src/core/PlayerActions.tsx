@@ -48,7 +48,9 @@ export function WalkStick() {
       cancelTransition(true);
       autoWalk.current = null;
     }
-    walkInput.current = { x, z };
+    const previous = walkInput.current;
+    const startedAt = previous.x || previous.z ? previous.startedAt : performance.now();
+    walkInput.current = { x, z, startedAt };
     knob.current.style.transform = magnitude
       ? `translate(${x * STICK_KNOB_TRAVEL}px, ${z * STICK_KNOB_TRAVEL}px)`
       : "";

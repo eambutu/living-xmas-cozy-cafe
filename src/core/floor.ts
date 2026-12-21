@@ -3,6 +3,9 @@ import type { Footprint, InteractableDefinition, PortalDefinition, RoomDefinitio
 // The sweater and paws are wider than the bear's feet.
 const PLAYER_RADIUS = 0.45;
 const EPSILON = 1e-7;
+export const MOVE_SPEED = 4.6;
+export const MAX_STEP = 0.075;
+export const MAX_FRAME = 0.5;
 export const SEAT_REACH = 1.35;
 
 function collider(shape: Footprint) {

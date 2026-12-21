@@ -214,6 +214,21 @@ test("walk through both doors, joining on the return mat and stepping into each 
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0");
   await expect(enter).toBeVisible();
 
+  // Hide between the doorway keypress and the next paint. Neither the
+  // compositor nor the watchdog should take us through the door.
+  await page.evaluate(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(enter).toBeVisible();
+  expect(messages).toHaveLength(1);
+
   async function checkArrival(room: RoomDefinition, mat: Vec3, visit: number) {
     await expect(page.getByRole("heading", { name: room.title })).toBeVisible();
     await page.waitForFunction((slug) => {
