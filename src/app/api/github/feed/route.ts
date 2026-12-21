@@ -69,8 +69,15 @@ async function roadmap() {
 
 async function load(): Promise<WorldFeed> {
   const [pulls, { issues, health }] = await Promise.all([
-    // Fetch a wider window, since untriaged PRs from the public are skipped.
-    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull).slice(0, 15)).catch(() => null),
+    // Fetch a wider window, since untriaged PRs from the public are skipped,
+    // and keep all eligible open PRs so recent merges cannot crowd them out.
+    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => {
+      const parsed = rows.flatMap(parsePull);
+      const open = parsed.filter(pr => pr.state === "open");
+      const merged = parsed.filter(pr => pr.merged);
+      return [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }).catch(() => null),
     roadmap(),
   ]);
   return {

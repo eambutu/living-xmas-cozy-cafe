@@ -1,0 +1,87 @@
+name: Roadmap Issue Guardrail
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: roadmap-guardrail-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  issues: read
+  pull-requests: read
+
+jobs:
+  roadmap-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify PR links an open roadmap issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+
+            const author = (pr.user?.login || "").toLowerCase();
+            const dependencyBots = new Set([
+              "dependabot[bot]",
+              "dependabot-preview[bot]",
+              "renovate[bot]",
+              "app/dependabot",
+              "app/renovate",
+            ]);
+            if (dependencyBots.has(author)) {
+              core.info(`Exempting bot dependency PR #${pull_number} by ${pr.user?.login}.`);
+              return;
+            }
+
+            const body = (pr.body || "").replace(/<!--[\s\S]*?-->/g, "");
+            const refRe = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|part\s+of)\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+            const sameRepo = `${owner}/${repo}`.toLowerCase();
+            const numbers = new Set();
+            for (const match of body.matchAll(refRe)) {
+              const targetRepo = match[1];
+              if (targetRepo && targetRepo.toLowerCase() !== sameRepo) continue;
+              const num = Number(match[2]);
+              if (Number.isSafeInteger(num) && num > 0 && num !== pull_number) numbers.add(num);
+            }
+
+            if (numbers.size === 0) {
+              core.setFailed(
+                "PR description must link an open roadmap issue using `Closes #N`, `Fixes #N`, `Resolves #N`, or `Part of #N`. " +
+                "If no matching issue exists, open one with labels `roadmap`, one `area:*` label, and `status:in-progress`."
+              );
+              return;
+            }
+
+            const valid = [];
+            const rejected = [];
+            for (const issue_number of numbers) {
+              try {
+                const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+                const labels = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name || "").toLowerCase());
+                if (issue.pull_request) {
+                  rejected.push(`#${issue_number} is a pull request, not an issue`);
+                } else if (issue.state !== "open") {
+                  rejected.push(`#${issue_number} is ${issue.state}`);
+                } else if (!labels.includes("roadmap")) {
+                  rejected.push(`#${issue_number} is missing the \`roadmap\` label`);
+                } else {
+                  valid.push(`#${issue_number}`);
+                }
+              } catch (err) {
+                rejected.push(`#${issue_number} could not be fetched (${err.status || err.message})`);
+              }
+            }
+
+            if (valid.length === 0) {
+              core.setFailed(
+                `No linked open \`roadmap\` issue found (${rejected.join("; ")}). ` +
+                "Link an open issue labeled `roadmap` with `Closes #N`, `Fixes #N`, `Resolves #N`, or `Part of #N`."
+              );
+              return;
+            }
+
+            core.info(`Linked open roadmap issue(s): ${valid.join(", ")}.`);
