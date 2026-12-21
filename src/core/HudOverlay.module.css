@@ -38,8 +38,14 @@
       top: 0;
     }
 
+    & .chat > div:first-child {
+      padding-inline: 4px;
+    }
+
     & .chat > div:first-child > div:first-child {
-      display: none;
+      font-size: 10px;
+      line-height: 12px;
+      column-gap: 4px;
     }
   }
 }
