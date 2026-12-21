@@ -32,7 +32,7 @@ pnpm exec wrangler dev --port 1999
 ```
 
 * WebSocket paths served by PartyServer:
-  * Room socket: `/parties/cozy-room-server/<roomSlug>` (emits initial `{ "type": "welcome", ... }` JSON frame after join).
+  * Room socket: `/parties/cozy-room-server/<roomSlug>` (emits initial `{ "type": "welcome", ... }` JSON frame on connect, before the client sends `join`).
   * Directory socket: `/parties/world-server/lobby`.
 * To route the client to an isolated port without rebuilding, intercept `/parties/**` WebSocket URLs in Playwright `addInitScript` (matching `tests/world.ts`) or build with `NEXT_PUBLIC_PARTYKIT_HOST=127.0.0.1:<port>`.
 
@@ -66,11 +66,11 @@ All public test hooks are **strictly read-only** (or standard user-facing URL/st
 
 | Input | Purpose |
 | --- | --- |
-| `?room=<slug>` | Boot directly into a registered room (e.g., `tavern`, `arcade`, `basement`, `seaside`, `town-square`). |
+| `?room=<slug>` | Boot directly into a registered room (e.g., `tavern`, `arcade`, `basement`, `beach`, `town-square`). |
 | `?open=<slug>` or `?interactable=<slug>` | Open a registered interactable overlay on boot (with optional `&station=<id>`). |
 | `?name=<guest>` | One-time guest introduction (automatically stripped from the URL after room ready). |
 | `?style=0\|1\|2` | Deterministic lighting theme (`0` = `evening`, `1` = `morning`, `2` = `holiday`). |
-| `?time=<HH:MM\|hour>` | Deterministic world clock override. |
+| `?time=<decimal-hour>` | Deterministic world clock override in decimal hours `0`–`24` (e.g., `14.5`). |
 | `localStorage["cozy-cafe:guest-profile:v1"]` | JSON `{ name, avatarId?, outfit?, color?, hatColor?, preferredActivity? }` to test returning guests or persistence across reloads. |
 
 ### 2.2 Stable Read-Only DOM & ARIA Selectors
