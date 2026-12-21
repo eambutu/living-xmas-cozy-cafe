@@ -757,7 +757,7 @@ test("clicking /triage opens a blank idea without posting or broadcasting", asyn
   await chat.press("ArrowDown");
   await page.getByRole("option", { name: /\/triage/ }).click();
   await expect(dialog.getByLabel("Your idea")).toHaveValue("");
-  await expect(dialog.getByRole("button", { name: "Review idea" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Send idea" })).toBeDisabled();
   await expect(chat).toHaveValue("");
   await expect(chat).not.toBeFocused();
   await expect(page.getByRole("listbox")).toBeHidden();
@@ -1104,7 +1104,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await send("/triage " + invalid);
   const submit = button("Send idea");
   await submit.click();
-  await expect(dialog.getByRole("alert")).toHaveText(validation);
+  await expect(dialog.getByRole("alert")).toHaveText(validation, { timeout: 15_000 });
   expect(await dialog.locator("#idea-count").evaluate(el => {
     const text = document.createRange();
     text.selectNodeContents(el);

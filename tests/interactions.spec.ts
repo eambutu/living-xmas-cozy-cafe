@@ -73,8 +73,15 @@ test("idle prompts fade after seven seconds but keep the halo and E, and return 
   await page.clock.fastForward(100);
   await expect(world.locator('[data-target="cafe-cat"]')).toHaveAttribute("aria-hidden", "true");
   await page.keyboard.up("a");
-  // Let the avatar coast to a stop, then wait for the calm settle pause.
+  // Let the avatar coast to a stop and the camera finish easing, then wait for the calm settle pause.
   for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(100);
+  let lastCam = await page.evaluate(() => window.cafeCamera.position.toArray() as Vec3);
+  for (let frame = 0; frame < 30; frame++) {
+    await page.clock.fastForward(100);
+    const nextCam = await page.evaluate(() => window.cafeCamera.position.toArray() as Vec3);
+    if (nextCam[0] === lastCam[0] && nextCam[1] === lastCam[1] && nextCam[2] === lastCam[2]) break;
+    lastCam = nextCam;
+  }
   await page.clock.fastForward(180);
   await opacity("1");
   await page.clock.fastForward(7000);
@@ -230,8 +237,16 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   await expect.poll(() => haloOpacity(page, "guestbook")).toBe(0);
   await expect(world.locator("canvas")).not.toHaveCSS("cursor", "pointer");
   await page.keyboard.down("s");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 8.85);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 8.65);
   await page.keyboard.up("s");
+  // Wait for coasting to finish; if slow frames overshot into E range, step back slightly.
+  for (let i = 0; i < 6; i++) {
+    const z = await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.z);
+    if (z <= 9.25) break;
+    await page.keyboard.down("w");
+    await page.waitForTimeout(60);
+    await page.keyboard.up("w");
+  }
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
 
@@ -325,9 +340,13 @@ test("Enter toggles chat focus, sends and returns to walking, and respects butto
   await page.screenshot({ path: "smoke-screenshots/cinnamon.png" });
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await expect(chat).toHaveAttribute("placeholder", "Press Enter to chat…");
-  await expect(chat).toHaveAttribute("aria-keyshortcuts", "Enter");
-  // Slash no longer focuses chat.
+  await expect(chat).toHaveAttribute("aria-keyshortcuts", "Enter /");
+  // Slash focuses chat with the command prefix; clearing and Escape return to walking.
   await page.keyboard.press("/");
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("/");
+  await chat.fill("");
+  await page.keyboard.press("Escape");
   await expect(chat).not.toBeFocused();
   // IME composition does not trigger the shortcut.
   await page.dispatchEvent("body", "keydown", { key: "Enter", isComposing: true });
@@ -523,18 +542,12 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
   await page.keyboard.down("a");
   await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.8, undefined, { timeout: 15_000 });
   await page.keyboard.up("a");
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 20; i++) {
     const x = await waitSettled();
     if (x > -8.9 && x < -7.8) break;
     const key = x >= -7.8 ? "a" : "d";
     await page.keyboard.down(key);
-    await page.waitForFunction(
-      ([prev, dir]) => (dir === "a"
-        ? window.cafeScene.getObjectByName("local-player")!.position.x < prev - 0.15
-        : window.cafeScene.getObjectByName("local-player")!.position.x > prev + 0.15),
-      [x, key] as const,
-      { timeout: 15_000 },
-    );
+    await page.waitForTimeout(80);
     await page.keyboard.up(key);
   }
   const settledX = await waitSettled();

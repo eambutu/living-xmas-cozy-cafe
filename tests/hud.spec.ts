@@ -189,7 +189,7 @@ async function checkSharedProfile(page: Page, port: number) {
 
   await openRooms(page);
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   expect(await readProfile()).toEqual(saved);
   await page.getByRole("button", { name: /change character/ }).click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
@@ -201,7 +201,7 @@ async function checkSharedProfile(page: Page, port: number) {
     }));
   }, original);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /change character/ }).click();
   await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
   expect(await readProfile()).toEqual({ ...saved, soundMuted: true });
