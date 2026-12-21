@@ -82,7 +82,7 @@ function stripQuestionMarkdown(body: string): string {
     .replace(/[*_`~]/g, "");
 }
 
-function unsafeQuestionText(text: string): boolean {
+function unsafePublicText(text: string): boolean {
   if (unsafeVisitorText(text)) return true;
   const folded = fold(text.replace(/\p{Cf}/gu, ""));
   const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
@@ -100,7 +100,7 @@ function truncateSnippet(normalized: string, limit: number): string {
 export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   if (typeof body !== "string") return "";
   const full = clean(stripQuestionMarkdown(body), 2000);
-  if (!full || unsafeQuestionText(full)) return "";
+  if (!full || unsafePublicText(full)) return "";
   return truncateSnippet(full, limit);
 }
 
@@ -121,7 +121,7 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
-    if (!full || unsafeQuestionText(full)) continue;
+    if (!full || unsafePublicText(full)) continue;
     const hasQuestion = full.includes("?");
     if (requireQuestionMark) {
       if (!hasQuestion) return undefined;
@@ -419,7 +419,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
-    if (unsafeVisitorText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " "))))) return [];
+    if (unsafePublicText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " "))))) return [];
     return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
