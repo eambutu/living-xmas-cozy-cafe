@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { ClientMessage } from "../party/protocol";
+import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage } from "../party/protocol";
 
 // Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
 test.use({ viewport: { width: 1024, height: 576 } });
@@ -20,10 +20,10 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   const menu = page.getByRole("dialog", { name: "Winter menu" });
   await menu.getByRole("button", { name: "Work the counter" }).click();
   const openMenu = page.getByRole("button", { name: "0 orders", exact: true });
-  await openMenu.click();
+  await openMenu.press("Enter");
   await menu.getByRole("button", { name: "Pastries" }).click();
   await menu.getByRole("button", { name: "Strawberry Shortcake" }).click();
-  await page.getByRole("button", { name: /Pick up Strawberry Shortcake/ }).click();
+  await page.getByRole("button", { name: /Pick up Strawberry Shortcake/ }).press("Enter");
 
   const eat = page.getByRole("button", { name: /^Eat Strawberry Shortcake/ });
   await expect(eat).toHaveAccessibleName(/3 bites left/);
@@ -36,7 +36,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await eat.click();
   await expect(eat).toHaveCount(0);
 
-  await openMenu.click();
+  await openMenu.press("Enter");
   await menu.getByRole("button", { name: "Hot Cocoa" }).click();
   await expect(page.getByRole("button", { name: /Brewing · Hot Cocoa/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Pick up Hot Cocoa/ })).toBeVisible({ timeout: 10_000 });
@@ -47,7 +47,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(page).toHaveURL(/\?room=arcade$/);
   await expect(remaining).toBeEnabled();
   // Sending the count later would look like another sip to the new room.

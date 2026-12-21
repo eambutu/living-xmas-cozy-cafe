@@ -105,6 +105,35 @@ test.describe("touch controls", () => {
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
   });
 
+  test("a late joystick drag only walks for the part of the frame after input", async ({ page, context }) => {
+    await page.clock.install();
+    await visit(page);
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const box = (await stick.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const session = await context.newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await pauseBeforeWalking(page);
+    // Skip a render to place the drag 450 ms into a 500 ms frame.
+    await page.evaluate(() => {
+      const raf = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => raf(() => {
+        window.requestAnimationFrame = raf;
+        raf(callback);
+      });
+    });
+    await page.clock.fastForward(75);
+    const start = await playerPosition(page);
+    await page.clock.fastForward(450);
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 42, y }] });
+    await page.clock.fastForward(50);
+    const distance = (await playerPosition(page))[0] - start[0];
+    expect(distance).toBeGreaterThan(0.05);
+    expect(distance).toBeLessThan(0.24);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  });
+
   test("floating analog joystick centers on thumb landing, respects dead zone, and scales speed", async ({ page, context }) => {
     await page.clock.install();
     await visit(page, [0, 0, 0.65]);

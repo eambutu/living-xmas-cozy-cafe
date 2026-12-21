@@ -276,7 +276,7 @@ export function LocalPlayerController() {
     }
     const followingActive = !!(followingGuest && !paused && !trip);
     if (!followingActive) follow.current = null;
-    const crossing = driveTransition(steering || paused);
+    const crossing = driveTransition(steering || paused, dt);
     if (crossing) {
       velocity.set(0, 0);
       wasWalking.current = true;
@@ -505,10 +505,13 @@ export function LocalPlayerController() {
       velocity.set(0, 0);
       if (!paused && steering) stand();
     } else {
-      // A key pressed late in a slow frame wasn't held for the whole frame.
-      const keyboardOnly = keys.size && !walkInput.current.x && !walkInput.current.z;
-      const now = keyboardOnly ? performance.now() : 0;
-      const elapsed = keyboardOnly ? (now - Math.min(...keys.values())) / 1000 : dt;
+      // Only credit time after the thumb left the dead zone or a key went down.
+      const stick = walkInput.current;
+      const usingStick = !!(stick.x || stick.z);
+      const keyboardOnly = keys.size && !usingStick;
+      const now = performance.now();
+      const startedAt = usingStick ? stick.startedAt : keys.size ? Math.min(...keys.values()) : undefined;
+      const elapsed = startedAt === undefined ? dt : (now - startedAt) / 1000;
       // Start with one short stride so a tap off a mat stays controllable.
       // dt is already capped. The deferred time belongs to the previous frame.
       const budget = Math.min(dt + pendingStride.current, elapsed);

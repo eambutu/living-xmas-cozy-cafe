@@ -1,6 +1,7 @@
 /* Keep the projected button measurable for keyboard and viewport checks.
    SceneLabels uses the separate translate property for collision avoidance. */
-.prompt[aria-hidden="true"] {
+.prompt[aria-hidden="true"],
+.prompt[data-idle]:not(:focus-visible) {
   opacity: 0;
   pointer-events: none;
 }

@@ -10,7 +10,6 @@ interface Stride {
   dx: number;
   dz: number;
   rotationY: number;
-  start: number;
   progress: number;
 }
 
@@ -24,8 +23,8 @@ type Pose = { position: Vec3; rotationY: number };
 type Move = (position: Vec3, rotationY: number, seatId?: null) => void;
 
 // Use the same collision slide and networked movement as walking by hand.
-function advance(stride: Stride, duration: number, position: Vec3, floor: Floor, move: Move) {
-  const t = Math.min(1, Math.max(0, (performance.now() - stride.start) / duration));
+function advance(stride: Stride, fraction: number, position: Vec3, floor: Floor, move: Move) {
+  const t = Math.min(1, Math.max(0, fraction));
   const progress = t * t * (3 - 2 * t);
   const delta = progress - stride.progress;
   if (delta > 0) {
@@ -44,8 +43,8 @@ export function useRoomTransition(
   move: Move,
 ) {
   const [passage, setPassage] = useState<Passage | null>(null);
-  const approach = useRef<(Stride & { threshold: Vec3 }) | null>(null);
-  const step = useRef<Stride | null>(null);
+  const approach = useRef<(Stride & { start: number; threshold: Vec3 }) | null>(null);
+  const step = useRef<(Stride & { elapsed: number | null }) | null>(null);
   const committed = useRef(false);
 
   const start = useCallback((to: RoomDefinition, seatExit?: Vec3, portal?: PortalDefinition) => {
@@ -69,7 +68,7 @@ export function useRoomTransition(
     // The compositor can finish the fade between two slow WebGL frames.
     // Send the remaining stride before detaching the departing socket.
     if (approach.current && passage.from === room) {
-      advance(approach.current, APPROACH_MS, player.current.position, floor, move);
+      advance(approach.current, (performance.now() - approach.current.start) / APPROACH_MS, player.current.position, floor, move);
       if (!atThreshold(player.current.position, approach.current.threshold)) {
         setPassage(null);
         return;
@@ -81,7 +80,7 @@ export function useRoomTransition(
       const { rotationY } = arrival;
       step.current = {
         dx: Math.sin(rotationY) * 0.96, dz: Math.cos(rotationY) * 0.96,
-        rotationY, start: 0, progress: 0,
+        rotationY, elapsed: null, progress: 0,
       };
     }
   }, [commit, passage, room, player, floor, move]);
@@ -110,17 +109,17 @@ export function useRoomTransition(
       else {
         // A slow first paint may finish after the watchdog expires.
         // Only drop the step if the scene never started it.
-        if (!step.current?.start) step.current = null;
+        if (step.current?.elapsed === null) step.current = null;
         setPassage(null);
       }
     }, room === passage.from ? passage.delay + FADE_MS + 150 : 1500);
     return () => window.clearTimeout(timer);
   }, [passage, cross, room]);
 
-  const drive = useCallback((steering: boolean) => {
+  const drive = useCallback((steering: boolean, dt: number) => {
     const { position } = player.current;
     if (passage && room === passage.from) {
-      if (!committed.current && approach.current) advance(approach.current, APPROACH_MS, position, floor, move);
+      if (!committed.current && approach.current) advance(approach.current, (performance.now() - approach.current.start) / APPROACH_MS, position, floor, move);
       return true;
     }
     if (steering) step.current = null;
@@ -130,11 +129,13 @@ export function useRoomTransition(
       requestAnimationFrame(() => {
         setPassage((current) => current === passage ? null : current);
       });
-      if (step.current && !step.current.start) step.current.start = performance.now();
+      if (step.current) step.current.elapsed = 0;
       return false;
     }
     if (!step.current) return false;
-    if (advance(step.current, STEP_MS, position, floor, move)) step.current = null;
+    // Arrival uses visible movement time, not time spent in a hidden tab.
+    step.current.elapsed = (step.current.elapsed ?? 0) + dt * 1000;
+    if (advance(step.current, step.current.elapsed / STEP_MS, position, floor, move)) step.current = null;
     return true;
   }, [passage, room, move, floor, player]);
 

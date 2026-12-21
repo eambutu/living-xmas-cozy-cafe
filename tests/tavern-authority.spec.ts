@@ -5,6 +5,7 @@ import { changeBarista } from "../party/barista";
 import { MAX_STRIDE, newStride, stride } from "../party/movement";
 import type { PlayerState, ServerMessage } from "../party/protocol";
 import { initialSettings, requestOrder, traySlots } from "../party/servings";
+import { reconcileAuthoritativePlayer } from "../src/core/reconcilePlayer";
 
 const behindCounter = [3.43, 0, -4.99] as const;
 
@@ -46,6 +47,54 @@ test("orders only advance through the room", () => {
   const preparing = { ...pip, order: { ...ticket, phase: "preparing" as const } };
   expect(requestOrder(preparing, ticket)).toBeUndefined();
   expect(requestOrder(preparing, null)).toBeUndefined();
+});
+
+test("client reconciliation adopts authoritative order and held item without rewinding bites or handoffs", () => {
+  const preparing = { id: "t1", source: "bar-counter", item: "Espresso", phase: "preparing" as const };
+  const ready = { ...preparing, phase: "ready" as const };
+  const pip = guest("pip");
+
+  // Refused cancel: client cleared order locally, server still has it preparing.
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, order: null },
+    { ...pip, order: preparing },
+  )).toEqual({ order: preparing });
+
+  // Ready-order mismatch: client shows ready, server says preparing or null + different held item.
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, order: ready, heldItem: null },
+    { ...pip, order: preparing, heldItem: null },
+  )).toEqual({ order: preparing });
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, order: ready, heldItem: null, activity: "book" },
+    { ...pip, order: null, heldItem: "Matcha Latte", portionsLeft: 2 },
+  )).toEqual({ order: null, heldItem: "Matcha Latte", portionsLeft: 2, activity: null });
+
+  // Reconnect snapshot adopts authoritative state, but preserves a committed handoff pickup.
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, order: ready, heldItem: "Espresso" },
+    { ...pip, order: null, heldItem: null },
+    { snapshot: true },
+  )).toEqual({ order: null, heldItem: null, portionsLeft: undefined });
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, order: ready, heldItem: "Hot Cocoa", portionsLeft: 2 },
+    { ...pip, order: null, heldItem: null },
+    { snapshot: true, preserveHeldItem: true },
+  )).toEqual({ order: null });
+
+  // Incremental echoes never rewind a local bite upward or restore a 0-portion finished cup.
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, heldItem: "Hot Cocoa", portionsLeft: 2 },
+    { ...pip, heldItem: "Hot Cocoa", portionsLeft: 3 },
+  )).toBeNull();
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, heldItem: "Hot Cocoa", portionsLeft: 3 },
+    { ...pip, heldItem: "Hot Cocoa", portionsLeft: 2 },
+  )).toEqual({ portionsLeft: 2 });
+  expect(reconcileAuthoritativePlayer(
+    { ...pip, heldItem: null },
+    { ...pip, heldItem: "Hot Cocoa", portionsLeft: 0 },
+  )).toBeNull();
 });
 
 test("movement cannot outpace walking", () => {
@@ -113,6 +162,16 @@ test("the room ignores spoofed dishes, tickets, roles and jumps", async () => {
       .toMatchObject({ player: { heldItem: "Espresso", role: null } });
     carried.send({ type: "set_down", slot: "east-left", transferId: "put-3" });
     await expect.poll(() => denied(carried.frames)).toBe(1);
+    await expect.poll(() => latest(carried.frames, carried.id)?.heldItem).toBe("Espresso");
+
+    // A burst still gets one denial per transfer, but only one overflow correction.
+    for (let i = 0; i < 30; i++) {
+      carried.send({ type: "set_down", slot: "east-left", transferId: `burst-${i}` });
+    }
+    await expect.poll(() => denied(carried.frames)).toBe(31);
+    const corrections = carried.frames.filter(frame => frame.type === "player_updated" && frame.player.id === carried.id);
+    expect(corrections.length).toBeGreaterThanOrEqual(21);
+    expect(corrections.length).toBeLessThanOrEqual(22);
 
     // A ticket sent as ready is only being prepared, so leaving drops it.
     const june = await connect(worker.port, { position: [0, 0, 3] });
@@ -224,6 +283,10 @@ test("the room owns the barista claim", async () => {
     await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("queued");
     late.send({ type: "update_profile", order: { id: "t2", source: "bar-counter", item: "Espresso", phase: "preparing" } });
     jun.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
+    // Wait for the room to process Jun's attempt before Pip can mask a bad authorization.
+    jun.send({ type: "ns_event", namespace: "bar-counter", event: "probe", payload: null });
+    await expect.poll(() => front.frames.some(frame => frame.type === "ns_event" && frame.event === "probe")).toBe(true);
+    expect(latest(front.frames, late.id)?.order?.phase).toBe("queued");
     pip.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
     await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("preparing");
     const updates = front.frames.filter((frame) => frame.type === "player_updated" && frame.player.id === late.id);

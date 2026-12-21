@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   actions: write
+  checks: read
   contents: write
   pull-requests: write
 
@@ -169,6 +170,22 @@ jobs:
               if (run.conclusion !== "success") {
                 core.info(
                   `CI Guardrails concluded with '${run.conclusion}' on PR #${pull_number} — skipping auto-merge enablement.`,
+                );
+                continue;
+              }
+
+              const { data: checkRuns } = await github.rest.checks.listForRef({
+                owner,
+                repo,
+                ref: headSha,
+                check_name: "roadmap-issue",
+              });
+              const roadmapPassed = checkRuns.check_runs.some(
+                (c) => c.status === "completed" && c.conclusion === "success",
+              );
+              if (!roadmapPassed) {
+                core.info(
+                  `PR #${pull_number} has not passed the roadmap-issue check — skipping auto-merge enablement.`,
                 );
                 continue;
               }
