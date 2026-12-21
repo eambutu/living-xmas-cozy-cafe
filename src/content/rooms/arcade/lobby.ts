@@ -244,7 +244,7 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
 
   const selfName = selfPlayer?.name?.trim() || "Guest";
   const desiredRoleRef = useRef<LobbyRole>("spectator");
-  const lobbyRef = useRef<CabinetLobby>(EMPTY_LOBBY);
+  const lobbyRef = useRef<CabinetLobby | null>(null);
   const lastRawRef = useRef<CabinetLobby>(rawLobby);
   const selfInfoRef = useRef({ id: selfId, name: selfName, connectedIds: undefined as Set<string> | undefined });
   const emitRef = useRef(emit);
@@ -260,9 +260,9 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
     [rawLobby, now, connectedIds, selfId],
   );
 
-  // Refresh lobbyRef when authoritative room state changes without clobbering
-  // immediate slot events during unrelated local renders.
-  if (rawLobby !== lastRawRef.current) {
+  // Refresh lobbyRef on first render and whenever authoritative room state
+  // changes, without clobbering immediate slot events during local renders.
+  if (lobbyRef.current === null || rawLobby !== lastRawRef.current) {
     lastRawRef.current = rawLobby;
     lobbyRef.current = lobby;
   } else {
@@ -279,7 +279,7 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
   const commit = useCallback((transform: (current: CabinetLobby, ts: number) => CabinetLobby) => {
     const ts = Date.now();
     const { id, connectedIds: ids } = selfInfoRef.current;
-    const fresh = pruneLobby(lobbyRef.current, ts, ids, id);
+    const fresh = pruneLobby(lobbyRef.current ?? EMPTY_LOBBY, ts, ids, id);
     const next = transform(fresh, ts);
     lobbyRef.current = next;
     setNow(ts);
@@ -292,7 +292,7 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
   useRoomEvent<SlotEvent>(slug, "slot", (payload, meta) => {
     if (meta.senderId === selfInfoRef.current.id || !payload || !isMember(payload.member)) return;
     const ts = Date.now();
-    const fresh = pruneLobby(lobbyRef.current, ts, selfInfoRef.current.connectedIds, selfInfoRef.current.id);
+    const fresh = pruneLobby(lobbyRef.current ?? EMPTY_LOBBY, ts, selfInfoRef.current.connectedIds, selfInfoRef.current.id);
     if (payload.action === "leave") {
       lobbyRef.current = withMember(fresh, payload.member, "remove");
     } else if (payload.action === "join") {
