@@ -133,11 +133,11 @@ function sampleBallPosition(
   state: VolleyballState,
   elapsed: number,
   out: THREE.Vector3,
-): { inAir: boolean; settled: boolean } {
+): { inAir: boolean; falling: boolean } {
   const { origin, velocity, flightDuration } = state;
   if (flightDuration <= 0.01 || elapsed <= 0) {
     out.set(origin[0], Math.max(BALL_RADIUS, origin[1]), origin[2]);
-    return { inAir: false, settled: true };
+    return { inAir: false, falling: false };
   }
 
   // Primary parabolic arc over the net
@@ -153,7 +153,7 @@ function sampleBallPosition(
       y,
       THREE.MathUtils.clamp(z, SAND_MIN_Z, SAND_MAX_Z),
     );
-    return { inAir: true, settled: false };
+    return { inAir: true, falling: velocity[1] < GRAVITY * elapsed };
   }
 
   // First damped bounce on soft beach sand
@@ -169,7 +169,7 @@ function sampleBallPosition(
     const z = THREE.MathUtils.clamp(landZ + velocity[2] * 0.18 * t1, SAND_MIN_Z, SAND_MAX_Z);
     const y = BALL_RADIUS + b1Vy * t1 - 0.5 * GRAVITY * t1 * t1;
     out.set(x, Math.max(BALL_RADIUS, y), z);
-    return { inAir: true, settled: false };
+    return { inAir: true, falling: b1Vy < GRAVITY * t1 };
   }
 
   // Second tiny hop before resting on the sand
@@ -184,13 +184,13 @@ function sampleBallPosition(
     const z = THREE.MathUtils.clamp(b1EndZ + velocity[2] * 0.08 * t2, SAND_MIN_Z, SAND_MAX_Z);
     const y = BALL_RADIUS + b2Vy * t2 - 0.5 * GRAVITY * t2 * t2;
     out.set(x, Math.max(BALL_RADIUS, y), z);
-    return { inAir: false, settled: false };
+    return { inAir: false, falling: false };
   }
 
   const restX = THREE.MathUtils.clamp(b1EndX + velocity[0] * 0.08 * b2Dur, SAND_MIN_X, SAND_MAX_X);
   const restZ = THREE.MathUtils.clamp(b1EndZ + velocity[2] * 0.08 * b2Dur, SAND_MIN_Z, SAND_MAX_Z);
   out.set(restX, BALL_RADIUS, restZ);
-  return { inAir: false, settled: true };
+  return { inAir: false, falling: false };
 }
 
 export function BeachVolleyball({
@@ -266,7 +266,7 @@ export function BeachVolleyball({
     const nowPerf = performance.now();
     const cur = livePos.current;
     const t = (nowPerf - localLaunchRef.current.perfMs) / 1000;
-    if (!bot) sampleBallPosition(ball, t, cur);
+    const { falling } = sampleBallPosition(ball, t, cur);
     const [px, , pz] = selfPlayer.position;
     const onWest = cur.x < NET_X;
     let dive = false;
@@ -274,7 +274,6 @@ export function BeachVolleyball({
       if (selfPlayer.seatId || nowPerf - lastLocalBumpRef.current < BUMP_COOLDOWN_MS) return false;
       const dist = Math.hypot(px - cur.x, pz - cur.z);
       if (dist > BUMP_REACH) {
-        const falling = t > 0 && t < ball.flightDuration && ball.velocity[1] < GRAVITY * t;
         if ((px < NET_X) !== onWest || !onCourt(selfPlayer) ||
           !canDive(dist, cur.y, falling, nowPerf - lastDive.current)) return false;
         dive = true;
