@@ -1,4 +1,4 @@
-import { readGitHubAppConfig } from "../../github/intake/auth";
+import { readGitHubAppConfig } from "@/app/api/github/intake/auth";
 import { clearSessionCookie, resolveValidUserSession } from "../session";
 
 function hasBotIntakeAuth() {
