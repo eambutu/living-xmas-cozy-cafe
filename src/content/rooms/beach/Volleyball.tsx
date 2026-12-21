@@ -221,7 +221,7 @@ export function BeachVolleyball() {
   const lastLocalBumpRef = useRef(-Infinity);
   const lastDive = useRef(-Infinity);
   const paws = useRef<THREE.Group>(null);
-  const practice = usePractice(anchorX, anchorZ, !!match?.ball);
+  const practice = usePractice(anchorX, anchorZ, !!match?.ball, freeBall.launchedAt);
   const lastRemoteEventRef = useRef(0);
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
   const ballMesh = useRef<THREE.Mesh>(null);

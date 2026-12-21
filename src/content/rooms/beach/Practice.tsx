@@ -96,7 +96,7 @@ function PracticeBear() {
   );
 }
 
-export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean) {
+export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean, lastLaunch: number) {
   const { selfPlayer, players } = useWorld();
   const { playSwitchClick } = useCozySfx();
   const [enabled, setEnabled] = useState(false);
@@ -108,7 +108,7 @@ export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean) 
   const home = NET_X + (east ? 3 : -3);
 
   function receive(ball: VolleyballState, elapsed: number, pos: Vector3, delta: number) {
-    if (!side || !bear.current || !ball.launchedAt || !ball.flightDuration ||
+    if (!side || !bear.current || !ball.launchedAt || !ball.flightDuration || elapsed >= 5 ||
       returned.current === ball.launchedAt) return false;
     const incoming = (ball.target[0] >= NET_X) === east;
     const moving = elapsed < ball.flightDuration;
@@ -132,6 +132,8 @@ export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean) 
     models: (
       <>
         <PracticeSign enabled={enabled} active={!!side} toggle={() => {
+          // Enabling practice should never serve a ball left by a previous rally.
+          if (!enabled) returned.current = lastLaunch;
           setEnabled(!enabled);
           playSwitchClick(!enabled);
         }} />
