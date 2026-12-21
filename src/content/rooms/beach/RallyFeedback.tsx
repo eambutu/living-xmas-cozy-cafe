@@ -123,12 +123,10 @@ export function useRallyFeedback(
   const spike = hit === "spike";
   const power = hit === "spike" || hit === "block" ? 1 : Math.min(1, speed / 15 + rally * 0.04);
   const blockNet = hit === "block" && Math.abs(z) <= 3.44;
-  const spikeNetFault = spike && (x < NET_X) === (ball.target[0] < NET_X) &&
-    Math.abs(ball.target[0] - NET_X) <= 0.75 && Math.abs(ball.target[2]) <= 3.44;
-  const crossing = blockNet ? 0 : spikeNetFault ? duration * 0.45 : vx ? (NET_X - x) / vx : -1;
-  const crossZ = blockNet ? z : spikeNetFault ? ball.target[2] : z + vz * crossing;
+  const crossing = blockNet ? 0 : vx ? (NET_X - x) / vx : -1;
+  const crossZ = blockNet ? z : z + vz * crossing;
   const crossY = blockNet ? y : y + vy * crossing - 0.5 * GRAVITY * crossing ** 2;
-  const nearNet = blockNet || spikeNetFault || (crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
+  const nearNet = blockNet || (crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
     crossY >= 0.95 && crossY <= 3.5);
   const netHitStrength = impact?.kind === "mesh" ? 1.65 : tapeGraze ? 1.35 : 1;
 
@@ -236,7 +234,7 @@ export function useRallyFeedback(
     if (ribbon.current.visible) drawRibbon(elapsed, camera);
 
     // Anchor to first contact, not the subsequent bounces or a delayed hit event.
-    const cleanSpike = spike && !spikeNetFault && ball.target[0] >= -4.6 && ball.target[0] <= 6.6;
+    const cleanSpike = spike && !impact && ball.target[0] >= -4.6 && ball.target[0] <= 6.6;
     cheer.current.visible = animate && cleanSpike && onSand && sandAge < 1;
     if (cheer.current.visible) {
       cheer.current.position.set(landing.x, 1.45 + 0.55 * sandAge, landing.z);
@@ -249,8 +247,7 @@ export function useRallyFeedback(
     const age = elapsed - crossing;
     const moving = animate && nearNet && age >= 0 && age < 0.62;
     if (net.current && (moving || flexed.current)) {
-      const netDir = spikeNetFault ? (x < NET_X ? 1 : -1) : Math.sign(vx);
-      const force = moving ? netDir * 0.14 * (spikeNetFault ? 1.65 : netHitStrength) * (1 - age / 0.62) ** 2 : 0;
+      const force = moving ? Math.sign(vx) * 0.14 * netHitStrength * (1 - age / 0.62) ** 2 : 0;
       ripple(net.current, age, crossZ, force);
       flexed.current = moving;
     }

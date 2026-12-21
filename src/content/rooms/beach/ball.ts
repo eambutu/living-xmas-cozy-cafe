@@ -23,6 +23,8 @@ const SAND_ROLL_DECEL = 3.6;
 // Keep the entire ball inside the chalk, including both sand bounces.
 const courtX = (x: number) => clamp(x, BEACH_COURT.minX + BALL_RADIUS, BEACH_COURT.maxX - BALL_RADIUS);
 const courtZ = (z: number) => clamp(z, BEACH_COURT.minZ + BALL_RADIUS, BEACH_COURT.maxZ - BALL_RADIUS);
+// Allow long/out-of-bounds free-play spikes to sail past the baseline without flying off the island.
+const spikeOutX = (x: number) => clamp(x, BEACH_COURT.minX - 1.4, BEACH_COURT.maxX + 1.4);
 
 export type Hit = VolleyHit;
 export interface VolleyballState extends VolleyBall {
@@ -50,16 +52,17 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
   if (!isFiniteVec3(origin) || !isFiniteVec3(target) || !isFiniteVec3(velocity) || launchedAt === null) {
     return INITIAL_BALL;
   }
+  const safeHit: Hit = hit === "set" || hit === "spike" || hit === "block" ? hit : "bump";
   return {
     origin: [courtX(origin[0]), clamp(origin[1], BALL_RADIUS, 8), courtZ(origin[2])],
-    target: [courtX(target[0]), BALL_RADIUS, courtZ(target[2])],
+    target: [safeHit === "spike" ? spikeOutX(target[0]) : courtX(target[0]), BALL_RADIUS, courtZ(target[2])],
     velocity: [clamp(velocity[0], -18, 18), clamp(velocity[1], -18, 18), clamp(velocity[2], -18, 18)],
     flightDuration: typeof flightDuration === "number" && Number.isFinite(flightDuration)
       ? clamp(flightDuration, 0, 4) : 0,
     launchedAt,
     rally: typeof rally === "number" && Number.isFinite(rally) ? clamp(Math.floor(rally), 0, 999) : 0,
     lastSide: lastSide === "east" ? "east" : "west",
-    hit: hit === "set" || hit === "spike" || hit === "block" ? hit : "bump",
+    hit: safeHit,
   };
 }
 
@@ -86,9 +89,9 @@ export function launchBall(
     x = player[0];
     z = player[2];
     if (cur.y < SPIKE_SWEET_MIN_HEIGHT) {
-      // Too low: drive into the net and drop short on the hitter's own side.
+      // Too low: drive into the net mesh so netImpact rebounds it short on the hitter's own side.
       y = cur.y;
-      targetX = NET_X - oppSign * 0.45;
+      targetX = NET_X + oppSign * 2.4;
       targetZ = clamp(cur.z, -2.5, 2.5);
       duration = 0.42 + Math.max(0, netDist - 0.5) * 0.1;
     } else if (cur.y > SPIKE_SWEET_MAX_HEIGHT) {
@@ -134,9 +137,9 @@ export function launchBall(
 
 function sampleSandBounces(
   startX: number, startZ: number, vx: number, vz: number, impactVy: number,
-  elapsedAfterLanding: number, out: Vector3, match: boolean,
+  elapsedAfterLanding: number, out: Vector3, match: boolean, clampX: (x: number) => number = courtX,
 ) {
-  let px = match ? startX : courtX(startX);
+  let px = match ? startX : clampX(startX);
   let pz = match ? startZ : courtZ(startZ);
   let remaining = Math.max(0, elapsedAfterLanding);
   let speed = impactVy;
@@ -150,7 +153,7 @@ function sampleSandBounces(
     if (speed < MIN_BOUNCE_VY) break;
     const length = (2 * speed) / GRAVITY;
     const dt = Math.min(remaining, length);
-    px = match ? px + hvx * dt : courtX(px + hvx * dt);
+    px = match ? px + hvx * dt : clampX(px + hvx * dt);
     pz = match ? pz + hvz * dt : courtZ(pz + hvz * dt);
     if (remaining < length) {
       out.set(px, BALL_RADIUS + speed * remaining - 0.5 * GRAVITY * remaining * remaining, pz);
@@ -164,7 +167,7 @@ function sampleSandBounces(
     const rollTime = hSpeed / SAND_ROLL_DECEL;
     const dt = Math.min(remaining, rollTime);
     const dist = hSpeed * dt - 0.5 * SAND_ROLL_DECEL * dt * dt;
-    px = match ? px + (hvx / hSpeed) * dist : courtX(px + (hvx / hSpeed) * dist);
+    px = match ? px + (hvx / hSpeed) * dist : clampX(px + (hvx / hSpeed) * dist);
     pz = match ? pz + (hvz / hSpeed) * dist : courtZ(pz + (hvz / hSpeed) * dist);
     if (remaining < rollTime) {
       out.set(px, BALL_RADIUS, pz);
@@ -225,10 +228,13 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
   }
 
   const t = clamp(elapsed, 0, duration);
+  const longSpike = !match && state.hit === "spike" &&
+    (state.target[0] < BEACH_COURT.minX || state.target[0] > BEACH_COURT.maxX);
+  const clampX = longSpike ? spikeOutX : courtX;
   // Match shots can go wide; PartyServer awards the point at first contact.
   const rawX = origin[0] + vx * t;
   const rawZ = origin[2] + vz * t;
-  const x = match ? rawX : courtX(rawX);
+  const x = match ? rawX : clampX(rawX);
   const z = match ? rawZ : courtZ(rawZ);
   if (elapsed < duration) {
     out.set(x, clamp(origin[1] + vy * t - 0.5 * GRAVITY * t * t, BALL_RADIUS, 8), z);
@@ -236,7 +242,7 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
   }
 
   // Soft beach sand bounces with horizontal drag followed by rolling deceleration.
-  return sampleSandBounces(x, z, vx, vz, Math.abs(vy - GRAVITY * duration), elapsed - duration, out, match);
+  return sampleSandBounces(x, z, vx, vz, Math.abs(vy - GRAVITY * duration), elapsed - duration, out, match, clampX);
 }
 
 export function canBlockBall(

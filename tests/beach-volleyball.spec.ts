@@ -10,7 +10,7 @@ import {
   blockBall, canBlockBall, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
 import {
-  canSpikeBall, canStartSpikeWindup, contact as volleyContact, courtSide, validateServerSpike,
+  canSpikeBall, canStartSpikeWindup, contact as volleyContact, courtSide, netImpact, validateServerSpike,
 } from "../party/volleyball";
 import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty } from "./world";
 
@@ -145,8 +145,8 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
     expect(launchBall("spike", pass, new Vector3(tooFarX, 2.9, 0), [tooFarX, 0, 0], true, 2000, 1000)).toBeNull();
   }
 
-  // 2. Mistimed spikes: too low (< 2.15m) drives into net & drops short on hitter's side;
-  //    too high (> 3.65m) sails long / out of bounds past opponent's baseline.
+  // 2. Mistimed spikes: too low (< 2.15m) drives into the net mesh and rebounds short on hitter's side;
+  //    too high (> 3.65m) sails long / out of bounds past opponent's baseline even after sanitizeBallState.
   for (const side of [-1, 1]) {
     const x = 1 + side * 1.4;
     const hitterSide = side === -1 ? "west" : "east";
@@ -154,16 +154,20 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
       "spike", pass, new Vector3(x, SPIKE_SWEET_MIN_HEIGHT - 0.2, 0.1), [x, 0, 0], true, 2000, 1000,
     )!;
     expect(lowSpike).not.toBeNull();
-    expect(courtSide(lowSpike.target)).toBe(hitterSide);
-    expect(lowSpike.lastSide).toBe(hitterSide);
-    expect(Math.abs(lowSpike.target[0] - 1)).toBeLessThanOrEqual(0.6);
+    expect(netImpact(lowSpike)?.kind).toBe("mesh");
+    sampleBallPosition(lowSpike, 3, pos);
+    expect(courtSide(pos.toArray())).toBe(hitterSide);
+    expect(Math.abs(pos.x - 1)).toBeLessThanOrEqual(2);
 
     const highSpike = launchBall(
       "spike", pass, new Vector3(x, SPIKE_SWEET_MAX_HEIGHT + 0.35, 0.1), [x, 0, 0], true, 2000, 1000,
     )!;
     expect(highSpike).not.toBeNull();
-    expect(courtSide(highSpike.target)).toBeNull();
-    expect(volleyContact(highSpike).reason).toBe("out");
+    const safeHigh = sanitizeBallState(highSpike, 2000);
+    expect(courtSide(safeHigh.target)).toBeNull();
+    expect(volleyContact(safeHigh).reason).toBe("out");
+    sampleBallPosition(safeHigh, safeHigh.flightDuration, pos);
+    expect(courtSide(pos.toArray())).toBeNull();
   }
 
   // 3. Cannot bump, set, or spike across NET_X, while practice bots and net blocks still work.
