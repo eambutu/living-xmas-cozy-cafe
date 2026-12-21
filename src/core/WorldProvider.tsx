@@ -694,6 +694,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     }
   }, [room, rooms, allInteractables, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
 
+  // Keep the socket open across kill-switch refreshes.
+  const disabledAtJoin = useRef(disabledSlugs);
+  disabledAtJoin.current = disabledSlugs;
+
   useEffect(() => {
     if (!room) return;
     const sock = new PartySocket({
@@ -715,6 +719,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       setConnected(true);
       joinSentAt = Date.now();
       joinStarted = performance.now();
+      // A local ticket may never have reached the room. For closed counters
+      // only the room snapshot can restore it, before any queue advancement.
+      const ticket = localPlayer.current.order;
+      if (ticket && disabledAtJoin.current.has(ticket.source)) patchLocal({ order: null });
       join();
     });
 

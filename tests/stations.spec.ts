@@ -422,6 +422,40 @@ test("late sip echoes cannot block a fresh pickup of the same drink", async ({ p
   await expect(page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" })).toBeEnabled();
 });
 
+test("reconnecting to a closed counter adopts the room ticket without replaying an unaccepted order", async ({ page }) => {
+  let closed = false;
+  let room!: WebSocketRoute;
+  const requests: Order[] = [];
+  const accepted: Order = { id: "accepted", source: "bar-counter", item: "Espresso", phase: "ready" };
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: closed ? [accepted.source] : [] } }));
+  await visit(page, [3.43, 0, -4.99], socket => {
+    room = socket;
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "join") {
+        const maple = { ...message, id: "maple", joinedAt: 0, order: closed ? accepted : null };
+        const jun = { ...maple, id: "jun", name: "Jun", role: "bartender", order: null };
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: maple.id, players: { maple, jun },
+          roomState: { "bar-counter": { bartender: { playerId: jun.id, playerName: jun.name } } },
+          recentChat: [], settings: initialSettings(),
+        }));
+      } else if (message.type === "update_profile" && message.order) {
+        requests.push(message.order);
+      }
+    });
+  });
+  await page.keyboard.press("b");
+  await page.getByRole("dialog", { name: "Winter menu" }).getByRole("button", { name: "Hot Cocoa" }).click();
+  await expect.poll(() => requests).toMatchObject([{ item: "Hot Cocoa", phase: "queued" }]);
+  closed = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForFunction(() => !window.cafeScene.getObjectByName("espresso-machine"));
+  await room.close();
+  await expect(page.getByRole("button", { name: "Pick up Espresso" })).toBeVisible({ timeout: 20_000 });
+  expect(requests).toHaveLength(1);
+});
+
 test("a pickup survives losing the connection before its confirmation", async ({ page }) => {
   const settings = initialSettings();
   let takes = 0;
