@@ -11,7 +11,13 @@ import {
 } from "../protocol/common";
 import type { PlayerState } from "../protocol/presence";
 import type { Order } from "../protocol/servings";
-import { isMenuItem, requestOrder } from "../servings";
+import {
+  COUNTER_CLOSED_CODE,
+  COUNTER_CLOSED_MESSAGE,
+  isMenuItem,
+  requestOrder,
+  sharedCounter,
+} from "../servings";
 import { KEY_RE, NAMESPACE_RE, clamp, sanitizeVec3 } from "../storage";
 import type { MovementHandler } from "./movement";
 import type { ServingsHandler } from "./servings";
@@ -78,7 +84,7 @@ export function createPresenceHandler(deps: {
       ctx.clearCooldown("away:" + connId);
       ctx.clearCooldown("join:" + connId);
     },
-    handle(ctx, sender, msg) {
+    async handle(ctx, sender, msg) {
       switch (msg.type) {
         case "ping":
           return;
@@ -197,10 +203,27 @@ export function createPresenceHandler(deps: {
             if (portions !== undefined && portions < left) existing.portionsLeft = portions;
           }
           if (msg.order !== undefined) {
-            const order = requestOrder(existing, sanitizeOrder(msg.order), servings.baristaId(ctx.players));
-            if (order !== undefined) servings.setOrder(ctx, existing, order);
+            const sanitized = sanitizeOrder(msg.order);
+            const placingBarOrder = !existing.order && sanitized?.source === sharedCounter;
+            const counterClosed = placingBarOrder
+              ? await servings.syncCounterClosed(ctx)
+              : servings.isCounterClosed();
+            const current = ctx.players.get(sender.id);
+            if (!current) return;
+            const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), { counterClosed });
+            if (order !== undefined) {
+              servings.setOrder(ctx, current, order);
+            } else if (placingBarOrder && counterClosed) {
+              ctx.send(sender, {
+                type: "error",
+                code: COUNTER_CLOSED_CODE,
+                message: COUNTER_CLOSED_MESSAGE,
+              });
+            }
           }
-          if (name !== existing.name || avatarId !== existing.avatarId) {
+          const latest = ctx.players.get(sender.id);
+          if (!latest) return;
+          if (name !== latest.name || avatarId !== latest.avatarId) {
             ctx.announceProfile(sender);
           }
           ctx.relayPlayer(sender.id, true);

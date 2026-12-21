@@ -123,6 +123,7 @@ function BarCounterMesh() {
 function BarCounterOverlay({ section, stationId, onClose, setWorking }: InteractableOverlayProps) {
   const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
+  const [counterClosed] = useRoomLiveState<boolean>(NAMESPACE, "closed", false);
   const station = section === "machine" ? "Espresso machine" : section === "cupboard" ? "Pastry cupboard" : null;
   const [showFood, setShowFood] = useState(section === "cupboard");
   const emit = useEmitRoomEvent(NAMESPACE);
@@ -148,7 +149,7 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
         phase: queued ? "queued" : "preparing",
       },
     });
-    if (!queued) countServing();
+    if (!queued && !counterClosed) countServing();
     onClose();
   }
 

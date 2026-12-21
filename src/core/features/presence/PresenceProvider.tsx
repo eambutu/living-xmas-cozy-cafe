@@ -18,7 +18,13 @@ import {
   type ProfilePatch,
   type Vec3,
 } from "../../../../party/protocol";
-import type { Settings } from "../../../../party/servings";
+import {
+  COUNTER_CLOSED_CODE,
+  COUNTER_CLOSED_KEY,
+  COUNTER_CLOSED_MESSAGE,
+  sharedCounter,
+  type Settings,
+} from "../../../../party/servings";
 import type { Consumable, InteractableDefinition, RoomDefinition, Seat, Station } from "@/sdk/types";
 import { resolveAvatar } from "../../avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "../../avatars/outfits";
@@ -90,6 +96,8 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     allInteractables,
     roomInteractables,
     disabledSlugs,
+    connected,
+    roomState,
     send: sendSocket,
     subscribeMessage,
     subscribeOpen,
@@ -99,7 +107,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     setConnectEnabled,
     registerHooks,
   } = useRoomTransport();
-  const { soundMuted, setSoundMuted, soundsRef, notify } = useNotifications();
+  const { soundMuted, setSoundMuted, soundsRef, notify, notice } = useNotifications();
 
   const tutorial = useTutorial();
   const { resume, complete } = tutorial;
@@ -190,6 +198,19 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       ) {
         return;
       }
+      if (
+        connected &&
+        patch.order &&
+        !localPlayer.current.order &&
+        patch.order.source === sharedCounter &&
+        roomState[sharedCounter]?.[COUNTER_CLOSED_KEY] === true &&
+        Object.keys(patch).length === 1
+      ) {
+        // The room currently records the counter as closed. Ask the server
+        // without showing a local preparing ticket; if it reopened, the echo adopts it.
+        sendSocket({ type: "update_profile", order: patch.order });
+        return;
+      }
       if (patch.outfit === undefined) return applyProfile(patch);
       // Merge the edited slot with the latest guest preferences before the
       // preview, room and storage receive the complete outfit.
@@ -199,7 +220,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
       applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
     },
-    [applyProfile, disabledSlugs, localPlayer],
+    [applyProfile, connected, disabledSlugs, localPlayer, roomState, sendSocket],
   );
 
   const introduce = useCallback(
@@ -459,6 +480,12 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
 
     const unsubError = subscribeMessage("error", (msg) => {
       if (msg.code === "SEAT_TAKEN" && msg.seatId === localPlayer.current.seatId) stand();
+      if (msg.code === COUNTER_CLOSED_CODE) {
+        if (localPlayer.current.order?.source === sharedCounter) {
+          patchLocal({ order: null });
+        }
+        notice(msg.message || COUNTER_CLOSED_MESSAGE);
+      }
     });
 
     const unsubLeft = subscribeMessage("player_left", (msg) => {
@@ -528,6 +555,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     stand,
     soundsRef,
     notify,
+    notice,
   ]);
 
   const value = useMemo<PresenceContextValue>(

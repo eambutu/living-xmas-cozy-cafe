@@ -1,10 +1,19 @@
 import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { changeBarista } from "../party/barista";
 import { MAX_STRIDE, newStride, stride } from "../party/movement";
 import type { PlayerState, ServerMessage } from "../party/protocol";
-import { initialSettings, requestOrder, traySlots } from "../party/servings";
+import {
+  COUNTER_CLOSED_CODE,
+  COUNTER_CLOSED_KEY,
+  initialSettings,
+  requestOrder,
+  sharedCounter,
+  traySlots,
+} from "../party/servings";
 import { reconcileAuthoritativePlayer } from "../src/core/reconcilePlayer";
 
 const behindCounter = [3.43, 0, -4.99] as const;
@@ -47,6 +56,17 @@ test("orders only advance through the room", () => {
   const preparing = { ...pip, order: { ...ticket, phase: "preparing" as const } };
   expect(requestOrder(preparing, ticket)).toBeUndefined();
   expect(requestOrder(preparing, null)).toBeUndefined();
+
+  // Closed counter rejects new regular and direct orders, while still allowing
+  // accepted queued tickets to start when unstaffed or cancel.
+  expect(requestOrder(pip, ticket, undefined, { counterClosed: true })).toBeUndefined();
+  expect(requestOrder(pip, ticket, "jun", { counterClosed: true })).toBeUndefined();
+  expect(requestOrder(pip, { ...ticket, direct: true }, undefined, { counterClosed: true })).toBeUndefined();
+  expect(requestOrder(queued, { ...ticket, phase: "preparing" }, undefined, { counterClosed: true })).toEqual({
+    ...ticket, phase: "preparing",
+  });
+  expect(requestOrder(queued, null, "jun", { counterClosed: true })).toBeNull();
+  expect(requestOrder(pip, ticket, undefined, { counterClosed: false })).toEqual({ ...ticket, phase: "preparing" });
 });
 
 test("client reconciliation adopts authoritative order and held item without rewinding bites or handoffs", () => {
@@ -456,5 +476,148 @@ test("same-seat reconnect preserves activity atomically while keeping room autho
   } finally {
     for (const socket of sockets) socket.close();
     await worker.stop();
+  }
+});
+
+test("a closed counter rejects new orders across the room until it reopens, while honoring accepted tickets", async () => {
+  test.setTimeout(60_000);
+  let disabled: string[] = [];
+  const killSwitch = createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ disabled }));
+  });
+  await new Promise<void>((resolve) => killSwitch.listen(0, "127.0.0.1", resolve));
+  const killSwitchUrl = `http://127.0.0.1:${(killSwitch.address() as AddressInfo).port}/api/kill-switch`;
+
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0,
+    persist: false,
+    logLevel: "error",
+    vars: { KILL_SWITCH_URL: killSwitchUrl, KILL_SWITCH_TTL_MS: "0" },
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const barista = await connect(worker.port, { name: "Jun", position: [...behindCounter] });
+    sockets.push(barista.socket);
+    barista.send({
+      type: "ns_state_set",
+      namespace: sharedCounter,
+      key: "bartender",
+      value: { playerId: barista.id, playerName: "Jun" },
+    });
+    await expect.poll(() => latest(barista.frames, barista.id)?.role).toBe("bartender");
+
+    const acceptedGuest = await connect(worker.port, { name: "Maple", position: [3.94, 0, -2.1] });
+    sockets.push(acceptedGuest.socket);
+    acceptedGuest.send({
+      type: "update_profile",
+      order: { id: "before-close", source: sharedCounter, item: "Hot Cocoa", phase: "queued" },
+    });
+    await expect.poll(() => latest(barista.frames, acceptedGuest.id)?.order).toMatchObject({
+      id: "before-close",
+      item: "Hot Cocoa",
+      phase: "queued",
+    });
+
+    // Close the counter on the kill-switch; stale guests cannot place new orders.
+    disabled = [sharedCounter];
+    const lateGuest = await connect(worker.port, { name: "Pip", position: [3.94, 0, -2.1] });
+    sockets.push(lateGuest.socket);
+
+    lateGuest.send({
+      type: "update_profile",
+      order: { id: "during-close", source: sharedCounter, item: "Espresso", phase: "queued" },
+    });
+    await expect.poll(() =>
+      lateGuest.frames.some((frame) => frame.type === "error" && frame.code === COUNTER_CLOSED_CODE),
+    ).toBe(true);
+    await expect.poll(() => latest(lateGuest.frames, lateGuest.id)?.order).toBeUndefined();
+    await expect.poll(() =>
+      barista.frames.some(
+        (frame) =>
+          frame.type === "ns_state_updated" &&
+          frame.namespace === sharedCounter &&
+          frame.key === COUNTER_CLOSED_KEY &&
+          frame.value === true,
+      ),
+    ).toBe(true);
+
+    // Direct station orders are also rejected while closed, and clients cannot spoof reopening.
+    const errorsBeforeDirect = lateGuest.frames.filter(
+      (frame) => frame.type === "error" && frame.code === COUNTER_CLOSED_CODE,
+    ).length;
+    lateGuest.send({
+      type: "update_profile",
+      order: { id: "direct-close", source: sharedCounter, item: "Butter Croissant", direct: true, phase: "preparing" },
+    });
+    await expect.poll(() =>
+      lateGuest.frames.filter((frame) => frame.type === "error" && frame.code === COUNTER_CLOSED_CODE).length,
+    ).toBe(errorsBeforeDirect + 1);
+    expect(latest(lateGuest.frames, lateGuest.id)?.order).toBeUndefined();
+
+    lateGuest.send({
+      type: "ns_state_set",
+      namespace: sharedCounter,
+      key: COUNTER_CLOSED_KEY,
+      value: false,
+    });
+    await expect.poll(() =>
+      lateGuest.frames.filter(
+        (frame) =>
+          frame.type === "ns_state_updated" &&
+          frame.namespace === sharedCounter &&
+          frame.key === COUNTER_CLOSED_KEY &&
+          frame.value === true,
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+
+    // The ticket accepted before closure can still be served by the barista and collected.
+    barista.send({
+      type: "ns_event",
+      namespace: sharedCounter,
+      event: "order_served",
+      payload: { guestId: acceptedGuest.id, orderId: "before-close", item: "Hot Cocoa" },
+    });
+    await expect.poll(() => latest(acceptedGuest.frames, acceptedGuest.id)?.order?.phase).toBe("preparing");
+    await expect.poll(() => latest(acceptedGuest.frames, acceptedGuest.id)?.order?.phase, {
+      timeout: 10_000,
+    }).toBe("ready");
+
+    acceptedGuest.send({
+      type: "take_order",
+      owner: acceptedGuest.id,
+      id: "before-close",
+      transferId: "collect-before-close",
+    });
+    await expect.poll(() => latest(acceptedGuest.frames, acceptedGuest.id)).toMatchObject({
+      heldItem: "Hot Cocoa",
+      order: null,
+    });
+
+    // Once the counter reopens, new orders are accepted again.
+    disabled = [];
+    lateGuest.send({
+      type: "update_profile",
+      order: { id: "after-reopen", source: sharedCounter, item: "Espresso", phase: "queued" },
+    });
+    await expect.poll(() => latest(lateGuest.frames, lateGuest.id)?.order).toMatchObject({
+      id: "after-reopen",
+      item: "Espresso",
+      phase: "queued",
+    });
+    await expect.poll(() =>
+      barista.frames.some(
+        (frame) =>
+          frame.type === "ns_state_updated" &&
+          frame.namespace === sharedCounter &&
+          frame.key === COUNTER_CLOSED_KEY &&
+          frame.value === false,
+      ),
+    ).toBe(true);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await worker.stop();
+    await new Promise<void>((resolve) => killSwitch.close(() => resolve()));
   }
 });

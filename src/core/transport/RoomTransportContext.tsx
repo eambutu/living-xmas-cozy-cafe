@@ -22,6 +22,7 @@ import {
   type Vec3,
   type WorldTicket,
 } from "../../../party/protocol";
+import { COUNTER_CLOSED_CODE, COUNTER_CLOSED_KEY, sharedCounter } from "../../../party/servings";
 import type { BeachMatch } from "../../../party/volleyball";
 import type { InteractableDefinition, RoomDefinition } from "@/sdk/types";
 import {
@@ -119,6 +120,7 @@ function sameSlugs(a: Set<string>, b: Set<string>) {
 interface TransportContent {
   disabledSlugs: Set<string>;
   serverDate: React.RefObject<((utc: number) => void) | null>;
+  refreshKillSwitch: React.RefObject<(() => void) | null>;
   allRooms: RoomDefinition[];
   allInteractables: InteractableDefinition[];
 }
@@ -142,6 +144,7 @@ export function RoomTransportProvider({
   const [loading, setLoading] = useState(true);
   const requested = useRef(new Map<string, Promise<void>>());
   const serverDate = useRef<((utc: number) => void) | null>(null);
+  const refreshKillSwitch = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let inFlight: AbortController | undefined;
@@ -198,12 +201,16 @@ export function RoomTransportProvider({
       }
     }
     void refresh();
+    refreshKillSwitch.current = () => {
+      if (known) void refresh();
+    };
     // Refresh on return to the tab and within one minute while visible.
     const timer = window.setInterval(() => known && refresh(), 60_000);
     const onVisible = () => known && refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       stopped = true;
+      refreshKillSwitch.current = null;
       window.clearInterval(timer);
       window.clearTimeout(retry);
       document.removeEventListener("visibilitychange", onVisible);
@@ -281,6 +288,7 @@ export function RoomTransportProvider({
     <RoomTransportSession
       disabledSlugs={disabledSlugs}
       serverDate={serverDate}
+      refreshKillSwitch={refreshKillSwitch}
       allRooms={allRooms}
       allInteractables={allInteractables}
     >
@@ -293,6 +301,7 @@ function RoomTransportSession({
   children,
   disabledSlugs,
   serverDate,
+  refreshKillSwitch,
   allRooms,
   allInteractables,
 }: TransportContent & { children: React.ReactNode }) {
@@ -517,6 +526,9 @@ function RoomTransportSession({
             syncServerTime(msg.serverTime);
           }
           setRoomState(msg.roomState);
+          if (msg.roomState[sharedCounter]?.[COUNTER_CLOSED_KEY] === true) {
+            refreshKillSwitch.current?.();
+          }
           break;
         case "player_joined":
           // The welcome is one-way. Refine its estimate using the midpoint
@@ -557,6 +569,14 @@ function RoomTransportSession({
               [msg.key]: msg.value,
             },
           }));
+          if (msg.namespace === sharedCounter && msg.key === COUNTER_CLOSED_KEY) {
+            refreshKillSwitch.current?.();
+          }
+          break;
+        case "error":
+          if (msg.code === COUNTER_CLOSED_CODE) {
+            refreshKillSwitch.current?.();
+          }
           break;
         case "ns_event": {
           // Emotes play locally on input. A late echo could restart a cancelled gesture.
@@ -619,7 +639,7 @@ function RoomTransportSession({
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [roomReady, room, syncServerTime]);
+  }, [roomReady, room, syncServerTime, refreshKillSwitch]);
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
