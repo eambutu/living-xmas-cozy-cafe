@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openRooms } from "./world";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 
@@ -88,10 +88,7 @@ test("music box keeps scheduling after close and the HUD controls only my audio"
   expect(await page.evaluate(() => window.vinylContext?.state)).toBe("running");
 });
 
-test("a spinning room waits for consent, preserves the YouTube frame and remembers personal mute", async ({ page }) => {
-  test.setTimeout(90_000);
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
+async function spinningRoom(page: Page) {
   const writes: string[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.onMessage(raw => {
@@ -103,6 +100,14 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
       roomState: { "record-player": { playback: { currentTrackId: "curated-cafe-jazz", isPlaying: true } } },
     }));
   });
+  return writes;
+}
+
+test("a spinning room waits for consent, preserves the YouTube frame and remembers personal mute", async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const writes = await spinningRoom(page);
   let loads = 0;
   await page.route("https://www.youtube-nocookie.com/embed/**", route => {
     loads++;
@@ -208,6 +213,61 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   expect(errors).toEqual([]);
 });
 
+test("guests can dismiss a silent sign-in prompt and retry locally after a YouTube error", async ({ page }) => {
+  test.setTimeout(90_000);
+  const writes = await spinningRoom(page);
+  let loads = 0;
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => {
+    const attempt = ++loads;
+    return route.fulfill({ contentType: "text/html; charset=utf-8", body: attempt === 1
+      ? '<body style="background:#181818;color:white;font:16px system-ui;display:grid;place-items:center">Sign in to confirm you’re not a bot</body>'
+      : `<body><script>
+          window.addEventListener("message", event => {
+            const message = JSON.parse(event.data);
+            if (message.event === "listening") {
+              parent.postMessage({ event: "onReady" }, event.origin);
+            } else if (${attempt} === 2 && message.func === "addEventListener" && message.args[0] === "onError") {
+              parent.postMessage(JSON.stringify({ event: "onError", info: 150 }), event.origin);
+            } else if (message.func === "setVolume") {
+              document.body.dataset.volume = message.args[0];
+            }
+          });
+        </script></body>` });
+  });
+  const pill = page.getByRole("group", { name: "Now playing" });
+  const retry = pill.getByRole("button", { name: "Retry YouTube playback" });
+  const dismiss = page.getByRole("button", { name: "Dismiss YouTube player" });
+  const frame = page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]');
+  const embed = frame.contentFrame().locator("body");
+  await page.goto("/");
+  await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
+  await pill.getByRole("button", { name: "Unmute record player" }).click();
+  await expect(embed).toContainText("Sign in to confirm you’re not a bot");
+  await page.screenshot({ path: "smoke-screenshots/youtube-sign-in.png" });
+  await dismiss.press("Enter");
+  await expect(frame).toHaveCount(0);
+  await expect(pill).toContainText("YouTube closed");
+  await retry.click();
+  await expect(pill).toContainText("YouTube unavailable");
+  await expect(frame).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeInViewport();
+  await page.screenshot({ path: "smoke-screenshots/youtube-retry.png" });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: /change character/ })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "smoke-screenshots/youtube-mobile-retry.png" });
+  await retry.click();
+  await expect(embed).toHaveAttribute("data-volume", "70");
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expect(retry).toHaveCount(0);
+  await dismiss.click();
+  await expect(frame).toHaveCount(0);
+  await expect(retry).toBeVisible();
+  expect(loads).toBe(3);
+  expect(writes).not.toContain("record-player");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:vinyl:v1")!).muted)).toBe(false);
+});
+
 test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => Object.defineProperty(Element.prototype, "moveBefore", { value: undefined }));
@@ -222,6 +282,7 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390], [480, 320]]) {
     await page.setViewportSize({ width, height });
     await expect(frame).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Dismiss YouTube player" }).click({ trial: true });
     const box = await frame.boundingBox();
     expect(box!.width).toBeGreaterThanOrEqual(200);
     expect(box!.height).toBeGreaterThanOrEqual(200);

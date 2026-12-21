@@ -162,11 +162,13 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
 
 function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
-  const { record, source, listening, soundMuted, musicVolume, updatePrefs } = useVinyl();
+  const { record, source, listening, soundMuted, musicVolume, updatePrefs, youtubeStop } = useVinyl();
   const percent = Math.round(musicVolume * 100);
+  const retry = !!youtubeStop && !soundMuted;
+  const stoppedCaption = youtubeStop === "failed" ? "YouTube unavailable" : "YouTube closed";
   // YouTube's native controls can pause the local video independently.
-  const caption = source === "youtube" ? "Room platter" : "Now playing";
-  const action = listening ? "Mute record player" : "Unmute record player";
+  const caption = listening ? (source === "youtube" ? "Room platter" : "Now playing") : "Muted";
+  const action = retry ? "Retry YouTube playback" : listening ? "Mute record player" : "Unmute record player";
   return (
     <div
       role="group"
@@ -190,8 +192,8 @@ function NowPlaying() {
           <span style={{ backgroundColor: record.labelColor }} />
         </span>
         <span className="min-w-0">
-          <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {listening ? caption : "Muted"} · {percent}%
+          <span aria-live="polite" className="block truncate text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
+            {retry ? stoppedCaption : `${caption} · ${percent}%`}
           </span>
           <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
         </span>
@@ -202,14 +204,18 @@ function NowPlaying() {
         title={`${soundMuted ? "Enable Cafe sound in Your character to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
-        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
+        className={`grid h-10 shrink-0 cursor-pointer place-items-center rounded-full focus-visible:outline-[#912f27] disabled:cursor-default ${retry
+          ? "bg-[#1b483b] px-3 text-sm font-bold text-[#fff6e4] hover:bg-[#325545]"
+          : "w-10 text-[#1b483b] hover:bg-[#ebdcc4]"}`}
       >
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
-          {listening && percent > 0 ? (
-            <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
-          ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
-        </svg>
+        {retry ? "Retry" : (
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
+            {listening && percent > 0 ? (
+              <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
+            ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
+          </svg>
+        )}
       </button>
     </div>
   );

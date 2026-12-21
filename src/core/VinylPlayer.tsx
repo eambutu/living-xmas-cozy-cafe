@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getTrackById } from "@/sdk/vinyl/audio";
 import {
-  VinylContext, useTurntable, type ListeningPrefs,
+  VinylContext, useTurntable, type ListeningPrefs, type YouTubeStop,
 } from "@/sdk/vinyl/player";
 import { useWorldContext } from "./WorldProvider";
 
@@ -44,6 +44,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState(readPreferences);
   const [musicVolume, setMusicVolume] = useState(readMusicVolume);
   const [unlocked, setUnlocked] = useState(false);
+  const [youtubeStop, stopYouTube] = useState<YouTubeStop | null>(null);
 
   useEffect(() => {
     try {
@@ -77,6 +78,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   function updatePrefs(patch: Partial<ListeningPrefs>) {
     const next = { ...prefs, ...patch };
     setPrefs(next);
+    if (patch.muted !== undefined || patch.source === "music-box") stopYouTube(null);
     if (patch.muted === false) setUnlocked(true);
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));
@@ -85,7 +87,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     }
   }
 
-  const listening = enabled && unlocked && !prefs.muted && !soundMuted;
+  const listening = enabled && unlocked && !prefs.muted && !soundMuted && !youtubeStop;
 
   function changeMusicVolume(volume: number) {
     setMusicVolume(volume);
@@ -97,6 +99,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   return (
     <VinylContext.Provider value={{
       ...turntable, ...prefs, enabled, listening, soundMuted, updatePrefs, musicVolume, changeMusicVolume,
+      youtubeStop, stopYouTube,
     }}>
       {children}
     </VinylContext.Provider>
