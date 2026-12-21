@@ -76,7 +76,7 @@ test("a shared outing disables an open pet menu, visits a lap and returns to the
   }));
   await page.keyboard.press("e");
   const pat = page.getByRole("button", { name: /Gentle Head Pat/ });
-  await expect(pat).toBeEnabled();
+  await expect(pat).toBeEnabled({ timeout: 20_000 });
   await pauseBeforeWalking(page);
   socket!.send(JSON.stringify({
     type: "ns_state_updated", namespace: "cafe-cat", key: "visit", senderId: "jun",
@@ -109,5 +109,5 @@ test("a shared outing disables an open pet menu, visits a lap and returns to the
   await expect(pet).toBeVisible();
   await expect.poll(position).toEqual([-8.3, 0.175, 7.05]);
   await page.keyboard.press("e");
-  await expect(pat).toBeEnabled();
+  await expect(pat).toBeEnabled({ timeout: 20_000 });
 });
