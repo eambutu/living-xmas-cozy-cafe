@@ -111,24 +111,6 @@ export function parseLoginFromEmail(email) {
   return match ? match[1] : null;
 }
 
-export function parseCoAuthorsFromBody(body) {
-  if (typeof body !== "string" || !body) return [];
-  const found = [];
-  const seen = new Set();
-  const re = /^co-authored-by:\s*([^<\r\n]+?)\s*<([^>\r\n]+)>/gim;
-  for (const match of body.matchAll(re)) {
-    const emailLogin = parseLoginFromEmail(match[2]);
-    const candidate = emailLogin || (PUBLIC_HANDLE_RE.test(match[1].trim()) ? match[1].trim() : null);
-    if (!candidate || isBotLogin(candidate)) continue;
-    const lower = candidate.toLowerCase();
-    if (!seen.has(lower)) {
-      seen.add(lower);
-      found.push(candidate);
-    }
-  }
-  return found;
-}
-
 export function parseUnifiedDiff(diffText) {
   const files = new Map();
   if (typeof diffText !== "string" || !diffText) return files;
@@ -475,16 +457,7 @@ function readRecentCommitsFromGit(baseSha, { lookbackCommits, lookbackDays, repo
     const prNumber = parsePrNumberFromSubject(subject);
     const linkedIssues = parseLinkedIssues(body, repository, prNumber ?? 0);
     const login = parseLoginFromEmail(authorEmail) || (PUBLIC_HANDLE_RE.test(authorName) ? authorName : null);
-    const contributorSet = new Set();
-    const contributors = [];
-    for (const candidate of [login, ...parseCoAuthorsFromBody(body)]) {
-      if (!candidate || isBotLogin(candidate)) continue;
-      const lower = candidate.toLowerCase();
-      if (!contributorSet.has(lower)) {
-        contributorSet.add(lower);
-        contributors.push(candidate);
-      }
-    }
+    const contributors = login && !isBotLogin(login) ? [login] : [];
     const diffText = runGit(["show", "--no-color", "-M", "-U0", "--format=", sha]);
     commits.push({
       sha,

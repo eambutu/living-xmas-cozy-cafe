@@ -7,7 +7,6 @@ import {
   formatRegressionComment,
   isSameContributorWork,
   isTrustedIssueCreator,
-  parseCoAuthorsFromBody,
   parseLinkedIssues,
   parsePrNumberFromSubject,
   parseRequesterHandleFromIssueBody,
@@ -277,13 +276,4 @@ rename to src/core/volleyball-court.ts
   const renamedRevertEvidence = compareDiffsForRegression(renamedWithRevertPr, sampleCommitDiff);
   assert.equal(renamedRevertEvidence.matched, true);
   assert.equal(renamedRevertEvidence.totalRevertedAdded, 4);
-});
-
-test("parseCoAuthorsFromBody extracts non-bot co-author logins from trailers", () => {
-  assert.deepEqual(
-    parseCoAuthorsFromBody(
-      "Squash commit\n\nCo-authored-by: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>\nCo-authored-by: Alice <12345+alice-dev@users.noreply.github.com>\n",
-    ),
-    ["alice-dev"],
-  );
 });
