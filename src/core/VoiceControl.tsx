@@ -1,12 +1,93 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { MenuAction, MenuRule, MenuSheet, MenuTabs } from "@/sdk/Menu";
-import { hudPill, hudPillAction } from "./hudStyles";
+import { useHudUi } from "./hud/HudUiContext";
+import { hudEnamel, hudPill, hudPillAction } from "./hudStyles";
 import { useWorldContext } from "./WorldProvider";
+import type { ProximityVoiceState } from "./voice/useProximityVoice";
+
+function MicIcon({ muted = false }) {
+  return (
+    <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="2" width="6" height="11" rx="3" />
+      <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
+      {muted && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
+function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState, "pttActive" | "setPttActive">) {
+  const hold = useRef<number | string | null>(null);
+  const release = useCallback(() => {
+    if (hold.current === null) return;
+    hold.current = null;
+    setPttActive(false);
+  }, [setPttActive]);
+
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.hidden) release();
+    }
+    window.addEventListener("blur", release);
+    window.addEventListener("pagehide", release);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("blur", release);
+      window.removeEventListener("pagehide", release);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      release();
+    };
+  }, [release]);
+
+  function endPointer(event: PointerEvent<HTMLButtonElement>) {
+    if (hold.current === event.pointerId) release();
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label="Hold to talk"
+      aria-pressed={pttActive}
+      className={`${hudEnamel} ${hudPillAction} -my-1.5 -mr-1.5 hidden h-12 w-12 shrink-0 touch-none items-center justify-center gap-1 text-xs font-bold select-none [-webkit-touch-callout:none] aria-pressed:from-[#ad493a] aria-pressed:to-[#802d28] pointer-coarse:flex @min-[15rem]:w-28`}
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || hold.current !== null) return;
+        event.preventDefault();
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          return; // Don't open the mic if we can't follow the release.
+        }
+        hold.current = event.pointerId;
+        setPttActive(true);
+      }}
+      onPointerUp={endPointer}
+      onPointerCancel={endPointer}
+      onLostPointerCapture={endPointer}
+      onKeyDown={(event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat || hold.current !== null) return;
+        hold.current = event.key;
+        setPttActive(true);
+      }}
+      onKeyUp={(event) => {
+        if (hold.current === event.key) release();
+      }}
+      onBlur={release}
+    >
+      <MicIcon />
+      <span className="hidden @min-[15rem]:inline">{pttActive ? "Talking…" : "Hold to talk"}</span>
+    </button>
+  );
+}
 
 export function VoiceControl() {
   const { voice, soundMuted } = useWorldContext();
+  const { talkSlot } = useHudUi();
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -71,13 +152,14 @@ export function VoiceControl() {
                   : "bg-[#ffd37e]"
           }`}
         />
-        <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="9" y="2" width="6" height="11" rx="3" />
-          <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
-          {(!voice.enabled || voice.micMuted) && <path d="M3 3l18 18" />}
-        </svg>
+        <MicIcon muted={!voice.enabled || voice.micMuted} />
         <span className="max-sm:sr-only">{statusLabel}</span>
       </button>
+
+      {talkSlot && !open && voice.enabled && voice.mode === "ptt" && !voice.micMuted && createPortal(
+        <MobilePushToTalk pttActive={voice.pttActive} setPttActive={setPttActive} />,
+        talkSlot,
+      )}
 
       {open && (
         <MenuSheet
@@ -136,7 +218,8 @@ export function VoiceControl() {
                 <div className="menu-row mt-2">
                   <div className="min-w-0 flex-1">
                     <strong>Hold to speak</strong>
-                    <p className="menu-note">Hold <kbd>V</kbd> on keyboard or press the button</p>
+                    <p className="menu-note pointer-coarse:hidden">Hold <kbd>V</kbd> on keyboard or press the button</p>
+                    <p className="menu-note hidden pointer-coarse:block">Close this panel and hold the mic beside chat.</p>
                   </div>
                   <MenuAction
                     onPointerDown={() => voice.setPttActive(true)}
