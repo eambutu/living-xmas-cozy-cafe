@@ -42,6 +42,8 @@ const live = factoryHealth(mixed, now);
 check(live.share === "75%" && live.optimizations.map(item => item.number).join() === "7,8,6", "Recent linked and labeled Factory work");
 check(live.pipeline.find(lane => lane.stage === "Open PR")?.count === 3, "Linked work appears once in the pipeline");
 check(factoryHealth({ ...mixed, sampleIssues: true }).share === "33%", "Never link live PRs to fictional IDs");
+const ciOnly = factoryHealth({ ...base, pulls: [{ ...pull(10), labels: ["area:ci"] }] });
+check(ciOnly.share === "100%" && ciOnly.optimizations[0].number === 10, "Standalone CI work belongs to Factory");
 const archive = factoryHealth({ ...mixed, samplePulls: true, sampleIssues: true });
 check(archive.status === "Unavailable" && archive.rate === "—" && !archive.total, "Archive is not telemetry");
 check(archive.red === "—" && archive.queue === "—", "Missing times are not zero");

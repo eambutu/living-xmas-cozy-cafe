@@ -10,7 +10,7 @@ function minutes(value: number | null | undefined) {
 }
 
 function factoryLabel(item: Change) {
-  return item.labels.some(label => label.toLowerCase() === "area:factory");
+  return item.labels.some(label => /^area:(factory|ci)$/i.test(label));
 }
 
 function condition(health: Feed["health"], open: Change[], checked: number) {
