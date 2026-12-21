@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openRooms } from "./world";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { DEFAULT_PLAYLIST, sanitizeQueueTracks } from "../src/sdk/vinyl/playlist";
@@ -89,6 +89,28 @@ test("music box keeps scheduling after close and the HUD controls only my audio"
   expect(await page.evaluate(() => window.vinylContext?.state)).toBe("running");
 });
 
+async function expectHiddenPlayer(frame: Locator) {
+  await expect(frame).toBeAttached();
+  await expect(frame).not.toBeInViewport();
+  await expect(frame).toHaveAttribute("aria-hidden", "true");
+  await expect(frame).toHaveAttribute("tabindex", "-1");
+  await expect(frame).not.toHaveAttribute("allowfullscreen", /.*/);
+  const box = await frame.boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(200);
+  expect(box!.height).toBeGreaterThanOrEqual(200);
+  expect(await frame.evaluate(el => {
+    const wrapper = el.parentElement!;
+    const viewport = { w: window.innerWidth, h: window.innerHeight };
+    return {
+      pointer: getComputedStyle(el).pointerEvents,
+      opacity: getComputedStyle(wrapper).opacity,
+      reservesSpace: wrapper.getBoundingClientRect().right > 0 && getComputedStyle(wrapper).position !== "fixed",
+      covers: [[0.5, 0.5], [0.9, 0.5], [0.9, 0.1], [0.1, 0.9]].some(([x, y]) =>
+        wrapper.contains(document.elementFromPoint(viewport.w * x, viewport.h * y))),
+    };
+  })).toEqual({ pointer: "none", opacity: "0", reservesSpace: false, covers: false });
+}
+
 async function spinningRoom(page: Page) {
   const writes: string[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
@@ -104,7 +126,7 @@ async function spinningRoom(page: Page) {
   return writes;
 }
 
-test("a spinning room waits for consent, preserves the YouTube frame and remembers personal mute", async ({ page }) => {
+test("a spinning room waits for consent, keeps the YouTube frame hidden and remembers personal mute", async ({ page }) => {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -113,12 +135,7 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await page.route("https://www.youtube-nocookie.com/embed/**", route => {
     loads++;
     return route.fulfill({ contentType: "text/html", body: `
-      <body><button>Set YouTube volume</button><button id="mute">Mute video</button><script>
-        document.getElementById("mute").onclick = () => { document.body.dataset.audible = "muted"; };
-        document.querySelector("button").onclick = () => {
-          parent.postMessage(JSON.stringify({ event: "infoDelivery", info: { volume: 36 } }),
-            new URL(location.href).searchParams.get("origin"));
-        };
+      <body><script>
         window.addEventListener("message", event => {
           const message = JSON.parse(event.data);
           if (message.event === "listening") {
@@ -148,30 +165,25 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await expect(frame).toHaveAttribute("src", /enablejsapi=1/);
   await expect(embed).toHaveAttribute("data-audible", "70");
   await expect.poll(() => loads).toBe(1);
+  await expectHiddenPlayer(frame);
   await title.click();
-  await expect(frame).toBeVisible();
-  await embed.getByRole("button", { name: "Mute video" }).click();
+  await expectHiddenPlayer(frame);
   await volume.press("ArrowLeft");
   await expect(embed).toHaveAttribute("data-volume", "69");
-  await expect(embed).toHaveAttribute("data-audible", "muted");
   await volume.press("Home");
   await expect(embed).toHaveAttribute("data-volume", "0");
   await expect(embed).toHaveAttribute("data-audible", "muted");
   await volume.fill("52");
   await expect(embed).toHaveAttribute("data-audible", "52");
-  await embed.getByRole("button", { name: "Set YouTube volume" }).click();
-  await expect(volume).toHaveValue("36");
-  await expect(pill).toContainText("36%");
-  await expect(embed).toHaveAttribute("data-volume", "52"); // No command echo.
   await volume.press("ArrowRight");
-  await expect(volume).toHaveValue("37");
-  await expect(embed).toHaveAttribute("data-volume", "37");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:music-volume"))).toBe("0.37");
+  await expect(volume).toHaveValue("53");
+  await expect(embed).toHaveAttribute("data-volume", "53");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:music-volume"))).toBe("0.53");
   await page.keyboard.press("Escape");
   await expect(player).toHaveCount(0);
-  await expect(frame).toBeAttached();
+  await expectHiddenPlayer(frame);
   await title.click();
-  await expect(frame).toBeVisible();
+  await expectHiddenPlayer(frame);
   expect(loads).toBe(1);
 
   await page.reload();
@@ -181,17 +193,17 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await expect(frame).toHaveCount(0);
   await page.keyboard.press("ArrowLeft");
   await expect(frame).toBeAttached();
-  await expect(embed).toHaveAttribute("data-audible", "37");
+  await expect(embed).toHaveAttribute("data-audible", "53");
   await pill.getByRole("button", { name: "Mute record player", exact: true }).click();
   await expect(frame).toHaveCount(0);
   await page.reload();
   await title.click();
   await expect(listen).toBeVisible();
   await expect(frame).toHaveCount(0);
-  await expect(volume).toHaveValue("37");
+  await expect(volume).toHaveValue("53");
   await listen.click();
-  await expect(frame).toBeVisible();
-  await expect(embed).toHaveAttribute("data-audible", "37");
+  await expectHiddenPlayer(frame);
+  await expect(embed).toHaveAttribute("data-audible", "53");
   const profile = page.getByRole("button", { name: /change character/ });
   await profile.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
@@ -203,7 +215,7 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await expect(listen).toHaveAttribute("title", /Your character.*60%/);
   await profile.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
-  await expect(frame).toBeVisible();
+  await expectHiddenPlayer(frame);
   await expect(embed).toHaveAttribute("data-audible", "60");
   await openRooms(page);
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
@@ -216,20 +228,18 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   expect(errors).toEqual([]);
 });
 
-test("guests can dismiss a silent sign-in prompt and retry locally after a YouTube error", async ({ page }) => {
+test("guests can retry locally after a YouTube error", async ({ page }) => {
   test.setTimeout(90_000);
   const writes = await spinningRoom(page);
   let loads = 0;
   await page.route("https://www.youtube-nocookie.com/embed/**", route => {
     const attempt = ++loads;
-    return route.fulfill({ contentType: "text/html; charset=utf-8", body: attempt === 1
-      ? '<body style="background:#181818;color:white;font:16px system-ui;display:grid;place-items:center">Sign in to confirm you’re not a bot</body>'
-      : `<body><script>
+    return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<body><script>
           window.addEventListener("message", event => {
             const message = JSON.parse(event.data);
             if (message.event === "listening") {
               parent.postMessage({ event: "onReady" }, event.origin);
-            } else if (${attempt} === 2 && message.func === "addEventListener" && message.args[0] === "onError") {
+            } else if (${attempt} === 1 && message.func === "addEventListener" && message.args[0] === "onError") {
               parent.postMessage(JSON.stringify({ event: "onError", info: 150 }), event.origin);
             } else if (message.func === "setVolume") {
               document.body.dataset.volume = message.args[0];
@@ -239,20 +249,14 @@ test("guests can dismiss a silent sign-in prompt and retry locally after a YouTu
   });
   const pill = page.getByRole("group", { name: "Now playing" });
   const retry = pill.getByRole("button", { name: "Retry YouTube playback" });
-  const dismiss = page.getByRole("button", { name: "Dismiss YouTube player" });
   const frame = page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]');
   const embed = frame.contentFrame().locator("body");
   await page.goto("/");
   await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
   await pill.getByRole("button", { name: "Unmute record player" }).click();
-  await expect(embed).toContainText("Sign in to confirm you’re not a bot");
-  await page.screenshot({ path: "smoke-screenshots/youtube-sign-in.png" });
-  await dismiss.press("Enter");
-  await expect(frame).toHaveCount(0);
-  await expect(pill).toContainText("YouTube closed");
-  await retry.click();
   await expect(pill).toContainText("YouTube unavailable");
   await expect(frame).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Dismiss YouTube player" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeInViewport();
   await page.screenshot({ path: "smoke-screenshots/youtube-retry.png" });
   await page.setViewportSize({ width: 320, height: 568 });
@@ -261,17 +265,14 @@ test("guests can dismiss a silent sign-in prompt and retry locally after a YouTu
   await page.screenshot({ path: "smoke-screenshots/youtube-mobile-retry.png" });
   await retry.click();
   await expect(embed).toHaveAttribute("data-volume", "70");
-  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expectHiddenPlayer(frame);
   await expect(retry).toHaveCount(0);
-  await dismiss.click();
-  await expect(frame).toHaveCount(0);
-  await expect(retry).toBeVisible();
-  expect(loads).toBe(3);
+  expect(loads).toBe(2);
   expect(writes).not.toContain("record-player");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:vinyl:v1")!).muted)).toBe(false);
 });
 
-test("skipping clears a YouTube error but respects a guest's dismissal", async ({ page }) => {
+test("skipping clears a YouTube error and guests can keep music muted", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
@@ -283,6 +284,7 @@ test("skipping clears a YouTube error but respects a guest's dismissal", async (
   await page.goto("/?interactable=record-player");
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
   const next = player.getByRole("button", { name: "Skip / Next" });
+  const prev = player.getByRole("button", { name: "Prev" });
   const retry = page.getByRole("button", { name: "Retry YouTube playback" });
   const volume = player.getByRole("slider", { name: "Music volume" });
   await player.getByRole("button", { name: "Play & Listen" }).click();
@@ -294,29 +296,19 @@ test("skipping clears a YouTube error but respects a guest's dismissal", async (
   await player.getByRole("button", { name: "YouTube Jukebox" }).click();
   await expect(page.getByRole("group", { name: "Now playing" })).toContainText("YouTube unavailable");
   await next.click();
-  await expect(page.locator("iframe")).toHaveAttribute("src", /S-4hwfyK-XQ/);
-  await page.getByRole("button", { name: "Dismiss YouTube player" }).click();
-  await volume.fill("90");
-  await expect(page.locator("iframe")).toHaveCount(0);
-  await next.click();
-  await expect(player.getByRole("heading", { name: /Chillhop/ })).toBeVisible();
-  await expect(retry).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
-  await player.getByRole("button", { name: /Cozy Music Box/ }).click();
-  await expect(retry).toHaveCount(0);
-  await expect(player.getByRole("button", { name: "Listen Locally" })).toBeVisible();
-  await player.getByRole("button", { name: "YouTube Jukebox" }).click();
-  await expect(retry).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
+  const frame = page.locator("iframe");
+  await expect(frame).toHaveAttribute("src", /S-4hwfyK-XQ/);
+  await expectHiddenPlayer(frame);
+  await prev.click();
+  await expect(retry).toBeVisible({ timeout: 20_000 });
   await player.getByRole("button", { name: "Keep music muted" }).click();
   await expect(page.getByRole("button", { name: "Unmute record player" })).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(frame).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:vinyl:v1")!).muted)).toBe(true);
 });
 
-test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
+test("the YouTube audio iframe stays visually hidden and non-interactive across viewports", async ({ page }) => {
   test.setTimeout(90_000);
-  await page.addInitScript(() => Object.defineProperty(Element.prototype, "moveBefore", { value: undefined }));
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
     contentType: "text/html", body: "<body>Record</body>",
@@ -327,13 +319,9 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   const frame = page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]');
   for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390], [480, 320]]) {
     await page.setViewportSize({ width, height });
-    await expect(frame).toBeInViewport({ ratio: 1 });
-    await page.getByRole("button", { name: "Dismiss YouTube player" }).click({ trial: true });
-    const box = await frame.boundingBox();
-    expect(box!.width).toBeGreaterThanOrEqual(200);
-    expect(box!.height).toBeGreaterThanOrEqual(200);
-    const sheet = await player.boundingBox();
-    expect(sheet!.y + sheet!.height <= box!.y || sheet!.x + sheet!.width <= box!.x).toBe(true);
+    await expectHiddenPlayer(frame);
+    await expect(page.getByRole("button", { name: "Dismiss YouTube player" })).toHaveCount(0);
+    expect(await page.getByRole("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await player.getByRole("button", { name: "Close" }).click({ trial: true });
   }
   await player.getByRole("button", { name: /Add track/ }).click();
@@ -345,8 +333,9 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   await page.setViewportSize({ width: 460, height: 360 });
   await player.getByRole("button", { name: "Pause" }).click({ trial: true });
   await player.getByRole("button", { name: "Cancel" }).click();
-  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expectHiddenPlayer(frame);
   await player.getByRole("button", { name: "Close" }).click();
+  await expectHiddenPlayer(frame);
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await expect(chat).toBeInViewport({ ratio: 1 });
   const stickers = page.getByRole("button", { name: "Stickers", exact: true });
@@ -357,10 +346,14 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   await stickers.click();
   await expect(chat).toBeInViewport({ ratio: 1 });
   await page.setViewportSize({ width: 320, height: 480 });
-  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expectHiddenPlayer(frame);
   await expect(chat).toBeInViewport({ ratio: 1 });
   await chat.click();
   await expect(chat).toBeFocused();
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
+  }
 });
 
 test("the compact crate supports keyboard queueing, transport and removal", async ({ page }) => {
@@ -452,8 +445,7 @@ test("Lofi Girl winter study beats uses the embeddable replacement and migrates 
   await expect(player.getByRole("heading", { name: /Lofi Girl/ })).toBeVisible({ timeout: 20_000 });
   await player.getByRole("button", { name: "Listen Locally" }).click();
   const frame = page.locator('iframe[title="Lofi Girl — Winter Study Beats"]');
-  await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute("src", /https:\/\/www\.youtube-nocookie\.com\/embed\/S-4hwfyK-XQ\?/);
-  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expectHiddenPlayer(frame);
   expect(writes).not.toContain("record-player");
 });
