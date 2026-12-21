@@ -44,7 +44,17 @@ const descriptions: Record<Stage, string> = {
   Shipped: "Merged pull requests",
 };
 
-function CommentComposer({ number, author }: { number: number; author: string }) {
+function CommentComposer({
+  number,
+  signedIn,
+  author,
+  onSignIn,
+}: {
+  number: number;
+  signedIn: boolean;
+  author?: string;
+  onSignIn: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
@@ -55,7 +65,7 @@ function CommentComposer({ number, author }: { number: number; author: string })
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || !valid) return;
+    if (sending || !valid || !signedIn) return;
     setSending(true);
     setError("");
     try {
@@ -73,23 +83,33 @@ function CommentComposer({ number, author }: { number: number; author: string })
   return (
     <div className="factory-comment">
       {!open ? (
-        <div className="factory-comment-actions">
+        signedIn && author ? (
+          <div className="factory-comment-actions">
+            <button
+              type="button"
+              className="menu-key"
+              onClick={() => {
+                setOpen(true);
+                setError("");
+              }}
+            >
+              Comment
+            </button>
+            {postedUrl && (
+              <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
+                Comment posted ↗
+              </a>
+            )}
+          </div>
+        ) : (
           <button
             type="button"
-            className="menu-key"
-            onClick={() => {
-              setOpen(true);
-              setError("");
-            }}
+            className="factory-signin-link"
+            onClick={onSignIn}
           >
-            Comment
+            Sign in with GitHub to comment
           </button>
-          {postedUrl && (
-            <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
-              Comment posted ↗
-            </a>
-          )}
-        </div>
+        )
       ) : (
         <form onSubmit={onSubmit}>
           <textarea
@@ -97,7 +117,7 @@ function CommentComposer({ number, author }: { number: number; author: string })
             rows={2}
             maxLength={MAX_GITHUB_COMMENT_LENGTH}
             disabled={sending}
-            placeholder={"Comment as @" + author + "…"}
+            placeholder={author ? "Comment as @" + author + "…" : "Your comment…"}
             value={body}
             onChange={event => {
               setBody(event.target.value);
@@ -106,9 +126,15 @@ function CommentComposer({ number, author }: { number: number; author: string })
           />
           {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
           <div className="factory-comment-actions">
-            <button type="submit" className="menu-key" disabled={sending || !valid}>
-              {sending ? "Posting…" : "Post comment"}
-            </button>
+            {signedIn ? (
+              <button type="submit" className="menu-key" disabled={sending || !valid}>
+                {sending ? "Posting…" : "Post comment"}
+              </button>
+            ) : (
+              <button type="button" className="menu-key" onClick={onSignIn}>
+                Sign in with GitHub
+              </button>
+            )}
             <button
               type="button"
               className="menu-key"
@@ -197,19 +223,12 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
       {issue && item.requester && <p className="menu-note mt-2 break-words">Requested by: {item.requester}</p>}
       <p className="menu-note mt-2">{sample ? "Sample issue" : "@" + item.author}</p>
       {commentable && (
-        auth.signedIn && auth.user ? (
-          <CommentComposer number={item.number} author={auth.user.login} />
-        ) : (
-          <div className="factory-comment">
-            <button
-              type="button"
-              className="factory-signin-link"
-              onClick={() => auth.signIn("/?open=world-feed")}
-            >
-              Sign in with GitHub to comment
-            </button>
-          </div>
-        )
+        <CommentComposer
+          number={item.number}
+          signedIn={auth.signedIn}
+          author={auth.user?.login}
+          onSignIn={() => auth.signIn("/?open=world-feed")}
+        />
       )}
     </article>
   );
