@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { health, render, collect, publish, unzip } from "./factory-health.mjs";
+import { health, render, collect, publish, unzip, unzipVisualReport } from "./factory-health.mjs";
 
 const now = Date.parse("2026-01-01T12:00Z");
 const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
@@ -256,4 +256,89 @@ test("timed-out smoke shards without reports mark the snapshot partial", async (
   const { report } = await collect(api, now, {}, 10);
   assert.equal(report.windows["2h"].missingReports, 1);
   assert.match(render(report), /Partial data/);
+});
+
+test("visual satisfaction artifacts track longitudinal scores and cache across runs", async () => {
+  const visualZip = execFileSync(
+    "python3",
+    [
+      "-c",
+      `import sys, zipfile
+with zipfile.ZipFile(sys.stdout.buffer,'w') as z: z.writestr('visual-satisfaction.json',sys.stdin.buffer.read())`,
+    ],
+    {
+      input: JSON.stringify({
+        status: "scored",
+        overallScore: 88.5,
+        prNumber: 245,
+        criteriaAverages: {
+          framing: 90,
+          meshClipping: 92,
+          lightingContrast: 86,
+          cozyAtmosphere: 88,
+          hudClearance: 86.5,
+        },
+        results: [{ notes: ["untrusted @mention <script>"] }],
+      }),
+    },
+  );
+  const parsed = unzipVisualReport(visualZip);
+  assert.equal(parsed.status, "scored");
+  assert.equal(parsed.overallScore, 88.5);
+  assert.equal(parsed.prNumber, 245);
+  assert.equal("results" in parsed, false);
+
+  let visualFetches = 0;
+  const api = async (path, _method, _body, zipEntry) => {
+    if (path.startsWith("pulls")) return [];
+    if (path.startsWith("actions/workflows")) {
+      return {
+        workflow_runs: [
+          { ...run, id: 10, created_at: ago(30) },
+          { ...run, id: 11, created_at: ago(150) },
+          { ...run, id: 12, created_at: ago(20) },
+          { ...run, id: 13, created_at: ago(10), repository: { id: 1 }, head_repository: { id: 2 } },
+        ],
+      };
+    }
+    if (path.startsWith("actions/artifacts?")) {
+      return {
+        artifacts: [
+          { name: "visual-satisfaction-report", id: 101, workflow_run: { id: 10 }, size_in_bytes: 512 },
+          { name: "visual-satisfaction-report", id: 102, workflow_run: { id: 11 }, size_in_bytes: 512 },
+          { name: "visual-satisfaction-report", id: 103, workflow_run: { id: 12 }, size_in_bytes: 512 },
+          { name: "visual-satisfaction-report", id: 104, workflow_run: { id: 13 }, size_in_bytes: 512 },
+        ],
+      };
+    }
+    if (path.endsWith("/zip") && zipEntry === "visual-satisfaction.json") {
+      visualFetches++;
+      if (path.includes("/101/")) return { status: "scored", overallScore: 90 };
+      if (path.includes("/102/")) return { status: "scored", overallScore: 80 };
+      return { status: "skipped", overallScore: null };
+    }
+    return { jobs: [job("build-and-smoke", 20, 18)] };
+  };
+
+  const { report, next } = await collect(api, now, {}, 20);
+  assert.equal(visualFetches, 3);
+  assert.deepEqual(report.windows["2h"].visualSatisfaction, {
+    samples: 1,
+    p50: 90,
+    p90: 90,
+    mean: 90,
+    latest: 90,
+  });
+  assert.deepEqual(report.windows["24h"].visualSatisfaction, {
+    samples: 2,
+    p50: 85,
+    p90: 89,
+    mean: 85,
+    latest: 90,
+  });
+  assert.match(render(report), /\| Visual score p50 \/ p90 \| 90\.00 \/ 90\.00 \| 85\.00 \/ 89\.00 \|/);
+
+  // Re-running with cache avoids refetching immutable visual artifacts
+  await collect(api, now, next, 20);
+  assert.equal(visualFetches, 3);
 });

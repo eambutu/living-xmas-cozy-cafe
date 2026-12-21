@@ -464,6 +464,44 @@ test("wall, holo inspection, console Easter eggs and a pod respond to clicks", a
   expect(errors).toEqual([]);
 });
 
+for (const [device, width, height] of [
+  ["desktop", 1280, 720],
+  ["tablet", 1024, 768],
+  ["phone", 390, 844],
+] as const) {
+  test.describe(`Factory board on ${device}`, () => {
+    const touch = device !== "desktop";
+    test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
+
+    test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const cards = sheet.getByRole("article");
+      const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
+      if (touch) await card.scrollIntoViewIfNeeded();
+      else await card.hover();
+      const before = await sheet.evaluate(el => el.scrollTop);
+      if (touch) {
+        const session = await page.context().newCDPSession(page);
+        const { x, y } = await card.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        });
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 160 }] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        await page.mouse.wheel(0, 160);
+      }
+      await expect.poll(() => sheet.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
+      await sheet.evaluate(el => el.scrollTop = el.scrollHeight);
+      await expect(cards.last()).toBeInViewport({ ratio: 1 });
+      await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
+
 test("Basement world-feed search filters cards, isolates keyboard shortcuts, and clears on Escape", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -2,7 +2,7 @@ import { MathUtils, Vector3 } from "three";
 import { BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
-export { BALL_RADIUS };
+export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS };
 
 const { clamp } = MathUtils;
 

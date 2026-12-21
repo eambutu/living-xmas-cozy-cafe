@@ -13,7 +13,7 @@ import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { MenuSwitch } from "./MenuSwitch";
-import { useVinyl } from "@/sdk/vinyl/player";
+import { RecordPlayerAudio, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
@@ -218,7 +218,15 @@ function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
 
 export function HudOverlay() {
   const { selfPlayer } = useWorldContext();
-  return selfPlayer.name ? <GuestHud /> : <WelcomeCard />;
+  if (!selfPlayer.name) return <WelcomeCard />;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(min-width:480px)_and_(max-height:500px)]:flex-row-reverse">
+      <RecordPlayerAudio />
+      <div className={styles.hudViewport}>
+        <GuestHud />
+      </div>
+    </div>
+  );
 }
 
 function GuestHud() {

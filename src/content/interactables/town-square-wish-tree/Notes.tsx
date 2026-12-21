@@ -4,7 +4,10 @@ import {
   MAX_NAME_LENGTH, MenuAction, MenuRule, MenuSheet, sanitizeEntries, useCozySfx, useWorld,
   type GuestbookEntry, type InteractableOverlayProps,
 } from "@sdk";
-import { drawBottle, plainText } from "./paper";
+import { drawBottle, plainText, readStamp, stamps, wishText, type Stamp } from "./paper";
+import { Quill } from "../guestbook/Ornaments";
+import { Branch, Seal } from "./Branch";
+import styles from "./tree.module.css";
 import { useSharedState } from "./useSharedState";
 
 function readNotes(value: unknown) {
@@ -20,13 +23,15 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
   const { selfPlayer } = useWorld();
   const { playSoftChime, playWoodTap } = useCozySfx();
   const book = useSharedState<GuestbookEntry[]>(slug, "notes", []);
+  const [writing, setWriting] = useState(false);
+  const [stamp, setStamp] = useState<Stamp>("Snowflake");
   const [draft, setDraft] = useState("");
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<string>();
   // Use the Guestbook's tab identity even online: socket IDs change on reconnect.
   const [authorId] = useState(() => guestbookAuthorId("local-guest"));
   const name = plainText(selfPlayer.name, MAX_NAME_LENGTH) || "Guest";
-  const message = plainText(draft, MAX_MESSAGE_LENGTH);
+  const message = beach ? plainText(draft, MAX_MESSAGE_LENGTH) : wishText(draft, MAX_MESSAGE_LENGTH);
   const notes = readNotes(book.value);
   const index = Math.max(0, notes.findIndex(note => note.id === selected));
   const current = beach
@@ -37,7 +42,9 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
     event.preventDefault();
     if (!message || book.busy) return;
     const timestamp = Date.now();
-    const id = timestamp + "-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
+    const nonce = crypto.getRandomValues(new Uint32Array(2)).join("-");
+    // Older tabs copy IDs but discard unknown fields when appending a note.
+    const id = `${timestamp}-${nonce}` + (beach ? "" : `-${stamp}`);
     const entry = { id, authorId, name, message, timestamp };
     const error = guestbookSigningError(entry, notes);
     if (error) {
@@ -56,7 +63,10 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
     });
     if (!saved) return;
     setDraft("");
-    if (!beach) setSelected(id);
+    if (!beach) {
+      setSelected(id);
+      setWriting(false);
+    }
     setStatus(beach ? "Your bottle is out at sea." : "Your wish is on the tree.");
     if (beach) playWoodTap();
     else playSoftChime();
@@ -69,10 +79,96 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
     if (bottle) playSoftChime();
   }
 
+  const feedback = book.error ? <p role="alert">Couldn’t sync. {writing ? "Your draft is here. Try again." : "Refresh to try again."}</p>
+    : <p className="menu-aside" role="status">{status}</p>;
+
+  if (!beach) {
+    const tagStamp = writing ? stamp : readStamp(current?.id);
+    function browse(id?: string) {
+      setSelected(id);
+      setWriting(false);
+      setStatus("");
+    }
+
+    return (
+      <MenuSheet title="Wish Tree" eyebrow="Snowy Town Square" onClose={onClose} className={styles.tree}>
+        <form onSubmit={submit}>
+          <div className={styles.scene} aria-live={writing ? "off" : "polite"} aria-atomic="true">
+            <Branch />
+            <div className={styles.swing} key={writing ? "draft" : "wish-" + current?.id}>
+              <div className={styles.tag}>
+                {writing ? (
+                  <textarea autoFocus rows={4} dir="auto" aria-label="Your wish"
+                    placeholder="This winter, I wish…" maxLength={MAX_MESSAGE_LENGTH}
+                    disabled={book.saving} value={draft}
+                    onChange={event => { setDraft(event.target.value); setStatus(""); }} />
+                ) : (
+                  <p dir="auto">{current?.message ?? (book.loading ? "Reading…" :
+                    "Be the first to tie a wish to the tree.")}</p>
+                )}
+                <div className={styles.signature}>
+                  <Seal stamp={tagStamp} />
+                  {(writing || current) && <bdi>{writing ? name : current?.name}</bdi>}
+                  {!writing && current && <span className="sr-only"> · {tagStamp} stamp</span>}
+                </div>
+              </div>
+            </div>
+          </div>
+          {writing ? (
+            <>
+              <div className={styles.row} role="group" aria-label="Choose a stamp">
+                <span className="menu-caption">Stamp</span>
+                {stamps.map(choice => (
+                  <button key={choice} type="button" aria-label={choice} title={choice}
+                    aria-pressed={choice === stamp} disabled={book.saving}
+                    onClick={() => { setStamp(choice); playWoodTap(); }}>
+                    <Seal stamp={choice} />
+                  </button>
+                ))}
+              </div>
+              <div className={styles.row}>
+                <span className="menu-note">Public · Signed by <bdi>{name}</bdi></span>
+                <span className="menu-note">{draft.length}/{MAX_MESSAGE_LENGTH}</span>
+              </div>
+              <div className={styles.row}>
+                <button className="menu-key" type="button" disabled={book.saving}
+                  onClick={() => browse(selected)}>Back</button>
+                <MenuAction type="submit" disabled={!message || book.busy}>
+                  {book.saving ? "Tying…" : "Hang a wish"}
+                </MenuAction>
+              </div>
+            </>
+          ) : (
+            <>
+              <nav aria-label="Wishes on the tree" className={styles.row}>
+                <button type="button" disabled={index === 0} onClick={() => browse(notes[index - 1].id)}>
+                  <span aria-hidden="true">‹</span> Newer
+                </button>
+                <button type="button" title="Refresh wishes"
+                  disabled={book.busy} onClick={book.refresh}>
+                  {current ? <><span className="sr-only">Refresh wishes · </span>Wish {index + 1} of {notes.length}</> : "Refresh"}
+                  <svg width="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M21 4v7h-7M20 10a8.5 8.5 0 1 0 0 6" />
+                  </svg>
+                </button>
+                <button type="button" disabled={index + 1 >= notes.length} onClick={() => browse(notes[index + 1].id)}>
+                  Older <span aria-hidden="true">›</span>
+                </button>
+              </nav>
+              <MenuAction className={styles.write} onClick={() => { setWriting(true); setStatus(""); }}>
+                <Quill /> {draft ? "Keep writing" : "Write a wish"}
+              </MenuAction>
+            </>
+          )}
+          {feedback}
+        </form>
+      </MenuSheet>
+    );
+  }
+
   return (
-    <MenuSheet title={beach ? "Bottle Post" : "Wish Tree"}
-      eyebrow={beach ? "Seaside" : "Snowy Town Square"} onClose={onClose}>
-      <MenuRule>{beach ? "Washed ashore" : "On the branches"}</MenuRule>
+    <MenuSheet title="Bottle Post" eyebrow="Seaside" onClose={onClose}>
+      <MenuRule>Washed ashore</MenuRule>
       <div aria-live="polite">
         {current ? (
           <blockquote className="my-3 text-center">
@@ -80,29 +176,17 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
             <footer className="menu-aside mt-1">— <bdi>{current.name}</bdi></footer>
           </blockquote>
         ) : (
-          <p className="menu-aside">{book.loading ? "Reading…" : beach
-            ? "Fish a note from another guest out of the surf."
-            : "Be the first to tie a wish to the tree."}</p>
+          <p className="menu-aside">{book.loading ? "Reading…" : "Fish a note from another guest out of the surf."}</p>
         )}
       </div>
       <div className="menu-row flex-wrap justify-between">
-        {beach ? (
-          <MenuAction disabled={book.busy} onClick={draw}>Draw a bottle</MenuAction>
-        ) : (
-          <>
-            <button className="menu-key" disabled={index === 0}
-              onClick={() => setSelected(notes[index - 1].id)}>Newer</button>
-            {notes.length > 0 && <span className="menu-note">{index + 1} / {notes.length}</span>}
-            <button className="menu-key" disabled={index + 1 >= notes.length}
-              onClick={() => setSelected(notes[index + 1].id)}>Older</button>
-          </>
-        )}
+        <MenuAction disabled={book.busy} onClick={draw}>Draw a bottle</MenuAction>
         <button className="menu-key" disabled={book.busy} onClick={book.refresh}>Refresh</button>
       </div>
-      <MenuRule>{beach ? "Send a message" : "Make a winter wish"}</MenuRule>
+      <MenuRule>Send a message</MenuRule>
       <form onSubmit={submit}>
-        <textarea rows={3} dir="auto" aria-label={beach ? "Your message" : "Your wish"}
-          placeholder={beach ? "Dear stranger…" : "This winter, I wish…"}
+        <textarea rows={3} dir="auto" aria-label="Your message"
+          placeholder="Dear stranger…"
           className="w-full resize-none border-b border-[var(--brass)] bg-[#fff8e6] p-2"
           maxLength={MAX_MESSAGE_LENGTH} disabled={book.saving} value={draft}
           onChange={event => { setDraft(event.target.value); setStatus(""); }} />
@@ -110,12 +194,11 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
         <div className="menu-row justify-between">
           <span className="menu-note">{draft.length}/{MAX_MESSAGE_LENGTH}</span>
           <MenuAction type="submit" disabled={!message || book.busy}>
-            {book.saving ? "Saving…" : beach ? "Cork a note" : "Hang a wish"}
+            {book.saving ? "Saving…" : "Cork a note"}
           </MenuAction>
         </div>
       </form>
-      {book.error ? <p role="alert">Couldn’t sync. Refresh to try again.</p>
-        : <p className="menu-aside" role="status">{status}</p>}
+      {feedback}
     </MenuSheet>
   );
 }

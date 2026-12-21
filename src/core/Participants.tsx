@@ -151,7 +151,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
           eyebrow={peer ? "Direct message" : online ? "Across all rooms" : "This room"}
           title={peer?.name ?? "Participants"}
           onClose={close}
-          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(390px,calc(100vw-24px))]"
+          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(390px,100%)]"
         >
           {peer ? <Thread key={peer.id} peer={peer} back={() => onThreadChange(undefined)} /> : (
             <>

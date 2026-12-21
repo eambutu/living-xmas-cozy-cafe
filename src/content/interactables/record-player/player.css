@@ -1,9 +1,14 @@
+.listening-bar .menu-masthead { grid-template-columns: 42px 1fr auto; padding-block: 9px; }
+.listening-bar .menu-masthead h2 { font-size: clamp(16px, 5.4cqi, 21px); }
+.listening-bar .menu-paper { padding-block: 8px 12px; }
+.listening-bar .menu-row { padding-block: 1px; }
+.listening-bar li button { min-height: 40px; }
 .platter {
   position: relative;
-  width: clamp(76px, 24cqi, 110px);
+  width: 42px;
   flex-shrink: 0;
   aspect-ratio: 1;
-  margin-right: 8px;
+  margin-right: 3px;
 }
 .platter-record {
   display: grid;
