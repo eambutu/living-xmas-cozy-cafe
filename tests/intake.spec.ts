@@ -57,14 +57,25 @@ test("intake rejects invalid prompts and metadata before writing", async ({ requ
 });
 
 test("prefill, GitHub submission, cache invalidation and both sliding windows", async () => {
-  const token = process.env.GITHUB_TOKEN;
+  const savedEnv = {
+    GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+    GITHUB_APP_ID: process.env.GITHUB_APP_ID,
+    GITHUB_APP_INSTALLATION_ID: process.env.GITHUB_APP_INSTALLATION_ID,
+    GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
+    INTAKE_PULSE_SECRET: process.env.INTAKE_PULSE_SECRET,
+  };
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   let now = Date.now();
   feedCache.until = 0;
+  clearInstallationTokenCache();
   Date.now = () => now;
   try {
     delete process.env.GITHUB_TOKEN;
+    delete process.env.GITHUB_APP_ID;
+    delete process.env.GITHUB_APP_INSTALLATION_ID;
+    delete process.env.GITHUB_APP_PRIVATE_KEY;
+    delete process.env.INTAKE_PULSE_SECRET;
     const longPrompt = "Let friends try a puzzle ".padEnd(68, "a") + " free cryptogram by the fire.";
     expect(longPrompt.slice(0, 80)).toMatch(/free crypto$/);
     const draft = await submit({ prompt: longPrompt });
@@ -155,8 +166,11 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     Date.now = originalNow;
     feedCache.until = 0;
     globalThis.fetch = originalFetch;
-    if (token === undefined) delete process.env.GITHUB_TOKEN;
-    else process.env.GITHUB_TOKEN = token;
+    clearInstallationTokenCache();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 
