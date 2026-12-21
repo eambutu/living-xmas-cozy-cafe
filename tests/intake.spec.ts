@@ -1,7 +1,14 @@
+import { generateKeyPairSync, verify } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
+import {
+  clearInstallationTokenCache,
+  createAppJwt,
+  parsePrivateKey,
+} from "../src/app/api/github/intake/auth";
 import { POST } from "../src/app/api/github/intake/route";
 import { readIdea } from "../src/app/api/github/intake/guard";
+import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { parseIssue } from "../src/app/api/github/feed/parse";
@@ -171,6 +178,229 @@ test("intake checks distinct receipts without letting another guest mute them", 
     expect(requests).toBe(5);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("GitHub App auth signs RS256 JWTs, decodes PEM formats, caches/refreshes tokens, keeps pulses stable and fails safely", async () => {
+  const savedEnv = {
+    GITHUB_APP_ID: process.env.GITHUB_APP_ID,
+    GITHUB_APP_INSTALLATION_ID: process.env.GITHUB_APP_INSTALLATION_ID,
+    GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
+    INTAKE_PULSE_SECRET: process.env.INTAKE_PULSE_SECRET,
+    GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+  };
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  let now = Date.now() + 7_200_000;
+  Date.now = () => now;
+  feedCache.until = 0;
+  clearInstallationTokenCache();
+
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pkcs1Pem = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+  const pkcs8Pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const escapedPem = `"${pkcs8Pem.replace(/\n/g, "\\n")}"`;
+  const base64Pem = Buffer.from(pkcs1Pem, "utf8").toString("base64");
+  const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+  const ecPem = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+    .privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+
+  try {
+    // 1. PEM decoding across raw, escaped, base64, and invalid inputs
+    const parsedRaw = parsePrivateKey(pkcs1Pem);
+    const parsedEscaped = parsePrivateKey(escapedPem);
+    const parsedBase64 = parsePrivateKey(base64Pem);
+    expect(parsedRaw).not.toBeNull();
+    expect(parsedEscaped?.canonicalPem).toBe(parsedRaw?.canonicalPem);
+    expect(parsedBase64?.canonicalPem).toBe(parsedRaw?.canonicalPem);
+    expect(parsePrivateKey("not-a-pem")).toBeNull();
+    expect(parsePrivateKey(Buffer.from("not-a-pem").toString("base64"))).toBeNull();
+    expect(parsePrivateKey(publicPem)).toBeNull();
+    expect(parsePrivateKey(ecPem)).toBeNull();
+
+    // 2. RS256 JWT generation and verification
+    const jwt = createAppJwt("98765", parsedRaw!.key, now);
+    const [headerB64, payloadB64, sigB64] = jwt.split(".");
+    expect(JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"))).toEqual({
+      alg: "RS256",
+      typ: "JWT",
+    });
+    const nowSec = Math.floor(now / 1000);
+    expect(JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"))).toEqual({
+      iat: nowSec - 60,
+      exp: nowSec + 540,
+      iss: "98765",
+    });
+    expect(
+      verify("RSA-SHA256", Buffer.from(`${headerB64}.${payloadB64}`), publicKey, Buffer.from(sigB64, "base64url")),
+    ).toBe(true);
+
+    // 3. End-to-end App installation token auth, scoping, caching, refresh, and stable pulse
+    process.env.GITHUB_APP_ID = "98765";
+    process.env.GITHUB_APP_INSTALLATION_ID = "555123";
+    process.env.GITHUB_APP_PRIVATE_KEY = base64Pem;
+    process.env.GITHUB_TOKEN = "pat-should-not-be-used";
+    delete process.env.INTAKE_PULSE_SECRET;
+
+    let tokenCalls = 0;
+    const issueAuthHeaders: string[] = [];
+    globalThis.fetch = async (input, options) => {
+      const url = String(input);
+      const headers = new Headers(options?.headers);
+      if (url === "https://api.github.com/app/installations/555123/access_tokens") {
+        tokenCalls++;
+        expect(options?.method).toBe("POST");
+        expect(headers.get("X-GitHub-Api-Version")).toBe("2022-11-28");
+        const bearer = headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
+        const [h, p, s] = bearer.split(".");
+        expect(verify("RSA-SHA256", Buffer.from(`${h}.${p}`), publicKey, Buffer.from(s, "base64url"))).toBe(true);
+        expect(JSON.parse(String(options?.body))).toEqual({
+          repositories: ["living-xmas-cozy-cafe"],
+          permissions: { issues: "write" },
+        });
+        return Response.json(
+          { token: `ghs_token_${tokenCalls}`, expires_at: new Date(now + 3_600_000).toISOString() },
+          { status: 201 },
+        );
+      }
+      if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues") {
+        issueAuthHeaders.push(headers.get("Authorization") ?? "");
+        const body = JSON.parse(String(options?.body));
+        expect(body.labels).toEqual(["intake"]);
+        return Response.json({ ...issue, number: 200 + issueAuthHeaders.length }, { status: 201 });
+      }
+      return Response.json([]);
+    };
+
+    const firstRes = await submit({ prompt, authorName: "Cocoa", category: "cozy" }, "198.51.100.1");
+    expect(firstRes.status).toBe(200);
+    const firstReceipt = await firstRes.json();
+    expect(firstReceipt).toMatchObject({ mode: "created", number: 201, queued: true });
+    expect(tokenCalls).toBe(1);
+    expect(issueAuthHeaders).toEqual(["Bearer ghs_token_1"]);
+
+    // Still valid (>60s before expiry): reuses cached installation token
+    now += 3_530_000; // 70s before expiry
+    const secondRes = await submit({ prompt, authorName: "Cocoa", category: "cozy" }, "198.51.100.2");
+    const secondReceipt = await secondRes.json();
+    expect(secondReceipt).toMatchObject({ mode: "created", number: 202, queued: true });
+    expect(tokenCalls).toBe(1);
+    expect(issueAuthHeaders).toEqual(["Bearer ghs_token_1", "Bearer ghs_token_1"]);
+
+    // Advance 15s into the 60s refresh buffer (55s before expiry); secondReceipt.pulse is only 15s old
+    now += 15_000;
+    const thirdRes = await submit({ prompt, authorName: "Cocoa", category: "cozy" }, "198.51.100.3");
+    const thirdReceipt = await thirdRes.json();
+    expect(thirdReceipt).toMatchObject({ mode: "created", number: 203, queued: true });
+    expect(tokenCalls).toBe(2);
+    expect(issueAuthHeaders).toEqual(["Bearer ghs_token_1", "Bearer ghs_token_1", "Bearer ghs_token_2"]);
+
+    // Pulse signed before token rotation still verifies after rotation
+    expect(verifyPulse(secondReceipt.pulse)).toBeDefined();
+    const feedRes = await GET(new Request("http://localhost/api/github/feed", {
+      headers: { "x-intake-pulse": secondReceipt.pulse },
+    }));
+    expect(feedRes.status).toBe(200);
+
+    // Optional INTAKE_PULSE_SECRET overrides key derivation consistently
+    process.env.INTAKE_PULSE_SECRET = "stable-pulse-secret";
+    expect(verifyPulse(secondReceipt.pulse)).toBeUndefined();
+    const fourthRes = await submit({ prompt, authorName: "Cocoa", category: "cozy" }, "198.51.100.4");
+    const fourthReceipt = await fourthRes.json();
+    expect(verifyPulse(fourthReceipt.pulse)).toBeDefined();
+    delete process.env.INTAKE_PULSE_SECRET;
+
+    // 4. 401 on issue creation clears cached installation token so next request refreshes
+    let rejectNextIssue = true;
+    globalThis.fetch = async (input, options) => {
+      const url = String(input);
+      if (url.endsWith("/access_tokens")) {
+        tokenCalls++;
+        return Response.json(
+          { token: `ghs_token_${tokenCalls}`, expires_at: new Date(now + 3_600_000).toISOString() },
+          { status: 201 },
+        );
+      }
+      if (url.endsWith("/issues")) {
+        if (rejectNextIssue) {
+          rejectNextIssue = false;
+          return new Response(null, { status: 401 });
+        }
+        const headers = new Headers(options?.headers);
+        expect(headers.get("Authorization")).toBe(`Bearer ghs_token_${tokenCalls}`);
+        return Response.json({ ...issue, number: 205 }, { status: 201 });
+      }
+      return Response.json([]);
+    };
+    const revokedRes = await submit({ prompt }, "198.51.100.5");
+    expect((await revokedRes.json()).mode).toBe("prefill");
+    const recoveredRes = await submit({ prompt }, "198.51.100.6");
+    expect((await recoveredRes.json()).mode).toBe("created");
+    expect(tokenCalls).toBe(3);
+
+    // 5. Token exchange failure fails safely to prefill without attempting issue creation
+    let issueAttempted = false;
+    clearInstallationTokenCache();
+    globalThis.fetch = async input => {
+      if (String(input).endsWith("/issues")) issueAttempted = true;
+      return new Response(null, { status: 401 });
+    };
+    const exchangeFail = await submit({ prompt }, "198.51.100.7");
+    expect(exchangeFail.status).toBe(200);
+    expect((await exchangeFail.json()).mode).toBe("prefill");
+    expect(issueAttempted).toBe(false);
+
+    // 6. Partial / invalid App config fails safely to prefill with zero network calls
+    let anyFetch = false;
+    globalThis.fetch = async () => {
+      anyFetch = true;
+      return Response.json({});
+    };
+    for (const badEnv of [
+      { GITHUB_APP_ID: "98765", GITHUB_APP_INSTALLATION_ID: undefined, GITHUB_APP_PRIVATE_KEY: undefined },
+      { GITHUB_APP_ID: "98765", GITHUB_APP_INSTALLATION_ID: "123/../evil", GITHUB_APP_PRIVATE_KEY: pkcs1Pem },
+      { GITHUB_APP_ID: "98765", GITHUB_APP_INSTALLATION_ID: "555123", GITHUB_APP_PRIVATE_KEY: "corrupt-key" },
+      { GITHUB_APP_ID: "98765", GITHUB_APP_INSTALLATION_ID: "555123", GITHUB_APP_PRIVATE_KEY: ecPem },
+    ]) {
+      if (badEnv.GITHUB_APP_ID === undefined) delete process.env.GITHUB_APP_ID;
+      else process.env.GITHUB_APP_ID = badEnv.GITHUB_APP_ID;
+      if (badEnv.GITHUB_APP_INSTALLATION_ID === undefined) delete process.env.GITHUB_APP_INSTALLATION_ID;
+      else process.env.GITHUB_APP_INSTALLATION_ID = badEnv.GITHUB_APP_INSTALLATION_ID;
+      if (badEnv.GITHUB_APP_PRIVATE_KEY === undefined) delete process.env.GITHUB_APP_PRIVATE_KEY;
+      else process.env.GITHUB_APP_PRIVATE_KEY = badEnv.GITHUB_APP_PRIVATE_KEY;
+
+      const res = await submit({ prompt }, "198.51.100.8");
+      expect(res.status).toBe(200);
+      expect((await res.json()).mode).toBe("prefill");
+      now += 600_000;
+    }
+    expect(anyFetch).toBe(false);
+
+    // 7. When App env vars are absent, falls back to GITHUB_TOKEN, then prefill
+    delete process.env.GITHUB_APP_ID;
+    delete process.env.GITHUB_APP_INSTALLATION_ID;
+    delete process.env.GITHUB_APP_PRIVATE_KEY;
+    process.env.GITHUB_TOKEN = "fallback-pat";
+    globalThis.fetch = async (input, options) => {
+      expect(String(input)).toBe("https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues");
+      expect(new Headers(options?.headers).get("Authorization")).toBe("Bearer fallback-pat");
+      return Response.json({ ...issue, number: 210 }, { status: 201 });
+    };
+    const patRes = await submit({ prompt }, "198.51.100.9");
+    expect((await patRes.json())).toMatchObject({ mode: "created", number: 210 });
+
+    delete process.env.GITHUB_TOKEN;
+    const prefillRes = await submit({ prompt }, "198.51.100.10");
+    expect((await prefillRes.json()).mode).toBe("prefill");
+  } finally {
+    Date.now = originalNow;
+    feedCache.until = 0;
+    globalThis.fetch = originalFetch;
+    clearInstallationTokenCache();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 
