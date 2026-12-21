@@ -110,6 +110,11 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
+            onKeyDown={event => {
+              if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (!event.repeat) void submit();
+            }}
             value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
@@ -120,6 +125,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
           <MenuAction onClick={submit} disabled={sending || preparing || !validLength} className="mt-3 w-full"
+            aria-keyshortcuts="Meta+Enter Control+Enter"
             aria-describedby={image ? "image-notice" : undefined}
             title="Posts publicly on GitHub or gives you a draft to post from your account. No café name or ID. Snippets may appear on the Basement World Feed. Omit personal details.">
             {sending ? "Sending…" : "Send request to factory"}
