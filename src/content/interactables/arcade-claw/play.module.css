@@ -23,12 +23,15 @@
   border-top: 1px solid var(--hairline);
 }
 
-.shelf summary {
+.shelf button {
   cursor: pointer;
   padding: 10px 0 4px;
   font: 680 16px/1.3 var(--display);
   color: var(--berry);
 }
+
+.shelf button::before { content: "▸ "; }
+.shelf button[aria-expanded="true"]::before { content: "▾ "; }
 
 .shelf table {
   width: 100%;

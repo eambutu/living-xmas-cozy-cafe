@@ -46,6 +46,7 @@ function Play({ onClose }: InteractableOverlayProps) {
   const [phase, setPhase] = useState(crane.phase);
   const [showCamera, setShowCamera] = useState(false);
   const [ready, setReady] = useState(false);
+  const [showCollection, setShowCollection] = useState(false);
   const { playCoinBeep, playWoodTap } = useCozySfx();
   const { selfId } = useWorld();
   const emit = useEmitRoomEvent(slug);
@@ -138,23 +139,26 @@ function Play({ onClose }: InteractableOverlayProps) {
       <TouchPad input={input} focusTargetRef={scope} directionsDisabled={busy}
         actions={[{ id: "primary", mode: "tap", label: "Drop", disabled: busy }]} />
       <p className="menu-note text-center">Tap WASD or arrows to steer · Space to drop</p>
-      <details className={styles.shelf} onToggle={event => {
-        if (event.currentTarget.open) void shelf.refresh();
-      }}>
-        <summary>Collection · {shelf.loading ? "…" : Object.values(counts).filter(Boolean).length} / 4</summary>
-        <table>
-          <thead><tr><th>Plushie</th><th>This visit</th><th>Arcade</th></tr></thead>
-          <tbody>
-            {(Object.keys(names) as Prize[]).map(prize => (
-              <tr key={prize}>
-                <td>{names[prize]}</td><td>{visit[prize]}</td>
-                <td>{shelf.loading ? "…" : counts[prize]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="menu-note">The arcade saves everyone’s wins together.</p>
-      </details>
+      <div className={styles.shelf}>
+        <button type="button" aria-expanded={showCollection} onClick={() => {
+          if (!showCollection) void shelf.refresh();
+          setShowCollection(!showCollection);
+        }}>Collection · {shelf.loading ? "…" : Object.values(counts).filter(Boolean).length} / 4</button>
+        <div hidden={!showCollection}>
+          <table>
+            <thead><tr><th>Plushie</th><th>This visit</th><th>Arcade</th></tr></thead>
+            <tbody>
+              {(Object.keys(names) as Prize[]).map(prize => (
+                <tr key={prize}>
+                  <td>{names[prize]}</td><td>{visit[prize]}</td>
+                  <td>{shelf.loading ? "…" : counts[prize]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="menu-note">The arcade saves everyone’s wins together.</p>
+        </div>
+      </div>
       {shelf.saving && <p className="menu-note">Saving to the arcade…</p>}
       {unsaved.length > 0 ? (
         <button type="button" className="menu-key" disabled={shelf.saving} onClick={() => {
