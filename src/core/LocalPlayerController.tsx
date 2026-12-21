@@ -147,10 +147,10 @@ export function LocalPlayerController() {
     };
   }, [walkHint]);
   const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
-    onEmptyTap(event, action) {
-      if (localPlayer.current.seatId) return false;
+    floorSpot(event) {
+      if (localPlayer.current.seatId) return;
       const rect = gl.domElement.getBoundingClientRect();
-      if (!rect.width || !rect.height) return false;
+      if (!rect.width || !rect.height) return;
       pointerNdc.set(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
@@ -158,13 +158,12 @@ export function LocalPlayerController() {
       raycaster.setFromCamera(pointerNdc, camera);
       const floorY = activeRoom.spawnPosition[1];
       const hit = raycaster.intersectObjects(scene.children, true).find((item) => isSolidHit(item.object));
-      if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return false;
+      if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return;
       const spot: Vec3 = [hit.point.x, floorY, hit.point.z];
-      if (action === "walk") return walkToFloor(spot);
-      if (!canStand(spot, floor)) return false;
-      setWalkHint(spot);
-      return true;
+      if (canStand(spot, floor)) return spot;
     },
+    onHint: setWalkHint,
+    onWalk: walkToFloor,
     onRecenter() {
       if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;
     },

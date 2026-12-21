@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { MathUtils, Vector2 } from "three";
+import type { Vec3 } from "@/sdk/types";
 
 // The seated shot already fits the table and guest. Keep the lens between
 // roughly 44° for the room and 19° for the place setting (27° at rest).
@@ -19,7 +20,12 @@ export const propPresses = new WeakSet<PointerEvent>();
 export function useLookAround(
   disabled: boolean,
   canZoom: boolean,
-  handlers: { onEmptyTap: (event: PointerEvent, action: "hint" | "walk") => boolean; onRecenter: () => void },
+  handlers: {
+    floorSpot: (event: PointerEvent) => Vec3 | undefined;
+    onHint: (spot: Vec3) => void;
+    onWalk: (spot: Vec3) => boolean;
+    onRecenter: () => void;
+  },
 ) {
   const canvas = useThree((state) => state.gl.domElement);
   const surface = useThree((state) => state.events.connected);
@@ -42,7 +48,7 @@ export function useLookAround(
     let press: { origin: PointerEvent; current: PointerEvent } | undefined;
     let pinch: { first: PointerEvent; second: PointerEvent; distance: number; zoom: number } | undefined;
     let consumeClick = false;
-    let emptyTap: PointerEvent | undefined;
+    let emptyTap: { mouseSpot?: Vec3 } | undefined;
     let tapTimer: number | undefined;
     function clearTapTimer() {
       if (tapTimer !== undefined) {
@@ -158,15 +164,18 @@ export function useLookAround(
       const { origin } = press;
       press = undefined;
       if (origin.target !== canvas || propPresses.has(origin) || consumeClick || origin.button !== 0 || menuOpen()) return;
-      emptyTap = event;
-      if (origin.pointerType === "mouse") {
-        // Delay only the hint. Let the browser decide what counts as a double-click.
+      // Pick against the view at release, before the camera can move.
+      const spot = handlersRef.current.floorSpot(event);
+      emptyTap = { mouseSpot: origin.pointerType === "mouse" ? spot : undefined };
+      if (!spot) return;
+      if (emptyTap.mouseSpot) {
+        // Delay only the hint. Let the browser recognize double-clicks.
         tapTimer = window.setTimeout(() => {
           tapTimer = undefined;
-          if (!menuOpen()) handlersRef.current.onEmptyTap(event, "hint");
+          if (!menuOpen()) handlersRef.current.onHint(spot);
         }, 260);
       } else {
-        handlersRef.current.onEmptyTap(event, "walk");
+        handlersRef.current.onWalk(spot);
       }
     }
     function click(event: MouseEvent) {
@@ -177,7 +186,7 @@ export function useLookAround(
       clearTapTimer();
       if (!emptyTap || consumeClick || menuOpen()) return;
       event.preventDefault();
-      if (emptyTap.pointerType === "mouse" && handlersRef.current.onEmptyTap(emptyTap, "walk")) return;
+      if (emptyTap.mouseSpot && handlersRef.current.onWalk(emptyTap.mouseSpot)) return;
       pan.set(0, 0);
       zoom.current = 1;
       handlersRef.current.onRecenter();

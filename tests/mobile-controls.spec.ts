@@ -301,6 +301,10 @@ test.describe("desktop mouse double-click-to-walk", () => {
     await page.clock.fastForward(150);
     await page.clock.fastForward(150);
     await expect(hint).toBeVisible();
+    await page.clock.fastForward(100);
+    const projected = await project(page, other);
+    const box = (await hint.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - projected.x)).toBeLessThan(5);
 
     // Allow the trip to finish, clear, then fade over separate frames.
     for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(500);
