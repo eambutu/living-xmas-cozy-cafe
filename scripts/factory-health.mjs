@@ -730,6 +730,17 @@ export function renderHotspotIssue(report, repo = "eambutu/living-xmas-cozy-cafe
   ].join("\n");
 }
 
+function parseHotspotFilesMarker(body) {
+  const match = body?.match(/<!-- factory-health:hotspot-files:\s*([^>]*?)\s*-->/);
+  if (!match) return new Set();
+  return new Set(
+    match[1]
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+}
+
 export async function syncHotspotIssue(api, repo, report) {
   const hotspots = report?.hotspots;
   if (!hotspots?.sampleSufficient || !hotspots.flagged?.length) {
@@ -755,6 +766,29 @@ export async function syncHotspotIssue(api, repo, report) {
       reason: "already-covered",
       coveredBy: Object.fromEntries(coveredBy),
     };
+  }
+  if (!existing) {
+    const reportMs = Date.parse(report.generatedAt) || Date.now();
+    const closedCutoff = reportMs - hotspots.windowDays * day;
+    const closedBotIssues = (
+      await list(
+        api,
+        "issues?state=closed&creator=github-actions%5Bbot%5D&sort=updated",
+        null,
+        (i) => Date.parse(i.closed_at || i.updated_at) < closedCutoff,
+      )
+    ).filter((i) => !i.pull_request);
+    const recentlyClosed = closedBotIssues.find((i) => {
+      if (!["github-actions", "github-actions[bot]"].includes(i.user?.login)) return false;
+      if (!i.body?.includes(HOTSPOT_ISSUE_MARKER) && i.title !== HOTSPOT_ISSUE_TITLE) return false;
+      const closedMs = Date.parse(i.closed_at || i.updated_at);
+      if (!(closedMs >= closedCutoff)) return false;
+      const prevFiles = parseHotspotFilesMarker(i.body);
+      return uncovered.every((h) => prevFiles.has(sanitizeInline(h.file)));
+    });
+    if (recentlyClosed) {
+      return { action: "skipped", reason: "recently-closed", number: recentlyClosed.number };
+    }
   }
   const body = renderHotspotIssue(report, repo, coveredBy);
   if (existing) {

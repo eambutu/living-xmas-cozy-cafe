@@ -125,7 +125,7 @@ test("respects rolling windowDays and maxMergedPrs cap", () => {
 
   // Bulk churn caps flagged list at maxReportedFiles so GitHub issue bodies never overflow 65,536 chars
   const bulkFiles = Array.from({ length: 25 }, (_, i) => `src/bulk/file-${String(i).padStart(2, "0")}.ts`);
-  const bulkPulls = Array.from({ length: 10 }, (_, i) => mergedPr(300 + i, bulkFiles));
+  const bulkPulls = Array.from({ length: 10 }, (_, i) => mergedPr(300 + i, bulkFiles, hoursAgo(i + 1)));
   const bulkReport = health({ now, runs: [], pulls: bulkPulls });
   assert.equal(bulkReport.hotspots.flaggedTotal, 25);
   assert.equal(bulkReport.hotspots.flagged.length, 10);
@@ -271,13 +271,15 @@ test("syncHotspotIssue creates a single deduplicated issue, then updates it on r
   );
   const report = health({ now, runs: [], pulls });
   const openIssues = [];
+  const closedIssues = [];
   const calls = [];
   const api = async (path, method = "GET", body) => {
     calls.push({ path, method, body });
     if (path.startsWith("issues?state=open")) return [...openIssues];
+    if (path.startsWith("issues?state=closed")) return [...closedIssues];
     if (path === "issues" && method === "POST") {
       const created = {
-        number: 401,
+        number: 401 + closedIssues.length,
         title: body.title,
         body: body.body,
         labels: body.labels.map((name) => ({ name })),
@@ -313,6 +315,21 @@ test("syncHotspotIssue creates a single deduplicated issue, then updates it on r
   assert.equal(openIssues.length, 1);
   assert.equal(calls.filter((c) => c.method === "POST").length, 1);
   assert.equal(calls.filter((c) => c.method === "PATCH").length, 1);
+
+  // Closing the tracker suppresses re-filing for the same hotspot files within the rolling window
+  closedIssues.push({ ...openIssues.pop(), state: "closed", closed_at: hoursAgo(1) });
+  const afterClose = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", report);
+  assert.deepEqual(afterClose, { action: "skipped", reason: "recently-closed", number: 401 });
+  assert.equal(openIssues.length, 0);
+
+  // A new uncovered hotspot file still triggers a fresh issue even after closure
+  const newPulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 5 ? ["src/core/WorldCanvas.tsx", "party/room.ts"] : [`src/feature-${i}.ts`]),
+  );
+  const newReport = health({ now, runs: [], pulls: newPulls });
+  const afterNewHotspot = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", newReport);
+  assert.deepEqual(afterNewHotspot, { action: "created", number: 402 });
+  assert.equal(openIssues.length, 1);
 });
 
 test("respects already-open refactor issues and skips filing duplicates", async () => {
