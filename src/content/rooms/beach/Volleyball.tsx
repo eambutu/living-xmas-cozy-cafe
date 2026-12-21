@@ -257,9 +257,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       }
     }
 
-    const localX = livePos.current.x - anchorX;
+    // RoomPropTarget can still be rendering the last shot's anchor for one frame.
+    const anchor = ballMesh.current?.parent?.position;
+    if (!anchor) return;
+    const localX = livePos.current.x - anchor.x;
     const localY = livePos.current.y;
-    const localZ = livePos.current.z - anchorZ;
+    const localZ = livePos.current.z - anchor.z;
 
     ballMesh.current?.position.set(localX, localY, localZ);
 

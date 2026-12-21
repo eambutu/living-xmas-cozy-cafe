@@ -104,12 +104,24 @@ test("shared flight predicts first contact, flexes the net and settles without a
   expect(start.scale).not.toBe(1);
   expect(start.notes).toHaveLength(4); // hit and milestone
   echo();
+  // Simulate the prop registry still rendering the previous shot's anchor.
+  const anchor = await page.evaluate(() => {
+    const position = window.cafeScene.getObjectByName("volleyball")!.parent!.position;
+    const previous = position.toArray();
+    position.set(-1.8, 0, 0.3);
+    return previous;
+  });
   const arc = await frame(750);
+  await page.evaluate(position => {
+    window.cafeScene.getObjectByName("volleyball")!.parent!.position.fromArray(position);
+  }, anchor);
   expect(arc.spin).not.toBe(start.spin);
   expect(arc.size).toBeLessThan(start.size);
   expect(arc.trail && arc.ripple).toBe(true);
   expect(arc.texture).not.toBe(idle.texture);
   expect(arc.cheer).toBeNull();
+  expect(arc.ball[0]).toBeGreaterThan(1);
+  expect(arc.ball[2]).toBeCloseTo(0);
   expect(arc.notes).toEqual(start.notes);
   const t = (arc.ball[0] + 2) / 4;
   expect(arc.ball[1]).toBeCloseTo(1.05 + 5.76 * t - 4.2 * t ** 2);
