@@ -253,7 +253,7 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
     await button("Cancel").click();
   }
   const long = prompt.padEnd(280, "a");
-  await send("  /TRIAGE\u200b   " + long);
+  await send("  /TRIAGE\u200b   " + long.slice(0, 10) + "\u200b" + long.slice(10));
   await expect(dialog).toContainText(long);
   await expect(dialog).toContainText("Visitor: Guest · Category: cozy");
   await expect(dialog).toContainText("Public GitHub");

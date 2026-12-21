@@ -33,7 +33,7 @@ export function triageDraft(value: string) {
     if (text[0]?.toLowerCase() !== letter) return;
     text = text.slice(1);
   }
-  if (!text || /^[\s\p{Cf}]/u.test(text)) return text.replace(/^[\s\p{Cf}]+/u, "").trimEnd();
+  if (!text || /^[\s\p{Cf}]/u.test(text)) return text.replace(/\p{Cf}/gu, "").trim();
 }
 
 export function ChatField({ field, value, onChange, onFocus }: {
