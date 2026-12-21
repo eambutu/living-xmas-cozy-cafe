@@ -191,6 +191,24 @@ describe("triageIssueWithDuplicates", () => {
   const shippedFeatures = loadShippedContentCatalog();
   const catalog = { shippedFeatures };
 
+  it("keeps keyboard symptoms in bug triage", () => {
+    const { labels } = triageIssueWithDuplicates({
+      title: "[Bug]: Chat input", body: "Chat will ignore the next keypress.", existingLabels: ["bug"], catalog,
+    });
+    assert.ok(labels.includes("roadmap"));
+  });
+
+  it("recognizes shipped requests with the content form prefix", () => {
+    const result = triageIssueWithDuplicates({ title: "[Content]: Add a jukebox to the tavern", catalog });
+    assert.deepEqual(result.labels, ["duplicate"]);
+  });
+
+  it("holds retail ads for screening before roadmap labeling", () => {
+    for (const issue of [{ title: "Shop our winter sale today" }, { title: "Winter", body: "Shop our winter sale today" }]) {
+      assert.deepEqual(triageIssueWithDuplicates({ ...issue, catalog }).labels, ["intake"]);
+    }
+  });
+
   it("flags paraphrased shipped duplicates with duplicate and never queues roadmap/status:ready", () => {
     const result = triageIssueWithDuplicates({
       action: "opened",

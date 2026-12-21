@@ -73,7 +73,7 @@ export function screenVisitorText(value: unknown, min: number, max: number): Scr
   }
   if (variants.some(v => injection.test(v))) return { ok: false, reason: "prompt-injection" };
   if (variants.some(v => disclosure.test(v))) return { ok: false, reason: "secret-disclosure" };
-  if (variants.some(v => griefing.test(v))) return { ok: false, reason: "griefing" };
+  if (variants.some(v => griefing.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) return { ok: false, reason: "griefing" };
   return { ok: true, text };
 }
 
