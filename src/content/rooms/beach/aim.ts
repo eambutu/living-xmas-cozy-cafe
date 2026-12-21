@@ -98,7 +98,7 @@ export function findTeammate(
     for (const id of team) {
       if (id === self.id) continue;
       const mate = players[id];
-      if (mate && !mate.seatId && onCourt(mate)) return mate;
+      if (mate && !mate.seatId && onCourt(mate) && (mate.position[0] < NET_X) === selfWest) return mate;
     }
     return null;
   }
