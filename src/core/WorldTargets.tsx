@@ -188,6 +188,20 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
   );
 }
 
+function cameraMoved(a: Matrix4, b: Matrix4, pa: Matrix4, pb: Matrix4) {
+  const ae = a.elements;
+  const be = b.elements;
+  const dx = ae[12] - be[12];
+  const dy = ae[13] - be[13];
+  const dz = ae[14] - be[14];
+  if (dx * dx + dy * dy + dz * dz > 0.015 * 0.015) return true;
+  for (let i = 0; i < 11; i++) {
+    if (i !== 3 && i !== 7 && Math.abs(ae[i] - be[i]) > 0.0015) return true;
+  }
+  return Math.abs(pa.elements[0] - pb.elements[0]) > 0.002 ||
+    Math.abs(pa.elements[5] - pb.elements[5]) > 0.002;
+}
+
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
     targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
@@ -215,10 +229,16 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
 
   const lastView = useMemo(() => new Matrix4(), []);
   const lastProjection = useMemo(() => new Matrix4(), []);
+  const [cameraMoving, setCameraMoving] = useState(false);
   useFrame(({ camera, events }) => {
     if (paused) return;
     camera.updateMatrixWorld();
-    if (lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix)) return;
+    if (lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix)) {
+      setCameraMoving((moving) => moving ? false : moving);
+      return;
+    }
+    const moving = cameraMoved(lastView, camera.matrixWorld, lastProjection, camera.projectionMatrix);
+    setCameraMoving((prev) => prev === moving ? prev : moving);
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
     if (canvas.matches(":hover")) events.update?.();
@@ -305,7 +325,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
         {lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
             <PromptButton
-              autoFade={settled && !promoted}
+              autoFade={settled && !promoted && !cameraMoving}
               seatId={selfPlayer.seatId}
               label={target.label}
               type="button"

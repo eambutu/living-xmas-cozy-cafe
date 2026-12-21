@@ -85,6 +85,27 @@ test("idle prompts fade after seven seconds but keep the halo and E, and return 
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
 });
 
+test("standing up keeps the seat prompt clickable while the camera eases out", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.addInitScript(({ key }) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tavern", position: [4.25, 0, 0.85], seatId: "east-left", rotationY: 0,
+      name: "Maple", color: "#387779", hatColor: "#97435a", avatarId: "honey-bear",
+      heldItem: null, savedAt: Date.now(),
+    }));
+  }, { key: RELOAD_SNAPSHOT_KEY });
+  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.cafeCamera);
+
+  const stand = page.getByRole("button", { name: "Stand up" });
+  const eastRight = page.locator('[data-target="seat:east-right"]');
+  for (let round = 0; round < 2; round++) {
+    await stand.click();
+    await eastRight.click();
+    await expect(stand).toBeVisible();
+  }
+});
+
 test("a faded E prompt frees its space for the hovered candle without losing its action", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 450 });
   await page.clock.install();
