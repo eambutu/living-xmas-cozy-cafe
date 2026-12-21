@@ -148,7 +148,7 @@ test("scored flights use the server's first contact, even across a serve reset",
   const { errors, writes, frame, match } = await court(page);
   async function flight(x: number): Promise<BeachMatch> {
     const now = await page.evaluate(() => Date.now());
-    const ball = bumpFlight([-3.2, 0.95, 0], x, 0, now - 500, 5);
+    const ball = bumpFlight([-3.2, 0.95, 0], x, 3.15, now - 500, 5);
     return {
       ball, teams: { west: ["w"], east: ["e"] }, serving: "west", size: 1,
       score: { west: 0, east: 0 }, rotation: { west: 0, east: 0 },
@@ -158,7 +158,7 @@ test("scored flights use the server's first contact, even across a serve reset",
   }
   const legal = await flight(4);
   match(legal);
-  await expect.poll(async () => (await frame(16)).ring).toEqual([expect.closeTo(4), 0.032, 0]);
+  await expect.poll(async () => (await frame(16)).ring).toEqual([4, 0.032, 3.15]);
   expect((await frame(32)).notes).toHaveLength(4);
   match(finishPlay(legal, legal.deadline)!);
   await expect.poll(async () => (await frame(16)).ring).toBeNull();

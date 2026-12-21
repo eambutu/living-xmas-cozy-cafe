@@ -255,10 +255,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const ballMesh = useRef<THREE.Mesh>(null);
   const shadowMesh = useRef<THREE.Mesh>(null);
   const landing = useMemo(() => {
+    // Match scoring uses the full target, even beyond the free-play sand clamp.
+    if (match?.ball) return new THREE.Vector3(...match.ball.target);
     const position = new THREE.Vector3();
     sampleBallPosition(ball, ball.flightDuration, position);
     return position;
-  }, [ball]);
+  }, [ball, match?.ball]);
   const feedback = useRallyFeedback(ball, landing, ballMesh, net, match, serverNow);
 
   useEffect(() => {
