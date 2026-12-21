@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { GRAVITY, NET_X, paint, useCozySfx, usePainting, volleyContact, type BeachMatch } from "@sdk";
+import { GRAVITY, NET_X, isNetTapeGraze, netImpact, paint, useCozySfx, usePainting, volleyContact, type BeachMatch } from "@sdk";
 import type { VolleyballState } from "./Volleyball";
 
 const STEPS = 14;
@@ -109,7 +109,10 @@ export function useRallyFeedback(
 
   const { origin, velocity, flightDuration: duration, launchedAt, rally, hit = "bump" } = ball;
   const contact = match?.ball && rally ? volleyContact(ball) : null;
+  const impact = rally ? netImpact(ball) : null;
+  const tapeGraze = rally ? isNetTapeGraze(ball) : false;
   const reachesSand = !contact || (contact.reason !== "net" && contact.time === duration);
+  const outLanding = !!contact && contact.reason === "out" && contact.time === duration;
   const [x, y, z] = origin;
   const [vx, vy, vz] = velocity;
   const speed = Math.hypot(vx, vy, vz);
@@ -120,6 +123,7 @@ export function useRallyFeedback(
   const crossY = blockNet ? y : y + vy * crossing - 0.5 * GRAVITY * crossing ** 2;
   const nearNet = blockNet || (crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
     crossY >= 0.95 && crossY <= 3.5);
+  const netHitStrength = impact?.kind === "mesh" ? 1.65 : tapeGraze ? 1.35 : 1;
 
   // Reconstruct only this arc, even on a slow frame or a mid-air return.
   function drawRibbon(elapsed: number, camera: THREE.Camera) {
@@ -227,7 +231,7 @@ export function useRallyFeedback(
     const age = elapsed - crossing;
     const moving = animate && nearNet && age >= 0 && age < 0.62;
     if (net.current && (moving || flexed.current)) {
-      const force = moving ? Math.sign(vx) * 0.14 * (1 - age / 0.62) ** 2 : 0;
+      const force = moving ? Math.sign(vx) * 0.14 * netHitStrength * (1 - age / 0.62) ** 2 : 0;
       ripple(net.current, age, crossZ, force);
       flexed.current = moving;
     }
@@ -237,7 +241,7 @@ export function useRallyFeedback(
     <mesh name="landing-ring" ref={ring} position={[landing.x, 0.032, landing.z]}
       rotation={[-Math.PI / 2, 0, 0]} raycast={NO_PICK} visible={false}>
       <planeGeometry />
-      <meshBasicMaterial transparent map={marker} depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial transparent map={marker} color={outLanding ? "#ff8a73" : "#ffffff"} depthWrite={false} toneMapped={false} />
     </mesh>
     <mesh name="hit-trail" ref={ribbon} raycast={NO_PICK} frustumCulled={false} visible={false}>
       <planeGeometry args={[1, 1, STEPS, 1]} />

@@ -2,7 +2,9 @@ import { once } from "node:events";
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
-  contact, courtAction, finishPlay, serverId, leaveCourt, plushieShot, plushieTurn, returnAnchor, type BeachMatch, type Side,
+  bumpFlight, contact, courtAction, finishPlay, flightDurationFor, isLineCall, isNetTapeGraze,
+  leaveCourt, netImpact, nextServerId, plushieShot, plushieTurn, returnAnchor, serverId,
+  type BeachMatch, type Side,
 } from "../party/volleyball";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import { INITIAL_BALL } from "../src/content/rooms/beach/ball";
@@ -66,6 +68,73 @@ test("points resolve once at the first net, out or sand contact; a legal return 
   expect(end.point).toEqual({ side: "east", reason: "sand", rally: 2 });
   expect(finishPlay(end, returned.deadline)).toBe(end);
   expect(end.longest).toBe(2);
+});
+
+test("shared flight scales with distance; match calls distinguish line-in, out, antenna, net mesh, under-net and rotation", () => {
+  expect(flightDurationFor([-1, 1.2, 0], 3, 0, false)).toBeLessThan(flightDurationFor([-3.2, 1.2, 0], 5.8, 2.5, false));
+  expect(isLineCall([4, 0.24, 3.15])).toBe(true);
+  expect(isLineCall([4, 0.24, 0])).toBe(false);
+  expect(isLineCall([4, 0.24, 3.21])).toBe(false);
+
+  // Net mesh hit vs under-net pass vs antenna fault vs legal net-tape graze.
+  const meshShot = {
+    origin: [-1, 1.5, 0] as [number, number, number],
+    target: [3, 0.24, 0] as [number, number, number],
+    velocity: [4, 2.94, 0] as [number, number, number],
+    flightDuration: 1, launchedAt: 1000, rally: 1, lastSide: "east" as Side,
+  };
+  expect(netImpact(meshShot)?.kind).toBe("mesh");
+  expect(contact(meshShot)).toMatchObject({ side: "east", reason: "net", callKind: "net" });
+
+  const underShot = {
+    origin: [-1, 0.6, 0] as [number, number, number],
+    target: [3, 0.24, 0] as [number, number, number],
+    velocity: [4, 1.1, 0] as [number, number, number],
+    flightDuration: 1, launchedAt: 1000, rally: 1, lastSide: "east" as Side,
+  };
+  expect(netImpact(underShot)?.kind).toBe("under");
+  expect(contact(underShot)).toMatchObject({ side: "east", reason: "net", callKind: "under-net" });
+
+  const antennaShot = bumpFlight([-3.2, 1.2, 3.3], 4, 3.3, 1000, 1);
+  expect(netImpact(antennaShot)?.kind).toBe("antenna");
+  expect(contact(antennaShot)).toMatchObject({ side: "east", reason: "out", callKind: "antenna" });
+
+  // Legal net-tape graze clears NET_TOP within the 0.12m tape zone.
+  const tapeShot = {
+    origin: [-1, 1.5, 0] as [number, number, number],
+    target: [3, 0.24, 0] as [number, number, number],
+    velocity: [4, 4.16, 0] as [number, number, number],
+    flightDuration: 1, launchedAt: 1000, rally: 1, lastSide: "east" as Side,
+  };
+  expect(netImpact(tapeShot)).toBeNull();
+  expect(isNetTapeGraze(tapeShot)).toBe(true);
+  expect(contact(tapeShot)).toMatchObject({ side: "west", reason: "sand", callKind: "in" });
+
+  // 2v2 serve rotation tracks nextServerId, sideOut flag, and alternating service lanes.
+  const doubles = join(join(join(join(null, "west", "W1", 2), "west", "W2", 2), "east", "E1", 2), "east", "E2", 2);
+  expect(serverId(doubles)).toBe("W1");
+  expect(nextServerId(doubles, "west")).toBe("W2");
+  expect(nextServerId(doubles, "east")).toBe("E1");
+  expect(doubles.ball?.origin[2]).toBeLessThan(0);
+
+  const lineHit = hit(doubles, "W1", 4, 3.15, 2000);
+  const held = finishPlay(lineHit, lineHit.deadline)!;
+  expect(held.call).toMatchObject({ kind: "line-in", side: "west", sideOut: false });
+  expect(serverId(held)).toBe("W1");
+
+  const outHit = hit(held, "W1", 4, 3.4, 4000);
+  const rotatedEast = finishPlay(outHit, outHit.deadline)!;
+  expect(rotatedEast.call).toMatchObject({ kind: "out", side: "east", sideOut: true });
+  expect(serverId(rotatedEast)).toBe("E1");
+  expect(nextServerId(rotatedEast, "east")).toBe("E2");
+  expect(rotatedEast.ball?.origin[2]).toBeLessThan(0);
+
+  const eastFault = hit(rotatedEast, "E1", -2, 3.4, 6000);
+  const rotatedWest = finishPlay(eastFault, eastFault.deadline)!;
+  expect(rotatedWest.call).toMatchObject({ kind: "out", side: "west", sideOut: true });
+  expect(serverId(rotatedWest)).toBe("W2");
+  expect(nextServerId(rotatedWest, "west")).toBe("W1");
+  expect(rotatedWest.ball?.origin[2]).toBeGreaterThan(0);
 });
 
 test("2v2 match supports 3-hit same-side passes and net blocks that preserve the 3-hit count", () => {

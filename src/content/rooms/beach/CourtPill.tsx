@@ -3,12 +3,20 @@
 import { Html } from "@react-three/drei";
 import { useMemo, useState } from "react";
 import {
-  courtSide, serverId, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
-  plushieName, type BeachMatch, type CourtSide, type VolleyResult,
+  courtSide, nextServerId, serverId, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
+  plushieName, type BeachMatch, type CourtSide, type MatchCallKind, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
 
 const sides = { west: "West", east: "East" };
+const callLabels: Record<MatchCallKind, string> = {
+  in: "In",
+  "line-in": "Line in",
+  out: "Out",
+  antenna: "Antenna out",
+  net: "Net fault",
+  "under-net": "Under net",
+};
 const button = "cursor-pointer rounded-full px-2.5 py-2 hover:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
 const sheet = "mt-2 rounded-2xl border-2 border-[#cfad72] bg-[#fff3d7] p-3 text-[#432619] shadow-md";
 
@@ -52,8 +60,15 @@ export function CourtPill({ match, rally, children }: {
   const active = match?.ball;
   const mode = match?.size ?? size;
   const serving = match ? serverId(match) : "";
-  const serverName = plushieName(serving) ?? players[serving]?.name.slice(0, 12);
+  const playerLabel = (id: string | undefined) =>
+    !id ? "Guest" : id === selfId ? "You" : (plushieName(id) ?? players[id]?.name.slice(0, 12) ?? "Guest");
+  const serverName = playerLabel(serving);
+  const nextUp = match && match.size === 2 ? nextServerId(match, match.serving) : undefined;
   const point = match?.point;
+  const call = match?.call;
+  const callPrefix = call
+    ? `${callLabels[call.kind]}${call.sideOut ? (match?.size === 2 ? " · Rotate" : " · Side-out") : ""} · `
+    : point ? `+1 ${point.reason} · ` : "";
   const join = (side: CourtSide) => {
     emit("court", { action: "join", size: mode, side });
     setPanel(null);
@@ -84,10 +99,10 @@ export function CourtPill({ match, rally, children }: {
               {active ? `West ${match.score.west}  ·  ${match.score.east} East` : "Free play"} · Rally {rally}
             </div>
             {active && (
-              <div className="max-w-56 text-[#ffe0a7]">
+              <div className="max-w-72 text-[#ffe0a7]">
                 {match.winner ? sides[match.winner] + " wins! · Rematch soon" :
                   active.rally ? sides[active.lastSide] + " to return" :
-                  <>{point && `+1 ${point.reason} · `}{sides[match.serving]} serve: {serving === selfId ? "You" : serverName ?? "Guest"}</>}
+                  <>{callPrefix}{sides[match.serving]} serve: {serverName}{nextUp && nextUp !== serving ? ` · Next: ${playerLabel(nextUp)}` : ""}</>}
               </div>
             )}
             {team && match && (!active || standing !== team) && (

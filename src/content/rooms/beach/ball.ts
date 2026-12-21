@@ -1,7 +1,8 @@
 import { MathUtils, Vector3 } from "three";
 import {
   BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, BUMP_REACH,
-  GRAVITY, NET_X, beachMoveStart, blockFlight, type Vec3, type VolleyBall, type VolleyHit,
+  GRAVITY, NET_BOTTOM, NET_POLE_Z, NET_TOP, NET_X, beachMoveStart, blockFlight, netImpact,
+  type Vec3, type VolleyBall, type VolleyHit,
 } from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
@@ -10,6 +11,10 @@ export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS, BLOCK_NET_DIST }
 const { clamp } = MathUtils;
 export const BLOCK_WINDOW_MS = 650;
 export const BLOCK_COOLDOWN_MS = 950;
+const SAND_RESTITUTION_Y = 0.38;
+const SAND_BOUNCE_DRAG = 0.56;
+const MIN_BOUNCE_VY = 0.42;
+const SAND_ROLL_DECEL = 3.6;
 
 // Keep the entire ball inside the chalk, including both sand bounces.
 const courtX = (x: number) => clamp(x, BEACH_COURT.minX + BALL_RADIUS, BEACH_COURT.maxX - BALL_RADIUS);
@@ -106,12 +111,98 @@ export function launchBall(
   };
 }
 
+function sampleSandBounces(
+  startX: number, startZ: number, vx: number, vz: number, impactVy: number,
+  elapsedAfterLanding: number, out: Vector3, match: boolean,
+) {
+  let px = match ? startX : courtX(startX);
+  let pz = match ? startZ : courtZ(startZ);
+  let remaining = Math.max(0, elapsedAfterLanding);
+  let speed = impactVy;
+  let hvx = vx;
+  let hvz = vz;
+
+  for (let i = 0; i < 3; i++) {
+    speed *= SAND_RESTITUTION_Y;
+    hvx *= SAND_BOUNCE_DRAG;
+    hvz *= SAND_BOUNCE_DRAG;
+    if (speed < MIN_BOUNCE_VY) break;
+    const length = (2 * speed) / GRAVITY;
+    const dt = Math.min(remaining, length);
+    px = match ? px + hvx * dt : courtX(px + hvx * dt);
+    pz = match ? pz + hvz * dt : courtZ(pz + hvz * dt);
+    if (remaining < length) {
+      out.set(px, BALL_RADIUS + speed * remaining - 0.5 * GRAVITY * remaining * remaining, pz);
+      return { inAir: i === 0, settled: false, falling: i === 0 && speed < GRAVITY * remaining };
+    }
+    remaining -= length;
+  }
+
+  const hSpeed = Math.hypot(hvx, hvz);
+  if (hSpeed > 0.04) {
+    const rollTime = hSpeed / SAND_ROLL_DECEL;
+    const dt = Math.min(remaining, rollTime);
+    const dist = hSpeed * dt - 0.5 * SAND_ROLL_DECEL * dt * dt;
+    px = match ? px + (hvx / hSpeed) * dist : courtX(px + (hvx / hSpeed) * dist);
+    pz = match ? pz + (hvz / hSpeed) * dist : courtZ(pz + (hvz / hSpeed) * dist);
+    if (remaining < rollTime) {
+      out.set(px, BALL_RADIUS, pz);
+      return { inAir: false, settled: false, falling: false };
+    }
+  }
+
+  out.set(px, BALL_RADIUS, pz);
+  return { inAir: false, settled: true, falling: false };
+}
+
 export function sampleBallPosition(state: VolleyballState, elapsed: number, out: Vector3, match = false) {
   const { origin, velocity: [vx, vy, vz], flightDuration: duration } = state;
   if (duration <= 0.01) {
     out.set(origin[0], BALL_RADIUS, origin[2]);
     return { inAir: false, settled: true, falling: false };
   }
+
+  const impact = netImpact(state);
+  const netCeiling = match ? NET_TOP + BALL_RADIUS : NET_TOP - 0.05;
+  const hitsNetMesh = impact !== null &&
+    impact.position[1] <= netCeiling &&
+    impact.position[1] + BALL_RADIUS >= NET_BOTTOM &&
+    (impact.kind === "mesh" ||
+      (impact.kind === "antenna" && Math.abs(impact.position[2]) <= NET_POLE_Z));
+
+  if (hitsNetMesh && elapsed >= impact.time) {
+    const sideSign = vx > 0 ? -1 : 1;
+    const rx = NET_X + sideSign * (BALL_RADIUS + 0.03);
+    const ry = clamp(impact.position[1], BALL_RADIUS, 8);
+    const rz = match ? impact.position[2] : courtZ(impact.position[2]);
+    const rvx = -vx * 0.22;
+    const vyAtNet = vy - GRAVITY * impact.time;
+    const rvy = Math.min(vyAtNet * 0.25, 0.8);
+    const rvz = vz * 0.35;
+    const dropTime = (rvy + Math.sqrt(rvy * rvy + 2 * GRAVITY * Math.max(0, ry - BALL_RADIUS))) / GRAVITY;
+    const dt = elapsed - impact.time;
+    if (dt < dropTime) {
+      const dx = rx + rvx * dt;
+      const dz = rz + rvz * dt;
+      out.set(
+        match ? dx : courtX(dx),
+        clamp(ry + rvy * dt - 0.5 * GRAVITY * dt * dt, BALL_RADIUS, 8),
+        match ? dz : courtZ(dz),
+      );
+      return { inAir: true, settled: false, falling: rvy < GRAVITY * dt };
+    }
+    return sampleSandBounces(
+      rx + rvx * dropTime,
+      rz + rvz * dropTime,
+      rvx,
+      rvz,
+      Math.abs(rvy - GRAVITY * dropTime),
+      dt - dropTime,
+      out,
+      match,
+    );
+  }
+
   const t = clamp(elapsed, 0, duration);
   // Match shots can go wide; PartyServer awards the point at first contact.
   const rawX = origin[0] + vx * t;
@@ -123,24 +214,8 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
     return { inAir: true, settled: false, falling: vy < GRAVITY * t };
   }
 
-  // Two damped bounces. Sampling past both gives the same anchor as the final frame.
-  out.set(x, BALL_RADIUS, z);
-  if (match) return { inAir: false, settled: true, falling: false };
-  let remaining = elapsed - duration;
-  let speed = Math.abs(vy - GRAVITY * duration);
-  for (let i = 0; i < 2; i++) {
-    speed *= 0.36;
-    const length = 2 * speed / GRAVITY;
-    const travel = Math.min(remaining, length) * (i === 0 ? 0.18 : 0.08);
-    out.x = courtX(out.x + vx * travel);
-    out.z = courtZ(out.z + vz * travel);
-    if (remaining < length) {
-      out.y += speed * remaining - 0.5 * GRAVITY * remaining * remaining;
-      return { inAir: i === 0, settled: false, falling: i === 0 && speed < GRAVITY * remaining };
-    }
-    remaining -= length;
-  }
-  return { inAir: false, settled: true, falling: false };
+  // Soft beach sand bounces with horizontal drag followed by rolling deceleration.
+  return sampleSandBounces(x, z, vx, vz, Math.abs(vy - GRAVITY * duration), elapsed - duration, out, match);
 }
 
 export function canBlockBall(
