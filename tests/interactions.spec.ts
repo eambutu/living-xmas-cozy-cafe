@@ -357,7 +357,7 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
       if (Math.abs(next - prev) < 0.005) return next;
       prev = next;
     }
-    return prev;
+    throw new Error(`Player still moving after 15 frames at x=${prev}`);
   });
   await page.keyboard.down("a");
   await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.8, undefined, { timeout: 15_000 });
