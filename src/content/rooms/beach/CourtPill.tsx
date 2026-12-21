@@ -3,7 +3,7 @@
 import { Html } from "@react-three/drei";
 import { useMemo, useRef, useState } from "react";
 import {
-  courtSide, nextServerId, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
+  courtSide, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
   plushieName, type BeachMatch, type CourtSide, type MatchCallKind, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
@@ -66,7 +66,6 @@ export function CourtPill({ match, rally, canHit, onAction }: {
   const playerLabel = (id: string | undefined) =>
     !id ? "Guest" : id === selfId ? "You" : (plushieName(id) ?? players[id]?.name.slice(0, 12) ?? "Guest");
   const serverName = playerLabel(serving);
-  const nextUp = match && match.size === 2 ? nextServerId(match, match.serving) : undefined;
   const point = match?.point;
   const call = match?.call;
   const callPrefix = call
@@ -114,7 +113,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
                 <div className="max-w-72 text-[#ffe0a7]">
                   {match.winner ? sides[match.winner] + " wins! · Rematch soon" :
                     active.rally ? sides[active.lastSide] + " to return" :
-                    <>{callPrefix}{sides[match.serving]} serve: {serverName}{nextUp && nextUp !== serving ? ` · Next: ${playerLabel(nextUp)}` : ""}</>}
+                    <>{callPrefix}{sides[match.serving]} serve: {serverName}</>}
                 </div>
               )}
               {team && match && (!active || standing !== team) && (
