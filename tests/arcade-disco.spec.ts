@@ -159,6 +159,10 @@ test("two guests dance together and share songs but not listening or Tavern sett
     await waitForParty(page, "tavern", 30_000);
     await expect(page.getByRole("group", { name: "Now playing in the room" })).toHaveCount(0);
     await expect(other.getByRole("button", { name: /Jingle Bells/, pressed: true })).toBeVisible();
+    await openRooms(page);
+    await page.getByRole("button", { name: "Backroom Arcade" }).click();
+    await waitForParty(page, "arcade", 30_000);
+    await expect(page.getByRole("button", { name: "Unmute arcade music" })).toBeVisible();
   } finally {
     await other.close();
     await worker.stop();

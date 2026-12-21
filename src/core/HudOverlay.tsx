@@ -161,8 +161,10 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
 }
 
 function NowPlaying() {
-  const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
+  const { setActiveInteractableSlug, setActivePortalPrompt, selfId, roomState } = useWorldContext();
   const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco } = useVinyl();
+  const awaitingSong = disco && selfId === "local-guest" && !roomState["arcade-disco"]?.song && !listening;
+  const title = awaitingSong ? "Arcade Disco" : record.title;
   const percent = Math.round(musicVolume * 100);
   // YouTube's native controls can pause the local video independently.
   const caption = source === "youtube" ? "Room platter" : "Now playing";
@@ -175,8 +177,8 @@ function NowPlaying() {
     >
       <button
         type="button"
-        title={record.title}
-        aria-label={`Open ${disco ? "Arcade Disco" : "Vinyl Record Player"} · ${record.title}`}
+        title={title}
+        aria-label={awaitingSong ? "Open Arcade Disco" : `Open ${disco ? "Arcade Disco" : "Vinyl Record Player"} · ${title}`}
         onClick={() => {
           setActivePortalPrompt(null);
           setActiveInteractableSlug(disco ? "arcade-disco" : "record-player");
@@ -193,7 +195,7 @@ function NowPlaying() {
           <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
             {listening ? caption : "Muted"} · {percent}%
           </span>
-          <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
+          <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{title}</span>
         </span>
       </button>
       <button

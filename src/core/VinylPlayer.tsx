@@ -50,6 +50,12 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   const [musicVolume, setMusicVolume] = useState(readMusicVolume);
   const [unlocked, setUnlocked] = useState(false);
 
+  // A new visit starts silently, even before the room sends its song.
+  const inDisco = !!disco;
+  useEffect(() => {
+    if (!inDisco) setDiscoMuted(true);
+  }, [inDisco]);
+
   useEffect(() => {
     try {
       localStorage.setItem(volumeKey, String(musicVolume));
