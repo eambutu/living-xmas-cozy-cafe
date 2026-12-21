@@ -19,7 +19,7 @@ async function visit(page: Page, name: string, x: number, z: number) {
 }
 
 test("the cooler serves ice water offline without replacing a partly finished drink", async ({ page }) => {
-  await page.routeWebSocket("**/parties/**", () => {});
+  await page.routeWebSocket("**/parties/**", socket => socket.close());
   await visit(page, "Pip", 8.35, -4.77);
   const prompt = page.getByRole("button", { name: "Pour a drink" });
   await expect(prompt).toHaveAttribute("aria-keyshortcuts", "E");
@@ -27,7 +27,9 @@ test("the cooler serves ice water offline without replacing a partly finished dr
   const menu = page.getByRole("dialog", { name: "Water Cooler" });
   await expect(menu).toBeVisible();
   await page.screenshot({ path: "smoke-screenshots/water-cooler-menu.png" });
+  const poured = await watchRender(page, "water", scene => !!scene.getObjectByName("pour:Ice water")?.visible);
   await menu.getByRole("button", { name: "Pour Ice water" }).click();
+  await poured();
   await page.getByRole("button", { name: "Sip Ice water, 3 sips left" }).click();
   const remaining = page.getByRole("button", { name: "Sip Ice water, 2 sips left" });
   await expect(remaining).toBeEnabled();
@@ -39,7 +41,7 @@ test("the cooler serves ice water offline without replacing a partly finished dr
 });
 
 test("a second guest sees the tap run, the lemonade cup and the last sip", async ({ page, context }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },

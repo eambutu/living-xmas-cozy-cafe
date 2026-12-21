@@ -6,13 +6,15 @@ import type { Group, Mesh } from "three";
 import {
   defineInteractable, MenuAction, MenuRule, MenuSheet, Scenery, useCozySfx,
   useEmitRoomEvent, useRoomEvent, useWorld,
-  type InteractableOverlayProps, type Model,
+  type InteractableOverlayProps, type Model, type Vec3,
 } from "@sdk";
 
 const cream = "#fff3d7";
 const brass = "#ddaa58";
 const lagoon = "#248698";
 const angle = 0.35;
+const position: Vec3 = [7.07, 0, -5.73];
+const interactionRadius = 1.65;
 
 function drink(name: string, color: string, x: number) {
   const Component = memo(function Cup({ remaining }: { remaining: number }) {
@@ -57,11 +59,16 @@ function cooler(m: Model) {
 }
 
 function Pour({ slug, tap }: { slug: string; tap: typeof drinks[number] }) {
+  const { players } = useWorld();
   const start = useRef<number | null>(null);
   const flow = useRef<Group>(null!);
   const surface = useRef<Mesh>(null!);
-  useRoomEvent(slug, "pour", name => {
-    if (name === tap.name) start.current = performance.now();
+  useRoomEvent(slug, "pour", (name, { senderId }) => {
+    if (name !== tap.name || start.current !== null) return;
+    const from = players[senderId]?.position;
+    if (!from) return;
+    const distance = Math.hypot(from[0] - position[0], from[1] - position[1], from[2] - position[2]);
+    if (distance <= interactionRadius) start.current = performance.now();
   });
   useFrame(() => {
     if (start.current === null) return;
@@ -118,9 +125,9 @@ export default defineInteractable({
   title: "Water Cooler",
   promptLabel: "Pour a drink",
   hint: "Help yourself to ice water or lemonade beside the east bench.",
-  position: [7.07, 0, -5.73],
+  position,
   colliders: [{ x: 0, z: 0, width: 0.68, depth: 0.46, rotationY: angle }],
-  interactionRadius: 1.65,
+  interactionRadius,
   cue: { anchor: [0, 2.02, 0], radii: [0.58, 0.51] },
   consumables: drinks,
   Component: ({ slug }) => (
