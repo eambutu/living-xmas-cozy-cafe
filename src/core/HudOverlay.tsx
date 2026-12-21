@@ -5,6 +5,7 @@ import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { WelcomeCard } from "./WelcomeCard";
+import { GuestGuide, ThingsToTry } from "./GuestGuide";
 import { ChatField, ChatText, triageDraft } from "./Mentions";
 import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
@@ -192,6 +193,10 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               </button>
             ))}
           </nav>
+          <ThingsToTry onReplay={() => {
+            setOpen(false);
+            trigger.current?.focus();
+          }} />
           <div>
             <MenuRule>Ambience</MenuRule>
             <WorldTime time={time} select={select} />
@@ -406,6 +411,9 @@ function GuestHud(props: StyleControl) {
         <CharacterPicker compact={spinning} />
       </div>
 
+      {!overlayOpen && !participantsOpen && !followingGuest && !recoveringServing && !updateNotice && (
+        <GuestGuide />
+      )}
       {toast && (
         <div role="status" className="absolute top-20 z-30 max-w-[90vw] justify-self-center rounded-full border border-[#f4d29a] bg-[#325545] px-4 py-2 text-sm font-bold text-[#fff5df] shadow-lg">
           {toast}

@@ -15,6 +15,7 @@ interface Stride {
 }
 
 export interface Passage {
+  throughDoor: boolean;
   from: RoomDefinition;
   to: RoomDefinition;
   delay: number;
@@ -59,7 +60,7 @@ export function useRoomTransition(
     }
     step.current = null;
     committed.current = false;
-    setPassage({ from: room, to, delay: standMs + (approach.current ? 250 : 0) });
+    setPassage({ from: room, to, throughDoor: !!portal, delay: standMs + (approach.current ? 250 : 0) });
     return true;
   }, [room, floor, player]);
 

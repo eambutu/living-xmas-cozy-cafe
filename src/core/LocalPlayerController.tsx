@@ -91,7 +91,7 @@ function isSolidHit(object: THREE.Object3D) {
 export function LocalPlayerController() {
   const {
     activeRoom, rooms, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, sit, stand, standForFollow,
-    driveTransition, cancelTransition,
+    driveTransition, cancelTransition, tutorial,
     activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact, walkToFloor, players,
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
@@ -209,6 +209,7 @@ export function LocalPlayerController() {
   function advance(route: Vec3[], dt: number) {
     const { position } = localPlayer.current;
     const next = followRoute(position, route, MOVE_SPEED * dt, floor);
+    if (!followingGuest && (next[0] !== position[0] || next[2] !== position[2])) tutorial.complete("move");
     moveLocalPlayer(next, Math.atan2(next[0] - position[0], next[2] - position[2]));
     wasWalking.current = true;
   }
@@ -479,7 +480,9 @@ export function LocalPlayerController() {
     if (velocity.lengthSq() > 0) {
       const next = walk(player.position, velocity.x * dt, velocity.y * dt, floor);
       const angle = steering ? Math.atan2(dx, dz) : player.rotationY;
-      if (next[0] !== player.position[0] || next[2] !== player.position[2] || angle !== player.rotationY) {
+      const moved = next[0] !== player.position[0] || next[2] !== player.position[2];
+      if (steering && moved) tutorial.complete("move");
+      if (moved || angle !== player.rotationY) {
         moveLocalPlayer(next, angle);
         wasWalking.current = true;
       }

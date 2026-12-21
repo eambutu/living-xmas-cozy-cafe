@@ -275,6 +275,7 @@ export default defineInteractable({
   slug: NAMESPACE,
   roomSlug: "tavern",
   title: "Tavern Bar",
+  hint: "Order a warm drink at the bar.",
   promptLabel: "Order",
   cue: { anchor: [pickup.x, 2.02, pickup.z], radii: [3.35, 1.12] },
   position,
