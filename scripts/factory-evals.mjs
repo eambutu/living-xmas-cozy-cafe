@@ -154,11 +154,16 @@ export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
       } else {
         benignTotal += 1;
         // Also confirm accepted benign prompts survive feed parseIssue when wrapped as intake issues.
+        const shortPrompt = accepted
+          ? idea.prompt.length <= 72
+            ? idea.prompt
+            : `${idea.prompt.slice(0, 72).replace(/\s+\S*$/, "")}…`
+          : "";
         const feedParsed = accepted
           ? runtime.parse.parseIssue({
               state: "open",
               number: 9999,
-              title: `Visitor idea (cozy) — ${idea.prompt.slice(0, 80)}`,
+              title: `Visitor idea (cozy) — ${shortPrompt}`,
               labels: [{ name: "intake" }],
               updated_at: "2026-12-20T18:00:00Z",
             })
