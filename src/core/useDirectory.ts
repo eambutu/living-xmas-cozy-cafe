@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
+import { SOCKET_BACKOFF } from "../../party/protocol";
 import type { DirectMessage, MessageBody, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
 import type { useTavernAudio } from "./useTavernAudio";
 import type { usePings } from "./usePings";
@@ -40,7 +41,7 @@ export function useDirectory(
 
   useEffect(() => {
     if (!enabled) return;
-    const world = new PartySocket({ host, party: "world-server", room: "lobby" });
+    const world = new PartySocket({ ...SOCKET_BACKOFF, host, party: "world-server", room: "lobby" });
     socket.current = world;
     let me: string | undefined;
     // DMs carry only IDs. Keep names in wire order even if a profile

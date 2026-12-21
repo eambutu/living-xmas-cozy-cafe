@@ -112,3 +112,19 @@ test("the light switch doesn't count toward its room's key quota", async () => {
   expect(updated).not.toContain("k32");
   guest.socket.close();
 });
+
+test("only the guest adding firewood gets credit for the accepted log", async () => {
+  const guest = await open("tavern");
+  const observer = await open("tavern");
+  try {
+    guest.send({ type: "join", name: "Jun", color: "#387779", hatColor: "#97435a", position: [0, 0, 3], rotationY: 0 } as ClientMessage);
+    guest.send({ type: "stoke" });
+    guest.send({ type: "stoke" });
+    const logs = (client: typeof guest) => client.messages.filter(m => m.type === "hearth_stoked");
+    await expect.poll(() => logs(guest)).toEqual([{ type: "hearth_stoked", hearth: expect.any(Object), byYou: true }]);
+    await expect.poll(() => logs(observer)).toEqual([{ type: "hearth_stoked", hearth: logs(guest)[0].hearth }]);
+  } finally {
+    guest.socket.close();
+    observer.socket.close();
+  }
+});

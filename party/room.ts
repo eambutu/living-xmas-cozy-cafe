@@ -6,6 +6,7 @@ import { atWorkstation, baristaOnDuty, changeBarista, type BaristaClaim } from "
 import { newStride, stride, type Stride } from "./movement";
 import {
   Server,
+  getServerByName,
   routePartykitRequest,
   type Connection,
   type WSMessage,
@@ -215,11 +216,46 @@ interface WorldState {
   token?: string;
   checking?: string;
   pending?: WorldTicket;
+  guest?: WorldGuest;
+  following?: string;
+  closeAt?: number;
 }
 type WorldConnection = Connection<WorldState>;
-type RoomConnection = Connection<{ token: string }>;
+interface Inventory {
+  settings: ReturnType<typeof initialSettings>;
+  departed: Map<string, { item: string; portionsLeft?: number }>;
+}
+
+interface RoomState {
+  token?: string;
+  player?: PlayerState;
+  carried?: boolean;
+  seen: number;
+  readyAt?: number;
+  returnAt?: number;
+}
+type RoomConnection = Connection<RoomState>;
+
+const heartbeat = () => new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}');
 
 export class WorldServer extends Server<Env> {
+  static options = { hibernate: true };
+
+  async onStart() {
+    this.ctx.setWebSocketAutoResponse(heartbeat());
+    this.alarmAt = await this.ctx.storage.getAlarm() ?? undefined;
+    for (const socket of this.getConnections<WorldState>()) {
+      const state = socket.state;
+      // Unverified and in-flight tickets never become directory entries.
+      if (!state?.token || !state.guest) continue;
+      this.guests.set(state.id, state.guest);
+      this.sockets.set(state.id, socket);
+      this.dmLimits.set(state.id, { sendAt: 0, inboxAt: 0 });
+      if (state.following) this.following.set(state.id, state.following);
+    }
+    return this.expireSwitches();
+  }
+
   private guests = new Map<string, WorldGuest>();
   private sockets = new Map<string, WorldConnection>();
   private nextTapAt = new Map<string, number>();
@@ -235,14 +271,24 @@ export class WorldServer extends Server<Env> {
   }
 
   onClose(socket: WorldConnection) {
+    const deadline = socket.state?.closeAt;
+    this.removeGuest(socket);
+    if (deadline) return this.expireSwitches();
+  }
+
+  private removeGuest(socket: WorldConnection) {
     const id = socket.state?.id;
-    if (!id || !this.sockets.delete(id)) return;
+    if (!id) return;
+    // The hibernating iterator omits the closing socket on a cold close.
+    const state = socket.state;
+    if (!this.sockets.delete(id) && !state?.guest) return;
+    socket.setState(null);
     this.dmLimits.delete(id);
     this.nextFollowAt.delete(id);
     this.nextTapAt.delete("send:" + id);
     this.nextTapAt.delete("receive:" + id);
-    const departing = this.guests.get(id);
-    const followed = this.following.get(id);
+    const departing = state?.guest;
+    const followed = state?.following;
     this.following.delete(id);
     if (followed) {
       const target = this.sockets.get(followed);
@@ -253,7 +299,10 @@ export class WorldServer extends Server<Env> {
       }
     }
     for (const [followerId, targetId] of this.following) {
-      if (targetId === id) this.following.delete(followerId);
+      if (targetId !== id) continue;
+      this.following.delete(followerId);
+      const follower = this.sockets.get(followerId);
+      if (follower?.state) follower.setState({ ...follower.state, following: undefined });
     }
     this.guests.delete(id);
     this.publish({ type: "left", id });
@@ -263,28 +312,45 @@ export class WorldServer extends Server<Env> {
     this.onClose(socket);
   }
 
-  roomClosed(token: string, switching: boolean) {
-    // Only deliberate doorway transitions get a short handoff window. A
-    // validated destination replaces the token and keeps the same thread.
-    if (switching) {
-      setTimeout(() => this.roomClosed(token, false), ROOM_JOIN_TIMEOUT_MS);
-      return;
+  private alarmAt?: number;
+
+  private expireSwitches() {
+    let next = Infinity;
+    for (const socket of this.sockets.values()) {
+      const deadline = socket.state?.closeAt;
+      if (!deadline) continue;
+      if (deadline <= Date.now()) {
+        this.removeGuest(socket);
+        socket.close(4003, "Room connection ended");
+      } else next = Math.min(next, deadline);
     }
+    if (next === (this.alarmAt ?? Infinity)) return;
+    this.alarmAt = Number.isFinite(next) ? next : undefined;
+    return this.alarmAt ? this.ctx.storage.setAlarm(this.alarmAt) : this.ctx.storage.deleteAlarm();
+  }
+
+  onAlarm() {
+    this.alarmAt = undefined;
+    return this.expireSwitches();
+  }
+
+  roomClosed(token: string, switching: boolean) {
     for (const socket of this.getConnections<WorldState>()) {
       const state = socket.state;
       if (state?.token === token) {
-        this.onClose(socket);
-        socket.close(4003, "Room connection ended");
+        // A verified destination replaces the token and cancels this deadline.
+        socket.setState({ ...state, closeAt: Date.now() + (switching ? ROOM_JOIN_TIMEOUT_MS : 0) });
       } else if (state?.checking === token) {
         socket.setState({ ...state, revision: state.revision + 1, checking: undefined });
       }
     }
+    return this.expireSwitches();
   }
 
   private async syncProfile(socket: WorldConnection, ticket: WorldTicket) {
     const { roomSlug, playerId, token } = ticket;
     if (typeof roomSlug !== "string" || !KNOWN_ROOMS.has(roomSlug) ||
-        typeof playerId !== "string" || typeof token !== "string" || token.length !== 36) return;
+        typeof playerId !== "string" || !KEY_RE.test(playerId) || typeof token !== "string" || token.length !== 36) return;
     // Coalesce rapid appearance changes without dropping the final edit.
     const now = Date.now();
     const state = socket.state;
@@ -296,15 +362,15 @@ export class WorldServer extends Server<Env> {
           }
         }, state.nextSync - now);
       }
-      socket.setState({ ...state, pending: ticket });
+      socket.setState({ ...state, pending: { type: "presence", playerId, roomSlug, token } });
       return;
     }
     // Only the room can vouch for a player. A later room switch or close
     // supersedes a lookup that's still in flight.
     const id = state?.id ?? crypto.randomUUID();
     const revision = (state?.revision ?? 0) + 1;
-    socket.setState({ id, revision, nextSync: now + 300, token: state?.token, checking: token });
-    const room = this.env.CozyRoomServer.getByName(roomSlug);
+    socket.setState({ ...state, id, revision, nextSync: now + 300, pending: undefined, checking: token });
+    const room = await getServerByName(this.env.CozyRoomServer, roomSlug);
     const profile = await room.worldProfile(playerId, token);
     if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
     // Claim the verified room connection atomically after the RPC. Two
@@ -315,8 +381,11 @@ export class WorldServer extends Server<Env> {
         return;
       }
     }
-    socket.setState({ ...socket.state, token, checking: undefined });
     const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
+    const current = socket.state;
+    socket.setState({ ...current, token, guest, checking: undefined,
+      closeAt: current.token === token ? current.closeAt : undefined });
+    if (current.closeAt && current.token !== token) void this.expireSwitches();
     const existing = this.guests.get(id);
     if (existing && JSON.stringify(existing) === JSON.stringify(guest)) return;
     this.guests.set(id, guest);
@@ -363,6 +432,8 @@ export class WorldServer extends Server<Env> {
       if (now < (this.nextFollowAt.get(senderId) ?? 0)) return;
       this.nextFollowAt.set(senderId, now + FOLLOW_COOLDOWN_MS);
     }
+    const socket = this.sockets.get(senderId);
+    if (socket?.state) socket.setState({ ...socket.state, following: targetId ?? undefined });
     if (previous) {
       const oldTarget = this.sockets.get(previous);
       if (oldTarget?.readyState === WebSocket.OPEN) {
@@ -425,9 +496,11 @@ export class WorldServer extends Server<Env> {
 }
 
 export class CozyRoomServer extends Server<Env> {
+  static options = { hibernate: true };
+
   private hearth = initialHearth();
   private candles = initialCandles;
-  private lighterReturn?: ReturnType<typeof setTimeout>;
+  private lighterReturn?: number;
   private cooldowns = new Map<string, number>();
   private settings = initialSettings();
   private players = new Map<string, PlayerState>();
@@ -435,13 +508,13 @@ export class CozyRoomServer extends Server<Env> {
   private connectionTokens = new Map<string, string>();
   private nextSweepAt = 0;
   private barista: string | null = null;
-  private prep = new Map<string, ReturnType<typeof setTimeout>>();
+  private prep = new Map<string, number>();
   private strides = new Map<string, Stride & { timer?: ReturnType<typeof setTimeout> }>();
   // Recipes a guest brought from another room or an earlier page. They can
   // still be finished, but never set down into this room's shared pool.
   private carried = new Set<string>();
   // Served recipes of recently dropped sockets, restored when they rejoin.
-  private departed = new Map<string, { item: string; portionsLeft?: number }>();
+  private departed: Inventory["departed"] = new Map();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
   private nextEmoteAt = new Map<string, number>();
@@ -456,11 +529,46 @@ export class CozyRoomServer extends Server<Env> {
     pendingRelay?: { timer: ReturnType<typeof setTimeout>; echo: boolean };
   }>();
 
+  // PartyServer serializes state at setState, not when a nested player mutates.
+  private checkpoint(id: string) {
+    const conn = this.getConnection<RoomState>(id);
+    if (!conn || conn.readyState !== WebSocket.OPEN) return;
+    conn.setState({
+      token: this.connectionTokens.get(id), seen: this.lastSeen.get(id) ?? Date.now(),
+      player: this.players.get(id), carried: this.carried.has(id),
+      readyAt: this.prep.get(id), returnAt: this.candles.holder === id ? this.lighterReturn : undefined,
+    });
+  }
+
+  private restore(conn: RoomConnection) {
+    const state = conn.state;
+    if (!state) return;
+    this.lastSeen.set(conn.id, state.seen);
+    if (!state.player || !state.token) return;
+    const [x, y, z] = state.player.position;
+    this.players.set(conn.id, { ...state.player, position: [x, y, z] });
+    this.connectionTokens.set(conn.id, state.token);
+    if (state.carried) this.carried.add(conn.id);
+    if (state.player.role === "bartender") this.barista = conn.id;
+    if (state.readyAt) this.prep.set(conn.id, state.readyAt);
+    if (state.returnAt) {
+      this.candles = { ...this.candles, holder: conn.id };
+      this.lighterReturn = state.returnAt;
+    }
+  }
+
+  private saveInventory() {
+    if (this.name !== "tavern") return;
+    return this.ctx.storage.put("inventory", { settings: this.settings, departed: this.departed });
+  }
+
   private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
   }
 
   private broadcastMessage(msg: ServerMessage, exclude?: string[]) {
+    if (msg.type === "player_updated" || msg.type === "player_joined") this.checkpoint(msg.player.id);
+    if (msg.type === "look") this.checkpoint(msg.id);
     this.broadcast(JSON.stringify(msg), exclude);
   }
 
@@ -490,6 +598,19 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   async onStart(): Promise<void> {
+    this.ctx.setWebSocketAutoResponse(heartbeat());
+    this.alarmAt = await this.ctx.storage.getAlarm() ?? undefined;
+    if (this.name === "tavern") {
+      const inventory = await this.ctx.storage.get<Inventory>("inventory");
+      if (inventory) {
+        this.settings = inventory.settings;
+        this.departed = inventory.departed;
+      }
+      const out = await this.ctx.storage.get<typeof this.candles.out>("unlit");
+      if (out) this.candles = { holder: null, out };
+    }
+    for (const conn of this.getConnections<RoomState>()) this.restore(conn);
+    this.finishDueActions();
     if (this.name === "tavern") {
       try {
         const saved = await this.ctx.storage.get<Hearth>(STORAGE_HEARTH_KEY);
@@ -593,6 +714,8 @@ export class CozyRoomServer extends Server<Env> {
     return true;
   }
 
+  // The runtime cannot hibernate with a pending timeout. Only short-lived
+  // coalescing uses timers here; orders and the lighter use durable alarms.
   // Coalesce move and profile relays into the latest snapshot so one guest
   // can't fan out an unbounded stream of player_updated frames.
   private relayPlayer(connId: string, echo: boolean) {
@@ -635,6 +758,7 @@ export class CozyRoomServer extends Server<Env> {
       const prop = action.kind === "blow" ? action.id : "lighter";
       if (!this.takeCooldown(prop)) return;
     }
+    if (this.candles.out !== next.out) void this.ctx.storage.put("unlit", next.out);
     this.candles = next;
     const player = this.players.get(senderId);
     if (action.kind === "take" && player?.activity) {
@@ -642,12 +766,9 @@ export class CozyRoomServer extends Server<Env> {
       this.broadcastMessage({ type: "player_updated", player });
     }
     if (action.kind !== "blow") {
-      if (this.lighterReturn !== undefined) clearTimeout(this.lighterReturn);
-      if (next.holder) {
-        this.lighterReturn = setTimeout(() => {
-          this.handleCandle(senderId, { kind: "return" }, true);
-        }, LIGHTER_IDLE_MS);
-      }
+      this.lighterReturn = next.holder ? Date.now() + LIGHTER_IDLE_MS : undefined;
+      this.checkpoint(senderId);
+      this.scheduleActions();
     }
     // Automatic returns update the stand silently, like a welcome snapshot.
     const effect: CandleAction = action.kind === "blow" || action.kind === "light"
@@ -704,15 +825,12 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   private setOrder(player: PlayerState, order: Order | null) {
-    const timer = this.prep.get(player.id);
-    if (timer) clearTimeout(timer);
     this.prep.delete(player.id);
     player.order = order;
-    if (order?.source !== sharedCounter || order.phase !== "preparing") return;
-    // Finish slightly ahead of the guest's own timer, which started before
-    // this request arrived, so a quick sip or set-down is never refused.
-    const delay = Math.max(0, prepTime(order.item) - 250);
-    this.prep.set(player.id, setTimeout(() => this.finishOrder(player.id, order.id), delay));
+    if (order?.source === sharedCounter && order.phase === "preparing") {
+      this.prep.set(player.id, Date.now() + Math.max(0, prepTime(order.item) - 250));
+    }
+    this.scheduleActions();
   }
 
   private finishOrder(playerId: string, orderId: string) {
@@ -757,14 +875,16 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   getConnectionTags(conn: Connection) {
+    this.sweep(Date.now());
     if (this.getConnection(conn.id)) throw new Error("Room connection already in use");
     return [];
   }
 
   worldProfile(playerId: string, token: string) {
+    this.sweep(Date.now());
     const connection = this.getConnection<{ token: string }>(playerId);
     const player = this.players.get(playerId);
-    if (!player || !connection?.state || connection.state.token !== token) return null;
+    if (!player || connection?.readyState !== WebSocket.OPEN || connection.state?.token !== token) return null;
     const { name, avatarId, color, hatColor } = player;
     return { name, avatarId, color, hatColor, away: !!player.away };
   }
@@ -774,64 +894,67 @@ export class CozyRoomServer extends Server<Env> {
     return Number.isFinite(configured) && configured > 0 ? configured : CONNECTION_TIMEOUT_MS;
   }
 
-  private scheduleSweep(targetAt: number) {
-    if (this.nextSweepAt > 0 && this.nextSweepAt <= targetAt) return;
-    this.nextSweepAt = targetAt;
-    void this.ctx.storage.setAlarm(targetAt).catch(() => {
-      this.nextSweepAt = 0;
-    });
+  private alarmAt?: number;
+
+  private scheduleActions() {
+    const next = Math.min(this.lighterReturn ?? Infinity, ...this.prep.values());
+    if (next === (this.alarmAt ?? Infinity)) return;
+    this.alarmAt = Number.isFinite(next) ? next : undefined;
+    if (this.alarmAt) void this.ctx.storage.setAlarm(this.alarmAt);
+    else void this.ctx.storage.deleteAlarm();
   }
 
-  async onAlarm(): Promise<void> {
-    this.nextSweepAt = 0;
+  private finishDueActions() {
     const now = Date.now();
+    for (const [id, readyAt] of this.prep) {
+      if (readyAt > now) continue;
+      const order = this.players.get(id)?.order;
+      if (order) this.finishOrder(id, order.id);
+      else this.prep.delete(id);
+    }
+    if (this.candles.holder && this.lighterReturn && this.lighterReturn <= now) {
+      this.handleCandle(this.candles.holder, { kind: "return" }, true);
+    }
+    this.scheduleActions();
+  }
+
+  onAlarm() {
+    this.alarmAt = undefined;
+    this.finishDueActions();
+  }
+
+  // A quiet room needs no periodic wake. Reap silent peers on the next
+  // real activity, accounting for pings handled entirely by the runtime.
+  private sweep(now: number) {
+    if (now < this.nextSweepAt) return;
     const timeout = this.connectionTimeoutMs;
-    const stale: string[] = [];
-    let earliestExpiry = Number.POSITIVE_INFINITY;
-
-    const trackedIds = new Set<string>([...this.lastSeen.keys(), ...this.players.keys()]);
-    for (const id of trackedIds) {
-      const seenAt = this.lastSeen.get(id) ?? 0;
-      const conn = this.getConnection(id);
-      if (!conn || conn.readyState !== WebSocket.OPEN || now - seenAt >= timeout) {
-        stale.push(id);
-      } else {
-        earliestExpiry = Math.min(earliestExpiry, seenAt + timeout);
+    this.nextSweepAt = now + timeout;
+    for (const [id, last] of this.lastSeen) {
+      const conn = this.getConnection<RoomState>(id);
+      if (!conn || conn.readyState !== WebSocket.OPEN) continue;
+      const ping = this.ctx.getWebSocketAutoResponseTimestamp(conn)?.getTime() ?? 0;
+      const expiry = Math.max(last, ping) + timeout;
+      if (expiry > now) {
+        this.nextSweepAt = Math.min(this.nextSweepAt, expiry);
+        continue;
       }
-    }
-
-    const cleanups: Promise<void>[] = [];
-    for (const id of stale) {
-      const conn = this.getConnection<{ token: string }>(id);
       const pending = this.cleanupConnection(id, CONNECTION_TIMEOUT_CODE);
-      if (pending) cleanups.push(pending);
-      if (conn) {
-        try {
-          conn.close(CONNECTION_TIMEOUT_CODE, "Connection timed out");
-        } catch {
-          // Socket may already be closing or closed.
-        }
-      }
-    }
-    if (cleanups.length > 0) await Promise.allSettled(cleanups);
-
-    if (this.lastSeen.size > 0 || this.players.size > 0) {
-      const nextAt = Number.isFinite(earliestExpiry) ? Math.max(now + 100, earliestExpiry) : now + timeout;
-      this.scheduleSweep(nextAt);
+      if (pending) this.ctx.waitUntil(pending);
+      conn.setState(null);
+      conn.close(CONNECTION_TIMEOUT_CODE, "Connection timed out");
     }
   }
 
   private announceProfile(conn: RoomConnection) {
     const token = conn.state?.token ?? crypto.randomUUID();
-    conn.setState({ token });
     this.connectionTokens.set(conn.id, token);
     this.send(conn, { type: "presence", roomSlug: this.name, playerId: conn.id, token });
   }
 
-  onConnect(conn: Connection) {
+  onConnect(conn: RoomConnection) {
     const now = Date.now();
+    conn.setState({ seen: now });
     this.lastSeen.set(conn.id, now);
-    this.scheduleSweep(now + this.connectionTimeoutMs);
 
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) {
@@ -870,14 +993,17 @@ export class CozyRoomServer extends Server<Env> {
     if (leaving?.heldItem && isMenuItem(leaving.heldItem) && !this.carried.has(id)) {
       if (this.departed.size >= MAX_DEPARTED) this.departed.delete(this.departed.keys().next().value!);
       this.departed.set(id, { item: leaving.heldItem, portionsLeft: leaving.portionsLeft });
+      void this.saveInventory();
     }
     const departed = this.players.delete(id);
-    for (const timer of [this.prep.get(id), this.strides.get(id)?.timer]) if (timer) clearTimeout(timer);
-    this.prep.delete(id);
+    const walkTimer = this.strides.get(id)?.timer;
+    if (walkTimer) clearTimeout(walkTimer);
+    if (this.prep.delete(id)) this.scheduleActions();
     this.strides.delete(id);
     this.carried.delete(id);
     if (order && this.name === "tavern") {
       this.settings = leaveOrder(this.settings, order, [...this.players.values()]);
+      void this.saveInventory();
       this.broadcastMessage({ type: "serving_changed", settings: this.settings });
     }
     if (departed) {
@@ -892,23 +1018,22 @@ export class CozyRoomServer extends Server<Env> {
     if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
     if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
     this.eventWindow.delete(id);
-    if (this.lastSeen.size === 0 && this.players.size === 0 && this.nextSweepAt > 0) {
-      this.nextSweepAt = 0;
-      void this.ctx.storage.deleteAlarm().catch(() => {});
-    }
     const token = this.connectionTokens.get(id);
     this.connectionTokens.delete(id);
     if (token) {
-      return this.env.WorldServer.getByName("lobby").roomClosed(token, code === ROOM_SWITCH_CODE);
+      return getServerByName(this.env.WorldServer, "lobby").then(world => world.roomClosed(token, code === ROOM_SWITCH_CODE));
     }
   }
 
   onClose(conn: RoomConnection, code: number) {
+    if (!conn.state) return;
+    if (!this.lastSeen.has(conn.id)) this.restore(conn);
+    conn.setState(null);
     return this.cleanupConnection(conn.id, code);
   }
 
   onError(conn: RoomConnection) {
-    return this.cleanupConnection(conn.id, 1006);
+    return this.onClose(conn, 1006);
   }
 
   async onMessage(sender: RoomConnection, raw: WSMessage) {
@@ -935,8 +1060,14 @@ export class CozyRoomServer extends Server<Env> {
 
     if (!msg || typeof msg.type !== "string") return;
 
-    if (this.lastSeen.has(sender.id)) {
-      this.lastSeen.set(sender.id, Date.now());
+    if (!sender.state) return;
+    const now = Date.now();
+    this.lastSeen.set(sender.id, now);
+    this.sweep(now);
+    // Keep activity-only writes bounded even for rejected frames. Player
+    // changes are checkpointed separately when their relays are flushed.
+    if (now - sender.state.seen >= Math.min(1000, this.connectionTimeoutMs / 4)) {
+      this.checkpoint(sender.id);
     }
 
     switch (msg.type) {
@@ -948,7 +1079,8 @@ export class CozyRoomServer extends Server<Env> {
         const next = stoke(this.hearth, Date.now());
         if (!next) return;
         this.hearth = next;
-        this.broadcastMessage({ type: "hearth_stoked", hearth: next });
+        this.broadcastMessage({ type: "hearth_stoked", hearth: next }, [sender.id]);
+        this.send(sender, { type: "hearth_stoked", hearth: next, byYou: true });
         try {
           await this.ctx.storage.put(STORAGE_HEARTH_KEY, next);
         } catch {
@@ -964,7 +1096,7 @@ export class CozyRoomServer extends Server<Env> {
         let carried = isMenuItem(heldItem);
         const handoff = this.name === "tavern" ? this.settings[handoffSlot(sender.id)] : undefined;
         const served = this.departed.get(sender.id);
-        this.departed.delete(sender.id);
+        if (this.departed.delete(sender.id)) void this.saveInventory();
         if (previous) {
           ({ heldItem, portionsLeft } = previous);
           carried = this.carried.has(sender.id);
@@ -1105,6 +1237,7 @@ export class CozyRoomServer extends Server<Env> {
         player.activity = msg.activity;
         if (msg.activity) player.preferredActivity = msg.activity;
         this.settings = result.settings;
+        if (result.slide) void this.saveInventory();
         this.broadcastMessage({
           type: "player_updated", player,
           slide: result.slide && { ...result.slide, settings: this.settings },
@@ -1114,7 +1247,10 @@ export class CozyRoomServer extends Server<Env> {
 
       case "confirm_serving": {
         const slot = handoffSlot(sender.id);
-        if (this.settings[slot]?.id === msg.transferId) delete this.settings[slot];
+        if (this.settings[slot]?.id === msg.transferId) {
+          delete this.settings[slot];
+          void this.saveInventory();
+        }
         break;
       }
       case "set_down":
@@ -1142,6 +1278,7 @@ export class CozyRoomServer extends Server<Env> {
         }
         this.settings = result.settings;
         beginHandoff(this.settings, sender.id, msg.transferId, result.heldItem, result.portionsLeft);
+        void this.saveInventory();
         this.hold(player, result.heldItem, result.portionsLeft);
         if (owner) this.setOrder(owner, null);
         this.broadcastMessage({
@@ -1423,7 +1560,13 @@ export class CozyRoomServer extends Server<Env> {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const path = new URL(request.url).pathname;
+    // PartyServer stores the URI, id and id tag alongside our state in 2 KiB.
+    const url = new URL(request.url);
+    const id = url.searchParams.get("_pk");
+    if (request.url.length > 320 || (id && !KEY_RE.test(id))) {
+      return new Response("Invalid connection", { status: 400 });
+    }
+    const path = url.pathname;
     const room = /^\/parties\/cozy-room-server\/([^/]+)\/?$/.exec(path);
     if (path !== "/parties/world-server/lobby" && (!room || !KNOWN_ROOMS.has(room[1]))) {
       return new Response("Unknown room", { status: 404 });

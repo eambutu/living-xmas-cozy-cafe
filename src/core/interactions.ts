@@ -9,7 +9,8 @@ export interface RoomProp {
   position: Vec3;
   label: string;
   interactionRadius?: number;
-  onInteract: () => void;
+  /** Return false when an attempted action was out of reach or on cooldown. */
+  onInteract: () => void | boolean;
 }
 
 export type Target = {
