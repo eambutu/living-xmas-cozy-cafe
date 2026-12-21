@@ -146,6 +146,11 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await page.keyboard.down("w");
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
   await page.keyboard.up("w");
+  const records = page.getByRole("button", { name: "Records" });
+  await records.click();
+  await expect(records).toHaveAttribute("aria-expanded", "true");
+  await records.click();
+  await expect(records).not.toBeFocused();
   await pauseBeforeWalking(page);
   await page.keyboard.press("Space");
   await page.clock.fastForward(400);
