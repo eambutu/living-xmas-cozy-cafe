@@ -2,7 +2,7 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ClientMessage, Order, PlayerState, Vec3 } from "../party/protocol";
 import { beginHandoff, initialSettings, leaveOrder, prepTime, transfer, traySlots } from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { clickPoint, haloOpacity, observeWorld, project, watchRender } from "./world";
+import { clickPoint, haloOpacity, observeWorld, project, watchRender, openRooms } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;
 
@@ -542,7 +542,7 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
   await page.getByRole("button", { name: "Pick up Hot Cocoa" }).press("Enter");
   await page.getByRole("button", { name: "Leave treat behind" }).click();
   await expect(page.getByRole("button", { name: "Pick up Hot Cocoa" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await openRooms(page);
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();

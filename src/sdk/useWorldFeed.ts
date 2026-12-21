@@ -55,6 +55,9 @@ function subscribe(notify: () => void) {
   };
 }
 
-export function useWorldFeed() {
-  return useSyncExternalStore(subscribe, () => feed, () => sampleFeed);
+const skipSubscription = () => () => {};
+const archive = () => sampleFeed;
+
+export function useWorldFeed(enabled = true) {
+  return useSyncExternalStore(enabled ? subscribe : skipSubscription, enabled ? () => feed : archive, archive);
 }

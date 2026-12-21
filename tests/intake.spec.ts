@@ -18,7 +18,7 @@ import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 import { issueNumbers } from "../src/sdk/submitIdea";
 import { confirmIntake } from "../src/sdk/useWorldFeed";
 import { factory } from "../src/content/interactables/world-feed/factory";
-import { connectToParty, observeWorld, project } from "./world";
+import { connectToParty, observeWorld, project, openRooms } from "./world";
 
 const prompt = "Let guests fold paper cranes by the fireplace.";
 const issue = {
@@ -487,6 +487,70 @@ async function openChat(page: Page) {
 
 const bookmarks = "cozy-cafe:submitted-issues:v1";
 
+test("Cafe menu shows only live completions and explicit questions for this browser's ideas", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  const issues = [
+    ...parseIssue({ ...issue, number: 41, title: "Hang paper stars by the fireplace", labels: ["roadmap"], state: "closed" }),
+    ...parseIssue({ ...issue, number: 42, title: "Visitor idea (cozy) — Add a gingerbread workshop", labels: ["roadmap", "question"] }),
+    ...parseIssue({ ...issue, number: 43, title: "Another guest’s idea", labels: ["roadmap"], state: "closed" }),
+    ...parseIssue({ ...issue, number: 44, title: "Needs your input", labels: ["roadmap"], body: "Depends on #999" }),
+    ...parseIssue({ ...issue, number: 45, title: "Light up the garden", labels: ["roadmap", "status:needs-input"] }),
+  ];
+  await page.route("**/api/github/feed", route => route.fulfill({ json: {
+    ...sampleFeed, sampleIssues: false, issues,
+  } }));
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  const updates = panel.getByRole("region", { name: "Factory updates" });
+  const save = (numbers: number[]) => page.evaluate(({ key, numbers }) => {
+    localStorage.setItem(key, JSON.stringify(numbers));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, { key: bookmarks, numbers });
+  await page.goto("/?style=1");
+  await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
+  await menu.click();
+  await expect(panel.getByRole("switch", { name: "Browser Notifications" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Backroom Arcade" })).toBeHidden();
+  await expect(panel.getByRole("button", { name: "Replay tutorial" })).toBeHidden();
+  await expect(panel.getByText("WASD / arrows")).toBeHidden();
+  await expect(updates).toHaveCount(0);
+  await page.screenshot({ path: "smoke-screenshots/cafe-compact.png" });
+  await menu.click();
+  await save([41, 42, 42, 44, 999]);
+  await expect(menu).toHaveAccessibleDescription(/2 Factory updates/);
+  await menu.click();
+  const links = updates.getByRole("link");
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAccessibleName(/Needs your input.*#42.*gingerbread workshop/);
+  await expect(links.first()).toHaveAttribute("href", repoUrl + "/issues/42");
+  await expect(links.last()).toHaveAccessibleName(/Shipped.*#41.*paper stars/);
+  await expect(links.last()).toHaveAttribute("href", repoUrl + "/issues/41");
+  await page.screenshot({ path: "smoke-screenshots/cafe-updates.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "smoke-screenshots/cafe-updates-phone.png" });
+  await save([41, 42, 45]);
+  await expect(menu).toHaveAccessibleDescription(/3 Factory updates/);
+  await updates.locator("summary").click();
+  await expect(links).toHaveCount(3);
+  await expect(links.nth(1)).toHaveAccessibleName(/Needs your input.*#45/);
+  await save([]);
+  await expect(updates).toHaveCount(0);
+  await expect(menu).not.toHaveAccessibleDescription(/Factory/);
+});
+
+test("sample roadmap IDs never trigger Cafe menu updates", async ({ page }) => {
+  await page.addInitScript(key => localStorage.setItem(key, "[9]"), bookmarks);
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  await expect(page.getByRole("region", { name: "Cafe menu" })).toBeVisible();
+  await expect(menu).not.toHaveAccessibleDescription(/Factory/);
+  await expect(page.getByRole("region", { name: "Factory updates" })).toHaveCount(0);
+});
+
 test("My Tasks uses only bookmarked live issues and retains board dependencies and PR stages", () => {
   expect(issueNumbers("bad")).toEqual([]);
   expect(issueNumbers('[12,12,-1,0,1.5,"9",{},null]')).toEqual([12]);
@@ -949,7 +1013,7 @@ for (const entry of ["chat", "Basement"]) {
     }
     await dialog.getByRole("button", { name: "Send idea" }).click();
     await expect.poll(() => requests.length).toBe(1);
-    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await openRooms(page);
     await page.getByRole("button", { name: "Backroom Arcade" }).click();
     await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 10_000 });
     await expect(dialog.getByRole("button", { name: "Sending…" })).toBeDisabled();

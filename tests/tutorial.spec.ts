@@ -41,6 +41,7 @@ async function arrive(page: Page) {
 }
 
 const menu = (page: Page) => page.getByRole("button", { name: "Menu", exact: true });
+const help = (page: Page) => page.locator("#cafe-menu summary").filter({ hasText: "Help & controls" });
 
 test("active tours follow progress and skip in another tab", async ({ page, context }) => {
   await page.addInitScript(() => {
@@ -75,6 +76,7 @@ test.describe("touch", () => {
     await expect(menu(page)).toBeVisible();
     await expect(guide).toHaveCount(0);
     await menu(page).tap();
+    await help(page).tap();
     await page.getByRole("button", { name: "Replay tutorial" }).tap();
     await expect(guide).toContainText("Take a stroll");
     const point = await project(page, [1.2, 0, 0.65]);
@@ -111,16 +113,19 @@ test("only guest actions advance the tour; room suggestions follow the guest", a
   await chat.press("Enter");
   await expect(guide).toContainText("Explore another room");
 
-  const things = page.locator("details").filter({ hasText: "Things to try" });
+  const things = page.locator("details").filter({ has: page.locator(":scope > summary", { hasText: "Things to try" }) });
   await menu(page).press("Enter");
+  await help(page).press("Enter");
   await things.locator("summary").press("Enter");
   await expect(things).toContainText("Order a warm drink");
+  await page.getByRole("navigation", { name: "Switch room" }).locator("summary").press("Enter");
   await page.getByRole("button", { name: "Backroom Arcade", exact: true }).press("Enter");
   const door = page.getByRole("button", { name: "Enter Back to Tavern" });
   await expect(door).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 15000 });
   await expect(guide).toContainText("Explore another room");
   await menu(page).press("Enter");
+  await help(page).press("Enter");
   await things.locator("summary").press("Enter");
   await expect(things).toContainText("Play Starlight Sleigh");
   await expect(things).not.toContainText("Order a warm drink");
@@ -148,6 +153,7 @@ test("a pre-tour guest can replay and greet by emote", async ({ page }) => {
   const guide = page.getByRole("complementary", { name: "Tavern tutorial" });
   await expect(guide).toHaveCount(0);
   await menu(page).press("Enter");
+  await help(page).press("Enter");
   await page.getByRole("button", { name: "Replay tutorial" }).press("Enter");
   await expect(guide).toContainText("Take a stroll");
   await expect(menu(page)).toBeFocused();

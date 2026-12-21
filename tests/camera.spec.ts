@@ -138,6 +138,7 @@ test("scrolling the menu and chat or typing shortcuts leaves the seated camera a
   const samples = await observeZoom(page);
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   const menu = page.getByRole("region", { name: "Cafe menu" });
+  await menu.locator("summary").filter({ hasText: "Help & controls" }).click();
   await menu.hover();
   await page.mouse.wheel(0, 350);
   await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
@@ -335,8 +336,10 @@ test.describe("touch", () => {
     const chair = await project(page, [4.33, 1.416, 1.65]);
     await swipe(chair.x, chair.y, -120, 0);
     await page.getByRole("button", { name: "Menu", exact: true }).tap();
-    await expect(page.locator("#cafe-menu")).toBeVisible();
-    await swipe(310, 660, -150, 0);
+    const menu = page.getByRole("region", { name: "Cafe menu" });
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    await swipe(box.x + box.width - 40, box.y + box.height / 2, -150, 0);
     expect(await page.evaluate(() => window.cafeCamera.rotation.y)).toBe(0);
     await page.keyboard.press("Escape");
     await swipe(310, 660, -150, 0);

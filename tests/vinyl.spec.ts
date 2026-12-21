@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openRooms } from "./world";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 
 declare global {
@@ -133,7 +134,6 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   const frame = page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]');
   const embed = frame.contentFrame().locator("body");
   const volume = player.getByRole("slider", { name: "Music volume" });
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
   await page.goto("/");
   await expect(listen).toBeVisible();
   await expect(frame).toHaveCount(0);
@@ -199,7 +199,7 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   await expect(frame).toBeVisible();
   await expect(embed).toHaveAttribute("data-audible", "60");
-  await menu.click();
+  await openRooms(page);
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(frame).toHaveCount(0);

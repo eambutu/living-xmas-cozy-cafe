@@ -1,4 +1,5 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { openRooms } from "./world";
 import type { PlayerState, ServerMessage, SpatialChatMessage } from "../party/protocol";
 
 test("only new arrivals and audible remote chat ring the unlocked chimes", async ({ page }) => {
@@ -110,7 +111,7 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
 
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   const tavern = connection;
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await openRooms(page);
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
   await expect.poll(() => connection !== tavern, { timeout: 15_000 }).toBe(true);
   await setAudioTime(4);
