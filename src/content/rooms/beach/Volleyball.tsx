@@ -20,7 +20,7 @@ import { createVolleyballTexture } from "./textures";
 import { useRallyFeedback } from "./RallyFeedback";
 import { CourtControls } from "./CourtControls";
 import { CourtPill } from "./CourtPill";
-import { aimTarget, canDive, onCourt, returnTarget } from "./aim";
+import { BLOCK_NET_REACH, aimTarget, canBlockAtNet, canDive, onCourt, returnTarget, sameSidePassTarget } from "./aim";
 import { CourtBears, usePractice } from "./Practice";
 import { Scoreboard } from "./Scoreboard";
 import {
@@ -40,7 +40,7 @@ function useAimKeys() {
       if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]")) return;
       const key = event.key.toLowerCase();
-      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) keys.add(key);
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(key)) keys.add(key);
     }
     const release = (event: KeyboardEvent) => keys.delete(event.key.toLowerCase());
     const reset = () => keys.clear();
@@ -63,7 +63,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const [snapshot] = useRoomLiveState<BeachMatch | null>("beach", "match", null);
   const court = useBeachCourt();
   const { serverNow } = court;
-  const { selfId, selfPlayer, connected } = useWorld();
+  const { selfId, selfPlayer, players, connected } = useWorld();
   const match = connected ? snapshot : null;
   // Match events by wire time; clamp only the local animation clock, once per launch.
   const launchId = rawBall.launchedAt;
@@ -75,6 +75,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     (ball.rally ? match.teams[standing].includes(selfId) : serverId(match) === selfId));
   const emitEvent = useEmitRoomEvent("beach");
   const { playWoodTap } = useCozySfx();
+  const blockWindowUntil = useRef(-Infinity);
+  const blockAnchor = useRef<[number, number]>([NET_X, 0]);
+  const blockShield = useRef<THREE.Mesh>(null);
 
   const texture = useMemo(() => createVolleyballTexture(), []);
   useEffect(() => () => texture.dispose(), [texture]);
@@ -104,20 +107,39 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     if (sanitizeBallState(payload, serverNow()).launchedAt) lastRemoteEvent.current = payload.launchedAt;
   });
 
-  function hitBall(hit: Hit, bot = false) {
-    if (!canHit || selfPlayer.seatId || (match?.ball && (bot || hit !== "bump"))) return;
+  function sameSideTeammate(onWest: boolean): [number, number, number] | null {
+    let best: [number, number, number] | null = null;
+    let bestDist = Infinity;
+    for (const p of Object.values(players)) {
+      if (p.id === selfId || p.seatId || !onCourt(p)) continue;
+      if ((p.position[0] < NET_X) !== onWest) continue;
+      const d = Math.hypot(p.position[0] - selfPlayer.position[0], p.position[2] - selfPlayer.position[2]);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p.position;
+      }
+    }
+    return best;
+  }
+
+  function hitBall(hit: Hit, bot = false, forceOver = false) {
+    if (!canHit || selfPlayer.seatId || (match?.ball && (bot || (hit !== "bump" && hit !== "block")))) return;
     const player = hit === "bump" ? selfPlayer.position : court.position();
     if (!player) return;
     const now = serverNow();
     const cur = livePos.current;
     const { falling } = sampleBallPosition(ball, (now - ball.launchedAt) / 1000, cur, !!match?.ball);
     const onWest = cur.x < NET_X;
-    if (match?.ball && onWest !== (standing === "west")) return;
+    if (match?.ball && hit === "bump" && onWest !== (standing === "west")) return;
     const [px, , pz] = player;
     const dive = hit === "bump" && !bot && !match?.ball && (px < NET_X) === onWest && onCourt(selfPlayer) &&
       canDive(Math.hypot(px - cur.x, pz - cur.z), cur.y, falling, now - lastDive.current);
-    const target = bot ? returnTarget(onWest, player)
-      : aimTarget(onWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
+    const sendOver = forceOver || bot || dive || !!match?.ball || ball.rally === 0 || practice.active || aimKeys.current.has("shift");
+    const target = bot
+      ? returnTarget(onWest, player)
+      : sendOver
+        ? aimTarget(onWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current)
+        : sameSidePassTarget(onWest, selfPlayer, sameSideTeammate(onWest), aimKeys.current);
     const next = launchBall(hit, ball, cur, player, court.airborne(), now, lastHit.current, { target, dive, bot });
     if (!next) return;
     if (!bot) lastHit.current = now;
@@ -127,16 +149,29 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       if (paws.current) paws.current.rotation.y = Math.atan2(cur.x - px, cur.z - pz);
     }
     if (match?.ball) {
-      emitEvent("court", { action: "bump", deadline: match.deadline, x: target[0], z: target[1] });
+      emitEvent("court", { action: "bump", deadline: match.deadline, x: next.target[0], z: next.target[2] });
       return;
     }
     setBall(next);
     emitEvent("bump", next);
   }
 
+  function startBlock() {
+    if (selfPlayer.seatId || !onCourt(selfPlayer)) return;
+    const player = court.position() ?? selfPlayer.position;
+    if (Math.abs(player[0] - NET_X) > BLOCK_NET_REACH) return;
+    if (!court.airborne()) court.jump();
+    const now = serverNow();
+    blockWindowUntil.current = now + 650;
+    blockAnchor.current = [NET_X + (player[0] < NET_X ? -0.18 : 0.18), player[2]];
+    playWoodTap();
+  }
+
   function handleAction(action: string) {
     if (action === "jump" && court.jump()) playWoodTap();
+    if (action === "over") hitBall("bump", false, true);
     if (action === "set" || action === "spike") hitBall(action);
+    if (action === "block") startBlock();
   }
 
   const playing = canHit && !!selfPlayer.name && onCourt(selfPlayer);
@@ -145,10 +180,25 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   });
 
   useFrame(({ camera }, delta) => {
-    const elapsed = ball.launchedAt ? Math.max(0, (serverNow() - ball.launchedAt) / 1000) : 0;
-    sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
+    const now = serverNow();
+    const elapsed = ball.launchedAt ? Math.max(0, (now - ball.launchedAt) / 1000) : 0;
+    const { inAir } = sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
     feedback.update(elapsed, camera, !match?.ball && lastRemoteEvent.current === launchId);
     if (practice.receive(ball, elapsed, livePos.current, delta)) hitBall("bump", true);
+    const blocking = now < blockWindowUntil.current;
+    if (blockShield.current) {
+      blockShield.current.visible = blocking;
+      if (blocking) {
+        blockShield.current.position.set(blockAnchor.current[0], 2.48, blockAnchor.current[1]);
+      }
+    }
+    if (blocking && inAir) {
+      const player = court.position() ?? selfPlayer.position;
+      if (canBlockAtNet(player[0], player[2], livePos.current.x, livePos.current.y, livePos.current.z, ball.velocity[0])) {
+        blockWindowUntil.current = -Infinity;
+        hitBall("block");
+      }
+    }
     if (paws.current) {
       const phase = (serverNow() - lastDive.current) / 420;
       paws.current.visible = phase < 1;
@@ -177,6 +227,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       </CourtPill>
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
+      <mesh ref={blockShield} visible={false} rotation={[0, Math.PI / 2, 0]}>
+        <planeGeometry args={[1.45, 0.72]} />
+        <meshBasicMaterial color="#ffdf80" transparent opacity={0.32} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
       <group ref={paws} visible={false}>
         {[-1, 1].map(side => (
           <mesh key={side} position={[side * 0.16, 0, 0.64]} rotation={[Math.PI / 2, 0, 0]}>

@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from "three";
 import { BALL_RADIUS, BEACH_COURT, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
-import { bumpDuration, contactHeight } from "./aim";
+import { blockDeflectTarget, bumpDuration, canBlockAtNet, contactHeight } from "./aim";
 
 export { BALL_RADIUS };
 
@@ -11,7 +11,7 @@ const HIT_COOLDOWN_MS = 500;
 const courtX = (x: number) => clamp(x, BEACH_COURT.minX + BALL_RADIUS, BEACH_COURT.maxX - BALL_RADIUS);
 const courtZ = (z: number) => clamp(z, BEACH_COURT.minZ + BALL_RADIUS, BEACH_COURT.maxZ - BALL_RADIUS);
 
-export type Hit = "bump" | "set" | "spike";
+export type Hit = "bump" | "set" | "spike" | "block";
 export interface VolleyballState extends VolleyBall {
   hit?: Hit;
 }
@@ -46,7 +46,7 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
     launchedAt,
     rally: typeof rally === "number" && Number.isFinite(rally) ? clamp(Math.floor(rally), 0, 999) : 0,
     lastSide: lastSide === "east" ? "east" : "west",
-    hit: hit === "set" || hit === "spike" ? hit : "bump",
+    hit: hit === "set" || hit === "spike" || hit === "block" ? hit : "bump",
   };
 }
 
@@ -55,9 +55,9 @@ export function launchBall(
   airborne: boolean, now: number, lastHit: number,
   bump?: { target: [number, number]; dive: boolean; bot: boolean },
 ): VolleyballState | null {
-  if (!bump?.bot && now - lastHit < HIT_COOLDOWN_MS) return null;
+  if (!bump?.bot && hit !== "block" && now - lastHit < HIT_COOLDOWN_MS) return null;
   const inReach = Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
-  if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
+  if (!inReach && hit !== "block" && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
 
   let x = cur.x;
   let y = clamp(cur.y + 0.6, 0.95, 2.1);
@@ -65,7 +65,15 @@ export function launchBall(
   let targetX: number;
   let targetZ: number;
   let duration: number;
-  if (hit === "spike") {
+  if (hit === "block") {
+    if (!canBlockAtNet(player[0], player[2], cur.x, cur.y, cur.z, ball.velocity[0])) return null;
+    const blockerOnWest = player[0] < NET_X;
+    x = NET_X + (blockerOnWest ? -0.24 : 0.24);
+    y = Math.max(2.55, cur.y);
+    z = cur.z;
+    [targetX, targetZ] = blockDeflectTarget(blockerOnWest, cur.z, player[2]);
+    duration = 0.68;
+  } else if (hit === "spike") {
     if (!airborne || Math.abs(player[0] - NET_X) > 1.25) return null;
     // Strike overhead towards the far baseline, clearing the tape even at full reach.
     x = player[0];
@@ -81,8 +89,11 @@ export function launchBall(
   } else {
     if (!bump) return null;
     [targetX, targetZ] = bump.target;
-    y = contactHeight(x, cur.y, BALL_RADIUS);
-    duration = bumpDuration(x, y, targetX, bump.dive ? 1.9 : 1.55, BALL_RADIUS, GRAVITY);
+    const sameSide = (x < NET_X) === (targetX < NET_X);
+    y = sameSide ? clamp(cur.y + 0.6, 0.95, 2.1) : contactHeight(x, cur.y, BALL_RADIUS);
+    duration = sameSide
+      ? 1.65
+      : bumpDuration(x, y, targetX, bump.dive ? 1.9 : 1.55, BALL_RADIUS, GRAVITY);
   }
   x = courtX(x);
   z = courtZ(z);

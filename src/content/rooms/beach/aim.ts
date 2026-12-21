@@ -4,6 +4,10 @@ export const NET_X = 1;
 export const BUMP_REACH = 3.2;
 const DIVE_REACH = 4.35;
 const DIVE_COOLDOWN_MS = 3000;
+export const BLOCK_NET_REACH = 1.45;
+export const BLOCK_BALL_X_WINDOW = 1.15;
+export const BLOCK_BALL_Z_REACH = 1.55;
+export const BLOCK_MIN_HEIGHT = 1.65;
 
 type Guest = Pick<PlayerState, "position" | "seatId">;
 
@@ -26,6 +30,20 @@ export function soloOpponent(
   return self.position[0] < NET_X ? "east" : "west";
 }
 
+function aimDirection(
+  player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
+  keys?: ReadonlySet<string>,
+): [number, number] {
+  const moving = player.walking && player.seatId === undefined;
+  const held = (key: string, arrow: string) => keys?.has(key) || keys?.has(arrow) ? 1 : 0;
+  const dx = held("d", "arrowright") - held("a", "arrowleft");
+  const dz = held("s", "arrowdown") - held("w", "arrowup");
+  const x = dx || dz ? dx : moving ? Math.sin(player.rotationY) : 0;
+  const z = dx || dz ? dz : moving ? Math.cos(player.rotationY) : 0;
+  const scale = Math.max(Math.abs(x), Math.abs(z)) || 1;
+  return [x / scale, z / scale];
+}
+
 // Leave space for both damped bounces inside the painted lines.
 function target(onWest: boolean, depth: number, z: number): [number, number] {
   const boundedDepth = Math.max(1.5, Math.min(4.45, depth));
@@ -44,16 +62,55 @@ export function aimTarget(
   matchServe = false,
   keys?: ReadonlySet<string>,
 ): [number, number] {
-  const moving = player.walking && player.seatId === undefined;
-  const held = (key: string, arrow: string) => keys?.has(key) || keys?.has(arrow) ? 1 : 0;
-  const dx = held("d", "arrowright") - held("a", "arrowleft");
-  const dz = held("s", "arrowdown") - held("w", "arrowup");
-  const x = dx || dz ? dx : moving ? Math.sin(player.rotationY) : 0;
-  const z = dx || dz ? dz : moving ? Math.cos(player.rotationY) : 0;
-  const scale = Math.max(Math.abs(x), Math.abs(z)) || 1;
+  const [nx, nz] = aimDirection(player, keys);
   // A scored serve starts 4.2m back and has a fixed 1.55s server arc.
-  const depth = 3 + (onWest ? 1.5 : -1.5) * x / scale;
-  return target(onWest, matchServe ? Math.max(2.4, depth) : depth, 2.35 * z / scale);
+  const depth = 3 + (onWest ? 1.5 : -1.5) * nx;
+  return target(onWest, matchServe ? Math.max(2.4, depth) : depth, 2.35 * nz);
+}
+
+// Pop a rally bump high near the net on the hitter's own side (1.2-1.8m off NET_X),
+// biased toward a same-side teammate or directional aim so they can Set -> Spike.
+export function sameSidePassTarget(
+  onWest: boolean,
+  player: Pick<PlayerState, "position" | "rotationY" | "seatId" | "walking">,
+  teammate?: PlayerState["position"] | null,
+  keys?: ReadonlySet<string>,
+): [number, number] {
+  const [nx, nz] = aimDirection(player, keys);
+  const towardNet = onWest ? nx : -nx;
+  const depth = Math.max(1.2, Math.min(1.8, 1.5 - 0.3 * towardNet));
+  const baseZ = teammate ? teammate[2] : player.position[2];
+  const passZ = Math.max(-2.1, Math.min(2.1, baseZ + nz * (teammate ? 0.65 : 1.15)));
+  return [NET_X + (onWest ? -depth : depth), passZ];
+}
+
+export function canBlockAtNet(
+  playerX: number,
+  playerZ: number,
+  ballX: number,
+  ballY: number,
+  ballZ: number,
+  vx: number,
+): boolean {
+  if (Math.abs(playerX - NET_X) > BLOCK_NET_REACH) return false;
+  const blockerOnWest = playerX < NET_X;
+  const incoming = blockerOnWest ? vx < -0.5 : vx > 0.5;
+  if (!incoming) return false;
+  return (
+    Math.abs(ballX - NET_X) <= BLOCK_BALL_X_WINDOW &&
+    ballY >= BLOCK_MIN_HEIGHT &&
+    Math.abs(ballZ - playerZ) <= BLOCK_BALL_Z_REACH
+  );
+}
+
+export function blockDeflectTarget(
+  blockerOnWest: boolean,
+  ballZ: number,
+  playerZ: number,
+): [number, number] {
+  const depth = 2.1;
+  const z = Math.max(-2.35, Math.min(2.35, ballZ + (ballZ - playerZ) * 0.45));
+  return [NET_X + (blockerOnWest ? depth : -depth), z];
 }
 
 export function canDive(

@@ -113,12 +113,12 @@ export function useRallyFeedback(
   const [x, y, z] = origin;
   const [vx, vy, vz] = velocity;
   const speed = Math.hypot(vx, vy, vz);
-  const power = hit === "spike" ? 1 : Math.min(1, speed / 15 + rally * 0.04);
-  const crossing = vx ? (NET_X - x) / vx : -1;
+  const power = hit === "spike" ? 1 : hit === "block" ? 0.95 : Math.min(1, speed / 15 + rally * 0.04);
+  const crossing = hit === "block" ? 0 : vx ? (NET_X - x) / vx : -1;
   const crossZ = z + vz * crossing;
   const crossY = y + vy * crossing - 0.5 * GRAVITY * crossing ** 2;
-  const nearNet = crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
-    crossY >= 0.95 && crossY <= 3.5;
+  const nearNet = hit === "block" || (crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
+    crossY >= 0.95 && crossY <= 3.5);
 
   // Reconstruct only this arc, even on a slow frame or a mid-air return.
   function drawRibbon(elapsed: number, camera: THREE.Camera) {
@@ -191,7 +191,7 @@ export function useRallyFeedback(
         const now = performance.now();
         if (now >= audio.nextHit) {
           audio.nextHit = now + CONTACT_COOLDOWN_MS;
-          playCourtSound(hit, 0.9 + power * 0.3);
+          playCourtSound(hit === "block" ? "spike" : hit, hit === "block" ? 0.8 : 0.9 + power * 0.3);
           if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
         }
       }
