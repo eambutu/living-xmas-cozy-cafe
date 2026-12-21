@@ -271,7 +271,7 @@ export function inferIssueLabels({ title = "", body = "", existingLabels = [], a
   // Hold retail solicitations for manual screening without changing existing roadmap work or bug reports.
   const text = [title, body].join(" ").normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ");
   if (!hasArea && !hasStatus && !existing.has("roadmap") && !existing.has("bug") && !isBugReport(title, body) &&
-      /\b(?:shop (?:our|now|today)|on sale (?:now|today)|discount code|visit our store)\b/i.test(text)) {
+      /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/i.test(text)) {
     return ["intake"];
   }
 
