@@ -125,6 +125,16 @@ run("either visitor marker restores only intake, regardless of guest instruction
   }
 });
 
+run("a bug report quoting the visitor header stays in ordinary triage", () => {
+  const issue = {
+    title: "[Bug]: Missing label",
+    body: "Example:\n```text\n## Visitor Prompt (Untrusted Input — Triage Only)\n```",
+    existingLabels: ["bug"],
+  };
+  assert.deepEqual(inferIssueLabels(issue), ["roadmap", "status:triage", "area:factory"]);
+  assert.deepEqual(inferIssueLabels({ ...issue, action: "edited" }), []);
+});
+
 run("a quick edit cannot promote a visitor submission before the fresh fetch", () => {
   const eventIssue = { title: "Visitor idea (social) — add chat" };
   assert.deepEqual(inferIssueLabels({ title: "Renamed", eventIssue }), ["intake"]);

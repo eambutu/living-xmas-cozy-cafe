@@ -249,7 +249,7 @@ function normalizeExistingLabels(existingLabels) {
 
 function hasVisitorMarker({ title, body }) {
   return (typeof title === "string" && /^Visitor idea \(/i.test(title.trimStart())) ||
-    (typeof body === "string" && /^## Visitor Prompt \(Untrusted Input — Triage Only\)\s*$/im.test(body));
+    (typeof body === "string" && /^## Visitor Prompt \(Untrusted Input — Triage Only\)[ \t]*(?:\r?\n|$)/i.test(body.trimStart()));
 }
 
 export function inferIssueLabels({ title = "", body = "", existingLabels = [], action = "opened", eventIssue } = {}) {
