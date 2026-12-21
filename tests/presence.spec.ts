@@ -37,7 +37,8 @@ test("autocomplete preserves handles and exact names with overlapping suggestion
       role: null, heldItem: null, joinedAt: 1,
     }));
     socket.send(JSON.stringify({
-      type: "welcome", selfId: "me", recentChat: [], roomState: {},
+      type: "welcome", selfId: "me", roomState: {},
+      recentChat: [{ id: "hello", senderId: "Jun", senderName: "Jun", text: "Hello", timestamp: Date.now(), position: [1, 0, 1] }],
       players: Object.fromEntries(guests.map((guest) => [guest.id, guest])),
     }));
   });
@@ -47,6 +48,7 @@ test("autocomplete preserves handles and exact names with overlapping suggestion
   await expect(page.getByRole("option")).toHaveText("@Jose\u0301");
   const tip = page.getByText("Type / for commands", { exact: true });
   await expect(tip).toBeHidden();
+  await expect(page.getByRole("log", { name: "Nearby spatial chat" })).toContainText("Hello");
   await chat.fill("@ΟΣ");
   await expect(page.getByRole("option")).toHaveText("@οσ");
   await chat.fill("Hello @@j");
