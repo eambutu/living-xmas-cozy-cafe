@@ -37,6 +37,7 @@ import type {
 } from "./protocol";
 import { guestName, headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
+import { courtAction, leaveCourt, finishPlay, serverId, type BeachMatch, type VolleyResult } from "./volleyball";
 import { EMOTE_CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteChatActions, isEmote } from "./protocol";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
@@ -444,6 +445,8 @@ export class CozyRoomServer extends Server<Env> {
   private departed = new Map<string, { item: string; portionsLeft?: number }>();
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
+  private match: BeachMatch | null = null;
+  private courtTimer?: ReturnType<typeof setTimeout>;
   private nextEmoteAt = new Map<string, number>();
   private nextEmoteChatAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
@@ -821,6 +824,31 @@ export class CozyRoomServer extends Server<Env> {
     }
   }
 
+  private updateCourt(next: BeachMatch | null, senderId: string) {
+    if (next === this.match) return;
+    this.match = next;
+    if (this.courtTimer !== undefined) clearTimeout(this.courtTimer);
+    this.broadcastMessage({
+      type: "ns_state_updated", namespace: "beach", key: "match", value: next, senderId,
+    });
+    if (!next) return;
+    if (next.winner) {
+      const names = (ids: string[]) => ids.map(id => this.players.get(id)?.name ?? "Guest");
+      const result: VolleyResult = {
+        winners: names(next.teams[next.winner]), players: names([...next.teams.west, ...next.teams.east]),
+        longest: next.longest,
+      };
+      this.broadcastMessage({
+        type: "ns_event", namespace: "beach", event: "matchWon", payload: result,
+        senderId: serverId(next), timestamp: Date.now(),
+      });
+    }
+    // One room timer owns the first contact, rematch or inactivity timeout.
+    this.courtTimer = setTimeout(() => {
+      if (this.match === next) this.updateCourt(finishPlay(next, next.deadline), senderId);
+    }, Math.max(0, next.deadline - Date.now()));
+  }
+
   private announceProfile(conn: RoomConnection) {
     const token = conn.state?.token ?? crypto.randomUUID();
     conn.setState({ token });
@@ -844,6 +872,9 @@ export class CozyRoomServer extends Server<Env> {
     }
 
     // Publish through room live state, but never persist a connection ID.
+    if (this.name === "beach") {
+      roomStateObj.beach = { ...roomStateObj.beach, match: this.match };
+    }
     if (this.name === "tavern") {
       roomStateObj.tavern = { ...roomStateObj.tavern, candles: this.candles };
       roomStateObj[sharedCounter] = { ...roomStateObj[sharedCounter], [BARISTA_KEY]: this.baristaClaim() };
@@ -863,6 +894,7 @@ export class CozyRoomServer extends Server<Env> {
 
   private cleanupConnection(id: string, code: number) {
     this.lastSeen.delete(id);
+    if (this.match) this.updateCourt(leaveCourt(this.match, id), id);
     if (this.candles.holder === id) this.handleCandle(id, { kind: "return" }, true);
     if (this.barista === id) this.changeBaristaHolder(id, false);
     const leaving = this.players.get(id);
@@ -1225,6 +1257,14 @@ export class CozyRoomServer extends Server<Env> {
 
       case "ns_event": {
         if (!this.checkEventRateLimit(sender.id)) return;
+        if (this.name === "beach" && msg.namespace === "beach") {
+          if (msg.event === "matchWon") return;
+          if (msg.event === "court") {
+            const player = this.players.get(sender.id);
+            if (player) this.updateCourt(courtAction(this.match, player, msg.payload, Date.now()), sender.id);
+            return;
+          }
+        }
         if (
           typeof msg.namespace !== "string" ||
           typeof msg.event !== "string" ||
@@ -1317,6 +1357,7 @@ export class CozyRoomServer extends Server<Env> {
 
       case "ns_state_set": {
         if (!this.players.has(sender.id)) return;
+        if (this.name === "beach" && msg.namespace === "beach" && msg.key === "match") return;
         if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "candles") return;
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.key === BARISTA_KEY) {
           // Treat the write as a claim or release. Refusals restore the
