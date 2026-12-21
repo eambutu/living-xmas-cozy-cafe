@@ -86,15 +86,8 @@ export function courtSide([x, , z]: Vec3): Side | null {
   return x < NET_X ? "west" : "east";
 }
 
-function landingSide([x, , z]: Vec3): Side | null {
-  if (x < COURT_MIN_X - COURT_LINE_HALF || x > COURT_MAX_X + COURT_LINE_HALF || Math.abs(z) > COURT_HALF_Z + COURT_LINE_HALF) {
-    return null;
-  }
-  return x < NET_X ? "west" : "east";
-}
-
 export function isLineCall([x, , z]: Vec3): boolean {
-  if (!landingSide([x, 0, z])) return false;
+  if (!courtSide([x, 0, z])) return false;
   return Math.abs(x - COURT_MIN_X) <= COURT_LINE_HALF ||
     Math.abs(x - COURT_MAX_X) <= COURT_LINE_HALF ||
     Math.abs(Math.abs(z) - COURT_HALF_Z) <= COURT_LINE_HALF;
@@ -283,7 +276,7 @@ export function contact(ball: VolleyBall) {
       at: impact.position,
     } as const;
   }
-  const landed = landingSide(ball.target);
+  const landed = courtSide(ball.target);
   return {
     time: ball.flightDuration,
     side: landed ? other(landed) : other(hitterSide),
