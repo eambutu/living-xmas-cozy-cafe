@@ -175,6 +175,8 @@ function NativeAmbientAudio() {
   } = useVinyl();
   const { serverNow, connected } = useWorldContext();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const loadedTrackIdRef = useRef<string | null>(null);
+  const loadedAttemptKeyRef = useRef<string | null>(null);
   const failedIdsRef = useRef<Set<string>>(new Set());
   const retryCountsRef = useRef<Map<string, number>>(new Map());
   const handledFailureRef = useRef<string | null>(null);
@@ -383,14 +385,14 @@ function NativeAmbientAudio() {
       retryCount > 0 ? `${baseUrl}?retry=${retryCount}-${attemptNonce}` : baseUrl;
 
     const changed =
-      audio.dataset.trackId !== effectiveTrack.id ||
-      audio.dataset.attemptKey !== attemptKey;
+      loadedTrackIdRef.current !== effectiveTrack.id ||
+      loadedAttemptKeyRef.current !== attemptKey;
     if (changed) {
       pendingSeekRef.current = true;
+      loadedTrackIdRef.current = effectiveTrack.id;
+      loadedAttemptKeyRef.current = attemptKey;
       audio.crossOrigin = isCrossOriginUrl(src) ? "anonymous" : null;
       audio.dataset.trackSrc = src;
-      audio.dataset.trackId = effectiveTrack.id;
-      audio.dataset.attemptKey = attemptKey;
       audio.dataset.failureKey = failureKey;
       audio.src = src;
       audio.load();
