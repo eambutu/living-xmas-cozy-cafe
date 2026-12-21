@@ -100,6 +100,7 @@ export function LocalPlayerController() {
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
   const keys = useMemo(() => new Map<string, number>(), []);
+  const pendingStride = useRef(0);
   const skipMovement = useRef(false);
   const velocity = useMemo(() => new THREE.Vector2(), []);
   const wasWalking = useRef(false);
@@ -151,6 +152,7 @@ export function LocalPlayerController() {
     if (!paused && !selfPlayer.seatId) return;
     autoWalk.current = null;
     keys.clear();
+    pendingStride.current = 0;
     velocity.set(0, 0);
     walkInput.current.x = 0;
     walkInput.current.z = 0;
@@ -160,6 +162,7 @@ export function LocalPlayerController() {
     const stop = () => {
       autoWalk.current = null;
       keys.clear();
+      pendingStride.current = 0;
       velocity.set(0, 0);
       walkInput.current.x = 0;
       walkInput.current.z = 0;
@@ -193,7 +196,9 @@ export function LocalPlayerController() {
       if (localPlayer.current.seatId) stand();
       keys.set(key, performance.now());
     };
-    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (keys.delete(e.key.toLowerCase())) pendingStride.current = 0;
+    };
     const onFocus = (e: FocusEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) stop();
     };
@@ -246,6 +251,7 @@ export function LocalPlayerController() {
     // after a stall without slowing ordinary low-frame-rate walks.
     const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, 0.5);
     skipMovement.current = false;
+    if (!dt) pendingStride.current = 0;
     let nextPosition = player.position;
     if (steering || paused) {
       // A held key may predate the Locate click and have no new keydown.
@@ -497,7 +503,11 @@ export function LocalPlayerController() {
       // A key pressed late in a slow frame wasn't held for the whole frame.
       const keyboardOnly = keys.size && !walkInput.current.x && !walkInput.current.z;
       const elapsed = keyboardOnly ? (performance.now() - Math.min(...keys.values())) / 1000 : dt;
-      const duration = Math.min(dt, elapsed);
+      // Start with one short stride so a tap off a mat stays controllable.
+      // Recover the balance only if the key remains down on the next frame.
+      const budget = Math.min(dt + pendingStride.current, elapsed, 0.5);
+      const duration = keyboardOnly && !velocity.lengthSq() ? Math.min(MAX_STEP, budget) : budget;
+      pendingStride.current = budget - duration;
       const steps = Math.max(1, Math.ceil(duration / MAX_STEP));
       const step = duration / steps;
       for (let i = 0; i < steps; i++) {

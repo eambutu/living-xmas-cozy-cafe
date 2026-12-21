@@ -35,6 +35,9 @@ test("a slow frame stops at the communal table and resume ignores hidden time", 
   await visit(page, [0, 0, 1.48]);
   const x = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.x);
   await page.keyboard.down("a");
+  await page.clock.fastForward(200);
+  expect(await x()).toBeLessThan(0);
+  expect(await x()).toBeGreaterThan(-0.35);
   await page.clock.fastForward(500);
   // Render the actual collision this frame, not the prior React snapshot.
   expect(await x()).toBeCloseTo(-2.13, 2);
@@ -48,6 +51,7 @@ test("a slow frame stops at the communal table and resume ignores hidden time", 
   await page.keyboard.down("d");
   await page.clock.fastForward(30_000);
   expect(await x()).toBeCloseTo(-2.13, 2);
+  await page.clock.fastForward(75);
   await page.clock.fastForward(200);
   expect(await x()).toBeGreaterThan(-1.5);
   await page.keyboard.up("d");
