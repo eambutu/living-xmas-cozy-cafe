@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
+import { sharedCounter } from "../../party/servings";
+import { ALL_INTERACTABLES } from "../generated-content";
 import { useWorldContext } from "./WorldProvider";
 
 const STICK_DEAD_ZONE = 8;
@@ -119,13 +121,19 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   const {
     selfPlayer, toggleActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
-    consumables, taste, tasting, canCollect, collectOrder,
+    consumables, taste, tasting, canCollect, collectOrder, disabledSlugs,
   } = useWorldContext();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
   const blocked = workspaceFull && !selfPlayer.activity;
-  const item = heldItem ? consumables.get(heldItem) : undefined;
+  const closedBar = disabledSlugs.has(sharedCounter);
+  const pickup = closedBar && canCollect && selfPlayer.order?.source === sharedCounter;
+  // Keep the taste action for a committed serving without mounting disabled models.
+  const closedMenu = closedBar && heldItem
+    ? ALL_INTERACTABLES.find(source => source.slug === sharedCounter)?.consumables
+    : undefined;
+  const item = heldItem ? consumables.get(heldItem) ?? closedMenu?.find(recipe => recipe.name === heldItem) : undefined;
   const remaining = item ? selfPlayer.portionsLeft ?? item.portions : 0;
   const sip = item?.kind === "drink";
   const portion = sip ? "sip" : "bite";
@@ -184,7 +192,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter) return null;
+  if (!seatId && !item && !lighter && !pickup) return null;
   return (
     <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end">
       {seatId && (
@@ -201,6 +209,11 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       {lighter && (
         <button type="button" className={actionStyle} onClick={() => interact(lighter)}>
           Put down lighter
+        </button>
+      )}
+      {pickup && (
+        <button type="button" className={actionStyle} onClick={collectOrder} aria-keyshortcuts="F">
+          <Key>F</Key> Pick up {selfPlayer.order?.item}
         </button>
       )}
       {item && (

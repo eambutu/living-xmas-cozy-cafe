@@ -364,7 +364,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const updateProfile = useCallback((patch: ProfilePatch) => {
-    if (patch.order && !localPlayer.current.order && pending.current) return;
+    if (patch.order && !localPlayer.current.order &&
+        (pending.current || disabledSlugs.has(patch.order.source))) return;
     if (patch.outfit === undefined) return applyProfile(patch);
     // Merge the edited slot with the latest guest preferences before the
     // preview, room and storage receive the complete outfit.
@@ -373,7 +374,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const avatar = resolveAvatar(patch.avatarId ?? player.avatarId);
     const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
     applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
-  }, [applyProfile, localPlayer, pending]);
+  }, [applyProfile, disabledSlugs, localPlayer, pending]);
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
@@ -575,6 +576,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
+    let confirmedDirectId: string | undefined;
     let hearthOffset: number | undefined;
     let joinSentAt = 0;
     let joinStarted = 0;
@@ -628,6 +630,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           setWorldTicket(msg);
           break;
         case "welcome": {
+          confirmedDirectId = undefined;
           finishedItem.current = null;
           const restoredHandoff = resetSettings(msg.settings, msg.selfId);
           const guests = { ...msg.players };
@@ -713,6 +716,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           if (msg.player.id === local.id) {
             // Reconcile server-owned order and held item without rewinding
             // predicted motion, seat transitions or in-flight bites.
+            const ticket = msg.player.order;
+            if (msg.type === "player_updated" && ticket?.direct && ticket.phase === "preparing" &&
+                ticket.id === confirmedDirectId) break;
+            if (local.order?.direct && !ticket && msg.player.heldItem === local.order.item) {
+              confirmedDirectId = local.order.id;
+            }
             // Ordered self echoes can predate the final sip. An empty hand acknowledges
             // the clear; an explicit pickup (even the same recipe) starts a new serving.
             if (msg.type === "player_joined" || !msg.player.heldItem) finishedItem.current = null;
@@ -1033,16 +1042,28 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [spatialChat, nowTick]);
 
   const order = selfPlayer.order;
-  const counter = roomInteractables.find((item) => item.slug === order?.source);
+  // A closed counter loses its mesh and ordering UI, but accepted tickets
+  // still use the same collection radius and server-side transfer checks.
+  const barDisabled = disabledSlugs.has(sharedCounter);
+  const closedBar = order?.source === sharedCounter && barDisabled;
+  const counter = closedBar
+    ? ALL_INTERACTABLES.find(item => item.slug === sharedCounter && item.roomSlug === activeRoom.slug)
+    : roomInteractables.find(item => item.slug === order?.source);
+  const claim = roomState[sharedCounter]?.bartender as { playerId: string } | null | undefined;
+  const bartender = claim && others[claim.playerId];
+  const staffed = !!bartender && !bartender.away;
   useEffect(() => {
     if (!order || !disabledSlugs.has(order.source)) return;
-    // The room refuses cancellation during preparation. Wait for its ready update.
-    if (connected && order.source === sharedCounter && order.phase === "preparing") return;
-    updateProfile({ order: null });
-  }, [connected, disabledSlugs, order, updateProfile]);
+    if (!closedBar) {
+      updateProfile({ order: null });
+    } else if (connected && order.phase === "queued" && !staffed) {
+      // The unmounted counter normally starts the queue when the barista leaves.
+      updateProfile({ order: { ...order, phase: "preparing" } });
+    }
+  }, [closedBar, connected, disabledSlugs, order, staffed, updateProfile]);
 
   const canCollect = !!(
-    counter && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
+    counter && (!closedBar || connected) && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
     counter.consumables?.some(recipe => recipe.name === order.item) &&
     distance3D(selfPlayer.position, counter.position) <= (counter.interactionRadius ?? 2.8)
   );

@@ -1,17 +1,34 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ClientMessage, Order, PlayerState, Vec3 } from "../party/protocol";
-import { beginHandoff, initialSettings, leaveOrder, transfer, traySlots } from "../party/servings";
+import { beginHandoff, initialSettings, leaveOrder, prepTime, transfer, traySlots } from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { clickPoint, haloOpacity, observeWorld, project, watchRender } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;
 
 function recordMoves(moves: Move[], orders?: Order[]) {
-  return (socket: WebSocketRoute) => socket.onMessage((raw) => {
-    const message = JSON.parse(String(raw)) as ClientMessage;
-    if (message.type === "move") moves.push(message);
-    if (message.type === "update_profile" && message.order) orders?.push(message.order);
-  });
+  return (socket: WebSocketRoute) => {
+    let player: PlayerState;
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "move") moves.push(message);
+      if (message.type === "join") {
+        player = { ...message, id: "maple", joinedAt: 0, heldItem: null, role: null,
+          position: message.position ?? [0, 0, 0], rotationY: message.rotationY ?? 0 };
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: player.id, players: {}, roomState: {}, recentChat: [], settings: initialSettings(),
+        }));
+      }
+      if (message.type !== "update_profile" || !message.order) return;
+      const { order } = message;
+      orders?.push(order);
+      if (order.direct) {
+        setTimeout(() => socket.send(JSON.stringify({
+          type: "player_updated", player: { ...player, heldItem: order.item, order: null },
+        })), prepTime(order.item));
+      }
+    });
+  };
 }
 
 async function visit(page: Page, position: Vec3, connect: (socket: WebSocketRoute) => void = () => {}, seatId?: string) {
@@ -102,7 +119,7 @@ for (const key of ["w", "Escape"]) {
 }
 
 test("the machine starts empty, brews on E and hands over a hot drink", async ({ page }) => {
-  const canvas = await visit(page, [0.65, 0, -5.02]);
+  const canvas = await visit(page, [0.65, 0, -5.02], recordMoves([]));
   const machine = page.getByRole("button", { name: "Make drink" });
   await expect(machine).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "bar-counter.espresso-machine")).toBe(1);
@@ -134,7 +151,7 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
 test("the glass case opens on click and swings out to hand over a pastry", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 360 });
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await visit(page, [5.01, 0, -2.15]);
+  await visit(page, [5.01, 0, -2.15], recordMoves([]));
   await expect(page.getByRole("button", { name: "Take pastry" })).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
   await expect.poll(() => haloOpacity(page, "bar-counter.pastry-cupboard"), { timeout: 15_000 }).toBe(1);
   await clickPoint(page, cupboardPoint);
@@ -235,6 +252,75 @@ test("a full tray replenishes its next free spot with a departing guest's ticket
   expect(result.settings.tray?.id).toBe("last");
   expect(result.settings["tray-left"]?.id).toBe("tray-left");
 });
+
+for (const direct of [true, false]) {
+  test(direct ? "direct drinks wait for confirmation and ignore older preparation during a sip"
+    : "a closed counter still honors an accepted pickup", async ({ page }) => {
+    const order: Order = { id: "accepted", source: "bar-counter", item: "Hot Cocoa", phase: direct ? "preparing" : "queued", direct };
+    const maple: PlayerState = {
+      id: "maple", name: "Maple", color: "#387779", hatColor: "#97435a", role: null,
+      position: [3.43, 0, -4.99], rotationY: 0, heldItem: null, joinedAt: 0,
+    };
+    const jun = { ...maple, id: "jun", name: "Jun", role: "bartender" };
+    let room!: WebSocketRoute;
+    let closed = false;
+    const profiles: ClientMessage[] = [];
+    await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: closed ? [order.source] : [] } }));
+    await visit(page, maple.position, socket => {
+      room = socket;
+      socket.onMessage(raw => {
+        const message = JSON.parse(String(raw)) as ClientMessage;
+        if (message.type === "join") {
+          socket.send(JSON.stringify({
+            type: "welcome", selfId: maple.id, players: { maple: { ...maple, order }, jun },
+            roomState: { "bar-counter": { bartender: { playerId: jun.id, playerName: jun.name } } },
+            recentChat: [], settings: initialSettings(),
+          }));
+        } else if (message.type === "take_order" && message.id === order.id) {
+          socket.send(JSON.stringify({
+            type: "serving_changed", guestId: maple.id, collected: { owner: maple.id, id: order.id },
+            heldItem: order.item, portionsLeft: 1, settings: initialSettings(),
+          }));
+        } else if (message.type === "update_profile" || message.type === "ns_state_set") {
+          profiles.push(message);
+        }
+      });
+    });
+    const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
+    if (direct) {
+      // Hold the server response beyond the offline preparation timer.
+      await page.waitForTimeout(prepTime(order.item) + 500);
+      await expect(sip).toHaveCount(0);
+    }
+    closed = true;
+    const refresh = page.waitForResponse("**/api/kill-switch");
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await refresh;
+    await page.waitForFunction(() => !window.cafeScene.getObjectByName("espresso-machine"));
+    await page.keyboard.press("b");
+    await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeHidden();
+    const update = (patch: Partial<PlayerState>) => room.send(JSON.stringify({
+      type: "player_updated", player: { ...maple, ...patch },
+    }));
+    if (direct) {
+      update({ heldItem: order.item, portionsLeft: 1 });
+    } else {
+      expect(profiles).not.toContainEqual(expect.objectContaining({ order: expect.anything() }));
+      room.send(JSON.stringify({ type: "player_left", id: jun.id }));
+      await expect.poll(() => profiles).toContainEqual(expect.objectContaining({ order: { ...order, phase: "preparing" } }));
+      update({ order: { ...order, phase: "ready" } });
+      await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
+    }
+    await sip.click();
+    if (direct) update({ order });
+    await expect.poll(() => profiles).toContainEqual(expect.objectContaining({ heldItem: null }));
+    await expect(sip).toHaveCount(0);
+    await page.keyboard.press("b");
+    await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeHidden();
+    expect(profiles).not.toContainEqual(expect.objectContaining({ order: null }));
+    expect(profiles).not.toContainEqual(expect.objectContaining({ type: "ns_state_set", key: "bartender" }));
+  });
+}
 
 test("late sip echoes cannot block a fresh pickup of the same drink", async ({ page }) => {
   const settings = initialSettings();
