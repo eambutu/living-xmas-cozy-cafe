@@ -83,7 +83,9 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   function updatePrefs(patch: Partial<ListeningPrefs>) {
     const next = { ...prefs, ...patch };
     setPrefs(next);
-    if (patch.muted !== undefined || patch.source === "music-box") stopYouTube(null);
+    if (patch.muted !== undefined) stopYouTube(null);
+    // Changing tabs isn't consent to resume audio, even on the next record.
+    else if (youtubeStop && patch.source === "music-box") stopYouTube("dismissed");
     if (patch.muted === false) setUnlocked(true);
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));

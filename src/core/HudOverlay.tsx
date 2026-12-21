@@ -164,7 +164,7 @@ function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
   const { record, source, listening, soundMuted, musicVolume, updatePrefs, youtubeStop } = useVinyl();
   const percent = Math.round(musicVolume * 100);
-  const retry = !!youtubeStop && !soundMuted;
+  const retry = source === "youtube" && !!youtubeStop && !soundMuted;
   const stoppedCaption = youtubeStop === "failed" ? "YouTube unavailable" : "YouTube closed";
   // YouTube's native controls can pause the local video independently.
   const caption = listening ? (source === "youtube" ? "Room platter" : "Now playing") : "Muted";

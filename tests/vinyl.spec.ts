@@ -295,6 +295,12 @@ test("skipping clears a YouTube error but respects a guest's dismissal", async (
   await expect(player.getByRole("heading", { name: /Chillhop/ })).toBeVisible();
   await expect(retry).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
+  await player.getByRole("button", { name: /Cozy Music Box/ }).click();
+  await expect(retry).toHaveCount(0);
+  await expect(player.getByRole("button", { name: "Listen Locally" })).toBeVisible();
+  await player.getByRole("button", { name: "YouTube Jukebox" }).click();
+  await expect(retry).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
 });
 
 test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
