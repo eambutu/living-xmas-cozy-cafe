@@ -12,7 +12,7 @@ export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
 import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
-import { guestName, HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { guestName, HEARTBEAT_INTERVAL_MS, SOCKET_BACKOFF, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
@@ -761,6 +761,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   useEffect(() => {
     if (!roomReady) return;
     const sock = new PartySocket({
+      ...SOCKET_BACKOFF,
       host: getPartyHost(),
       party: PARTY_NAME,
       room: room.slug,
