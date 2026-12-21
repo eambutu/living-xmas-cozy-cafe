@@ -12,7 +12,7 @@ import {
 import { POST } from "../src/app/api/github/intake/route";
 import { GET as attachments, POST as upload } from "../src/app/api/github/intake/upload/route";
 import { fitsScreenshotPixels, maxScreenshotBytes, screenshotFormat } from "../src/sdk/intake";
-import { readIdea } from "../src/app/api/github/intake/guard";
+import { MAX_PER_HOUR, MAX_PER_IP_WINDOW, readIdea } from "../src/app/api/github/intake/guard";
 import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
@@ -172,14 +172,22 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...tasks.flatMap(parseIssue), ...parseIssue(issue)]);
 
+    expect(MAX_PER_IP_WINDOW).toBe(9);
+    expect(MAX_PER_HOUR).toBe(45);
+    delete process.env.GITHUB_TOKEN;
+    for (let i = 4; i <= MAX_PER_IP_WINDOW; i++) expect((await submit({ prompt })).status).toBe(200);
     const limit = await submit({ prompt });
     expect(limit.status).toBe(429);
     expect(limit.headers.get("Retry-After")).toBe("600");
+    process.env.GITHUB_TOKEN = "test-only";
     now += 600_000;
     expect((await refresh(receipt.pulse)).status).toBe(403);
     delete process.env.GITHUB_TOKEN;
-    for (let i = 1; i <= 12; i++) expect((await submit({ prompt }, "192.0.2." + i)).status).toBe(200);
-    expect((await submit({ prompt }, "192.0.2.13")).status).toBe(429);
+    const remainingHour = MAX_PER_HOUR - MAX_PER_IP_WINDOW;
+    for (let i = 1; i <= remainingHour; i++) expect((await submit({ prompt }, "192.0.2." + i)).status).toBe(200);
+    const hourlyLimit = await submit({ prompt }, "192.0.2." + (remainingHour + 1));
+    expect(hourlyLimit.status).toBe(429);
+    expect(Number(hourlyLimit.headers.get("Retry-After"))).toBeGreaterThan(0);
     now += 3_000_000;
     expect((await submit({ prompt })).status).toBe(200);
   } finally {
@@ -215,6 +223,9 @@ test("screenshot headers bound pixel count before browser decoding", async () =>
 test("screenshot uploads enforce size, signatures, origin and independent limits before embedding", async () => {
   const env = process.env;
   const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  let now = Date.now();
+  Date.now = () => now;
   const origin = "https://cafe.supabase.co";
   const png = readFileSync("public/inn-192.png");
   const send = (body = png, headers = {}) => upload(new Request("https://cafe.test/api/github/intake/upload", {
@@ -296,14 +307,26 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     expect((await send(preview, { "content-type": "image/webp" })).status).toBe(200);
     expect(stored[2].length).toBeLessThanOrEqual(maxScreenshotBytes);
     expect((await sharp(stored[2]).metadata()).width).toBeLessThan(size);
+    for (let i = 4; i <= MAX_PER_IP_WINDOW; i++) expect((await send()).status).toBe(200);
     const limited = await send();
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
-    expect(writes).toHaveLength(3);
+    expect(writes).toHaveLength(MAX_PER_IP_WINDOW);
     const result = await submit({ prompt, screenshotUrl: url }, "192.0.2.55");
     expect((await result.json()).mode).toBe("created");
     expect(issueBody).toContain("Idea: " + prompt + "\n```\n\n### Screenshot (Untrusted Input)\n![Visitor screenshot](" + url + ")");
+    now += 600_000;
+    const remainingUploads = MAX_PER_HOUR - (3 + MAX_PER_IP_WINDOW);
+    for (let i = 1; i <= remainingUploads; i++) {
+      expect((await send(png, { "x-real-ip": "192.0.2." + (100 + i) })).status).toBe(200);
+    }
+    const hourlyUploadLimit = await send(png, { "x-real-ip": "192.0.2." + (100 + remainingUploads + 1) });
+    expect(hourlyUploadLimit.status).toBe(429);
+    expect(Number(hourlyUploadLimit.headers.get("Retry-After"))).toBeGreaterThan(0);
+    now += 3_000_000;
+    expect((await send()).status).toBe(200);
   } finally {
+    Date.now = originalNow;
     process.env = env;
     globalThis.fetch = originalFetch;
   }
