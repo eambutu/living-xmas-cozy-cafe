@@ -17,6 +17,7 @@ import {
   renderSummary,
   resolveProvider,
   scoreDirectory,
+  selectImagesBalanced,
 } from "./score-visual-satisfaction.mjs";
 
 function makeTempDir() {
@@ -98,6 +99,22 @@ test("resolveProvider returns null when unconfigured and selects OpenAI/Anthropi
   });
   assert.equal(custom.provider, "anthropic");
   assert.equal(custom.model, "claude-3-7-sonnet");
+
+  const bothKeysPreferAnthropic = resolveProvider({
+    OPENAI_API_KEY: "sk-openai",
+    ANTHROPIC_API_KEY: "ant-key",
+    VISUAL_JUDGE_PROVIDER: "anthropic",
+  });
+  assert.equal(bothKeysPreferAnthropic.provider, "anthropic");
+  assert.equal(bothKeysPreferAnthropic.apiKey, "ant-key");
+
+  assert.equal(
+    resolveProvider({
+      OPENAI_API_KEY: "sk-openai",
+      VISUAL_JUDGE_PROVIDER: "anthropic",
+    }),
+    null,
+  );
 });
 
 test("scoreDirectory skips gracefully without API key and never invokes fetch", async () => {
@@ -243,6 +260,46 @@ test("parseJudgeResponse and inferTargetFromFilename handle edge cases", () => {
     () => parseJudgeResponse(JSON.stringify({ framing: 80 })),
     /Missing or invalid numeric score/,
   );
+  assert.throws(
+    () =>
+      parseJudgeResponse(
+        JSON.stringify({
+          framing: null,
+          meshClipping: 90,
+          lightingContrast: 90,
+          cozyAtmosphere: 90,
+          hudClearance: 90,
+        }),
+      ),
+    /Missing or invalid numeric score/,
+  );
+  assert.throws(
+    () =>
+      parseJudgeResponse(
+        JSON.stringify({
+          framing: true,
+          meshClipping: 90,
+          lightingContrast: 90,
+          cozyAtmosphere: 90,
+          hudClearance: 90,
+        }),
+      ),
+    /Missing or invalid numeric score/,
+  );
+
+  const balanced = selectImagesBalanced(
+    [
+      { kind: "room", slug: "tavern", file: "r1.png" },
+      { kind: "room", slug: "tavern", file: "r2.png" },
+      { kind: "room", slug: "tavern", file: "r3.png" },
+      { kind: "interactable", slug: "vinyl", file: "i1.png" },
+    ],
+    2,
+  );
+  assert.deepEqual(
+    balanced.map((b) => b.file),
+    ["r1.png", "i1.png"],
+  );
 
   assert.deepEqual(inferTargetFromFilename("interactable-vinyl-night.png"), {
     kind: "interactable",
@@ -278,6 +335,9 @@ test("postPrComment updates existing bot summary comment or creates a new one", 
     fetchImpl: async (url, opts) => {
       calls.push([opts?.method ?? "GET", url]);
       if (!opts?.method) {
+        if (url.endsWith("&page=1")) {
+          return { ok: true, json: async () => Array(100).fill({ id: 1, body: "other", user: { login: "alice" } }) };
+        }
         return {
           ok: true,
           json: async () => [
@@ -289,6 +349,17 @@ test("postPrComment updates existing bot summary comment or creates a new one", 
     },
   });
   assert.deepEqual(updateResult, { posted: true, updated: true, commentId: 42 });
-  assert.equal(calls[1][0], "PATCH");
-  assert.match(calls[1][1], /issues\/comments\/42$/);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2][0], "PATCH");
+  assert.match(calls[2][1], /issues\/comments\/42$/);
+
+  const skippedNoExisting = await postPrComment({
+    repo: "eambutu/living-xmas-cozy-cafe",
+    prNumber: 245,
+    token: "tok",
+    body: `${SUMMARY_MARKER}\nskipped`,
+    updateOnly: true,
+    fetchImpl: async () => ({ ok: true, json: async () => [] }),
+  });
+  assert.deepEqual(skippedNoExisting, { posted: false, reason: "no-existing-comment" });
 });

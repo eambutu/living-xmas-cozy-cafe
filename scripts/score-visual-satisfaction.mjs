@@ -55,12 +55,12 @@ export function resolveProvider(env = process.env) {
   const customKey = env.VISUAL_JUDGE_API_KEY?.trim();
   const openaiKey = env.OPENAI_API_KEY?.trim();
   const anthropicKey = env.ANTHROPIC_API_KEY?.trim();
+  const rawPreferred = env.VISUAL_JUDGE_PROVIDER?.trim().toLowerCase() || null;
+  const preferred =
+    rawPreferred === "openai" || rawPreferred === "anthropic" ? rawPreferred : null;
 
   if (customKey) {
-    const provider =
-      env.VISUAL_JUDGE_PROVIDER?.trim().toLowerCase() === "anthropic"
-        ? "anthropic"
-        : "openai";
+    const provider = preferred ?? "openai";
     return {
       provider,
       apiKey: customKey,
@@ -72,6 +72,26 @@ export function resolveProvider(env = process.env) {
         (provider === "anthropic"
           ? DEFAULT_ANTHROPIC_MODEL
           : DEFAULT_OPENAI_MODEL),
+    };
+  }
+
+  if (preferred === "anthropic") {
+    if (!anthropicKey) return null;
+    return {
+      provider: "anthropic",
+      apiKey: anthropicKey,
+      apiUrl: env.VISUAL_JUDGE_API_URL?.trim() || DEFAULT_ANTHROPIC_URL,
+      model: env.VISUAL_JUDGE_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL,
+    };
+  }
+
+  if (preferred === "openai") {
+    if (!openaiKey) return null;
+    return {
+      provider: "openai",
+      apiKey: openaiKey,
+      apiUrl: env.VISUAL_JUDGE_API_URL?.trim() || DEFAULT_OPENAI_URL,
+      model: env.VISUAL_JUDGE_MODEL?.trim() || DEFAULT_OPENAI_MODEL,
     };
   }
 
@@ -189,6 +209,9 @@ export function discoverImages(dir) {
 }
 
 function clampScore(value) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) {
+    return null;
+  }
   const num = Number(value);
   if (!Number.isFinite(num)) return null;
   return Math.round(Math.max(0, Math.min(100, num)) * 10) / 10;
@@ -353,6 +376,30 @@ export function summarizeScores(results) {
   return { overallScore, criteriaAverages };
 }
 
+export function selectImagesBalanced(images, maxImages) {
+  if (images.length <= maxImages) return images;
+  const buckets = new Map();
+  for (const img of images) {
+    const key = `${img.kind}:${img.slug}`;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(img);
+  }
+  const queues = [...buckets.values()];
+  const selected = [];
+  while (selected.length < maxImages) {
+    let progressed = false;
+    for (const queue of queues) {
+      if (selected.length >= maxImages) break;
+      if (queue.length > 0) {
+        selected.push(queue.shift());
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+  return selected;
+}
+
 export async function scoreDirectory({
   dir,
   env = process.env,
@@ -401,7 +448,8 @@ export async function scoreDirectory({
     };
   }
 
-  const selected = images.slice(0, maxImages);
+  const selected = selectImagesBalanced(images, maxImages);
+  const omittedCount = images.length - selected.length;
   const results = [];
   for (const image of selected) {
     const pngBase64 = fs.readFileSync(image.fullPath).toString("base64");
@@ -430,6 +478,7 @@ export async function scoreDirectory({
     reason: null,
     provider: providerConfig.provider,
     model: providerConfig.model,
+    omittedCount,
     overallScore,
     criteriaAverages,
     results,
@@ -450,7 +499,11 @@ function formatScore(value) {
 }
 
 export function renderSummary(report) {
-  const lines = [SUMMARY_MARKER, "### Visual Satisfaction Check"];
+  const shortSha =
+    typeof report.headSha === "string" && report.headSha.trim()
+      ? ` (\`${escapeCell(report.headSha.trim().slice(0, 7))}\`)`
+      : "";
+  const lines = [SUMMARY_MARKER, `### Visual Satisfaction Check${shortSha}`];
 
   if (report.status === "skipped") {
     lines.push(
@@ -472,8 +525,13 @@ export function renderSummary(report) {
     return lines.join("\n");
   }
 
+  const omittedNote =
+    report.omittedCount > 0
+      ? ` of ${report.imagesDiscovered ?? report.results.length + report.omittedCount}; ${report.omittedCount} omitted`
+      : "";
+
   lines.push(
-    `Overall score: **${formatScore(report.overallScore)} / 100** (${report.results.length} render(s) via \`${escapeCell(report.model)}\`)`,
+    `Overall score: **${formatScore(report.overallScore)} / 100** (${report.results.length} render(s)${omittedNote} via \`${escapeCell(report.model)}\`)`,
     "",
     "| Target | View | Overall | Framing | Clipping | Lighting | Cozy | HUD | Notes |",
     "|---|---|---:|---:|---:|---:|---:|---:|---|",
@@ -494,6 +552,7 @@ export async function postPrComment({
   prNumber,
   token,
   body,
+  updateOnly = false,
   fetchImpl = fetch,
 }) {
   if (!repo || !prNumber || !token) return { posted: false, reason: "missing-config" };
@@ -502,22 +561,26 @@ export async function postPrComment({
     "Content-Type": "application/json",
     Authorization: `Bearer ${token}`,
   };
-  const listRes = await fetchImpl(
-    `https://api.github.com/repos/${repo}/issues/${prNumber}/comments?per_page=100`,
-    { headers, signal: AbortSignal.timeout(15_000) },
-  );
-  if (!listRes.ok) {
-    throw new Error(`List PR comments failed: HTTP ${listRes.status}`);
+
+  let existing = null;
+  for (let page = 1; page <= 100; page++) {
+    const listRes = await fetchImpl(
+      `https://api.github.com/repos/${repo}/issues/${prNumber}/comments?per_page=100&page=${page}`,
+      { headers, signal: AbortSignal.timeout(15_000) },
+    );
+    if (!listRes.ok) {
+      throw new Error(`List PR comments failed: HTTP ${listRes.status}`);
+    }
+    const comments = await listRes.json();
+    if (!Array.isArray(comments) || comments.length === 0) break;
+    existing = comments.find(
+      (c) =>
+        typeof c?.body === "string" &&
+        c.body.includes(SUMMARY_MARKER) &&
+        c.user?.login === "github-actions[bot]",
+    );
+    if (existing || comments.length < 100) break;
   }
-  const comments = await listRes.json();
-  const existing = Array.isArray(comments)
-    ? comments.find(
-        (c) =>
-          typeof c?.body === "string" &&
-          c.body.includes(SUMMARY_MARKER) &&
-          c.user?.login === "github-actions[bot]",
-      )
-    : null;
 
   if (existing) {
     const patchRes = await fetchImpl(
@@ -533,6 +596,10 @@ export async function postPrComment({
       throw new Error(`Update PR comment failed: HTTP ${patchRes.status}`);
     }
     return { posted: true, updated: true, commentId: existing.id };
+  }
+
+  if (updateOnly) {
+    return { posted: false, reason: "no-existing-comment" };
   }
 
   const createRes = await fetchImpl(
@@ -598,13 +665,14 @@ async function main() {
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${summary}\n`);
   }
 
-  if (opts.postPrComment && report.status === "scored") {
+  if (opts.postPrComment) {
     try {
       await postPrComment({
         repo: process.env.GITHUB_REPOSITORY,
         prNumber: opts.prNumber,
         token: process.env.GITHUB_TOKEN,
         body: summary,
+        updateOnly: report.status !== "scored",
       });
     } catch (err) {
       if (!opts.softFail) throw err;
