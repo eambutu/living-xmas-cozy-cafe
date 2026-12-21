@@ -14,6 +14,22 @@ const green = (run) => (gate(run)?.conclusion ?? run.conclusion) === "success";
 const mainPush = (run) => run.event === "push" && run.head_branch === "main";
 const oldOpen = (pr, now) => pr.state === "open" && now - Date.parse(pr.created_at) > hour;
 
+function greenForPull(pr, pulls) {
+  // GitHub omits PR associations on fork runs. Only infer a unique source
+  // branch, and never credit a run from before this PR was opened.
+  const { repo, ref, sha } = pr.head;
+  const uniqueSource = repo?.id && ref && !pulls.some((other) =>
+    other.state === "open" && other.number !== pr.number &&
+    other.head.repo?.id === repo.id && other.head.ref === ref && other.head.sha === sha
+  );
+  return (run) => {
+    if (run.event !== "pull_request" || run.head_sha !== sha || !green(run)) return false;
+    if (run.pull_requests?.length) return run.pull_requests.some(({ number }) => number === pr.number);
+    return uniqueSource && run.head_repository?.id === repo.id && run.head_branch === ref &&
+      Date.parse(run.created_at) >= Date.parse(pr.created_at);
+  };
+}
+
 function percentile(values, p) {
   if (!values.length) return null;
   values.sort((a, b) => a - b);
@@ -126,14 +142,11 @@ export function health({ now, runs, pulls }) {
       ? 0
       : Math.max(0, age(iso(now), lastGreenAt ?? firstBad.created_at));
   if (redMinutes > 20) alerts.push("main red > 20m");
-  const greenHeads = new Set(
-    runs.filter((r) => r.event === "pull_request" && green(r)).map((r) => r.head_sha),
-  );
   return {
     generatedAt: iso(now),
     alerts,
     main: { redMinutes, lastGreenAt, firstBadSha: firstBad?.head_sha },
-    stuckPrs: pulls.filter((p) => oldOpen(p, now) && !greenHeads.has(p.head.sha)).map((p) => p.number),
+    stuckPrs: pulls.filter((p) => oldOpen(p, now) && !runs.some(greenForPull(p, pulls))).map((p) => p.number),
     windows: Object.fromEntries([2, 24].map((h) => [`${h}h`, windowStats(h, now, runs, pulls, alerts)])),
   };
 }
@@ -263,12 +276,13 @@ export async function collect(api, now, cache, budget) {
       if (!byId.has(run.id)) byId.set(run.id, run);
   }
   for (const pr of pulls.filter((p) => oldOpen(p, now))) {
-    if (recent.some((r) => r.event === "pull_request" && r.head_sha === pr.head.sha && green(r))) continue;
+    const matches = greenForPull(pr, pulls);
+    if (recent.some(matches)) continue;
     for (const r of await list(
       api,
       `${workflow}?event=pull_request&head_sha=${pr.head.sha}`,
       "workflow_runs",
-      green,
+      matches,
     ))
       if (!byId.has(r.id)) byId.set(r.id, r);
   }
@@ -277,7 +291,7 @@ export async function collect(api, now, cache, budget) {
     for await (const page of pages(api, "actions/artifacts", "artifacts")) {
       for (const a of page) {
         const id = a.workflow_run?.id;
-        if (!byId.has(id) || a.expired || !/^playwright-results-(shard-\d+|content)$/.test(a.name)) continue;
+        if (!byId.has(id) || a.expired || !/^playwright-results-(shard-\d+|content|fast)$/.test(a.name)) continue;
         if (!artifacts.has(id)) artifacts.set(id, new Map());
         artifacts.get(id).set(a.id, a);
       }

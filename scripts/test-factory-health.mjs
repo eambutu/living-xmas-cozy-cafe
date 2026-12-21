@@ -31,7 +31,7 @@ test("uses run creation, merge timestamps and current head status; spans paralle
     runs: [
       run,
       bad,
-      { ...run, event: "pull_request", created_at: ago(180), head_sha: "abc", jobs: [] },
+      { ...run, event: "pull_request", created_at: ago(180), head_sha: "abc", pull_requests: [{ number: 3 }], jobs: [] },
       { ...bad, created_at: ago(121), conclusion: "cancelled" },
     ],
     pulls: [merged, pr, { ...pr, number: 4, head: { sha: "def" } }, { ...pr, created_at: ago(60) }],
@@ -162,7 +162,9 @@ test("history lookup preserves recent jobs and finds older green PR heads after 
     if (path.startsWith("pulls?state=open")) return [{ state: "open", created_at: ago(3000), head: { sha: "abc" }, number: 1 }];
     if (path.startsWith("pulls")) return [];
     if (path.includes("branch=main")) return { workflow_runs: [{ ...bad }, old] };
-    if (path.includes("head_sha=")) return { workflow_runs: [{ ...recheck }, { ...old, id: 4, event: "pull_request", head_sha: "abc" }] };
+    if (path.includes("head_sha=")) return {
+      workflow_runs: [{ ...recheck }, { ...old, id: 4, event: "pull_request", head_sha: "abc", pull_requests: [{ number: 1 }] }],
+    };
     if (path.startsWith("actions/workflows")) return { workflow_runs: [{ ...bad }, { ...recheck }] };
     if (path.startsWith("actions/artifacts")) return { artifacts: [] };
     return { jobs: run.jobs.slice(0, 2) };
@@ -171,6 +173,60 @@ test("history lookup preserves recent jobs and finds older green PR heads after 
   assert.deepEqual(report.stuckPrs, []);
   assert.equal(report.windows["24h"].queueMinutes.samples, 4);
   assert.equal(report.windows["24h"].smokeMinutes.samples, 2);
+});
+
+test("shared heads require a green run for each PR, including on later history pages", async () => {
+  const pulls = [1, 2].map((number) => ({ number, state: "open", created_at: ago(3000), head: { sha: "abc" } }));
+  const first = { ...run, id: 2, event: "pull_request", head_sha: "abc", pull_requests: [{ number: 1 }] };
+  const second = { ...first, id: 3, created_at: ago(2000), pull_requests: [{ number: 2 }] };
+  const unlinked = { ...second, pull_requests: [] };
+  const stale = { ...second, head_sha: "old" };
+  assert.deepEqual(health({ now, pulls, runs: [first, unlinked, stale] }).stuckPrs, [2]);
+
+  const pages = [];
+  const api = async (path) => {
+    if (path.startsWith("pulls")) return path.includes("state=open") ? [...pulls] : [];
+    if (!path.includes("head_sha=")) return { workflow_runs: [{ ...run }, { ...first }] };
+    const page = new URLSearchParams(path.split("?")[1]).get("page");
+    pages.push(page);
+    return { workflow_runs: page === "1" ? Array(100).fill(first) : [second] };
+  };
+  const { report } = await collect(api, now, {}, 0);
+  assert.deepEqual(pages, ["1", "2"]);
+  assert.deepEqual(report.stuckPrs, []);
+});
+
+test("unlinked fork runs need a unique matching source branch during the PR lifetime", () => {
+  const head = { repo: { id: 12 }, ref: "room", sha: "abc" };
+  const pr = { number: 1, state: "open", created_at: ago(90), head };
+  const fork = { ...run, event: "pull_request", head_sha: head.sha, head_repository: head.repo,
+    head_branch: head.ref, pull_requests: [] };
+  const stuck = (changes, pulls = [pr]) => health({ now, pulls, runs: [{ ...fork, ...changes }] }).stuckPrs;
+  assert.deepEqual(stuck({}), []);
+  assert.deepEqual(stuck({ head_repository: { id: 13 } }), [1]);
+  assert.deepEqual(stuck({ head_branch: "other" }), [1]);
+  assert.deepEqual(stuck({ created_at: ago(91) }), [1]);
+  assert.deepEqual(stuck({ pull_requests: [{ number: 2 }] }), [1]);
+  assert.deepEqual(stuck({}, [pr, { ...pr, number: 2 }]), [1, 2]);
+});
+
+test("fast smoke reports contribute coverage and flakes in both windows", async () => {
+  const api = async (path) => {
+    if (path.startsWith("pulls")) return [];
+    if (path.startsWith("actions/workflows")) return { workflow_runs: [{ ...run }] };
+    if (path.endsWith("/jobs?per_page=100&page=1")) return { jobs: [job("smoke-test", 35, 25)] };
+    if (path.startsWith("actions/artifacts?")) return {
+      artifacts: [{ name: "playwright-results-fast", id: 9, workflow_run: { id: 1 }, size_in_bytes: 10 }],
+    };
+    assert.equal(path, "actions/artifacts/9/zip");
+    return [["fast smoke", true]];
+  };
+  const { report } = await collect(api, now, {}, 10);
+  for (const stats of Object.values(report.windows)) {
+    assert.equal(stats.reports, 1);
+    assert.equal(stats.missingReports, 0);
+    assert.deepEqual(stats.flakyTests, [{ name: "fast smoke", runs: 1, flaky: 1, rate: 1 }]);
+  }
 });
 
 test("queued placeholders cannot dilute measured queue waits", () => {
