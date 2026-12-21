@@ -1,12 +1,15 @@
 import { MathUtils, Vector3 } from "three";
 import {
   BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, BUMP_REACH,
-  GRAVITY, NET_X, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_WINDUP_MS,
+  GRAVITY, NET_X, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
   beachMoveStart, blockFlight, canSpikeBall, type Vec3, type VolleyBall, type VolleyHit,
 } from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
-export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS, BLOCK_NET_DIST, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_WINDUP_MS };
+export {
+  BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS, BLOCK_NET_DIST,
+  SPIKE_NET_DIST, SPIKE_REACH, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
+};
 
 const { clamp } = MathUtils;
 export const BLOCK_WINDOW_MS = 650;
@@ -61,6 +64,7 @@ export function launchBall(
   bump?: { target: [number, number]; dive: boolean; bot: boolean },
 ): VolleyballState | null {
   if (!bump?.bot && now - lastHit < BEACH_HIT_COOLDOWN_MS) return null;
+  if (!bump?.bot && (player[0] < NET_X) !== (cur.x < NET_X)) return null;
   const inReach = Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
   if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
 
@@ -72,13 +76,29 @@ export function launchBall(
   let duration: number;
   if (hit === "spike") {
     if (!canSpikeBall([cur.x, cur.y, cur.z], player, airborne)) return null;
-    // Strike overhead towards the far baseline, clearing the tape even at full reach.
+    const oppSign = player[0] < NET_X ? 1 : -1;
+    const netDist = Math.abs(player[0] - NET_X);
     x = player[0];
-    y = Math.max(3.35, cur.y);
     z = player[2];
-    targetX = NET_X + (x < NET_X ? 4 : -4);
-    targetZ = clamp(cur.z, -2, 2);
-    duration = 0.58;
+    if (cur.y < SPIKE_SWEET_MIN_HEIGHT) {
+      // Too low: drive into the net and drop short on the hitter's own side.
+      y = cur.y;
+      targetX = NET_X - oppSign * 0.45;
+      targetZ = clamp(cur.z, -2.5, 2.5);
+      duration = 0.42 + Math.max(0, netDist - 0.5) * 0.1;
+    } else if (cur.y > SPIKE_SWEET_MAX_HEIGHT) {
+      // Too high: mistimed swing sails long / out of bounds past the opponent's baseline.
+      y = cur.y;
+      targetX = NET_X + oppSign * 6.6;
+      targetZ = clamp(cur.z, -2.5, 2.5);
+      duration = 0.92 + Math.max(0, netDist - 1.25) * 0.16;
+    } else {
+      // Sweet spot: strike overhead towards the far baseline, scaling flight time for off-net spikes.
+      y = Math.max(3.35, cur.y);
+      targetX = NET_X + oppSign * 4;
+      targetZ = clamp(cur.z, -2, 2);
+      duration = 0.58 + Math.max(0, netDist - 1.25) * 0.16;
+    }
   } else if (hit === "set") {
     targetX = x;
     targetZ = z;

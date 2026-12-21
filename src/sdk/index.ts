@@ -47,7 +47,7 @@ export function useCafeCatClock() {
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
   NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,
-  SPIKE_NET_DIST, SPIKE_REACH, SPIKE_MIN_HEIGHT, SPIKE_MAX_HEIGHT, SPIKE_WINDUP_MS,
+  SPIKE_NET_DIST, SPIKE_REACH, SPIKE_MIN_HEIGHT, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_MAX_HEIGHT, SPIKE_WINDUP_MS,
   courtSide, serverId, bumpFlight, blockFlight, returnAnchor, contact as volleyContact, canSpikeBall,
   type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall, type VolleyHit,
 } from "../../party/volleyball";

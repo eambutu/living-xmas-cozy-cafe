@@ -6,11 +6,11 @@ import { solveArmIk } from "../src/core/avatars/armIk";
 import { CourtPose } from "../src/core/avatars/courtPose";
 import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../src/sdk/beachCourt";
 import {
-  BALL_RADIUS, INITIAL_BALL, SPIKE_REACH, SPIKE_WINDUP_MS,
+  BALL_RADIUS, INITIAL_BALL, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
   blockBall, canBlockBall, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
 import {
-  canSpikeBall, canStartSpikeWindup, validateServerSpike,
+  canSpikeBall, canStartSpikeWindup, contact as volleyContact, courtSide, validateServerSpike,
 } from "../party/volleyball";
 import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty } from "./world";
 
@@ -54,7 +54,8 @@ test("server spike validation enforces jump, wind-up duration, cooldown, and ser
   expect(canStartSpikeWindup(nearNet, undefined, undefined, 1300)).toBe(false);
   expect(canStartSpikeWindup(nearNet, 1100, undefined, 1300)).toBe(true);
   expect(canStartSpikeWindup(nearNet, 1100, 1200, 1300)).toBe(false);
-  expect(canStartSpikeWindup({ position: [-1.5, 0, 0] }, 1100, undefined, 1300)).toBe(false);
+  expect(canStartSpikeWindup({ position: [-1.5, 0, 0] }, 1100, undefined, 1300)).toBe(true);
+  expect(canStartSpikeWindup({ position: [-2.5, 0, 0] }, 1100, undefined, 1300)).toBe(false);
 
   // Missing wind-up or premature spike before SPIKE_WINDUP_MS -> rejected.
   expect(validateServerSpike({
@@ -122,6 +123,61 @@ test("high sets stay put; spikes clear the tape both ways and stop inside the li
   }
   expect(pos.y).toBe(BALL_RADIUS);
   expect(computeRestPosition(safe)).toEqual([pos.x, pos.z]);
+});
+
+test("off-net spikes scale flight to clear the net, mistimed spikes fault into net or long, and cross-net hits are blocked", () => {
+  const pass = launchBall("set", INITIAL_BALL, new Vector3(-1.5, 0.5, 0), [-1.5, 0, 0], false, 1000, 0)!;
+  const pos = new Vector3();
+
+  // 1. Off-net spikes up to SPIKE_NET_DIST (2.8m) connect and clear the net tape cleanly; beyond misses.
+  for (const side of [-1, 1]) {
+    const x = 1 + side * SPIKE_NET_DIST;
+    const sweet = launchBall("spike", pass, new Vector3(x, 2.9, 0.2), [x, 0, 0], true, 2000, 1000)!;
+    expect(sweet).not.toBeNull();
+    expect(sweet.flightDuration).toBeGreaterThan(0.58);
+    expect(sweet.velocity[1]).toBeLessThan(0);
+    sampleBallPosition(sweet, (1 - x) / sweet.velocity[0], pos);
+    expect(pos.y - BALL_RADIUS).toBeGreaterThan(2.23);
+    expect(courtSide(sweet.target)).toBe(side === -1 ? "east" : "west");
+
+    // Beyond SPIKE_NET_DIST misses.
+    const tooFarX = 1 + side * (SPIKE_NET_DIST + 0.15);
+    expect(launchBall("spike", pass, new Vector3(tooFarX, 2.9, 0), [tooFarX, 0, 0], true, 2000, 1000)).toBeNull();
+  }
+
+  // 2. Mistimed spikes: too low (< 2.15m) drives into net & drops short on hitter's side;
+  //    too high (> 3.65m) sails long / out of bounds past opponent's baseline.
+  for (const side of [-1, 1]) {
+    const x = 1 + side * 1.4;
+    const hitterSide = side === -1 ? "west" : "east";
+    const lowSpike = launchBall(
+      "spike", pass, new Vector3(x, SPIKE_SWEET_MIN_HEIGHT - 0.2, 0.1), [x, 0, 0], true, 2000, 1000,
+    )!;
+    expect(lowSpike).not.toBeNull();
+    expect(courtSide(lowSpike.target)).toBe(hitterSide);
+    expect(lowSpike.lastSide).toBe(hitterSide);
+    expect(Math.abs(lowSpike.target[0] - 1)).toBeLessThanOrEqual(0.6);
+
+    const highSpike = launchBall(
+      "spike", pass, new Vector3(x, SPIKE_SWEET_MAX_HEIGHT + 0.35, 0.1), [x, 0, 0], true, 2000, 1000,
+    )!;
+    expect(highSpike).not.toBeNull();
+    expect(courtSide(highSpike.target)).toBeNull();
+    expect(volleyContact(highSpike).reason).toBe("out");
+  }
+
+  // 3. Cannot bump, set, or spike across NET_X, while practice bots and net blocks still work.
+  const eastBall = new Vector3(1.3, 2.8, 0);
+  const westPlayer: [number, number, number] = [0.6, 0, 0];
+  expect(launchBall("bump", pass, eastBall, westPlayer, false, 2000, 1000, { target: [3, 0], dive: false, bot: false })).toBeNull();
+  expect(launchBall("set", pass, eastBall, westPlayer, false, 2000, 1000)).toBeNull();
+  expect(launchBall("spike", pass, eastBall, westPlayer, true, 2000, 1000)).toBeNull();
+  expect(launchBall("bump", pass, eastBall, westPlayer, false, 2000, 1000, { target: [-2, 0], dive: false, bot: true })).not.toBeNull();
+
+  // Net block still intercepts an incoming attack crossing NET_X.
+  const incoming = launchBall("spike", pass, new Vector3(2.0, 2.9, 0), [2.0, 0, 0], true, 2000, 1000)!;
+  expect(canBlockBall(incoming, new Vector3(1.2, 2.6, 0), [0.3, 0, 0], 2200, 1000)).toBe(true);
+  expect(blockBall(incoming, new Vector3(1.2, 2.6, 0), [0.3, 0, 0], 2200, 1000)).not.toBeNull();
 });
 
 function courtPaw(pose: CourtPose, side: number, tip = new Vector3(side * 0.446, 0.517, 0.083)) {
