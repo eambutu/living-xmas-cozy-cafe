@@ -262,7 +262,11 @@ export function createServingsHandler(): ServingsHandler {
         namespace: sharedCounter,
         beforeRateLimit(ctx, sender, msg) {
           if (msg.key === COUNTER_CLOSED_KEY) {
-            if (ctx.roomName === "tavern" && ctx.players.has(sender.id)) {
+            if (
+              ctx.roomName === "tavern" &&
+              ctx.players.has(sender.id) &&
+              ctx.checkEventRateLimit(sender.id)
+            ) {
               sendCounterClosed(ctx, "server", sender);
             }
             return "handled";
