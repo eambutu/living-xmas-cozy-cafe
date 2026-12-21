@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
   consumeIdeaDraftForSignIn, defineInteractable, publicHandle, ideaValidationMessage, requesterValidationMessage,
-  MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet, saveIdeaDraftForSignIn,
+  MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet, refreshGitHubSession, saveIdeaDraftForSignIn,
   submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
@@ -116,13 +116,14 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
         url = await uploadIntakeScreenshot(image);
         setScreenshotUrl(url);
       }
+      const resolvedAuth = anonymous && githubAuth.loading ? await refreshGitHubSession() : githubAuth;
       const receipt = await submitIdea({
         prompt: prompt.trim(),
         screenshotUrl: url,
         authorName,
         roomSlug,
         handle: handle || undefined,
-        anonymous: anonymous && githubAuth.signedIn ? true : undefined,
+        anonymous: anonymous && resolvedAuth.signedIn ? true : undefined,
       });
       setResult(receipt);
       setHandle("");
