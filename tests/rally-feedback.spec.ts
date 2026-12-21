@@ -1,5 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import type { InstancedMesh, Mesh } from "three";
+import type { InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry } from "three";
 import { bumpFlight, contact, finishPlay, type BeachMatch } from "../party/volleyball";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking } from "./world";
@@ -45,13 +45,16 @@ async function court(page: Page, muted = false) {
       const find = (name: string) => window.cafeScene.getObjectByName(name)!;
       const ball = find("volleyball");
       const marker = find("landing-ring");
+      const trail = find("hit-trail") as Mesh<PlaneGeometry, MeshBasicMaterial>;
+      const cheer = find("spike-cheer");
       const dust = find("impact-burst") as InstancedMesh;
       const net = (find("volleyball-net") as Mesh).geometry.attributes.position;
       return {
         ball: ball.getWorldPosition(ball.position.clone()).toArray(),
         spin: Math.abs(ball.rotation.z), scale: ball.scale.y,
         ring: marker.visible ? marker.position.toArray() : null,
-        size: marker.scale.x, trail: find("hit-trail").visible,
+        size: marker.scale.x, trail: trail.visible, texture: trail.material.map!.uuid,
+        cheer: cheer.visible ? [cheer.position.x, cheer.position.z] : null,
         grains: dust.visible ? dust.count : 0, pool: dust.uuid,
         ripple: Array.from({ length: net.count }, (_, i) => net.getZ(i)).some(z => Math.abs(z) > 0.001),
         notes: (window as Window & { notes: number[] }).notes,
@@ -89,9 +92,12 @@ async function court(page: Page, muted = false) {
 }
 
 test("shared flight predicts first contact, flexes the net and settles without a write", async ({ page }) => {
+  // Keep the full arc below the court controls in the flight capture.
+  await page.setViewportSize({ width: 1440, height: 900 });
   const { errors, writes, launch, frame } = await court(page);
   const idle = await frame(32);
   expect(idle.ring).toBeNull();
+  expect(idle.cheer).toBeNull();
   const { echo } = await launch(5, "spike");
   const start = await frame(48);
   expect(start.grains).toBe(16);
@@ -102,27 +108,45 @@ test("shared flight predicts first contact, flexes the net and settles without a
   expect(arc.spin).not.toBe(start.spin);
   expect(arc.size).toBeLessThan(start.size);
   expect(arc.trail && arc.ripple).toBe(true);
+  expect(arc.texture).not.toBe(idle.texture);
+  expect(arc.cheer).toBeNull();
   expect(arc.notes).toEqual(start.notes);
   const t = (arc.ball[0] + 2) / 4;
   expect(arc.ball[1]).toBeCloseTo(1.05 + 5.76 * t - 4.2 * t ** 2);
   await frame(340);
   await page.screenshot({ path: "smoke-screenshots/rally-flight.png" });
   const sand = await frame(470);
-  expect(sand).toMatchObject({ ring: null, trail: false, grains: 16, pool: start.pool, ripple: false });
+  expect(sand).toMatchObject({ ring: null, trail: false, cheer: [4, 0], grains: 16, pool: start.pool, ripple: false });
   expect(sand.notes).toHaveLength(5);
   expect(sand.ball[0]).toBeCloseTo(arc.ring![0], 0);
   await page.screenshot({ path: "smoke-screenshots/rally-sand.png" });
-  const rest = await frame(1300);
-  expect(rest).toMatchObject({ ring: null, grains: 0, scale: 1, notes: sand.notes });
+  expect((await frame(550)).cheer).toEqual(sand.cheer);
+  echo();
+  const rest = await frame(750);
+  expect(rest).toMatchObject({ ring: null, cheer: null, grains: 0, scale: 1, notes: sand.notes });
   expect(rest.ball[0]).toBeGreaterThan(arc.ring![0]);
   await launch(1); // legacy bump
   const bump = await frame(48);
+  expect(bump).toMatchObject({ trail: true, texture: idle.texture, cheer: null });
   expect(bump.notes).toHaveLength(6);
   await frame(600);
   await launch(2, "set");
   const set = await frame(48);
+  expect(set).toMatchObject({ texture: idle.texture, cheer: null });
   expect(set.notes).toHaveLength(8);
   expect(new Set([set.notes[0], ...set.notes.slice(4, 7)]).size).toBe(4);
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a block cuts off the fire trail and neither shot cheers", async ({ page }) => {
+  const { launch, frame, writes, errors } = await court(page);
+  const idle = await frame(32);
+  await launch(1, "spike");
+  expect((await frame(600)).texture).not.toBe(idle.texture);
+  await launch(2, "block");
+  expect(await frame(940)).toMatchObject({ trail: true, texture: idle.texture, cheer: null });
+  expect(await frame(700)).toMatchObject({ trail: false, cheer: null, grains: 16 });
   expect(writes).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -206,7 +230,7 @@ test("reduced motion keeps a static marker and mute silences hit, milestone and 
   const { errors, writes, launch, frame } = await court(page, true);
   await launch(5, "spike");
   const start = await frame(48);
-  const quiet = { spin: 0, scale: 1, trail: false, ripple: false, grains: 0, notes: [] };
+  const quiet = { spin: 0, scale: 1, trail: false, cheer: null, ripple: false, grains: 0, notes: [] };
   expect(start).toMatchObject(quiet);
   const arc = await frame(750);
   expect(arc).toMatchObject({ ...quiet, size: start.size, ring: start.ring });

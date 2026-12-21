@@ -176,6 +176,76 @@ export function createVolleyballTexture(): THREE.CanvasTexture {
   });
 }
 
+export function createSpikeTexture() {
+  return paintCanvas(512, 128, c => {
+    c.translate(0, 64);
+    c.shadowColor = "#ff943e";
+    c.shadowBlur = 10;
+    // The left edge hugs the ball. Nest smaller tongues inside the amber outline.
+    for (const color of ["#ec6336", "#ffb135", "#fff2a5"]) {
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(0, -30);
+      c.bezierCurveTo(60, -72, 145, -16, 276, -52);
+      c.quadraticCurveTo(249, -28, 190, -22);
+      c.bezierCurveTo(306, -26, 332, 23, 500, -8);
+      c.quadraticCurveTo(391, 35, 262, 22);
+      c.quadraticCurveTo(291, 41, 349, 44);
+      c.bezierCurveTo(216, 68, 125, 23, 0, 37);
+      c.fill();
+      c.scale(0.74, 0.65);
+    }
+    c.resetTransform();
+    for (const [x, y, r] of [[134, 10, 4], [231, 117, 5], [332, 28, 6], [397, 96, 4], [454, 40, 3]]) {
+      c.beginPath();
+      c.ellipse(x, y, r * 2, r, -0.15, 0, Math.PI * 2);
+      c.fill();
+    }
+  });
+}
+
+export function createCrowdTexture() {
+  return paintCanvas(384, 224, c => {
+    const ink = "#572f24";
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    c.textAlign = "center";
+    c.font = "bold italic 88px Georgia, serif";
+    c.lineWidth = 16;
+    c.strokeStyle = ink;
+    c.strokeText("Yay!", 192, 78);
+    c.fillStyle = "#fff1ac";
+    c.fillText("Yay!", 192, 78);
+
+    function bear(x: number, y: number, tilt: number, fur: string) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(tilt);
+      c.lineWidth = 6;
+      function circle(cx: number, cy: number, radius: number, color: string) {
+        c.fillStyle = color;
+        c.beginPath();
+        c.arc(cx, cy, radius, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+      }
+      for (const side of [-1, 1]) circle(34 * side, -32, 16, fur);
+      circle(0, 0, 46, fur);
+      for (const side of [-1, 1]) {
+        circle(53 * side, 5, 13, fur);
+        c.beginPath();
+        c.arc(19 * side, 0, 7, Math.PI, 2 * Math.PI);
+        c.stroke();
+      }
+      circle(0, 15, 9, "#ea7963");
+      c.restore();
+    }
+    bear(72, 165, -0.24, "#f6bf76");
+    bear(312, 165, 0.24, "#e69a6a");
+    bear(192, 153, 0, "#fff0ce");
+  });
+}
+
 export function createSkyTexture(style: CafeStyle): THREE.CanvasTexture {
   return paintCanvas(512, 256, (c) => {
     const grad = c.createLinearGradient(0, 0, 0, 256);
