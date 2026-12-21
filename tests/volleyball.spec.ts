@@ -411,7 +411,7 @@ test("solo doubles: a spectator sees the same plushies, rally, win and disconnec
     await expect(west).toContainText("West serve: You");
     await page.screenshot({ path: "smoke-screenshots/volleyball-doubles.png" });
     const other = await context.newPage();
-    const spectator = await visit(other, worker.port, true);
+    const spectator = await visit(other, worker.port, true, -2.5);
     await expect(spectator).toContainText("West serve: Pip");
     await clickPoint(other, [-0.82, 1.4, -5]);
     await expect(spectator).toContainText("Match in progress");
