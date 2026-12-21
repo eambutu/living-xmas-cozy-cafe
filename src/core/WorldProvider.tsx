@@ -490,29 +490,39 @@ function WorldSession({ children, fireplace }: {
     setDirectoryFollowing(null);
   }, [setDirectoryFollowing]);
 
+  const directoryFollowingGuest = useMemo(() => {
+    if (!followingId || !directory.selfId) return null;
+    return directory.guests.find((g) => g.id === followingId)
+      ?? (!followingWorldRef.current && room
+        ? directory.guests.find((g) => g.roomSlug === room.slug && g.playerId === followingId) ?? null
+        : null);
+  }, [followingId, directory.selfId, directory.guests, room]);
+
   const followingGuest: WorldGuest | null = useMemo(() => {
     if (!followingId) return null;
-    if (directory.selfId) {
-      return directory.guests.find((g) => g.id === followingId)
-        ?? (!followingWorldRef.current && room
-          ? directory.guests.find((g) => g.roomSlug === room.slug && g.playerId === followingId) ?? null
-          : null);
+    if (directoryFollowingGuest) return directoryFollowingGuest;
+    if (!directory.selfId || !followingWorldRef.current) {
+      const peer = players[followingId];
+      return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
     }
-    const peer = players[followingId];
-    return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
-  }, [followingId, directory.selfId, directory.guests, players, room]);
+    return null;
+  }, [followingId, directoryFollowingGuest, directory.selfId, players, room]);
+
+  const directoryFollowingId = directoryFollowingGuest?.id ?? null;
+  const hasFollowingGuest = !!followingGuest;
 
   useEffect(() => {
-    if (followingId && directory.selfId && followingGuest) {
-      if (followingGuest.id !== followingId) {
+    if (followingId && directory.selfId && directoryFollowingId) {
+      if (directoryFollowingId !== followingId) {
         followingWorldRef.current = true;
-        followingIdRef.current = followingGuest.id;
-        setFollowingId(followingGuest.id);
+        followingIdRef.current = directoryFollowingId;
+        setFollowingId(directoryFollowingId);
+        return;
       }
-      setDirectoryFollowing(followingGuest.id);
+      setDirectoryFollowing(directoryFollowingId);
       return;
     }
-    if (followingId && !followingGuest) {
+    if (followingId && !hasFollowingGuest) {
       // Keep world follow across transient world-directory reconnects.
       if (followingWorldRef.current && !directory.selfId) return;
       if (followCrossingRef.current) {
@@ -524,7 +534,7 @@ function WorldSession({ children, fireplace }: {
       setFollowingId(null);
       setDirectoryFollowing(null);
     }
-  }, [followingId, followingGuest, directory.selfId, setDirectoryFollowing]);
+  }, [followingId, directoryFollowingId, hasFollowingGuest, directory.selfId, setDirectoryFollowing]);
 
   const standGuest = useCallback(() => {
     stopFollowing();
@@ -929,8 +939,7 @@ function WorldSession({ children, fireplace }: {
     followingWorldRef.current = !!directory.selfId;
     followingIdRef.current = guest.id;
     setFollowingId(guest.id);
-    setDirectoryFollowing(guest.id);
-  }, [directory.selfId, selfId, closeRoomOverlay, setDirectoryFollowing]);
+  }, [directory.selfId, selfId, closeRoomOverlay]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
