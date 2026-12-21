@@ -4,8 +4,8 @@ import type { Notify } from "./useBrowserNotifications";
 
 const labels = { tap: "Tap", mention: "@mention", dm: "DM", chat: "Chat" };
 
-function isActive() {
-  return !document.hidden && document.visibilityState === "visible" && document.hasFocus();
+function isVisible() {
+  return !document.hidden && document.visibilityState === "visible";
 }
 
 export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Notify) {
@@ -26,10 +26,9 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
       unread.current = null;
     }
     function checkVisibility() {
-      if (unread.current && isActive()) {
-        restore();
-        if (timers.dismiss === undefined) dismissLater();
-      }
+      if (!unread.current || !isVisible()) return;
+      if (document.hasFocus()) restore();
+      if (timers.dismiss === undefined) dismissLater();
     }
     document.addEventListener("visibilitychange", checkVisibility);
     window.addEventListener("focus", checkVisibility);
@@ -42,8 +41,8 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
   }, [dismissLater]);
 
   const ping = useCallback((kind: keyof typeof labels, sender: string) => {
-    const active = isActive();
-    if (!active) {
+    const visible = isVisible();
+    if (!visible || !document.hasFocus()) {
       const badge = unread.current ??= { title: document.title, count: 0 };
       badge.count++;
       document.title = `(${badge.count}) ${labels[kind]} from ${sender} — ${badge.title}`;
@@ -62,7 +61,7 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
     }
     sounds.current?.play(kind);
     setToast(kind === "tap" ? `${sender} tapped your shoulder!` : `${sender} mentioned you in chat`);
-    if (active) {
+    if (visible) {
       dismissLater();
       return;
     }

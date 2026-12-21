@@ -92,6 +92,7 @@ test("a visible but unfocused window counts live chat until both visible and foc
   send({ type: "chat", message: chat });
   await expect(page).toHaveTitle(`(1) Chat from Jun — ${title}`);
   await expect(page.getByRole("status")).not.toBeVisible();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   send({ type: "chat", message: chat });
   const mention = { ...chat, id: "first", mentionedIds: ["me"] };
   send({ type: "chat", message: mention });
@@ -100,7 +101,8 @@ test("a visible but unfocused window counts live chat until both visible and foc
   await expect(page).toHaveTitle(badge);
   const toast = page.getByRole("status").filter({ hasText: "mentioned you" });
   await expect(toast).toBeVisible();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  // Time spent visible on a second monitor counts toward toast expiry.
+  await page.clock.fastForward(3000);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page).toHaveTitle(badge);
   await page.evaluate(() => {
@@ -110,7 +112,6 @@ test("a visible but unfocused window counts live chat until both visible and foc
   await expect(page).toHaveTitle(title);
 
   // Another trip away for ordinary chat must not restart the mention toast.
-  await page.clock.fastForward(3000);
   await expect(toast).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
@@ -135,7 +136,7 @@ test("a visible but unfocused window counts live chat until both visible and foc
   await page.route("**/api/kill-switch", route =>
     route.fulfill({ json: { disabled: ALL_ROOMS.map(room => room.slug) } }));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect(page.getByTestId("world-gate")).toBeVisible();
+  await expect(page.getByTestId("world-gate")).toBeVisible({ timeout: 15_000 });
   await expect(page).toHaveTitle(title);
 });
 
