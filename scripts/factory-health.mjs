@@ -11,7 +11,8 @@ const iso = (ms) => new Date(ms).toISOString();
 const age = (end, start) => (Date.parse(end) - Date.parse(start)) / 60000;
 const gate = (run) => run.jobs?.find((job) => job.name === "build-and-smoke");
 const green = (run) => (gate(run)?.conclusion ?? run.conclusion) === "success";
-const mainPush = (run) => run.event === "push" && run.head_branch === "main";
+const mainPush = (run) =>
+  (run.event === "push" || run.event === "workflow_dispatch") && run.head_branch === "main";
 const isForkRun = (run) =>
   Boolean(run.head_repository?.id && run.repository?.id && run.head_repository.id !== run.repository.id);
 const oldOpen = (pr, now) => pr.state === "open" && now - Date.parse(pr.created_at) > hour;
@@ -331,7 +332,7 @@ export async function collect(api, now, cache, budget) {
   const recent = runs.filter((r) => Date.parse(r.created_at) >= cutoff);
   const byId = new Map(recent.map((r) => [r.id, r]));
   if (!recent.some((r) => mainPush(r) && green(r))) {
-    for (const run of await list(api, `${workflow}?branch=main&event=push`, "workflow_runs", green))
+    for (const run of await list(api, `${workflow}?branch=main`, "workflow_runs", (r) => mainPush(r) && green(r)))
       if (!byId.has(run.id)) byId.set(run.id, run);
   }
   for (const pr of pulls.filter((p) => oldOpen(p, now))) {

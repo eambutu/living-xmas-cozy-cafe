@@ -777,8 +777,7 @@ export class CozyRoomServer extends Server<Env> {
     this.broadcastMessage({ type: "player_updated", player }, echo ? undefined : [connId]);
   }
 
-  private takeCooldown(key: string, duration = PROP_COOLDOWN_MS): boolean {
-    const now = Date.now();
+  private takeCooldown(key: string, duration = PROP_COOLDOWN_MS, now = Date.now()): boolean {
     if (now < (this.cooldowns.get(key) ?? 0)) return false;
     this.cooldowns.set(key, now + duration);
     return true;
@@ -1154,7 +1153,7 @@ export class CozyRoomServer extends Server<Env> {
         break;
       }
       case "join": {
-        if (!this.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS)) return;
+        if (!this.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS, now)) return;
         const previous = this.players.get(sender.id);
         let heldItem = sanitizeOptionalString(msg.heldItem, 40);
         let portionsLeft = heldItem ? sanitizePortions(msg.portionsLeft) : undefined;
@@ -1195,7 +1194,7 @@ export class CozyRoomServer extends Server<Env> {
           portionsLeft: heldItem ? portionsLeft : undefined,
           role: this.barista === sender.id ? "bartender" : null,
           order: previous?.order,
-          joinedAt: Date.now(),
+          joinedAt: now,
           // Only a fresh connection can seed presence from its join snapshot.
           away: this.players.get(sender.id)?.away ?? (msg.away === true),
         };

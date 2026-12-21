@@ -159,7 +159,7 @@ export function useRallyFeedback(
     particles.instanceMatrix.needsUpdate = true;
   }
 
-  function update(elapsed: number, camera: THREE.Camera, clockMatches: boolean) {
+  function update(elapsed: number, camera: THREE.Camera, liveHit: boolean) {
     if (!mesh.current || !ring.current || !ribbon.current || !burst.current) return;
     const active = launchedAt > 0 && duration > 0.01;
     const flying = active && elapsed < (contact?.time ?? duration);
@@ -176,7 +176,7 @@ export function useRallyFeedback(
       match.point.rally === last?.impact?.rally ? last.impact : null;
     const ageOnSand = finish ? (serverNow() - finish.at) / 1000 : sandAge;
     const onSand = (active && reachesSand || !!finish) && ageOnSand >= 0;
-    if (clockMatches && ((flying && (contact || elapsed < 0.35)) || (onSand && ageOnSand < 0.35))) {
+    if ((flying && (contact || liveHit || elapsed < 0.35)) || (onSand && ageOnSand < 0.35)) {
       let cues = finish ? last : recent.find(item => item.launch === launchedAt);
       if (!cues) {
         cues = { launch: launchedAt, hit: false, sand: false };

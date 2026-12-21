@@ -53,6 +53,7 @@ async function main() {
   const checks = [
     runStep("test:factory-health", process.execPath, ["--test", "scripts/test-factory-health.mjs"]),
     runStep("test:visual-scoring", process.execPath, ["--test", "scripts/score-visual-satisfaction.test.mjs"]),
+    runStep("test:holdout-scenarios", process.execPath, ["--test", "scripts/holdout-scenarios.test.mjs"]),
     runStep("test:review-gate", process.execPath, ["--test", "scripts/review-gate.test.mjs"]),
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),

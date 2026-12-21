@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-guardrails-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
@@ -119,7 +120,7 @@ jobs:
 
   build:
     needs: [path-guardrail]
-    if: always() && !cancelled() && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -166,7 +167,7 @@ jobs:
 
   smoke-test:
     needs: [path-guardrail, build]
-    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && github.event.pull_request.draft != true && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && github.event.pull_request.draft != true && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true'))
     runs-on: ubuntu-latest
     container:
       image: ${{ needs.path-guardrail.outputs.ci_image }}

@@ -164,6 +164,10 @@ test("world guests, private delivery, unread badges and walks across and within 
     roomSocket.close();
     await expect(pill(page)).toHaveAccessibleName(/2 guests in world/);
     await expect.poll(() => observer.readyState).toBe(WebSocket.CLOSED);
+    // Clear the beanbag lounge before walking left across the arcade.
+    await page.keyboard.down("w");
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < -1.5);
+    await page.keyboard.up("w");
     await page.keyboard.down("a");
     await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -5);
     await page.keyboard.up("a");
@@ -178,7 +182,7 @@ test("world guests, private delivery, unread badges and walks across and within 
     await locate();
     await checkArrival();
     await expect(idea).toBeVisible();
-    await idea.getByRole("button", { name: "Cancel" }).click();
+    await idea.getByRole("button", { name: "Close", exact: true }).click();
     for (const text of ["Add a cozy chair beside the arcade.", invite, reply, "Welcome to the arcade!"]) {
       expect(publicFrames.some((frame) => frame.includes(text))).toBe(false);
     }
