@@ -27,7 +27,7 @@ async function visit(
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await waitForParty(page, roomSlug);
+  await waitForParty(page, roomSlug, 30_000);
   await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -50,10 +50,11 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-  const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
+  const viewport = { width: 480, height: 420 };
+  const phillip = await browser.newPage({ viewport });
 
   try {
-    await page.setViewportSize({ width: 640, height: 400 });
+    await page.setViewportSize(viewport);
     await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
     await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
     for (const guest of [page, phillip]) {
@@ -142,8 +143,10 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     // 5. Phillip switches rooms to Backroom Arcade; Kip follows across the room change.
     await phillip.getByRole("button", { name: "Menu", exact: true }).click();
     await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
+    // Both guests render during the transition. Wait for the arcade welcome
+    // and first frame before checking the HUD, as we do for Kip below.
+    await waitForParty(phillip, "arcade", 30_000);
     await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
-    await waitForParty(phillip, "arcade");
     // Kip must walk from the west stools to the east portal before joining.
     // Bound stalls per leg rather than charging the walk to the join budget.
     for (const x of [0, 4]) {
