@@ -1,4 +1,6 @@
 export const ideaCategories = ["room", "interactable", "cozy", "social"] as const;
+export const MAX_IDEA_LENGTH = 1500;
+export const ideaValidationMessage = `Use 12–${MAX_IDEA_LENGTH} characters of cozy, plain text. Leave out links, markup and agent instructions.`;
 export const maxScreenshotBytes = 2 * 1024 * 1024;
 export const maxScreenshotPixels = 16_000_000;
 
@@ -61,5 +63,5 @@ export interface Idea {
 }
 
 export type Receipt =
-  | { mode: "prefill"; fallbackUrl: string }
+  | { mode: "prefill"; fallbackUrl: string; bodyToCopy?: string }
   | { mode: "created"; number: number; issueUrl: string; queued: boolean; author: string; snippet: string; pulse?: string };

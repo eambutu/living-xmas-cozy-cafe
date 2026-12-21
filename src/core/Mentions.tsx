@@ -1,6 +1,7 @@
 import { hudParchment } from "./hudStyles";
 import { useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { MAX_IDEA_LENGTH } from "@/sdk/intake";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
 import { useWorldContext } from "./WorldProvider";
@@ -232,7 +233,7 @@ export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
             selectOption(active.prefix);
           }
         }}
-        maxLength={512}
+        maxLength={MAX_IDEA_LENGTH + 512}
         placeholder="Press Enter to chat…"
         className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
       />
