@@ -13,7 +13,8 @@ For all in-repo PRs targeting `main` — including routine features, mixed `src/
 ## External Fork PRs
 
 - **Community content zone:** External contributors should keep changes inside `src/content/rooms/<slug>/` or `src/content/interactables/<slug>/` (slug matching `^[a-z0-9-]{2,48}$`), importing only from `@sdk`, `react`, `react-dom`, `three`, `@react-three/fiber`, `@react-three/drei`, or relative content files, with isolated namespaces and adherence to `AGENTS.md` security and performance rules.
-- **Approval gate:** External fork PRs require explicit maintainer approval (`APPROVED` from `@eambutu`) in addition to green CI Guardrails and `Devin Review` before `merge-train.yml` merges them.
+- **Locked paths (everything outside `src/content/rooms/<slug>/` and `src/content/interactables/<slug>/`):** `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `tests/`, `package.json`, and root config files.
+- **Approval gate & proactive ping:** External fork PRs require explicit maintainer approval (`APPROVED` from `@eambutu`) in addition to green CI Guardrails and `Devin Review` before `merge-train.yml` merges them. Because almost all in-repo PRs auto-merge without human review, **agents must proactively ping `@eambutu` directly** (with the PR link, summary, and whether it touches locked paths) whenever an external fork PR is ready for review — never let it sit silently in the PR list.
 
 ## Common Safety Checks (All PRs)
 
