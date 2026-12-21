@@ -63,7 +63,7 @@ for (const workflow of ["merge-train"]) {
   const run = new AsyncFunction("github", "context", "core", "require", script);
   test(`${workflow} merges only the exact reviewed, eligible head`, async () => {
     const pr = {
-      number: 7, state: "OPEN", baseRefName: "main", headRefOid: "head",
+      number: 7, state: "OPEN", baseRefName: "main", baseRefOid: "base", headRefOid: "head",
       headRepository: { nameWithOwner: "example/cafe" }, changedFiles: 1,
       labels: { nodes: [] }, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
     };
@@ -90,13 +90,19 @@ for (const workflow of ["merge-train"]) {
           } };
         },
         paginate: async (method, params) => {
-          if (method === "files") return files;
           assert.equal(params.ref, "head");
           return method === "checks" ? runs : statuses;
         },
         rest: {
-          pulls: { get: async () => ({ data }), listFiles: "files", merge: ({ sha }) => merged.push(sha) },
-          checks: { listForRef: "checks" }, repos: { listCommitStatusesForRef: "statuses" },
+          pulls: { get: async () => ({ data }), merge: ({ sha }) => merged.push(sha) },
+          checks: { listForRef: "checks" },
+          repos: {
+            listCommitStatusesForRef: "statuses",
+            compareCommitsWithBasehead: async ({ basehead }) => {
+              assert.equal(basehead, "base...head");
+              return { data: { files } };
+            },
+          },
           issues: { createLabel() {}, addLabels() {} }, actions: { createWorkflowDispatch() {} },
         },
       };

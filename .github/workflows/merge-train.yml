@@ -121,6 +121,7 @@ jobs:
                     state
                     isDraft
                     baseRefName
+                    baseRefOid
                     headRefOid
                     headRepository { nameWithOwner }
                     mergeable
@@ -183,13 +184,15 @@ jobs:
               ".github/workflows/build-ci-image.yml",
             ]);
 
-            async function inspectPrFiles(pull_number, expectedChangedFiles) {
-              const files = await github.paginate(github.rest.pulls.listFiles, {
-                owner,
-                repo,
-                pull_number,
-                per_page: 100,
-              });
+            async function inspectPrFiles(baseRefOid, headRefOid, expectedChangedFiles) {
+              const { data: comparison } =
+                await github.rest.repos.compareCommitsWithBasehead({
+                  owner,
+                  repo,
+                  basehead: `${baseRefOid}...${headRefOid}`,
+                  per_page: 1,
+                });
+              const files = comparison.files || [];
               const touchesCiImage = files.some(
                 (f) =>
                   CI_IMAGE_PATHS.has(f.filename) ||
@@ -248,7 +251,24 @@ jobs:
               }
               const isInRepo =
                 (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
-              const { contentOnly, touchesCiImage } = await inspectPrFiles(pr.number, pr.changedFiles);
+              const { contentOnly, touchesCiImage } = await inspectPrFiles(
+                pr.baseRefOid,
+                pr.headRefOid,
+                pr.changedFiles,
+              );
+
+              // Content-only fork PRs auto-merge once CI Guardrails, Roadmap Issue Guardrail, and Devin Review pass.
+              // External fork PRs touching locked paths require current-head repo-owner approval.
+              const ownerApproved = pr.latestOpinionatedReviews?.nodes?.some(
+                (review) => review.author?.login?.toLowerCase() === owner.toLowerCase() &&
+                  review.state === "APPROVED" && review.commit?.oid === pr.headRefOid,
+              );
+              if (!isInRepo && !contentOnly && (pr.reviewDecision !== "APPROVED" || !ownerApproved)) {
+                core.info(
+                  `Fork PR #${pr.number} touches locked path(s) (reviewDecision=${pr.reviewDecision || "NONE"}) — waiting for current-head maintainer approval.`,
+                );
+                continue;
+              }
 
               if (pr.mergeable === "CONFLICTING") {
                 const marker = `<!-- merge-train-conflict:${pr.headRefOid} -->`;
@@ -286,19 +306,6 @@ jobs:
 
               if (pr.reviewDecision === "CHANGES_REQUESTED") {
                 core.info(`PR #${pr.number} has CHANGES_REQUESTED — skipping.`);
-                continue;
-              }
-
-              // Content-only fork PRs auto-merge once CI Guardrails + Devin Review pass.
-              // External fork PRs touching locked paths require current-head repo-owner approval.
-              const ownerApproved = pr.latestOpinionatedReviews?.nodes?.some(
-                (review) => review.author?.login?.toLowerCase() === owner.toLowerCase() &&
-                  review.state === "APPROVED" && review.commit?.oid === pr.headRefOid,
-              );
-              if (!isInRepo && !contentOnly && (pr.reviewDecision !== "APPROVED" || !ownerApproved)) {
-                core.info(
-                  `Fork PR #${pr.number} touches locked path(s) (reviewDecision=${pr.reviewDecision || "NONE"}) — waiting for current-head maintainer approval.`,
-                );
                 continue;
               }
 
