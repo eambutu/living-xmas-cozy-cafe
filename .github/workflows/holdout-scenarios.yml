@@ -41,7 +41,7 @@ jobs:
       - name: Dispatch external holdout scenarios (optional)
         env:
           HOLDOUT_REPO: ${{ secrets.HOLDOUT_REPO }}
-          # Fine-grained PAT with contents:write on HOLDOUT_REPO (never a static 1h GitHub App installation token).
+          # Fine-grained PAT scoped to HOLDOUT_REPO (never a static 1h GitHub App installation token).
           HOLDOUT_APP_TOKEN: ${{ secrets.HOLDOUT_APP_TOKEN }}
           HOLDOUT_EVENT_TYPE: ${{ vars.HOLDOUT_EVENT_TYPE }}
           HOLDOUT_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
