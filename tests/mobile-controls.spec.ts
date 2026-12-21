@@ -293,6 +293,15 @@ test.describe("desktop mouse double-click-to-walk", () => {
     const marker = await page.evaluate(() => window.cafeScene.getObjectByName("walk-destination")!.position.toArray());
     expect(Math.hypot(marker[0] - dest[0], marker[2] - dest[2])).toBeLessThan(0.1);
     await page.screenshot({ path: "smoke-screenshots/desktop-walk-marker.png" });
+
+    // A single click during a walk still hints, without redirecting the trip.
+    const other: Vec3 = [-1.2, 0, 0.65];
+    const otherScreen = await project(page, other);
+    await page.mouse.click(otherScreen.x, otherScreen.y);
+    await page.clock.fastForward(150);
+    await page.clock.fastForward(150);
+    await expect(hint).toBeVisible();
+
     // Allow the trip to finish, clear, then fade over separate frames.
     for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(500);
     const [x, , z] = await playerPosition(page);

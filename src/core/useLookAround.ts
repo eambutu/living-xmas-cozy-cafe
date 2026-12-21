@@ -26,12 +26,10 @@ export function useLookAround(
   const pan = useMemo(() => new Vector2(), []);
   const zoom = useRef(1);
   const start = useRef<Vector2 | null>(null);
-  const clearTap = useRef<() => void>(() => {});
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
   function resetLook() {
-    clearTap.current();
     pan.set(0, 0);
     // Keep consuming a held drag's click, but discard its starting offset
     // so neither movement nor release can restore it after walking.
@@ -52,7 +50,6 @@ export function useLookAround(
         tapTimer = undefined;
       }
     }
-    clearTap.current = clearTapTimer;
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
       (target instanceof Element && !!target.closest("button[data-target]"));
@@ -79,10 +76,7 @@ export function useLookAround(
       if ("scale" in event && typeof event.scale === "number") setZoom(gestureZoom * event.scale);
     }
     function keydown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        clearTapTimer();
-        return;
-      }
+      clearTapTimer();
       if (!canZoom) return;
       if (event.key !== "=" && event.key !== "+" && event.key !== "-") return;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || menuOpen()) return;
@@ -212,7 +206,6 @@ export function useLookAround(
     window.addEventListener("blur", cancel);
     return () => {
       cancel();
-      clearTap.current = () => {};
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
