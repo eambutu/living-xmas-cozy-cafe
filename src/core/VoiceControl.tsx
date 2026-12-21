@@ -129,7 +129,7 @@ export function VoiceControl() {
         <button
           type="button"
           className="menu-key"
-          disabled={voice.testingSpeaker}
+          disabled={voice.testingSpeaker || soundMuted}
           onClick={() => void voice.testSpeaker()}
         >
           {voice.testingSpeaker ? "Playing…" : "Test speaker"}

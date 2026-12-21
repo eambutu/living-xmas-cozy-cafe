@@ -775,7 +775,7 @@ export function useProximityVoice({
   }, [refreshOutputDevices, stopMicTest]);
 
   const testSpeaker = useCallback(async () => {
-    if (testingSpeaker) return;
+    if (testingSpeaker || globalMutedRef.current) return;
     setTestingSpeaker(true);
     try {
       await playSpeakerTestTone(outputDeviceIdRef.current);
