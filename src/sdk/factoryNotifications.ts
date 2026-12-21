@@ -89,7 +89,7 @@ export function detectFactoryNotifications(feed: WorldFeed, saved: number[]): Fa
   for (const issue of feed.issues) {
     if (!mine.has(issue.number)) continue;
     const mergedPull = mergedPullByIssue.get(issue.number);
-    if ((issue.state === "closed" && issue.status === "Shipped") || mergedPull) {
+    if (issue.state === "closed" && issue.status === "Shipped") {
       completed.push({
         issue,
         kind: "completed",

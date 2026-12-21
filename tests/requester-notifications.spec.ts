@@ -217,20 +217,32 @@ test("status transition detection and deduplication fire once per transition and
   expect(detectFactoryNotifications(sampleFeed, [9, 12])).toEqual([]);
 
   const notifications = detectFactoryNotifications(feed, [201, 202, 203, 204]);
+  // Open issue #204 with a merged linked PR (e.g. Part of #204) is not marked shipped until closed.
   expect(notifications.map(n => [n.issue.number, n.kind])).toEqual([
     [202, "needs_attention"],
     [201, "completed"],
-    [204, "completed"],
   ]);
   expect(notifications[1].mergedPull?.number).toBe(501);
-  expect(notifications[2].mergedPull?.number).toBe(502);
 
   // Deduplication suppresses dismissed/viewed notifications.
   const toastSeen = { [notifications[0].transitionKey]: notifications[0].version };
   const menuSeen = { "201:closed": shippedIssue.updatedAt };
   expect(isNotificationDismissed(toastSeen, notifications[0])).toBe(true);
   expect(isIssueViewed(menuSeen, shippedIssue)).toBe(true);
-  expect(pendingToastNotifications(notifications, menuSeen, toastSeen).map(n => n.issue.number)).toEqual([204]);
+  expect(pendingToastNotifications(notifications, menuSeen, toastSeen)).toEqual([]);
+
+  // Reading a question on an open issue does not suppress its later shipment notice when closed.
+  const shippedAfterQuestion = {
+    ...needsInfoIssue,
+    state: "closed" as const,
+    status: "Shipped" as const,
+    updatedAt: "2026-12-21T10:05:00.000Z",
+  };
+  const questionViewed = { "202:open": "2026-12-21T10:06:00.000Z" };
+  const shippedNotifications = detectFactoryNotifications({ ...feed, issues: [shippedAfterQuestion] }, [202]);
+  expect(pendingToastNotifications(shippedNotifications, questionViewed, toastSeen).map(n => [n.issue.number, n.kind])).toEqual([
+    [202, "completed"],
+  ]);
 
   // A newer clarifying question re-fires the needs_attention notification.
   const updatedNeedsInfo = {
