@@ -275,8 +275,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   });
 
   const rally = match?.point?.rally ?? ball.rally;
-  const sameSideAnchor = !!match?.ball ||
-    ((selfPlayer.position[0] < NET_X) === ballOnWest && (selfPlayer.position[0] < NET_X) === (anchorX < NET_X));
+  const sameSideAnchor = (selfPlayer.position[0] < NET_X) === ballOnWest &&
+    (!!match?.ball || (selfPlayer.position[0] < NET_X) === (anchorX < NET_X));
   return (
     <>
       <CourtPill match={match} rally={rally} canHit={canHit} onAction={court.enabled ? handleAction : undefined} />
