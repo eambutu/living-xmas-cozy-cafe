@@ -887,7 +887,7 @@ test.describe("touch chat commands", () => {
   });
 });
 
-test("Tavern /factory opens the Basement pipeline privately and respects an active menu", async ({ page }) => {
+test("Tavern /factory opens the Basement pipeline privately and replaces an open overlay", async ({ page }) => {
   await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
   const { chat, dialog, send, broadcasts } = await openChat(page);
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
@@ -908,14 +908,68 @@ test("Tavern /factory opens the Basement pipeline privately and respects an acti
 
   await send("/triage " + prompt);
   await expect(dialog).toBeVisible();
+  await send("/factory");
+  await expect(board).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(board.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(board).toBeHidden();
+  await send("/factoryLater");
+  await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/factoryLater" }]);
+});
+
+test("Enter runs slash commands while Factory view or another overlay is open", async ({ page }) => {
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  const broadcasts = await observeBroadcasts(page);
+  await page.goto("/?open=record-player");
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+  await expect(player).toBeVisible();
+
+  // From another open overlay, Enter runs a highlighted slash command from the listbox.
+  await chat.click();
+  await chat.fill("/");
+  await chat.press("ArrowDown");
+  await chat.press("Enter");
+  await expect(board).toBeVisible();
+  await expect(player).toBeHidden();
+  await expect(chat).toHaveValue("");
+  await expect(chat).not.toBeFocused();
+  await expect(board.getByRole("button", { name: "Close" })).toBeFocused();
+
+  // While Factory view is open, Enter on /factory mine switches to My Tasks and /factory switches back.
+  await chat.fill("/factory mine");
+  await chat.press("Enter");
+  await expect(board).toBeVisible();
+  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(chat).toHaveValue("");
+
   await chat.fill("/factory");
+  await chat.press("Enter");
+  await expect(board).toBeVisible();
+  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "false");
+  await expect(chat).toHaveValue("");
+
+  // While Factory view is open, Enter on / or /triage switches to Idea Drop.
+  await chat.click();
+  await chat.fill("/");
   await chat.press("Enter");
   await expect(dialog).toBeVisible();
   await expect(board).toBeHidden();
-  await expect(chat).toHaveValue("/factory");
+  await expect(dialog.getByLabel("Your idea")).toHaveValue("");
+  await expect(chat).toHaveValue("");
+
+  await chat.fill("/triage " + prompt);
+  await chat.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
+  await expect(chat).toHaveValue("");
+
   await page.keyboard.press("Escape");
-  await send("/factoryLater");
-  await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/factoryLater" }]);
+  await expect(dialog).toBeHidden();
+  expect(broadcasts).toEqual([]);
 });
 
 test("/factory search preserves My Tasks and stage filters, isolates typing, and clears cleanly", async ({ page }) => {
@@ -1167,7 +1221,7 @@ test("/triage previews one screenshot locally and uploads only on Send", async (
 });
 
 test("chat shows private screening, retry and receipt states", async ({ page }) => {
-  const { dialog, button, send, broadcasts, requests, release, validation, retry, url } = await openChat(page);
+  const { chat, dialog, button, send, broadcasts, requests, release, validation, retry, url } = await openChat(page);
   const invalid = "Add a link to example.com";
   await send("/triage " + invalid);
   const submit = button("Send request to factory");
@@ -1194,7 +1248,11 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await expect(button("Submit another")).toHaveCount(0);
   await button("Close").click();
   await page.keyboard.press("Escape");
+  await chat.fill("/factory");
+  await chat.press("Enter");
   await expect(dialog).toBeVisible();
+  await expect(chat).toHaveValue("/factory");
+  await chat.fill("");
   // Model another tab finishing a save while this receipt is in flight.
   await page.evaluate(key => new Promise<void>(ready => {
     void navigator.locks.request(key, async () => {

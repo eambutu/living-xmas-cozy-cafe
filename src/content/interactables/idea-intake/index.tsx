@@ -105,7 +105,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   }
 
   return (
-    <MenuSheet title="Prompt a Change" eyebrow="Factory idea drop" onClose={() => { if (!sending) onClose(); }}>
+    <MenuSheet title="Prompt a Change" eyebrow="Factory idea drop" busy={sending} onClose={() => { if (!sending) onClose(); }}>
       {result ? <Confirmation result={result} onAnother={() => setResult(undefined)} /> : (
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
