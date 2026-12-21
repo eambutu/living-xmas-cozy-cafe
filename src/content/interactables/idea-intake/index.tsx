@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
-  defineInteractable, publicHandle, ideaValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
+  defineInteractable, publicHandle, ideaValidationMessage, requesterValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
   submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
@@ -129,7 +129,11 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
       }
       const message = reason instanceof Error ? reason.message : "";
       // The SDK forwards the intake's validation and throttle messages, but transport errors are ambiguous.
-      setError(message === ideaValidationMessage || /^(Please submit from|The idea tube is full)/.test(message) ? message : uncertain);
+      setError(
+        message === ideaValidationMessage || message === requesterValidationMessage || /^(Please submit from|The idea tube is full)/.test(message)
+          ? message
+          : uncertain,
+      );
     } finally {
       setSending(false);
     }

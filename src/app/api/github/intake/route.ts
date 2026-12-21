@@ -1,5 +1,5 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
-import { ideaValidationMessage, type Receipt } from "@/sdk/intake";
+import { ideaValidationMessage, requesterValidationMessage, type Receipt } from "@/sdk/intake";
 import { feedCache } from "../feed/cache";
 import { invalidateInstallationToken, resolveIntakeAuth } from "./auth";
 import { readIdeaResult, retryAfter } from "./guard";
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     return error(
       400,
       parsed.field === "requester"
-        ? "Your display name or GitHub handle could not be accepted. Edit it or select Use Guest to submit."
+        ? requesterValidationMessage
         : ideaValidationMessage,
     );
   }
