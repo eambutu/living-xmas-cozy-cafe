@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
-import { sharedCounter } from "../../party/servings";
+import { activities, type Activity } from "../../party/protocol";
+import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { useWorldContext } from "./WorldProvider";
 
 const STICK_DEAD_ZONE = 8;
@@ -101,7 +102,7 @@ export function WalkStick() {
 
 function Key({ children }: { children: string }) {
   return (
-    <kbd aria-hidden="true" className="hidden h-5 min-w-5 place-items-center rounded-md border border-current/35 px-1 text-xs font-medium sm:grid pointer-coarse:hidden">
+    <kbd aria-hidden="true" className="hidden h-5 min-w-5 place-items-center rounded-md border border-current/35 px-1 text-xs font-medium md:grid pointer-coarse:hidden">
       {children}
     </kbd>
   );
@@ -109,16 +110,61 @@ function Key({ children }: { children: string }) {
 
 const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#ffe3b2]/70 bg-[#294d40]/95 px-3 text-[13px] font-semibold text-[#fff5df] shadow-lg backdrop-blur transition hover:bg-[#39644c] active:scale-95 disabled:cursor-default disabled:bg-[#48583d] max-[360px]:gap-1.5 max-[360px]:px-2.5";
 
-const activityLabels = {
-  laptop: "Open Laptop",
-  phone: "Scroll Phone",
-  book: "Read Book",
-  journal: "Write in Journal",
-};
+const activityOptions = {
+  laptop: {
+    label: "Laptop", action: "Open Laptop",
+    icon: "M4 16V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10M2 16h20l-1 3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM10 10h4m-2-2v4",
+  },
+  phone: {
+    label: "Phone", action: "Scroll Phone",
+    icon: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM10 5h4m-3 14h2",
+  },
+  book: {
+    label: "Book", action: "Read Book",
+    icon: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M5 9q2-.5 4 .5M5 12q2-.5 4 .5",
+  },
+  journal: {
+    label: "Journal", action: "Write in Journal",
+    icon: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12v-7M4 19a2 2 0 0 1 2-2h12M7 3v14m4-4 1-4 7-7 3 3-7 7zM17 4l3 3",
+  },
+} satisfies Record<Activity, { label: string; action: string; icon: string }>;
+
+function ActivitySwitcher() {
+  const { selfPlayer, setActivity, workspaceFull } = useWorldContext();
+  return (
+    <div
+      role="group"
+      aria-label="Seated activity"
+      className="pointer-events-auto col-span-2 grid grid-cols-4 rounded-full border border-[#ffe3b2]/70 bg-[#203e35]/95 p-0.5 shadow-lg backdrop-blur"
+    >
+      {activities.map((activity) => {
+        const { label, action, icon } = activityOptions[activity];
+        const blocked = workspaceFull && needsWorkspace(activity);
+        const active = selfPlayer.activity === activity;
+        return (
+          <button
+            key={activity}
+            type="button"
+            aria-pressed={active}
+            title={blocked ? "Clear a side spot" : active ? "Put Away" : action}
+            disabled={blocked}
+            onClick={() => setActivity(active ? null : activity)}
+            className="flex min-h-11 min-w-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full text-[11px] leading-tight font-semibold text-[#ffe3b2] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-50 aria-pressed:bg-[#ffe3b2] aria-pressed:text-[#203e35] motion-reduce:transition-none min-[1152px]:flex-row min-[1152px]:gap-1.5 min-[1152px]:px-3 min-[1152px]:text-[13px]"
+          >
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d={icon} />
+            </svg>
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputElement | null> }) {
   const {
-    selfPlayer, toggleActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
+    selfPlayer, setActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     heldConsumable: item, taste, tasting, canCollect, collectOrder, disabledSlugs,
     canServeClosedBar, players, emitNamespaceEvent,
@@ -126,7 +172,8 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
-  const blocked = workspaceFull && !selfPlayer.activity;
+  const quickActivity = selfPlayer.activity ? null : selfPlayer.preferredActivity ?? "laptop";
+  const blocked = workspaceFull && needsWorkspace(quickActivity);
   const closedBar = disabledSlugs.has(sharedCounter);
   const pickup = closedBar && canCollect && selfPlayer.order?.source === sharedCounter;
   // Offer one accepted ticket at a time without mounting the disabled menu.
@@ -173,7 +220,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
         if (isPrimary !== (key === "e")) return;
         action.click();
       } else if (key === "r" && canUseActivity && !blocked) {
-        toggleActivity();
+        setActivity(quickActivity);
       } else if (key === " " && seatId) {
         // Space activates the focused button, including Sip and Stand up.
         if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
@@ -188,23 +235,29 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, chatField, collectOrder, item, nearestInteractable,
-    primary, seatId, canUseActivity, blocked, toggleActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
+    primary, seatId, canUseActivity, blocked, quickActivity, setActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
   if (!seatId && !item && !lighter && !pickup && !ticket) return null;
   return (
-    <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end">
+    <div
+      data-activities={canUseActivity || undefined}
+      className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 max-lg:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
+    >
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up
         </button>
       )}
       {canUseActivity && (
-        <button type="button" className={actionStyle} onClick={toggleActivity} disabled={blocked} aria-keyshortcuts="R">
-          <Key>R</Key>
-          {blocked ? "Clear a side spot" : selfPlayer.activity ? "Put Away" : activityLabels[selfPlayer.preferredActivity ?? "laptop"]}
-        </button>
+        <>
+          <button type="button" className={`${actionStyle} lg:min-w-40`} onClick={() => setActivity(quickActivity)} disabled={blocked} aria-keyshortcuts="R">
+            <Key>R</Key>
+            {blocked ? "Clear a side spot" : quickActivity ? activityOptions[quickActivity].action : "Put Away"}
+          </button>
+          <ActivitySwitcher />
+        </>
       )}
       {lighter && (
         <button type="button" className={actionStyle} onClick={() => interact(lighter)}>

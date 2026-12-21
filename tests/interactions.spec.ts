@@ -38,6 +38,92 @@ async function visit(page: Page, position: Vec3, cocoa = false) {
   return page.getByTestId("world-canvas");
 }
 
+test("idle prompts fade after seven seconds but keep the halo and E, and return on hover or movement", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.clock.install();
+  const world = await visit(page, [-7.12, 0, 7.3]);
+  await expect.poll(() => haloOpacity(page, "cafe-cat"), { timeout: 15_000 }).toBe(1);
+  // Drive WebGL frames explicitly while native opacity transitions run in real time.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await page.clock.fastForward(500);
+  const canvas = world.locator("canvas");
+  const pet = world.getByRole("button", { name: "Pet Cinnamon" });
+  const opacity = (value: "0" | "1") => expect(pet).toHaveCSS("opacity", value, { timeout: 15_000 });
+  // Shader compilation can outlast the first countdown. Measure from hover leave below.
+  await page.clock.fastForward(7000);
+  await opacity("0");
+  await expect(pet).toHaveCSS("pointer-events", "none");
+  await page.screenshot({ path: "smoke-screenshots/idle-halo.png" });
+
+  await canvas.hover({ position: await project(page, [-8.3, 0.38, 7.05]) });
+  await expect(canvas).toHaveCSS("cursor", "pointer");
+  await opacity("1");
+  await page.clock.fastForward(8000);
+  await opacity("1");
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(220); // Bridge between the mesh and its button.
+  await expect(canvas).not.toHaveCSS("cursor", "pointer");
+  await page.clock.fastForward(6999);
+  await opacity("1");
+  await expect(pet).toHaveCSS("pointer-events", "auto");
+  await page.clock.fastForward(1);
+  await opacity("0");
+
+  await page.keyboard.down("a");
+  await page.clock.fastForward(100);
+  await expect(world.locator('[data-target="cafe-cat"]')).toHaveAttribute("aria-hidden", "true");
+  await page.keyboard.up("a");
+  // Let the avatar coast to a stop, then wait for the calm settle pause.
+  for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(100);
+  await page.clock.fastForward(180);
+  await opacity("1");
+  await page.clock.fastForward(7000);
+  await opacity("0");
+  expect(await haloOpacity(page, "cafe-cat")).toBe(1);
+  await page.clock.resume();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
+});
+
+test("a faded E prompt frees its space for the hovered candle without losing its action", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.clock.install();
+  const world = await visit(page, [-7.32, 0, 11.92]);
+  const canvas = world.locator("canvas");
+  const book = world.getByRole("button", { name: "Sign guestbook" });
+  const candle = world.getByRole("button", { name: "Blow out candle" });
+  await expect.poll(() => haloOpacity(page, "guestbook"), { timeout: 15_000 }).toBe(1);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  // Hover the book first to start a fresh countdown, then its adjacent wick.
+  await canvas.hover({ position: await project(page, [-5.65, 0.55, 10.55]) });
+  await expect(book).toHaveCSS("opacity", "1");
+  await canvas.hover({ position: await project(page, [-5.2, 1.14, 10.49]) });
+  await expect(candle).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "E");
+  const promptsOverlap = async () => {
+    const primary = await book.boundingBox();
+    const hovered = await candle.boundingBox();
+    if (!primary || !hovered) return null;
+    return primary.x < hovered.x + hovered.width && hovered.x < primary.x + primary.width &&
+      primary.y < hovered.y + hovered.height && hovered.y < primary.y + primary.height;
+  };
+  await expect.poll(promptsOverlap).toBe(false);
+  await page.clock.fastForward(7000);
+  await expect(book).toHaveCSS("opacity", "0");
+  await expect(candle).toHaveCSS("opacity", "1");
+  await expect.poll(promptsOverlap).toBe(true);
+  await book.focus();
+  await expect(book).toHaveCSS("opacity", "1");
+  await expect.poll(promptsOverlap).toBe(false);
+  await book.blur();
+  await expect(book).toHaveCSS("opacity", "0");
+  await expect.poll(promptsOverlap).toBe(true);
+  expect(await haloOpacity(page, "guestbook")).toBe(1);
+  await page.clock.resume();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
+});
+
 test("the nearest prop owns E and a secondary prop promotes on hover and opens on click", async ({ page }) => {
   const world = await visit(page, [-6.62, 0, 9.15]);
   const record = world.getByRole("button", { name: "Play a record" });
@@ -115,24 +201,46 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
 
+async function visitWithCandles(page: Page, position: Vec3) {
+  let connection: WebSocketRoute;
+  let joined = false;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    connection = socket;
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+    socket.onMessage((raw) => {
+      if (JSON.parse(String(raw)).type === "join") joined = true;
+    });
+  });
+  const world = await visit(page, position);
+  await expect.poll(() => joined, { timeout: 15_000 }).toBe(true);
+  const setWick = (out: string[]) => connection.send(JSON.stringify({
+    type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
+  }));
+  return { world, setWick };
+}
+
+test("relighting a nearby candle reveals its new action after the hint fades", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.clock.install();
+  const { world, setWick } = await visitWithCandles(page, [1.75, 0, 1.22]);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  const wick = world.locator('[data-target="candle:east"]');
+  setWick(["east"]);
+  await expect(wick).toHaveAccessibleName("Needs candle lighter");
+  await expect(wick).toHaveCSS("opacity", "1", { timeout: 15_000 });
+  await page.clock.fastForward(7000);
+  await expect(wick).toHaveCSS("opacity", "0", { timeout: 15_000 });
+  setWick([]);
+  await expect(wick).toHaveAccessibleName("Blow out candle");
+  await expect(wick).toHaveCSS("opacity", "1", { timeout: 15_000 });
+  await expect(wick).toHaveAttribute("aria-keyshortcuts", "E");
+});
+
 test.describe("touch hints", () => {
-  test.use({ hasTouch: true });
+  test.use({ hasTouch: true, viewport: { width: 800, height: 450 } });
 
   test("a tapped candle hint cannot claim Q when another guest relights it", async ({ page }) => {
-    let connection: WebSocketRoute;
-    let joined = false;
-    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
-      connection = socket;
-      socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
-      socket.onMessage((raw) => {
-        if (JSON.parse(String(raw)).type === "join") joined = true;
-      });
-    });
-    const setWick = (out: string[]) => connection.send(JSON.stringify({
-      type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
-    }));
-    const world = await visit(page, [0, 0, 0.65]);
-    await expect.poll(() => joined, { timeout: 15_000 }).toBe(true);
+    const { world, setWick } = await visitWithCandles(page, [0, 0, 0.65]);
     const wick = world.locator('[data-target="candle:east"]');
     const burning = () => page.evaluate(() =>
       window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
@@ -220,6 +328,7 @@ test("Enter toggles chat focus, sends and returns to walking, and respects butto
   await expect(chat).not.toBeFocused();
   await page.keyboard.press("Escape");
   // Open interactable overlay keeps Enter from focusing chat.
+  await world.locator("canvas").hover({ position: await project(page, [-8.3, 0.38, 7.05]) });
   await pet.click();
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
   await page.keyboard.press("Enter");
@@ -278,10 +387,14 @@ test("E only enters the arcade when its nearby doorway prompt is visible", async
   const door = world.locator('button[data-target="portal:to-arcade"]');
   await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
   await expect(door).toBeHidden();
+  // Stay offscreen past the fade deadline with the real camera animation clock.
+  await page.waitForTimeout(7500);
   await page.keyboard.press("e");
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setViewportSize({ width: 800, height: 450 });
   await expect(door).toBeInViewport();
+  await expect(door).toHaveCSS("visibility", "visible");
+  await expect(door).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
 });
@@ -298,17 +411,24 @@ for (const width of [1280, 390, 320]) {
     }
 
     test("directly select a secondary bar stool, then use the counter", async ({ page }) => {
+      await page.clock.install();
       const world = await visit(page, [2.6, 0, -1.4]);
       const sit = world.getByRole("button", { name: "Sit" });
       await expect(sit).toHaveAttribute("data-target", "seat:bar-counter.stool-0");
       await expect(sit).toBeInViewport({ ratio: 1 });
       await activate(page, [3.332, 0.8, -2.35]);
       await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
-      await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > 3.31);
+      // Settle the seated camera within the prompt's seven seconds even on slow WebGL.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+      for (let frame = 0; frame < 12; frame++) await page.clock.fastForward(100);
+      expect(await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.x)).toBeGreaterThan(3.31);
+      expect(await page.evaluate(() => window.cafeCamera.rotation.y)).toBeLessThan(-1.12);
       const order = world.getByRole("button", { name: "Order" });
       await expect(order).toBeInViewport({ ratio: 1 });
+      await expect(order).toHaveCSS("opacity", "1");
       if (touch) await order.tap();
       else await order.click();
+      await page.clock.resume();
       await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
     });
 

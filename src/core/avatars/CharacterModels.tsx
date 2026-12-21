@@ -322,7 +322,7 @@ export const CharacterModel = memo(function CharacterModel({
     <>
       <Boot side={-1} geometry={model.feet} motion={motion} />
       <Boot side={1} geometry={model.feet} motion={motion} />
-      {activity && <ActivityProps pose={activity} />}
+      {activity && <ActivityProps key={activity.activity} pose={activity} />}
       {!activity && (studying || kitVisible) && <Laptop motion={motion} />}
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
