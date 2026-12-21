@@ -22,6 +22,13 @@ function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () =>
           </>
         )}
       </p>
+      {draft && result.bodyToCopy && (
+        <label className="mt-3 block text-sm">
+          This idea is too long for a link. Copy this text into the GitHub issue description.
+          <textarea readOnly value={result.bodyToCopy} rows={4} onFocus={event => event.target.select()}
+            className="mt-2 block w-full rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base" />
+        </label>
+      )}
       <a className="mt-3 inline-block underline underline-offset-2" target="_blank" rel="noopener noreferrer"
         href={draft ? result.fallbackUrl : result.issueUrl}>
         {draft ? "Open GitHub draft" : "View issue #" + result.number} ↗

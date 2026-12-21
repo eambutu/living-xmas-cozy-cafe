@@ -109,9 +109,12 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
       created = true;
       return Response.json(issue, { status: 201 });
     };
-    const unspaced = "雪の降るカフェで小さな猫と遊ぶ".repeat(8);
+    const unspaced = "雪の降るカフェで小さな猫と遊ぶ".repeat(110).slice(0, 1500);
     const denied = await (await submit({ prompt: unspaced })).json();
     expect(denied.mode).toBe("prefill");
+    expect(denied.fallbackUrl.length).toBeLessThan(8000);
+    expect(new URL(denied.fallbackUrl).searchParams.has("body")).toBe(false);
+    expect(denied.bodyToCopy).toContain("Idea: " + unspaced);
     expect(new URL(denied.fallbackUrl).searchParams.get("title")).toContain(unspaced.slice(0, 80));
     forbidden = false;
     const request = new Request("http://localhost/api/github/feed");
@@ -588,7 +591,7 @@ async function openChat(page: Page) {
       case 1: return route.fulfill({ status: 400, json: { error: validation } });
       case 2: return route.fulfill({ status: 429, json: { error: retry } });
       case 3: return route.abort();
-      case 6: return route.fulfill({ json: { mode: "prefill", fallbackUrl: repoUrl + "/issues/new" } });
+      case 6: return route.fulfill({ json: { mode: "prefill", fallbackUrl: repoUrl + "/issues/new", bodyToCopy: "Idea: " + prompt } });
       default: return route.fulfill({ json: {
         mode: "created", number: 123, issueUrl: url, queued: requests.length === 5,
         author: "Guest", snippet: prompt, pulse: "private",
@@ -1129,6 +1132,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await submit.click();
   await expect(dialog.getByRole("status")).toContainText("not submitted");
   await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
+  await expect(dialog.getByRole("textbox", { name: /Copy this text/ })).toHaveValue("Idea: " + prompt);
   await button("Close").click();
   await send("done");
   await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "done" }]);
