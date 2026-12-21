@@ -823,6 +823,17 @@ export function useProximityVoice({
     sendMessage({ type: "voice_state", enabled: true, speaking: false });
   }, [connected, enabled, roomSlug, selfId, sendMessage]);
 
+  // If a rapid leave-then-rejoin hit the server's 150ms opt-in cooldown, re-sync once after it expires.
+  useEffect(() => {
+    if (!enabled || !connected || selfId === "local-guest" || selfPlayer.voiceEnabled) return;
+    const timer = window.setTimeout(() => {
+      if (mountedRef.current && enabledRef.current && !selfPlayerRef.current.voiceEnabled) {
+        sendMessage({ type: "voice_state", enabled: true, speaking: false });
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [connected, enabled, roomSlug, selfId, selfPlayer.voiceEnabled, sendMessage]);
+
   // Sync local audio track enabled state with PTT / open-mic / micMuted / micTestActive.
   const canTransmit = enabled && !micMuted && !micTestActive && (mode === "open" || pttActive);
   useEffect(() => {
