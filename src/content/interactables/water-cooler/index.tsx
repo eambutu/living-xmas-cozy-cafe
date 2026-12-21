@@ -61,7 +61,7 @@ function Pour({ slug, tap }: { slug: string; tap: typeof drinks[number] }) {
   const flow = useRef<Group>(null!);
   const surface = useRef<Mesh>(null!);
   useRoomEvent(slug, "pour", name => {
-    if (name === tap.name && start.current === null) start.current = performance.now();
+    if (name === tap.name) start.current = performance.now();
   });
   useFrame(() => {
     if (start.current === null) return;
