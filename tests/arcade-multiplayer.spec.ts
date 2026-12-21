@@ -299,14 +299,16 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
 
           await ds.getByRole("button", { name: "2P Wins" }).click();
           await expect(ds.getByRole("button", { name: "2P Wins" })).toHaveAttribute("aria-pressed", "true");
-          const visibleLeaders = expectedBoard.filter(row => row.wins > 0).slice(0, 5);
-          const visibleWinner = winnerName ? visibleLeaders.find(row => row.name === winnerName) : undefined;
-          if (visibleWinner) {
-            const winnerRow = ds
-              .locator("strong", { hasText: new RegExp(`^${visibleWinner.name}$`) })
+          const visibleParticipants = expectedBoard
+            .filter(row => row.wins > 0)
+            .slice(0, 5)
+            .filter(row => row.name === "Maple" || row.name === "Cedar");
+          for (const participant of visibleParticipants) {
+            const row = ds
+              .locator("strong", { hasText: new RegExp(`^${participant.name}$`) })
               .locator("..");
-            await expect(winnerRow).toContainText(
-              `${visibleWinner.wins}W / ${visibleWinner.matches}G`,
+            await expect(row).toContainText(
+              `${participant.wins}W / ${participant.matches}G`,
               { timeout: 10_000 },
             );
           }
