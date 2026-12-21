@@ -70,7 +70,38 @@ test.describe("touch controls", () => {
     await visit(page, nearSeat);
     const sitButton = page.locator('[data-target="seat:east-right"]');
     await expect(sitButton).toBeVisible();
-    await sitButton.tap();
+
+    // A short joystick nudge wakes the prompt even if it faded during startup.
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const box = (await stick.boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    try {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 12, y }] });
+      await expect(sitButton).toHaveAttribute("aria-hidden", "true");
+    } finally {
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    await expect(sitButton).toHaveCSS("opacity", "1");
+    await expect(sitButton).toHaveCSS("pointer-events", "auto");
+    await expect(sitButton).toBeEnabled();
+
+    // A canvas tap can also seat the player. Check who actually received the touch.
+    const point = await sitButton.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      const target = document.elementFromPoint(x, y);
+      document.addEventListener("pointerdown", event => {
+        const hit = event.target as Element;
+        const id = hit.closest("[data-target]")?.getAttribute("data-target") ?? hit.tagName;
+        Object.assign(window, { seatHit: [event.pointerType, id] });
+      }, { capture: true, once: true });
+      return { x, y, onSeat: button.contains(target) };
+    });
+    expect(point.onSeat).toBe(true);
+    await tap(point.x, point.y);
+    const seatHit = await page.evaluate(() => (window as Window & { seatHit?: string[] }).seatHit);
+    expect(seatHit).toEqual(["touch", "seat:east-right"]);
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
   });
 
