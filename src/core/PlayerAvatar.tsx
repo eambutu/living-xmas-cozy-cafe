@@ -91,6 +91,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const stopHit = subscribeNamespaceEvent("beach", "bump", (payload, { senderId }) => {
       if (senderId === player.id) court.play(payload, serverNow(), jumpedAt.current);
     });
+    const stopBlock = subscribeNamespaceEvent("beach", "block", (payload, { senderId }) => {
+      if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
+      court.play({ hit: "block", launchedAt: payload.at }, serverNow(), jumpedAt.current);
+    });
     const stopJump = subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
       if (senderId !== player.id) return;
       const now = serverNow();
@@ -102,6 +106,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     return () => {
       stopJump();
       stopHit();
+      stopBlock();
       motion.court = undefined;
     };
   }, [roomSlug, player.id, serverNow, subscribeNamespaceEvent, motion]);

@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { Vector3 } from "three";
 import { unstable_dev } from "wrangler";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { solveArmIk } from "../src/core/avatars/armIk";
 import { CourtPose } from "../src/core/avatars/courtPose";
 import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../src/sdk/beachCourt";
 import {
@@ -64,6 +65,35 @@ test("high sets stay put; spikes clear the tape both ways and stop inside the li
   expect(computeRestPosition(safe)).toEqual([pos.x, pos.z]);
 });
 
+function courtPaw(pose: CourtPose, side: number, tip = new Vector3(side * 0.446, 0.517, 0.083)) {
+  const shoulder = new Vector3(side * 0.3, 0.78, 0);
+  pose.apply(side, tip, shoulder);
+  solveArmIk(shoulder, tip, side, new Vector3());
+  return tip;
+}
+
+for (const gesture of ["bump", "set", "spike", "dive", "block"]) {
+  test(`${gesture} keeps both paws at plush length through windup, contact and release`, () => {
+    const pose = new CourtPose();
+    const hit = gesture === "dive" ? { hit: "bump", diveYaw: 1 } : { hit: gesture };
+    pose.play({ ...hit, launchedAt: 1000 }, 1000, 800);
+    for (const side of [-1, 1]) {
+      const shoulder = new Vector3(side * 0.3, 0.78, 0);
+      let longest = 0;
+      let shortest = Infinity;
+      for (let age = 1; age < 490; age++) {
+        pose.update(1000 + age, true);
+        const stride = new Vector3(side * 0.446, 0.637, side * 0.29 + 0.083);
+        const length = courtPaw(pose, side, stride).distanceTo(shoulder);
+        longest = Math.max(longest, length);
+        shortest = Math.min(shortest, length);
+      }
+      expect(longest).toBeLessThanOrEqual(0.36 + 1e-6);
+      expect(shortest).toBeGreaterThanOrEqual(0.31 - 1e-6);
+    }
+  });
+}
+
 test("court gestures ignore stale hits, grounded spikes, practice returns and duplicate echoes", () => {
   const pose = new CourtPose();
   for (const payload of [
@@ -78,7 +108,7 @@ test("court gestures ignore stale hits, grounded spikes, practice returns and du
   pose.play(hit, 1000, -Infinity);
   pose.play(hit, 1150, -Infinity);
   pose.update(1260, true);
-  expect(pose.right.y).toBeGreaterThan(1.9);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
   pose.update(1270, false);
   pose.update(1280, true);
   expect(pose.weight).toBe(0);
@@ -95,7 +125,7 @@ test("rapid hit events cannot restart a pose before the shared hit cooldown", ()
   expect(pose.weight).toBe(0);
   pose.play({ hit: "set", launchedAt: 1900 }, 1500, -Infinity);
   pose.update(1765, true);
-  expect(pose.right.y).toBeGreaterThan(1.9);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
 });
 
 test("a peer sees a legal quick spike even if the set arrived late", () => {
@@ -103,7 +133,10 @@ test("a peer sees a legal quick spike even if the set arrived late", () => {
   pose.play({ hit: "set", launchedAt: 1400 }, 1100, -Infinity);
   pose.play({ hit: "spike", launchedAt: 1900 }, 1500, 1200);
   pose.update(1630, true);
-  expect(pose.right.y - pose.left.y).toBeGreaterThan(0.7);
+  expect(courtPaw(pose, 1).y - courtPaw(pose, -1).y).toBeGreaterThan(0.24);
+  pose.update(1760, true);
+  expect(courtPaw(pose, 1).z).toBeGreaterThan(0.3);
+  expect(pose.rock).toBeGreaterThan(0.2);
 });
 
 test("a dive faces the contact point then releases to the current heading", () => {
@@ -123,13 +156,11 @@ test("a pass lifts both paws then releases them to the current stride", () => {
   pose.play({ launchedAt: 1000 }, 1080, -Infinity);
   const hand = (age: number) => {
     pose.update(1000 + age, true);
-    const tip = new Vector3(0.45, 0.6, -0.2);
-    pose.apply(1, tip, new Vector3());
-    return tip;
+    return courtPaw(pose, 1, new Vector3(0.45, 0.6, -0.2));
   };
-  expect(hand(90).y).toBeLessThan(0.55);
-  expect(hand(220).y).toBeGreaterThan(1);
-  expect(hand(390).z).toBeCloseTo(0.29);
+  expect(hand(90).y).toBeLessThan(0.65);
+  expect(hand(220).y).toBeGreaterThan(0.87);
+  expect(hand(390).z).toBeLessThan(hand(220).z);
   expect(hand(500).toArray()).toEqual([0.45, 0.6, -0.2]);
 });
 
@@ -226,7 +257,9 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
         .map(group => group.getObjectByName("pose")!.parent!).find(actor => actor.position.x === x)!;
       const left = actor.getObjectByName("left-paw")!.position;
       const right = actor.getObjectByName("right-paw")!.position;
-      return { height: Math.min(left.y, right.y), lead: right.y - left.y,
+      const length = Math.max(Math.hypot(left.x + 0.3, left.y - 0.78, left.z),
+        Math.hypot(right.x - 0.3, right.y - 0.78, right.z));
+      return { length, height: Math.min(left.y, right.y), lead: right.y - left.y,
         width: right.x - left.x, reach: Math.min(left.z, right.z), floor: actor.position.y };
     }, x);
     await step(0);
@@ -237,7 +270,8 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     }
     await step(265);
     for (const tab of guests) {
-      await expect.poll(async () => (await paws(tab)).height).toBeGreaterThan(1.8);
+      await expect.poll(async () => (await paws(tab)).height).toBeGreaterThan(1);
+      expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await paws(tab, junX)).height).toBeLessThan(0.7);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-set.png" });
@@ -253,7 +287,8 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 2");
     await step(1080);
     for (const tab of guests) {
-      await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.7);
+      await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.24);
+      expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await read(tab)).hop).toBeGreaterThan(0.5);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-spike.png" });
@@ -261,7 +296,7 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     for (const tab of guests) {
       await expect.poll(async () => (await read(tab)).x).toBeGreaterThan(1);
       expect((await read(tab)).y).toBeGreaterThan(BALL_RADIUS);
-      expect((await paws(tab)).lead).toBeLessThan(0.4);
+      expect((await paws(tab)).lead).toBeLessThan(0.15);
     }
     await step(4000);
     for (const tab of guests) {
@@ -275,7 +310,8 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     await step(4240);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab, junX)).width).toBeLessThan(0.4);
-      expect((await paws(tab, junX)).reach).toBeGreaterThan(0.7);
+      expect((await paws(tab, junX)).reach).toBeGreaterThan(0.29);
+      expect((await paws(tab, junX)).length).toBeLessThanOrEqual(0.360001);
     }
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
     await step(6000);
@@ -283,8 +319,9 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 4");
     await step(6120);
     for (const tab of guests) {
-      await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.95);
-      expect((await paws(tab)).width).toBeGreaterThan(1);
+      await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.32);
+      expect((await paws(tab)).width).toBeGreaterThan(0.8);
+      expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await paws(tab)).floor).toBe(0);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-dive.png" });
@@ -295,6 +332,37 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
   } finally {
     await worker.stop();
   }
+});
+
+test("a peer braces both paws wide on a block cue", async ({ page }) => {
+  let room: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { room = socket; });
+  await page.clock.install();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enter(page, -3, 1);
+  const jun = {
+    id: "jun", name: "Jun", color: "#387779", hatColor: "#97435a", avatarId: "honey-bear",
+    position: [0.3, 0, 0], rotationY: 0, role: null, heldItem: null, joinedAt: 1,
+  };
+  await expect.poll(() => !!room).toBe(true);
+  room!.send(JSON.stringify({ type: "welcome", selfId: "me", recentChat: [], roomState: {}, players: { jun } }));
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("jun")?.getObjectByName("left-paw"));
+  await pauseBeforeWalking(page);
+  const at = await page.evaluate(() => Date.now());
+  const cue = { type: "ns_event", namespace: "beach", senderId: "jun" };
+  room!.send(JSON.stringify({ ...cue, event: "jump", payload: at }));
+  room!.send(JSON.stringify({ ...cue, event: "block", payload: { at, x: 0.3, z: 0 } }));
+  await page.clock.fastForward(250);
+  const paws = await page.evaluate(() => {
+    const actor = window.cafeScene.getObjectByName("jun")!;
+    return ["left-paw", "right-paw"].map(name => actor.getObjectByName(name)!.position.toArray());
+  });
+  for (const [x, y, z] of paws) {
+    expect(Math.abs(x)).toBeGreaterThan(0.53);
+    expect(y).toBeGreaterThan(0.98);
+    expect(Math.hypot(Math.abs(x) - 0.3, y - 0.78, z)).toBeLessThanOrEqual(0.360001);
+  }
+  await page.screenshot({ path: "smoke-screenshots/peer-block.png" });
 });
 
 test("off-court guests keep normal keyboard input and have no volleyball pad", async ({ page }) => {

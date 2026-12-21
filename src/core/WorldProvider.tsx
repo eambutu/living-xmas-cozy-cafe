@@ -1122,7 +1122,8 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         }
         sendSocket({ type: "ns_event", namespace, event, payload });
         // Court poses start on input. Their echoes carry the same start time.
-        const court = activeRoom.slug === "beach" && namespace === "beach" && (event === "jump" || event === "bump");
+        const court = activeRoom.slug === "beach" && namespace === "beach" &&
+          (event === "jump" || event === "bump" || event === "block");
         if (!emote && !court) return;
       }
       const listeners = eventListenersRef.current.get(`${namespace}:${event}`);
