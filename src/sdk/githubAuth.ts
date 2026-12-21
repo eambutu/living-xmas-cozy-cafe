@@ -181,6 +181,42 @@ export async function postGitHubComment(
   return trackGitHubAuthRequest(run());
 }
 
+const IDEA_DRAFT_STORAGE_KEY = "cozy-cafe:github-signin-idea-draft:v1";
+
+export interface SavedIdeaDraft {
+  prompt: string;
+  handle: string;
+  anonymous: boolean;
+}
+
+export function saveIdeaDraftForSignIn(draft: SavedIdeaDraft) {
+  try {
+    if (!draft.prompt.trim() && !draft.handle.trim() && !draft.anonymous) {
+      window.sessionStorage.removeItem(IDEA_DRAFT_STORAGE_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(IDEA_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+export function consumeIdeaDraftForSignIn(): SavedIdeaDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(IDEA_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(IDEA_DRAFT_STORAGE_KEY);
+    const parsed = JSON.parse(raw) as Partial<SavedIdeaDraft>;
+    return {
+      prompt: typeof parsed.prompt === "string" ? parsed.prompt : "",
+      handle: typeof parsed.handle === "string" ? parsed.handle : "",
+      anonymous: Boolean(parsed.anonymous),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function useGitHubAuth() {
   const state = useSyncExternalStore(subscribe, getSnapshot, () => serverSnapshot);
   useEffect(() => {

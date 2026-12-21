@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
-  defineInteractable, publicHandle, ideaValidationMessage, requesterValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
+  consumeIdeaDraftForSignIn, defineInteractable, publicHandle, ideaValidationMessage, requesterValidationMessage,
+  MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet, saveIdeaDraftForSignIn,
   submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
@@ -68,7 +69,8 @@ const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before t
 
 function Prompt({ onClose, section }: InteractableOverlayProps) {
   const fromChat = section !== undefined;
-  const [draft, setDraft] = useState(section);
+  const [restoredDraft] = useState(() => (section === undefined ? consumeIdeaDraftForSignIn() : null));
+  const [draft, setDraft] = useState(section ?? (restoredDraft?.prompt || undefined));
   const prompt = draft ?? "";
   const [result, setResult] = useState<Receipt>();
   const [error, setError] = useState("");
@@ -79,8 +81,8 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const emit = useEmitRoomEvent("idea-intake");
   const { roomSlug, selfPlayer } = useWorld();
   const githubAuth = useGitHubAuth();
-  const [anonymous, setAnonymous] = useState(false);
-  const [handle, setHandle] = useState("");
+  const [anonymous, setAnonymous] = useState(restoredDraft?.anonymous ?? false);
+  const [handle, setHandle] = useState(restoredDraft?.handle ?? "");
   const display = selfPlayer.name.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N} .’'-]/gu, "").trim().slice(0, 24);
   const authorName = anonymous || !/\p{L}/u.test(display) ? "Guest" : display;
   const validHandle = !handle || publicHandle.test(handle);
@@ -176,7 +178,10 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
                     type="button"
                     className="menu-key"
                     disabled={sending}
-                    onClick={() => githubAuth.signIn("/?open=idea-intake")}
+                    onClick={() => {
+                      saveIdeaDraftForSignIn({ prompt, handle, anonymous });
+                      githubAuth.signIn("/?open=idea-intake");
+                    }}
                   >
                     Sign in with GitHub
                   </button>
