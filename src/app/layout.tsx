@@ -24,7 +24,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 const siteUrl = "https://cozytavern.club";
-const title = "Living Xmas Cozy Cafe";
+const title = "Cozy Tavern";
 const description =
   "An open, agent-assisted multiplayer 3D winter tavern — open a PR to expand the world.";
 
@@ -32,6 +32,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#233856",
 };
 
 export const metadata: Metadata = {
@@ -42,7 +43,12 @@ export const metadata: Metadata = {
     title,
     description,
     url: siteUrl,
-    siteName: "Cozy Tavern",
+    siteName: title,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
   },
 };
 

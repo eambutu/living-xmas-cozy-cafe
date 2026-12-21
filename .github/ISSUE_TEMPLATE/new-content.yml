@@ -1,0 +1,50 @@
+name: New Room or Interactable
+description: Pitch a new 3D room, interactive prop, or mini-game for src/content/
+title: "[Content]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New rooms and interactables live in `src/content/rooms/<slug>/` or `src/content/interactables/<slug>/`. You can pitch the idea here or fork the repo, point your coding agent at `AGENTS.md` + `DESIGN.md`, and open a PR directly — Devin handles triage, review, CI, merge, and deploy from there.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Content type
+      options:
+        - "New 3D Room"
+        - "New 3D Interactable / Prop"
+        - "Both (Room + Interactables)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Pick the best-fit roadmap area.
+      options:
+        - "Rooms (area:rooms)"
+        - "Cozy Gameplay (area:cozy-gameplay)"
+        - "Social (area:social)"
+        - "Infra & Security (area:infra-security)"
+        - "Factory & Automation (area:factory)"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What and why
+      description: Describe the room or prop, its cozy winter vibe, where it connects or sits, and how guests interact with it.
+      placeholder: e.g., A sunlit greenhouse off the Tavern with clickable potted pines, warm lanterns, and a cozy reading bench.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Key interactions, portals, seats, or persistent state to verify. (Optional)
+      placeholder: |
+        - [ ] Clear spawn point and colliders for solid furniture
+        - [ ] Works with click/tap, E, and Q hover cue
+        - [ ] Passes `pnpm verify` and `pnpm build`
+    validations:
+      required: false

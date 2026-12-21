@@ -16,6 +16,7 @@ import { guestName, HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JO
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
+  Activity,
   ClientMessage,
   PlayerState,
   ProfilePatch,
@@ -98,6 +99,14 @@ function readGuestProfile(fallbackId?: string) {
   };
 }
 
+function writeGuestProfile({ visitorId, appearance, soundMuted }: ReturnType<typeof readGuestProfile>) {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId, ...appearance, soundMuted }));
+  } catch {
+    // Storage is optional. Keep the current preferences for this visit.
+  }
+}
+
 function chatClarity(distance: number) {
   const fade = (distance - FULL_CLARITY_RADIUS) / (HEARING_RADIUS - FULL_CLARITY_RADIUS);
   return Math.max(0, Math.min(1, 1 - fade));
@@ -174,7 +183,7 @@ export interface WorldContextValue {
   sit: (seat: Seat) => void;
   stand: () => void;
   standForFollow: () => void;
-  toggleActivity: () => void;
+  setActivity: (activity: Activity | null) => void;
   workspaceFull: boolean;
   slides: ReturnType<typeof useServings>["slides"];
   setWorking: (item: InteractableDefinition, working: boolean) => void;
@@ -532,14 +541,21 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [applySlide, localPlayer, sounds]);
 
   const workspaceFull = !!selfPlayer.seatId && !selfPlayer.heldItem &&
-    !prepareActivity(settings, selfPlayer, selfPlayer.preferredActivity ?? "laptop");
-  const toggleActivity = useCallback(() => {
+    !prepareActivity(settings, selfPlayer, "laptop");
+  const setActivity = useCallback((activity: Activity | null) => {
     const player = localPlayer.current;
     const seatId = player.seatId;
     if (!seatId || pending.current || candles?.holder === player.id) return;
-    const activity = player.activity ? null : player.preferredActivity ?? "laptop";
     const result = prepareActivity(settings, player, activity);
     if (!result) return;
+    if (activity) {
+      // The click, even a repeat, determines save order across tabs. Room replies can arrive later.
+      const saved = readGuestProfile(profile.current?.visitorId);
+      saved.appearance.preferredActivity = activity;
+      writeGuestProfile(saved);
+      if (profile.current) profile.current.appearance.preferredActivity = activity;
+      patchLocal({ preferredActivity: activity });
+    }
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       sendSocket({ type: "set_activity", activity, seatId });
     } else {
@@ -585,7 +601,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     // saved a different name or character since this one last rendered.
     const saved = readGuestProfile(previous.visitorId);
     const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
-    const next = { ...appearance, soundMuted };
+    const next = { ...appearance };
     for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
       const stored = saved.appearance[key];
       if (stored !== undefined && appearance[key] === previous.appearance[key]) {
@@ -596,13 +612,12 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
-    if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
     profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
-    try {
-      localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId: saved.visitorId, ...next }));
-    } catch {
-      // Storage is optional. Keep the current preferences for this visit.
-    }
+    writeGuestProfile({
+      visitorId: saved.visitorId,
+      appearance: next,
+      soundMuted: soundMuted === previous.soundMuted ? saved.soundMuted ?? soundMuted : soundMuted,
+    });
   }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted]);
 
   const autoWalk = useRef<AutoWalk | null>(null);
@@ -1338,7 +1353,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     sit,
     stand: standGuest,
     standForFollow: stand,
-    toggleActivity,
+    setActivity,
     workspaceFull,
     slides,
     setWorking,
