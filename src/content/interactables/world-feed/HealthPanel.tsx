@@ -27,10 +27,10 @@ export function HealthPanel({ feed }: { feed: Feed }) {
   const h = factoryHealth(feed);
   const metrics = [
     ["Merges / hr", h.rate, feed.health ? "Last 2 hours" : feed.samplePulls ? "No live PRs" : "Estimated · last 2h"],
-    ["CI pass rate", h.ci, h.passed + " of " + h.checked + " completed"],
+    ["CI pass rate", h.ci, h.checked ? h.passed + " of " + h.checked + " completed" : "No results reported"],
     ["Median queue", h.queue, "Last 2 hours"],
     ["Main red", h.red, "Current duration"],
-    ["Factory share", h.share, h.optimizations.length + " of " + h.total + " issues & PRs"],
+    ["Factory share", h.share, h.total ? h.optimizations.length + " of " + h.total + " issues & PRs" : "No live items"],
   ];
   return (
     <section className="factory-health" aria-label="Factory health">
