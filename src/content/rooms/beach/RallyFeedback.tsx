@@ -155,17 +155,17 @@ export function useRallyFeedback(
     const animate = active && !reduced.current;
 
     // Optimistic local state and the server echo describe the same contact.
-    if (active && clockMatches && sounded.current.launch !== launchedAt) {
+    if (active && clockMatches && impactAge < 0.35 && sounded.current.launch !== launchedAt) {
       sounded.current.launch = launchedAt;
       sounded.current.landed = false;
-      if (flying && elapsed < 0.35) {
+      if (flying) {
         playCourtSound(hit, 0.9 + power * 0.3);
         if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
       }
     }
-    if (active && clockMatches && !flying && !sounded.current.landed) {
+    if (active && clockMatches && !flying && sandAge < 0.35 && !sounded.current.landed) {
       sounded.current.landed = true;
-      if (sandAge < 0.35) playCourtSound("sand", 0.85 + power * 0.25);
+      playCourtSound("sand", 0.85 + power * 0.25);
     }
 
     ring.current.visible = flying;
