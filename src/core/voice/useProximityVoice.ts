@@ -92,6 +92,15 @@ export function useProximityVoice({
   muteAllRef.current = muteAll;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  const roomSlugRef = useRef(roomSlug);
+  roomSlugRef.current = roomSlug;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -172,6 +181,8 @@ export function useProximityVoice({
         void el.play().catch(() => {});
         entry.audioEl = el;
       }
+      try { entry.source?.disconnect(); } catch { /* ignore */ }
+      try { entry.gain?.disconnect(); } catch { /* ignore */ }
       const source = ctx.createMediaStreamSource(stream);
       const gain = ctx.createGain();
       const peer = playersRef.current[peerId];
@@ -239,10 +250,15 @@ export function useProximityVoice({
 
   const joinVoice = useCallback(async () => {
     if (enabledRef.current || joining) return;
+    if (!connected) {
+      setError("Connect to a room before joining proximity voice.");
+      return;
+    }
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setError("Microphone access is not available in this browser.");
       return;
     }
+    const startRoom = roomSlugRef.current;
     setJoining(true);
     setError(null);
     try {
@@ -254,6 +270,13 @@ export function useProximityVoice({
         },
         video: false,
       });
+      if (!mountedRef.current || roomSlugRef.current !== startRoom) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        setJoining(false);
+        return;
+      }
       localStreamRef.current = stream;
       const shouldTransmit = mode === "open" ? !micMuted : false;
       for (const track of stream.getAudioTracks()) {
@@ -326,6 +349,7 @@ export function useProximityVoice({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      setPttActive(false);
     };
   }, [enabled, mode]);
 
