@@ -37,7 +37,7 @@ export function NowPlaying() {
           setActivePortalPrompt(null);
           setActiveInteractableSlug(disco ? "arcade-disco" : "record-player");
         }}
-        className="flex h-10 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-full pr-2 pl-1 text-left hover:text-[#912f27] focus-visible:outline-[#912f27] max-[360px]:gap-0 max-[360px]:px-0.5 sm:gap-2.5 sm:pr-3"
+        className="flex h-10 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-full pr-2 pl-1 text-left hover:text-[#912f27] focus-visible:outline-[#912f27] max-[360px]:gap-1 max-[360px]:px-0.5 sm:gap-2.5 sm:pr-3"
       >
         <span
           aria-hidden="true"
@@ -45,7 +45,7 @@ export function NowPlaying() {
         >
           <span style={{ backgroundColor: record.labelColor }} />
         </span>
-        <span className="min-w-0 max-[360px]:hidden">
+        <span className="min-w-0">
           <span aria-live="polite" className="block truncate text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
             {retry ? stoppedCaption : `${caption} · ${percent}%`}
           </span>
