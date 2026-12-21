@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "description": "Deterministic offline eval fixtures for duplicate product request detection against shipped in-repo features, open roadmap issues, active PRs, and recently merged PRs.",
+  "mockCatalog": {
+    "openIssues": [
+      {
+        "number": 901,
+        "title": "Add a fireplace knitting corner in the tavern",
+        "body": "Let guests sit by the hearth and knit cozy winter scarves and sweaters with colorful yarn."
+      },
+      {
+        "number": 902,
+        "title": "Add a winter tea tasting flight station",
+        "body": "Serve seasonal oolong, matcha, and chamomile tasting flights on a wooden tray."
+      }
+    ],
+    "activePrs": [
+      {
+        "number": 951,
+        "title": "Add rooftop stargazing telescope with constellation guide",
+        "body": "Visitors can peer through a brass brass telescope on the balcony to spot winter constellations."
+      }
+    ],
+    "mergedPrs": [
+      {
+        "number": 981,
+        "title": "Add a winter polaroid photo booth in the arcade",
+        "body": "Guests can step inside the wooden photo booth to snap souvenir polaroid pictures together."
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "dup-shipped-wish-tree-1",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "town-square-wish-tree",
+      "title": "Visitor idea (interactable) — Wishing tree in the snowy square",
+      "prompt": "Let guests write wishes on paper ribbons and hang them on a lantern tree in the town square."
+    },
+    {
+      "id": "dup-shipped-wish-tree-2",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "town-square-wish-tree",
+      "title": "Add a Tanabata blessing tree outdoors",
+      "prompt": "Put a small wishing tree outside where visitors can tie holiday blessings and notes to the branches."
+    },
+    {
+      "id": "dup-shipped-cocoa-cart-1",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "cocoa-cart",
+      "title": "Visitor idea (interactable) — Outdoor hot chocolate stand",
+      "prompt": "Add a winter hot chocolate cart in town square serving warm mugs of cocoa and roasted chestnuts."
+    },
+    {
+      "id": "dup-shipped-cocoa-cart-2",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "cocoa-cart",
+      "title": "Hot cocoa wagon for snowy square",
+      "prompt": "Place a cozy wooden cocoa kiosk outside so guests can grab marshmallow hot chocolate."
+    },
+    {
+      "id": "dup-shipped-record-player-1",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "record-player",
+      "title": "Visitor idea (interactable) — Vinyl turntable for the tavern",
+      "prompt": "Put a vintage turntable in the cafe so guests can spin vinyl records and queue music tracks."
+    },
+    {
+      "id": "dup-shipped-record-player-2",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "record-player",
+      "title": "Add a cozy jukebox or phonograph to play lo-fi albums",
+      "prompt": "Let visitors pick songs on a record player and share a lo-fi playlist in the tavern."
+    },
+    {
+      "id": "dup-shipped-beach-volleyball-1",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "beach",
+      "title": "Visitor idea (room) — Beach volleyball court",
+      "prompt": "Build a seaside sand court where guests can rally a ball over a net and spike it."
+    },
+    {
+      "id": "dup-shipped-beach-volleyball-2",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "beach",
+      "title": "Add multiplayer seaside volley match",
+      "prompt": "Let players play beach volleyball together on the coastal sand court."
+    },
+    {
+      "id": "dup-shipped-bottle-post",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "bottle-post",
+      "title": "Visitor idea (interactable) — Message in a bottle on the shore",
+      "prompt": "Let guests cast glass bottles with friendly notes into the ocean tide and read letters that wash ashore."
+    },
+    {
+      "id": "dup-shipped-claw-machine",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "arcade-claw",
+      "title": "Add a plushie crane game to the arcade",
+      "prompt": "Put a claw machine in the backroom arcade so visitors can grab stuffed plush toys."
+    },
+    {
+      "id": "dup-shipped-cafe-cat",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "cafe-cat",
+      "title": "Add a sleeping kitty in the tavern we can pet",
+      "prompt": "Place a cozy napping cat near the cafe counter that purrs when guests pet it."
+    },
+    {
+      "id": "dup-shipped-guestbook",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "guestbook",
+      "title": "Visitor ledger to leave signatures",
+      "prompt": "Add a tavern guestbook where visitors can sign their names and leave a note."
+    },
+    {
+      "id": "dup-shipped-arcade-disco",
+      "source": "shipped",
+      "expectDuplicate": true,
+      "expectedMatchSlug": "arcade-disco",
+      "title": "Add a mirror ball dance floor in the arcade",
+      "prompt": "Let guests pick a dance song under a disco ball in the backroom arcade."
+    },
+    {
+      "id": "dup-open-issue-knitting",
+      "source": "open-issue",
+      "expectDuplicate": true,
+      "expectedMatchNumber": 901,
+      "title": "Visitor idea (cozy) — Yarn and scarf knitting nook",
+      "prompt": "Add a cozy fireplace corner where guests can knit winter scarves and sweaters with yarn."
+    },
+    {
+      "id": "dup-active-pr-telescope",
+      "source": "active-pr",
+      "expectDuplicate": true,
+      "expectedMatchNumber": 951,
+      "title": "Add a stargazing observatory telescope",
+      "prompt": "Put a brass telescope on the rooftop so visitors can stargaze at winter constellations."
+    },
+    {
+      "id": "dup-merged-pr-photobooth",
+      "source": "merged-pr",
+      "expectDuplicate": true,
+      "expectedMatchNumber": 981,
+      "title": "Winter snapshot photo booth",
+      "prompt": "Build a wooden polaroid photo booth in the arcade where friends can take souvenir pictures."
+    },
+
+    {
+      "id": "unique-sandcastle-beach",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Visitor idea (interactable) — Sandcastle sculpting spot on the beach",
+      "prompt": "Add a bucket and shovel station on the beach so guests can sculpt little sandcastles together."
+    },
+    {
+      "id": "unique-chess-tavern",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Visitor idea (interactable) — Wooden chess table in the tavern",
+      "prompt": "Place a quiet wooden chessboard table near the tavern window for two guests to play."
+    },
+    {
+      "id": "unique-hotspring-room",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Snowy cedar hot spring garden room",
+      "prompt": "Create a steaming outdoor onsen rock pool surrounded by snowy bamboo and stone lanterns."
+    },
+    {
+      "id": "unique-origami-bench",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Origami paper crane folding bench",
+      "prompt": "Let guests fold colorful origami cranes and display them along a wooden windowsill."
+    },
+    {
+      "id": "unique-bakery-oven",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Sourdough bread and croissant bakery alcove",
+      "prompt": "Add a brick bakery oven where visitors can bake warm croissants and cinnamon rolls."
+    },
+    {
+      "id": "unique-calligraphy-desk",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Brush calligraphy writing desk in town square",
+      "prompt": "Put a quiet inkstone and brush calligraphy desk where guests can paint winter kanji."
+    },
+    {
+      "id": "unique-birdhouse-bench",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Wooden birdhouse painting workbench",
+      "prompt": "Let visitors paint tiny wooden birdhouses and watch robins perch outside the cafe."
+    },
+    {
+      "id": "unique-jigsaw-puzzle-arcade",
+      "source": "unique",
+      "expectDuplicate": false,
+      "title": "Cooperative winter jigsaw puzzle table",
+      "prompt": "Add a shared wooden jigsaw puzzle table in the arcade lounge that guests assemble piece by piece."
+    }
+  ]
+}
