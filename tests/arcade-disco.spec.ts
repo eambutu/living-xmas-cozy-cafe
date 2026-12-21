@@ -6,7 +6,7 @@ import { needsBeatSync, TRACKS } from "../src/sdk/vinyl/audio";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { audioBeat, discoBeat, discoSong, onDanceFloor } from "../src/sdk/vinyl/disco";
-import { connectToParty, observeWorld, waitForParty } from "./world";
+import { connectToParty, observeWorld, openRooms, waitForParty } from "./world";
 
 test("only catalog picks drive the shared loop, including for late listeners", () => {
   expect(TRACKS.map(track => track.id)).toEqual(musicBoxIds);
@@ -153,7 +153,7 @@ test("two guests dance together and share songs but not listening or Tavern sett
     await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 0.3);
     await page.keyboard.up("s");
     await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.getObjectByName("pose")!.position.y === 0);
-    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await openRooms(page);
     await page.getByRole("navigation", { name: "Switch room" }).getByRole("button", { name: /Hearth & Mug Tavern/ }).click();
     await waitForParty(page, "tavern", 30_000);
     await expect(page.getByRole("group", { name: "Now playing in the room" })).toHaveCount(0);

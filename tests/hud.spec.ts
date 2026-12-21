@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { scheduledStyle } from "../src/sdk/style";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, observeWorld } from "./world";
+import { connectToParty, observeWorld, openRooms } from "./world";
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {
   for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {
@@ -112,8 +112,10 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page 
   await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeFocused();
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await panel.locator("summary").filter({ hasText: "Help & controls" }).click();
   await expect(panel.locator("code")).toHaveText(["/", "/triage <idea>", "/factory"]);
   const rooms = panel.getByRole("navigation", { name: "Switch room" });
+  await rooms.locator("summary").click();
   await expect(rooms.getByRole("button", { name: "The Hearth & Mug Tavern" })).toHaveAttribute("aria-current", "location");
   await expect(rooms.getByRole("button", { name: "Backroom Arcade" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -133,6 +135,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page 
   await menu.click();
   await page.screenshot({ path: "smoke-screenshots/menu-desktop.png" });
   // The open Controls list must leave chat clickable on short screens.
+  await panel.locator("summary").filter({ hasText: "Help & controls" }).click();
   await page.setViewportSize({ width: 1280, height: 640 });
   await page.getByLabel("Spatial chat").click();
   await expect(panel).toBeHidden();
@@ -184,8 +187,7 @@ async function checkSharedProfile(page: Page, port: number) {
   const saved = await readProfile();
   await other.close();
 
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  await menu.click();
+  await openRooms(page);
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
   expect(await readProfile()).toEqual(saved);
@@ -361,6 +363,7 @@ test.describe("mobile HUD at 844×390", () => {
     const panel = page.getByRole("region", { name: "Cafe menu" });
     await menu.click();
     await expect(panel).toBeVisible();
+    await panel.locator("summary").filter({ hasText: "Help & controls" }).tap();
     await expect(panel.getByText("WASD / arrows")).toBeHidden();
     await expect(panel.getByText("Drag to walk")).toBeVisible();
     await expect(panel.getByText("Look around with one finger")).toBeVisible();
@@ -406,7 +409,8 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
   await expect(cafe.getByRole("switch", { name: "Browser Notifications" })).toHaveCSS("font-family", /DM Sans/);
   await expect(cafe).not.toContainText(/World time|Cafe sound|Music volume|Cafe style/i);
   await expect(cafe.getByRole("navigation", { name: "Switch room" })).toContainText("Rooms");
-  await expect(cafe.locator("code")).toHaveCSS("font-family", /IBM Plex Mono/);
+  await cafe.locator("summary").filter({ hasText: "Help & controls" }).click();
+  await expect(cafe.locator("code").first()).toHaveCSS("font-family", /IBM Plex Mono/);
   const families = await page.evaluate(async () => {
     await document.fonts.ready;
     return Array.from(document.fonts).filter(face => face.status === "loaded").map(face => face.family);

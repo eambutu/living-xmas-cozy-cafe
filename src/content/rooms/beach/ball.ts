@@ -1,11 +1,10 @@
 import { MathUtils, Vector3 } from "three";
-import { BALL_RADIUS, BEACH_COURT, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
+import { BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
-export { BALL_RADIUS };
+export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS };
 
 const { clamp } = MathUtils;
-const HIT_COOLDOWN_MS = 500;
 
 // Keep the entire ball inside the chalk, including both sand bounces.
 const courtX = (x: number) => clamp(x, BEACH_COURT.minX + BALL_RADIUS, BEACH_COURT.maxX - BALL_RADIUS);
@@ -55,7 +54,7 @@ export function launchBall(
   airborne: boolean, now: number, lastHit: number,
   bump?: { target: [number, number]; dive: boolean; bot: boolean },
 ): VolleyballState | null {
-  if (!bump?.bot && now - lastHit < HIT_COOLDOWN_MS) return null;
+  if (!bump?.bot && now - lastHit < BEACH_HIT_COOLDOWN_MS) return null;
   const inReach = Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
   if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
 
