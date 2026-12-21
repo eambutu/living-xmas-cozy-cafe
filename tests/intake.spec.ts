@@ -221,6 +221,11 @@ test("chat ideas stay local through cancel, screening, retry and receipts", asyn
     await chat.press("Enter");
     await expect(chat).toHaveValue("");
   }
+  const full = "a".repeat(176) + "tail";
+  await chat.fill(full);
+  await chat.press("Home");
+  await chat.press("b");
+  await expect(chat).toHaveValue(full);
   await send("hello");
   await expect.poll(() => broadcasts.length).toBe(1);
   for (const text of ["/triage", "/triage short", "/triage " + "a".repeat(281)]) {

@@ -110,8 +110,16 @@ export function ChatField({ field, value, onChange, onFocus }: {
         value={value}
         onChange={(event) => {
           const next = event.target.value;
-          onChange(triageCommand.test(next) ? next : next.slice(0, 180));
-          setCaret(event.target.selectionStart ?? 0);
+          const end = event.target.selectionStart ?? next.length;
+          // Limit the insertion, not the existing text after the caret.
+          const overflow = triageCommand.test(next) ? 0 : Math.max(0, next.length - 180);
+          const start = Math.max(0, end - overflow);
+          if (overflow) {
+            event.target.value = next.slice(0, start) + next.slice(end, end + 180 - start);
+            event.target.setSelectionRange(start, start);
+          }
+          onChange(event.target.value);
+          setCaret(start);
           setSelected(0);
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
