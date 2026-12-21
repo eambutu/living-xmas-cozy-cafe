@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   MenuAction, MenuRule, MenuSheet, MenuTabs, TouchPad, useCozySfx, useEmitRoomEvent, useGameInput,
-  usePersistentState, useRoomEvent,
+  usePersistentState, useRoomEvent, useWorld,
   type GameDirection, type InteractableOverlayProps, type TouchPadAction,
 } from "@sdk";
 import {
@@ -179,6 +179,9 @@ export function Play({
 
   const sfx = useCozySfx();
   const emit = useEmitRoomEvent(slug);
+  const { players } = useWorld();
+  const playersRef = useRef(players);
+  playersRef.current = players;
   const { lobby, role, canJoin, selfId, selfName, joinSlot, leaveSlot, updatePhase } = useCabinetLobby(slug, maxPlayers);
   const board = usePersistentState<ScoreEntry[]>(slug, "highscores", []);
   const winsBoard = usePersistentState<WinEntry[]>(slug, "wins", []);
@@ -191,6 +194,8 @@ export function Play({
   const cheerTimersRef = useRef<number[]>([]);
   const lastCheerSentRef = useRef(0);
   const lastCheerSfxRef = useRef(0);
+  const lastCheerBySenderRef = useRef<Map<string, number>>(new Map());
+  const lastBoardRefreshRef = useRef(0);
   const prevMirrorRef = useRef<{ phase: string; score: number; lives?: number }>({
     phase: "ready",
     score: 0,
@@ -351,19 +356,37 @@ export function Play({
     };
   });
 
-  // Receive live leaderboard refresh notifications from P1.
+  // Receive live leaderboard refresh notifications from the cabinet host (throttled).
   useRoomEvent<{ at?: number }>(slug, "board-updated", (_payload, meta) => {
     if (meta.senderId === selfId) return;
+    const hostId = lobbyRef.current.p1?.id;
+    if (!hostId || meta.senderId !== hostId) return;
+    const now = performance.now();
+    if (now - lastBoardRefreshRef.current < 3_000) return;
+    lastBoardRefreshRef.current = now;
     void board.refresh();
-    void winsBoard.refresh();
+    if (multiplayerMode === "versus") {
+      void winsBoard.refresh();
+    }
   });
 
-  // Receive spectator cheers (nondisruptive floating toast + gentle throttled chime).
+  // Receive spectator cheers (verified roster + attribution + per-sender cooldown).
   useRoomEvent<CheerEvent>(slug, "cheer", (payload, meta) => {
-    if (meta.senderId === selfId || !payload || typeof payload !== "object") return;
+    if (meta.senderId === selfId || !meta.senderId || !payload || typeof payload !== "object") return;
     if (!isCheerKind(payload.kind)) return;
-    const name = typeof payload.name === "string" ? safeDisplayName(payload.name) : "Guest";
-    pushCheer(name, payload.kind);
+    const currentLobby = lobbyRef.current;
+    if (meta.senderId === currentLobby.p1?.id || meta.senderId === currentLobby.p2?.id) return;
+    const spectator = currentLobby.spectators.find(s => s.id === meta.senderId);
+    if (!spectator) return;
+    const now = performance.now();
+    const lastFromSender = lastCheerBySenderRef.current.get(meta.senderId) ?? 0;
+    if (now - lastFromSender < CHEER_COOLDOWN_MS) return;
+    if (lastCheerBySenderRef.current.size > 64) {
+      lastCheerBySenderRef.current.clear();
+    }
+    lastCheerBySenderRef.current.set(meta.senderId, now);
+    const verifiedName = playersRef.current[meta.senderId]?.name ?? spectator.name;
+    pushCheer(safeDisplayName(verifiedName), payload.kind);
   });
 
   // Receive P2 rematch requests on P1.
