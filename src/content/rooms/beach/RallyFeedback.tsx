@@ -113,12 +113,13 @@ export function useRallyFeedback(
   const [x, y, z] = origin;
   const [vx, vy, vz] = velocity;
   const speed = Math.hypot(vx, vy, vz);
-  const power = hit === "spike" ? 1 : Math.min(1, speed / 15 + rally * 0.04);
-  const crossing = vx ? (NET_X - x) / vx : -1;
-  const crossZ = z + vz * crossing;
-  const crossY = y + vy * crossing - 0.5 * GRAVITY * crossing ** 2;
-  const nearNet = crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
-    crossY >= 0.95 && crossY <= 3.5;
+  const power = hit === "spike" || hit === "block" ? 1 : Math.min(1, speed / 15 + rally * 0.04);
+  const blockNet = hit === "block" && Math.abs(z) <= 3.44;
+  const crossing = blockNet ? 0 : vx ? (NET_X - x) / vx : -1;
+  const crossZ = blockNet ? z : z + vz * crossing;
+  const crossY = blockNet ? y : y + vy * crossing - 0.5 * GRAVITY * crossing ** 2;
+  const nearNet = blockNet || (crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
+    crossY >= 0.95 && crossY <= 3.5);
 
   // Reconstruct only this arc, even on a slow frame or a mid-air return.
   function drawRibbon(elapsed: number, camera: THREE.Camera) {
@@ -217,7 +218,7 @@ export function useRallyFeedback(
       ? 0.22 * Math.cos(impactAge * 25) * (1 - impactAge / 0.22) : 0;
     mesh.current.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
 
-    ribbon.current.visible = animate && flying && (hit === "spike" || speed > 4);
+    ribbon.current.visible = animate && flying && (hit === "spike" || hit === "block" || speed > 4);
     if (ribbon.current.visible) drawRibbon(elapsed, camera);
     const fraction = flying ? elapsed / 0.28 : ageOnSand / 0.42;
     burst.current.visible = !reduced.current && (flying || onSand) && fraction < 1;

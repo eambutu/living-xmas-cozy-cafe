@@ -1,10 +1,8 @@
 "use client";
 
-export type TrackId =
-  | "silent-night"
-  | "jingle-bells"
-  | "we-wish-you"
-  | "winter-hearth-waltz";
+import type { musicBoxIds } from "../../../party/protocol";
+
+export type TrackId = typeof musicBoxIds[number];
 
 export type VoiceTimbre = "music-box" | "lofi-rhodes" | "celesta" | "cozy-chords";
 
@@ -287,6 +285,13 @@ export function getTrackById(id: string): TrackDefinition {
   return TRACKS.find((track) => track.id === id) ?? TRACKS[0];
 }
 
+export function needsBeatSync(track: TrackDefinition, local: number, shared: number, scheduled: number) {
+  // The lookahead can already be in the next loop. A stalled tab can also miss a whole loop.
+  const delta = local - shared;
+  const drift = delta - Math.round(delta / track.loopBeats) * track.loopBeats;
+  const secondsPerBeat = 60 / track.bpm;
+  return Math.abs(drift) * secondsPerBeat > 0.12 || (local - scheduled) * secondsPerBeat > 1;
+}
 
 /**
  * Self-contained procedural Web Audio synthesizer for warm, gentle winter music.
@@ -347,12 +352,18 @@ export class CozyVinylAudioEngine {
     }
   }
 
-  public start(track: TrackDefinition): void {
+  public start(track: TrackDefinition, sharedBeat?: () => number): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const trackChanged = this.currentTrack.id !== track.id;
     this.currentTrack = track;
+    const align = () => {
+      const beat = sharedBeat?.() ?? 0;
+      this.loopStartTime = ctx.currentTime + (sharedBeat ? 0 : 0.06) - beat * 60 / track.bpm;
+      // A late listener joins the next note, not a burst of all the missed notes.
+      this.lastScheduledBeat = Math.max(beat, 0) - 0.001;
+    };
 
     if (this.filterNode) {
       const cutoff =
@@ -368,9 +379,8 @@ export class CozyVinylAudioEngine {
 
     if (ctx.state === "suspended") {
       void ctx.resume().then(() => {
-        if (this.isRunning && this.ctx === ctx && ctx.state === "running") {
-          this.loopStartTime = this.ctx.currentTime + 0.05;
-          this.lastScheduledBeat = -0.001;
+        if (this.isRunning && this.currentTrack === track && this.ctx === ctx && ctx.state === "running") {
+          align();
           this.scheduleAhead();
         }
       }).catch(() => {
@@ -379,7 +389,7 @@ export class CozyVinylAudioEngine {
       });
     }
 
-    if (this.isRunning && !trackChanged) {
+    if (this.isRunning && !trackChanged && !sharedBeat) {
       return;
     }
 
@@ -390,11 +400,17 @@ export class CozyVinylAudioEngine {
     }
 
     this.isRunning = true;
-    this.loopStartTime = ctx.currentTime + 0.06;
-    this.lastScheduledBeat = -0.001;
+    align();
 
     this.scheduleAhead();
     this.timer = setInterval(() => {
+      if (sharedBeat && ctx.state === "running") {
+        const local = (ctx.currentTime - this.loopStartTime) * track.bpm / 60;
+        if (needsBeatSync(track, local, sharedBeat(), this.lastScheduledBeat)) {
+          this.stopActiveNodes();
+          align();
+        }
+      }
       this.scheduleAhead();
     }, 100);
   }
@@ -460,7 +476,7 @@ export class CozyVinylAudioEngine {
 
     for (const note of track.notes) {
       if (note.beat > this.lastScheduledBeat && note.beat <= currentWindowEnd) {
-        const startTime = this.loopStartTime + note.beat * secondsPerBeat;
+        const startTime = Math.max(0, this.loopStartTime + note.beat * secondsPerBeat);
         const durationSec = Math.max(0.08, note.duration * secondsPerBeat);
         this.triggerNote(note, startTime, durationSec, track.timbre);
       }

@@ -1,6 +1,6 @@
 # AGENTS.md — Contributor Guide for Coding Agents
 
-**Visitors:** In [the café](https://cozytavern.club), type `/` in chat for commands, use `/triage <idea>` or Idea Drop to review and submit a public suggestion, and follow selected projects with `/factory`. The Tavern Factory screens submissions; not every idea ships.
+**Visitors:** In [the café](https://cozytavern.club), type `/` in chat for commands, use `/idea <your idea>` or Idea Drop to review and submit a public suggestion, and follow selected projects with `/factory`. The Tavern Factory screens submissions; not every idea ships.
 
 **External agents proposing ideas:** Inspect `eambutu/living-xmas-cozy-cafe`, read `DESIGN.md` and relevant rooms, check for duplicates and file one scoped [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) with a clear title, cozy guest behavior and testable acceptance criteria. Stop there. The builder rules below apply to implementation work.
 

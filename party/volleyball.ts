@@ -5,6 +5,9 @@ export const NET_X = 1;
 export const BALL_RADIUS = 0.24;
 export const GRAVITY = 8.4;
 export const BUMP_REACH = 3.2;
+export const BLOCK_NET_DIST = 1.5;
+export const BLOCK_X_ZONE = 0.85;
+export const BLOCK_Z_REACH = 1.45;
 const FLIGHT_DURATION = 1.55;
 const IDLE_MS = 60_000;
 
@@ -17,6 +20,8 @@ const plushies = new Map([
 
 export const plushieName = (id: string) => plushies.get(id);
 
+export type VolleyHit = "bump" | "set" | "spike" | "block";
+
 export interface VolleyBall {
   origin: Vec3;
   target: Vec3;
@@ -26,6 +31,9 @@ export interface VolleyBall {
   rally: number;
   /** Destination, not the team that struck the ball. */
   lastSide: Side;
+  /** Touches taken on the current side since crossing the net (0–2; blocks do not increment). */
+  sideTouches?: number;
+  hit?: VolleyHit;
 }
 
 export interface BeachMatch {
@@ -65,11 +73,14 @@ export function returnAnchor({ origin, target }: VolleyBall, [x, , z]: Vec3): [n
   const dz = target[2] - origin[2];
   if (!dx) return [target[0], target[2]];
   const projection = ((x - origin[0]) * dx + (z - origin[2]) * dz) / (dx * dx + dz * dz);
-  const t = Math.min(1, Math.max((NET_X - origin[0]) / dx, projection));
+  const sameSide = (origin[0] < NET_X) === (target[0] < NET_X);
+  const t = Math.min(1, Math.max(sameSide ? 0 : (NET_X - origin[0]) / dx, projection));
   return [origin[0] + t * dx, origin[2] + t * dz];
 }
 
-export function bumpFlight(origin: Vec3, x: number, z: number, now: number, rally: number): VolleyBall {
+export function bumpFlight(
+  origin: Vec3, x: number, z: number, now: number, rally: number, sideTouches = 0,
+): VolleyBall {
   const t = FLIGHT_DURATION;
   return {
     origin, target: [x, BALL_RADIUS, z],
@@ -79,7 +90,45 @@ export function bumpFlight(origin: Vec3, x: number, z: number, now: number, rall
       (z - origin[2]) / t,
     ],
     flightDuration: t, launchedAt: now, rally,
-    lastSide: origin[0] < NET_X ? "east" : "west",
+    lastSide: x < NET_X ? "west" : "east",
+    sideTouches,
+  };
+}
+
+export function blockFlight(
+  ball: Pick<VolleyBall, "velocity" | "hit">,
+  contactPos: Vec3,
+  blockerSide: Side,
+  blockerZ: number,
+  now: number,
+  rally: number,
+  softTarget?: [number, number],
+): VolleyBall {
+  const oppSign = blockerSide === "west" ? 1 : -1;
+  const bx = softTarget ? contactPos[0] : NET_X + oppSign * 0.16;
+  const by = Math.max(2.45, Math.min(3.6, contactPos[1]));
+  const bz = Math.max(-2.96, Math.min(2.96, contactPos[2]));
+  const depth = ball.hit === "spike"
+    ? 1.55
+    : Math.max(1.35, Math.min(2.4, 2.3 - Math.abs(ball.velocity[0]) * 0.08));
+  const targetX = softTarget ? softTarget[0] : NET_X + oppSign * depth;
+  const targetZ = softTarget ? softTarget[1] : Math.max(-2.5, Math.min(2.5, bz + (bz - blockerZ) * 0.45));
+  const t = softTarget ? 1.35 : ball.hit === "spike" ? 0.62 : 0.78;
+  return {
+    origin: [bx, by, bz],
+    target: [targetX, BALL_RADIUS, targetZ],
+    velocity: [
+      (targetX - bx) / t,
+      (BALL_RADIUS - by + 0.5 * GRAVITY * t * t) / t,
+      (targetZ - bz) / t,
+    ],
+    flightDuration: t,
+    launchedAt: now,
+    rally,
+    lastSide: targetX < NET_X ? "west" : "east",
+    // Per volleyball rules, a block touch never counts against the 3-hit limit.
+    sideTouches: 0,
+    hit: "block",
   };
 }
 
@@ -132,9 +181,10 @@ export function contact(ball: VolleyBall) {
     if (height - BALL_RADIUS <= 2.23) return { time: crossing, side: ball.lastSide, reason: "net" } as const;
   }
   const landed = courtSide(ball.target);
+  const hitterSide: Side = ball.origin[0] < NET_X ? "west" : "east";
   return {
     time: ball.flightDuration,
-    side: landed ? other(landed) : ball.lastSide,
+    side: landed ? other(landed) : other(hitterSide),
     reason: landed ? "sand" : "out",
   } as const;
 }
@@ -161,6 +211,27 @@ export function courtAction(
         teams.west.includes(id) || teams.east.includes(id)) return match;
     return start(size, { ...teams, [side]: [...teams[side], id] }, "west", now);
   }
+  if (action === "block") {
+    if (!match?.ball || match.winner || !match.ball.rally || deadline !== match.deadline) return match;
+    const ball = match.ball;
+    if (!match.teams[standing].includes(id) || Math.abs(position[0] - NET_X) > BLOCK_NET_DIST) return match;
+    const onWest = standing === "west";
+    if ((ball.origin[0] < NET_X) === onWest || (onWest ? ball.velocity[0] >= -0.5 : ball.velocity[0] <= 0.5)) return match;
+    const elapsed = Math.max(0, (now - ball.launchedAt) / 1000);
+    if (elapsed >= ball.flightDuration) return match;
+    const contactPos = positionAt(ball, elapsed);
+    const [bx, by, bz] = contactPos;
+    if (Math.abs(bx - NET_X) > BLOCK_X_ZONE || Math.abs(bz - position[2]) > BLOCK_Z_REACH ||
+        by < 1.65 || by > 3.75) return match;
+    const hasSoft = typeof x === "number" && Number.isFinite(x) && x >= -4.4 && x <= 6.4 &&
+      typeof z === "number" && Number.isFinite(z) && Math.abs(z) <= 3 && (x < NET_X) === onWest;
+    const next = blockFlight(
+      ball, contactPos, standing, position[2], now, ball.rally + 1,
+      hasSoft ? [x as number, z as number] : undefined,
+    );
+    const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
+    return { ...match, ball: next, point: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
+  }
   if (action !== "bump" || !match?.ball || match.winner || deadline !== match.deadline ||
       typeof x !== "number" || !Number.isFinite(x) || x < -7.2 || x > 7.8 ||
       typeof z !== "number" || !Number.isFinite(z) || Math.abs(z) > 4.4) return match;
@@ -169,9 +240,12 @@ export function courtAction(
       (!ball.rally && id !== serverId(match))) return match;
   const elapsed = ball.rally ? (now - ball.launchedAt) / 1000 : 0;
   const [bx, by, bz] = positionAt(ball, elapsed);
-  if ((bx < NET_X) !== (standing === "west") || (x < NET_X) === (standing === "west") ||
+  const sameSide = (x < NET_X) === (standing === "west");
+  if ((bx < NET_X) !== (standing === "west") ||
+      (sameSide && (!ball.rally || (ball.sideTouches ?? 0) >= 2)) ||
       Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
-  const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1);
+  const nextTouches = sameSide ? (ball.sideTouches ?? 0) + 1 : 0;
+  const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1, nextTouches);
   // A guest record ends at the last human touch, not a later bear-only exchange.
   const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
   return { ...match, ball: { ...next, hitterId: id }, point: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
