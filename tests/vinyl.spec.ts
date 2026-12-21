@@ -242,6 +242,13 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   await player.getByRole("button", { name: "Close" }).click();
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await expect(chat).toBeInViewport({ ratio: 1 });
+  const stickers = page.getByRole("button", { name: "Stickers", exact: true });
+  await stickers.click();
+  const firstSticker = page.getByRole("region", { name: "Choose a sticker" }).getByRole("button").first();
+  await expect(firstSticker).toBeInViewport({ ratio: 1 });
+  await firstSticker.click({ trial: true });
+  await stickers.click();
+  await expect(chat).toBeInViewport({ ratio: 1 });
   await page.setViewportSize({ width: 320, height: 480 });
   await expect(frame).toBeInViewport({ ratio: 1 });
   await expect(chat).toBeInViewport({ ratio: 1 });
