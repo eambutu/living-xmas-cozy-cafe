@@ -696,6 +696,10 @@ test("background reconnect preserves explicit activity while keeping automatic a
           }
         }
       };
+      // Accelerate the 20s visibility away timer so the test exercises real away activation.
+      const nativeSetTimeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) =>
+        nativeSetTimeout(handler, timeout === 20_000 ? 50 : timeout, ...args)) as typeof window.setTimeout;
     });
 
     await connectToParty(peer, worker.port);
@@ -705,18 +709,23 @@ test("background reconnect preserves explicit activity while keeping automatic a
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("setting:east-left")?.getObjectByName("saucer"));
 
-    // 1. With no explicit activity, backgrounding + reconnect + returning clears the automatic away pose.
+    // 1. With no explicit activity, backgrounding activates the away state, persists it across
+    //    reconnect while hidden, and clears it on return without leaking an explicit laptop.
     await setHidden(page, true);
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
     await reconnectSocket(page);
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
     await setHidden(page, false);
+    await expect(peer.getByText("Away from tab")).toBeHidden({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Open Laptop" })).toBeVisible({ timeout: 15_000 });
     await page.waitForFunction(() => {
       const prop = window.cafeScene.getObjectByName("activity:laptop");
       return !prop || !prop.visible;
     });
 
-    // 2. With an explicit activity, backgrounding + reconnect + returning keeps it open for self and peer.
+    // 2. With an explicit activity, backgrounding + away activation + reconnect + returning
+    //    keeps the explicit laptop open for self and peer while clearing away on return.
     await page.getByRole("button", { name: "Open Laptop" }).click();
     for (const guest of [page, peer]) {
       await guest.waitForFunction(() => {
@@ -725,9 +734,12 @@ test("background reconnect preserves explicit activity while keeping automatic a
       });
     }
     await setHidden(page, true);
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
     await reconnectSocket(page);
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
     await setHidden(page, false);
+    await expect(peer.getByText("Away from tab")).toBeHidden({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Put Away" })).toBeVisible({ timeout: 15_000 });
     for (const guest of [page, peer]) {
       await guest.waitForFunction(() => {
