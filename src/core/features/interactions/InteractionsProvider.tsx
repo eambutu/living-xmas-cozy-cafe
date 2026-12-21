@@ -80,10 +80,11 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
     autoWalk,
     departing,
     switchRoom,
+    travelToRoom,
     cancelTransition,
     registerOverlayBridge,
   } = useMovement();
-  const { stopFollowing } = useFollow();
+  const { followingGuest, stopFollowing } = useFollow();
 
   const catClock = useCatClock(
     roomInteractables.some((item) => item.slug === "cafe-cat"),
@@ -202,6 +203,17 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
   const interact = useCallback(
     (target: Target) => {
       if (activeInteractableSlug || activePortalPrompt || departing) return;
+      if (
+        target.kind === "portal" &&
+        target.built &&
+        followingGuest &&
+        target.portal.targetRoomSlug === followingGuest.roomSlug
+      ) {
+        cancelTransition(true);
+        autoWalk.current = null;
+        travelToRoom(target.portal.targetRoomSlug, target.portal, true, false);
+        return;
+      }
       stopFollowing();
       cancelTransition(true);
       autoWalk.current = null;
@@ -273,6 +285,8 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
       sit,
       stand,
       switchRoom,
+      travelToRoom,
+      followingGuest,
       selfId,
       moveLocalPlayer,
       departing,

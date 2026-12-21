@@ -18,12 +18,16 @@ import {
   persistRoomStateKey,
 } from "../storage";
 import {
+  canStartSpikeWindup,
   courtAction,
+  courtSide,
   finishPlay,
+  isVolleyBall,
   leaveCourt,
   plushieName,
   plushieShot,
   serverId,
+  validateServerSpike,
   type BeachMatch,
   type VolleyResult,
 } from "../volleyball";
@@ -80,6 +84,10 @@ export function createNamespaceHandler(): NamespaceHandler {
   const stateHooks = new Map<string, NamespaceStateHook[]>();
   let match: BeachMatch | null = null;
   let courtTimer: ReturnType<typeof setTimeout> | undefined;
+  const beachJumps = new Map<string, number>();
+  const beachSpikeWindups = new Map<string, number>();
+  const beachLastSpikeAt = new Map<string, number>();
+  let beachBallUpdatedAt = 0;
 
   function registerNamespaceEventHook(hook: NamespaceEventHook) {
     const list = eventHooks.get(hook.namespace);
@@ -164,9 +172,42 @@ export function createNamespaceHandler(): NamespaceHandler {
       }
       return "continue";
     },
+    afterSizeCheck(ctx, sender, msg) {
+      if (ctx.roomName !== "beach") return "continue";
+      if (msg.event === "jump") {
+        const player = ctx.players.get(sender.id);
+        if (!player || player.seatId || !courtSide(player.position)) return "drop";
+        const now = Date.now();
+        const prev = beachJumps.get(sender.id) ?? -Infinity;
+        if (now - prev >= 750) {
+          beachJumps.set(sender.id, now);
+          beachSpikeWindups.delete(sender.id);
+        }
+      }
+      if (msg.event === "spikeWindup") {
+        if (match?.ball) return "drop";
+        const at = msg.payload && typeof msg.payload === "object" ? (msg.payload as { at?: unknown }).at : undefined;
+        if (typeof at !== "number" || !Number.isFinite(at)) return "drop";
+        const player = ctx.players.get(sender.id);
+        const now = Date.now();
+        if (!player || !canStartSpikeWindup(
+          player, beachJumps.get(sender.id), beachSpikeWindups.get(sender.id), now,
+        )) return "drop";
+        beachSpikeWindups.set(sender.id, now);
+      }
+      if (msg.event === "bump" && msg.payload && typeof msg.payload === "object" &&
+          (msg.payload as { hit?: unknown }).hit === "spike") {
+        const acceptedAt = beachLastSpikeAt.get(sender.id) ?? -Infinity;
+        if (Date.now() - acceptedAt > 250) return "drop";
+      }
+      return "continue";
+    },
     onClose(ctx, connId) {
       if (match) updateCourt(ctx, leaveCourt(match, connId), connId);
       ctx.clearCooldown("court-join:" + connId);
+      beachJumps.delete(connId);
+      beachSpikeWindups.delete(connId);
+      beachLastSpikeAt.delete(connId);
     },
   });
 
@@ -212,6 +253,42 @@ export function createNamespaceHandler(): NamespaceHandler {
     namespace: "beach",
     beforeRateLimit(ctx, _sender, msg) {
       return ctx.roomName === "beach" && msg.key === "match" ? "handled" : "continue";
+    },
+    beforePersist(ctx, sender, msg) {
+      if (
+        ctx.roomName === "beach" &&
+        msg.key === "volleyball" &&
+        msg.value && typeof msg.value === "object" && (msg.value as { hit?: unknown }).hit === "spike"
+      ) {
+        const player = ctx.players.get(sender.id);
+        const now = Date.now();
+        const existingBall = ctx.roomState.get("beach")?.volleyball;
+        const prevBall = isVolleyBall(existingBall) ? existingBall : null;
+        if (
+          match?.ball ||
+          !player ||
+          !isVolleyBall(msg.value) ||
+          !validateServerSpike({
+            player,
+            prevBall,
+            prevBallUpdatedAt: beachBallUpdatedAt,
+            jumpedAt: beachJumps.get(sender.id),
+            windupAt: beachSpikeWindups.get(sender.id),
+            lastSpikeAt: beachLastSpikeAt.get(sender.id),
+            now,
+          })
+        ) {
+          ctx.send(sender, {
+            type: "ns_state_updated",
+            namespace: "beach",
+            key: "volleyball",
+            value: existingBall,
+            senderId: sender.id,
+          });
+          return { allow: false };
+        }
+      }
+      return { allow: true };
     },
   });
 
@@ -424,6 +501,14 @@ export function createNamespaceHandler(): NamespaceHandler {
         if (value === on || !ctx.takeCooldown("light-switch")) return;
       }
       bucket[msg.key] = value;
+      if (ctx.roomName === "beach" && msg.namespace === "beach" && msg.key === "volleyball") {
+        const now = Date.now();
+        beachBallUpdatedAt = now;
+        if (value && typeof value === "object" && (value as { hit?: unknown }).hit === "spike") {
+          beachSpikeWindups.delete(sender.id);
+          beachLastSpikeAt.set(sender.id, now);
+        }
+      }
       ctx.broadcast({
         type: "ns_state_updated",
         serverTime,

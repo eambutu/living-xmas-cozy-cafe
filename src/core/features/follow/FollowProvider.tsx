@@ -49,6 +49,7 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
 
   const [followingId, setFollowingId] = useState<string | null>(null);
   const followingIdRef = useRef<string | null>(null);
+  const followingWorldRef = useRef(false);
 
   const setDirectoryFollowing = directory.setFollowing;
   const stopFollowing = useCallback(() => {
@@ -57,6 +58,7 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
       cancelRoomTransition(false);
     }
     if (!followingIdRef.current) return;
+    followingWorldRef.current = false;
     followingIdRef.current = null;
     setFollowingId(null);
     setDirectoryFollowing(null);
@@ -66,24 +68,61 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
     registerFollowBridge({ stopFollowing });
   }, [registerFollowBridge, stopFollowing]);
 
+  const directoryFollowingGuest = useMemo(() => {
+    if (!followingId || !directory.selfId) return null;
+    return (
+      directory.guests.find((g) => g.id === followingId) ??
+      (!followingWorldRef.current && room
+        ? directory.guests.find((g) => g.roomSlug === room.slug && g.playerId === followingId) ?? null
+        : null)
+    );
+  }, [followingId, directory.selfId, directory.guests, room]);
+
   const followingGuest: WorldGuest | null = useMemo(() => {
     if (!followingId) return null;
-    if (directory.selfId) return directory.guests.find((g) => g.id === followingId) ?? null;
-    const peer = players[followingId];
-    return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
-  }, [followingId, directory.selfId, directory.guests, players, room]);
+    if (directoryFollowingGuest) return directoryFollowingGuest;
+    if (!directory.selfId || !followingWorldRef.current) {
+      const peer = players[followingId];
+      return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
+    }
+    return null;
+  }, [followingId, directoryFollowingGuest, directory.selfId, players, room]);
+
+  const directoryFollowingId = directoryFollowingGuest?.id ?? null;
+  const hasFollowingGuest = !!followingGuest;
 
   useEffect(() => {
-    if (followingId && !followingGuest) {
+    if (followingId && directory.selfId && directoryFollowingId) {
+      if (directoryFollowingId !== followingId) {
+        followingWorldRef.current = true;
+        followingIdRef.current = directoryFollowingId;
+        setFollowingId(directoryFollowingId);
+        return;
+      }
+      setDirectoryFollowing(directoryFollowingId);
+      return;
+    }
+    if (followingId && !hasFollowingGuest) {
+      // Keep world follow across transient world-directory reconnects.
+      if (followingWorldRef.current && !directory.selfId) return;
       if (followCrossingRef.current) {
         followCrossingRef.current = false;
         cancelRoomTransition(false);
       }
+      followingWorldRef.current = false;
       followingIdRef.current = null;
       setFollowingId(null);
       setDirectoryFollowing(null);
     }
-  }, [followingId, followingGuest, followCrossingRef, cancelRoomTransition, setDirectoryFollowing]);
+  }, [
+    followingId,
+    directoryFollowingId,
+    hasFollowingGuest,
+    directory.selfId,
+    followCrossingRef,
+    cancelRoomTransition,
+    setDirectoryFollowing,
+  ]);
 
   const followGuest = useCallback(
     (guest: WorldGuest) => {
@@ -91,11 +130,11 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
       autoWalk.current = null;
       closeOverlays();
       setSelectedGuestId(null);
+      followingWorldRef.current = !!directory.selfId;
       followingIdRef.current = guest.id;
       setFollowingId(guest.id);
-      setDirectoryFollowing(guest.id);
     },
-    [directory.selfId, selfId, autoWalk, closeOverlays, setSelectedGuestId, setDirectoryFollowing],
+    [directory.selfId, selfId, autoWalk, closeOverlays, setSelectedGuestId],
   );
 
   const value = useMemo<FollowContextValue>(

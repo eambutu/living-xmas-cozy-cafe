@@ -52,6 +52,7 @@ export interface MovementContextValue {
   standForFollow: () => void;
   switchRoom: (slug: string, portal?: PortalDefinition) => boolean;
   followRoom: (slug: string, portal?: PortalDefinition) => boolean;
+  travelToRoom: (slug: string, portal?: PortalDefinition, keepFollow?: boolean, automatic?: boolean) => boolean;
   driveTransition: ReturnType<typeof useRoomTransition>["drive"];
   cancelTransition: (arrivalOnly?: boolean) => void;
   cancelRoomTransition: ReturnType<typeof useRoomTransition>["cancel"];
@@ -168,7 +169,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
   );
 
   const travelToRoom = useCallback(
-    (slug: string, portal?: PortalDefinition, keepFollow = false) => {
+    (slug: string, portal?: PortalDefinition, keepFollow = false, automatic = keepFollow) => {
       const destination = rooms.find((candidate) => candidate.slug === slug);
       if (!destination || destination === room || departing || pending.current) return false;
       if (!keepFollow) followBridgeRef.current.stopFollowing?.();
@@ -177,7 +178,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
       // so Escape during the fade leaves the guest seated.
       const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
       if (!start(destination, exit, portal)) return false;
-      followCrossingRef.current = keepFollow;
+      followCrossingRef.current = automatic;
       if (exit) stand();
       soundsRef.current?.play("door");
       return true;
@@ -258,6 +259,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
       standForFollow: stand,
       switchRoom,
       followRoom,
+      travelToRoom,
       driveTransition,
       cancelTransition,
       cancelRoomTransition: cancel,
@@ -278,6 +280,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
       stand,
       switchRoom,
       followRoom,
+      travelToRoom,
       driveTransition,
       cancelTransition,
       cancel,

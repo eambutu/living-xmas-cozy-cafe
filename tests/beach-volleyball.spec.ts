@@ -6,8 +6,12 @@ import { solveArmIk } from "../src/core/avatars/armIk";
 import { CourtPose } from "../src/core/avatars/courtPose";
 import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../src/sdk/beachCourt";
 import {
-  BALL_RADIUS, INITIAL_BALL, blockBall, canBlockBall, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
+  BALL_RADIUS, INITIAL_BALL, SPIKE_REACH, SPIKE_WINDUP_MS,
+  blockBall, canBlockBall, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
+import {
+  canSpikeBall, canStartSpikeWindup, validateServerSpike,
+} from "../party/volleyball";
 import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty } from "./world";
 
 test("the hop is confined to standing guests on the chalk and hits share reach and cooldown", () => {
@@ -21,6 +25,61 @@ test("the hop is confined to standing guests on the chalk and hits share reach a
   expect(launchBall("set", INITIAL_BALL, ball, [0, 0, 0], false, 1000, 501)).toBeNull();
   expect(launchBall("spike", INITIAL_BALL, ball, [0, 0, 0], false, 1000, 0)).toBeNull();
   expect(launchBall("spike", INITIAL_BALL, ball, [-2, 0, 0], true, 1000, 0)).toBeNull();
+});
+
+test("spikes require close horizontal reach, midair height, and own-side ball position", () => {
+  const player: [number, number, number] = [0.2, 0, 0];
+  const pass = launchBall("set", INITIAL_BALL, new Vector3(0.2, 0.5, 0), player, false, 1000, 0)!;
+  // Close enough, midair, on the spiker's own side -> connects.
+  expect(canSpikeBall([0.2, 3.0, 0.8], player, true)).toBe(true);
+  expect(launchBall("spike", pass, new Vector3(0.2, 3.0, 0.8), player, true, 2000, 1000)).not.toBeNull();
+  // Beyond SPIKE_REACH (even though within BUMP_REACH) -> misses.
+  expect(canSpikeBall([0.2, 3.0, SPIKE_REACH + 0.2], player, true)).toBe(false);
+  expect(launchBall("spike", pass, new Vector3(0.2, 3.0, SPIKE_REACH + 0.2), player, true, 2000, 1000)).toBeNull();
+  // Ball on the opponent's side of the net -> misses.
+  expect(canSpikeBall([1.2, 3.0, 0], player, true)).toBe(false);
+  expect(launchBall("spike", pass, new Vector3(1.2, 3.0, 0), player, true, 2000, 1000)).toBeNull();
+  // Ball too low (on sand / below net reach) or too high -> misses.
+  expect(canSpikeBall([0.2, BALL_RADIUS, 0], player, true)).toBe(false);
+  expect(canSpikeBall([0.2, 1.4, 0], player, true)).toBe(false);
+  expect(canSpikeBall([0.2, 5.2, 0], player, true)).toBe(false);
+  expect(launchBall("spike", pass, new Vector3(0.2, 1.4, 0), player, true, 2000, 1000)).toBeNull();
+});
+
+test("server spike validation enforces jump, wind-up duration, cooldown, and server-tracked ball reach", () => {
+  const nearNet = { position: [0.2, 0, 0] as [number, number, number] };
+  const farPlayer = { position: [0.2, 0, 2.5] as [number, number, number] };
+  const setBall = launchBall("set", INITIAL_BALL, new Vector3(0.2, 0.5, 0), nearNet.position, false, 1000, 0)!;
+
+  expect(canStartSpikeWindup(nearNet, undefined, undefined, 1300)).toBe(false);
+  expect(canStartSpikeWindup(nearNet, 1100, undefined, 1300)).toBe(true);
+  expect(canStartSpikeWindup(nearNet, 1100, 1200, 1300)).toBe(false);
+  expect(canStartSpikeWindup({ position: [-1.5, 0, 0] }, 1100, undefined, 1300)).toBe(false);
+
+  // Missing wind-up or premature spike before SPIKE_WINDUP_MS -> rejected.
+  expect(validateServerSpike({
+    player: nearNet, prevBall: setBall, prevBallUpdatedAt: 1000,
+    jumpedAt: 1100, windupAt: undefined, lastSpikeAt: undefined, now: 1500,
+  })).toBe(false);
+  expect(validateServerSpike({
+    player: nearNet, prevBall: setBall, prevBallUpdatedAt: 1000,
+    jumpedAt: 1100, windupAt: 1300, lastSpikeAt: undefined, now: 1380,
+  })).toBe(false);
+  // Out of reach of server-tracked ball -> rejected.
+  expect(validateServerSpike({
+    player: farPlayer, prevBall: setBall, prevBallUpdatedAt: 1000,
+    jumpedAt: 1100, windupAt: 1300, lastSpikeAt: undefined, now: 1300 + SPIKE_WINDUP_MS,
+  })).toBe(false);
+  // Ball already settled on the sand -> rejected.
+  expect(validateServerSpike({
+    player: nearNet, prevBall: setBall, prevBallUpdatedAt: 1000,
+    jumpedAt: 3100, windupAt: 3200, lastSpikeAt: undefined, now: 3200 + SPIKE_WINDUP_MS,
+  })).toBe(false);
+  // Valid jump -> wind-up -> wait SPIKE_WINDUP_MS -> in reach -> accepted.
+  expect(validateServerSpike({
+    player: nearNet, prevBall: setBall, prevBallUpdatedAt: 1000,
+    jumpedAt: 1100, windupAt: 1300, lastSpikeAt: undefined, now: 1300 + SPIKE_WINDUP_MS,
+  })).toBe(true);
 });
 
 test("a peer 400 ms behind still sees the hop and set without scheduling a future launch", () => {
@@ -247,8 +306,8 @@ test("volleyball tips collapse locally without hiding the controls", async ({ pa
   await enter(page, -1.8, -2);
   const dock = page.getByRole("region", { name: "Beach volleyball" });
   const tips = dock.locator("#volleyball-tips");
-  const toggle = dock.getByRole("button", { name: /volleyball tips/ });
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const toggle = dock.getByRole("button", { name: "Volleyball tips" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(tips).toBeVisible();
   const expanded = (await dock.boundingBox())!;
   await toggle.tap();
@@ -257,7 +316,7 @@ test("volleyball tips collapse locally without hiding the controls", async ({ pa
   await expect(dock.getByRole("group", { name: "Volleyball controls" }).getByRole("button")).toHaveCount(6);
   await page.screenshot({ path: "smoke-screenshots/volleyball-compact.png" });
   await page.reload();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(tips).toBeHidden();
   await dock.getByRole("button", { name: "Bump / dive · H" }).tap();
   await expect(dock).toContainText("Rally 1");
@@ -265,7 +324,7 @@ test("volleyball tips collapse locally without hiding the controls", async ({ pa
   await toggle.press("Enter");
   await expect(tips).toBeVisible();
   await page.reload();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(tips).toBeVisible();
   await page.screenshot({ path: "smoke-screenshots/volleyball-tips.png" });
 });
@@ -304,12 +363,23 @@ test("short phones keep court actions clear of the walk zone", async ({ page }) 
   expect(emotes.x + emotes.width).toBeLessThan((await log.boundingBox())!.x);
 });
 
-test("a quick set, jump and spike connects once when the set cooldown ends", async ({ page }) => {
+test("a quick set, jump and spike connects once after wind-up and set cooldown", async ({ page }) => {
   await page.clock.install();
   const hits: string[] = [];
+  const windups: number[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.onMessage(raw => {
       const message = JSON.parse(String(raw));
+      if (message.type === "join") {
+        socket.send(JSON.stringify({
+          type: "ns_state_updated", namespace: "beach", key: "volleyball",
+          value: { ...INITIAL_BALL, origin: [-0.4, BALL_RADIUS, 0.3], target: [-0.4, BALL_RADIUS, 0.3] },
+          senderId: "server",
+        }));
+      }
+      if (message.type === "ns_event" && message.namespace === "beach" && message.event === "spikeWindup") {
+        windups.push(message.payload.at);
+      }
       if (message.type === "ns_state_set" && message.namespace === "beach" && message.key === "volleyball") {
         hits.push(message.value.hit);
       }
@@ -322,9 +392,11 @@ test("a quick set, jump and spike connects once when the set cooldown ends", asy
   await expect.poll(() => hits).toEqual(["set"]);
   await page.clock.fastForward(100);
   await page.keyboard.press("Space");
-  await page.clock.fastForward(200);
+  await page.clock.fastForward(180);
   await page.keyboard.press("k");
-  await page.clock.fastForward(190);
+  await expect.poll(() => windups).toHaveLength(1);
+  // Not yet connected during the wind-up / set cooldown window.
+  await page.clock.fastForward(200);
   expect(hits).toEqual(["set"]);
   await page.clock.fastForward(40);
   await expect.poll(() => hits).toEqual(["set", "spike"]);
@@ -380,7 +452,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     expect(box.y + box.height).toBeLessThan((await log.boundingBox())!.y);
     await controls.getByRole("button", { name: "Spike" }).tap({ trial: true });
     await chat.blur();
-    for (const [trigger, label] of [["Match", "Join match"], ["Records", "Volleyball records"]]) {
+    for (const [trigger, label] of [["Start match", "Join match"], ["Records", "Volleyball records"]]) {
       await dock.getByRole("button", { name: trigger }).tap();
       const panel = dock.getByRole("group", { name: label });
       await expect(panel).toBeInViewport({ ratio: 1 });
@@ -414,6 +486,17 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       return { length, height: Math.min(left.y, right.y), lead: right.y - left.y,
         width: right.x - left.x, reach: Math.min(left.z, right.z), floor: actor.position.y };
     }, x);
+    // Place the resting ball within spike reach of Pip near the net before the rally begins.
+    const setupSocket = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+    await new Promise<void>(resolve => setupSocket.addEventListener("open", () => resolve(), { once: true }));
+    setupSocket.send(JSON.stringify({ type: "join", name: "Ref", position: [-4, 0, 0] }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    setupSocket.send(JSON.stringify({
+      type: "ns_state_set", namespace: "beach", key: "volleyball",
+      value: { ...INITIAL_BALL, origin: [-0.6, BALL_RADIUS, -1.8], target: [-0.6, BALL_RADIUS, -1.8] },
+    }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    setupSocket.close();
     await step(0);
     await page.keyboard.press("k");
     await page.keyboard.press("j");
@@ -429,28 +512,44 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     await peer.screenshot({ path: "smoke-screenshots/peer-set.png" });
     await step(600);
     await controls.getByRole("button", { name: "Jump" }).tap();
-    await step(950);
+    await step(850);
     for (const tab of guests) {
-      await expect.poll(() => read(tab)).toMatchObject({ x: -1.8, floor: 0 });
+      await expect.poll(() => read(tab)).toMatchObject({ x: -0.6, floor: 0 });
       await expect.poll(async () => (await read(tab)).y).toBeGreaterThan(4);
       await expect.poll(async () => (await read(tab)).hop).toBeGreaterThan(0.75);
     }
-    await controls.getByRole("button", { name: "Spike" }).tap();
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 2");
-    await step(1080);
+    // Start a fresh set, jump, and spike wind-up with keyboard presses so PartyServer's
+    // real-time hop, wind-up, and flight timers stay in sync under software WebGL.
+    await step(1600);
+    await page.keyboard.press("j");
+    await page.keyboard.press("Space");
+    await page.evaluate(time => {
+      performance.now = () => time - performance.timeOrigin;
+    }, start + 1650);
+    await page.keyboard.press("k");
+    await page.waitForTimeout(240);
+    await peer.evaluate(time => {
+      performance.now = () => time - performance.timeOrigin;
+    }, start + 2150);
+    await page.evaluate(time => {
+      performance.now = () => time - performance.timeOrigin;
+      return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }, start + 2150);
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
+    await step(2280);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.24);
       expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await read(tab)).hop).toBeGreaterThan(0.5);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-spike.png" });
-    await step(1250);
+    await step(2450);
     for (const tab of guests) {
       await expect.poll(async () => (await read(tab)).x).toBeGreaterThan(1);
       expect((await read(tab)).y).toBeGreaterThan(BALL_RADIUS);
       expect((await paws(tab)).lead).toBeLessThan(0.15);
     }
-    await step(4000);
+    await step(5000);
     for (const tab of guests) {
       await expect.poll(() => read(tab)).toMatchObject({ y: BALL_RADIUS, hop: 0 });
     }
@@ -458,18 +557,18 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     expect((await read(peer)).x).toBeGreaterThan(5);
     await page.setViewportSize({ width: 1280, height: 800 });
     await peer.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
-    await step(4240);
+    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 4");
+    await step(5240);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab, junX)).width).toBeLessThan(0.4);
       expect((await paws(tab, junX)).reach).toBeGreaterThan(0.29);
       expect((await paws(tab, junX)).length).toBeLessThanOrEqual(0.360001);
     }
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
-    await step(6000);
+    await step(7000);
     await page.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 4");
-    await step(6120);
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 5");
+    await step(7120);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.32);
       expect((await paws(tab)).width).toBeGreaterThan(0.8);
@@ -477,12 +576,12 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       expect((await paws(tab)).floor).toBe(0);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-dive.png" });
-    await step(6600);
+    await step(7600);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeLessThan(0.2);
     }
     await page.keyboard.press("l");
-    await step(6850);
+    await step(7850);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).width).toBeGreaterThan(1.06);
       expect((await paws(tab)).height).toBeGreaterThan(0.98);
@@ -537,10 +636,118 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await expect(records).toHaveAttribute("aria-expanded", "true");
   await records.click();
   await expect(records).not.toBeFocused();
+  const tips = page.getByRole("button", { name: "Volleyball tips" });
+  await tips.click();
+  await expect(tips).not.toBeFocused();
   await pauseBeforeWalking(page);
   await page.keyboard.press("Space");
   await page.clock.fastForward(400);
   await expect.poll(() => page.evaluate(() =>
     window.cafeScene.getObjectByName("local-player")!.getObjectByName("pose")!.position.y,
   )).toBeGreaterThan(0.9);
+});
+
+test("spike wind-up pose stays within plush arm reach and does not block the follow-up spike", () => {
+  const pose = new CourtPose();
+  pose.windupSpike(1000, 1000, 900);
+  for (const side of [-1, 1]) {
+    const shoulder = new Vector3(side * 0.3, 0.78, 0);
+    for (let age = 1; age <= 489; age += 20) {
+      pose.update(1000 + age, true);
+      const paw = courtPaw(pose, side);
+      const length = paw.distanceTo(shoulder);
+      expect(length).toBeLessThanOrEqual(0.36 + 1e-6);
+      expect(length).toBeGreaterThanOrEqual(0.31 - 1e-6);
+    }
+  }
+  pose.update(1140, true);
+  expect(courtPaw(pose, 1).y - courtPaw(pose, -1).y).toBeGreaterThan(0.15);
+  pose.play({ hit: "spike", launchedAt: 1220 }, 1220, 900);
+  pose.update(1480, true);
+  expect(pose.rock).toBeGreaterThan(0.2);
+});
+
+test("PartyServer enforces spike wind-up and reach, rejecting premature or distant spikes", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const spiker = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+  const peer = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+  const spikerHits: string[] = [];
+  const peerHits: string[] = [];
+  const peerEvents: string[] = [];
+  const waitOpen = (ws: WebSocket) => new Promise<void>(resolve => ws.addEventListener("open", () => resolve(), { once: true }));
+  spiker.addEventListener("message", event => {
+    const frame = JSON.parse(String(event.data));
+    if (frame.type === "ns_state_updated" && frame.key === "volleyball" && frame.value?.hit) {
+      spikerHits.push(frame.value.hit);
+    }
+  });
+  peer.addEventListener("message", event => {
+    const frame = JSON.parse(String(event.data));
+    if (frame.type === "ns_state_updated" && frame.key === "volleyball" && frame.value?.hit) {
+      peerHits.push(frame.value.hit);
+    }
+    if (frame.type === "ns_event" && frame.namespace === "beach") {
+      peerEvents.push(frame.event === "bump" ? `bump:${frame.payload?.hit}` : frame.event);
+    }
+  });
+  const send = (ws: WebSocket, msg: unknown) => ws.send(JSON.stringify(msg));
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  try {
+    await Promise.all([waitOpen(spiker), waitOpen(peer)]);
+    send(spiker, { type: "join", name: "Pip", position: [0.2, 0, 0] });
+    send(peer, { type: "join", name: "Jun", position: [4, 0, 0] });
+    await pause(80);
+
+    const setBall = launchBall("set", INITIAL_BALL, new Vector3(0.2, 0.5, 0), [0.2, 0, 0], false, Date.now(), 0)!;
+    const spikeBall = launchBall("spike", setBall, new Vector3(0.2, 3.0, 0), [0.2, 0, 0], true, Date.now() + 600, 0)!;
+
+    // Set the ball near (0.2, 0).
+    send(spiker, { type: "ns_state_set", namespace: "beach", key: "volleyball", value: setBall });
+    await expect.poll(() => peerHits).toEqual(["set"]);
+
+    // 1. Jump + instant spike WITHOUT wind-up -> rejected by server, restores "set" to spiker, never relayed to peer.
+    send(spiker, { type: "ns_event", namespace: "beach", event: "jump", payload: Date.now() });
+    await pause(40);
+    send(spiker, { type: "ns_state_set", namespace: "beach", key: "volleyball", value: spikeBall });
+    send(spiker, { type: "ns_event", namespace: "beach", event: "bump", payload: spikeBall });
+    await pause(80);
+    expect(peerHits).toEqual(["set"]);
+    expect(peerEvents).not.toContain("bump:spike");
+    expect(spikerHits.at(-1)).toBe("set");
+
+    // 2. Start wind-up, then attempt spike too early (50ms < SPIKE_WINDUP_MS) -> rejected.
+    send(spiker, { type: "ns_event", namespace: "beach", event: "spikeWindup", payload: { at: Date.now() } });
+    await pause(50);
+    send(spiker, { type: "ns_state_set", namespace: "beach", key: "volleyball", value: spikeBall });
+    await pause(80);
+    expect(peerHits).toEqual(["set"]);
+    expect(peerEvents).toContain("spikeWindup");
+
+    // 3. Wait out the rest of the wind-up (~200ms more, total ~330ms >= SPIKE_WINDUP_MS) while in reach -> accepted!
+    await pause(120);
+    send(spiker, { type: "ns_state_set", namespace: "beach", key: "volleyball", value: spikeBall });
+    send(spiker, { type: "ns_event", namespace: "beach", event: "bump", payload: spikeBall });
+    await expect.poll(() => peerHits).toEqual(["set", "spike"]);
+    await expect.poll(() => peerEvents).toContain("bump:spike");
+
+    // 4. Out-of-reach spike: move ball to z = 2.6 while spiker is at z = 0, full wind-up -> rejected!
+    const farSet = launchBall("set", INITIAL_BALL, new Vector3(0.2, 0.5, 2.6), [0.2, 0, 2.6], false, Date.now(), 0)!;
+    send(peer, { type: "ns_state_set", namespace: "beach", key: "volleyball", value: farSet });
+    await expect.poll(() => peerHits).toEqual(["set", "spike", "set"]);
+    await pause(650);
+    send(spiker, { type: "ns_event", namespace: "beach", event: "jump", payload: Date.now() });
+    await pause(40);
+    send(spiker, { type: "ns_event", namespace: "beach", event: "spikeWindup", payload: { at: Date.now() } });
+    await pause(SPIKE_WINDUP_MS + 30);
+    send(spiker, { type: "ns_state_set", namespace: "beach", key: "volleyball", value: spikeBall });
+    await pause(80);
+    expect(peerHits).toEqual(["set", "spike", "set"]);
+  } finally {
+    spiker.close();
+    peer.close();
+    await worker.stop();
+  }
 });

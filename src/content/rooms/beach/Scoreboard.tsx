@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
-import { paint, usePainting, type BeachMatch } from "@sdk";
+import { paint, RoomPropTarget, usePainting, type BeachMatch } from "@sdk";
 
 function ScoreCard({ west, points }: { west: boolean; points: number }) {
   const card = useRef<Group>(null);
@@ -43,17 +43,23 @@ function ScoreCard({ west, points }: { west: boolean; points: number }) {
   );
 }
 
-export function Scoreboard({ match, rally }: { match: BeachMatch | null; rally: number }) {
-  const streak = usePainting(useCallback(() => paint(512, 96, ctx => {
-    ctx.fillStyle = "#294b3c";
+export function Scoreboard({ match, rally, label, onInteract }: {
+  match: BeachMatch | null; rally: number; label: string; onInteract: () => void;
+}) {
+  const strip = match?.ball ? "RALLY  ·  " + rally : label;
+  const live = !!match?.ball;
+  const sign = usePainting(useCallback(() => paint(512, 96, ctx => {
+    ctx.fillStyle = live ? "#294b3c" : "#ffdb91";
     ctx.fillRect(0, 0, 512, 96);
-    ctx.fillStyle = "#ffe0a7";
+    ctx.fillStyle = live ? "#ffe0a7" : "#432619";
     ctx.textAlign = "center";
     ctx.font = "bold 68px Georgia";
-    ctx.fillText("RALLY  ·  " + rally, 256, 72, 480);
-  }), [rally]));
+    ctx.fillText(strip, 256, 72, 480);
+  }), [strip, live]));
   return (
-    <group position={[-0.5, 0, -5.1]}>
+    <RoomPropTarget id="beach-scoreboard" position={[-0.5, 0, -5.1]}
+      label={label} onInteract={onInteract}
+      cue={{ anchor: [0, 2.32, 0], radii: [0.88, 0.46] }}>
       {[-0.52, 0.52].map(x => (
         <mesh key={x} position={[x, 0.57, 0]} castShadow>
           <boxGeometry args={[0.09, 1.14, 0.1]} />
@@ -72,8 +78,8 @@ export function Scoreboard({ match, rally }: { match: BeachMatch | null; rally: 
       <ScoreCard west={false} points={match?.score.east ?? 0} />
       <mesh position={[0, 0.88, 0.08]}>
         <planeGeometry args={[1.23, 0.23]} />
-        <meshBasicMaterial map={streak} toneMapped={false} />
+        <meshBasicMaterial map={sign} toneMapped={false} />
       </mesh>
-    </group>
+    </RoomPropTarget>
   );
 }

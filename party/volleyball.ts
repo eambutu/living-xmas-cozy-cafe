@@ -8,6 +8,16 @@ export const BUMP_REACH = 3.2;
 export const BLOCK_NET_DIST = 1.5;
 export const BLOCK_X_ZONE = 0.85;
 export const BLOCK_Z_REACH = 1.45;
+export const SPIKE_NET_DIST = 1.25;
+export const SPIKE_REACH = 1.45;
+export const SPIKE_MIN_HEIGHT = 1.65;
+export const SPIKE_MAX_HEIGHT = 5.0;
+export const SPIKE_WINDUP_MS = 220;
+export const SPIKE_WINDUP_MAX_MS = 650;
+export const SERVER_SPIKE_POS_TOLERANCE = 0.35;
+export const SERVER_SPIKE_TIMING_TOLERANCE_MS = 40;
+const SPIKE_HOP_MS = 800;
+const SPIKE_COOLDOWN_MS = 500;
 const FLIGHT_DURATION = 1.55;
 const IDLE_MS = 60_000;
 
@@ -170,6 +180,115 @@ function positionAt({ origin, velocity }: VolleyBall, t: number): Vec3 {
     origin[1] + velocity[1] * t - 0.5 * GRAVITY * t * t,
     origin[2] + velocity[2] * t,
   ];
+}
+
+const clampNum = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+
+export function freeBallPositionAt(ball: VolleyBall, elapsedSec: number): Vec3 {
+  const duration = clampNum(ball.flightDuration, 0, 4);
+  const ox = clampNum(ball.origin[0], -4.6 + BALL_RADIUS, 6.6 - BALL_RADIUS);
+  const oy = clampNum(ball.origin[1], BALL_RADIUS, 8);
+  const oz = clampNum(ball.origin[2], -3.2 + BALL_RADIUS, 3.2 - BALL_RADIUS);
+  if (duration <= 0.01) {
+    return [ox, BALL_RADIUS, oz];
+  }
+  if (elapsedSec >= duration) {
+    return [
+      clampNum(ball.target[0], -4.6 + BALL_RADIUS, 6.6 - BALL_RADIUS),
+      BALL_RADIUS,
+      clampNum(ball.target[2], -3.2 + BALL_RADIUS, 3.2 - BALL_RADIUS),
+    ];
+  }
+  const t = Math.max(0, elapsedSec);
+  const vx = clampNum(ball.velocity[0], -18, 18);
+  const vy = clampNum(ball.velocity[1], -18, 18);
+  const vz = clampNum(ball.velocity[2], -18, 18);
+  return [
+    clampNum(ox + vx * t, -4.6 + BALL_RADIUS, 6.6 - BALL_RADIUS),
+    clampNum(oy + vy * t - 0.5 * GRAVITY * t * t, BALL_RADIUS, 8),
+    clampNum(oz + vz * t, -3.2 + BALL_RADIUS, 3.2 - BALL_RADIUS),
+  ];
+}
+
+export function canSpikeBall(
+  ballPos: Vec3,
+  playerPos: Vec3,
+  airborne: boolean,
+  posTolerance = 0,
+): boolean {
+  if (!airborne) return false;
+  if (Math.abs(playerPos[0] - NET_X) > SPIKE_NET_DIST + posTolerance) return false;
+  const onWest = playerPos[0] < NET_X;
+  const onOwnSide = onWest ? ballPos[0] <= NET_X + posTolerance : ballPos[0] >= NET_X - posTolerance;
+  if (!onOwnSide) return false;
+  if (ballPos[1] < SPIKE_MIN_HEIGHT || ballPos[1] > SPIKE_MAX_HEIGHT) return false;
+  return Math.hypot(playerPos[0] - ballPos[0], playerPos[2] - ballPos[2]) <= SPIKE_REACH + posTolerance;
+}
+
+export function canStartSpikeWindup(
+  player: Pick<PlayerState, "position" | "seatId">,
+  jumpedAt: number | undefined,
+  windupAt: number | undefined,
+  now: number,
+): boolean {
+  if (player.seatId || !courtSide(player.position)) return false;
+  if (Math.abs(player.position[0] - NET_X) > SPIKE_NET_DIST + SERVER_SPIKE_POS_TOLERANCE) return false;
+  if (jumpedAt === undefined) return false;
+  const hopAge = now - jumpedAt;
+  if (hopAge < 0 || hopAge > SPIKE_HOP_MS + SERVER_SPIKE_TIMING_TOLERANCE_MS) return false;
+  if (
+    windupAt !== undefined &&
+    windupAt >= jumpedAt &&
+    now - windupAt < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function isVolleyBall(raw: unknown): raw is VolleyBall {
+  if (!raw || typeof raw !== "object") return false;
+  const b = raw as Partial<VolleyBall>;
+  const vec3 = (v: unknown): v is Vec3 =>
+    Array.isArray(v) && v.length === 3 && v.every(n => typeof n === "number" && Number.isFinite(n));
+  return vec3(b.origin) && vec3(b.target) && vec3(b.velocity) &&
+    typeof b.flightDuration === "number" && Number.isFinite(b.flightDuration) &&
+    typeof b.launchedAt === "number" && Number.isFinite(b.launchedAt);
+}
+
+export function validateServerSpike({
+  player,
+  prevBall,
+  prevBallUpdatedAt,
+  jumpedAt,
+  windupAt,
+  lastSpikeAt,
+  now,
+}: {
+  player: Pick<PlayerState, "position" | "seatId">;
+  prevBall: VolleyBall | null;
+  prevBallUpdatedAt: number;
+  jumpedAt: number | undefined;
+  windupAt: number | undefined;
+  lastSpikeAt: number | undefined;
+  now: number;
+}): boolean {
+  if (player.seatId || !courtSide(player.position)) return false;
+  if (jumpedAt === undefined || windupAt === undefined) return false;
+  if (windupAt < jumpedAt - 20) return false;
+  const hopAge = now - jumpedAt;
+  if (hopAge < 0 || hopAge > SPIKE_HOP_MS + SERVER_SPIKE_TIMING_TOLERANCE_MS) return false;
+  const windupAge = now - windupAt;
+  if (windupAge < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS || windupAge > SPIKE_WINDUP_MAX_MS) {
+    return false;
+  }
+  if (lastSpikeAt !== undefined && now - lastSpikeAt < SPIKE_COOLDOWN_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS) {
+    return false;
+  }
+  if (!prevBall || prevBallUpdatedAt <= 0 || prevBall.flightDuration <= 0.01) return false;
+  const elapsed = Math.max(0, (now - prevBallUpdatedAt) / 1000);
+  const ballPos = freeBallPositionAt(prevBall, elapsed);
+  return canSpikeBall(ballPos, player.position, true, SERVER_SPIKE_POS_TOLERANCE);
 }
 
 // Resolve the first contact, never a secondary bounce or the clamped resting spot.
