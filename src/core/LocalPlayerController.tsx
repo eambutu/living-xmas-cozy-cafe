@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PortalDefinition, Seat, Vec3 } from "@/sdk/types";
+import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldProvider";
 import { doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute, walk, type Floor } from "./floor";
 import { orderCameraTarget } from "./interactions";
@@ -22,14 +23,81 @@ function seatFocus(seat: Seat): Vec3 {
   ];
 }
 
+function paintDestinationMarker() {
+  return paint(256, 256, (ctx) => {
+    const glow = ctx.createRadialGradient(128, 128, 0, 128, 128, 124);
+    glow.addColorStop(0, "#fff5d6d9");
+    glow.addColorStop(0.11, "#ffdb80aa");
+    glow.addColorStop(0.16, "#ffb34c18");
+    glow.addColorStop(0.54, "#ffb34c22");
+    glow.addColorStop(0.64, "#ffdb80b8");
+    glow.addColorStop(0.7, "#fff2c6f0");
+    glow.addColorStop(0.75, "#ffdb80aa");
+    glow.addColorStop(0.84, "#ffad3c33");
+    glow.addColorStop(1, "#ffad3c00");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 256, 256);
+  });
+}
+
+function WalkDestinationMarker() {
+  const { autoWalk } = useWorldContext();
+  const texture = usePainting(paintDestinationMarker);
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
+  const meshRef = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>(null);
+
+  useFrame(({ clock }, delta) => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const trip = autoWalk.current;
+    const dest = trip && "destination" in trip ? trip.destination : null;
+    if (dest) mesh.position.set(dest[0], dest[1] + 0.035, dest[2]);
+    const target = dest ? 0.9 : 0;
+    const next = THREE.MathUtils.damp(mesh.material.opacity, target, 18, delta);
+    const level = reducedMotion.matches || Math.abs(next - target) < 0.01 ? target : next;
+    mesh.visible = level > 0.005;
+    mesh.material.opacity = level;
+    if (mesh.visible) {
+      const pulse = dest && !reducedMotion.matches ? 1 + 0.055 * Math.sin(clock.elapsedTime * 5) : 1;
+      const scale = 0.78 * (0.85 + 0.15 * (level / 0.9)) * pulse;
+      mesh.scale.set(scale, scale, 1);
+    }
+  });
+
+  return (
+    <mesh
+      ref={meshRef}
+      name="walk-destination"
+      visible={false}
+      rotation={[-Math.PI / 2, 0, 0]}
+      raycast={() => null}
+    >
+      <planeGeometry />
+      <meshBasicMaterial map={texture} transparent opacity={0} depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
+function isSolidHit(object: THREE.Object3D) {
+  if (!(object as THREE.Mesh).isMesh) return false;
+  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+    if (!current.visible) return false;
+  }
+  const material = (object as THREE.Mesh).material;
+  const solid = (item: THREE.Material) => item.visible && item.depthWrite && (!item.transparent || item.opacity > 0.25);
+  return Array.isArray(material) ? material.some(solid) : !!material && solid(material);
+}
+
 export function LocalPlayerController() {
   const {
     activeRoom, rooms, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, sit, stand, standForFollow,
     driveTransition, cancelTransition,
-    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact, players,
+    activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact, walkToFloor, players,
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
-  const { camera, size } = useThree();
+  const { camera, gl, scene, size } = useThree();
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  const pointerNdc = useMemo(() => new THREE.Vector2(), []);
   const keys = useMemo(() => new Set<string>(), []);
   const velocity = useMemo(() => new THREE.Vector2(), []);
   const wasWalking = useRef(false);
@@ -52,9 +120,39 @@ export function LocalPlayerController() {
   const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
-  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom);
+  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
+    onEmptyTap(event, deferred) {
+      const rect = gl.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      pointerNdc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(pointerNdc, camera);
+      const floorY = activeRoom.spawnPosition[1];
+      const hit = raycaster.intersectObjects(scene.children, true).find((item) => isSolidHit(item.object));
+      if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return;
+      const spot: Vec3 = [hit.point.x, floorY, hit.point.z];
+      if (deferred) return () => { walkToFloor(spot); };
+      walkToFloor(spot);
+    },
+    onRecenter() {
+      if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;
+    },
+  });
   const previousSeat = useRef(seat);
+
+  useEffect(() => {
+    if (!paused && !selfPlayer.seatId) return;
+    autoWalk.current = null;
+    keys.clear();
+    velocity.set(0, 0);
+    walkInput.current.x = 0;
+    walkInput.current.z = 0;
+  }, [paused, selfPlayer.seatId, autoWalk, keys, velocity, walkInput]);
 
   useEffect(() => {
     const stop = () => {
@@ -64,7 +162,6 @@ export function LocalPlayerController() {
       walkInput.current.x = 0;
       walkInput.current.z = 0;
     };
-    if (paused || selfPlayer.seatId) stop();
 
     const onEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -74,7 +171,7 @@ export function LocalPlayerController() {
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (paused || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (pausedRef.current || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
       // Arrow keys belong to a focused style slider. WASD still walks.
       if (e.target instanceof HTMLInputElement && e.target.type === "range") {
         if (e.key.startsWith("Arrow")) return;
@@ -106,7 +203,7 @@ export function LocalPlayerController() {
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
-  }, [keys, paused, selfPlayer.seatId, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
+  }, [keys, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
 
   function advance(route: Vec3[], dt: number) {
     const { position } = localPlayer.current;
@@ -179,6 +276,17 @@ export function LocalPlayerController() {
         } else {
           advance(trip.route, dt);
         }
+      }
+    } else if (trip && "destination" in trip) {
+      velocity.set(0, 0);
+      if (trip.floor !== floor) {
+        autoWalk.current = null;
+      } else if (!trip.route.length) {
+        autoWalk.current = null;
+        moveLocalPlayer(player.position, player.rotationY, null);
+        wasWalking.current = false;
+      } else {
+        advance(trip.route, dt);
       }
     } else if (trip) {
       velocity.set(0, 0);
@@ -518,5 +626,5 @@ export function LocalPlayerController() {
     camera.rotation.set(pitch.current, viewAngle.current, 0, "YXZ");
   }, -1);
 
-  return null;
+  return <WalkDestinationMarker />;
 }

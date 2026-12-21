@@ -14,16 +14,28 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   const send = (message: ServerMessage) => connection.send(JSON.stringify(message));
   await page.addInitScript(() => {
     const notes: number[] = [];
-    Object.assign(window, { notes });
+    const spans: { freq: number; start: number; stop: number }[] = [];
+    Object.assign(window, { notes, spans });
     // Web Audio has its own clock independent of Playwright's page.clock.
     Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value: 0 });
     const start = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (at) {
+    const stop = OscillatorNode.prototype.stop;
+    const tracked = new WeakMap<OscillatorNode, { freq: number; start: number; stop: number }>();
+    OscillatorNode.prototype.start = function (at = 0) {
       notes.push(this.frequency.value);
+      const entry = { freq: this.frequency.value, start: at, stop: at };
+      tracked.set(this, entry);
+      spans.push(entry);
       start.call(this, at);
+    };
+    OscillatorNode.prototype.stop = function (at) {
+      const entry = tracked.get(this);
+      if (entry && typeof at === "number") entry.stop = at;
+      stop.call(this, at);
     };
   });
   const notes = () => page.evaluate(() => (window as Window & { notes: number[] }).notes);
+  const spans = () => page.evaluate(() => (window as Window & { spans: { freq: number; start: number; stop: number }[] }).spans);
   const setAudioTime = (value: number) => page.evaluate((value) => {
     Object.defineProperty(AudioContext.prototype, "currentTime", { value });
   }, value);
@@ -49,32 +61,41 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   expect(await notes()).toEqual([]);
 
   send({ type: "player_joined", player: { ...guest, id: "pip" } });
-  await expect.poll(notes).toHaveLength(3);
+  await expect.poll(notes).toHaveLength(4);
   const bell = await notes();
+  const arrivalSpans = await spans();
+  const arrivalDuration = Math.max(...arrivalSpans.map((s) => s.stop)) - Math.min(...arrivalSpans.map((s) => s.start));
+  expect(arrivalDuration).toBeGreaterThanOrEqual(1.5);
+  expect(arrivalDuration).toBeLessThanOrEqual(2);
   send({ type: "chat", message: { ...chat, id: "near" } });
-  await expect.poll(notes).toHaveLength(5);
+  await expect.poll(notes).toHaveLength(6);
   const both = await notes();
-  expect(both.slice(3)).not.toEqual(bell.slice(0, 2));
+  expect(both.slice(4)).not.toEqual(bell.slice(0, 2));
   for (let i = 0; i < 5; i++) send({ type: "chat", message: { ...chat, id: "burst-" + i } });
   send({ type: "player_joined", player: { ...guest, id: "spruce" } });
   await expect(page.getByTestId("guest-count")).toHaveText("4 guests");
   expect(await notes()).toEqual(both);
   await setAudioTime(1);
   send({ type: "chat", message: { ...chat, id: "later" } });
+  send({ type: "player_joined", player: { ...guest, id: "willow" } });
+  await expect(page.getByTestId("guest-count")).toHaveText("5 guests");
+  // Arrival chime is still ringing at 1 s, so only the chat chime plays.
+  await expect.poll(notes).toHaveLength(8);
+  await setAudioTime(2);
   send({ type: "player_joined", player: { ...guest, id: "cedar" } });
-  await expect.poll(notes).toHaveLength(10);
+  await expect.poll(notes).toHaveLength(12);
   const mention: SpatialChatMessage = {
     ...chat, id: "mention", senderId: "distant", position: [12, 0, 12], text: "Hi @Maple",
     mentions: [{ start: 3, end: 9 }], mentionedIds: ["me"],
   };
   send({ type: "chat", message: mention });
-  await expect.poll(notes).toHaveLength(12);
+  await expect.poll(notes).toHaveLength(14);
   await expect(page.getByRole("status")).toContainText("mentioned you");
   await expect(page.getByRole("log").locator("mark")).toHaveText("@Maple");
   await expect(page).toHaveTitle("Living Xmas Cozy Cafe");
   const burst = await notes();
 
-  await setAudioTime(2);
+  await setAudioTime(3);
   send({ type: "chat", message: { ...mention, id: "repeat", senderName: "Pip" } });
   await expect(page.getByRole("log").locator("mark")).toHaveCount(2);
   await expect(page.getByRole("status")).toContainText("Jun mentioned you");
@@ -84,14 +105,14 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   send({ type: "chat", message: { ...chat, id: "muted" } });
   send({ type: "chat", message: { ...mention, id: "muted-mention" } });
   send({ type: "player_joined", player: { ...guest, id: "moss" } });
-  await expect(page.getByTestId("guest-count")).toHaveText("6 guests");
+  await expect(page.getByTestId("guest-count")).toHaveText("7 guests");
   expect(await notes()).toEqual(burst);
 
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   const tavern = connection;
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
   await expect.poll(() => connection !== tavern, { timeout: 15_000 }).toBe(true);
-  await setAudioTime(3);
+  await setAudioTime(4);
   const afterDoor = await notes();
   send({ type: "welcome", selfId: "me", players: { jun: guest }, recentChat: [chat], roomState: {} });
   send({ type: "player_joined", player: guest });
@@ -107,7 +128,7 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   send({ type: "player_joined", player: { ...guest, id: "birch" } });
   send({ type: "chat", message: { ...chat, id: "hidden" } });
   await expect.poll(notes).toEqual([...afterDoor, ...both]);
-  await setAudioTime(4);
+  await setAudioTime(6);
   send({ type: "player_joined", player: { ...guest, id: "aspen" } });
   send({ type: "chat", message: { ...chat, id: "hidden-burst", text: "Still chatting", timestamp: Date.now() } });
   await expect(page.getByRole("log")).toContainText("Still chatting");
@@ -117,5 +138,5 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   directory.send(JSON.stringify({
     type: "dm", message: { id: "private", senderId: "jun", recipientId: "mine", text: "Hi" },
   }));
-  await expect.poll(notes).toEqual([...afterDoor, ...both, ...both.slice(3)]);
+  await expect.poll(notes).toEqual([...afterDoor, ...both, ...both.slice(4)]);
 });

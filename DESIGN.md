@@ -141,6 +141,36 @@ Use one printed sheet for a menu. Import `MenuSheet`, `MenuRule`, `MenuTabs` and
 * **Responsive forms** — Use `<form className="menu-bar">` with a labelled input and `<MenuAction type="submit">`. Size extra fields with `minmax(0, 1fr)` and a container query on the sheet. Keep the action at its natural width. The desktop panel can be only 320px wide. Wrap long names, keep controls around 40px tall and allow one vertical scroll surface. Check desktop, 390px, 320px and short landscape screens. Verify the whole control fits, including its focus outline.
 * **Interaction** — Keep native button, select and input semantics. Give paired choices an accessible group label and `aria-pressed` states. Pass the overlay’s `onClose` to the sheet. The HUD handles Escape. For an anchored popover use `role="region"` and restore focus to the trigger on dismissal by keyboard.
 
+### Kissaten game controls
+
+For playable minigames or interactive overlays, use `useGameInput()` and `<TouchPad>` from `@sdk` instead of hand-rolling `window` key listeners or custom touch buttons.
+
+```tsx
+const input = useGameInput({
+  scopeRef: canvasRef,
+  directions: "four-way",
+  actionKeys: { " ": "toggle" },
+  onDirection: (dir) => game.turn?.(dir),
+  onAction: () => togglePause(),
+  onBlur: () => pause(),
+});
+
+// Inside requestAnimationFrame / useFrame:
+const { x, y, actions } = input.current;
+
+// Inside MenuSheet:
+<TouchPad
+  input={input}
+  layout="four-way"
+  focusTargetRef={canvasRef}
+  actions={[{ id: "toggle", label: "Start", tone: "primary", mode: "tap" }]}
+/>
+```
+
+* **Unified keyboard + touch** — `useGameInput()` tracks every keyboard key and touch `pointerId` independently so multi-touch holds (e.g. steering while pressing an action button) and thumb rollovers between opposing directions resolve with last-input-wins priority without triggering React re-renders inside game loops.
+* **Pointer capture & ergonomics** — `<TouchPad>` wraps raised enamel direction keys in a recessed walnut bezel (`>= 46px` touch targets, `44px` on `< 320px` sheets), captures pointers so thumb drift never drops a hold, disables text selection/callouts (`touch-action: none`), and mirrors pressed state in cranberry across both touch and keyboard.
+* **Action modes** — Use `mode: "hold"` (default) for momentary gameplay actions (jump, fire, boost) and `mode: "tap"` for discrete toggles (Start, Pause, Restart). Keep `tone: "primary"` (pine) for the main action and `tone: "secondary"` (enamel) for secondary buttons.
+
 ### 2-Tier 3D World Labels
 
 World labels follow a strict visual hierarchy so real guests always stand out over props:
