@@ -400,12 +400,22 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await enter(page, -1.8, 3.3);
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
-  expect(await page.evaluate(() => [" ", "j", "k", "l"].every(key =>
+  expect(await page.evaluate(() => [" ", "j", "k", "l", "h", "g"].every(key =>
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true })),
   ))).toBe(true);
   await page.keyboard.down("w");
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
   await page.keyboard.up("w");
+  const emotes = page.getByRole("button", { name: "Emotes", exact: true });
+  await emotes.click();
+  await page.keyboard.press("Escape");
+  await expect(emotes).toBeFocused();
+  await page.keyboard.down("g");
+  await expect(page.getByRole("button", { name: "Send over · G" })).toHaveAttribute("data-pressed", "true");
+  await page.keyboard.up("g");
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.pressSequentially("gh");
+  await expect(chat).toHaveValue("gh");
   const records = page.getByRole("button", { name: "Records" });
   await records.click();
   const panel = page.getByRole("group", { name: "Volleyball records" });

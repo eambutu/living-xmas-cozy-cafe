@@ -11,6 +11,7 @@ export function CourtControls({ scopeRef, scored, canHit, onAction }: {
   // Scored rallies accept actions only from the server or receiving side.
   const input = useGameInput({
     enabled: canHit, directions: "none", scopeRef: scored ? undefined : scopeRef,
+    globalActions: ["bump", "send"],
     actionKeys: scored ? matchKeys : freePlayKeys, onAction,
   });
   return (
