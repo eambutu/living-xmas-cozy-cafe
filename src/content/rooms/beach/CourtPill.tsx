@@ -3,7 +3,7 @@
 import { Html } from "@react-three/drei";
 import { useMemo, useRef, useState } from "react";
 import {
-  courtSide, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
+  MAX_SIDE_TOUCHES, courtSide, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
   plushieName, type BeachMatch, type CourtSide, type MatchCallKind, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
@@ -18,6 +18,7 @@ const callLabels: Record<MatchCallKind, string> = {
   antenna: "Antenna out",
   net: "Net fault",
   "under-net": "Under net",
+  "4-touches": "4 touches",
 };
 const buttonBase = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
 const button = buttonBase + " hover:bg-white/15 aria-expanded:bg-white/15";
@@ -124,7 +125,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
               {active && (
                 <div className="max-w-72 text-[#ffe0a7]">
                   {match.winner ? `${call ? `${callLabels[call.kind]} · ` : ""}${sides[match.winner]} wins! · Rematch soon` :
-                    active.rally ? sides[active.lastSide] + " to return" :
+                    active.rally ? `${sides[active.lastSide]} to return${active.sideTouches ? ` · ${active.sideTouches}/${MAX_SIDE_TOUCHES}` : ""}` :
                     <>{callPrefix}{sides[match.serving]} serve: {serverName}</>}
                 </div>
               )}
