@@ -1,0 +1,131 @@
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import type { InstancedMesh, Mesh } from "three";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { observeWorld, pauseBeforeWalking } from "./world";
+
+async function court(page: Page, muted = false) {
+  const errors: string[] = [];
+  const writes: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let room: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    room = socket;
+    socket.onMessage(raw => {
+      const msg = JSON.parse(String(raw));
+      if (msg.namespace === "beach" && ["ns_state_set", "ns_event"].includes(msg.type)) writes.push(msg);
+    });
+  });
+  await page.clock.install();
+  await observeWorld(page, "landing-ring");
+  await page.addInitScript(({ key, muted }) => {
+    localStorage.setItem("cozy-cafe:guest-profile:v1", JSON.stringify({ name: "Maple", soundMuted: muted }));
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "beach", position: [0.4, 0, 2.4], rotationY: 0, name: "Maple",
+      color: "#387779", hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
+    }));
+    const notes: number[] = [];
+    Object.assign(window, { notes });
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (at) {
+      notes.push(this.frequency.value);
+      start.call(this, at);
+    };
+  }, { key: RELOAD_SNAPSHOT_KEY, muted });
+  await page.goto("/?room=beach&style=1");
+  await page.waitForFunction(() => !!window.cafeScene);
+  await expect.poll(() => !!room).toBe(true);
+  await page.keyboard.press("Shift");
+  await pauseBeforeWalking(page);
+  const frame = async (ms: number) => {
+    await page.clock.fastForward(ms);
+    return page.evaluate(() => {
+      const find = (name: string) => window.cafeScene.getObjectByName(name)!;
+      const ball = find("volleyball");
+      const marker = find("landing-ring");
+      const dust = find("impact-burst") as InstancedMesh;
+      const net = (find("volleyball-net") as Mesh).geometry.attributes.position;
+      return {
+        ball: ball.getWorldPosition(ball.position.clone()).toArray(),
+        spin: Math.abs(ball.rotation.z), scale: ball.scale.y,
+        ring: marker.visible ? marker.position.toArray() : null,
+        size: marker.scale.x, trail: find("hit-trail").visible,
+        grains: dust.visible ? dust.count : 0, pool: dust.uuid,
+        ripple: Array.from({ length: net.count }, (_, i) => net.getZ(i)).some(z => Math.abs(z) > 0.001),
+        notes: (window as Window & { notes: number[] }).notes,
+      };
+    });
+  };
+  async function launch(rally: number, hit?: string) {
+    const launchedAt = await page.evaluate(() => Date.now());
+    const value = {
+      origin: [-2, 1.05, 0], target: [4, 0.24, 0], velocity: [4, 5.76, 0],
+      launchedAt, flightDuration: 1.5, lastSide: "east", rally, hit,
+    };
+    const echo = () => room.send(JSON.stringify({
+      type: "ns_state_updated", namespace: "beach", key: "volleyball", value, senderId: "jun",
+    }));
+    echo();
+    await expect.poll(async () => {
+      const state = await frame(16);
+      return state.ball[0] < -1 ? state.ring : null;
+    }).toEqual([4, 0.032, 0]);
+    return echo;
+  }
+  return { errors, writes, launch, frame };
+}
+
+test("shared flight predicts first contact, flexes the net and settles without a write", async ({ page }) => {
+  const { errors, writes, launch, frame } = await court(page);
+  const idle = await frame(32);
+  expect(idle.ring).toBeNull();
+  const echo = await launch(5, "spike");
+  const start = await frame(48);
+  expect(start.grains).toBe(16);
+  expect(start.scale).not.toBe(1);
+  expect(start.notes).toHaveLength(4); // hit and milestone
+  echo();
+  const arc = await frame(750);
+  expect(arc.spin).not.toBe(start.spin);
+  expect(arc.size).toBeLessThan(start.size);
+  expect(arc.trail && arc.ripple).toBe(true);
+  expect(arc.notes).toEqual(start.notes);
+  const t = (arc.ball[0] + 2) / 4;
+  expect(arc.ball[1]).toBeCloseTo(1.05 + 5.76 * t - 4.2 * t ** 2);
+  await frame(340);
+  await page.screenshot({ path: "smoke-screenshots/rally-flight.png" });
+  const sand = await frame(470);
+  expect(sand).toMatchObject({ ring: null, trail: false, grains: 16, pool: start.pool, ripple: false });
+  expect(sand.notes).toHaveLength(5);
+  expect(sand.ball[0]).toBeCloseTo(arc.ring![0], 0);
+  await page.screenshot({ path: "smoke-screenshots/rally-sand.png" });
+  const rest = await frame(1300);
+  expect(rest).toMatchObject({ ring: null, grains: 0, scale: 1, notes: sand.notes });
+  expect(rest.ball[0]).toBeGreaterThan(arc.ring![0]);
+  await launch(1); // legacy bump
+  const bump = await frame(48);
+  expect(bump.notes).toHaveLength(6);
+  await frame(600);
+  await launch(2, "set");
+  const set = await frame(48);
+  expect(set.notes).toHaveLength(8);
+  expect(new Set([set.notes[0], ...set.notes.slice(4, 7)]).size).toBe(4);
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("reduced motion keeps a static marker and mute silences hit, milestone and sand", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { errors, writes, launch, frame } = await court(page, true);
+  await launch(5, "spike");
+  const start = await frame(48);
+  const quiet = { spin: 0, scale: 1, trail: false, ripple: false, grains: 0, notes: [] };
+  expect(start).toMatchObject(quiet);
+  const arc = await frame(750);
+  expect(arc).toMatchObject({ ...quiet, size: start.size, ring: start.ring });
+  expect(arc.ball[0]).toBeGreaterThan(start.ball[0]);
+  await frame(340);
+  await page.screenshot({ path: "smoke-screenshots/rally-reduced.png" });
+  expect(await frame(470)).toMatchObject({ ...quiet, ring: null });
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});

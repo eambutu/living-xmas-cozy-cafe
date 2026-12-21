@@ -5,7 +5,6 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   RoomPropTarget,
-  useCozySfx,
   useEmitRoomEvent,
   useRoomEvent,
   useRoomLiveState,
@@ -13,6 +12,7 @@ import {
   type Vec3,
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
+import { useRallyFeedback } from "./RallyFeedback";
 
 const NET_X = 1.0;
 const BALL_RADIUS = 0.24;
@@ -28,6 +28,7 @@ const SAND_MIN_Z = -4.4;
 const SAND_MAX_Z = 4.4;
 
 export interface VolleyballState {
+  hit?: "bump" | "set" | "spike";
   origin: Vec3;
   target: Vec3;
   velocity: Vec3;
@@ -93,6 +94,7 @@ function sanitizeBallState(raw: unknown): VolleyballState {
   const lastSide = candidate.lastSide === "east" ? "east" : "west";
 
   return {
+    hit: candidate.hit === "set" || candidate.hit === "spike" ? candidate.hit : "bump",
     origin: clampSandVec3(candidate.origin),
     target: clampSandVec3(candidate.target),
     velocity: [
@@ -188,8 +190,10 @@ function sampleBallPosition(
 
 export function BeachVolleyball({
   onRallyChange,
+  net,
 }: {
   onRallyChange?: (rally: number) => void;
+  net: React.RefObject<THREE.PlaneGeometry | null>;
 }) {
   const [rawBall, setBall] = useRoomLiveState<VolleyballState>(
     "beach",
@@ -199,7 +203,6 @@ export function BeachVolleyball({
   const ball = useMemo(() => sanitizeBallState(rawBall), [rawBall]);
   const emitEvent = useEmitRoomEvent("beach");
   const { selfId, selfPlayer } = useWorld();
-  const { playWoodTap, playSoftChime } = useCozySfx();
 
   const texture = useMemo(() => createVolleyballTexture(), []);
   useEffect(() => () => texture.dispose(), [texture]);
@@ -220,7 +223,12 @@ export function BeachVolleyball({
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
   const ballMesh = useRef<THREE.Mesh>(null);
   const shadowMesh = useRef<THREE.Mesh>(null);
-  const popScale = useRef(1);
+  const landing = useMemo(() => {
+    const position = new THREE.Vector3();
+    sampleBallPosition(ball, ball.flightDuration, position);
+    return position;
+  }, [ball]);
+  const feedback = useRallyFeedback(ball, landing, ballMesh, net, GRAVITY, NET_X);
 
   useEffect(() => {
     onRallyChange?.(ball.rally);
@@ -244,12 +252,6 @@ export function BeachVolleyball({
       launchedAt: payload.launchedAt,
       perfMs: nowPerf,
     };
-    popScale.current = 1.24;
-    if (payload.rally > 0 && payload.rally % 5 === 0) {
-      playSoftChime();
-    } else {
-      playWoodTap();
-    }
   });
 
   const handleBump = useCallback(() => {
@@ -305,24 +307,17 @@ export function BeachVolleyball({
     };
 
     localLaunchRef.current = { launchedAt: now, perfMs: nowPerf };
-    popScale.current = 1.26;
-    if (rally % 5 === 0) {
-      playSoftChime();
-    } else {
-      playWoodTap();
-    }
     setBall(next);
     emitEvent("bump", next);
-  }, [ball.launchedAt, ball.rally, emitEvent, playSoftChime, playWoodTap, selfPlayer, setBall]);
+  }, [ball.launchedAt, ball.rally, emitEvent, selfPlayer, setBall]);
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }) => {
     const elapsed =
       ball.launchedAt > 0
         ? Math.max(0, (performance.now() - localLaunchRef.current.perfMs) / 1000)
         : 0;
-    const { inAir } = sampleBallPosition(ball, elapsed, livePos.current);
-
-    popScale.current = THREE.MathUtils.damp(popScale.current, 1, 14, delta);
+    sampleBallPosition(ball, elapsed, livePos.current);
+    if (localLaunchRef.current.launchedAt === ball.launchedAt) feedback.update(elapsed, camera);
 
     const localX = livePos.current.x - anchorX;
     const localY = livePos.current.y;
@@ -330,12 +325,6 @@ export function BeachVolleyball({
 
     if (ballMesh.current) {
       ballMesh.current.position.set(localX, localY, localZ);
-      const s = popScale.current;
-      ballMesh.current.scale.set(s, 2 - s, s);
-      if (inAir) {
-        ballMesh.current.rotation.z -= ball.velocity[0] * delta * 0.85;
-        ballMesh.current.rotation.x += ball.velocity[2] * delta * 0.85;
-      }
     }
 
     if (shadowMesh.current) {
@@ -345,7 +334,7 @@ export function BeachVolleyball({
     }
   });
 
-  return (
+  return <>
     <RoomPropTarget
       id="beach-volleyball"
       label={ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}
@@ -354,7 +343,7 @@ export function BeachVolleyball({
       cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
       onInteract={handleBump}
     >
-      <mesh ref={ballMesh} position={[0, BALL_RADIUS, 0]} castShadow>
+      <mesh name="volleyball" ref={ballMesh} position={[0, BALL_RADIUS, 0]} castShadow>
         <sphereGeometry args={[BALL_RADIUS, 18, 14]} />
         <meshStandardMaterial map={texture} roughness={0.62} />
       </mesh>
@@ -363,5 +352,6 @@ export function BeachVolleyball({
         <meshBasicMaterial color="#4a311e" transparent opacity={0.34} depthWrite={false} />
       </mesh>
     </RoomPropTarget>
-  );
+    {feedback.effects}
+  </>;
 }

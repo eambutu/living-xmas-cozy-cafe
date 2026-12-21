@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import { useWorldContext } from "@/core/WorldContext";
+import type { CourtSound } from "@/core/soundEffects";
 import type {
   InteractableDefinition,
   RoomDefinition,
@@ -93,6 +94,7 @@ export function useCozySfx() {
     playConsoleClick: () => playSfx("console"),
     playHologram: () => playSfx("hologram"),
     playVaultChime: () => playSfx("vault"),
+    playCourtSound: (kind: CourtSound, pitch = 1) => playSfx({ kind, pitch }),
   }), [playSfx]);
 }
 

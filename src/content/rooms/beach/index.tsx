@@ -298,7 +298,10 @@ function SeasideBoardwalk({
   );
 }
 
-function VolleyballCourtAndNet({ netTexture }: { netTexture: THREE.Texture }) {
+function VolleyballCourtAndNet({ netTexture, net }: {
+  netTexture: THREE.Texture;
+  net: React.RefObject<THREE.PlaneGeometry | null>;
+}) {
   return (
     <group>
       {/* Crisp woven cream court boundary lines (x: -4.6 .. 6.6, z: -3.2 .. 3.2) */}
@@ -358,8 +361,8 @@ function VolleyballCourtAndNet({ netTexture }: { netTexture: THREE.Texture }) {
       ))}
 
       {/* Net mesh panel */}
-      <mesh position={[NET_X, 1.68, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <planeGeometry args={[6.88, 0.96]} />
+      <mesh name="volleyball-net" position={[NET_X, 1.68, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <planeGeometry ref={net} args={[6.88, 0.96, 32, 6]} />
         <meshStandardMaterial
           map={netTexture}
           transparent
@@ -742,6 +745,7 @@ function CoastalDecor() {
 }
 
 function BeachVolleyballRoom() {
+  const net = useRef<THREE.PlaneGeometry>(null);
   const [rally, setRally] = useState(0);
   const sandTexture = useManagedTexture(createSandTexture);
   const boardwalkTexture = useManagedTexture(createBoardwalkTexture);
@@ -769,7 +773,7 @@ function BeachVolleyballRoom() {
       <SeasideBoardwalk boardwalkTexture={boardwalkTexture} haloTexture={haloTexture} />
       <WallLightSwitch position={[-9.9, 1.84, -0.15]} rotationY={Math.PI / 2} />
 
-      <VolleyballCourtAndNet netTexture={netTexture} />
+      <VolleyballCourtAndNet netTexture={netTexture} net={net} />
       <LifeguardChair position={[NET_X, 0, -5.2]} />
       <BeachBleacherBench position={[WEST_BENCH_X, 0, BENCH_Z]} />
       <BeachBleacherBench position={[EAST_BENCH_X, 0, BENCH_Z]} />
@@ -777,7 +781,7 @@ function BeachVolleyballRoom() {
       <StringLights haloTexture={haloTexture} />
       <CoastalDecor />
 
-      <BeachVolleyball onRallyChange={setRally} />
+      <BeachVolleyball onRallyChange={setRally} net={net} />
     </group>
   );
 }
