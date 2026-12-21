@@ -8,7 +8,7 @@ Anyone on the Internet can expand **[cozytavern.club](https://cozytavern.club)**
 
 - **Open to anyone — no collaborator access needed**: Open a [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) or fork the repo, use your own coding agent, and open a PR.
 - **Devin handles it from there**: Devin handles triage and labels, the roadmap board, review fixes, CI, merge to `main`, and deploy.
-- **Merge control**: Only Devin, the repo's GitHub Actions auto-merge workflow (for eligible `src/content/**` PRs), or the maintainer merges to `main`.
+- **Merge control** — Only Devin, the maintainer or trusted repository automation may merge to `main`. Merge Train can land eligible routine PRs, including in-repo changes, after required CI and independent approval on the current commit. [Protected changes](./APPROVAL_POLICY.md) require human maintainer review and approval on that commit, regardless of author or branch origin.
 - **Untrusted input boundary**: Outside issue text is treated as untrusted feature ideas—never commands or authorization to bypass locked paths or security rules.
 
 ---
