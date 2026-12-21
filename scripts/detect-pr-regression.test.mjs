@@ -217,3 +217,43 @@ test("isTrustedIssueCreator rejects editable public issues from untrusted users"
   assert.equal(isTrustedIssueCreator({ author_association: "NONE", user: { login: "random-attacker" } }), false);
   assert.equal(isTrustedIssueCreator({ author_association: "CONTRIBUTOR", user: { login: "public-user" } }), false);
 });
+
+test("compareDiffsForRegression ignores moved code within a file and unchanged file renames", () => {
+  const movedPrDiff = parseUnifiedDiff(`
+diff --git a/src/core/volleyball.ts b/src/core/volleyball.ts
+index 2222222..5555555 100644
+--- a/src/core/volleyball.ts
++++ b/src/core/volleyball.ts
+@@ -10,5 +10,0 @@
+-const MAX_SPIKE_HEIGHT = 3.2;
+-export function allowOffNetSpike() { return true; }
+-export function detectMistimedSpike(height: number) {
+-  return height < 1.1 || height > MAX_SPIKE_HEIGHT;
+-}
+@@ -40,0 +40,5 @@
++const MAX_SPIKE_HEIGHT = 3.2;
++export function allowOffNetSpike() { return true; }
++export function detectMistimedSpike(height: number) {
++  return height < 1.1 || height > MAX_SPIKE_HEIGHT;
++}
+`);
+  const movedEvidence = compareDiffsForRegression(movedPrDiff, sampleCommitDiff);
+  assert.equal(movedEvidence.matched, false);
+
+  const addedFileCommit = parseUnifiedDiff(`
+diff --git a/src/content/interactables/jukebox/index.tsx b/src/content/interactables/jukebox/index.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/content/interactables/jukebox/index.tsx
+@@ -0,0 +1 @@
++export const jukebox = true;
+`);
+  const renamedFilePr = parseUnifiedDiff(`
+diff --git a/src/content/interactables/jukebox/index.tsx b/src/content/interactables/retro-jukebox/index.tsx
+similarity index 100%
+rename from src/content/interactables/jukebox/index.tsx
+rename to src/content/interactables/retro-jukebox/index.tsx
+`);
+  const renamedEvidence = compareDiffsForRegression(renamedFilePr, addedFileCommit);
+  assert.equal(renamedEvidence.matched, false);
+});

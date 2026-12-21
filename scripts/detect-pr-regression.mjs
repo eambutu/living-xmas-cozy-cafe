@@ -137,6 +137,10 @@ export function parseUnifiedDiff(diffText) {
       current.status = "deleted";
       continue;
     }
+    if (line.startsWith("rename from ") || line.startsWith("rename to ")) {
+      current.status = "renamed";
+      continue;
+    }
     if (line.startsWith("Binary files ")) {
       current.addedLines = [];
       current.removedLines = [];
@@ -166,16 +170,25 @@ function buildLineCounts(lines) {
   return { counts, total };
 }
 
-function countOverlap(lines, targetCounts) {
-  const remaining = new Map(targetCounts);
+function subtractLineCounts(source, toSubtract) {
+  const counts = new Map();
+  let total = 0;
+  for (const [key, count] of source.counts.entries()) {
+    const net = count - (toSubtract.counts.get(key) ?? 0);
+    if (net > 0) {
+      counts.set(key, net);
+      total += net;
+    }
+  }
+  return { counts, total };
+}
+
+function countMapOverlap(sourceCounts, targetCounts) {
   let matched = 0;
-  for (const line of lines) {
-    if (!isSubstantiveLine(line)) continue;
-    const key = normalizeLine(line);
-    const left = remaining.get(key) ?? 0;
-    if (left > 0) {
-      remaining.set(key, left - 1);
-      matched += 1;
+  for (const [key, count] of sourceCounts.entries()) {
+    const target = targetCounts.get(key) ?? 0;
+    if (target > 0) {
+      matched += Math.min(count, target);
     }
   }
   return matched;
@@ -235,10 +248,18 @@ export function compareDiffsForRegression(prDiff, commitDiff, options = {}) {
       continue;
     }
 
-    const commitAdded = buildLineCounts(commitFile.addedLines);
-    const commitRemoved = buildLineCounts(commitFile.removedLines);
-    const revertedAdded = commitAdded.total > 0 ? countOverlap(prFile.removedLines, commitAdded.counts) : 0;
-    const restoredDeleted = commitRemoved.total > 0 ? countOverlap(prFile.addedLines, commitRemoved.counts) : 0;
+    const commitRawAdded = buildLineCounts(commitFile.addedLines);
+    const commitRawRemoved = buildLineCounts(commitFile.removedLines);
+    const commitAdded = subtractLineCounts(commitRawAdded, commitRawRemoved);
+    const commitRemoved = subtractLineCounts(commitRawRemoved, commitRawAdded);
+
+    const prRawAdded = buildLineCounts(prFile.addedLines);
+    const prRawRemoved = buildLineCounts(prFile.removedLines);
+    const prNetRemoved = subtractLineCounts(prRawRemoved, prRawAdded);
+    const prNetAdded = subtractLineCounts(prRawAdded, prRawRemoved);
+
+    const revertedAdded = commitAdded.total > 0 ? countMapOverlap(prNetRemoved.counts, commitAdded.counts) : 0;
+    const restoredDeleted = commitRemoved.total > 0 ? countMapOverlap(prNetAdded.counts, commitRemoved.counts) : 0;
     const revertedRatio = commitAdded.total > 0 ? revertedAdded / commitAdded.total : 0;
 
     const triggered =
@@ -431,7 +452,7 @@ function readRecentCommitsFromGit(baseSha, { lookbackCommits, lookbackDays, repo
     const linkedIssues = parseLinkedIssues(body, repository, prNumber ?? 0);
     const login = parseLoginFromEmail(authorEmail) || (PUBLIC_HANDLE_RE.test(authorName) ? authorName : null);
     const contributors = login && !isBotLogin(login) ? [login] : [];
-    const diffText = runGit(["show", "--no-color", "--no-renames", "-U0", "--format=", sha]);
+    const diffText = runGit(["show", "--no-color", "-M", "-U0", "--format=", sha]);
     commits.push({
       sha,
       prNumber,
@@ -652,7 +673,7 @@ async function main() {
 
   const prBody = args.prBodyFile && fs.existsSync(args.prBodyFile) ? fs.readFileSync(args.prBodyFile, "utf8") : "";
   const prLinkedIssues = parseLinkedIssues(prBody, args.repository, args.prNumber);
-  const prDiffText = runGit(["diff", "--no-color", "--no-renames", "-U0", `${args.baseSha}...${args.headSha}`]);
+  const prDiffText = runGit(["diff", "--no-color", "-M", "-U0", `${args.baseSha}...${args.headSha}`]);
   const prDiff = parseUnifiedDiff(prDiffText);
 
   const recentCommits = readRecentCommitsFromGit(args.baseSha, {
