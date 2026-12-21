@@ -980,7 +980,7 @@ test("/triage posts only the edited idea and offers a fresh request after creati
   await expect(dialog.getByRole("heading", { name: "Public on GitHub & World Feed" })).toBeVisible();
   await expect(dialog).not.toContainText("Posts publicly on GitHub");
   const submit = button("Send request to factory");
-  await expect(submit).toHaveAccessibleDescription(/publicly on GitHub.*draft.*your account.*No café name or ID.*Basement World Feed.*personal details/);
+  await expect(submit).toHaveAccessibleDescription("Posts publicly. Omit personal details.");
   const full = (prompt + " ").padEnd(1500, "a");
   await idea.fill(full + "b");
   await expect(idea).toHaveValue(full);
@@ -1022,7 +1022,7 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
   await idea.fill("Tea/coffee + cocoa = 100% cozy!");
   expect(requests).toEqual([]);
   for (const shortcut of ["Meta+Enter", "Control+Enter"]) {
-    await idea.press(shortcut);
+    await Promise.all([page.waitForResponse("**/api/github/intake"), idea.press(shortcut)]);
     await expect(dialog.getByRole("alert")).toBeVisible();
     await expect(button("Send request to factory")).toBeEnabled();
     await idea.fill(prompt);
@@ -1265,7 +1265,8 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await expect(submit).toBeDisabled();
     await fillPrompt(mobile);
     await expect(dialog.getByRole("alert")).toHaveCount(0);
-    await expect(submit).toHaveAccessibleDescription(/publicly on GitHub.*draft.*your account.*Basement World Feed/);
+    await expect(submit).toHaveAccessibleDescription("Posts publicly. Omit personal details.");
+    await expect(dialog).toContainText("Omit personal details.");
     await expect(dialog).not.toContainText("Yuzu");
     await mobile.screenshot({ path: "smoke-screenshots/intake-mobile.png" });
     await dialog.getByRole("button", { name: "Close", exact: true }).click();

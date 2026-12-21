@@ -119,7 +119,8 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
           <div className="mt-1 flex gap-2 text-sm">
-            {feedback && <p role="alert" className="text-[#912f27]">{feedback}</p>}
+            {feedback ? <p role="alert" className="text-[#912f27]">{feedback}</p>
+              : <span className="menu-note">Omit personal details.</span>}
             <span id="idea-count" className="menu-note ml-auto shrink-0 whitespace-nowrap tabular-nums">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
@@ -127,7 +128,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
           <MenuAction onClick={submit} disabled={sending || preparing || !validLength} className="mt-3 w-full"
             aria-keyshortcuts="Meta+Enter Control+Enter"
             aria-describedby={image ? "image-notice" : undefined}
-            title="Posts publicly on GitHub or gives you a draft to post from your account. No café name or ID. Snippets may appear on the Basement World Feed. Omit personal details.">
+            title="Posts publicly. Omit personal details.">
             {sending ? "Sending…" : "Send request to factory"}
           </MenuAction>
         </>
