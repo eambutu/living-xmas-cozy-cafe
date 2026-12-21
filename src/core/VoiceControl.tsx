@@ -100,6 +100,11 @@ export function VoiceControl() {
               <p className="menu-note mt-2">
                 Voice uses peer-to-peer WebRTC (via Google STUN servers) between opted-in guests in the same room, which shares your network address with connected peers. Joining asks for microphone permission and keeps voice active as you move between rooms until you leave.
               </p>
+              {voice.mode === "open" && !voice.micMuted && (
+                <p className="menu-note mt-2 font-semibold text-[#933529]">
+                  Saved mode is Open Mic (unmuted) — your microphone will transmit immediately after joining.
+                </p>
+              )}
               {voice.error && <p role="alert" className="mt-2 text-sm font-semibold text-[#933529]">{voice.error}</p>}
               <div className="mt-3 flex justify-end">
                 <MenuAction disabled={voice.joining} onClick={() => void voice.joinVoice()}>
