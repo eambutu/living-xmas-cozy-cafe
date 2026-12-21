@@ -10,10 +10,13 @@ import {
   factory, feedSource, filterLanes, matchesMissingIssue, matchesSearch, pullLabel, pullStage, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
+import { HealthPanel } from "./HealthPanel";
+import { factoryHealth } from "./health";
+import { clipTitle, dashboard, ribbon } from "./healthWall";
 import "./board.css";
 
 // Share the guest's view between the DOM and Fiber roots.
-const tabs = ["All", "PRs", "Roadmap"] as const;
+const tabs = ["All", "PRs", "Roadmap", "Health"] as const;
 let selected: typeof tabs[number] = "All";
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -107,7 +110,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const saved = useSubmittedIssues();
   const [mine, setMine] = useState(section === "mine");
   const tab = useTab();
-  const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(feed, mine ? "My Tasks" : tab, saved);
+  const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(feed, mine ? "My Tasks" : tab === "Health" ? "All" : tab, saved);
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const [query, setQuery] = useState("");
@@ -143,7 +146,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
         event.stopPropagation();
         return;
       }
-      if (!query) return;
+      if (!query || !searchRef.current) return;
       event.preventDefault();
       event.stopPropagation();
       setQuery("");
@@ -155,26 +158,8 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   function ticket(item: Change | RoadmapItem) {
     return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} />;
   }
-  return (
-    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
-      <div className="factory-tools">
-        <MenuTabs label="World feed">
-          {[...tabs, "My Tasks" as const].map(name => (
-            <button key={name} aria-pressed={name === "My Tasks" ? mine : !mine && !focus && tab === name} onClick={() => {
-              setMine(name === "My Tasks");
-              if (name !== "My Tasks") select(name);
-              setFocus(undefined);
-              setArea(undefined);
-            }}>{name}{name === "My Tasks" && <span aria-label={activeCount + " active"}> ({activeCount})</span>}</button>
-          ))}
-        </MenuTabs>
-        {mine ? <span className="factory-latest">Saved on this browser</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
-          {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
-        </a>}
-        <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
-          Propose an Idea ↗
-        </a>
-      </div>
+  const body = !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
+    <>
       <div className="factory-search menu-bar" role="search">
         <input
           ref={searchRef}
@@ -264,6 +249,29 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           )}
         </>
       )}
+    </>
+  );
+  return (
+    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+      <div className="factory-tools">
+        <MenuTabs label="World feed">
+          {[...tabs, "My Tasks" as const].map(name => (
+            <button key={name} aria-pressed={name === "My Tasks" ? mine : !mine && !focus && tab === name} onClick={() => {
+              setMine(name === "My Tasks");
+              if (name !== "My Tasks") select(name);
+              setFocus(undefined);
+              setArea(undefined);
+            }}>{name}{name === "My Tasks" && <span aria-label={activeCount + " active"}> ({activeCount})</span>}</button>
+          ))}
+        </MenuTabs>
+        {mine ? <span className="factory-latest">Saved on this browser</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
+          {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
+        </a>}
+        <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
+          Propose an Idea ↗
+        </a>
+      </div>
+      {body}
     </MenuSheet>
   );
 }
@@ -272,16 +280,11 @@ const radius = 9;
 const arc = 0.96;
 const width = 1728;
 const height = 600;
-const tabX = 852;
-const tabWidth = 276;
+const tabX = 820;
+const tabWidth = 216;
 
 function display(feed: Feed, tab: typeof selected, page: number) {
-  const { lanes, dependencies } = factory(feed, tab);
-  // Show one entry per active stage first. Guests with reduced motion
-  // stay on this first page, even when the intake lane has many items.
-  const items = stages.flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
-    .sort((a, b) => a.index - b.index);
-  const start = page * 3 % Math.max(1, items.length);
+  const health = factoryHealth(feed);
   const texture = paint(width, height, c => {
     const bg = c.createLinearGradient(0, 0, width, height);
     bg.addColorStop(0, "#10395b");
@@ -305,40 +308,46 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.roundRect(x, 31, tabWidth - 12, 94, 19);
       c.fill();
       c.fillStyle = tab === name ? "#0c2240" : "#e6f6ff";
-      c.font = "bold 49px sans-serif";
+      c.font = "bold 43px sans-serif";
       c.textAlign = "center";
-      c.fillText(name, x + tabWidth / 2 - 6, 96);
+      c.fillText(name, x + tabWidth / 2 - 6, 94, tabWidth - 32);
     });
     c.textAlign = "left";
+    ribbon(c, health, feed.samplePulls);
+    if (tab === "Health") return dashboard(c, health, feed.samplePulls);
+    const { lanes, dependencies } = factory(feed, tab);
+    // Show one entry per active stage first. Guests with reduced motion
+    // stay on this first page, even when the intake lane has many items.
+    const items = stages.flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
+      .sort((a, b) => a.index - b.index);
+    const start = page * 3 % Math.max(1, items.length);
     c.font = "bold 30px sans-serif";
     stages.forEach((stage, index) => {
       const column = (width - 110) / stages.length;
       c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5"][index];
       const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
-      c.fillText(lanes[stage].length + " " + label, 58 + index * column, 189, column - 12);
+      c.fillText(lanes[stage].length + " " + label, 58 + index * column, 241, column - 12);
     });
     if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);
     for (let i = 0; i < Math.min(3, items.length); i++) {
       const { item, stage } = items[(start + i) % items.length];
-      const y = 216 + i * 123;
+      const y = 258 + i * 108;
       c.fillStyle = "#90c2ff44";
       c.fillRect(52, y, width - 104, 3);
       c.fillStyle = "#79ffe5";
-      c.font = "bold 47px monospace";
-      c.fillText("#" + item.number, 60, y + 55);
-      c.font = "bold 33px monospace";
-      c.fillText(stage.toUpperCase(), 60, y + 98, 246);
-      c.font = "bold 49px sans-serif";
+      c.font = "bold 43px monospace";
+      c.fillText("#" + item.number, 60, y + 49);
+      c.font = "bold 31px monospace";
+      c.fillText(stage.toUpperCase(), 60, y + 89, 246);
+      c.font = "bold 45px sans-serif";
       c.fillStyle = "#ecfaff";
-      let title = item.title;
-      while (c.measureText(title).width > 1260) title = title.slice(0, -1);
-      c.fillText(title + (title.length < item.title.length ? "…" : ""), 350, y + 55);
-      c.font = "34px monospace";
+      c.fillText(clipTitle(c, item.title, 1290), 350, y + 49);
+      c.font = "32px monospace";
       c.fillStyle = "#9dddf7";
       const detail = "area" in item
         ? item.area + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
         : "@" + item.author;
-      c.fillText(detail, 350, y + 98, 1290);
+      c.fillText(detail, 350, y + 89, 1290);
     }
   });
   // View the inside of a cylinder, reading left to right.
@@ -353,10 +362,10 @@ function Wall() {
   const tab = useTab();
   const [page, setPage] = useState(0);
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (tab === "Health" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => setPage(previous => previous + 1), 7200);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [tab]);
   const screen = usePainting(useCallback(() => display(feed, tab, page), [feed, tab, page]));
   return (
     <group position={[0, 2.57, radius]}>

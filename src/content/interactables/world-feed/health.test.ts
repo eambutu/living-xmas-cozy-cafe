@@ -1,0 +1,47 @@
+import type { Change, RoadmapItem } from "@sdk";
+import type { Feed } from "./factory";
+import { factoryHealth } from "./health";
+
+// pnpm exec tsc --noCheck --module commonjs --target es2022 --outDir /tmp/feed src/content/interactables/world-feed/health.test.ts
+// node --test /tmp/feed/health.test.js
+function check(ok: boolean, message: string) {
+  if (!ok) throw new Error(message);
+}
+
+const now = Date.parse("2026-12-21T10:00:00Z");
+const base: Feed = { pulls: [], issues: [], samplePulls: false, sampleIssues: false };
+const health = { mergesPerHour: 4.5, queueMinutes: 1.25, redMinutes: 0 };
+function pull(number: number, checks?: Change["checks"]): Change {
+  return {
+    number, checks, title: "Shorten the queue", state: "open", merged: false,
+    author: "Maple", url: "", updatedAt: new Date(now).toISOString(), labels: [],
+  };
+}
+const quiet = factoryHealth({ ...base, health }, now);
+check(quiet.status === "Healthy" && quiet.rate === "4.5" && quiet.red === "0m", "Use measured rate and green main");
+check(quiet.ci === "—" && quiet.share === "—", "Empty denominators are unknown, not 0%");
+check(factoryHealth({ ...base, health: { ...health, queueMinutes: 11 } }).status === "Busy", "Queue pressure");
+check(factoryHealth({ ...base, health: { ...health, redMinutes: 1 } }).status === "Needs Attention", "Red main");
+check(factoryHealth({ ...base, pulls: [pull(2, "running")] }).status === "Busy", "Pending CI");
+check(factoryHealth({ ...base, pulls: [{ ...pull(3, "passed"), conflicts: true }] }).status === "Needs Attention", "Merge conflict");
+
+const merges: Change[] = [0, 19, 20, 61, 119, 120, -1].map((age, i) => ({
+  ...pull(20 + i, "passed"), state: "closed", merged: true, updatedAt: new Date(now - age * 60_000).toISOString(),
+}));
+const active = [pull(1, "passed"), pull(2, "merge-unconfirmed"), pull(3, "failed"), pull(4, "pending"), pull(5)];
+const busy = factoryHealth({ ...base, pulls: [...merges, ...active] }, now);
+check(busy.buckets.join() === "1,0,1,0,1,2" && busy.rate === "≈2.5", "Six oldest-first 20m intervals; exclude future and stale updates");
+check(busy.ci === "67%" && busy.checked === 3 && busy.open === 5, "Only completed CI outcomes on open PRs");
+check(busy.status === "Needs Attention", "Failures take precedence over pending checks");
+
+const issue: RoadmapItem = { ...pull(6), area: "Factory", status: "Queued", dependsOn: [], updatedAt: merges[2].updatedAt };
+const mixed = { ...base, issues: [issue], pulls: [
+  { ...pull(7), linkedIssues: [6] }, { ...pull(8), labels: ["area:factory"] }, pull(9),
+] };
+const live = factoryHealth(mixed, now);
+check(live.share === "75%" && live.optimizations.map(item => item.number).join() === "7,8,6", "Recent linked and labeled Factory work");
+check(live.pipeline.find(lane => lane.stage === "Open PR")?.count === 3, "Linked work appears once in the pipeline");
+check(factoryHealth({ ...mixed, sampleIssues: true }).share === "33%", "Never link live PRs to fictional IDs");
+const archive = factoryHealth({ ...mixed, samplePulls: true, sampleIssues: true });
+check(archive.status === "Unavailable" && archive.rate === "—" && !archive.total, "Archive is not telemetry");
+check(archive.red === "—" && archive.queue === "—", "Missing times are not zero");
