@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import { sharedCounter } from "../../party/servings";
-import { ALL_INTERACTABLES } from "../generated-content";
 import { useWorldContext } from "./WorldProvider";
 
 const STICK_DEAD_ZONE = 8;
@@ -121,7 +120,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   const {
     selfPlayer, toggleActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
-    consumables, taste, tasting, canCollect, collectOrder, disabledSlugs,
+    heldConsumable: item, taste, tasting, canCollect, collectOrder, disabledSlugs,
   } = useWorldContext();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
@@ -129,11 +128,6 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   const blocked = workspaceFull && !selfPlayer.activity;
   const closedBar = disabledSlugs.has(sharedCounter);
   const pickup = closedBar && canCollect && selfPlayer.order?.source === sharedCounter;
-  // Keep the taste action for a committed serving without mounting disabled models.
-  const closedMenu = closedBar && heldItem
-    ? ALL_INTERACTABLES.find(source => source.slug === sharedCounter)?.consumables
-    : undefined;
-  const item = heldItem ? consumables.get(heldItem) ?? closedMenu?.find(recipe => recipe.name === heldItem) : undefined;
   const remaining = item ? selfPlayer.portionsLeft ?? item.portions : 0;
   const sip = item?.kind === "drink";
   const portion = sip ? "sip" : "bite";

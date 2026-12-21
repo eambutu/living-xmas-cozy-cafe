@@ -179,6 +179,7 @@ export interface WorldContextValue {
   slides: ReturnType<typeof useServings>["slides"];
   setWorking: (item: InteractableDefinition, working: boolean) => void;
   consumables: Map<string, Consumable>;
+  heldConsumable: Consumable | undefined;
   taste: (item: Consumable) => void;
   tasting: boolean;
   canCollect: boolean;
@@ -1170,9 +1171,13 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   // A closed counter loses its mesh and ordering UI, but accepted tickets
   // still use the same collection radius and server-side transfer checks.
   const barDisabled = disabledSlugs.has(sharedCounter);
+  const closedMenu = barDisabled ? allInteractables.find(item => item.slug === sharedCounter) : undefined;
+  // Only use already-loaded recipe metadata for the action. Disabled models stay unmounted.
+  const heldConsumable = selfPlayer.heldItem ? consumables.get(selfPlayer.heldItem) ??
+    closedMenu?.consumables?.find(recipe => recipe.name === selfPlayer.heldItem) : undefined;
   const closedBar = order?.source === sharedCounter && barDisabled;
-  const counter = closedBar
-    ? ALL_INTERACTABLES.find(item => item.slug === sharedCounter && item.roomSlug === activeRoom.slug)
+  const counter = closedBar && closedMenu?.roomSlug === activeRoom.slug
+    ? closedMenu
     : roomInteractables.find(item => item.slug === order?.source);
   const claim = roomState[sharedCounter]?.bartender as { playerId: string } | null | undefined;
   const bartender = claim && others[claim.playerId];
@@ -1368,6 +1373,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     slides,
     setWorking,
     consumables,
+    heldConsumable,
     taste,
     tasting,
     canCollect,
