@@ -65,3 +65,49 @@ check(ciOnly.share === "100%" && ciOnly.optimizations[0].number === 10, "Standal
 const archive = factoryHealth({ ...mixed, samplePulls: true, sampleIssues: true });
 check(archive.status === "Unavailable" && archive.rate === "—" && !archive.total, "Archive is not telemetry");
 check(archive.red === "—" && archive.queue === "—", "Missing times are not zero");
+check(archive.queueDetail === "Report unavailable" && archive.redDetail === "Report unavailable", "Clear empty state when health report is missing");
+
+const recentCiOnly = factoryHealth({
+  ...base,
+  pulls: [pull(30, "running")],
+  recentCi: { passed: 8, completed: 10 },
+}, now);
+check(recentCiOnly.ci === "80%" && recentCiOnly.ciDetail === "8 of 10 recent runs", "Fall back to recent CI runs when open PRs have no completed checks");
+check(recentCiOnly.status === "Busy", "Running open PR checks still report Busy");
+
+const recentCiIdle = factoryHealth({
+  ...base,
+  recentCi: { passed: 4, completed: 5 },
+}, now);
+check(recentCiIdle.ci === "80%" && recentCiIdle.status === "Healthy", "Recent CI runs populate status when no open PRs exist");
+
+const runningNoRecent = factoryHealth({ ...base, pulls: [pull(31, "running")] }, now);
+check(runningNoRecent.ci === "—" && runningNoRecent.ciDetail === "Checks in progress", "Clear empty state while checks are running");
+
+const agedReport = factoryHealth({
+  ...base,
+  health: {
+    mergesPerHour: 15.5,
+    queueMinutes: 0.12,
+    redMinutes: 0,
+    generatedAt: new Date(now - 3 * 60 * 60_000).toISOString(),
+  },
+}, now);
+check(agedReport.rateDetail === "Last 2h · 3h ago" && agedReport.queueDetail === "Last 2h · 3h ago", "Show report age when snapshot is over an hour old");
+check(agedReport.redDetail === "Snapshot · 3h ago", "Show snapshot age on Main red when over an hour old");
+
+const nullSamples = factoryHealth({
+  ...base,
+  health: { mergesPerHour: 0, queueMinutes: null, redMinutes: null },
+}, now);
+check(nullSamples.queueDetail === "No queue samples" && nullSamples.redDetail === "No main runs yet", "Distinguish missing samples from missing report");
+
+const commentedOldMerge: Change = {
+  ...pull(40, "passed"),
+  state: "closed",
+  merged: true,
+  mergedAt: new Date(now - 5 * 60 * 60_000).toISOString(),
+  updatedAt: new Date(now - 5 * 60_000).toISOString(),
+};
+const withMergeTime = factoryHealth({ ...base, pulls: [commentedOldMerge] }, now);
+check(withMergeTime.hasMergeTimes && withMergeTime.buckets.join() === "0,0,0,0,0,0", "Prefer mergedAt over updatedAt for throughput buckets");

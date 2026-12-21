@@ -57,8 +57,14 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
       (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
     return null;
   }
+  const merged = kind === "pull" && state === "closed" && !!row.merged_at;
+  const mergedAt =
+    merged && typeof row.merged_at === "string" && Number.isFinite(Date.parse(row.merged_at))
+      ? new Date(row.merged_at).toISOString()
+      : undefined;
   return {
-    number, title, state, merged: kind === "pull" && state === "closed" && !!row.merged_at,
+    number, title, state, merged,
+    ...(mergedAt ? { mergedAt } : {}),
     author,
     updatedAt: new Date(updated_at).toISOString(),
     url: repoUrl + "/" + kind + "/" + number,
@@ -193,7 +199,28 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   return [{ ...item, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
 }
 
-export function parseHealth(row: unknown): WorldFeed["health"] {
+const HEALTH_MAX_AGE_MS = 24 * 60 * 60_000;
+const CLOCK_SKEW_MS = 60_000;
+
+export function parseRecentCi(runs: unknown, now = Date.now()): WorldFeed["recentCi"] {
+  if (!record(runs) || !Array.isArray(runs.workflow_runs)) return;
+  let passed = 0;
+  let completed = 0;
+  for (const run of runs.workflow_runs) {
+    if (!record(run) || run.status !== "completed" || typeof run.updated_at !== "string") continue;
+    const age = now - Date.parse(run.updated_at);
+    if (!Number.isFinite(age) || age < -CLOCK_SKEW_MS || age >= HEALTH_MAX_AGE_MS) continue;
+    if (run.conclusion === "success") {
+      passed++;
+      completed++;
+    } else if (run.conclusion === "failure" || run.conclusion === "timed_out" || run.conclusion === "cancelled") {
+      completed++;
+    }
+  }
+  return completed ? { passed, completed } : undefined;
+}
+
+export function parseHealth(row: unknown, now = Date.now()): WorldFeed["health"] {
   if (!record(row) || row.title !== "Factory health" || row.state !== "open" || "pull_request" in row ||
       !record(row.user) || row.user.login !== "github-actions[bot]" || typeof row.body !== "string") return;
   const json = row.body.match(/<!-- factory-health:start -->\s*```json\s+([\s\S]*?)```\s*<!-- factory-health:end -->/)?.[1];
@@ -201,14 +228,15 @@ export function parseHealth(row: unknown): WorldFeed["health"] {
   const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 1e7;
   try {
     const data = JSON.parse(json);
-    const age = Date.now() - Date.parse(data.generatedAt);
-    if (!(age >= 0 && age <= 3_600_000)) return;
+    const generatedMs = typeof data.generatedAt === "string" ? Date.parse(data.generatedAt) : NaN;
+    const age = now - generatedMs;
+    if (!(age >= -CLOCK_SKEW_MS && age <= HEALTH_MAX_AGE_MS)) return;
     const short = data.windows["2h"];
     const queueMinutes = short.queueMinutes.p50;
     const mergesPerHour = short.mergesPerHour;
     const redMinutes = data.main.redMinutes;
     if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
-      return { queueMinutes, mergesPerHour, redMinutes };
+      return { queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString() };
     }
   } catch {
     return;

@@ -476,6 +476,8 @@ test("GitHub App auth signs RS256 JWTs, decodes PEM formats, caches/refreshes to
       headers: { "x-intake-pulse": secondReceipt.pulse },
     }));
     expect(feedRes.status).toBe(200);
+    // Feed mints its own read-only installation token separately from intake writes
+    expect(tokenCalls).toBe(3);
 
     // Optional INTAKE_PULSE_SECRET overrides key derivation consistently
     process.env.INTAKE_PULSE_SECRET = "stable-pulse-secret";
@@ -511,13 +513,13 @@ test("GitHub App auth signs RS256 JWTs, decodes PEM formats, caches/refreshes to
     expect((await revokedRes.json()).mode).toBe("prefill");
     const recoveredRes = await submit({ prompt }, "198.51.100.6");
     expect((await recoveredRes.json()).mode).toBe("created");
-    expect(tokenCalls).toBe(3);
+    expect(tokenCalls).toBe(4);
 
     // Late 401 for an older token does not discard the newer cached token
     invalidateInstallationToken("ghs_token_1");
     const stillCachedRes = await submit({ prompt }, "198.51.100.11");
     expect((await stillCachedRes.json()).mode).toBe("created");
-    expect(tokenCalls).toBe(3);
+    expect(tokenCalls).toBe(4);
 
     // 5. Token exchange failure fails safely to prefill without attempting issue creation
     let issueAttempted = false;

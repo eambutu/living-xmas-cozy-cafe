@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
-import { parseHealth, parseIssue, parsePull, pullChecks } from "../src/app/api/github/feed/parse";
+import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
+import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
@@ -299,18 +301,134 @@ test("feed parser only publishes merged, collaborator or triaged PRs and screens
   }
 });
 
-test("factory pulse accepts only fresh bot metrics and drops free text", () => {
-  const row = (p50: unknown, generatedAt = new Date().toISOString()) => ({
+test("factory pulse accepts bot metrics up to 24h old and drops free text", () => {
+  const now = Date.parse("2026-12-21T22:00:00Z");
+  const freshAt = new Date(now - 5 * 60_000).toISOString();
+  const threeHoursAgo = new Date(now - 3 * 60 * 60_000).toISOString();
+  const expiredAt = new Date(now - 25 * 60 * 60_000).toISOString();
+  const row = (p50: unknown, generatedAt = freshAt) => ({
     title: "Factory health", state: "open", user: { login: "github-actions[bot]" },
     body: ["<!-- factory-health:start -->", "```json", JSON.stringify({
       generatedAt, main: { redMinutes: 0 }, alerts: ["untrusted"],
       windows: { "2h": { queueMinutes: { p50 }, mergesPerHour: 3 } },
     }), "```", "<!-- factory-health:end -->"].join("\n"),
   });
-  expect(parseHealth(row(2))).toEqual({ queueMinutes: 2, mergesPerHour: 3, redMinutes: 0 });
-  expect(parseHealth(row("untrusted"))).toBeUndefined();
-  expect(parseHealth(row(2, "2000-01-01"))).toBeUndefined();
-  expect(parseHealth({ ...row(2), user: { login: "visitor" } })).toBeUndefined();
+  expect(parseHealth(row(2), now)).toEqual({ queueMinutes: 2, mergesPerHour: 3, redMinutes: 0, generatedAt: freshAt });
+  expect(parseHealth(row(0.12, threeHoursAgo), now)).toEqual({
+    queueMinutes: 0.12, mergesPerHour: 3, redMinutes: 0, generatedAt: threeHoursAgo,
+  });
+  expect(parseHealth(row("untrusted"), now)).toBeUndefined();
+  expect(parseHealth(row(2, expiredAt), now)).toBeUndefined();
+  expect(parseHealth(row(2, "2000-01-01"), now)).toBeUndefined();
+  expect(parseHealth({ ...row(2), user: { login: "visitor" } }, now)).toBeUndefined();
+});
+
+test("parseRecentCi summarizes completed workflow runs from the last 24h", () => {
+  const now = Date.parse("2026-12-21T22:00:00Z");
+  const recent = new Date(now - 10 * 60_000).toISOString();
+  const stale = new Date(now - 25 * 60 * 60_000).toISOString();
+  expect(parseRecentCi({
+    workflow_runs: [
+      { status: "completed", conclusion: "success", updated_at: recent },
+      { status: "completed", conclusion: "success", updated_at: recent },
+      { status: "completed", conclusion: "failure", updated_at: recent },
+      { status: "completed", conclusion: "cancelled", updated_at: recent },
+      { status: "in_progress", conclusion: null, updated_at: recent },
+      { status: "completed", conclusion: "success", updated_at: stale },
+    ],
+  }, now)).toEqual({ passed: 2, completed: 4 });
+  expect(parseRecentCi({ workflow_runs: [{ status: "in_progress", conclusion: null, updated_at: recent }] }, now)).toBeUndefined();
+});
+
+test("feed authenticates with GitHub App read token and fetches health fallback when truncated", async () => {
+  const originalFetch = globalThis.fetch;
+  const savedEnv = {
+    GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+    GITHUB_APP_ID: process.env.GITHUB_APP_ID,
+    GITHUB_APP_INSTALLATION_ID: process.env.GITHUB_APP_INSTALLATION_ID,
+    GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
+  };
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const nowIso = new Date().toISOString();
+  const healthIssue = {
+    number: 242, title: "Factory health", state: "open", updated_at: nowIso,
+    user: { login: "github-actions[bot]" }, labels: ["factory:alert"],
+    body: ["<!-- factory-health:start -->", "```json", JSON.stringify({
+      generatedAt: nowIso, main: { redMinutes: 0 },
+      windows: { "2h": { queueMinutes: { p50: 0.25 }, mergesPerHour: 6.5 } },
+    }), "```", "<!-- factory-health:end -->"].join("\n"),
+  };
+  try {
+    delete process.env.GITHUB_TOKEN;
+    process.env.GITHUB_APP_ID = "12345";
+    process.env.GITHUB_APP_INSTALLATION_ID = "67890";
+    process.env.GITHUB_APP_PRIVATE_KEY = pem;
+    clearInstallationTokenCache();
+    feedCache.until = 0;
+
+    let tokenPermissions: Record<string, string> | undefined;
+    let sawCreatorFallback = false;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/app/installations/67890/access_tokens") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        tokenPermissions = body.permissions;
+        return Response.json({
+          token: "ghs_feed_read_token",
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      const authHeader = new Headers(init?.headers).get("Authorization");
+      expect(authHeader).toBe("Bearer ghs_feed_read_token");
+      if (url.pathname.endsWith("/issues")) {
+        if (url.searchParams.get("creator") === "github-actions[bot]") {
+          sawCreatorFallback = true;
+          return Response.json([healthIssue]);
+        }
+        return Response.json(Array.from({ length: 30 }, (_, i) => ({
+          number: 500 + i, state: "open", title: `Task ${i}`, updated_at: nowIso,
+          labels: ["roadmap", "area:factory"], user: { login: "Cedar" },
+        })));
+      }
+      if (url.pathname.endsWith("/pulls")) {
+        return Response.json([{
+          number: 400, state: "open", title: "Active PR", updated_at: nowIso,
+          labels: ["area:factory"], head: { sha: "abc123", ref: "feat", repo: { id: 1, full_name: "eambutu/living-xmas-cozy-cafe" } },
+          created_at: nowIso,
+        }]);
+      }
+      if (url.pathname.endsWith("/pulls/400")) {
+        return Response.json({ number: 400, head: { sha: "abc123" }, mergeable: true });
+      }
+      if (url.pathname.includes("/actions/workflows/ci-guardrails.yml/runs")) {
+        return Response.json({
+          workflow_runs: [
+            { status: "in_progress", conclusion: null, head_sha: "abc123", updated_at: nowIso, pull_requests: [{ number: 400 }] },
+            { status: "completed", conclusion: "success", head_sha: "prev1", updated_at: nowIso, pull_requests: [{ number: 399 }] },
+            { status: "completed", conclusion: "failure", head_sha: "prev2", updated_at: nowIso, pull_requests: [{ number: 398 }] },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const response = await GET(new Request("http://localhost/api/github/feed"));
+    const feed: WorldFeed = await response.json();
+    expect(tokenPermissions).toEqual({ metadata: "read" });
+    expect(sawCreatorFallback).toBe(true);
+    expect(feed.health).toEqual({ queueMinutes: 0.25, mergesPerHour: 6.5, redMinutes: 0, generatedAt: nowIso });
+    expect(feed.recentCi).toEqual({ passed: 1, completed: 2 });
+    expect(feed.pulls[0].checks).toBe("running");
+  } finally {
+    feedCache.until = 0;
+    clearInstallationTokenCache();
+    globalThis.fetch = originalFetch;
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });
 
 test("optional CI requests never use the public list budget", async () => {

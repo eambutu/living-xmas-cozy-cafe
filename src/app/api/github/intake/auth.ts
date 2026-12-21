@@ -26,18 +26,24 @@ export interface IntakeAuth {
   source: "app" | "token";
 }
 
+type TokenScope = "intake" | "feed";
+type TokenCacheEntry = { cacheKey: string; token: string; expiresAt: number };
+type InflightEntry = { cacheKey: string; promise: Promise<{ token: string; expiresAt: number } | null> };
+
 let cachedConfig: { rawKey: string; config: GitHubAppConfig } | null = null;
-let cachedToken: { cacheKey: string; token: string; expiresAt: number } | null = null;
-let inflight: { cacheKey: string; promise: Promise<{ token: string; expiresAt: number } | null> } | null = null;
+const cachedTokens = new Map<TokenScope, TokenCacheEntry>();
+const inflightTokens = new Map<TokenScope, InflightEntry>();
 
 export function clearInstallationTokenCache() {
   cachedConfig = null;
-  cachedToken = null;
-  inflight = null;
+  cachedTokens.clear();
+  inflightTokens.clear();
 }
 
 export function invalidateInstallationToken(token: string) {
-  if (cachedToken?.token === token) cachedToken = null;
+  for (const [scope, entry] of cachedTokens) {
+    if (entry.token === token) cachedTokens.delete(scope);
+  }
 }
 
 export function parsePrivateKey(raw: string): { key: KeyObject; canonicalPem: string } | null {
@@ -145,6 +151,7 @@ export function resolvePulseSecret(env: NodeJS.ProcessEnv = process.env): string
 
 async function fetchInstallationToken(
   config: Extract<GitHubAppConfig, { status: "configured" }>,
+  permissions: Record<string, "read" | "write">,
 ): Promise<{ token: string; expiresAt: number } | null> {
   try {
     const jwt = createAppJwt(config.appId, config.privateKey);
@@ -161,7 +168,7 @@ async function fetchInstallationToken(
         },
         body: JSON.stringify({
           repositories: [REPO_NAME],
-          permissions: { issues: "write" },
+          permissions,
         }),
         signal: AbortSignal.timeout(TOKEN_EXCHANGE_TIMEOUT_MS),
         redirect: "error",
@@ -181,31 +188,35 @@ async function fetchInstallationToken(
 
 async function getInstallationToken(
   config: Extract<GitHubAppConfig, { status: "configured" }>,
+  scope: TokenScope,
+  permissions: Record<string, "read" | "write">,
 ): Promise<string | null> {
   const now = Date.now();
+  const cached = cachedTokens.get(scope);
   if (
-    cachedToken &&
-    cachedToken.cacheKey === config.cacheKey &&
-    cachedToken.expiresAt - now > REFRESH_BUFFER_MS
+    cached &&
+    cached.cacheKey === config.cacheKey &&
+    cached.expiresAt - now > REFRESH_BUFFER_MS
   ) {
-    return cachedToken.token;
+    return cached.token;
   }
 
   let promise: Promise<{ token: string; expiresAt: number } | null>;
-  if (inflight && inflight.cacheKey === config.cacheKey) {
-    promise = inflight.promise;
+  const existing = inflightTokens.get(scope);
+  if (existing && existing.cacheKey === config.cacheKey) {
+    promise = existing.promise;
   } else {
-    promise = fetchInstallationToken(config);
+    promise = fetchInstallationToken(config, permissions);
     const current = { cacheKey: config.cacheKey, promise };
-    inflight = current;
+    inflightTokens.set(scope, current);
     promise.finally(() => {
-      if (inflight === current) inflight = null;
+      if (inflightTokens.get(scope) === current) inflightTokens.delete(scope);
     });
   }
 
   const fresh = await promise;
   if (!fresh) return null;
-  cachedToken = { cacheKey: config.cacheKey, token: fresh.token, expiresAt: fresh.expiresAt };
+  cachedTokens.set(scope, { cacheKey: config.cacheKey, token: fresh.token, expiresAt: fresh.expiresAt });
   return fresh.token;
 }
 
@@ -216,7 +227,7 @@ export async function resolveIntakeAuth(
   if (appConfig.status === "invalid") return null;
 
   if (appConfig.status === "configured") {
-    const token = await getInstallationToken(appConfig);
+    const token = await getInstallationToken(appConfig, "intake", { issues: "write" });
     if (!token) return null;
     const pulseSecret = env.INTAKE_PULSE_SECRET?.trim() || appConfig.canonicalPem;
     return { token, pulseSecret, source: "app" };
@@ -226,4 +237,15 @@ export async function resolveIntakeAuth(
   if (!token) return null;
   const pulseSecret = env.INTAKE_PULSE_SECRET?.trim() || token;
   return { token, pulseSecret, source: "token" };
+}
+
+export async function resolveFeedToken(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string | null> {
+  const appConfig = readGitHubAppConfig(env);
+  if (appConfig.status === "configured") {
+    const token = await getInstallationToken(appConfig, "feed", { metadata: "read" });
+    if (token) return token;
+  }
+  return env.GITHUB_TOKEN?.trim() || null;
 }

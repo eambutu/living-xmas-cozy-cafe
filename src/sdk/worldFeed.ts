@@ -7,6 +7,7 @@ export interface Change {
   title: string;
   state: "open" | "closed";
   merged: boolean;
+  mergedAt?: string;
   author: string;
   updatedAt: string;
   url: string;
@@ -24,7 +25,13 @@ export interface RoadmapItem extends Change {
 }
 
 export interface WorldFeed {
-  health?: { queueMinutes: number | null; mergesPerHour: number; redMinutes: number | null };
+  health?: {
+    queueMinutes: number | null;
+    mergesPerHour: number;
+    redMinutes: number | null;
+    generatedAt?: string;
+  };
+  recentCi?: { passed: number; completed: number };
   pulls: Change[];
   issues: RoadmapItem[];
   samplePulls: boolean;
