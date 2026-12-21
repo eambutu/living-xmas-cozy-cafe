@@ -5,11 +5,11 @@ import type { DirectionalLight } from "three";
 import { parseHealth, parseIssue, parsePull, pullChecks } from "../src/app/api/github/feed/parse";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
-import { factory } from "../src/content/interactables/world-feed/factory";
+import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
+import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, project } from "./world";
 
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
@@ -134,6 +134,87 @@ test("the wall and overlay share one stage per linked task across tabs", () => {
   expect(multiple.lanes["Needs Fix"]).toEqual([issue]);
   expect(multiple.lanes["In CI"]).toEqual([standalone]);
   expect(Object.values(multiple.lanes).flat()).toHaveLength(2);
+});
+
+test("factory plain-text search matches literal tokens across fields and composes with filters", () => {
+  expect(searchTokens("")).toEqual([]);
+  expect(searchTokens("   \t\n  ")).toEqual([]);
+  expect(searchTokens("  Rooftop   #12 ")).toEqual(["rooftop", "#12"]);
+
+  const base = { state: "open" as const, updated_at: "2026-12-20T18:00:00Z" };
+  const [issueA] = parseIssue({
+    ...base, number: 154, title: "Factory view: add plain-text search bar",
+    labels: ["roadmap", "area:factory", "status:in-progress"], user: { login: "Maple" }, body: "",
+  });
+  const [issueB] = parseIssue({
+    ...base, number: 155, title: "Open the rooftop observatory",
+    labels: ["roadmap", "area:rooms", "status:queued"], user: { login: "Cedar" }, body: "",
+  });
+  const [linkedPr] = parsePull({
+    ...base, number: 201, title: "Implement board search",
+    labels: ["area:factory"], user: { login: "devin-ai-integration[bot]" },
+    body: "Closes #154",
+  });
+  const [standalonePr] = parsePull({
+    ...base, number: 202, title: "Polish cocoa steam",
+    labels: ["area:cozy-gameplay"], user: { login: "eambutu" },
+    body: "Part of #999",
+  });
+  const feed: WorldFeed = {
+    issues: [issueA, issueB],
+    pulls: [{ ...linkedPr, checks: "running" }, { ...standalonePr, checks: "passed" }],
+    sampleIssues: false,
+    samplePulls: false,
+  };
+  const board = factory(feed, "All");
+
+  // Empty and whitespace queries are no-ops.
+  expect(matchesSearch(issueA, "", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "   ", board.linkedPulls)).toBe(true);
+
+  // Case-insensitive title, #number, area, label, author, and linked PR matching.
+  expect(matchesSearch(issueA, "PLAIN-TEXT", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "#154", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "154", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "factory maple", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "@maple status:in-progress", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "#201 [bot]", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, ".*")).toBe(false);
+  expect(matchesSearch(standalonePr, "#999 eambutu")).toBe(true);
+  expect(matchesSearch(standalonePr, "pull request cocoa")).toBe(true);
+
+  // Missing bookmarked issue matching.
+  expect(matchesMissingIssue(321, "")).toBe(true);
+  expect(matchesMissingIssue(321, "#321")).toBe(true);
+  expect(matchesMissingIssue(321, "issue 321")).toBe(true);
+  expect(matchesMissingIssue(321, "observatory")).toBe(false);
+
+  // Composing search with tab and area filters updates stage lane counts accurately.
+  const allFiltered = filterLanes(board.lanes, { query: "factory #201", linkedPulls: board.linkedPulls });
+  expect(allFiltered["In CI"]).toEqual([issueA]);
+  expect(allFiltered.Queued).toEqual([]);
+  expect(allFiltered["Ready / In Review"]).toEqual([]);
+
+  const roadmapBoard = factory(feed, "Roadmap");
+  const areaAndSearch = filterLanes(roadmapBoard.lanes, {
+    query: "rooftop",
+    area: "Rooms",
+    linkedPulls: roadmapBoard.linkedPulls,
+  });
+  expect(areaAndSearch.Queued).toEqual([issueB]);
+  expect(areaAndSearch["In CI"]).toEqual([]);
+
+  const wrongArea = filterLanes(roadmapBoard.lanes, {
+    query: "rooftop",
+    area: "Factory",
+    linkedPulls: roadmapBoard.linkedPulls,
+  });
+  expect(Object.values(wrongArea).flat()).toEqual([]);
+
+  const mineBoard = factory(feed, "My Tasks", [154, 155]);
+  const mineFiltered = filterLanes(mineBoard.lanes, { query: "cedar", linkedPulls: mineBoard.linkedPulls });
+  expect(mineFiltered.Queued).toEqual([issueB]);
+  expect(mineFiltered["In CI"]).toEqual([]);
 });
 
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {
@@ -364,6 +445,65 @@ test("wall, holo inspection, console Easter eggs and a pod respond to clicks", a
   await click(-3.86, 1.1, 0.85);
   await expect(page.getByRole("button", { name: /Stand/ })).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
+});
+
+test("Basement world-feed search filters cards, isolates keyboard shortcuts, and clears on Escape", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  await visit(page, "basement", [0, 0, 0]);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("world-feed-display"));
+  const point = await project(page, [-2.8, 2.86, -4.7]);
+  await page.mouse.click(point.x, point.y);
+
+  const wall = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(wall).toBeVisible();
+  const search = wall.getByRole("searchbox", { name: "Search factory tasks" });
+  const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
+  const playerPos = () => page.evaluate(() => {
+    const p = window.cafeScene.getObjectByName("local-player")!.position;
+    return [p.x, p.z] as const;
+  });
+  const before = await playerPos();
+
+  // Typing WASD and world-shortcut letters filters cards without moving the avatar or opening chat.
+  await search.click();
+  await page.keyboard.type("rooftop rooms", { delay: 10 });
+  await expect(search).toHaveValue("rooftop rooms");
+  await expect(wall.getByRole("status")).toContainText("1 matching task");
+  await expect(pipeline.getByRole("button", { name: "1 Building", exact: true })).toBeVisible();
+  await expect(pipeline.getByRole("button", { name: "0 Shipped", exact: true })).toBeVisible();
+  await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
+  await expect(wall.locator("article.factory-ticket")).toContainText("Open the rooftop observatory");
+
+  // Press world shortcut keys while focused in search; overlay stays open and avatar stays put.
+  await page.keyboard.type(" wasdeqbfr/");
+  await page.keyboard.press("Enter");
+  await expect(wall).toBeVisible();
+  await expect(wall.getByText("No matching tasks")).toBeVisible();
+  const after = await playerPos();
+  expect(Math.hypot(after[0] - before[0], after[1] - before[1])).toBeLessThan(0.01);
+
+  // Empty-state Clear search restores all cards and refocuses the search box.
+  await wall.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(pipeline.getByRole("button", { name: "4 Shipped", exact: true })).toBeVisible();
+
+  // Search combines with Roadmap tab + area filter, and Escape clears query even when a filter button has focus.
+  await wall.getByRole("button", { name: "Roadmap" }).click();
+  await search.fill("#19");
+  const areaButton = wall.getByRole("group", { name: "Filter roadmap by area" }).getByRole("button", { name: "Cozy Gameplay" });
+  await areaButton.click();
+  await expect(areaButton).toBeFocused();
+  await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
+  await expect(wall.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
+  await page.keyboard.press("Escape");
+  await expect(wall).toBeVisible();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await expect(wall).toBeHidden();
 });
 
 test("the inspection shortcut cycles a nearby hologram", async ({ page }) => {

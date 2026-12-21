@@ -396,6 +396,75 @@ test("Tavern /factory opens the Basement pipeline privately and respects an acti
   await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/factoryLater" }]);
 });
 
+test("/factory search preserves My Tasks and stage filters, isolates typing, and clears cleanly", async ({ page }) => {
+  test.setTimeout(90_000);
+  const liveFeed = {
+    sampleIssues: false,
+    samplePulls: false,
+    issues: sampleFeed.issues,
+    pulls: sampleFeed.pulls,
+  };
+  await observeWorld(page);
+  await page.route("**/api/github/feed", route => route.fulfill({ json: liveFeed }));
+  await page.addInitScript(key => {
+    localStorage.setItem(key, JSON.stringify([12, 19, 999]));
+  }, bookmarks);
+  const { chat, send, broadcasts } = await openChat(page);
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("local-player"));
+  const playerPos = () => page.evaluate(() => {
+    const p = window.cafeScene.getObjectByName("local-player")!.position;
+    return [p.x, p.z] as const;
+  });
+  const before = await playerPos();
+
+  await send("/factory");
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  const search = board.getByRole("searchbox", { name: "Search factory tasks" });
+  const pipeline = board.getByRole("group", { name: "Factory pipeline" });
+
+  // Switch to My Tasks and search across bookmarked live + missing issues.
+  await board.getByRole("button", { name: /My Tasks.*2/ }).click();
+  await search.click();
+  await page.keyboard.type("cocoa", { delay: 10 });
+  await expect(board.locator("article.factory-ticket")).toHaveCount(1);
+  await expect(board.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
+  await expect(pipeline.getByRole("button", { name: "1 Blocked", exact: true })).toBeVisible();
+  await expect(pipeline.getByRole("button", { name: "0 Building", exact: true })).toBeVisible();
+  await expect(board).not.toContainText("Issue #999");
+
+  // Search for missing bookmarked issue by #number.
+  await search.fill("#999");
+  await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
+  await expect(board.getByRole("status")).toContainText("1 matching task");
+
+  // Typing WASD/shortcuts in search does not move the player or focus chat.
+  await page.keyboard.type(" wasd");
+  await page.keyboard.press("Enter");
+  await expect(board).toBeVisible();
+  await expect(chat).not.toBeFocused();
+  const after = await playerPos();
+  expect(Math.hypot(after[0] - before[0], after[1] - before[1])).toBeLessThan(0.01);
+
+  // Clear button inside search bar clears query and restores My Tasks cards.
+  await board.getByRole("search").getByRole("button", { name: "Clear" }).click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
+
+  // Stage filter + search + two-step Escape.
+  await board.getByRole("button", { name: "All", exact: true }).click();
+  await pipeline.getByRole("button", { name: "4 Shipped", exact: true }).click();
+  await search.fill("#42");
+  await expect(board.locator("article.factory-ticket")).toHaveCount(1);
+  await expect(board.locator("article.factory-ticket")).toContainText("Find guests across rooms");
+  await search.press("Escape");
+  await expect(board).toBeVisible();
+  await expect(search).toHaveValue("");
+  await search.press("Escape");
+  await expect(board).toBeHidden();
+  expect(broadcasts).toEqual([]);
+});
+
 test("chat keeps invalid and cancelled ideas local without changing ordinary messages", async ({ page }) => {
   const { chat, dialog, button, send, broadcasts, requests } = await openChat(page);
   const full = "a".repeat(176) + "tail";

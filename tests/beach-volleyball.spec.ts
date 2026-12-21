@@ -6,7 +6,7 @@ import { BEACH_COURT, beachHopHeight, onBeachCourt } from "../src/sdk/beachCourt
 import {
   BALL_RADIUS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
-import { connectToParty, observeWorld, watchRender } from "./world";
+import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
 
 test("the hop is confined to standing guests on the chalk and hits share reach and cooldown", () => {
   expect(onBeachCourt({ position: [-4.6, 0, 3.2] })).toBe(true);
@@ -76,12 +76,13 @@ test("two guests share the hop, set, spike and resting spot over PartyServer", a
   try {
     const peer = await context.newPage();
     const guests = [page, peer];
-    await Promise.all(guests.map(async (tab, i) => {
+    for (const [i, tab] of guests.entries()) {
       await connectToParty(tab, worker.port);
       await enter(tab, i * 2, 0.3);
-      await tab.waitForFunction(() => window.cafePartyWelcomed === "beach");
-      await tab.waitForFunction(() => window.cafeScene.getObjectByName("players:beach")?.children.length === 2);
-    }));
+      await waitForParty(tab, "beach");
+    }
+    await Promise.all(guests.map(tab => tab.waitForFunction(() =>
+      window.cafeScene.getObjectByName("players:beach")?.children.length === 2)));
     const controls = page.getByRole("group", { name: "Volleyball controls" });
     await expect(controls).toBeInViewport({ ratio: 1 });
     expect(await controls.getByRole("button").evaluateAll(buttons =>
@@ -89,10 +90,11 @@ test("two guests share the hop, set, spike and resting spot over PartyServer", a
     )).toBe(true);
     await page.screenshot({ path: "smoke-screenshots/beach-volleyball.png" });
 
-    // Step the shared clock between inputs, independent of software WebGL frame rate.
-    const start = Date.now() + 1000;
+    // Keep the stepped clock ahead of real HTTP Date updates throughout the rally.
+    const start = Date.now() + 90_000;
     const step = (ms: number) => Promise.all(guests.map(tab => tab.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
+      return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     }, start + ms)));
     const read = (tab: Page) => tab.evaluate(() => {
       const scene = window.cafeScene;
@@ -105,6 +107,9 @@ test("two guests share the hop, set, spike and resting spot over PartyServer", a
     await step(0);
     await page.keyboard.press("k");
     await page.keyboard.press("j");
+    for (const tab of guests) {
+      await expect(tab.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 1");
+    }
     await step(600);
     await controls.getByRole("button", { name: "Jump" }).tap();
     await step(950);

@@ -12,7 +12,7 @@ export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
 import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
-import { guestName, HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { guestName, HEARTBEAT_INTERVAL_MS, SOCKET_BACKOFF, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
@@ -36,7 +36,7 @@ import type {
   Station,
 } from "@/sdk/types";
 import { INTERACTABLE_LOADERS, ROOM_LOADERS, type ContentLoader } from "../generated-content-loaders";
-import { buildFloor, doorwayArrival, floorRoute, seatRoute, stationRoute, type Floor } from "./floor";
+import { buildFloor, doorwayArrival, floorRoute, interactablesFor, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
@@ -47,6 +47,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { useTutorial } from "./useTutorial";
 import { reconcileAuthoritativePlayer } from "./reconcilePlayer";
 import { usePings } from "./usePings";
 import { useBrowserNotifications } from "./useBrowserNotifications";
@@ -126,6 +127,7 @@ type EventHandler = (
 ) => void;
 
 export interface WorldContextValue {
+  tutorial: ReturnType<typeof useTutorial>;
   roomSlug: string;
   activeRoom: RoomDefinition;
   rooms: RoomDefinition[];
@@ -227,12 +229,6 @@ function getPartyHost(): string {
     return `${window.location.hostname}:1999`;
   }
   return "127.0.0.1:1999";
-}
-
-function interactablesFor(all: InteractableDefinition[], room: RoomDefinition, disabled: Set<string>) {
-  return all.filter(
-    (item) => item.roomSlug === room.slug && !disabled.has(item.slug),
-  );
 }
 
 interface WorldContent {
@@ -400,6 +396,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     [rooms],
   );
   const [room, setRoom] = useState<RoomDefinition | null>(null);
+  const tutorial = useTutorial();
+  const { resume, complete } = tutorial;
+  const completeRef = useRef(complete);
+  useEffect(() => { completeRef.current = complete; }, [complete]);
   const activeRoom = room ?? defaultRoom;
   const roomInteractables = useMemo(
     () => interactablesFor(allInteractables, activeRoom, disabledSlugs),
@@ -445,9 +445,11 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const overlaySection = typeof selection === "string" ? selection : selection?.section;
   const overlayStationId = typeof selection === "object" ? selection.id : undefined;
   const setActiveInteractableSlug = useCallback((slug: string | null, selection?: string | Station) => {
+    if (slug === "idea-intake") complete("idea");
+    if (slug && roomInteractables.some(item => item.slug === slug)) complete("interact");
     setSelection(selection);
     setInteraction(slug);
-  }, []);
+  }, [complete, roomInteractables]);
   // Idea Drop is a tab-local sheet, not tied to a room. Keep its single
   // submission and receipt mounted when a trip commits.
   const closeRoomOverlay = useCallback(() => {
@@ -742,12 +744,13 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     }
     const queryName = guestName(params.get("name"));
+    if (localPlayer.current.name || queryName) resume(!localPlayer.current.name);
     if (queryName && !localPlayer.current.name) patchLocal({ name: queryName });
     if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
       setActiveInteractableSlug(target.slug, station);
     }
-  }, [room, rooms, allInteractables, defaultRoom, disabledSlugs, enterRoom, localPlayer, patchLocal, setActiveInteractableSlug]);
+  }, [room, rooms, allInteractables, defaultRoom, disabledSlugs, enterRoom, localPlayer, patchLocal, setActiveInteractableSlug, resume]);
 
   // Keep the socket open across kill-switch refreshes.
   const disabledAtJoin = useRef(disabledSlugs);
@@ -766,6 +769,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   useEffect(() => {
     if (!roomReady) return;
     const sock = new PartySocket({
+      ...SOCKET_BACKOFF,
       host: getPartyHost(),
       party: PARTY_NAME,
       room: room.slug,
@@ -882,6 +886,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           const now = Date.now();
           const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
           setHearth({ ...msg.hearth, stokedAt });
+          if (msg.byYou) completeRef.current("interact");
           sounds.current?.play("stoke", now - stokedAt);
           break;
         }
@@ -1049,6 +1054,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         ? { text: message.trim().slice(0, 180) }
         : { stickerId: message.stickerId };
       if (!body.text && !isStickerId(body.stickerId)) return;
+      complete("greet");
       if (socketRef.current?.readyState === WebSocket.OPEN) {
         sendSocket({ type: "chat", ...body });
       } else {
@@ -1064,7 +1070,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         setRawChat((prev) => [...prev.slice(-29), localMsg]);
       }
     },
-    [selfId, selfPlayer.name, selfPlayer.position, sendSocket],
+    [selfId, selfPlayer.name, selfPlayer.position, sendSocket, complete],
   );
 
   const setNamespaceState = useCallback(
@@ -1121,9 +1127,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   );
 
   const commitPassage = useCallback(
-    ({ from, to }: Passage) => {
+    ({ from, to, throughDoor }: Passage) => {
       if (room !== from || !rooms.includes(to) || pending.current) return false;
       const arrival = enterRoom(to, null, from.slug);
+      if (throughDoor && !followCrossingRef.current) complete("door");
       // A reload in place must not follow a stale deep link back to the
       // first room. Preserve unrelated parameters such as the cafe style.
       const url = new URL(window.location.href);
@@ -1137,7 +1144,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       followCrossingRef.current = false;
       return arrival;
     },
-    [rooms, room, enterRoom, pending],
+    [rooms, room, enterRoom, pending, complete],
   );
 
   const { start, drive: driveTransition, cancel, veil, departing } =
@@ -1279,8 +1286,9 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     if (next) {
       setHearth(next);
       sounds.current?.play("stoke");
+      complete("interact");
     }
-  }, [hearth, sendSocket, sounds]);
+  }, [hearth, sendSocket, sounds, complete]);
 
   // Gaze and other guests' updates don't affect the path to a door.
   const approachFrom = standingPosition();
@@ -1300,7 +1308,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     autoWalk.current = null;
     switch (target.kind) {
       case "prop":
-        target.onInteract();
+        if (target.onInteract() !== false) complete("interact");
         break;
       case "firewood":
         addFirewood();
@@ -1318,6 +1326,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           setRoomState((prev) => ({ ...prev, tavern: { ...prev.tavern, candles: next } }));
           candleEffect(action, selfId);
         }
+        complete("interact");
         break;
       }
       case "seat":
@@ -1333,6 +1342,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           autoWalk.current = { startedAt: performance.now(), targetId: target.id, route, floor };
         } else if (target.kind === "seat") {
           sit(target.seat);
+          complete("interact");
         } else {
           const facing = Math.atan2(target.position[0] - position[0], target.position[2] - position[2]);
           moveLocalPlayer(position, facing, null);
@@ -1356,7 +1366,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
     sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer,
-    departing, cancelTransition, collectOrder, order, stopFollowing,
+    departing, cancelTransition, collectOrder, order, stopFollowing, complete,
   ]);
 
   const walkToFloor = useCallback((spot: Vec3) => {
@@ -1373,6 +1383,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   if (!room) return null;
 
   const value: WorldContextValue = {
+    tutorial,
     roomSlug: activeRoom.slug,
     activeRoom,
     rooms,
@@ -1445,7 +1456,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     canCollect,
     canServeClosedBar,
     collectOrder,
-    introduce: name => patchLocal({ name: guestName(name) }),
+    introduce: name => {
+      patchLocal({ name: guestName(name) });
+      resume(true);
+    },
     updateProfile,
     sendChat,
     setNamespaceState,

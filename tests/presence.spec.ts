@@ -194,7 +194,7 @@ test("a seated guest goes away, receives a tap and mention, then returns", async
   }
 });
 
-test("server evicts silent ghost sockets via alarm while keeping away guests who send heartbeats", async () => {
+test("server evicts silent ghost sockets on activity while keeping away guests who send heartbeats", async () => {
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     vars: { CONNECTION_TIMEOUT_MS: "1200" },
@@ -268,6 +268,9 @@ test("server evicts silent ghost sockets via alarm while keeping away guests who
     const awayGuest = await joinGuest("Away Bear", true, true);
     const ghost = await joinGuest("Ghost Bear", false, false);
 
+    await expect.poll(() => awayGuest.roomMessages.some(m => String(m.type) === "pong")).toBe(true);
+    await new Promise((r) => setTimeout(r, 1500));
+    observer.room.send(JSON.stringify({ type: "away", away: true }));
     // Silent ghost is evicted after CONNECTION_TIMEOUT_MS, closing its socket
     // and removing it from both the room and the global WorldServer directory.
     await expect.poll(

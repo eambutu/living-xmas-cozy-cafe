@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
+  BUMP_REACH, NET_X, courtSide, serverId, returnAnchor, type BeachMatch,
   RoomPropTarget,
   useBeachCourt,
   useCozySfx,
@@ -14,6 +15,8 @@ import {
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
 import { CourtControls } from "./CourtControls";
+import { CourtPill } from "./CourtPill";
+import { Scoreboard } from "./Scoreboard";
 import {
   BALL_RADIUS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition,
   sanitizeBallState, type Hit, type VolleyballState,
@@ -21,30 +24,39 @@ import {
 
 export type { VolleyballState } from "./ball";
 
-export function BeachVolleyball({
-  onRallyChange,
-}: {
-  onRallyChange?: (rally: number) => void;
-}) {
+export function BeachVolleyball() {
   const [rawBall, setBall] = useRoomLiveState<VolleyballState>("beach", "volleyball", INITIAL_BALL);
+  const [snapshot] = useRoomLiveState<BeachMatch | null>("beach", "match", null);
   const court = useBeachCourt();
   const { serverNow } = court;
-  const ball = useMemo(() => sanitizeBallState(rawBall, serverNow()), [rawBall, serverNow]);
+  const { selfId, selfPlayer, connected } = useWorld();
+  const match = connected ? snapshot : null;
+  const freeBall = useMemo(() => sanitizeBallState(rawBall, serverNow()), [rawBall, serverNow]);
+  const ball = match?.ball ?? freeBall;
+  const standing = courtSide(selfPlayer.position);
+  const canHit = !match?.ball || (!match.winner && standing === ball.lastSide &&
+    (ball.rally ? match.teams[standing].includes(selfId) : serverId(match) === selfId));
   const emitEvent = useEmitRoomEvent("beach");
-  const { selfId, selfPlayer } = useWorld();
   const { playWoodTap, playSoftChime } = useCozySfx();
 
   const texture = useMemo(() => createVolleyballTexture(), []);
   useEffect(() => () => texture.dispose(), [texture]);
-  useEffect(() => onRallyChange?.(ball.rally), [ball.rally, onRallyChange]);
 
-  const [anchorX, anchorZ] = useMemo(() => computeRestPosition(ball), [ball]);
+  const rest = useMemo(() => computeRestPosition(freeBall), [freeBall]);
+  const [anchorX, anchorZ] = match?.ball ? returnAnchor(ball, selfPlayer.position) : rest;
   const lastHit = useRef(-Infinity);
   const lastRemoteEvent = useRef(-Infinity);
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
   const ballMesh = useRef<THREE.Mesh>(null);
   const shadowMesh = useRef<THREE.Mesh>(null);
   const popScale = useRef(1);
+
+  useEffect(() => {
+    if (match?.ball?.launchedAt) {
+      popScale.current = 1.24;
+      playWoodTap();
+    }
+  }, [match?.ball?.launchedAt, playWoodTap]);
 
   function feedback(state: VolleyballState) {
     popScale.current = 1.24;
@@ -55,7 +67,7 @@ export function BeachVolleyball({
   // Events cue feedback only. Delayed or reordered events must never restart a flight.
   useRoomEvent<unknown>("beach", "bump", (payload, { senderId }) => {
     const now = serverNow();
-    if (senderId === selfId || now - lastRemoteEvent.current < 250) return;
+    if (match?.ball || senderId === selfId || now - lastRemoteEvent.current < 250) return;
     const hit = sanitizeBallState(payload, now);
     if (!hit.launchedAt || now - hit.launchedAt > 1000) return;
     lastRemoteEvent.current = now;
@@ -63,13 +75,21 @@ export function BeachVolleyball({
   });
 
   function hitBall(hit: Hit) {
+    if (!canHit || (match?.ball && hit !== "bump")) return;
     const player = hit === "bump" ? selfPlayer.position : court.position();
     if (!player) return;
     const now = serverNow();
-    sampleBallPosition(ball, (now - ball.launchedAt) / 1000, livePos.current);
+    sampleBallPosition(ball, (now - ball.launchedAt) / 1000, livePos.current, !!match?.ball);
+    if (match?.ball && (livePos.current.x < NET_X) !== (standing === "west")) return;
     const next = launchBall(hit, ball, livePos.current, player, court.airborne(), now, lastHit.current);
     if (!next) return;
     lastHit.current = now;
+    if (match?.ball) {
+      // Only the server can launch a match ball, including returns wide of the lines.
+      const z = THREE.MathUtils.clamp((livePos.current.z - player[2]) * 1.25 + (Math.random() - 0.5) * 1.4, -4.4, 4.4);
+      emitEvent("court", { action: "bump", deadline: match.deadline, x: next.target[0], z });
+      return;
+    }
     feedback(next);
     setBall(next);
     emitEvent("bump", next);
@@ -82,7 +102,7 @@ export function BeachVolleyball({
 
   useFrame((_, delta) => {
     const elapsed = (serverNow() - ball.launchedAt) / 1000;
-    const { inAir } = sampleBallPosition(ball, elapsed, livePos.current);
+    const { inAir } = sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
 
     popScale.current = THREE.MathUtils.damp(popScale.current, 1, 14, delta);
 
@@ -107,14 +127,18 @@ export function BeachVolleyball({
     }
   });
 
+  const rally = match?.point?.rally ?? ball.rally;
   return (
     <>
-      <CourtControls enabled={court.enabled} onAction={handleAction} />
+      <Scoreboard match={match} rally={rally} />
+      <CourtPill match={match} rally={rally}>
+        <CourtControls enabled={court.enabled} onAction={handleAction} />
+      </CourtPill>
       <RoomPropTarget
         id="beach-volleyball"
-        label={ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}
+        label={match?.ball && !ball.rally ? "Serve volleyball" : ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}
         position={[anchorX, 0, anchorZ]}
-        interactionRadius={2.4}
+        interactionRadius={canHit ? (match?.ball ? BUMP_REACH : 2.4) : 0}
         cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
         onInteract={() => hitBall("bump")}
       >

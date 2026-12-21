@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineRoom,
+  NET_X,
   useCafeStyle,
   useRoomLighting,
   WallLightSwitch,
@@ -30,8 +31,6 @@ const TERRACOTTA = "#cc623c";
 const SAGE = "#496243";
 const SAGE_LIGHT = "#7d945f";
 const HONEY = "#e6b462";
-
-const NET_X = 1.0;
 
 const WEST_BENCH_X = -2.8;
 const EAST_BENCH_X = 4.8;
@@ -532,50 +531,6 @@ function BeachBleacherBench({ position }: { position: Vec3 }) {
   );
 }
 
-function RallyScoreboard({
-  position,
-  rally,
-}: {
-  position: Vec3;
-  rally: number;
-}) {
-  const pips = Math.min(5, rally);
-  return (
-    <group position={position}>
-      <mesh position={[-0.24, 0.55, 0]} castShadow>
-        <boxGeometry args={[0.07, 1.1, 0.08]} />
-        <meshStandardMaterial color={WALNUT} roughness={0.85} />
-      </mesh>
-      <mesh position={[0.24, 0.55, 0]} castShadow>
-        <boxGeometry args={[0.07, 1.1, 0.08]} />
-        <meshStandardMaterial color={WALNUT} roughness={0.85} />
-      </mesh>
-      <mesh position={[0, 0.98, 0.02]} castShadow>
-        <boxGeometry args={[0.66, 0.44, 0.08]} />
-        <meshStandardMaterial color={WALNUT} roughness={0.84} />
-      </mesh>
-      <mesh position={[-0.14, 1.0, 0.07]}>
-        <boxGeometry args={[0.22, 0.28, 0.02]} />
-        <meshStandardMaterial color={CREAM} roughness={0.8} />
-      </mesh>
-      <mesh position={[0.14, 1.0, 0.07]}>
-        <boxGeometry args={[0.22, 0.28, 0.02]} />
-        <meshStandardMaterial color={TERRACOTTA} roughness={0.8} />
-      </mesh>
-      {([-0.22, -0.11, 0, 0.11, 0.22] as const).map((bx, idx) => (
-        <mesh key={idx} position={[bx, 1.24, 0.04]}>
-          <sphereGeometry args={[0.036, 8, 8]} />
-          <meshStandardMaterial
-            color={idx < pips ? "#ffdc8a" : "#6c5344"}
-            emissive={idx < pips ? "#f59e0b" : "#000000"}
-            emissiveIntensity={idx < pips ? 1.1 : 0}
-          />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 function StringLights({ haloTexture }: { haloTexture: THREE.Texture }) {
   const { power } = useRoomLighting();
   const haloMaterials = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
@@ -742,7 +697,6 @@ function CoastalDecor() {
 }
 
 function BeachVolleyballRoom() {
-  const [rally, setRally] = useState(0);
   const sandTexture = useManagedTexture(createSandTexture);
   const boardwalkTexture = useManagedTexture(createBoardwalkTexture);
   const netTexture = useManagedTexture(createNetMeshTexture);
@@ -773,11 +727,10 @@ function BeachVolleyballRoom() {
       <LifeguardChair position={[NET_X, 0, -5.2]} />
       <BeachBleacherBench position={[WEST_BENCH_X, 0, BENCH_Z]} />
       <BeachBleacherBench position={[EAST_BENCH_X, 0, BENCH_Z]} />
-      <RallyScoreboard position={[-0.5, 0, -5.1]} rally={rally} />
       <StringLights haloTexture={haloTexture} />
       <CoastalDecor />
 
-      <BeachVolleyball onRallyChange={setRally} />
+      <BeachVolleyball />
     </group>
   );
 }
@@ -798,7 +751,7 @@ export default defineRoom({
     ...LIGHT_POSTS.map(([x, z]) => ({ x, z, radius: 0.18 })),
     // Lifeguard chair & scoreboard
     { x: NET_X, z: -5.2, width: 1.04, depth: 1.04 },
-    { x: -0.5, z: -5.1, width: 0.68, depth: 0.44 },
+    { x: -0.5, z: -5.1, width: 1.46, depth: 0.44 },
     // Wooden spectator bleachers
     { x: WEST_BENCH_X, z: BENCH_Z, width: 3.0, depth: 0.88 },
     { x: EAST_BENCH_X, z: BENCH_Z, width: 3.0, depth: 0.88 },

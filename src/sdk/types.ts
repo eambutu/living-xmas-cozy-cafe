@@ -80,12 +80,16 @@ export interface RoomDefinition extends Furnishings {
   slug: string;
   title: string;
   description: string;
+  /** Things to try in this room. Defaults to the room description. */
+  hint?: string;
   /** Clear floor point for direct entry and unpaired arrivals. */
   spawnPosition: Vec3;
   /** Limits for the guest's center on the X/Z plane. */
   bounds: RoomBounds;
   /** Local footprints for active plugins that don't declare their own. */
   interactableObstacles?: Record<string, readonly Footprint[]>;
+  /** Inactive plugin slug → decorative replacement, positioned and turned by its room-space collider. */
+  interactableFallbacks?: Record<string, { Component: ComponentType; collider: Footprint }>;
   ambientColor?: string;
   /** Supply the room's own lighting in Component instead of the default rig. */
   customLighting?: boolean;
@@ -151,6 +155,8 @@ export interface InteractableDefinition extends Furnishings {
   roomSlug: string;
   title: string;
   promptLabel?: string;
+  /** Things to try in the room menu. Defaults to the prompt or title. */
+  hint?: string;
   /** Local tooltip anchor and horizontal halo radii, in meters. */
   cue?: { anchor: Vec3; radii: [number, number] };
   position: Vec3;

@@ -173,6 +173,7 @@ export default defineInteractable({
   slug: "tavern-hologram",
   roomSlug: "basement",
   title: "Holographic Tavern",
+  hint: "Inspect the Tavern hologram.",
   promptLabel: "Cycle inspection",
   position: [0, 0, -0.2],
   interactionRadius: 2.7,
