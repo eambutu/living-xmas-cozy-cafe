@@ -278,6 +278,13 @@ test.describe("desktop mouse double-click-to-walk", () => {
     const dest: Vec3 = [2.55, 0, -0.7];
     const destScreen = await project(page, dest);
     const hint = page.getByRole("tooltip");
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.mouse.dblclick(destScreen.x, destScreen.y);
+    await page.clock.fastForward(400);
+    await expect(page.locator("#cafe-menu")).toBeHidden();
+    expect(await playerPosition(page)).toEqual(start);
+    expect((await markerState(page)).visible).toBe(false);
+
     await page.mouse.click(destScreen.x, destScreen.y);
     await page.clock.fastForward(400);
     await expect(hint).toHaveText("Double-click to walk here");

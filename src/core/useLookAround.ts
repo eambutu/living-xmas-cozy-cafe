@@ -48,7 +48,7 @@ export function useLookAround(
     let press: { origin: PointerEvent; current: PointerEvent } | undefined;
     let pinch: { first: PointerEvent; second: PointerEvent; distance: number; zoom: number } | undefined;
     let consumeClick = false;
-    let emptyTap: { mouseSpot?: Vec3 } | undefined;
+    let emptyTap: { mouseSpot?: Vec3; paired: boolean } | undefined;
     let tapTimer: number | undefined;
     function clearTapTimer() {
       if (tapTimer !== undefined) {
@@ -105,8 +105,8 @@ export function useLookAround(
     }
     function down(event: PointerEvent) {
       clearTapTimer();
-      emptyTap = undefined;
       if (!event.isPrimary) {
+        emptyTap = undefined;
         // Only pair two touches that began on the world. A finger steering
         // the walk stick or scrolling a panel never joins a pinch.
         if (canZoom && event.pointerType === "touch" && sceneTarget(event.target) &&
@@ -121,11 +121,15 @@ export function useLookAround(
         }
         return;
       }
+      if (event.target !== canvas || event.button !== 0) emptyTap = undefined;
       if (!sceneTarget(event.target) || (event.button !== 0 && event.button !== 2)) return;
       // The menu dismisses on pointerdown, before Fiber sees the click.
       // Give that whole gesture to the menu, even if it ends back on a prop.
       consumeClick = menuOpen();
-      if (consumeClick) return;
+      if (consumeClick) {
+        emptyTap = undefined;
+        return;
+      }
       press = { origin: event, current: event };
       // Prop labels share drag suppression with their meshes, but keep
       // native button clicks, focus and pointer targeting.
@@ -163,10 +167,14 @@ export function useLookAround(
       move(event);
       const { origin } = press;
       press = undefined;
-      if (origin.target !== canvas || propPresses.has(origin) || consumeClick || origin.button !== 0 || menuOpen()) return;
+      if (origin.target !== canvas || propPresses.has(origin) || consumeClick || origin.button !== 0 || menuOpen()) {
+        emptyTap = undefined;
+        return;
+      }
       // Pick against the view at release, before the camera can move.
       const spot = handlersRef.current.floorSpot(event);
-      emptyTap = { mouseSpot: origin.pointerType === "mouse" ? spot : undefined };
+      // A native double-click can include a first click consumed by the menu.
+      emptyTap = { mouseSpot: origin.pointerType === "mouse" ? spot : undefined, paired: !!emptyTap?.mouseSpot };
       if (!spot) return;
       if (emptyTap.mouseSpot) {
         // Delay only the hint. Let the browser recognize double-clicks.
@@ -186,7 +194,7 @@ export function useLookAround(
       clearTapTimer();
       if (!emptyTap || consumeClick || menuOpen()) return;
       event.preventDefault();
-      if (emptyTap.mouseSpot && handlersRef.current.onWalk(emptyTap.mouseSpot)) return;
+      if (emptyTap.mouseSpot && (!emptyTap.paired || handlersRef.current.onWalk(emptyTap.mouseSpot))) return;
       pan.set(0, 0);
       zoom.current = 1;
       handlersRef.current.onRecenter();
