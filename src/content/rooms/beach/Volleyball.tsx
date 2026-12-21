@@ -88,6 +88,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const lastBlock = useRef(-Infinity);
   const activeBlock = useRef<{ startedAt: number; until: number; x: number; z: number; intercepted?: boolean } | null>(null);
   const remoteBlock = useRef<{ x: number; z: number; at: number } | null>(null);
+  const remoteBlockBySender = useRef(new Map<string, number>());
   const aimKeys = useAimKeys();
   const blockShield = useRef<THREE.Group>(null);
   const practice = usePractice(anchorX, anchorZ, !!match?.ball, freeBall.launchedAt);
@@ -110,8 +111,15 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   });
 
   useRoomEvent<{ x: number; z: number; at: number }>("beach", "block", (payload, { senderId }) => {
-    if (senderId === selfId || !payload || typeof payload.x !== "number" || typeof payload.z !== "number") return;
-    remoteBlock.current = { x: payload.x, z: payload.z, at: serverNow() };
+    if (senderId === selfId || !payload) return;
+    const sender = players[senderId];
+    if (!sender || sender.seatId || !onCourt(sender)) return;
+    if (Math.abs(sender.position[0] - NET_X) > BLOCK_NET_DIST) return;
+    const now = serverNow();
+    const prev = remoteBlockBySender.current.get(senderId) ?? -Infinity;
+    if (now - prev < BLOCK_COOLDOWN_MS) return;
+    remoteBlockBySender.current.set(senderId, now);
+    remoteBlock.current = { x: sender.position[0], z: sender.position[2], at: now };
   });
 
   function tryInterceptBlock(now: number, cur: THREE.Vector3) {
