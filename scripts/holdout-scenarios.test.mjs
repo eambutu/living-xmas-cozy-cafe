@@ -159,7 +159,7 @@ test("buildHoldoutDispatchPayload validates inputs and respects GitHub payload k
   );
 });
 
-test("sanitizeHoldoutFeedback strips private details and blocks leaky notes", () => {
+test("sanitizeHoldoutFeedback strips private details and free-text notes", () => {
   const sanitized = sanitizeHoldoutFeedback({
     status: "pass",
     head_sha: SAMPLE_SHA,
@@ -171,7 +171,7 @@ test("sanitizeHoldoutFeedback strips private details and blocks leaky notes", ()
       { category: "multiplayer", status: "pass" },
       { category: "join", status: "fail" },
     ],
-    note: "All unseen end-to-end guest journeys succeeded.",
+    note: "Failed tests/secret.spec.ts — see https://private.example/artifacts/1",
     rawAssertions: ["should-be-dropped"],
     stackTrace: "Error: private",
   });
@@ -186,7 +186,6 @@ test("sanitizeHoldoutFeedback strips private details and blocks leaky notes", ()
       { category: "join", status: "pass" },
       { category: "multiplayer", status: "pass" },
     ],
-    note: "All unseen end-to-end guest journeys succeeded.",
   });
 
   const md = formatHoldoutFeedbackMarkdown(sanitized);
@@ -195,6 +194,8 @@ test("sanitizeHoldoutFeedback strips private details and blocks leaky notes", ()
   assert.match(md, /Satisfaction: \*\*95%\*\*/);
   assert.match(md, /Journeys: \*\*5\/5\*\*/);
   assert.doesNotMatch(md, /should-be-dropped/);
+  assert.doesNotMatch(md, /secret\.spec\.ts/);
+  assert.doesNotMatch(md, /private\.example/);
 
   assert.throws(
     () =>
@@ -205,19 +206,6 @@ test("sanitizeHoldoutFeedback strips private details and blocks leaky notes", ()
       }),
     /cannot exceed/,
   );
-
-  for (const leakyNote of [
-    "Failed expect(page.getByRole('button')).toBeVisible()",
-    "Selector [data-testid='world-canvas'] did not match",
-    "See ```const x = 1```",
-    "Error at tests/secret.spec.ts:42:13",
-  ]) {
-    assert.throws(
-      () => sanitizeHoldoutFeedback({ status: "fail", note: leakyNote }),
-      /must not include assertions/i,
-      `expected rejection for leaky note: ${leakyNote}`,
-    );
-  }
 });
 
 test("runCli skips cleanly when unconfigured and dispatches when configured", async () => {

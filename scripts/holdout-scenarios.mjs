@@ -35,8 +35,6 @@ export const ALLOWED_JOURNEY_CATEGORIES = new Set([
 const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const EVENT_TYPE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SHA_RE = /^[0-9a-f]{40}$/i;
-const LEAKY_NOTE_RE =
-  /```|\bexpect\s*\(|\bgetBy[A-Z]\w*\s*\(|\blocator\s*\(|data-testid|\bat\s+\S+:\d+:\d+/i;
 
 function isValidRepoSlug(value) {
   if (typeof value !== "string" || !REPO_RE.test(value)) return false;
@@ -290,19 +288,6 @@ export function sanitizeHoldoutFeedback(raw) {
     out.categories = categories;
   }
 
-  if (raw.note !== undefined && raw.note !== null && String(raw.note).trim() !== "") {
-    const note = String(raw.note).replace(/\s+/g, " ").trim();
-    if (note.length > 240) {
-      throw new Error("Feedback note must be <= 240 characters.");
-    }
-    if (LEAKY_NOTE_RE.test(note)) {
-      throw new Error(
-        "Feedback note must not include assertions, selectors, code blocks, or stack traces.",
-      );
-    }
-    out.note = note;
-  }
-
   return out;
 }
 
@@ -346,10 +331,6 @@ export function formatHoldoutFeedbackMarkdown(raw) {
     for (const entry of feedback.categories) {
       lines.push(`| ${entry.category} | ${entry.status} |`);
     }
-  }
-
-  if (feedback.note) {
-    lines.push("", feedback.note);
   }
 
   lines.push(
@@ -425,10 +406,12 @@ export async function runCli(
     log(`::notice::Holdout scenarios skipped: ${config.reason}`);
     writeSummary(
       env.GITHUB_STEP_SUMMARY,
-      formatHoldoutFeedbackMarkdown({
-        status: "skipped",
-        note: `${config.reason} Standard PR checks remain unblocked.`,
-      }),
+      [
+        FEEDBACK_COMMENT_MARKER,
+        "### Holdout Scenarios: SKIPPED",
+        "",
+        `${config.reason} Standard PR checks remain unblocked.`,
+      ].join("\n"),
     );
     return { exitCode: 0, status: "skipped", reason: config.reason };
   }
