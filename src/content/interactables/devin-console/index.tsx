@@ -196,7 +196,7 @@ function Terminal({ onClose }: InteractableOverlayProps) {
       ))}
       <a className="menu-row mt-2 font-bold text-[#1b483b] hover:underline"
         href={repoUrl + "/issues"} target="_blank" rel="noopener noreferrer">Browse GitHub Issues →</a>
-      <p className="menu-note">In chat, suggest ideas with /triage and follow projects with /factory.</p>
+      <p className="menu-note">Close this console, then use chat to suggest ideas with /triage and follow projects with /factory.</p>
     </MenuSheet>
   );
 }

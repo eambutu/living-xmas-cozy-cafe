@@ -101,7 +101,7 @@ function Launchpad({ onClose }: InteractableOverlayProps) {
   return (
     <MenuSheet title="Idea Launchpad" eyebrow="Open Agent Factory · B1" onClose={onClose}>
       <MenuRule>Start in café chat</MenuRule>
-      <p>Type <code>/</code> to see commands. Try <code>/triage Add a snow globe by the bar</code> to open Idea Drop and review your idea before posting publicly.</p>
+      <p>Close this menu, then type <code>/</code> in chat to see commands. Try <code>/triage Add a snow globe by the bar</code> to open Idea Drop and review your idea before posting publicly.</p>
       <p className="mt-2">The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code> or check bookmarks from this browser with <code>/factory mine</code>.</p>
       <MenuRule>Using your own agent?</MenuRule>
       <p className="menu-note">Choose a starter and ask your agent to file a GitHub Issue.</p>
