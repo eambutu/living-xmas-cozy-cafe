@@ -146,5 +146,5 @@ jobs:
             const args = { ...context.repo, ref: "main" };
             await github.rest.actions.createWorkflowDispatch({ ...args, workflow_id: "merge-train.yml" });
             if (process.env.USE_FALLBACK === "true") {
-              await github.rest.actions.createWorkflowDispatch({ ...args, workflow_id: "deploy-partykit.yml" });
+              await github.rest.actions.createWorkflowDispatch({ ...args, workflow_id: "deploy-partykit.yml", inputs: { check_changes: "true" } });
             }
