@@ -244,6 +244,19 @@ test("status transition detection and deduplication fire once per transition and
     [202, "completed"],
   ]);
 
+  // Unrelated edits that advance updatedAt do not re-fire already dismissed toasts.
+  const editedShipped = { ...shippedIssue, updatedAt: "2026-12-21T12:00:00.000Z" };
+  const editedNeedsInfo = { ...needsInfoIssue, updatedAt: "2026-12-21T12:00:00.000Z" };
+  const dismissedBoth = {
+    [notifications[0].transitionKey]: notifications[0].version,
+    [notifications[1].transitionKey]: notifications[1].version,
+  };
+  const afterUnrelatedEdits = detectFactoryNotifications(
+    { ...feed, issues: [editedShipped, editedNeedsInfo] },
+    [201, 202],
+  );
+  expect(pendingToastNotifications(afterUnrelatedEdits, {}, dismissedBoth)).toEqual([]);
+
   // A newer clarifying question re-fires the needs_attention notification.
   const updatedNeedsInfo = {
     ...needsInfoIssue,
@@ -255,6 +268,8 @@ test("status transition detection and deduplication fire once per transition and
   };
   const refreshed = detectFactoryNotifications({ ...feed, issues: [updatedNeedsInfo] }, [202]);
   expect(pendingToastNotifications(refreshed, {}, toastSeen)).toHaveLength(1);
+  // Dismissing a label-only notice still allows a later clarifying question to toast.
+  expect(pendingToastNotifications(refreshed, {}, { "202:needs_attention": "0" })).toHaveLength(1);
 });
 
 test("HUD parchment toast renders for needs_attention and completed ideas and persists dismissal", async ({ page }) => {

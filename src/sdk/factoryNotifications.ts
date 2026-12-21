@@ -93,7 +93,7 @@ export function detectFactoryNotifications(feed: WorldFeed, saved: number[]): Fa
       completed.push({
         issue,
         kind: "completed",
-        version: maxIso(issue.updatedAt, mergedPull?.updatedAt),
+        version: "1",
         transitionKey: `${issue.number}:completed`,
         ...(mergedPull ? { mergedPull } : {}),
       });
@@ -104,7 +104,7 @@ export function detectFactoryNotifications(feed: WorldFeed, saved: number[]): Fa
       needsAttention.push({
         issue,
         kind: "needs_attention",
-        version: maxIso(issue.updatedAt, issue.attentionQuestion?.updatedAt),
+        version: issue.attentionQuestion?.updatedAt ?? "0",
         transitionKey: `${issue.number}:needs_attention`,
       });
     }
@@ -175,7 +175,7 @@ export function useFactoryNotifications() {
     setSeen(current => (isIssueViewed(current, issue) ? current : { ...current, [key]: version }));
     const match = notifications.find(item => item.issue.number === issue.number);
     const toastKey = match?.transitionKey ?? (issue.state === "closed" ? `${issue.number}:completed` : `${issue.number}:needs_attention`);
-    const toastVersion = match?.version ?? version;
+    const toastVersion = match?.version ?? (issue.state === "closed" ? "1" : issue.attentionQuestion?.updatedAt ?? "0");
     await persistEntry(FACTORY_TOAST_SEEN_KEY, toastKey, toastVersion, toastListeners);
     setToastSeen(current => (
       current[toastKey] !== undefined && current[toastKey] >= toastVersion
