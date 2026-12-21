@@ -81,6 +81,14 @@ test("only fresh CI Guardrails on the current PR head can signal readiness", () 
     status: "completed", conclusion: "success",
   };
   const check = (change: object) => pullChecks(row, { workflow_runs: [{ ...run, ...change }] }, row).checks;
+  const fork = { ...row, head: { ...row.head, repo: { id: 12 }, ref: "room" }, created_at: "2026-01-01" };
+  const unlinked = { ...run, pull_requests: [], head_branch: "room", head_repository: { id: 12 }, created_at: run.updated_at };
+  const infer = (changes: object, others: unknown[] = []) =>
+    pullChecks(fork, { workflow_runs: [{ ...unlinked, ...changes }] }, fork, others).checks;
+  expect(infer({})).toBe("passed");
+  expect(infer({ head_branch: "other" })).toBe("unknown");
+  expect(infer({ created_at: "2000-01-01" })).toBe("unknown");
+  expect(infer({}, [{ ...fork, state: "open", number: 168 }])).toBe("unknown");
   expect(check({})).toBe("passed");
   expect(check({ status: "queued", conclusion: null })).toBe("running");
   expect(check({ status: "in_progress", conclusion: null })).toBe("running");

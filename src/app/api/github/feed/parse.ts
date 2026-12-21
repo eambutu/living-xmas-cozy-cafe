@@ -99,17 +99,27 @@ export function parsePull(row: unknown): Change[] {
 
 // Only CI Guardrails for this PR and this exact head can indicate readiness.
 // GitHub returns newest runs first; never fall through a cancellation to older green CI.
-export function pullChecks(row: unknown, runs: unknown, detail: unknown): Pick<Change, "checks" | "conflicts"> {
+export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts"> {
   if (!record(row) || !record(row.head) || typeof row.head.sha !== "string" || !row.head.sha) {
     return { checks: "unknown" };
   }
-  const sha = row.head.sha;
+  const { sha, repo, ref } = row.head;
   const current = record(detail) && detail.number === row.number && record(detail.head) && detail.head.sha === sha;
   if (record(detail) && !current) return { checks: "unknown" };
   const conflicts = current && detail.mergeable === false;
-  const run: unknown = record(runs) && Array.isArray(runs.workflow_runs) && runs.workflow_runs.find((r: unknown) =>
-    record(r) && r.head_sha === sha && Array.isArray(r.pull_requests) &&
-    r.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number));
+  // As in factory health, an unassociated fork run needs a unique matching
+  // source branch and must have started during this PR's lifetime.
+  const unique = record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
+    !rows.some(other => record(other) && other.state === "open" && other.number !== row.number &&
+      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
+      other.head.ref === ref && other.head.sha === sha);
+  const run: unknown = record(runs) && Array.isArray(runs.workflow_runs) && runs.workflow_runs.find((r: unknown) => {
+    if (!record(r) || r.head_sha !== sha || !Array.isArray(r.pull_requests)) return false;
+    if (r.pull_requests.length) return r.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
+    return unique && record(repo) && record(r.head_repository) && r.head_repository.id === repo.id &&
+      r.head_branch === ref && typeof r.created_at === "string" && typeof row.created_at === "string" &&
+      Date.parse(r.created_at) >= Date.parse(row.created_at);
+  });
   if (record(run) && typeof run.updated_at === "string") {
     const age = Date.now() - Date.parse(run.updated_at);
     if (age >= 0 && age < 24 * 60 * 60_000) {

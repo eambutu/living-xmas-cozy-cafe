@@ -87,7 +87,7 @@ async function pullWindow() {
     const runs = read("actions/workflows/ci-guardrails.yml/runs?event=pull_request&per_page=50");
     await Promise.all(active.map(async ({ item, row }, index) => {
       const detail = index < 12 ? await read("pulls/" + item.number) : null;
-      Object.assign(item, pullChecks(row, await runs, detail));
+      Object.assign(item, pullChecks(row, await runs, detail, rows));
     }));
   }
   return [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
