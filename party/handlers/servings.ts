@@ -313,7 +313,13 @@ export function createServingsHandler(): ServingsHandler {
           }
           if (Object.keys(counter).length === 0) ctx.roomState.delete(sharedCounter);
         }
-        await syncCounterClosed(ctx, true);
+        if (parseDisabledSlugs(ctx.killSwitch?.DISABLED_CONTENT_SLUGS).has(sharedCounter)) {
+          setCounterClosed(ctx, true, false);
+        } else if (!hasRemoteKillSwitch(ctx.killSwitch)) {
+          setCounterClosed(ctx, false, false);
+        } else {
+          void syncCounterClosed(ctx, true).catch(() => {});
+        }
       }
     },
     onRestore(_ctx, conn, state) {
