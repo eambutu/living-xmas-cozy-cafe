@@ -129,8 +129,10 @@ test("respects rolling windowDays and maxMergedPrs cap", () => {
   const bulkReport = health({ now, runs: [], pulls: bulkPulls });
   assert.equal(bulkReport.hotspots.flaggedTotal, 25);
   assert.equal(bulkReport.hotspots.flagged.length, 10);
+  assert.ok(bulkReport.alerts.includes("25 file hotspots > 30% PRs"));
   assert.ok(render(bulkReport).length < 65536);
   assert.ok(renderHotspotIssue(bulkReport).length < 65536);
+  assert.match(renderHotspotIssue(bulkReport), /\*\*25\*\* files.*showing top 10/);
 });
 
 test("renders hotspot table and JSON metrics in Factory health report and sanitizes filenames", () => {

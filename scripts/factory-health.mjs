@@ -309,9 +309,10 @@ export function health({ now, runs, pulls, hotspotConfig }) {
   const windows = Object.fromEntries([2, 24].map((h) => [`${h}h`, windowStats(h, now, runs, pulls, alerts)]));
   const hotspots = detectHotspots({ now, pulls, config: hotspotConfig });
   if (hotspots.flagged.length) {
+    const count = hotspots.flaggedTotal ?? hotspots.flagged.length;
     const pct = formatThresholdPct(hotspots.threshold);
     alerts.push(
-      `${hotspots.flagged.length} file hotspot${hotspots.flagged.length === 1 ? "" : "s"} > ${pct}% PRs`,
+      `${count} file hotspot${count === 1 ? "" : "s"} > ${pct}% PRs`,
     );
   }
   return {
@@ -704,13 +705,16 @@ export function renderHotspotIssue(report, repo = "eambutu/living-xmas-cozy-cafe
       : "none";
     return `- \`${sanitizeInline(h.file)}\`: ${partners}`;
   });
+  const totalFlagged = hotspots.flaggedTotal ?? hotspots.flagged.length;
+  const capNote =
+    totalFlagged > hotspots.flagged.length ? ` (showing top ${hotspots.flagged.length})` : "";
   return [
     HOTSPOT_ISSUE_MARKER,
     `<!-- factory-health:hotspot-files: ${fileMarkers} -->`,
     "",
     "## Rolling PR File Churn Alert",
     "",
-    `Factory health detected **${hotspots.flagged.length}** file${hotspots.flagged.length === 1 ? "" : "s"} touched in **>${pct}%** of merged PRs.`,
+    `Factory health detected **${totalFlagged}** file${totalFlagged === 1 ? "" : "s"} touched in **>${pct}%** of merged PRs${capNote}.`,
     "",
     `- **Updated**: ${generatedAt}`,
     `- **Rolling window**: ${formatHotspotSample(hotspots)} within ${hotspots.windowDays} days (cap ${hotspots.maxMergedPrs}, minimum sample ${hotspots.minMergedPrs})`,
