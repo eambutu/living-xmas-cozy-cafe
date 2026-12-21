@@ -34,7 +34,7 @@ export interface BeachMatch {
   score: Record<Side, number>;
   rotation: Record<Side, number>;
   serving: Side;
-  ball: VolleyBall | null;
+  ball: (VolleyBall & { hitterId?: string }) | null;
   point: { side: Side; reason: "net" | "out" | "sand"; rally: number } | null;
   longest: number;
   winner: Side | null;
@@ -174,7 +174,7 @@ export function courtAction(
   const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1);
   // A guest record ends at the last human touch, not a later bear-only exchange.
   const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
-  return { ...match, ball: next, point: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
+  return { ...match, ball: { ...next, hitterId: id }, point: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
 }
 
 // Shared by the room timer and the models. Only the bear covering the landing

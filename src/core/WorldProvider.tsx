@@ -985,10 +985,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           break;
         }
         case "ns_state_updated": {
-          // Scored bumps arrive only as accepted match updates, not free-play events.
+          // A timed bear return can carry the previous guest's senderId.
           if (room.slug === "beach" && msg.namespace === "beach" && msg.key === "match") {
             const ball = (msg.value as BeachMatch | null)?.ball;
-            if (ball?.rally) {
+            if (ball?.hitterId === msg.senderId) {
               eventListenersRef.current.get("beach:bump")?.forEach(fn =>
                 fn(ball, { senderId: msg.senderId, timestamp: ball.launchedAt }));
             }

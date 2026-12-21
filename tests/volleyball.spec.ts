@@ -96,8 +96,10 @@ test("only queued guests can fill; mixed doubles keep their seats and rotate thr
   expect(hit(west, "W", 4)).toBe(west);
   const serve = plushieShot(west, west.deadline - 60_000)!;
   expect(serve.next.ball?.rally).toBe(1);
+  expect(serve.next.ball?.hitterId).toBe("bear:west:1");
   expect(contact(serve.next.ball!).reason).toBe("sand");
   const returned = hit(serve.next, "E", -2, 1, serve.at + 1200);
+  expect(returned.ball?.hitterId).toBe("E");
   expect(plushieTurn(returned)?.id).toBe("bear:west:1");
   const early = hit(returned, "W", 4, 0, serve.at + 2400);
   expect(early.ball?.rally).toBe(3);
