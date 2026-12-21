@@ -105,6 +105,31 @@ test.describe("touch controls", () => {
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
   });
 
+  test("a late floor tap only walks for the part of the frame after input", async ({ page }) => {
+    await page.clock.install();
+    await visit(page);
+    const destination = await project(page, [1.2, 0, 0.65]);
+    await pauseBeforeWalking(page);
+    // Skip a render to place the tap 450 ms into a 500 ms frame.
+    await page.evaluate(() => {
+      const raf = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => raf(() => {
+        window.requestAnimationFrame = raf;
+        raf(callback);
+      });
+    });
+    await page.clock.fastForward(75);
+    const start = await playerPosition(page);
+    await page.clock.fastForward(450);
+    await page.touchscreen.tap(destination.x, destination.y);
+    await page.clock.fastForward(50);
+    const distance = (await playerPosition(page))[0] - start[0];
+    expect(distance).toBeGreaterThan(0.05);
+    expect(distance).toBeLessThan(0.24);
+    await page.clock.fastForward(500);
+    expect((await playerPosition(page))[0]).toBeCloseTo(1.2, 1);
+  });
+
   test("a late joystick drag only walks for the part of the frame after input", async ({ page, context }) => {
     await page.clock.install();
     await visit(page);

@@ -58,10 +58,10 @@ const FULL_CLARITY_RADIUS = 5;
 const AUDIBILITY_THRESHOLD = 0.05;
 const PARTY_NAME = "cozy-room-server";
 
-type AutoWalk =
+type AutoWalk = { startedAt: number } & (
   | { targetId: string; route: Vec3[]; floor: Floor }
   | { destination: Vec3; route: Vec3[]; floor: Floor }
-  | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number };
+  | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number });
 
 const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
 
@@ -130,6 +130,7 @@ export interface WorldContextValue {
   activeRoom: RoomDefinition;
   rooms: RoomDefinition[];
   roomInteractables: InteractableDefinition[];
+  ideaIntake?: InteractableDefinition;
   disabledSlugs: Set<string>;
   selfId: string;
   selfPlayer: PlayerState;
@@ -441,6 +442,11 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     setSelection(selection);
     setInteraction(slug);
   }, []);
+  // Idea Drop is a tab-local sheet, not tied to a room. Keep its single
+  // submission and receipt mounted when a trip commits.
+  const closeRoomOverlay = useCallback(() => {
+    setInteraction(slug => slug === "idea-intake" ? slug : null);
+  }, []);
   const [activePortalPrompt, setActivePortalPrompt] =
     useState<PortalDefinition | null>(null);
 
@@ -562,7 +568,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [applySlide, localPlayer, sounds]);
 
   const workspaceFull = !!selfPlayer.seatId && !selfPlayer.heldItem &&
-    !prepareActivity(settings, selfPlayer, "laptop");
+    !prepareActivity(settings, selfPlayer, "journal");
   const setActivity = useCallback((activity: Activity | null) => {
     const player = localPlayer.current;
     const seatId = player.seatId;
@@ -697,7 +703,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       snapshot?.roomSlug === destination.slug ? { snapshot, floor: layout } : undefined);
     setRoom(destination);
     setOthers({});
-    setActiveInteractableSlug(null);
+    closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
     setRawChat([]);
@@ -707,7 +713,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     resetSettings();
     setConnected(false);
     return arrival;
-  }, [allInteractables, disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
+  }, [allInteractables, disabledSlugs, resetRoom, resetSettings, closeRoomOverlay]);
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
   useEffect(() => {
@@ -1170,22 +1176,22 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       cancel(true);
       if (localPlayer.current.seatId) stand();
     }
-    setActiveInteractableSlug(null);
+    closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
-    autoWalk.current = { playerId, roomSlug, expires: performance.now() + ROOM_JOIN_TIMEOUT_MS, replanAt: 0 };
-  }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, setActiveInteractableSlug, stopFollowing]);
+    autoWalk.current = { startedAt: performance.now(), playerId, roomSlug, expires: performance.now() + ROOM_JOIN_TIMEOUT_MS, replanAt: 0 };
+  }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, closeRoomOverlay, stopFollowing]);
 
   const followGuest = useCallback((guest: WorldGuest) => {
     if (guest.id === (directory.selfId ?? selfId)) return;
     autoWalk.current = null;
-    setActiveInteractableSlug(null);
+    closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
     followingIdRef.current = guest.id;
     setFollowingId(guest.id);
     setDirectoryFollowing(guest.id);
-  }, [directory.selfId, selfId, setActiveInteractableSlug, setDirectoryFollowing]);
+  }, [directory.selfId, selfId, closeRoomOverlay, setDirectoryFollowing]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -1317,7 +1323,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           : stationRoute(position, target.spot, floor);
         if (!route) return;
         if (route.length) {
-          autoWalk.current = { targetId: target.id, route, floor };
+          autoWalk.current = { startedAt: performance.now(), targetId: target.id, route, floor };
         } else if (target.kind === "seat") {
           sit(target.seat);
         } else {
@@ -1352,7 +1358,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     if (!route?.length) return false;
     stopFollowing();
     cancelTransition(true);
-    autoWalk.current = { destination: spot, route, floor };
+    autoWalk.current = { startedAt: performance.now(), destination: spot, route, floor };
     return true;
   }, [activeInteractableSlug, activePortalPrompt, departing, localPlayer, floor, stopFollowing, cancelTransition]);
 
@@ -1364,6 +1370,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     activeRoom,
     rooms,
     roomInteractables,
+    ideaIntake: allInteractables.find(item => item.slug === "idea-intake" && !disabledSlugs.has(item.slug)),
     disabledSlugs,
     selfId,
     selfPlayer,
@@ -1386,8 +1393,8 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     roomState,
     candleTimes,
     activeInteractableSlug,
-    overlaySection,
-    overlayStationId,
+    overlaySection: activeInteractableSlug ? overlaySection : undefined,
+    overlayStationId: activeInteractableSlug ? overlayStationId : undefined,
     panelOnLeft: selfPlayer.position[0] > (floor.bounds.minX + floor.bounds.maxX) / 2,
     setActiveInteractableSlug,
     activePortalPrompt,

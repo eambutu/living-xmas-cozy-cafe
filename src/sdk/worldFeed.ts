@@ -1,6 +1,6 @@
 export const repository = "eambutu/living-xmas-cozy-cafe";
 export const repoUrl = "https://github.com/" + repository;
-export const areas = ["AI Triage", "Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Other"] as const;
+export const areas = ["AI Triage", "Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Factory", "Other"] as const;
 
 export interface Change {
   number: number;
@@ -12,6 +12,9 @@ export interface Change {
   url: string;
   labels: string[];
   linkedIssues?: number[];
+  draft?: boolean;
+  checks?: "running" | "failed" | "passed" | "unknown";
+  conflicts?: boolean;
 }
 
 export interface RoadmapItem extends Change {

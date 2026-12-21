@@ -5,7 +5,7 @@ import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { WelcomeCard } from "./WelcomeCard";
-import { ChatField, ChatText } from "./Mentions";
+import { ChatField, ChatText, triageDraft } from "./Mentions";
 import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
@@ -325,6 +325,7 @@ function GuestHud(props: StyleControl) {
     recoveringServing,
     abandonServing,
     roomInteractables,
+    ideaIntake,
     nowTick,
     toast,
     spatialChat,
@@ -361,13 +362,24 @@ function GuestHud(props: StyleControl) {
   }
   useEffect(showLatest, [lastMessage]);
 
-  const activeInteractable = roomInteractables.find((i) => i.slug === activeInteractableSlug);
+  const activeInteractable = activeInteractableSlug === "idea-intake"
+    ? ideaIntake : roomInteractables.find((i) => i.slug === activeInteractableSlug);
   const ActiveOverlay = activeInteractable?.Overlay;
   const overlayOpen = !!(ActiveOverlay || activePortalPrompt);
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (chatInput.trim()) {
+    const draft = triageDraft(chatInput);
+    if (draft !== undefined) {
+      if (overlayOpen || !ideaIntake?.Overlay) {
+        chatField.current?.setCustomValidity(overlayOpen ? "Close the current menu first." : "Idea Drop is unavailable.");
+        chatField.current?.reportValidity();
+        chatField.current?.setCustomValidity("");
+        return;
+      }
+      setActiveInteractableSlug(ideaIntake.slug, draft);
+      setChatInput("");
+    } else if (chatInput.trim()) {
       sendChat(chatInput);
       setChatInput("");
     }
@@ -483,7 +495,7 @@ function GuestHud(props: StyleControl) {
       {/* Center Interaction Modal (Interactable Overlay or Portal PR Prompt) */}
       <div className={`row-start-3 my-2 flex min-h-0 items-center justify-center ${overlayOpen ? "pointer-coarse:mb-0" : ""}`}>
         {ActiveOverlay && activeInteractable && (
-          <div data-overlay={activeInteractable.slug} data-section={overlaySection} className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:overflow-visible has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:max-h-full [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] pointer-coarse:self-end pointer-coarse:has-[>.menu-sheet]:max-h-[min(100%,85dvh)] pointer-coarse:has-[>.menu-sheet]:rounded-t-2xl pointer-coarse:has-[>.menu-sheet]:rounded-b-lg sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center sm:pointer-coarse:self-end [@media(pointer:coarse)_and_(max-height:500px)]:has-[>.menu-sheet]:max-h-full ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
+          <div data-overlay={activeInteractable.slug} data-section={activeInteractable === ideaIntake ? undefined : overlaySection} className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:overflow-visible has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:max-h-full [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] pointer-coarse:self-end pointer-coarse:has-[>.menu-sheet]:max-h-[min(100%,85dvh)] pointer-coarse:has-[>.menu-sheet]:rounded-t-2xl pointer-coarse:has-[>.menu-sheet]:rounded-b-lg sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center sm:pointer-coarse:self-end [@media(pointer:coarse)_and_(max-height:500px)]:has-[>.menu-sheet]:max-h-full ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
             <ModuleErrorBoundary moduleSlug={activeInteractable.slug} mode="ui">
               <ActiveOverlay
                 slug={activeInteractable.slug}

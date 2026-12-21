@@ -164,12 +164,12 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
   return (
     <group ref={prop} name={"activity:" + activity} position={center} visible={false}>
       {activity === "laptop" && (
-        <>
+        <group scale={pose.onLap ? 0.8 : 1}>
           <Scenery build={keyboard} />
           <group ref={detail} name="laptop-lid" position={[0, 0.064, 0.228]}>
             <group position-y={0.255}><Screen pose={pose} /></group>
           </group>
-        </>
+        </group>
       )}
       {activity === "phone" && <group ref={detail}><Screen pose={pose} /></group>}
       {activity === "book" && (
