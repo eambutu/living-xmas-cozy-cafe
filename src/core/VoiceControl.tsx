@@ -84,7 +84,7 @@ export function VoiceControl() {
             setOpen(false);
             trigger.current?.focus();
           }}
-          className="pointer-events-auto absolute top-full right-0 z-30 mt-2 max-h-[calc(100dvh-5.5rem)] w-[min(360px,92vw)]"
+          className="pointer-events-auto z-30 max-h-[calc(100dvh-5.5rem)] max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:w-auto sm:absolute sm:top-full sm:right-0 sm:mt-2 sm:w-[min(360px,92vw)]"
         >
           {!voice.enabled ? (
             <>
@@ -92,7 +92,7 @@ export function VoiceControl() {
                 Speak with nearby opted-in guests (fades out over {voice.hearingRadius}m). No audio is ever recorded or stored on the server.
               </p>
               <p className="menu-note mt-2">
-                Voice uses peer-to-peer WebRTC between opted-in guests in the same room. Joining will ask for microphone permission.
+                Voice uses peer-to-peer WebRTC (via Google STUN servers) between opted-in guests in the same room, which shares your network address with connected peers. Joining will ask for microphone permission.
               </p>
               {voice.error && <p role="alert" className="mt-2 text-sm font-semibold text-[#933529]">{voice.error}</p>}
               <div className="mt-3 flex justify-end">
