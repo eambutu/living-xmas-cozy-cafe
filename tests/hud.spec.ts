@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { unstable_dev } from "wrangler";
 import { scheduledStyle } from "../src/sdk/style";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { observeWorld } from "./world";
+import { connectToParty, observeWorld } from "./world";
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {
   for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {
@@ -85,8 +86,21 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   expect(errors).toEqual([]);
 });
 
-test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
+test("changing rooms and editing one preference preserve another tab's changes", async ({ page }) => {
   test.setTimeout(90_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  try {
+    await checkSharedProfile(page, worker.port);
+  } finally {
+    await worker.stop();
+  }
+});
+
+async function checkSharedProfile(page: Page, port: number) {
+  await connectToParty(page, port);
   // Limit software WebGL work while both tabs render.
   const viewport = { width: 768, height: 540 };
   await page.setViewportSize(viewport);
@@ -95,7 +109,8 @@ test("changing rooms and editing one preference preserve another tab's changes",
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect.poll(readProfile).toMatchObject({ soundMuted: false });
   const original = await readProfile();
-  const other = await context.newPage();
+  const other = await page.context().newPage();
+  await connectToParty(other, port);
   await other.setViewportSize(viewport);
   // Profile edits are shared across rooms. Use the smaller Arcade scene
   // in the second tab so the two renderers don't stall the profile form.
@@ -131,7 +146,7 @@ test("changing rooms and editing one preference preserve another tab's changes",
   await menu.click();
   await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
   expect(await readProfile()).toEqual({ ...saved, soundMuted: true });
-});
+}
 
 test("phone HUD and menu fit both narrow widths and walking away hides nearby labels", async ({ page }) => {
   test.setTimeout(90_000);
