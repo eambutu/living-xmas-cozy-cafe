@@ -6,7 +6,7 @@ import * as bar from "../src/content/interactables/bar-counter/layout";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { interactionTargets, orderCameraTarget, portalAccess } from "../src/core/interactions";
 import { servingTargets } from "../src/core/servingTargets";
-import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, floorRoute, followRoute, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
+import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, floorRoute, followRoute, interactablesFor, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
 import type { InteractableDefinition, PlayerState, Vec3 } from "../src/sdk/types";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
@@ -28,18 +28,44 @@ test("each shared wick belongs to one placement in its room", () => {
   }
 });
 
-test("arcade colliders leave the return mat and all six seat approaches reachable", () => {
+test("the Arcade lounge leaves both door mats, every seat and all four game aisles reachable", () => {
   const arcade = ALL_ROOMS.find((room) => room.slug === "arcade")!;
-  const layout = buildFloor(arcade, []);
+  const games = interactablesFor(ALL_INTERACTABLES, arcade, new Set());
+  const layout = buildFloor(arcade, games);
   expect(canStand(arcade.spawnPosition, layout)).toBe(true);
-  expect(doorwayArrival(arcade, "tavern", layout)?.position).toEqual([-7.6 + 0.9, 0, -1.75]);
-  expect(canStand([1, 0, -5.1], layout)).toBe(false);
-  expect(canStand([1, 0, -4.5], layout)).toBe(true);
-  expect(layout.seats).toHaveLength(6);
+  const portals = portalAccess(layout, arcade.spawnPosition, arcade.portals!, ALL_ROOMS);
+  for (const [room, x] of [["tavern", -6.7], ["beach", 6.7]] as const) {
+    const door = arcade.portals!.find(portal => portal.targetRoomSlug === room)!;
+    const mat = doorwayArrival(arcade, room, layout)!.position;
+    expect(mat[0]).toBeCloseTo(x);
+    expect(mat[2]).toBeCloseTo(-1.75);
+    expect(floorRoute(arcade.spawnPosition, mat, layout)).not.toBeNull();
+    expect(doorwayApproach(mat, door, layout)).not.toBeNull();
+  }
+  for (const slug of ["arcade-breakout", "arcade-cocoa", "arcade-sleigh", "arcade-lantern"]) {
+    const { position: [x, , z] } = games.find(game => game.slug === slug)!;
+    const position: Vec3 = [x, 0, z + 1.2];
+    expect(canStand([x, 0, z + 0.6], layout)).toBe(false);
+    expect(floorRoute(arcade.spawnPosition, position, layout), slug).not.toBeNull();
+    const player: PlayerState = {
+      id: "pip", name: "Pip", role: null, position, rotationY: 0,
+      color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+    };
+    const { primary } = interactionTargets(player, {}, layout, portals, games, false, {}, false, undefined, false);
+    expect(primary).toMatchObject({ kind: "object", id: slug });
+  }
+  expect(layout.seats.filter(seat => seat.id.startsWith("beanbag-"))).toHaveLength(3);
+  expect(layout.seats).toHaveLength(9);
   for (const seat of layout.seats) {
     expect(seat.lookTarget).toBeDefined();
     expect(canStand([seat.x, 0, seat.z], layout)).toBe(false);
-    expect(seatRoute(arcade.spawnPosition, seat, layout), seat.id).not.toBeNull();
+    const route = seatRoute(arcade.spawnPosition, seat, layout);
+    expect(route, seat.id).not.toBeNull();
+    if (seat.id.startsWith("beanbag-")) {
+      const approach = route![0] ?? arcade.spawnPosition;
+      expect(canStand(approach, layout)).toBe(true);
+      expect(findSeat(approach, layout)?.id).toBe(seat.id);
+    }
   }
 });
 
@@ -70,6 +96,29 @@ test("Seaside seating is solid and reachable without fencing off the court or Ar
   expect(doorwayArrival(beach, "arcade", layout)?.position).toEqual([-8.9, 0, -1.75]);
   expect(doorwayApproach(spawn, portal, layout)).not.toBeNull();
 });
+
+for (const state of ["absent", "active", "disabled"]) {
+  test(`the Arcade has one claw model and matching collider with the plugin ${state}`, () => {
+    const room = ALL_ROOMS.find(room => room.slug === "arcade")!;
+    const claw: InteractableDefinition = {
+      slug: "arcade-claw", title: "Claw", roomSlug: room.slug, position: [6.1, 0, -5],
+      Component: () => null,
+      colliders: [{ x: 0, z: 0, width: 1.62, depth: 1.32, rotationY: -Math.PI / 5 }],
+    };
+    const disabled = new Set(state === "disabled" ? [claw.slug] : []);
+    const active = interactablesFor(state === "absent" ? [] : [claw], room, disabled);
+    const layout = buildFloor(room, active);
+    const models = [...active.map(item => item.Component), ...layout.fallbacks.map(([, item]) => item.Component)];
+    expect(models).toEqual([state === "active" ? claw.Component : room.interactableFallbacks![claw.slug].Component]);
+    const footprint = layout.obstacles.filter(shape => shape.x === 6.1 && shape.z === -5);
+    expect(footprint).toHaveLength(1);
+    expect(footprint[0].halfWidth).toBeCloseTo(state === "active" ? 0.81 : 0.61);
+    expect(footprint[0].halfDepth).toBeCloseTo(state === "active" ? 0.66 : 0.56);
+    expect(footprint[0].sin).toBeCloseTo(Math.sin(-Math.PI / 5));
+    expect(canStand(claw.position, layout)).toBe(false);
+    expect(floorRoute(room.spawnPosition, [5.25, 0, -3.85], layout)).not.toBeNull();
+  });
+}
 
 test("the barista can reach both stations without stepping off duty", () => {
   const start: Vec3 = [bar.position[0] + bar.workstation.x, 0, bar.position[2] + bar.workstation.z];

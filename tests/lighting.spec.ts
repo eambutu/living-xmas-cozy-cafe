@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { AmbientLight, Mesh, MeshBasicMaterial, PointLight, ShaderMaterial } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { clickPoint, connectToParty, haloOpacity, hoverPoint, observeWorld, waitForParty } from "./world";
 
 test.use({ viewport: { width: 960, height: 540 } });
@@ -17,6 +18,40 @@ async function enterArcade(page: Page, position: number[]) {
   await page.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
+
+async function expectClaw(page: Page, active: boolean) {
+  const models = await page.evaluate(() => {
+    const names: string[] = [];
+    window.cafeScene.traverseVisible(object => {
+      if (object.name === "fallback:arcade-claw" || object.name === "interactable:arcade-claw") {
+        names.push(object.name);
+      }
+    });
+    return names;
+  });
+  expect(models).toEqual([active ? "interactable:arcade-claw" : "fallback:arcade-claw"]);
+}
+
+test("the Arcade beanbags support sit and stand while the claw plugin is disabled", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["arcade-claw"] } }));
+  const room = ALL_ROOMS.find(room => room.slug === "arcade")!;
+  await enterArcade(page, room.spawnPosition);
+  await expectClaw(page, false);
+  const stand = page.getByRole("button", { name: /Stand up/ });
+  for (const { x, z, height } of room.seats!.filter(seat => seat.id.startsWith("beanbag-"))) {
+    await clickPoint(page, [x, height, z]);
+    await expect(stand).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(([x, z]) => {
+      const pos = window.cafeScene.getObjectByName("local-player")!.position;
+      return Math.hypot(pos.x - x, pos.z - z) < 0.05;
+    }, [x, z]);
+    await stand.click();
+    await expect(stand).toBeHidden();
+    await page.waitForFunction(() => Math.abs(window.cafeCamera.rotation.x + 0.395) < 0.001);
+  }
+});
 
 test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute preference", async ({ page }) => {
   test.setTimeout(90_000);
@@ -36,6 +71,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
     Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value });
   }, time);
   await enterArcade(page, [-0.2, 0, -4.55]);
+  await expectClaw(page, ALL_INTERACTABLES.some(item => item.slug === "arcade-claw"));
   const primary = page.getByRole("button", { name: "Play Starlight Sleigh" });
   const secondary = page.getByRole("button", { name: "Play Cocoa Catch" });
   const cameraX = await page.evaluate(() => window.cafeCamera.position.x);
@@ -147,15 +183,21 @@ test("the Arcade wall switch dims the default fill and custom lamps for late gue
     const lamps = scene.getObjectsByProperty("type", "PointLight") as PointLight[];
     return [fill.intensity, ...lamps.map((lamp) => lamp.intensity)];
   });
+  const garland = () => page.evaluate(() => {
+    const haze = window.cafeScene.getObjectByName("pendant-haze") as Mesh;
+    return (haze.material as MeshBasicMaterial).opacity;
+  });
   try {
     await connectToParty(page, worker.port);
     await enterArcade(page, [-6.58, 0, -0.2]);
     const toggle = page.locator('[data-target="light-switch"]');
     await expect(toggle).toHaveAttribute("aria-keyshortcuts", "E");
     await expect.poll(() => levels(page)).toEqual([0.55, 8.8, 9.2]);
+    expect(await garland()).toBeGreaterThan(0);
     await page.keyboard.press("e");
     await expect(toggle).toHaveAccessibleName("Turn on overhead lights");
     await expect.poll(() => levels(page), { timeout: 15_000 }).toEqual([0.3, 0, 0]);
+    expect(await garland()).toBe(0);
     await page.screenshot({ path: "smoke-screenshots/arcade-dim.png" });
     const peer = await context.newPage();
     await connectToParty(peer, worker.port);

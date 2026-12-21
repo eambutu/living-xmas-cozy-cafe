@@ -120,6 +120,30 @@ export function createWarmPlasterBrickTexture(): THREE.CanvasTexture {
   });
 }
 
+export function createRunnerTexture(): THREE.CanvasTexture {
+  return paintCanvas(1024, 192, c => {
+    c.fillStyle = "#294250";
+    c.fillRect(0, 0, 1024, 192);
+    for (const inset of [6, 18]) {
+      c.strokeStyle = inset === 6 ? "#d6a060" : "#73958c";
+      c.lineWidth = 4;
+      c.strokeRect(inset, inset, 1024 - 2 * inset, 192 - 2 * inset);
+    }
+    for (let i = 0; i < 31; i++) {
+      c.save();
+      c.translate(32 + 32 * i, 96);
+      c.rotate(Math.PI / 4);
+      c.fillStyle = i % 2 ? "#daa05a" : "#627e80";
+      c.fillRect(-4, -4, 8, 8);
+      if (i % 4 === 3) {
+        c.strokeStyle = "#86afa0";
+        c.strokeRect(-14, -14, 28, 28);
+      }
+      c.restore();
+    }
+  });
+}
+
 export function createArcadeRugTexture(): THREE.CanvasTexture {
   return paintCanvas(512, 384, (c) => {
     const sand = "#f7deb4";
