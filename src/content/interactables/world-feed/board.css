@@ -163,16 +163,6 @@
 }
 .factory-cards .menu-aside { text-align: center; padding: 18px 0; }
 
-/* Keep the pipeline visible while browsing a long column of recent PRs. */
-@container (width >= 940px) {
-  .factory-lanes:has(section:nth-child(5)) .factory-cards {
-    max-height: max(240px, 100dvh - 498px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-    padding: 0 2px 4px;
-  }
-}
-
 @container (width < 940px) {
   .factory-lanes { grid-template-columns: 1fr; gap: 18px; }
   .factory-stages { gap: 5px; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
