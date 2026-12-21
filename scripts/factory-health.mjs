@@ -985,7 +985,7 @@ export async function sweepIssues(
     if (!hasIssueLabel(issue, "status:in-progress")) continue;
     if (openPrIssueRefs.has(issue.number)) continue;
 
-    const deps = extractRepoIssueRefs(issue.body, repo, dependsRe, { includeUrls: true });
+    const deps = extractRepoIssueRefs(issue.body, repo, dependsRe);
     if ([...deps].some((d) => d !== issue.number && openIssueNumbers.has(d))) continue;
 
     if (!Number.isFinite(updatedMs) || now - updatedMs < staleMs) continue;
