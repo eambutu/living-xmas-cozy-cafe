@@ -12,6 +12,8 @@ export const REGRESSION_LABEL = "needs-regression-check";
 
 const DEFAULT_LOOKBACK_COMMITS = 25;
 const DEFAULT_LOOKBACK_DAYS = 14;
+const TRUSTED_ISSUE_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const TRUSTED_ISSUE_BOTS = new Set(["devin-ai-integration[bot]", "github-actions[bot]"]);
 
 const IGNORED_FILES = new Set([
   "src/generated-content.ts",
@@ -466,15 +468,24 @@ async function githubRequest(path, token, { method = "GET", body } = {}) {
   return response.json();
 }
 
+export function isTrustedIssueCreator(issueData) {
+  if (!issueData || typeof issueData !== "object") return false;
+  const assoc = typeof issueData.author_association === "string" ? issueData.author_association.toUpperCase() : "";
+  if (TRUSTED_ISSUE_ASSOCIATIONS.has(assoc)) return true;
+  const login = typeof issueData.user?.login === "string" ? issueData.user.login.toLowerCase() : "";
+  return TRUSTED_ISSUE_BOTS.has(login);
+}
+
 async function enrichPrMetaFromGitHub(prMeta, repository, token) {
   if (!token || !repository || !prMeta.linkedIssues?.length) return prMeta;
   const contributors = new Set(prMeta.contributors ?? []);
-  if (prMeta.requesterHandle) contributors.add(prMeta.requesterHandle);
   for (const issueNumber of prMeta.linkedIssues.slice(0, 2)) {
     try {
       const issueData = await githubRequest(`repos/${repository}/issues/${issueNumber}`, token);
-      const handle = parseRequesterHandleFromIssueBody(issueData?.body || "");
-      if (handle) contributors.add(handle);
+      if (isTrustedIssueCreator(issueData)) {
+        const handle = parseRequesterHandleFromIssueBody(issueData?.body || "");
+        if (handle) contributors.add(handle);
+      }
       const issueAuthor = issueData?.user?.login;
       if (typeof issueAuthor === "string" && !isBotLogin(issueAuthor) && PUBLIC_HANDLE_RE.test(issueAuthor)) {
         contributors.add(issueAuthor);
@@ -516,8 +527,10 @@ async function enrichHitFromGitHub(hit, repository, token) {
   for (const issueNumber of Array.from(linkedIssues).slice(0, 3)) {
     try {
       const issueData = await githubRequest(`repos/${repository}/issues/${issueNumber}`, token);
-      const handle = parseRequesterHandleFromIssueBody(issueData?.body || "");
-      if (handle) contributors.add(handle);
+      if (isTrustedIssueCreator(issueData)) {
+        const handle = parseRequesterHandleFromIssueBody(issueData?.body || "");
+        if (handle) contributors.add(handle);
+      }
       const issueAuthor = issueData?.user?.login;
       if (typeof issueAuthor === "string" && !isBotLogin(issueAuthor) && PUBLIC_HANDLE_RE.test(issueAuthor)) {
         contributors.add(issueAuthor);
@@ -653,7 +666,7 @@ async function main() {
     author: args.prAuthor,
     title: args.prTitle,
     linkedIssues: prLinkedIssues,
-    requesterHandle: parseRequesterHandleFromIssueBody(prBody),
+    requesterHandle: null,
     contributors: [],
   };
 

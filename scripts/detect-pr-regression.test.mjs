@@ -6,6 +6,7 @@ import {
   detectRegressions,
   formatRegressionComment,
   isSameContributorWork,
+  isTrustedIssueCreator,
   parseLinkedIssues,
   parsePrNumberFromSubject,
   parseRequesterHandleFromIssueBody,
@@ -208,4 +209,11 @@ test("helpers extract linked issues, PR numbers, and requester GitHub handles", 
     parseRequesterHandleFromIssueBody("Requested by: Guest · tavern · 83aa6d9f"),
     null,
   );
+});
+
+test("isTrustedIssueCreator rejects editable public issues from untrusted users", () => {
+  assert.equal(isTrustedIssueCreator({ author_association: "OWNER", user: { login: "eambutu" } }), true);
+  assert.equal(isTrustedIssueCreator({ author_association: "NONE", user: { login: "devin-ai-integration[bot]" } }), true);
+  assert.equal(isTrustedIssueCreator({ author_association: "NONE", user: { login: "random-attacker" } }), false);
+  assert.equal(isTrustedIssueCreator({ author_association: "CONTRIBUTOR", user: { login: "public-user" } }), false);
 });
