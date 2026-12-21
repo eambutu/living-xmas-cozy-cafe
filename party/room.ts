@@ -6,7 +6,6 @@ import {
   type WSMessage,
 } from "partyserver";
 import {
-  createDispatcher,
   createRoomTraffic,
   heartbeat,
   withinFrameLimit,
@@ -15,15 +14,7 @@ import {
   type RoomState,
   type WelcomeDraft,
 } from "./dispatch";
-import { createActivitiesHandler } from "./handlers/activities";
-import { createCandlesHandler } from "./handlers/candles";
-import { createChatHandler } from "./handlers/chat";
-import { createEmotesHook } from "./handlers/emotes";
-import { createHearthHandler } from "./handlers/hearth";
-import { createMovementHandler } from "./handlers/movement";
-import { createNamespaceHandler } from "./handlers/namespace";
-import { createPresenceHandler } from "./handlers/presence";
-import { createServingsHandler } from "./handlers/servings";
+import { createRoomDispatcher } from "./handlers";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
@@ -41,28 +32,6 @@ export interface Env {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
   WorldServer: DurableObjectNamespace<WorldServer>;
   CONNECTION_TIMEOUT_MS?: string;
-}
-
-function createRoomDispatcher() {
-  const servings = createServingsHandler();
-  const candles = createCandlesHandler();
-  const activities = createActivitiesHandler({ servings, candles });
-  const movement = createMovementHandler({ servings, activities });
-  const presence = createPresenceHandler({ servings, movement });
-  const namespace = createNamespaceHandler();
-  namespace.registerNamespaceEventHook(createEmotesHook());
-  namespace.registerNamespaceEventHook(servings.createOrderServedHook());
-  namespace.registerNamespaceStateHook(servings.createBaristaStateHook());
-  return createDispatcher([
-    presence,
-    movement,
-    createChatHandler(),
-    servings,
-    activities,
-    createHearthHandler(),
-    candles,
-    namespace,
-  ]);
 }
 
 export class CozyRoomServer extends Server<Env> {

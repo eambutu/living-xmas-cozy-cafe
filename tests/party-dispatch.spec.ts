@@ -13,15 +13,9 @@ import {
   type WorldContext,
   type WorldState,
 } from "../party/dispatch";
-import { createActivitiesHandler } from "../party/handlers/activities";
-import { createCandlesHandler } from "../party/handlers/candles";
-import { createChatHandler } from "../party/handlers/chat";
+import { createRoomDispatcher } from "../party/handlers";
 import { createEmotesHook } from "../party/handlers/emotes";
-import { createHearthHandler } from "../party/handlers/hearth";
-import { createMovementHandler } from "../party/handlers/movement";
 import { createNamespaceHandler } from "../party/handlers/namespace";
-import { createPresenceHandler } from "../party/handlers/presence";
-import { createServingsHandler } from "../party/handlers/servings";
 import { validateStickerBody } from "../party/handlers/stickers";
 import { createDmHandler } from "../party/handlers/world/dm";
 import { createFollowHandler } from "../party/handlers/world/follow";
@@ -442,30 +436,9 @@ test("namespace handler enforces shared rate limit before emote cooldown and del
   expect(broadcasts.length).toBe(beforeProtected);
 });
 
-test("CozyRoomServer handlers wire through createDispatcher without conflicts and handle core messages", async () => {
+test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts and handles core messages", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("tavern");
-  const servings = createServingsHandler();
-  const candles = createCandlesHandler();
-  const activities = createActivitiesHandler({ servings, candles });
-  const movement = createMovementHandler({ servings, activities });
-  const presence = createPresenceHandler({ servings, movement });
-  const chat = createChatHandler();
-  const hearth = createHearthHandler();
-  const namespace = createNamespaceHandler();
-  namespace.registerNamespaceEventHook(createEmotesHook());
-  namespace.registerNamespaceEventHook(servings.createOrderServedHook());
-  namespace.registerNamespaceStateHook(servings.createBaristaStateHook());
-
-  const dispatcher = createDispatcher([
-    presence,
-    movement,
-    chat,
-    servings,
-    activities,
-    hearth,
-    candles,
-    namespace,
-  ]);
+  const dispatcher = createRoomDispatcher();
 
   const expectedTypes: ClientMessage["type"][] = [
     "ping",
@@ -520,10 +493,24 @@ test("CozyRoomServer handlers wire through createDispatcher without conflicts an
   await dispatcher.dispatch(ctx, alice.conn, { type: "stoke" });
   expect(alice.sent.at(-1)).toMatchObject({ type: "hearth_stoked", byYou: true });
 
+  await dispatcher.dispatch(ctx, alice.conn, {
+    type: "ns_event",
+    namespace: EMOTE_NAMESPACE,
+    event: EMOTE_EVENT,
+    payload: "wave",
+  });
+  expect(broadcasts.some((b) => b.msg.type === "chat" && b.msg.message.kind === "action")).toBe(true);
+
   await dispatcher.dispatch(ctx, alice.conn, { type: "candle", action: { kind: "take" } });
-  expect(candles.isHolder("alice")).toBe(true);
-  expect(candles.nextAlarmAt?.()).toBeGreaterThan(Date.now());
+  const candleHandler = dispatcher.get("candle")!;
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "ns_state_updated",
+    namespace: "tavern",
+    key: "candles",
+    value: { holder: "alice" },
+  });
+  expect(candleHandler.nextAlarmAt?.()).toBeGreaterThan(Date.now());
 
   for (const h of dispatcher.handlers) h.onClose?.(ctx, "alice", 1000);
-  expect(candles.isHolder("alice")).toBe(false);
+  expect(candleHandler.nextAlarmAt?.()).toBeUndefined();
 });
