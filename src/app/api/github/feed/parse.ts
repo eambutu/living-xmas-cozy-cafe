@@ -63,9 +63,8 @@ export function isTrustedActor(row: Record<string, unknown>): boolean {
 
 const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start)\s*-->|\[vc\]:\s*#/;
 
-export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
-  if (typeof body !== "string") return "";
-  const stripped = body
+function stripQuestionMarkdown(body: string): string {
+  return body
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
@@ -76,12 +75,28 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
     .replace(/<[^>]+>/g, " ")
     .replace(/^\s*(?:>+|#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
     .replace(/[*_`~]/g, "");
-  const normalized = clean(stripped, limit + 1);
-  if (!normalized || unsafeVisitorText(normalized)) return "";
+}
+
+function unsafeQuestionText(text: string): boolean {
+  if (unsafeVisitorText(text)) return true;
+  const folded = fold(text.replace(/\p{Cf}/gu, ""));
+  const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
+  const spelled = words.replace(/\b(\w) (?=\w\b)/g, "$1");
+  return [folded, words, spelled].some(value => requesterSpam.test(value));
+}
+
+function truncateSnippet(normalized: string, limit: number): string {
   const chars = Array.from(normalized);
   if (chars.length <= limit) return normalized;
   const trimmed = chars.slice(0, limit).join("").replace(/\S*$/, "").trimEnd();
   return (trimmed || chars.slice(0, limit - 1).join("")) + "…";
+}
+
+export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
+  if (typeof body !== "string") return "";
+  const full = clean(stripQuestionMarkdown(body), 2000);
+  if (!full || unsafeQuestionText(full)) return "";
+  return truncateSnippet(full, limit);
 }
 
 export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
@@ -95,23 +110,29 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     candidates.push({ row: entry, time });
   }
   candidates.sort((a, b) => b.time - a.time);
+  let fallback: AttentionQuestion | undefined;
   for (const { row, time } of candidates) {
     if (typeof row.body !== "string" || automatedBoilerplate.test(row.body)) continue;
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
-    const snippet = sanitizeQuestionSnippet(row.body, 160);
-    if (!snippet) continue;
-    if (requireQuestionMark && !snippet.includes("?")) continue;
+    const full = clean(stripQuestionMarkdown(row.body), 2000);
+    if (!full || unsafeQuestionText(full)) continue;
+    const hasQuestion = full.includes("?");
+    if (requireQuestionMark) {
+      if (!hasQuestion) return undefined;
+    }
     const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
     const url = rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
-    return {
+    const question: AttentionQuestion = {
       author,
-      snippet,
+      snippet: truncateSnippet(full, 160),
       updatedAt: new Date(time).toISOString(),
       ...(url ? { url } : {}),
     };
+    if (hasQuestion) return question;
+    fallback ??= question;
   }
-  return undefined;
+  return fallback;
 }
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {

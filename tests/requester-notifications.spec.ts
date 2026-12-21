@@ -43,6 +43,7 @@ test("trusted-actor comment filtering rejects untrusted users, boilerplate, and 
     "Which room should this go in?",
   );
   expect(sanitizeQuestionSnippet("Check https://evil.example/phish for details?")).toBe("");
+  expect(sanitizeQuestionSnippet("Subscribe now for crypto trading tips?")).toBe("");
 
   const question = parseTrustedQuestion(
     [
@@ -75,6 +76,61 @@ test("trusted-actor comment filtering rejects untrusted users, boilerplate, and 
     snippet: "Should the cocoa flight sit on the bar counter or the fireplace table?",
     updatedAt: "2026-12-21T11:00:00.000Z",
   });
+
+  // Long clarifications whose question mark falls past 160 chars still notify on unlabeled issues.
+  const longClarification = parseTrustedQuestion(
+    [
+      {
+        author_association: "OWNER",
+        user: { login: "eambutu", type: "User" },
+        body: "We reviewed your cozy cocoa flight idea and checked both the Tavern bar counter and the upstairs lounge tables to make sure nothing blocks the seating flow. Which room should this go in?",
+        updated_at: "2026-12-21T11:15:00Z",
+      },
+    ],
+    true,
+  );
+  expect(longClarification?.author).toBe("eambutu");
+  expect(longClarification?.snippet.endsWith("…")).toBe(true);
+
+  // A newer non-question maintainer confirmation resolves an older question on unlabeled issues.
+  const resolvedClarification = parseTrustedQuestion(
+    [
+      {
+        author_association: "OWNER",
+        user: { login: "eambutu", type: "User" },
+        body: "Which room should this go in?",
+        updated_at: "2026-12-21T11:00:00Z",
+      },
+      {
+        author_association: "OWNER",
+        user: { login: "eambutu", type: "User" },
+        body: "Got it, queuing this for the Tavern bar now.",
+        updated_at: "2026-12-21T11:20:00Z",
+      },
+    ],
+    true,
+  );
+  expect(resolvedClarification).toBeUndefined();
+
+  // On labeled issues, a newer status reply does not replace an older clarification question.
+  const labeledWithStatusReply = parseTrustedQuestion(
+    [
+      {
+        author_association: "OWNER",
+        user: { login: "eambutu", type: "User" },
+        body: "Which mugs should be included?",
+        updated_at: "2026-12-21T11:00:00Z",
+      },
+      {
+        author_association: "COLLABORATOR",
+        user: { login: "helper", type: "User" },
+        body: "Still waiting on guest input before building.",
+        updated_at: "2026-12-21T11:30:00Z",
+      },
+    ],
+    false,
+  );
+  expect(labeledWithStatusReply?.snippet).toBe("Which mugs should be included?");
 
   const nonQuestion = parseTrustedQuestion(
     [
