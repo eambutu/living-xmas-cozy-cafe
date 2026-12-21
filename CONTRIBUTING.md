@@ -74,13 +74,11 @@ Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex.
 
 ---
 
-## Independent review
+## Review & Merge Policy
 
-The [approval policy](./APPROVAL_POLICY.md) applies to every author.
-Authorized client changes with focused specs, test maintenance and new
-architecture notes can also qualify for an independent automated approval.
-Protected changes require human review. Review eligibility does not grant
-permission to edit locked files or enable automatic merging.
+See [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md):
+- **In-repo factory PRs** auto-merge via `merge-train.yml` once exact-head CI Guardrails (`build-and-smoke`) and `Devin Review` succeed — no human signoff is required.
+- **External fork PRs** require maintainer approval (`@eambutu`) in addition to passing CI and `Devin Review`.
 
 ## Rules for Community Content Auto-Approval
 

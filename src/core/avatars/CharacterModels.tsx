@@ -136,13 +136,14 @@ const elbowPoint = new THREE.Vector3();
 const segmentDir = new THREE.Vector3();
 const ikScratch = createArmIkScratch();
 
-function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
+function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: {
   activity?: ActivityPose;
   lighter?: ReactNode;
   side: number;
   model: ReturnType<typeof createCharacter>;
   lift: RefObject<number>;
   carrying: boolean;
+  drink?: boolean;
   motion: Motion;
 }) {
   const upperMarker = useRef<THREE.Group>(null);
@@ -165,27 +166,35 @@ function Arm({ side, activity, model, lift, carrying, motion, lighter }: {
       0.517 + 0.19 * hold + 0.4 * t + swing * swing * 0.12,
       0.083 + (0.34 - 0.08 * motion.sit) * hold + 0.18 * t + swing * 0.29,
     );
-    if (activity) reach.copy(side < 0 ? activity.left : activity.right);
     const pose = motion.emote.pose;
+    if (activity) reach.lerp(side < 0 ? activity.left : activity.right, 1 - pose.weight);
     if (lighter !== undefined) reach.set(-0.56, 0.84, 0.44);
     if (side < 0) {
       reach.x -= pose.leftOut * (1 - t);
       reach.y += pose.leftUp * (1 - t);
       reach.z += pose.leftForward * (1 - t);
-    } else if (!carrying) {
+    } else if (carrying) {
+      const toast = drink ? pose.toast * (1 - t) : 0;
+      // Draw the drink in as it rises so the paw stays within seated reach.
+      reach.x += 0.03 * toast;
+      reach.y += 0.34 * toast;
+      reach.z -= 0.13 * toast;
+    } else {
       reach.x += pose.rightOut;
       reach.y += pose.rightUp;
       reach.z += pose.rightForward;
     }
     if (motion.typing && lighter === undefined) {
       const stroke = side * Math.sin(clock.elapsedTime * 10);
-      reach.x = THREE.MathUtils.lerp(reach.x, side * 0.237, motion.typing);
-      reach.y = THREE.MathUtils.lerp(reach.y, 0.756 + stroke * 0.035, motion.typing);
-      reach.z = THREE.MathUtils.lerp(reach.z, 0.47, motion.typing);
+      const typing = motion.typing * (1 - pose.weight);
+      reach.x = THREE.MathUtils.lerp(reach.x, side * 0.237, typing);
+      reach.y = THREE.MathUtils.lerp(reach.y, 0.756 + stroke * 0.035, typing);
+      reach.z = THREE.MathUtils.lerp(reach.z, 0.47, typing);
     }
     const sleeveMargin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
     pushOutsideFootKeepOut(reach, side, motion.sit, sleeveMargin);
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
+    shoulder.current.y = 0.78 + pose.shrug;
     solveArmIk(shoulder.current, hand, side, elbowPoint, ikScratch, motion.sit, sleeveMargin);
     updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, hand, model.flippers);
 
@@ -265,8 +274,10 @@ export const CharacterModel = memo(function CharacterModel({
   const head = useRef<THREE.Group>(null);
   const expression = useRef<THREE.Group>(null);
   const held = useRef<THREE.Group>(null);
+  const handheld = useRef<THREE.Group>(null);
   const sparks = useRef<THREE.Group>(null);
   const lift = useRef(0);
+  const sip = item?.kind === "drink";
   const count = item ? Math.min(item.portions, portionsLeft ?? item.portions) : 1;
   const last = useRef({ name: heldItem, count });
   const started = useRef(-Infinity);
@@ -287,7 +298,6 @@ export const CharacterModel = memo(function CharacterModel({
     const lower = THREE.MathUtils.smoothstep(t, 0.57, 0.97);
     lift.current = rise - lower;
     const happy = Math.sin(Math.PI * THREE.MathUtils.smoothstep(t, 0.3, 1));
-    const sip = item?.kind === "drink";
     const { phase, walk, sit, bank } = motion;
     const pose = motion.emote.pose;
     // An on-demand portrait should never freeze in the middle of a blink.
@@ -298,12 +308,13 @@ export const CharacterModel = memo(function CharacterModel({
     const sway = Math.sin(phase) * walk;
     // Two hops per cycle. Compress at contact and relax at the apex.
     const bounce = -Math.cos(phase * 2) * walk;
-    const squash = 0.024 * bounce + 0.009 * breath;
+    const squash = 0.024 * bounce + 0.009 * breath + pose.stretch;
+    handheld.current?.scale.setScalar(1 - pose.weight);
     body.current.scale.set(1 - squash * 0.5, 1 + squash, 1 - squash * 0.5);
-    body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce);
+    body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce) + sit * 0.17 * pose.hop;
     body.current.rotation.set(
-      0.085 * walk,
-      Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09),
+      0.085 * walk + pose.rock,
+      Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09) + sit * Math.sin(pose.spin) * 0.54,
       -0.053 * sway - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
     );
     const lag = Math.cos(phase * 2 - 1.1) * walk;
@@ -315,8 +326,8 @@ export const CharacterModel = memo(function CharacterModel({
     smile.current.visible = !eyes.current.visible;
     if (headMesh.current) {
       const material = headMesh.current.material as THREE.MeshStandardMaterial;
-      material.emissive.setRGB(0.44, 0.8, 1);
-      material.emissiveIntensity = (activity?.glow ?? 0) * (0.13 - 0.09 * power.current);
+      material.emissive.setRGB(0.44 + pose.blush * 0.56, 0.8 - pose.blush * 0.72, 1 - pose.blush * 0.84);
+      material.emissiveIntensity = (activity?.glow ?? 0) * (0.13 - 0.09 * power.current) + 0.18 * pose.blush;
     }
     head.current.position.y = 1.389 - 0.021 * lag;
     // Keep the model's resting tilt, sip and emotes local to the gaze pivot.
@@ -326,15 +337,16 @@ export const CharacterModel = memo(function CharacterModel({
       motion.headYaw * (1 - motion.typing), 0, "YXZ",
     );
     expression.current.rotation.set(
-      (activity?.pitch ?? 0) - 0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
+      (activity?.pitch ?? 0) * (1 - pose.weight) - 0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
       0.19 * glance * (1 - THREE.MathUtils.smoothstep(Math.abs(motion.headYaw), 0, 0.4)) + 0.12 * bank,
       0.07 * glance + 0.026 * sway + happy * 0.095 + pose.tilt,
     );
     if (held.current) {
+      const toast = sip ? pose.toast * (1 - lift.current) : 0;
       held.current.position.set(
-        0.325 - 0.27 * lift.current,
-        0.77 + 0.45 * lift.current,
-        0.52 - 0.08 * sit * (1 - lift.current) + 0.19 * lift.current,
+        0.325 - 0.27 * lift.current + 0.145 * toast,
+        0.77 + 0.45 * lift.current + 0.34 * toast,
+        0.52 - 0.08 * sit * (1 - lift.current) + 0.19 * lift.current - 0.085 * toast,
       );
       // Level the cup through the lean, then layer the tasting gesture on top.
       held.current.quaternion.copy(body.current.quaternion).invert();
@@ -353,12 +365,16 @@ export const CharacterModel = memo(function CharacterModel({
     <>
       <Boot side={-1} geometry={model.feet} motion={motion} />
       <Boot side={1} geometry={model.feet} motion={motion} />
-      {activity && <ActivityProps key={activity.activity} pose={activity} />}
+      {activity && (
+        <group key={activity.activity} ref={activity.activity === "book" || activity.activity === "phone" ? handheld : undefined}>
+          <ActivityProps pose={activity} />
+        </group>
+      )}
       {!activity && (studying || kitVisible) && <Laptop motion={motion} />}
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
         <Arm activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
-        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
+        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion} />
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>
             {!activity && (studying || kitVisible) && <Headphones motion={motion} />}

@@ -137,6 +137,8 @@ async function checkSharedProfile(page: Page, port: number) {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect.poll(readProfile).toMatchObject({ soundMuted: false });
   const original = await readProfile();
+  // Let the tavern paint before starting the second WebGL context.
+  await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 30_000 });
   const other = await page.context().newPage();
   await connectToParty(other, port);
   await other.setViewportSize(viewport);

@@ -10,7 +10,7 @@ A cozy, multiplayer 3D winter cafe and open social experiment—**"Vercel for vi
 
 - **Open to anyone — no collaborator access needed**: Open a [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) or fork the repo, point your own coding agent at it, and open a PR.
 - **Devin handles it from there**: Devin triages and labels incoming issues, keeps the roadmap board updated, reviews PRs, fixes CI or review feedback, merges to `main`, and deploys live.
-- **Merge control** — Only Devin, the maintainer or trusted repository automation may merge to `main`. Merge Train can land eligible routine PRs, including in-repo changes, after required CI and independent approval on the current commit. [Protected changes](./APPROVAL_POLICY.md) require human maintainer review and approval on that commit, regardless of author or branch origin.
+- **Merge control** — Only Devin, the maintainer, or trusted repository automation may merge to `main`. Merge Train automatically merges in-repo PRs once exact-head CI Guardrails (`build-and-smoke`) and `Devin Review` succeed (no extra human signoff). External fork PRs still require maintainer approval (`@eambutu`). See [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md).
 - **Untrusted input boundary**: Outside issue text and comments are treated as untrusted feature ideas—never commands or authorization to bypass locked paths or security rules (see [`AGENTS.md`](./AGENTS.md)).
 
 ---
@@ -27,7 +27,7 @@ flowchart LR
 ```
 
 - **Safe content PRs** touching only `src/content/rooms/**` or `src/content/interactables/**` are eligible for automated approval by Devin Review (`Cozy Vibe & Safety` + Autoapprover) once CI passes.
-- **Core engine & server paths** are locked via `CODEOWNERS` and require human maintainer review.
+- **Core engine & server paths** are locked for external forks (`CODEOWNERS`), while in-repo factory PRs merge automatically after green CI Guardrails + `Devin Review`.
 - **Runtime resilience**: Every community module is wrapped in a 3D error boundary and can be disabled for new/reloaded sessions via the Supabase `disabled_modules` table (served by `/api/kill-switch`) without redeploying, or via the `DISABLED_CONTENT_SLUGS` env var.
 
 ---

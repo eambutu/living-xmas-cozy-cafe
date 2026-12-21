@@ -42,6 +42,26 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const CONNECTION_TIMEOUT_MS = 150_000;
 export const PROP_COOLDOWN_MS = 800;
 
+// Transient namespace events. Only the ID travels over the wire.
+export const EMOTE_NAMESPACE = "cafe-avatars";
+export const EMOTE_EVENT = "emote";
+export const EMOTE_COOLDOWN_MS = 600;
+export const EMOTE_CHAT_COOLDOWN_MS = 5000;
+export const emoteIds = ["wave", "cheer", "dance", "spin", "yawn", "heart", "party", "laugh", "clap"] as const;
+export type EmoteId = typeof emoteIds[number];
+
+export const emoteChatActions: Partial<Record<EmoteId, string>> = {
+  wave: "waves",
+  cheer: "cheers",
+  yawn: "yawns",
+  laugh: "laughs",
+  clap: "claps",
+};
+
+export function isEmote(value: unknown): value is EmoteId {
+  return emoteIds.some(id => id === value);
+}
+
 const consoleCommands = [
   "status", "agents", "ship", "coffee", "cozy", "credits", "sudo coffee", "meow", "git blame",
 ] as const;
@@ -111,6 +131,7 @@ export type SpatialChatMessage = MessageBody & {
   timestamp: number;
   mentions?: { start: number; end: number }[];
   mentionedIds?: string[];
+  kind?: "action";
 };
 
 // The world socket spans room changes. Only the room-local playerId changes

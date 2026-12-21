@@ -6,6 +6,11 @@ on:
     paths:
       - "party/**"
       - "wrangler.toml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "src/core/avatars/catalog.ts"
+      - "src/core/avatars/emotes.ts"
+      - "src/core/avatars/outfits.ts"
       - "src/content/**"
       - "scripts/generate-content-registry.mjs"
   schedule:

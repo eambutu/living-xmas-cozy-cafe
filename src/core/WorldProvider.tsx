@@ -41,7 +41,7 @@ import { interactionTargets, portalAccess, type RoomProp, type Target } from "./
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
 import type { CozySound } from "./soundEffects";
-import { EMOTE_EVENT, EMOTE_NAMESPACE } from "./avatars/emotes";
+import { EMOTE_EVENT, EMOTE_NAMESPACE } from "../../party/protocol";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
@@ -130,6 +130,7 @@ export interface WorldContextValue {
   activeRoom: RoomDefinition;
   rooms: RoomDefinition[];
   roomInteractables: InteractableDefinition[];
+  ideaIntake?: InteractableDefinition;
   disabledSlugs: Set<string>;
   selfId: string;
   selfPlayer: PlayerState;
@@ -148,6 +149,7 @@ export interface WorldContextValue {
   setSoundMuted: (muted: boolean) => void;
   notifications: ReturnType<typeof useBrowserNotifications>["notifications"];
   playSfx: (sound: CozySound) => void;
+  stopEmoteSound: (senderId: string) => void;
   candleTimes: Record<string, number>;
   roomState: Record<string, Record<string, unknown>>;
   activeInteractableSlug: string | null;
@@ -440,6 +442,11 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     setSelection(selection);
     setInteraction(slug);
   }, []);
+  // Idea Drop is a tab-local sheet, not tied to a room. Keep its single
+  // submission and receipt mounted when a trip commits.
+  const closeRoomOverlay = useCallback(() => {
+    setInteraction(slug => slug === "idea-intake" ? slug : null);
+  }, []);
   const [activePortalPrompt, setActivePortalPrompt] =
     useState<PortalDefinition | null>(null);
 
@@ -530,12 +537,28 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       sinceLanding: (age - LANDING_MS) / 1000,
     };
   }, [hearth]);
+  const subscribeNamespaceEvent = useCallback(
+    (namespace: string, event: string, handler: EventHandler) => {
+      const key = `${namespace}:${event}`;
+      let set = eventListenersRef.current.get(key);
+      if (!set) {
+        set = new Set();
+        eventListenersRef.current.set(key, set);
+      }
+      set.add(handler);
+      return () => {
+        set?.delete(handler);
+      };
+    },
+    [],
+  );
   const sounds = useTavernAudio({
     roomSlug: room?.slug, seats: floor.seats, fireplace: fireplace ? room?.hearth?.position : undefined,
     counter: roomInteractables.find(item => item.slug === sharedCounter)?.position,
-    hearth, soundMuted, selfPlayer, others, tasting, consumables,
+    hearth, soundMuted, selfPlayer, others, tasting, consumables, subscribeNamespaceEvent,
   });
   const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
+  const stopEmoteSound = useCallback((senderId: string) => sounds.current?.stopEmote(senderId), [sounds]);
 
   const slideCoaster = useCallback((slide: Parameters<typeof applySlide>[0], remote = false) => {
     const motion = applySlide(slide);
@@ -545,7 +568,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [applySlide, localPlayer, sounds]);
 
   const workspaceFull = !!selfPlayer.seatId && !selfPlayer.heldItem &&
-    !prepareActivity(settings, selfPlayer, "laptop");
+    !prepareActivity(settings, selfPlayer, "journal");
   const setActivity = useCallback((activity: Activity | null) => {
     const player = localPlayer.current;
     const seatId = player.seatId;
@@ -680,7 +703,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       snapshot?.roomSlug === destination.slug ? { snapshot, floor: layout } : undefined);
     setRoom(destination);
     setOthers({});
-    setActiveInteractableSlug(null);
+    closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
     setRawChat([]);
@@ -690,7 +713,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     resetSettings();
     setConnected(false);
     return arrival;
-  }, [allInteractables, disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
+  }, [allInteractables, disabledSlugs, resetRoom, resetSettings, closeRoomOverlay]);
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
   useEffect(() => {
@@ -935,9 +958,11 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
           const listener = localPlayer.current;
           const speaker = present.get(message.senderId)?.position ?? message.position;
-          if (welcomed && message.senderId !== listener.id) {
+          const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
+          if (message.kind === "action" && message.senderId !== listener.id && !audible) break;
+          if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
-            else if (chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
+            else if (audible) {
               sounds.current?.play("chat");
               const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
               const snippet = Array.from(content.replace(/\s+/g, " ").trim());
@@ -1088,22 +1113,6 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     [selfId, sendSocket, localPlayer],
   );
 
-  const subscribeNamespaceEvent = useCallback(
-    (namespace: string, event: string, handler: EventHandler) => {
-      const key = `${namespace}:${event}`;
-      let set = eventListenersRef.current.get(key);
-      if (!set) {
-        set = new Set();
-        eventListenersRef.current.set(key, set);
-      }
-      set.add(handler);
-      return () => {
-        set?.delete(handler);
-      };
-    },
-    [],
-  );
-
   const commitPassage = useCallback(
     ({ from, to }: Passage) => {
       if (room !== from || !rooms.includes(to) || pending.current) return false;
@@ -1167,22 +1176,22 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       cancel(true);
       if (localPlayer.current.seatId) stand();
     }
-    setActiveInteractableSlug(null);
+    closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
     autoWalk.current = { playerId, roomSlug, expires: performance.now() + ROOM_JOIN_TIMEOUT_MS, replanAt: 0 };
-  }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, setActiveInteractableSlug, stopFollowing]);
+  }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, closeRoomOverlay, stopFollowing]);
 
   const followGuest = useCallback((guest: WorldGuest) => {
     if (guest.id === (directory.selfId ?? selfId)) return;
     autoWalk.current = null;
-    setActiveInteractableSlug(null);
+    closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
     followingIdRef.current = guest.id;
     setFollowingId(guest.id);
     setDirectoryFollowing(guest.id);
-  }, [directory.selfId, selfId, setActiveInteractableSlug, setDirectoryFollowing]);
+  }, [directory.selfId, selfId, closeRoomOverlay, setDirectoryFollowing]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -1205,7 +1214,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const latestBubbleByPlayer = useMemo(() => {
     const map: Record<string, SpatialChatEntry> = {};
     for (const entry of spatialChat) {
-      if (nowTick - entry.timestamp < 8000) {
+      if (entry.kind !== "action" && nowTick - entry.timestamp < 8000) {
         map[entry.senderId] = entry;
       }
     }
@@ -1361,6 +1370,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     activeRoom,
     rooms,
     roomInteractables,
+    ideaIntake: allInteractables.find(item => item.slug === "idea-intake" && !disabledSlugs.has(item.slug)),
     disabledSlugs,
     selfId,
     selfPlayer,
@@ -1379,11 +1389,12 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     setSoundMuted,
     notifications,
     playSfx,
+    stopEmoteSound,
     roomState,
     candleTimes,
     activeInteractableSlug,
-    overlaySection,
-    overlayStationId,
+    overlaySection: activeInteractableSlug ? overlaySection : undefined,
+    overlayStationId: activeInteractableSlug ? overlayStationId : undefined,
     panelOnLeft: selfPlayer.position[0] > (floor.bounds.minX + floor.bounds.maxX) / 2,
     setActiveInteractableSlug,
     activePortalPrompt,

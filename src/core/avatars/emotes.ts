@@ -1,26 +1,21 @@
-// Shared with the room worker. Only the id travels over the wire.
-export const EMOTE_NAMESPACE = "cafe-avatars";
-export const EMOTE_EVENT = "emote";
-export const EMOTE_COOLDOWN_MS = 600;
+import type { EmoteId } from "../../../party/protocol";
 
-export const emotes = {
+export const emotes: Record<EmoteId, { label: string; duration: number }> = {
   wave: { label: "Wave", duration: 2100 },
   cheer: { label: "Cheer", duration: 1800 },
   dance: { label: "Dance", duration: 3400 },
   spin: { label: "Spin", duration: 1500 },
   yawn: { label: "Yawn", duration: 3200 },
+  heart: { label: "Heart", duration: 2600 },
+  party: { label: "Party", duration: 2300 },
+  laugh: { label: "Laugh", duration: 2400 },
+  clap: { label: "Clap", duration: 1800 },
 };
-
-export type EmoteId = keyof typeof emotes;
-export const emoteIds = Object.keys(emotes) as EmoteId[];
-
-export function isEmote(value: unknown): value is EmoteId {
-  return typeof value === "string" && Object.hasOwn(emotes, value);
-}
 
 const rest = {
   leftUp: 0, leftOut: 0, rightUp: 0, rightOut: 0, leftForward: 0, rightForward: 0,
-  tilt: 0, nod: 0, lean: 0, tap: 0, hop: 0, spin: 0, spring: 0, smile: 0,
+  tilt: 0, nod: 0, lean: 0, rock: 0, shrug: 0, tap: 0, hop: 0, spin: 0, spring: 0, smile: 0,
+  weight: 0, stretch: 0, toast: 0, blush: 0,
 };
 type Pose = typeof rest;
 const channels = Object.keys(rest) as (keyof Pose)[];
@@ -35,55 +30,119 @@ function ease(t: number) {
 // same reach unless the gesture calls for a lead paw.
 function poseAt(pose: Pose, id: EmoteId, t: number) {
   const weight = ease(t / 0.17) * ease((1 - t) / 0.2);
+  pose.weight = weight;
   switch (id) {
     case "wave": {
-      const wave = Math.sin(turn * 3 * t);
-      pose.leftOut = (0.35 + 0.16 * wave) * weight;
-      pose.leftUp = (0.79 - 0.08 * wave) * weight;
-      pose.leftForward = 0.32 * weight;
-      pose.tilt = -0.21 * weight;
-      pose.lean = 0.045 * weight;
+      const wave = Math.sin(turn * 4 * t);
+      const bounce = Math.sin(turn * t) ** 2 * weight;
+      pose.leftOut = (0.31 + 0.24 * wave) * weight;
+      pose.leftUp = (0.95 - 0.17 * wave) * weight;
+      pose.leftForward = 0.4 * weight;
+      pose.rightOut = 0.26 * weight;
+      pose.rightUp = 0.32 * bounce;
+      pose.tilt = (-0.26 + 0.08 * wave) * weight;
+      pose.lean = (0.12 + 0.065 * wave) * weight;
+      pose.hop = 0.15 * bounce;
+      pose.spring = wave * weight;
+      pose.stretch = 0.055 * bounce;
+      pose.smile = bounce;
       break;
     }
     case "cheer": {
       const hop = Math.sin(Math.PI * ease((t % 0.5) * 2));
-      pose.hop = 0.32 * hop;
-      pose.leftUp = pose.rightUp = (0.58 + 0.29 * hop) * weight;
-      pose.leftOut = pose.rightOut = 0.37 * weight;
-      pose.leftForward = pose.rightForward = 0.24 * weight;
-      pose.nod = -0.13 * hop;
+      pose.hop = 0.46 * hop;
+      pose.leftUp = pose.rightUp = (0.64 + 0.42 * hop) * weight;
+      pose.leftOut = pose.rightOut = (0.5 - 0.24 * hop) * weight;
+      pose.leftForward = pose.rightForward = 0.32 * weight;
+      pose.nod = -0.23 * hop;
+      pose.toast = (0.56 + 0.44 * hop) * weight;
+      pose.stretch = (0.16 * hop - 0.085) * weight;
       pose.spring = Math.sin(turn * 5 * t) * weight;
       pose.smile = weight;
       break;
     }
     case "dance": {
       const beat = Math.sin(turn * 3 * t);
-      pose.lean = 0.16 * beat * weight;
-      pose.tilt = 0.13 * Math.sin(turn * 3 * t - 0.7) * weight;
-      pose.leftUp = (0.36 - 0.27 * beat) * weight;
-      pose.rightUp = (0.36 + 0.27 * beat) * weight;
-      pose.leftOut = pose.rightOut = 0.24 * weight;
-      pose.leftForward = pose.rightForward = 0.25 * weight;
+      pose.lean = 0.23 * beat * weight;
+      pose.tilt = 0.21 * Math.sin(turn * 3 * t - 0.7) * weight;
+      pose.leftUp = (0.53 - 0.48 * beat) * weight;
+      pose.rightUp = (0.53 + 0.48 * beat) * weight;
+      pose.leftOut = pose.rightOut = 0.35 * weight;
+      pose.leftForward = pose.rightForward = 0.3 * weight;
+      pose.spin = turn * ease((t - 0.46) / 0.36);
+      pose.stretch = (beat * beat - 0.5) * 0.14 * weight;
+      pose.hop = 0.18 * beat * beat * weight;
+      pose.smile = beat * beat * weight;
       pose.tap = beat * weight;
       pose.spring = beat * weight;
       break;
     }
     case "spin":
-      pose.spin = turn * ease(t);
-      pose.hop = 0.27 * Math.sin(Math.PI * ease(t));
-      pose.leftUp = pose.rightUp = 0.34 * weight;
-      pose.leftOut = pose.rightOut = 0.43 * weight;
-      pose.tilt = 0.14 * weight;
+    case "party": {
+      const party = id === "party";
+      const whirl = ease(party ? (t - 0.09) / 0.49 : t);
+      const jump = Math.sin(Math.PI * whirl);
+      pose.spin = turn * whirl;
+      pose.hop = (party ? 0.62 : 0.45) * jump;
+      pose.leftUp = pose.rightUp = (party ? 0.73 + 0.32 * jump : 0.33 + 0.37 * jump) * weight;
+      pose.leftOut = pose.rightOut = (party ? 0.36 : 0.58) * weight;
+      pose.tilt = 0.22 * weight;
+      pose.lean = 0.12 * Math.sin(turn * whirl);
+      pose.spring = Math.sin(turn * 3 * t) * weight;
+      pose.stretch = (0.15 * jump - 0.065) * weight;
       pose.smile = weight;
       break;
+    }
     case "yawn": {
       const stretch = ease(t / 0.43) * ease((1 - t) / 0.32);
-      pose.leftUp = pose.rightUp = 0.95 * stretch;
-      pose.leftOut = pose.rightOut = 0.34 * stretch;
+      pose.leftUp = pose.rightUp = 1.13 * stretch;
+      pose.leftOut = pose.rightOut = 0.23 * stretch;
       pose.leftForward = pose.rightForward = 0.26 * stretch;
-      pose.nod = -0.29 * stretch;
-      pose.tilt = 0.26 * Math.sin(Math.PI * t) * weight;
-      pose.smile = stretch;
+      pose.nod = -0.35 * stretch + 0.55 * ease((t - 0.58) / 0.23) * weight;
+      pose.tilt = 0.35 * Math.sin(Math.PI * t) * weight;
+      pose.lean = -0.13 * stretch;
+      pose.stretch = 0.14 * stretch - 0.055 * weight;
+      pose.smile = weight;
+      break;
+    }
+    case "heart": {
+      const bloom = Math.sin(turn * t) ** 2 * weight;
+      pose.leftOut = pose.rightOut = -0.31 * weight + 0.29 * bloom;
+      pose.leftForward = pose.rightForward = 0.59 * weight;
+      pose.leftUp = pose.rightUp = 0.47 * weight + 0.26 * bloom;
+      pose.tilt = 0.29 * Math.sin(turn * t) * weight;
+      pose.hop = 0.21 * bloom;
+      pose.stretch = 0.11 * bloom - 0.046 * weight;
+      pose.blush = pose.smile = weight;
+      break;
+    }
+    case "laugh": {
+      const chuckle = Math.sin(turn * 5 * t);
+      const pulse = 0.5 - 0.5 * Math.cos(turn * 5 * t);
+      pose.nod = (-0.42 + 0.14 * chuckle) * weight;
+      pose.rock = (-0.18 + 0.06 * pulse) * weight;
+      pose.shrug = 0.08 * pulse * weight;
+      pose.lean = 0.11 * Math.sin(turn * 2.5 * t) * weight;
+      pose.tilt = 0.16 * Math.sin(turn * 2.5 * t - 0.4) * weight;
+      pose.leftOut = pose.rightOut = (-0.18 + 0.06 * pulse) * weight;
+      pose.leftForward = pose.rightForward = 0.5 * weight;
+      pose.leftUp = pose.rightUp = (0.34 + 0.2 * pulse) * weight;
+      pose.hop = 0.09 * pulse * weight;
+      pose.stretch = (0.09 * pulse - 0.045) * weight;
+      pose.spring = chuckle * weight;
+      pose.smile = weight;
+      pose.blush = 0.85 * weight;
+      break;
+    }
+    case "clap": {
+      const clap = (0.5 - 0.5 * Math.cos(turn * 5 * t)) * weight;
+      // Bring the paws together close to the chest, within the shorter seated reach.
+      pose.leftOut = pose.rightOut = 0.16 * weight - 0.55 * clap;
+      pose.leftForward = pose.rightForward = 0.24 * weight + 0.04 * clap;
+      pose.leftUp = pose.rightUp = 0.32 * weight + 0.05 * clap;
+      pose.nod = 0.15 * clap;
+      pose.stretch = 0.06 * weight - 0.11 * clap;
+      pose.smile = weight;
       break;
     }
   }
@@ -96,10 +155,16 @@ export class EmoteMotion {
   private readonly previous = { ...rest };
   private id: EmoteId | null = null;
   private start = -Infinity;
+  progress = 0;
+
+  get active() {
+    return this.id;
+  }
 
   play(id: EmoteId | null, now: number) {
     this.id = id;
     this.start = now;
+    this.progress = 0;
     for (let i = 0; i < channels.length; i++) {
       const key = channels[i];
       this.previous[key] = this.pose[key];
@@ -114,7 +179,8 @@ export class EmoteMotion {
     const fade = 1 - ease(elapsed / 220);
     for (let i = 0; i < channels.length; i++) this.pose[channels[i]] = 0;
     if (this.id && elapsed < emotes[this.id].duration) {
-      poseAt(this.pose, this.id, elapsed / emotes[this.id].duration);
+      this.progress = elapsed / emotes[this.id].duration;
+      poseAt(this.pose, this.id, this.progress);
     } else if (!fade) {
       this.start = -Infinity;
       this.id = null;

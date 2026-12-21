@@ -1,4 +1,4 @@
-import { repoUrl, repository, type Change, type RoadmapItem } from "@/sdk/worldFeed";
+import { repoUrl, repository, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -92,11 +92,52 @@ export function parsePull(row: unknown): Change[] {
     && row.head.repo.full_name.toLowerCase() === repository.toLowerCase();
   const triaged = item.labels.some(label => triagedLabel(label.toLowerCase()));
   if (!item.merged && !trusted && !sameRepo && !triaged) return [];
+  if (item.state === "open") item.draft = row.draft === true;
   const linkedIssues = parseLinkedIssues(row.body, item.number);
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
+// Only CI Guardrails for this PR and this exact head can indicate readiness.
+// GitHub returns newest runs first; never fall through a cancellation to older green CI.
+export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts"> {
+  if (!record(row) || !record(row.head) || typeof row.head.sha !== "string" || !row.head.sha) {
+    return { checks: "unknown" };
+  }
+  const { sha, repo, ref } = row.head;
+  const current = record(detail) && detail.number === row.number && record(detail.head) && detail.head.sha === sha;
+  if (record(detail) && !current) return { checks: "unknown" };
+  const conflicts = current && detail.mergeable === false;
+  // As in factory health, an unassociated fork run needs a unique matching
+  // source branch and must have started during this PR's lifetime.
+  const unique = record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
+    !rows.some(other => record(other) && other.number !== row.number &&
+      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
+      other.head.ref === ref && other.head.sha === sha);
+  const run: unknown = record(runs) && Array.isArray(runs.workflow_runs) && runs.workflow_runs.find((r: unknown) => {
+    if (!record(r) || r.head_sha !== sha || !Array.isArray(r.pull_requests)) return false;
+    if (r.pull_requests.length) return r.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
+    return unique && record(repo) && record(r.head_repository) && r.head_repository.id === repo.id &&
+      r.head_branch === ref && typeof r.created_at === "string" && typeof row.created_at === "string" &&
+      Date.parse(r.created_at) >= Date.parse(row.created_at);
+  });
+  if (record(run) && typeof run.updated_at === "string") {
+    const age = Date.now() - Date.parse(run.updated_at);
+    if (age >= 0 && age < 24 * 60 * 60_000) {
+      if (run.status === "completed") {
+        // A closed sibling may be outside the pull window. Never infer green.
+        if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length &&
+            current && detail.mergeable === true) return { conflicts, checks: "passed" };
+        if (run.conclusion === "failure" || run.conclusion === "timed_out") return { conflicts, checks: "failed" };
+      } else if (["queued", "in_progress", "waiting", "pending", "requested"].includes(String(run.status))) {
+        return { conflicts, checks: "running" };
+      }
+    }
+  }
+  return { conflicts, checks: "unknown" };
+}
+
 const groups = new Map<string, RoadmapItem["area"]>([
+  ["area:factory", "Factory"], ["area:ci", "Factory"],
   ["area:rooms", "Rooms"], ["area:social", "Social"],
   ["area:cozy-gameplay", "Cozy Gameplay"], ["area:infra-security", "Infra & Security"],
 ]);
@@ -142,4 +183,26 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     }
   }
   return [{ ...item, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+}
+
+export function parseHealth(row: unknown): WorldFeed["health"] {
+  if (!record(row) || row.title !== "Factory health" || row.state !== "open" || "pull_request" in row ||
+      !record(row.user) || row.user.login !== "github-actions[bot]" || typeof row.body !== "string") return;
+  const json = row.body.match(/<!-- factory-health:start -->\s*```json\s+([\s\S]*?)```\s*<!-- factory-health:end -->/)?.[1];
+  if (!json) return;
+  const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 1e7;
+  try {
+    const data = JSON.parse(json);
+    const age = Date.now() - Date.parse(data.generatedAt);
+    if (!(age >= 0 && age <= 3_600_000)) return;
+    const short = data.windows["2h"];
+    const queueMinutes = short.queueMinutes.p50;
+    const mergesPerHour = short.mergesPerHour;
+    const redMinutes = data.main.redMinutes;
+    if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
+      return { queueMinutes, mergesPerHour, redMinutes };
+    }
+  } catch {
+    return;
+  }
 }

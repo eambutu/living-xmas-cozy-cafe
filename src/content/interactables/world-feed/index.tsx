@@ -6,7 +6,7 @@ import {
   areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, paint, repoUrl, usePainting, useWorldFeed, useCozySfx,
   type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
-import { factory, feedSource, stages, type Feed, type Stage } from "./factory";
+import { factory, feedSource, pullStage, stages, type Feed, type Stage } from "./factory";
 import "./board.css";
 
 // Share the guest's view between the DOM and Fiber roots.
@@ -29,16 +29,13 @@ const descriptions: Record<Stage, string> = {
   Intake: "Awaiting AI triage",
   Blocked: "Waiting on dependencies",
   Queued: "Ready for an agent",
-  "In Progress": "Issues marked in progress",
-  "In Review": "Open pull requests",
+  Building: "Work underway or in draft",
+  "In CI": "Checks queued or running",
+  "Needs Fix": "Failed checks or merge conflicts",
+  "Checks unknown": "Missing or outdated results",
+  "Ready / In Review": "Checks passed · awaiting review or merge",
   Shipped: "Merged pull requests",
 };
-
-function visibleStages(tab: typeof selected) {
-  if (tab === "Roadmap") return stages.slice(0, 4);
-  if (tab === "PRs") return stages.slice(4);
-  return stages;
-}
 
 function Card({ item, dependencies, linkedPulls, sampleIssues }: {
   item: Change | RoadmapItem;
@@ -68,7 +65,7 @@ function Card({ item, dependencies, linkedPulls, sampleIssues }: {
         <div className="mt-2 flex flex-wrap gap-1">
           {prs.map(pr => (
             <a key={pr.number} data-link="pr" href={pr.url} target="_blank" rel="noopener noreferrer">
-              PR #{pr.number} ↗
+              PR #{pr.number} · {pr.merged ? "Shipped" : pullStage(pr)} ↗
             </a>
           ))}
           {item.dependsOn.map(id => {
@@ -97,12 +94,12 @@ function Card({ item, dependencies, linkedPulls, sampleIssues }: {
 
 function FeedOverlay({ onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
-  const { lanes, dependencies, linkedPulls } = factory(feed);
   const tab = useTab();
+  const { lanes, dependencies, linkedPulls } = factory(feed, tab);
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const latest = feed.pulls[0];
-  const shown = focus ? [focus] : visibleStages(tab);
+  const shown = focus ? [focus] : stages;
   const closed = feed.issues.filter(item => item.state === "closed" && (!area || item.area === area));
   function ticket(item: Change | RoadmapItem) {
     return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} sampleIssues={feed.sampleIssues} />;
@@ -130,14 +127,13 @@ function FeedOverlay({ onClose }: InteractableOverlayProps) {
         {stages.map(stage => (
           <button key={stage} data-stage={stage} aria-pressed={focus === stage} onClick={() => {
             setFocus(focus === stage ? undefined : stage);
-            setArea(undefined);
           }}>
             <b>{lanes[stage].length}</b>
             <span>{stage}</span>
           </button>
         ))}
       </div>
-      {tab === "Roadmap" && !focus && (
+      {tab === "Roadmap" && (
         <div className="factory-areas" role="group" aria-label="Filter roadmap by area">
           {areas.filter(name => feed.issues.some(item => item.area === name)).map(name => (
             <h3 key={name}>
@@ -178,10 +174,10 @@ const tabX = 852;
 const tabWidth = 276;
 
 function display(feed: Feed, tab: typeof selected, page: number) {
-  const { lanes, dependencies } = factory(feed);
+  const { lanes, dependencies } = factory(feed, tab);
   // Show one entry per active stage first. Guests with reduced motion
   // stay on this first page, even when the intake lane has many items.
-  const items = visibleStages(tab).flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
+  const items = stages.flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
     .sort((a, b) => a.index - b.index);
   const start = page * 3 % Math.max(1, items.length);
   const texture = paint(width, height, c => {
@@ -212,10 +208,12 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.fillText(name, x + tabWidth / 2 - 6, 96);
     });
     c.textAlign = "left";
-    c.font = "bold 36px monospace";
+    c.font = "bold 30px sans-serif";
     stages.forEach((stage, index) => {
-      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#c6acff", "#79ffe5"][index];
-      c.fillText(lanes[stage].length + " " + stage, 58 + index * 272, 189, 252);
+      const column = (width - 110) / stages.length;
+      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#b1d6ff", "#ffae9a", "#ffda83", "#c6acff", "#79ffe5"][index];
+      const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks unknown" ? "Unknown" : stage;
+      c.fillText(lanes[stage].length + " " + label, 58 + index * column, 189, column - 12);
     });
     if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);
     for (let i = 0; i < Math.min(3, items.length); i++) {

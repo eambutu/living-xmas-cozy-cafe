@@ -1,7 +1,8 @@
 import type { Change, RoadmapItem, useWorldFeed } from "@sdk";
 
 export type Feed = ReturnType<typeof useWorldFeed>;
-export const stages = ["Intake", "Blocked", "Queued", "In Progress", "In Review", "Shipped"] as const;
+const active = ["Needs Fix", "In CI", "Checks unknown", "Building", "Ready / In Review"] as const;
+export const stages = ["Intake", "Blocked", "Queued", "Building", "In CI", "Needs Fix", "Checks unknown", "Ready / In Review", "Shipped"] as const;
 export type Stage = typeof stages[number];
 
 export function feedSource(feed: Feed) {
@@ -11,9 +12,18 @@ export function feedSource(feed: Feed) {
   return "GitHub live";
 }
 
-export function factory(feed: Feed) {
+export function pullStage(pull: Change): typeof active[number] {
+  if (pull.draft) return "Building";
+  if (pull.conflicts || pull.checks === "failed") return "Needs Fix";
+  if (pull.checks === "running") return "In CI";
+  if (pull.checks === "passed") return "Ready / In Review";
+  return "Checks unknown";
+}
+
+export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" = "All") {
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
-    Intake: [], Blocked: [], Queued: [], "In Progress": [], "In Review": [], Shipped: [],
+    Intake: [], Blocked: [], Queued: [], Building: [], "In CI": [], "Needs Fix": [],
+    "Checks unknown": [], "Ready / In Review": [], Shipped: [],
   };
   // A missing issue may be outside the SDK's recent window. Keep it distinct
   // from a confirmed open prerequisite and never match sample IDs to live PRs.
@@ -23,8 +33,6 @@ export function factory(feed: Feed) {
   }
   const linkedPulls = new Map<number, Change[]>();
   for (const pull of feed.pulls) {
-    if (pull.merged) lanes.Shipped.push(pull);
-    else if (pull.state === "open") lanes["In Review"].push(pull);
     // Archived PRs are real merges. Only the sample roadmap uses fictional IDs.
     if (!feed.sampleIssues) {
       dependencies.set(pull.number, pull.merged ? "done" : "waiting");
@@ -37,13 +45,31 @@ export function factory(feed: Feed) {
       }
     }
   }
+  let hasHolds = false;
+  const represented = new Set<number>();
   for (const issue of feed.issues) {
-    if (issue.state === "closed") continue;
+    if (issue.state === "closed" || tab === "PRs") continue;
     const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
+    if (blocked) hasHolds = true;
+    const open = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
+    if (open.length) {
+      // One roadmap card per task. Surface failures before ongoing or ready work.
+      const states = open.map(pullStage);
+      const stage = active.find(name => states.includes(name))!;
+      lanes[stage].push(issue);
+      open.forEach(pr => represented.add(pr.number));
+      continue;
+    }
     if (issue.status === "intake") lanes.Intake.push(issue);
     else if (blocked) lanes.Blocked.push(issue);
-    else if (issue.status === "In Progress") lanes["In Progress"].push(issue);
+    else if (issue.status === "In Progress") lanes.Building.push(issue);
     else lanes.Queued.push(issue);
   }
-  return { lanes, dependencies, linkedPulls };
+  if (tab !== "Roadmap") {
+    for (const pull of feed.pulls) {
+      if (pull.merged) lanes.Shipped.push(pull);
+      else if (pull.state === "open" && !represented.has(pull.number)) lanes[pullStage(pull)].push(pull);
+    }
+  }
+  return { lanes, dependencies, linkedPulls, hasHolds };
 }

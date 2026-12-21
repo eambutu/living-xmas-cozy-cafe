@@ -145,13 +145,17 @@ function withinReach(player: PlayerState, slot: string) {
   return Math.hypot(x - place.x, z - place.z) <= reach;
 }
 
-export function needsWorkspace(activity?: Activity | null) {
-  return activity === "laptop" || activity === "journal";
+// The window ledge and low tea table have center coasters but are beyond
+// seated typing reach. Keep this in sync with the room geometry in activities.spec.
+const lapSeats = new Set([...surfaces.windowSeats.map((_, i) => "window-" + i), "tea-left", "tea-right"]);
+
+export function needsWorkspace(activity: Activity | null | undefined, seatId: string | null | undefined) {
+  return activity === "journal" || (activity === "laptop" && !(seatId && lapSeats.has(seatId)));
 }
 
 export function occupiedWorkspace(slot: string, players: Iterable<PlayerState>) {
   for (const player of players) {
-    if (player.seatId === slot && needsWorkspace(player.activity)) return true;
+    if (player.seatId === slot && needsWorkspace(player.activity, slot)) return true;
   }
   return false;
 }
@@ -161,7 +165,7 @@ export function occupiedWorkspace(slot: string, players: Iterable<PlayerState>) 
 export function prepareActivity(settings: Settings, player: PlayerState, activity: Activity | null) {
   const from = player.seatId;
   if (!from || (activity && player.heldItem)) return;
-  if (!needsWorkspace(activity) || !Object.hasOwn(settings, from)) return { settings };
+  if (!needsWorkspace(activity, from) || !Object.hasOwn(settings, from)) return { settings };
   // Only center settings have adjacent coasters. Tray and side slots
   // cannot be reserved as a workspace, even when empty.
   const sides = sideSlots.get(from);

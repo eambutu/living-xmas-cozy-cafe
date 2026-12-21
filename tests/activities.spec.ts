@@ -2,7 +2,7 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import * as THREE from "three";
 import { unstable_dev } from "wrangler";
 import type { PlayerState } from "../party/protocol";
-import { initialSettings, leaveOrder, prepareActivity, transfer, traySlots } from "../party/servings";
+import { initialSettings, leaveOrder, occupiedWorkspace, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { ActivityPose } from "../src/core/avatars/activityPose";
 import { CoasterSlide } from "../src/core/coasterSlide";
@@ -63,9 +63,49 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
 
   for (const seat of seats) {
     if (!servingSpots[seat.id]) continue;
-    const result = prepareActivity({ ...settings, [seat.id]: dish, "east-back": null },
-      { ...player, seatId: seat.id, position: [seat.x, 0, seat.z] }, "laptop");
-    expect(servingSpots[result!.slide!.to]).toBeDefined();
+    const seated: PlayerState = { ...player, seatId: seat.id, position: [seat.x, 0, seat.z], activity: "laptop" };
+    const occupied = { ...settings, [seat.id]: dish, "east-back": null };
+    const result = prepareActivity(occupied, seated, "laptop")!;
+    const pose = new ActivityPose("laptop", seat, seat.height - 0.26, servingSpots[seat.id]);
+    const onTable = !pose.onLap;
+    expect(occupiedWorkspace(seat.id, [seated]), seat.id).toBe(onTable);
+    if (onTable) expect(servingSpots[result.slide!.to]).toBeDefined();
+    else expect(result).toEqual({ settings: occupied });
+  }
+
+  const windowSeat = seats.find((seat) => seat.id === "window-0")!;
+  const atWindow: PlayerState = { ...player, seatId: windowSeat.id, position: [windowSeat.x, 0, windowSeat.z] };
+  settings["window-gap-0"] = dish;
+  expect(prepareActivity(settings, atWindow, "laptop")).toEqual({ settings });
+  expect(prepareActivity(settings, atWindow, "journal")).toBeUndefined();
+});
+
+test("seated laptops stay within paw reach on close tables and on the lap", () => {
+  const seat = seats.find((s) => s.id === "east-left")!;
+  const floor = seat.height - 0.26;
+  const origin = servingSpots[seat.id];
+  const slide = new CoasterSlide(seat.id, "east-front", "cup", origin, servingSpots["east-front"]);
+  const table = new ActivityPose("laptop", seat, floor, origin);
+  expect(table.onLap).toBe(false);
+  expect(table.center.y + floor).toBeCloseTo(origin[1]);
+  const lap = new ActivityPose("laptop", seat, floor, undefined, slide);
+  expect(lap.onLap).toBe(true);
+  expect(lap.center.y).toBeGreaterThan(0.54);
+  for (const [x, z] of [[0, 1.3], [0.5, 0.8], [0, -0.8]]) {
+    const spot = new THREE.Vector3(x, 0, z).applyAxisAngle(new THREE.Vector3(0, 1, 0), seat.rotationY);
+    const far = new ActivityPose("laptop", seat, floor, [seat.x + spot.x, origin[1], seat.z + spot.z], slide);
+    expect(far.center).toEqual(lap.center);
+    expect(far.slide).toBeUndefined();
+  }
+  for (const pose of [table, lap]) {
+    for (let i = 0; i <= 80; i++) {
+      pose.update(i / 20);
+      if (i === 6) expect(pose.open).toBe(1);
+      for (const side of [-1, 1]) {
+        const hand = side < 0 ? pose.left : pose.right;
+        expect(hand.distanceTo(new THREE.Vector3(side * 0.3, 0.78, 0))).toBeLessThanOrEqual(LAP_REACH);
+      }
+    }
   }
 });
 
@@ -197,6 +237,9 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
   const laptop = new ActivityPose("laptop", seat, floorY, spot);
   laptop.update(0);
   laptop.update(1.5);
+  const lap = new ActivityPose("laptop", seat, floorY);
+  lap.update(0);
+  lap.update(1.5);
   const phone = new ActivityPose("phone", seat, floorY, spot);
   phone.update(0);
   phone.update(1.5);
@@ -209,6 +252,7 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
   wave.update(400, false);
 
   const poses: { name: string; sit: number; left: THREE.Vector3; right: THREE.Vector3 }[] = [
+    { name: "lap", sit: 1, left: lap.left, right: lap.right },
     { name: "laptop", sit: 1, left: laptop.left, right: laptop.right },
     { name: "phone", sit: 1, left: phone.left, right: phone.right },
     { name: "book", sit: 1, left: book.left, right: book.right },

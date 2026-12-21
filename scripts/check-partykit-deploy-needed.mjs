@@ -11,14 +11,20 @@ import { fileURLToPath } from "node:url";
 export const PARTYKIT_DEPLOY_PATHS = [
   "party/**",
   "wrangler.toml",
+  "package.json",
+  "pnpm-lock.yaml",
+  "src/core/avatars/catalog.ts",
+  "src/core/avatars/emotes.ts",
+  "src/core/avatars/outfits.ts",
   "src/content/**",
   "scripts/generate-content-registry.mjs",
 ];
 
 export const DEFAULT_DEPLOY_ENVIRONMENT = "partykit-worker";
 
-const EXACT_PATHS = new Set(["wrangler.toml", "scripts/generate-content-registry.mjs"]);
-const PREFIX_PATHS = ["party/", "src/content/"];
+const EXACT_PATHS = new Set(PARTYKIT_DEPLOY_PATHS.filter((path) => !path.endsWith("/**")));
+const PREFIX_PATHS = PARTYKIT_DEPLOY_PATHS.filter((path) => path.endsWith("/**"))
+  .map((path) => path.slice(0, -2));
 
 export function isRelevantPartykitPath(filePath) {
   if (typeof filePath !== "string") return false;

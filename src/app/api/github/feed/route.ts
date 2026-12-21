@@ -1,14 +1,14 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { parseIssue, parsePull } from "./parse";
+import { parseHealth, parseIssue, parsePull, pullChecks } from "./parse";
 import { feedCache } from "./cache";
 import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
 
-async function list(path: string, signal = AbortSignal.timeout(5000), publicPath = path) {
+async function github(path: string, signal = AbortSignal.timeout(5000), publicPath?: string) {
   const token = process.env.GITHUB_TOKEN;
   async function request(auth?: string) {
-    const url = "https://api.github.com/repos/" + repository + "/" + (auth ? path : publicPath);
+    const url = "https://api.github.com/repos/" + repository + "/" + (auth ? path : publicPath ?? path);
     return fetch(url, {
       headers: {
         Accept: "application/vnd.github+json",
@@ -21,12 +21,17 @@ async function list(path: string, signal = AbortSignal.timeout(5000), publicPath
   }
   let authenticated = !!token;
   let response = await request(token);
-  if (token && [401, 403, 429].includes(response.status)) {
+  if (token && publicPath && [401, 403, 429].includes(response.status)) {
     authenticated = false;
     response = await request();
   }
   if (!response.ok) throw new Error("Feed unavailable");
   const data: unknown = await response.json();
+  return { data, authenticated };
+}
+
+async function list(path: string, signal?: AbortSignal, publicPath?: string) {
+  const { data, authenticated } = await github(path, signal, publicPath ?? path);
   if (!Array.isArray(data)) throw new Error("Invalid list");
   return { rows: data as unknown[], authenticated };
 }
@@ -36,6 +41,7 @@ async function roadmap() {
   // both the number of requests and their combined time per cache refresh.
   const signal = AbortSignal.timeout(5000);
   const items = new Map<number, RoadmapItem>();
+  let health: WorldFeed["health"];
   let curated = 0;
   let intake = 0;
   const pageSize = 30;
@@ -46,8 +52,9 @@ async function roadmap() {
   const publicPath = path(pageSize * maxPages, 1);
   for (let page = 1; page <= maxPages; page++) {
     const result = await list(path(pageSize, page), signal, publicPath).catch(() => null);
-    if (!result) return items.size ? [...items.values()] : null;
+    if (!result) return { health, issues: items.size ? [...items.values()] : null };
     const { rows, authenticated } = result;
+    health ??= rows.map(parseHealth).find(Boolean);
     // Keep chronological order with independent budgets for tasks and ideas.
     for (const item of rows.flatMap(parseIssue)) {
       if (items.has(item.number)) continue;
@@ -62,23 +69,38 @@ async function roadmap() {
     }
     if (!authenticated || rows.length < pageSize || (curated >= pageSize && intake >= pageSize)) break;
   }
-  return [...items.values()];
+  return { health, issues: [...items.values()] };
+}
+
+async function pullWindow() {
+  const signal = AbortSignal.timeout(5000);
+  const { rows, authenticated } = await list("pulls?state=all&per_page=50&sort=updated&direction=desc", signal);
+  const parsed = rows.flatMap(row => parsePull(row).map(item => ({ item, row })));
+  const open = parsed.filter(({ item }) => item.state === "open");
+  const merged = parsed.filter(({ item }) => item.merged);
+  // Share one workflow window. Mergeability is only available on individual
+  // pulls; bound that fan-out and keep the feed usable if enrichment fails.
+  const read = (path: string) => github(path, signal).then(result => result.data).catch(() => null);
+  const active = open.filter(({ item }) => !item.draft);
+  // Keep the public quota for the two lists, including on token failures.
+  if (authenticated && active.length) {
+    const runs = read("actions/workflows/ci-guardrails.yml/runs?event=pull_request&per_page=50");
+    await Promise.all(active.map(async ({ item, row }, index) => {
+      const detail = index < 12 ? await read("pulls/" + item.number) : null;
+      Object.assign(item, pullChecks(row, await runs, detail, rows));
+    }));
+  }
+  return [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
+    .map(({ item }) => item).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 async function load(): Promise<WorldFeed> {
-  const [pulls, issues] = await Promise.all([
-    // Fetch a wider window, since untriaged PRs from the public are skipped,
-    // and keep all eligible open PRs so recent merges cannot crowd them out.
-    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => {
-      const parsed = rows.flatMap(parsePull);
-      const open = parsed.filter(pr => pr.state === "open");
-      const merged = parsed.filter(pr => pr.merged);
-      return [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    }).catch(() => null),
+  const [pulls, { issues, health }] = await Promise.all([
+    pullWindow().catch(() => null),
     roadmap(),
   ]);
   return {
+    health,
     pulls: pulls?.length ? pulls : sampleFeed.pulls,
     issues: issues ?? sampleFeed.issues,
     samplePulls: !pulls?.length,

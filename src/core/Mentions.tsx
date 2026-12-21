@@ -25,6 +25,17 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
   return <>{parts}{text.slice(cursor)}</>;
 }
 
+export function triageDraft(value: string) {
+  // Formatting can appear inside a pasted command or be its only separator.
+  let text = value.replace(/^[\s\p{Cf}]+/u, "");
+  for (const letter of "/triage") {
+    text = text.replace(/^\p{Cf}+/u, "");
+    if (text[0]?.toLowerCase() !== letter) return;
+    text = text.slice(1);
+  }
+  if (!text || /^[\s\p{Cf}]/u.test(text)) return text.replace(/\p{Cf}/gu, "").trim();
+}
+
 export function ChatField({ field, value, onChange, onFocus }: {
   field: RefObject<HTMLInputElement | null>;
   value: string;
@@ -41,7 +52,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const exact = guests.some((guest) => foldName(guest.name) === query);
   const suffix = value.slice(caret).trimStart();
   const matches = [];
-  if (at >= 0) {
+  if (at >= 0 && triageDraft(value) === undefined) {
     for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
       if (guest.id === selfId || !foldName(guest.name).startsWith(query)) continue;
       const token = "@" + guest.name;
@@ -106,9 +117,36 @@ export function ChatField({ field, value, onChange, onFocus }: {
         onFocus={onFocus}
         onBlur={() => setCaret(0)}
         value={value}
+        onPaste={(event) => {
+          // A single-line input can discard the only separator after /triage.
+          const pasted = event.clipboardData.getData("text/plain");
+          if (!/[\r\n]/.test(pasted)) return;
+          const input = event.currentTarget;
+          const start = input.selectionStart ?? value.length;
+          const insertion = pasted.replace(/[\r\n]+/g, " ");
+          const next = value.slice(0, start) + insertion + value.slice(input.selectionEnd ?? start);
+          if (triageDraft(next) === undefined) return;
+          event.preventDefault();
+          flushSync(() => onChange(next));
+          const end = start + insertion.length;
+          input.setSelectionRange(end, end);
+          setCaret(end);
+          setSelected(0);
+        }}
         onChange={(event) => {
+          const next = event.target.value;
+          const end = event.target.selectionStart ?? next.length;
+          // Limit the insertion, not the existing text after the caret.
+          const overflow = triageDraft(next) === undefined ? Math.max(0, next.length - 180) : 0;
+          let start = Math.max(0, end - overflow);
+          if (overflow) {
+            const prefix = next.slice(0, start).replace(/[\uD800-\uDBFF]$/, "");
+            start = prefix.length;
+            event.target.value = prefix + next.slice(end, end + 180 - start).replace(/[\uD800-\uDBFF]$/, "");
+            event.target.setSelectionRange(start, start);
+          }
           onChange(event.target.value);
-          setCaret(event.target.selectionStart ?? 0);
+          setCaret(start);
           setSelected(0);
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
@@ -131,7 +169,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
             complete(active.prefix);
           }
         }}
-        maxLength={180}
+        maxLength={512}
         placeholder="Press Enter to chat…"
         className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
       />
