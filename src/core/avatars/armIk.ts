@@ -319,8 +319,8 @@ export function createCurvedSleeveGeometry(referenceSleeve: THREE.BufferGeometry
     const b0 = (ring + 1) * RADIAL_SEGMENTS;
     for (let s = 0; s < RADIAL_SEGMENTS; s++) {
       const next = (s + 1) % RADIAL_SEGMENTS;
-      indices.push(a0 + s, b0 + s, b0 + next);
-      indices.push(a0 + s, b0 + next, a0 + next);
+      indices.push(a0 + s, b0 + next, b0 + s);
+      indices.push(a0 + s, a0 + next, b0 + next);
     }
   }
 

@@ -10,6 +10,7 @@ const brass = "#ecb458";
 const ivory = "#fff2cf";
 const ink = "#383445";
 const sage = "#7da79e";
+const penUp = new THREE.Vector3(0, 1, 0);
 
 function keyboard(m: Model) {
   m.add("cushion", "#c9d6da", [0, 0.027, 0], [0.83, 0.054, 0.51]);
@@ -157,6 +158,7 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
       detail.current.rotation.z = Math.PI * pose.turn;
     } else {
       detail.current.position.copy(pose.nib);
+      detail.current.quaternion.setFromUnitVectors(penUp, pose.penAxis);
     }
   });
   return (
@@ -184,7 +186,7 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
       {activity === "journal" && (
         <>
           <Scenery build={notebook} />
-          <group ref={detail} rotation={[0.23, 0, -0.47]}><Scenery build={fountainPen} /></group>
+          <group ref={detail}><Scenery build={fountainPen} /></group>
         </>
       )}
     </group>

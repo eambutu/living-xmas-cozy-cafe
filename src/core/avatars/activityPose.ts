@@ -22,6 +22,8 @@ export class ActivityPose {
   readonly left = new Vector3();
   readonly right = new Vector3();
   readonly nib = new Vector3();
+  readonly penAxis = new Vector3();
+  readonly origin?: Vector3;
   readonly destination?: Vector3;
   private start?: number;
   open = 0;
@@ -33,7 +35,10 @@ export class ActivityPose {
   glow = 0;
 
   constructor(readonly activity: Activity, seat: Seat, floorY: number, spot?: Vec3, readonly slide?: CoasterSlide) {
-    if (activity === "phone" || activity === "book") {
+    if (activity === "journal") {
+      // Rest the open notebook over the lap, clear of the boots and tabletop.
+      this.center = new Vector3(0, Math.max(0.56, spot ? spot[1] - floorY : 0.63), 0.59);
+    } else if (activity === "phone" || activity === "book") {
       this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, 0.49);
     } else {
       this.center = spot ? relativeTo(seat, floorY, spot) : new Vector3(0, 0.63, 0.62);
@@ -43,7 +48,12 @@ export class ActivityPose {
         this.center.x *= 0.25;
       }
     }
-    if (slide) this.destination = relativeTo(seat, floorY, slide.destination);
+    if (slide) {
+      // PlacedServing slides horizontally at the destination's height.
+      this.origin = relativeTo(seat, floorY, slide.origin);
+      this.destination = relativeTo(seat, floorY, slide.destination);
+      this.origin.y = this.destination.y;
+    }
   }
 
   update(time: number) {
@@ -51,10 +61,10 @@ export class ActivityPose {
     const elapsed = time - this.start;
     const slideTime = this.slide?.elapsed(time) ?? Infinity;
     const t = Math.min(elapsed, slideTime - 0.69);
-    if (this.slide && this.destination && t < 0) {
-      const side = Math.sign(this.destination.x - this.center.x);
+    if (this.slide && this.origin && this.destination && t < 0) {
+      const side = Math.sign(this.destination.x - this.origin.x);
       const push = side > 0 ? this.left : this.right;
-      push.lerpVectors(this.center, this.destination, this.slide.progress(time));
+      push.lerpVectors(this.origin, this.destination, this.slide.progress(time));
       push.x -= side * 0.32;
       push.y += 0.16;
       const free = side > 0 ? this.right : this.left;
@@ -98,8 +108,10 @@ export class ActivityPose {
         const line = t % 2.4;
         const stroke = smoothstep(line, 0, 2) - smoothstep(line, 2, 2.4);
         this.nib.set(0.064 + 0.211 * stroke, 0.105 + (line > 2 ? 0.046 : 0), 0.103 - 0.049 * (Math.floor(t / 2.4) % 5) + 0.023 * Math.sin(t * 23));
-        this.left.set(-0.274, 0.212, -0.084);
-        this.right.set(0.095, 0.179, 0.042).add(this.nib);
+        this.left.set(-0.274, 0.212, -0.23);
+        // The paw guides the barrel from the near edge as the nib crosses the page.
+        this.right.set(this.nib.x + 0.1, this.nib.y + 0.145, -0.24);
+        this.penAxis.subVectors(this.right, this.nib).normalize();
         this.pitch = 0.54 + this.sway;
       }
     }

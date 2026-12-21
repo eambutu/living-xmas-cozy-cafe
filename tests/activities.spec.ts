@@ -5,16 +5,19 @@ import type { PlayerState } from "../party/protocol";
 import { initialSettings, leaveOrder, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { ActivityPose } from "../src/core/avatars/activityPose";
+import { CoasterSlide } from "../src/core/coasterSlide";
 import {
   ARM_LENGTH,
   LAP_REACH,
   ARM_SLEEVE_BASE_RADIUS,
   createArmIkScratch,
+  createCurvedSleeveGeometry,
   FLIPPER_SLEEVE_BASE_RADIUS,
   footKeepOutClearance,
   pushOutsideFootKeepOut,
   sampleArmCurve,
   solveArmIk,
+  updateCurvedSleeveGeometry,
 } from "../src/core/avatars/armIk";
 import { createCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
@@ -122,6 +125,54 @@ test("arm IK curves softly forward and down for laptop and other poses without c
   checkArm(-1, new THREE.Vector3(-0.446, 0.637, 0.373), 0, 0.15);
   checkArm(1, new THREE.Vector3(0.237, 0.756, 0.47), 0, 0.2);
   checkArm(-1, new THREE.Vector3(-0.956, 1.307, 0.403), 0, 0.15);
+});
+
+test("sleeve and flipper triangles face along the outward normals", () => {
+  const shoulder = new THREE.Vector3(0.3, 0.78, 0);
+  const hand = new THREE.Vector3(0.29, 0.675, 0.385);
+  const elbow = new THREE.Vector3();
+  solveArmIk(shoulder, hand, 1, elbow, undefined, 1);
+  const geometry = createCurvedSleeveGeometry(new THREE.BufferGeometry());
+  const indices = geometry.index!;
+  const { position, normal } = geometry.attributes;
+  const face = new THREE.Triangle();
+  for (const flippers of [false, true]) {
+    updateCurvedSleeveGeometry(geometry, shoulder, elbow, hand, flippers);
+    for (let i = 0; i < indices.count; i += 3) {
+      const a = indices.getX(i);
+      face.setFromAttributeAndIndices(position, a, indices.getX(i + 1), indices.getX(i + 2));
+      const outward = new THREE.Vector3().fromBufferAttribute(normal, a);
+      expect(face.getNormal(new THREE.Vector3()).dot(outward)).toBeGreaterThan(0);
+    }
+  }
+});
+
+test("journal pen passes through the reachable paw across five lines", () => {
+  const seat = seats.find((s) => s.id === "east-left")!;
+  const pose = new ActivityPose("journal", seat, seat.height - 0.26, servingSpots[seat.id]);
+  const shoulder = new THREE.Vector3(0.3, 0.78, 0);
+  for (let i = 0; i < 120; i++) {
+    pose.update(i / 10);
+    const grip = pose.right.clone().sub(pose.center).sub(pose.nib);
+    expect(grip.length()).toBeLessThan(0.498);
+    expect(grip.normalize().dot(pose.penAxis)).toBeCloseTo(1);
+    expect(pose.right.distanceTo(shoulder)).toBeLessThanOrEqual(LAP_REACH);
+  }
+});
+
+test("coaster push follows the serving path before the laptop opens", () => {
+  const seat = seats.find((s) => s.id === "east-left")!;
+  const origin = servingSpots[seat.id];
+  const destination = servingSpots["east-front"];
+  const slide = new CoasterSlide(seat.id, "east-front", "cup", origin, destination);
+  const pose = new ActivityPose("laptop", seat, seat.height - 0.26, origin, slide);
+  for (let i = 0; i <= 6; i++) {
+    const time = i / 10;
+    pose.update(time);
+    const dish = new THREE.Vector3().fromArray(origin).lerp(new THREE.Vector3().fromArray(destination), slide.progress(time));
+    const depth = (dish.x - seat.x) * Math.sin(seat.rotationY) + (dish.z - seat.z) * Math.cos(seat.rotationY);
+    expect(pose.right.z).toBeCloseTo(depth);
+  }
 });
 
 test("arm IK stops at lap reach when a prop is beyond the paws", () => {
