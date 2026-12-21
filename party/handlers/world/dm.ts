@@ -1,6 +1,7 @@
 import type { WorldFeatureHandler } from "../../dispatch";
 import type { WorldEvent } from "../../protocol/world";
 import { sanitizeMessageBody } from "../../storage";
+import { validateStickerBody } from "../stickers";
 
 const CHAT_COOLDOWN_MS = 600;
 const DM_INBOX_INTERVAL_MS = 250;
@@ -27,7 +28,7 @@ export function createDmHandler(): WorldFeatureHandler {
       if (!senderId) return;
       const { recipientId } = msg;
       if (typeof recipientId !== "string" || recipientId === senderId) return;
-      const body = sanitizeMessageBody(msg);
+      const body = msg.stickerId !== undefined ? validateStickerBody(msg) : sanitizeMessageBody(msg);
       if (!body) return;
       const recipient = ctx.sockets.get(recipientId);
       const now = Date.now();
