@@ -86,6 +86,17 @@ test("shared flight scales with distance; match calls distinguish line-in, out, 
   expect(netImpact(meshShot)?.kind).toBe("mesh");
   expect(contact(meshShot)).toMatchObject({ side: "east", reason: "net", callKind: "net" });
 
+  // Early steep return near the net clears at center crossing but clips the tape before center crosses.
+  const earlyTapeStrike = {
+    origin: [0.5, 1.0, 0] as [number, number, number],
+    target: [3.5, 0.24, 0] as [number, number, number],
+    velocity: [2, 7.1, 0] as [number, number, number],
+    flightDuration: 1.5, launchedAt: 1000, rally: 1, lastSide: "east" as Side,
+  };
+  expect(netImpact(earlyTapeStrike)?.kind).toBe("mesh");
+  expect(isNetTapeGraze(earlyTapeStrike)).toBe(false);
+  expect(contact(earlyTapeStrike)).toMatchObject({ side: "east", reason: "net", callKind: "net" });
+
   const underShot = {
     origin: [-1, 0.6, 0] as [number, number, number],
     target: [3, 0.24, 0] as [number, number, number],

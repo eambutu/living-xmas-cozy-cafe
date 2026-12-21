@@ -231,10 +231,24 @@ export function netImpact(ball: Pick<VolleyBall, "origin" | "velocity" | "flight
       kind: height + BALL_RADIUS < NET_BOTTOM ? "under" : "mesh",
     };
   }
+  const halfSpan = BALL_RADIUS / Math.abs(vx);
+  const tStart = Math.max(0, crossing - halfSpan);
+  const tEnd = Math.min(ball.flightDuration, crossing + halfSpan);
+  const steps = 6;
+  for (let i = 0; i <= steps; i++) {
+    const t = tStart + ((tEnd - tStart) * i) / steps;
+    const pos = positionAt(ball as VolleyBall, t);
+    const dx = pos[0] - NET_X;
+    const dy = pos[1] - NET_TOP;
+    if (Math.abs(pos[2]) <= NET_HALF_Z && dx * dx + dy * dy <= BALL_RADIUS * BALL_RADIUS) {
+      return { time: t, position: pos, kind: "mesh" };
+    }
+  }
   return null;
 }
 
 export function isNetTapeGraze(ball: Pick<VolleyBall, "origin" | "velocity" | "flightDuration">): boolean {
+  if (netImpact(ball)) return false;
   const vx = ball.velocity[0];
   if (!vx || ball.flightDuration <= 0.01) return false;
   const crossing = (NET_X - ball.origin[0]) / vx;
