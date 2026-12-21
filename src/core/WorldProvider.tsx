@@ -1075,6 +1075,11 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
       if (activeRoom.slug === "tavern" && namespace === "tavern" && key === "candles") return;
+      // Only show a live request once the room accepts it, in server order.
+      if (namespace === "arcade-disco" && key === "song" && socketRef.current?.readyState === WebSocket.OPEN) {
+        sendSocket({ type: "ns_state_set", namespace, key, value });
+        return;
+      }
       if (namespace === activeRoom.slug && key === "overheadLightsOn") {
         if (typeof value !== "boolean") return;
         // Follow server order so simultaneous clicks and rate-limited

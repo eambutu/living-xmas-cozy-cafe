@@ -347,12 +347,18 @@ export class CozyVinylAudioEngine {
     }
   }
 
-  public start(track: TrackDefinition): void {
+  public start(track: TrackDefinition, sharedBeat?: () => number): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const trackChanged = this.currentTrack.id !== track.id;
     this.currentTrack = track;
+    const align = () => {
+      const beat = sharedBeat?.() ?? 0;
+      this.loopStartTime = ctx.currentTime + (sharedBeat ? 0 : 0.06) - beat * 60 / track.bpm;
+      // A late listener joins the next note, not a burst of all the missed notes.
+      this.lastScheduledBeat = Math.max(beat, 0) - 0.001;
+    };
 
     if (this.filterNode) {
       const cutoff =
@@ -368,9 +374,8 @@ export class CozyVinylAudioEngine {
 
     if (ctx.state === "suspended") {
       void ctx.resume().then(() => {
-        if (this.isRunning && this.ctx === ctx && ctx.state === "running") {
-          this.loopStartTime = this.ctx.currentTime + 0.05;
-          this.lastScheduledBeat = -0.001;
+        if (this.isRunning && this.currentTrack === track && this.ctx === ctx && ctx.state === "running") {
+          align();
           this.scheduleAhead();
         }
       }).catch(() => {
@@ -379,7 +384,7 @@ export class CozyVinylAudioEngine {
       });
     }
 
-    if (this.isRunning && !trackChanged) {
+    if (this.isRunning && !trackChanged && !sharedBeat) {
       return;
     }
 
@@ -390,8 +395,7 @@ export class CozyVinylAudioEngine {
     }
 
     this.isRunning = true;
-    this.loopStartTime = ctx.currentTime + 0.06;
-    this.lastScheduledBeat = -0.001;
+    align();
 
     this.scheduleAhead();
     this.timer = setInterval(() => {
@@ -460,7 +464,7 @@ export class CozyVinylAudioEngine {
 
     for (const note of track.notes) {
       if (note.beat > this.lastScheduledBeat && note.beat <= currentWindowEnd) {
-        const startTime = this.loopStartTime + note.beat * secondsPerBeat;
+        const startTime = Math.max(0, this.loopStartTime + note.beat * secondsPerBeat);
         const durationSec = Math.max(0.08, note.duration * secondsPerBeat);
         this.triggerNote(note, startTime, durationSec, track.timbre);
       }

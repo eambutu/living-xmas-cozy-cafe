@@ -28,6 +28,21 @@ function ease(t: number) {
   return x * x * (3 - 2 * x);
 }
 
+function dancePose(pose: Pose, phase: number, weight: number) {
+  const beat = Math.sin(phase);
+  pose.weight = weight;
+  pose.lean = 0.23 * beat * weight;
+  pose.tilt = 0.21 * Math.sin(phase - 0.7) * weight;
+  pose.leftUp = (0.53 - 0.48 * beat) * weight;
+  pose.rightUp = (0.53 + 0.48 * beat) * weight;
+  pose.leftOut = pose.rightOut = 0.35 * weight;
+  pose.leftForward = pose.rightForward = 0.3 * weight;
+  pose.stretch = (beat * beat - 0.5) * 0.14 * weight;
+  pose.hop = 0.18 * beat * beat * weight;
+  pose.tap = beat * weight;
+  pose.spring = beat * weight;
+}
+
 // Additive offsets in the rig's local coordinates. Both paws share the
 // same reach unless the gesture calls for a lead paw.
 function poseAt(pose: Pose, id: EmoteId, t: number) {
@@ -63,18 +78,8 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       break;
     }
     case "dance": {
-      const beat = Math.sin(turn * 3 * t);
-      pose.lean = 0.23 * beat * weight;
-      pose.tilt = 0.21 * Math.sin(turn * 3 * t - 0.7) * weight;
-      pose.leftUp = (0.53 - 0.48 * beat) * weight;
-      pose.rightUp = (0.53 + 0.48 * beat) * weight;
-      pose.leftOut = pose.rightOut = 0.35 * weight;
-      pose.leftForward = pose.rightForward = 0.3 * weight;
+      dancePose(pose, turn * 3 * t, weight);
       pose.spin = turn * ease((t - 0.46) / 0.36);
-      pose.stretch = (beat * beat - 0.5) * 0.14 * weight;
-      pose.hop = 0.18 * beat * beat * weight;
-      pose.tap = beat * weight;
-      pose.spring = beat * weight;
       break;
     }
     case "spin":
@@ -154,6 +159,7 @@ export class EmoteMotion {
   private readonly previous = { ...rest };
   private id: EmoteId | null = null;
   private start = -Infinity;
+  private dancing = false;
   progress = 0;
 
   get active() {
@@ -162,6 +168,7 @@ export class EmoteMotion {
 
   expression(preview = false, tasting = 0): Expression | "idle" {
     if (preview) return "idle";
+    if (this.dancing) return "smile";
     if (this.id) return this.pose.weight > 0.15 ? emotes[this.id].expression : "idle";
     return tasting >= 0.24 ? "smile" : "idle";
   }
@@ -177,7 +184,17 @@ export class EmoteMotion {
     if (this.previous.spin > Math.PI) this.previous.spin -= turn;
   }
 
-  update(now: number, moved: boolean) {
+  update(now: number, moved: boolean, floorBeat?: number) {
+    // A floor loop is not a broadcast emote: no bursts, sound or cooldown.
+    if (this.start === -Infinity && floorBeat !== undefined) {
+      this.dancing = true;
+      dancePose(this.pose, Math.PI * floorBeat, 0.9);
+      return;
+    }
+    if (this.dancing) {
+      this.dancing = false;
+      if (this.start === -Infinity) this.play(null, now);
+    }
     if (this.start === -Infinity) return;
     if (this.id && moved) this.play(null, now);
     const elapsed = now - this.start;

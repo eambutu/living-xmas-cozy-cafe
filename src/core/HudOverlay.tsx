@@ -152,11 +152,11 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
 
 function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
-  const { record, source, listening, soundMuted, musicVolume, updatePrefs } = useVinyl();
+  const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco } = useVinyl();
   const percent = Math.round(musicVolume * 100);
   // YouTube's native controls can pause the local video independently.
   const caption = source === "youtube" ? "Room platter" : "Now playing";
-  const action = listening ? "Mute record player" : "Unmute record player";
+  const action = (listening ? "Mute " : "Unmute ") + (disco ? "arcade music" : "record player");
   return (
     <div
       role="group"
@@ -166,10 +166,10 @@ function NowPlaying() {
       <button
         type="button"
         title={record.title}
-        aria-label={`Open Vinyl Record Player · ${record.title}`}
+        aria-label={`Open ${disco ? "Arcade Disco" : "Vinyl Record Player"} · ${record.title}`}
         onClick={() => {
           setActivePortalPrompt(null);
-          setActiveInteractableSlug("record-player");
+          setActiveInteractableSlug(disco ? "arcade-disco" : "record-player");
         }}
         className="flex h-10 min-w-0 cursor-pointer items-center gap-2 rounded-full pr-2 pl-1 text-left hover:text-[#912f27] focus-visible:outline-[#912f27] sm:gap-2.5 sm:pr-3"
       >

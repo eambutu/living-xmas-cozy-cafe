@@ -19,6 +19,9 @@ export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type Ca
 export { paint, usePainting } from "./painting";
 export { Scenery, Model, falloff } from "./model";
 export { TRACKS as MUSIC_BOX_TRACKS } from "./vinyl/audio";
+export { DISCO_FLOOR, DISCO_PARTNERS, discoBeat } from "./vinyl/disco";
+export { DancingPlush } from "@/core/avatars/DancingPlush";
+export { DiscoListeningControls, useDiscoSong } from "./vinyl/player";
 export {
   MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
   pickPaletteForIndex, type QueueTrack,
