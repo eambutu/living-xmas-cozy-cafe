@@ -43,6 +43,17 @@ const DEFAULT_WEIGHT = 60;
 // verifies boot, style switching, room/interactable rendering, and collision/floor integrity.
 const CONTENT_SUBSET_SPECS = ["smoke.spec.ts", "floor.spec.ts", "content-slugs.spec.ts"];
 
+// Fast, deterministic PR & main-push gate (~75s on a single runner):
+// verifies WebGL boot/render, floor/collision math, room-state/rate-limits, and summary tooling
+// without blocking PRs on slow 2-tab SwiftShader specs (which run in full-regression.yml).
+const FAST_SUBSET_SPECS = [
+  "smoke.spec.ts",
+  "floor.spec.ts",
+  "room-state.spec.ts",
+  "rate-limits.spec.ts",
+  "playwright-summary.spec.ts",
+];
+
 function parseArgs(argv) {
   let shardIndex = 1;
   let shardTotal = 1;
@@ -58,8 +69,8 @@ function parseArgs(argv) {
     }
     if (arg.startsWith("--subset=")) {
       subset = arg.slice("--subset=".length);
-      if (subset !== "full" && subset !== "content") {
-        console.error(`Invalid --subset value: ${arg} (expected full or content)`);
+      if (subset !== "full" && subset !== "content" && subset !== "fast") {
+        console.error(`Invalid --subset value: ${arg} (expected full, content, or fast)`);
         process.exit(2);
       }
       continue;
@@ -139,16 +150,22 @@ const { shardIndex, shardTotal, subset, dryRun, passthrough } = parseArgs(
 
 const testsDir = path.join(process.cwd(), "tests");
 const discoveredSpecs = discoverSpecFiles(testsDir);
-const specFiles =
+const subsetSpecs =
   subset === "content"
-    ? CONTENT_SUBSET_SPECS.filter((name) => {
-        if (!discoveredSpecs.includes(name)) {
-          console.error(`Missing required content subset spec: tests/${name}`);
-          process.exit(2);
-        }
-        return true;
-      })
-    : discoveredSpecs;
+    ? CONTENT_SUBSET_SPECS
+    : subset === "fast"
+      ? FAST_SUBSET_SPECS
+      : null;
+
+const specFiles = subsetSpecs
+  ? subsetSpecs.filter((name) => {
+      if (!discoveredSpecs.includes(name)) {
+        console.error(`Missing required ${subset} subset spec: tests/${name}`);
+        process.exit(2);
+      }
+      return true;
+    })
+  : discoveredSpecs;
 
 const buckets = assignShards(specFiles, shardTotal);
 const assigned = buckets[shardIndex - 1].files.map((name) =>
