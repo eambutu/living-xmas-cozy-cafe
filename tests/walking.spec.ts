@@ -64,6 +64,14 @@ test("releasing or changing direction discards the deferred first stride", async
   await page.clock.fastForward(500);
   expect(tap - await x()).toBeGreaterThan(0);
   expect(tap - await x()).toBeLessThan(0.15);
+
+  await page.keyboard.down("a");
+  await page.clock.fastForward(500);
+  const beforeBlur = await x();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.clock.fastForward(500);
+  expect(await x()).toBe(beforeBlur);
+  await page.keyboard.up("a");
 });
 
 test("a slow frame stops at the communal table and resume ignores hidden time", async ({ page }) => {
@@ -90,4 +98,33 @@ test("a slow frame stops at the communal table and resume ignores hidden time", 
   await page.clock.fastForward(200);
   expect(await x()).toBeGreaterThan(-1.5);
   await page.keyboard.up("d");
+});
+
+test("a late second key turns only the remaining part of a slow frame", async ({ page }) => {
+  await visit(page, [-1.5, 0, 0.65]);
+  const position = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.toArray());
+  await page.keyboard.down("d");
+  await page.clock.fastForward(75);
+  // Skip one render so the keyboard event falls 450 ms into a 500 ms frame.
+  await page.evaluate(() => {
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = callback => raf(() => {
+      window.requestAnimationFrame = raf;
+      raf(callback);
+    });
+  });
+  await page.clock.fastForward(75);
+  const start = await position();
+  await page.clock.fastForward(450);
+  expect(await position()).toEqual(start);
+  await page.keyboard.down("s");
+  await page.clock.fastForward(50);
+  const end = await position();
+  await page.keyboard.up("s");
+  await page.keyboard.up("d");
+  // 450 ms straight, then 50 ms easing into the diagonal.
+  expect(end[0] - start[0]).toBeGreaterThan(2.15);
+  expect(end[0] - start[0]).toBeLessThan(2.31);
+  expect(end[2] - start[2]).toBeGreaterThan(0.05);
+  expect(end[2] - start[2]).toBeLessThan(0.17);
 });

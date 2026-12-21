@@ -240,12 +240,17 @@ export function LocalPlayerController() {
   }
 
   useFrame((_, delta) => {
-    let dx = walkInput.current.x;
-    let dz = walkInput.current.z;
-    if (keys.has("w") || keys.has("arrowup")) dz -= 1;
-    if (keys.has("s") || keys.has("arrowdown")) dz += 1;
-    if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
-    if (keys.has("d") || keys.has("arrowright")) dx += 1;
+    const direction = (before = Infinity) => {
+      const held = (key: string) => (keys.get(key) ?? Infinity) < before;
+      let { x, z } = walkInput.current;
+      if (held("w") || held("arrowup")) z -= 1;
+      if (held("s") || held("arrowdown")) z += 1;
+      if (held("a") || held("arrowleft")) x -= 1;
+      if (held("d") || held("arrowright")) x += 1;
+      return { x, z };
+    };
+    const input = direction();
+    const { x: dx, z: dz } = input;
 
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
@@ -500,26 +505,46 @@ export function LocalPlayerController() {
       velocity.set(0, 0);
       if (!paused && steering) stand();
     } else {
-      const speed = MOVE_SPEED / Math.max(1, Math.hypot(dx, dz));
-      const response = steering ? 18 : 32;
       // A key pressed late in a slow frame wasn't held for the whole frame.
       const keyboardOnly = keys.size && !walkInput.current.x && !walkInput.current.z;
-      const elapsed = keyboardOnly ? (performance.now() - Math.min(...keys.values())) / 1000 : dt;
+      const now = keyboardOnly ? performance.now() : 0;
+      const elapsed = keyboardOnly ? (now - Math.min(...keys.values())) / 1000 : dt;
       // Start with one short stride so a tap off a mat stays controllable.
       // dt is already capped. The deferred time belongs to the previous frame.
       const budget = Math.min(dt + pendingStride.current, elapsed);
       const duration = keyboardOnly && !velocity.lengthSq() ? Math.min(MAX_STEP, budget) : budget;
       pendingStride.current = budget - duration;
-      const steps = Math.max(1, Math.ceil(duration / MAX_STEP));
-      const step = duration / steps;
-      for (let i = 0; i < steps; i++) {
-        velocity.x = THREE.MathUtils.damp(velocity.x, dx * speed, response, step);
-        velocity.y = THREE.MathUtils.damp(velocity.y, dz * speed, response, step);
-        if (!steering && velocity.lengthSq() < 0.001) {
-          velocity.set(0, 0);
-          break;
+
+      const advance = (seconds: number, { x, z } = input) => {
+        const speed = MOVE_SPEED / Math.max(1, Math.hypot(x, z));
+        const moving = x !== 0 || z !== 0;
+        const response = moving ? 18 : 32;
+        const steps = Math.max(1, Math.ceil(seconds / MAX_STEP));
+        const step = seconds / steps;
+        for (let i = 0; i < steps; i++) {
+          velocity.x = THREE.MathUtils.damp(velocity.x, x * speed, response, step);
+          velocity.y = THREE.MathUtils.damp(velocity.y, z * speed, response, step);
+          if (!moving && velocity.lengthSq() < 0.001) {
+            velocity.set(0, 0);
+            break;
+          }
+          nextPosition = walk(nextPosition, velocity.x * step, velocity.y * step, floor);
         }
-        nextPosition = walk(nextPosition, velocity.x * step, velocity.y * step, floor);
+      };
+
+      if (keyboardOnly && keys.size > 1) {
+        // Held keys are in press order. Integrate each leg up to (not through)
+        // the next press, including any time deferred by the short first step.
+        let cursor = now - budget * 1000;
+        const end = cursor + duration * 1000;
+        for (const pressedAt of keys.values()) {
+          if (pressedAt <= cursor || pressedAt >= end) continue;
+          advance((pressedAt - cursor) / 1000, direction(pressedAt));
+          cursor = pressedAt;
+        }
+        advance((end - cursor) / 1000, direction(end));
+      } else {
+        advance(duration);
       }
     }
 
