@@ -102,6 +102,21 @@ function windowStats(hours, now, runs, pulls, alerts) {
     .map((t) => ({ ...t, rate: t.flaky / t.runs }))
     .sort((a, b) => b.rate - a.rate || b.runs - a.runs);
   const queueMinutes = distribution(waits);
+  const visualRuns = recent
+    .filter(
+      (r) =>
+        r.visualReport?.status === "scored" &&
+        typeof r.visualReport.overallScore === "number",
+    )
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const visualValues = visualRuns.map((r) => r.visualReport.overallScore);
+  const visualSatisfaction = {
+    ...distribution([...visualValues]),
+    mean: visualValues.length
+      ? visualValues.reduce((sum, v) => sum + v, 0) / visualValues.length
+      : null,
+    latest: visualRuns[0]?.visualReport.overallScore ?? null,
+  };
   const mergeMinutes = percentile(
     merged.map((pr) => age(pr.merged_at, pr.created_at)),
     0.5,
@@ -125,6 +140,7 @@ function windowStats(hours, now, runs, pulls, alerts) {
     missingJobs: recent.filter((r) => !r.jobs).length,
     missingReports: recent.reduce((n, r) => n + (r.missingReports ?? 0), 0),
     reports: recent.reduce((n, r) => n + (r.reports ?? 0), 0),
+    visualSatisfaction,
   };
 }
 
@@ -177,6 +193,7 @@ export function render(report) {
       w.cancellationRate == null ? "—" : format(w.cancellationRate * 100),
     ),
     row("Runs/merge", (w) => format(w.runsPerMerge)),
+    row("Visual score p50 / p90", (w) => pair(w.visualSatisfaction)),
     row("Reports / missing", (w) => `${w.reports} / ${w.missingReports}`),
     row("Runs missing jobs", (w) => w.missingJobs),
     "",
@@ -190,26 +207,65 @@ export function render(report) {
   ].join("\n");
 }
 
-export function unzip(bytes) {
+function unzipEntry(bytes, entryName, maxBytes = 8388608) {
   // Read one bounded entry in memory; never unpack PR-controlled paths on disk.
-  const data = execFileSync(
+  return execFileSync(
     "python3",
     [
       "-I",
       "-c",
       `
 import io, sys, zipfile
+entry = sys.argv[1]
+limit = int(sys.argv[2])
 with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
-    with z.open('results.json') as f:
-        sys.stdout.buffer.write(f.read(8388609))`,
+    with z.open(entry) as f:
+        sys.stdout.buffer.write(f.read(limit + 1))`,
+      entryName,
+      String(maxBytes),
     ],
-    { input: bytes, maxBuffer: 8388608, timeout: 5000, stdio: ["pipe", "pipe", "ignore"] },
+    { input: bytes, maxBuffer: maxBytes, timeout: 5000, stdio: ["pipe", "pipe", "ignore"] },
   );
-  return outcomes(JSON.parse(data));
+}
+
+export function unzip(bytes) {
+  return outcomes(JSON.parse(unzipEntry(bytes, "results.json", 8388608)));
+}
+
+export function parseVisualSummary(data) {
+  if (!data || typeof data !== "object") return null;
+  const status =
+    data.status === "scored" || data.status === "skipped" || data.status === "error"
+      ? data.status
+      : null;
+  if (!status) return null;
+  const overallScore =
+    status === "scored" && typeof data.overallScore === "number" && Number.isFinite(data.overallScore)
+      ? Math.max(0, Math.min(100, data.overallScore))
+      : null;
+  const criteriaAverages = {};
+  if (data.criteriaAverages && typeof data.criteriaAverages === "object") {
+    for (const key of ["framing", "meshClipping", "lightingContrast", "cozyAtmosphere", "hudClearance"]) {
+      const val = data.criteriaAverages[key];
+      if (typeof val === "number" && Number.isFinite(val)) {
+        criteriaAverages[key] = Math.max(0, Math.min(100, val));
+      }
+    }
+  }
+  return {
+    status,
+    overallScore,
+    criteriaAverages: Object.keys(criteriaAverages).length ? criteriaAverages : null,
+    prNumber: Number.isInteger(data.prNumber) && data.prNumber > 0 ? data.prNumber : null,
+  };
+}
+
+export function unzipVisualReport(bytes) {
+  return parseVisualSummary(JSON.parse(unzipEntry(bytes, "visual-satisfaction.json", 1048576)));
 }
 
 function github(repo, token) {
-  async function request(path, method = "GET", body) {
+  async function request(path, method = "GET", body, zipEntry = "results.json") {
     const url = path === "graphql" ? path : `repos/${repo}/${path}`;
     const response = await fetch(`https://api.github.com/${url}`, {
       method,
@@ -230,7 +286,8 @@ function github(repo, token) {
         if (size > 8388608) throw new Error("Oversized report");
         chunks.push(chunk);
       }
-      return unzip(Buffer.concat(chunks));
+      const buffer = Buffer.concat(chunks);
+      return zipEntry === "visual-satisfaction.json" ? unzipVisualReport(buffer) : unzip(buffer);
     }
     const result = await response.json();
     if (result.errors) throw new Error(`GraphQL failed: ${result.errors[0].type}`);
@@ -287,18 +344,23 @@ export async function collect(api, now, cache, budget) {
       if (!byId.has(r.id)) byId.set(r.id, r);
   }
   const artifacts = new Map();
+  const visualArtifacts = new Map();
   if (budget && recent.length) {
     for await (const page of pages(api, "actions/artifacts", "artifacts")) {
       for (const a of page) {
         const id = a.workflow_run?.id;
-        if (!byId.has(id) || a.expired || !/^playwright-results-(shard-\d+|content|fast)$/.test(a.name)) continue;
-        if (!artifacts.has(id)) artifacts.set(id, new Map());
-        artifacts.get(id).set(a.id, a);
+        if (!byId.has(id) || a.expired) continue;
+        if (/^playwright-results-(shard-\d+|content|fast)$/.test(a.name)) {
+          if (!artifacts.has(id)) artifacts.set(id, new Map());
+          artifacts.get(id).set(a.id, a);
+        } else if (a.name === "visual-satisfaction-report") {
+          if (!visualArtifacts.has(id)) visualArtifacts.set(id, a);
+        }
       }
       if (page.some((a) => Date.parse(a.created_at) < cutoff)) break;
     }
   }
-  const next = { jobs: {}, reports: {} };
+  const next = { jobs: {}, reports: {}, visualReports: {} };
   // Leave headroom under GITHUB_TOKEN's 1,000 requests/hour. Backfill newest first.
   const queue = [...recent];
   async function worker() {
@@ -343,6 +405,27 @@ export async function collect(api, now, cache, budget) {
         }
       }
       run.missingReports = Math.max(expected, available.length) - run.reports;
+      const visualArtifact = visualArtifacts.get(run.id);
+      if (visualArtifact) {
+        let visual = cache.visualReports?.[visualArtifact.id];
+        if (!visual && budget > 0 && visualArtifact.size_in_bytes <= 1048576) {
+          budget--;
+          try {
+            visual = await api(
+              `actions/artifacts/${visualArtifact.id}/zip`,
+              "GET",
+              undefined,
+              "visual-satisfaction.json",
+            );
+          } catch {
+            console.warn(`Unavailable visual satisfaction artifact ${visualArtifact.id}`);
+          }
+        }
+        if (visual) {
+          next.visualReports[visualArtifact.id] = visual;
+          run.visualReport = visual;
+        }
+      }
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker));

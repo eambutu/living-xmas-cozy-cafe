@@ -21,6 +21,7 @@ jobs:
       content_only: ${{ steps.check.outputs.content_only }}
       content_targets: ${{ steps.check.outputs.content_targets }}
       docs_only: ${{ steps.check.outputs.docs_only }}
+      visual_capture: ${{ steps.check.outputs.visual_capture }}
       ci_image: ${{ steps.ci-image.outputs.ci_image }}
     steps:
       - uses: actions/checkout@v7
@@ -38,6 +39,7 @@ jobs:
           if [ -z "$FILES" ]; then
             echo "content_only=false" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "visual_capture=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -55,6 +57,13 @@ jobs:
             echo "Docs/markdown-only PR — build and WebGL smoke shards can be skipped."
           else
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          VISUAL_PATHS=$(echo "$FILES" | grep -E '^src/(content|core)/' || true)
+          if [ -n "$VISUAL_PATHS" ]; then
+            echo "visual_capture=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "visual_capture=false" >> "$GITHUB_OUTPUT"
           fi
 
           NON_CONTENT=$(echo "$FILES" | grep -Ev '^src/content/(rooms|interactables)/[a-z0-9-]{2,48}/' || true)
@@ -316,6 +325,117 @@ jobs:
         with:
           name: playwright-results-content
           path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  visual-review:
+    needs: [path-guardrail, build]
+    if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft != true && needs.build.result == 'success' && needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.visual_capture == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.path-guardrail.outputs.ci_image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+        if: needs.path-guardrail.outputs.ci_image == ''
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        if: needs.path-guardrail.outputs.ci_image == ''
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Cache pnpm store (container)
+        if: needs.path-guardrail.outputs.ci_image != ''
+        uses: actions/cache@v6
+        with:
+          path: /pnpm-store
+          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-container-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build
+
+      - name: Read Playwright version
+        if: needs.path-guardrail.outputs.ci_image == ''
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image == ''
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: Capture multi-angle day/night screenshots
+        run: |
+          node scripts/capture-content-screenshots.mjs \
+            --changed \
+            --multi-angle \
+            --out=visual-screenshots \
+            --base-sha="${{ github.event.pull_request.base.sha }}" \
+            --head-sha="${{ github.event.pull_request.head.sha }}"
+
+      - name: Upload visual screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-screenshots
+          path: visual-screenshots/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Score visual satisfaction (optional Vision-LLM)
+        if: always()
+        continue-on-error: true
+        env:
+          VISUAL_JUDGE_API_KEY: ${{ secrets.VISUAL_JUDGE_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          VISUAL_JUDGE_MODEL: ${{ vars.VISUAL_JUDGE_MODEL }}
+          VISUAL_JUDGE_API_URL: ${{ vars.VISUAL_JUDGE_API_URL }}
+          VISUAL_JUDGE_PROVIDER: ${{ vars.VISUAL_JUDGE_PROVIDER }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          POST_FLAG=""
+          if [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; then
+            POST_FLAG="--post-pr-comment"
+          fi
+          node scripts/score-visual-satisfaction.mjs \
+            --dir=visual-screenshots \
+            --out=visual-report/visual-satisfaction.json \
+            --pr="${{ github.event.pull_request.number }}" \
+            --sha="${{ github.event.pull_request.head.sha }}" \
+            --soft-fail \
+            $POST_FLAG
+
+      - name: Upload visual satisfaction report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-satisfaction-report
+          path: visual-report/
           retention-days: 14
           if-no-files-found: ignore
 

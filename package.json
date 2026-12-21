@@ -17,10 +17,12 @@
     "test:worker-imports": "node scripts/check-worker-imports.mjs",
     "test:deploy-check": "node --test scripts/check-partykit-deploy-needed.test.mjs",
     "test:issue-triage": "node scripts/test-issue-triage.mjs",
+    "test:visual-scoring": "node --test scripts/score-visual-satisfaction.test.mjs",
     "verify": "node scripts/verify.mjs",
     "test:smoke": "playwright test",
     "test:smoke:dev": "SMOKE_MODE=dev playwright test",
-    "screenshot:content": "node scripts/capture-content-screenshots.mjs"
+    "screenshot:content": "node scripts/capture-content-screenshots.mjs",
+    "score:visual": "node scripts/score-visual-satisfaction.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.6",
