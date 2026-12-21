@@ -85,6 +85,45 @@ test("idle prompts fade after seven seconds but keep the halo and E, and return 
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
 });
 
+test("a faded E prompt frees its space for the hovered candle without losing its action", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.clock.install();
+  const world = await visit(page, [-7.32, 0, 11.92]);
+  const canvas = world.locator("canvas");
+  const book = world.getByRole("button", { name: "Sign guestbook" });
+  const candle = world.getByRole("button", { name: "Blow out candle" });
+  await expect.poll(() => haloOpacity(page, "guestbook"), { timeout: 15_000 }).toBe(1);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  // Hover the book first to start a fresh countdown, then its adjacent wick.
+  await canvas.hover({ position: await project(page, [-5.65, 0.55, 10.55]) });
+  await expect(book).toHaveCSS("opacity", "1");
+  await canvas.hover({ position: await project(page, [-5.2, 1.14, 10.49]) });
+  await expect(candle).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect(book).toHaveAttribute("aria-keyshortcuts", "E");
+  const promptsOverlap = async () => {
+    const primary = await book.boundingBox();
+    const hovered = await candle.boundingBox();
+    if (!primary || !hovered) return null;
+    return primary.x < hovered.x + hovered.width && hovered.x < primary.x + primary.width &&
+      primary.y < hovered.y + hovered.height && hovered.y < primary.y + primary.height;
+  };
+  await expect.poll(promptsOverlap).toBe(false);
+  await page.clock.fastForward(7000);
+  await expect(book).toHaveCSS("opacity", "0");
+  await expect(candle).toHaveCSS("opacity", "1");
+  await expect.poll(promptsOverlap).toBe(true);
+  await book.focus();
+  await expect(book).toHaveCSS("opacity", "1");
+  await expect.poll(promptsOverlap).toBe(false);
+  await book.blur();
+  await expect(book).toHaveCSS("opacity", "0");
+  await expect.poll(promptsOverlap).toBe(true);
+  expect(await haloOpacity(page, "guestbook")).toBe(1);
+  await page.clock.resume();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
+});
+
 test("the nearest prop owns E and a secondary prop promotes on hover and opens on click", async ({ page }) => {
   const world = await visit(page, [-6.62, 0, 9.15]);
   const record = world.getByRole("button", { name: "Play a record" });
