@@ -179,47 +179,57 @@ function subscribeLookup(notify: () => void) {
 
 async function fetchMissingIssues(ids: number[], savedSet: Set<number>) {
   const now = Date.now();
-  const batch = ids
-    .filter(id => !lookupStore.inFlight.has(id) && (lookupStore.checkedUntil.get(id) ?? 0) <= now)
-    .slice(0, MAX_LOOKUP_IDS);
-  if (!batch.length) return;
+  const eligible = ids.filter(
+    id => !lookupStore.inFlight.has(id) && (lookupStore.checkedUntil.get(id) ?? 0) <= now,
+  );
+  if (!eligible.length) return;
 
-  for (const id of batch) lookupStore.inFlight.add(id);
-  notifyLookup();
-
-  try {
-    const response = await fetch(`/api/github/feed?ids=${batch.join(",")}`, {
-      signal: AbortSignal.timeout(8000),
-    });
-    if (response.ok) {
-      const data: unknown = await response.json();
-      const returned = record(data) && Array.isArray(data.issues) ? (data.issues as RoadmapItem[]) : [];
-      const seen = new Set<number>();
-      const shipped: RoadmapItem[] = [];
-      const reopened: number[] = [];
-      for (const item of returned) {
-        if (!item || typeof item.number !== "number" || !Number.isSafeInteger(item.number)) continue;
-        seen.add(item.number);
-        lookupStore.items.set(item.number, item);
-        if (item.state === "closed" && item.status === "Shipped") shipped.push(item);
-        else reopened.push(item.number);
-      }
-      for (const id of batch) {
-        if (!seen.has(id)) lookupStore.items.delete(id);
-      }
-      if (shipped.length || reopened.length) {
-        syncSnapshots(shipped, reopened, savedSet);
-      }
-    }
-  } catch {
-    // Graceful fallback: unresolvable bookmarks stay in Status unknown.
-  } finally {
-    const until = Date.now() + LOOKUP_TTL_MS;
-    for (const id of batch) {
-      lookupStore.inFlight.delete(id);
-      lookupStore.checkedUntil.set(id, until);
-    }
+  for (let offset = 0; offset < eligible.length; offset += MAX_LOOKUP_IDS) {
+    const batch = eligible.slice(offset, offset + MAX_LOOKUP_IDS);
+    for (const id of batch) lookupStore.inFlight.add(id);
     notifyLookup();
+
+    let batchOk = false;
+    try {
+      const response = await fetch(`/api/github/feed?ids=${batch.join(",")}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (response.ok) {
+        batchOk = true;
+        const data: unknown = await response.json();
+        const returned = record(data) && Array.isArray(data.issues) ? (data.issues as RoadmapItem[]) : [];
+        const seen = new Set<number>();
+        const shipped: RoadmapItem[] = [];
+        const reopened: number[] = [];
+        for (const item of returned) {
+          if (!item || typeof item.number !== "number" || !Number.isSafeInteger(item.number)) continue;
+          seen.add(item.number);
+          lookupStore.items.set(item.number, item);
+          if (item.state === "closed" && item.status === "Shipped") shipped.push(item);
+          else reopened.push(item.number);
+        }
+        for (const id of batch) {
+          if (!seen.has(id)) lookupStore.items.delete(id);
+        }
+        if (shipped.length || reopened.length) {
+          syncSnapshots(shipped, reopened, savedSet);
+        }
+      } else {
+        for (const id of batch) lookupStore.items.delete(id);
+      }
+    } catch {
+      // Clear expired open entries on failed refresh so My Tasks falls back to Status unknown.
+      for (const id of batch) lookupStore.items.delete(id);
+    } finally {
+      const until = Date.now() + LOOKUP_TTL_MS;
+      for (const id of batch) {
+        lookupStore.inFlight.delete(id);
+        lookupStore.checkedUntil.set(id, until);
+      }
+      notifyLookup();
+    }
+
+    if (!batchOk) break;
   }
 }
 
@@ -238,10 +248,12 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[]) {
     const shipped: RoadmapItem[] = [];
     const reopened: number[] = [];
     const missing: number[] = [];
+    let clearedStaleLookup = false;
 
     for (const id of savedIds) {
       const live = inFeed.get(id);
       if (live) {
+        if (lookupStore.items.delete(id)) clearedStaleLookup = true;
         if (live.state === "closed" && live.status === "Shipped") shipped.push(live);
         else reopened.push(id);
       } else if (!snapshots.has(id)) {
@@ -249,6 +261,7 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[]) {
       }
     }
 
+    if (clearedStaleLookup) notifyLookup();
     syncSnapshots(shipped, reopened, savedSet);
     if (missing.length) {
       void fetchMissingIssues(missing, savedSet);
@@ -267,7 +280,7 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[]) {
 
     for (const id of savedIds) {
       if (inFeed.has(id)) continue;
-      const item = lookupStore.items.get(id) ?? snapshots.get(id);
+      const item = snapshots.get(id) ?? lookupStore.items.get(id);
       if (item) resolved.push(item);
       else if (lookupStore.inFlight.has(id)) resolving = true;
     }
