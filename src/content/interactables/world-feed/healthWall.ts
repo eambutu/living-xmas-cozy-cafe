@@ -46,7 +46,7 @@ export function dashboard(c: CanvasRenderingContext2D, h: Health, samplePulls: b
   c.fillStyle = blue;
   c.font = "bold 32px sans-serif";
   c.fillText("Throughput · 20 min", 72, 262);
-  c.fillText("Pipeline", 564, 262);
+  c.fillText(h.pipelineTitle, 564, 262);
   c.fillText("Factory optimizations", 1102, 262);
   c.font = "bold 28px monospace";
   if (samplePulls) {

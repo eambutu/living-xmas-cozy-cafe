@@ -59,7 +59,7 @@ export function HealthPanel({ feed }: { feed: Feed }) {
           )}
         </section>
         <section>
-          <MenuRule>Pipeline</MenuRule>
+          <MenuRule>{h.pipelineTitle}</MenuRule>
           {h.total ? h.pipeline.map(({ stage, count }) => (
             <div className="factory-flow" key={stage} data-stage={stage}>
               {stage}

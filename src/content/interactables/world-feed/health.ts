@@ -53,13 +53,19 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const optimizations = [...tasks, ...improvements].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const total = issues.length + pulls.length;
   const { lanes } = factory({ ...feed, issues, pulls });
-  const pipeline = stages.map(stage => ({ stage, count: lanes[stage].length }));
+  // Building can represent either a draft PR or an in-progress issue.
+  const pipeline = stages.filter(stage => {
+    if (stage === "Building") return !feed.sampleIssues || !feed.samplePulls;
+    if (stage === "Intake" || stage === "Blocked" || stage === "Queued") return !feed.sampleIssues;
+    return !feed.samplePulls;
+  }).map(stage => ({ stage, count: lanes[stage].length }));
+  const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";
   return {
     ...condition(health, open, passed),
     rate, buckets, peak: Math.max(1, ...buckets),
     queue: minutes(health?.queueMinutes), red: minutes(health?.redMinutes),
     passed, checked, ci: percent(passed, checked), open: open.length,
-    pipeline, busiest: Math.max(1, ...pipeline.map(lane => lane.count)),
+    pipelineTitle, pipeline, busiest: Math.max(1, ...pipeline.map(lane => lane.count)),
     optimizations, total, share: percent(optimizations.length, total),
   };
 }
