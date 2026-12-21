@@ -16,6 +16,7 @@ import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
+import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
 
 const NAMEPLATE_HEIGHT = 2.68;
@@ -36,6 +37,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
   const start = useRef(player.position);
+  const walkEpoch = useRef(player.walkEpoch);
   const facing = useRef(player.rotationY);
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [burst, setBurst] = useState<EmoteId | null>(null);
@@ -43,7 +45,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
-    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, selfPlayer, roomSlug,
+    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
@@ -87,8 +89,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     // The final step and a wave can arrive between frames. Ignore the
     // destination already known when the wave arrived, even if React
     // commits that position one frame later.
-    const moved = target.x !== player.position[0] || target.z !== player.position[2];
-    target.fromArray(player.position);
+    // The controller advances before this frame, but React commits its props later.
+    const poseSource = isSelf ? localPlayer.current : player;
+    const moved = target.x !== poseSource.position[0] || target.z !== poseSource.position[2];
+    target.fromArray(poseSource.position);
     const origin = motion.emoteOrigin;
     const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
     const interrupted = moved && !seat && !atOrigin;
@@ -96,13 +100,27 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     motion.emote.update(performance.now(), interrupted);
     if (burst && !motion.emote.active) setBurst(null);
     const transitioning = seat || motion.sit > 0.01;
-    // A change of station is a jump across the bar. Interpolating that jump
-    // would drag the guest through the counter, especially for other guests.
-    const changedStation = actor.position.distanceToSquared(target) > 4;
+    const gap = actor.position.distanceTo(target);
+    // Keep the legacy cutoff when either peer lacks continuity metadata.
+    let changedStation = gap > 2;
+    if (!transitioning && poseSource.walkEpoch !== undefined && poseSource.walking !== undefined) {
+      changedStation = !poseSource.walking || walkEpoch.current !== poseSource.walkEpoch ||
+        gap > MOVE_SPEED * 2 * MAX_FRAME;
+      if (!isSelf && moved && !changedStation) {
+        // Like a doorway approach, a remote lerp must fit the entire straight
+        // segment without sliding around a corner or clamping its destination.
+        const from = actor.position.toArray();
+        changedStation = !canStand(from, floor) || !canStand(player.position, floor) ||
+          !doorwayApproach(from, {
+            id: player.id, label: player.name, position: player.position, targetRoomSlug: roomSlug,
+          }, floor);
+      }
+    }
+    walkEpoch.current = poseSource.walkEpoch;
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
-    const distance = actor.position.distanceTo(target) * follow;
+    const distance = gap * follow;
     actor.position.lerp(target, follow);
-    const angle = player.rotationY - actor.rotation.y;
+    const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
     actor.rotation.y += turn * (1 - Math.exp(-delta * 16));
     if (seat) height.current = seat.height;

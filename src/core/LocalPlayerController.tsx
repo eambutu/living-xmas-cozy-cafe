@@ -6,12 +6,14 @@ import * as THREE from "three";
 import type { PortalDefinition, Seat, Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldProvider";
-import { doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute, walk, type Floor } from "./floor";
+import {
+  doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute, walk,
+  MAX_FRAME, MAX_STEP, MOVE_SPEED, type Floor,
+} from "./floor";
 import { orderCameraTarget } from "./interactions";
 import { useLookAround } from "./useLookAround";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
 
-const MOVE_SPEED = 4.6;
 const SEATED_PITCH = -0.46;
 const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
@@ -98,7 +100,9 @@ export function LocalPlayerController() {
   const { camera, gl, scene, size } = useThree();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
-  const keys = useMemo(() => new Set<string>(), []);
+  const keys = useMemo(() => new Map<string, number>(), []);
+  const pendingStride = useRef(0);
+  const skipMovement = useRef(false);
   const velocity = useMemo(() => new THREE.Vector2(), []);
   const wasWalking = useRef(false);
   const follow = useRef<{
@@ -150,6 +154,7 @@ export function LocalPlayerController() {
     if (!paused && !selfPlayer.seatId) return;
     if (selfPlayer.seatId || pauseGuestTravel || !autoWalk.current || !("playerId" in autoWalk.current)) autoWalk.current = null;
     keys.clear();
+    pendingStride.current = 0;
     velocity.set(0, 0);
     walkInput.current.x = 0;
     walkInput.current.z = 0;
@@ -159,9 +164,15 @@ export function LocalPlayerController() {
     const stop = () => {
       autoWalk.current = null;
       keys.clear();
+      pendingStride.current = 0;
       velocity.set(0, 0);
       walkInput.current.x = 0;
       walkInput.current.z = 0;
+    };
+
+    const onVisibilityChange = () => {
+      skipMovement.current = true;
+      if (document.hidden) stop();
     };
 
     const onEscape = (e: KeyboardEvent) => {
@@ -185,19 +196,24 @@ export function LocalPlayerController() {
       follow.current = null;
       stopFollowing();
       if (localPlayer.current.seatId) stand();
-      keys.add(key);
+      pendingStride.current = 0;
+      keys.set(key, performance.now());
     };
-    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (keys.delete(e.key.toLowerCase())) pendingStride.current = 0;
+    };
     const onFocus = (e: FocusEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) stop();
     };
 
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("keydown", onEscape, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", stop);
     window.addEventListener("focusin", onFocus);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
@@ -208,22 +224,43 @@ export function LocalPlayerController() {
 
   function advance(route: Vec3[], dt: number) {
     const { position } = localPlayer.current;
-    const next = followRoute(position, route, MOVE_SPEED * dt, floor);
-    moveLocalPlayer(next, Math.atan2(next[0] - position[0], next[2] - position[2]));
+    // Each collision check starts at the previous substep, even around corners.
+    const steps = Math.ceil(dt / MAX_STEP);
+    let next = position;
+    let heading = localPlayer.current.rotationY;
+    for (let i = 0; i < steps && route.length; i++) {
+      const from = next;
+      next = followRoute(from, route, MOVE_SPEED * dt / steps, floor);
+      if (next[0] !== from[0] || next[2] !== from[2]) {
+        heading = Math.atan2(next[0] - from[0], next[2] - from[2]);
+      }
+    }
+    if (next === position) return;
+    moveLocalPlayer(next, heading);
     wasWalking.current = true;
   }
 
   useFrame((_, delta) => {
-    let dx = walkInput.current.x;
-    let dz = walkInput.current.z;
-    if (keys.has("w") || keys.has("arrowup")) dz -= 1;
-    if (keys.has("s") || keys.has("arrowdown")) dz += 1;
-    if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
-    if (keys.has("d") || keys.has("arrowright")) dx += 1;
+    const direction = (before = Infinity) => {
+      const held = (key: string) => (keys.get(key) ?? Infinity) < before;
+      let { x, z } = walkInput.current;
+      if (held("w") || held("arrowup")) z -= 1;
+      if (held("s") || held("arrowdown")) z += 1;
+      if (held("a") || held("arrowleft")) x -= 1;
+      if (held("d") || held("arrowright")) x += 1;
+      return { x, z };
+    };
+    const input = direction();
+    const { x: dx, z: dz } = input;
 
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
-    const dt = Math.min(delta, 0.075);
+    // Routes already consume short, collision-checked segments. Bound catch-up
+    // after a stall without slowing ordinary low-frame-rate walks.
+    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, MAX_FRAME);
+    skipMovement.current = false;
+    if (!dt) pendingStride.current = 0;
+    let nextPosition = player.position;
     if (steering || pauseGuestTravel || (paused && autoWalk.current && !("playerId" in autoWalk.current))) {
       // A held key may predate the Locate click and have no new keydown.
       if (autoWalk.current && "playerId" in autoWalk.current) cancelTransition();
@@ -234,13 +271,14 @@ export function LocalPlayerController() {
       }
     }
     const trip = autoWalk.current;
+    const tripTime = trip ? Math.min(dt, (performance.now() - trip.startedAt) / 1000) : 0;
     if (trip && followingGuest) {
       follow.current = null;
       stopFollowing();
     }
     const followingActive = !!(followingGuest && !pauseGuestTravel && !trip);
     if (!followingActive) follow.current = null;
-    const crossing = driveTransition(steering || pauseGuestTravel);
+    const crossing = driveTransition(steering || pauseGuestTravel, dt);
     if (crossing) {
       velocity.set(0, 0);
       wasWalking.current = true;
@@ -275,7 +313,7 @@ export function LocalPlayerController() {
           moveLocalPlayer(player.position, Math.atan2(x - player.position[0], z - player.position[2]), null);
           wasWalking.current = false;
         } else {
-          advance(trip.route, dt);
+          advance(trip.route, tripTime);
         }
       }
     } else if (trip && "destination" in trip) {
@@ -287,7 +325,7 @@ export function LocalPlayerController() {
         moveLocalPlayer(player.position, player.rotationY, null);
         wasWalking.current = false;
       } else {
-        advance(trip.route, dt);
+        advance(trip.route, tripTime);
       }
     } else if (trip) {
       velocity.set(0, 0);
@@ -300,7 +338,7 @@ export function LocalPlayerController() {
         interact(target);
         wasWalking.current = false;
       } else {
-        advance(trip.route, dt);
+        advance(trip.route, tripTime);
       }
     } else if (followingActive && followingGuest) {
       velocity.set(0, 0);
@@ -469,22 +507,60 @@ export function LocalPlayerController() {
       velocity.set(0, 0);
       if (!paused && steering) stand();
     } else {
-      const speed = MOVE_SPEED / Math.max(1, Math.hypot(dx, dz));
-      const response = steering ? 18 : 32;
-      velocity.x = THREE.MathUtils.damp(velocity.x, dx * speed, response, dt);
-      velocity.y = THREE.MathUtils.damp(velocity.y, dz * speed, response, dt);
-      if (!steering && velocity.lengthSq() < 0.001) velocity.set(0, 0);
+      // Only credit time after the thumb left the dead zone or a key went down.
+      const stick = walkInput.current;
+      const usingStick = !!(stick.x || stick.z);
+      const keyboardOnly = keys.size && !usingStick;
+      const now = performance.now();
+      const startedAt = usingStick ? stick.startedAt : keys.size ? Math.min(...keys.values()) : undefined;
+      const elapsed = startedAt === undefined ? dt : (now - startedAt) / 1000;
+      // Start with one short stride so a tap off a mat stays controllable.
+      // dt is already capped. The deferred time belongs to the previous frame.
+      const budget = Math.min(dt + pendingStride.current, elapsed);
+      const duration = keyboardOnly && !velocity.lengthSq() ? Math.min(MAX_STEP, budget) : budget;
+      pendingStride.current = budget - duration;
+
+      const advance = (seconds: number, { x, z } = input) => {
+        const speed = MOVE_SPEED / Math.max(1, Math.hypot(x, z));
+        const moving = x !== 0 || z !== 0;
+        const response = moving ? 18 : 32;
+        const steps = Math.max(1, Math.ceil(seconds / MAX_STEP));
+        const step = seconds / steps;
+        for (let i = 0; i < steps; i++) {
+          velocity.x = THREE.MathUtils.damp(velocity.x, x * speed, response, step);
+          velocity.y = THREE.MathUtils.damp(velocity.y, z * speed, response, step);
+          if (!moving && velocity.lengthSq() < 0.001) {
+            velocity.set(0, 0);
+            break;
+          }
+          nextPosition = walk(nextPosition, velocity.x * step, velocity.y * step, floor);
+        }
+      };
+
+      if (keyboardOnly && keys.size > 1) {
+        // Held keys are in press order. Integrate each leg up to (not through)
+        // the next press, including any time deferred by the short first step.
+        let cursor = now - budget * 1000;
+        const end = cursor + duration * 1000;
+        for (const pressedAt of keys.values()) {
+          if (pressedAt <= cursor || pressedAt >= end) continue;
+          advance((pressedAt - cursor) / 1000, direction(pressedAt));
+          cursor = pressedAt;
+        }
+        advance((end - cursor) / 1000, direction(end));
+      } else {
+        advance(duration);
+      }
     }
 
     if (velocity.lengthSq() > 0) {
-      const next = walk(player.position, velocity.x * dt, velocity.y * dt, floor);
       const angle = steering ? Math.atan2(dx, dz) : player.rotationY;
-      if (next[0] !== player.position[0] || next[2] !== player.position[2] || angle !== player.rotationY) {
-        moveLocalPlayer(next, angle);
+      if (nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2] || angle !== player.rotationY) {
+        moveLocalPlayer(nextPosition, angle);
         wasWalking.current = true;
       }
     } else if (!trip && !followingActive && !crossing && wasWalking.current) {
-      if (!player.seatId) moveLocalPlayer(player.position, player.rotationY, null);
+      if (!player.seatId) moveLocalPlayer(nextPosition, player.rotationY, null);
       wasWalking.current = false;
     }
 
@@ -506,7 +582,7 @@ export function LocalPlayerController() {
     // the extremes. Temporarily yield the lens to menus and preparation.
     const targetZoom = canZoom && !paused ? manualZoom.current : 1;
     if (camera.zoom !== targetZoom) {
-      const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, dt);
+      const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, Math.min(delta, 0.075));
       camera.zoom = Math.abs(nextZoom - targetZoom) < 0.001 ? targetZoom : nextZoom;
       camera.updateProjectionMatrix();
     }

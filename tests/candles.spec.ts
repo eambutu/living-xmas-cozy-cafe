@@ -60,16 +60,16 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
   });
   try {
     // Keep viewports compact so software WebGL renders smoothly across both tabs.
-    await page.setViewportSize({ width: 800, height: 450 });
+    await page.setViewportSize({ width: 900, height: 540 });
     await visit(page, worker.port);
     const world = page.getByTestId("world-canvas");
     const canvas = world.locator("canvas");
     const wick = world.locator('[data-target="candle:east"]');
     const putDown = page.locator("[data-hud-controls]").getByRole("button", { name: "Put down lighter", exact: true });
     const sounds = () => page.evaluate(() => (window as Window & { candleSounds: string[] }).candleSounds);
-    await expect(wick).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+    await expect(wick).toHaveAttribute("aria-keyshortcuts", "E");
     await expect(wick).toHaveAccessibleName("Blow out candle");
-    await expect.poll(() => haloOpacity(page, "candle:east"), { timeout: 15_000 }).toBe(1);
+    await expect.poll(() => haloOpacity(page, "candle:east")).toBe(1);
     expect(await sounds()).toEqual([]);
     await page.screenshot({ path: "smoke-screenshots/candle-lit.png" });
     const sawSmoke = await watchRender(page, "wick-smoke", (scene) => {
@@ -79,24 +79,24 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     });
     await page.keyboard.press("Shift");
     await page.keyboard.press("e");
-    await expect(wick).toHaveAccessibleName("Needs candle lighter", { timeout: 15_000 });
+    await expect(wick).toHaveAccessibleName("Needs candle lighter");
     await expect(wick).toBeDisabled();
     await expect(world.locator('button[data-target][aria-keyshortcuts="E"]')).toBeEnabled();
     await sawSmoke(15_000);
-    await expect.poll(sounds, { timeout: 15_000 }).toEqual(["noise", "noise", "noise"]);
+    await expect.poll(sounds).toEqual(["noise", "noise", "noise"]);
     await page.screenshot({ path: "smoke-screenshots/candle-smoke.png" });
 
     // Aim at the brass base so the cocoa prompt never covers the handle.
     const brassBase: [number, number, number] = [3.54, 1.155, 2.89];
     const stand = await hoverPoint(page, brassBase);
-    await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible({ timeout: 15_000 });
+    await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible();
     await canvas.click({ position: stand });
     await page.mouse.move(10, 100);
-    await expect(putDown).toBeVisible({ timeout: 15_000 });
-    await expect(wick).toHaveAccessibleName("Light candle", { timeout: 15_000 });
+    await expect(putDown).toBeVisible();
+    await expect(wick).toHaveAccessibleName("Light candle");
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("local-player")
       ?.getObjectByName("left-paw")?.getObjectByName("brass-lighter"));
-    await expect.poll(async () => (await sounds()).slice(3), { timeout: 15_000 }).toEqual(["tone", "tone", "tone"]);
+    await expect.poll(async () => (await sounds()).slice(3)).toEqual(["tone", "tone", "tone"]);
     await expect(world.locator('[data-target="lighter-stand"]')).toBeHidden();
     await page.screenshot({ path: "smoke-screenshots/candle-carried.png" });
     const candle = await hoverPoint(page, [2.69, 1.42, 2.535]);
@@ -109,12 +109,12 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     });
     await canvas.click({ position: candle });
     await sawRelit(15_000);
-    await expect(wick).toHaveAccessibleName("Blow out candle", { timeout: 15_000 });
-    await expect.poll(async () => (await sounds()).slice(6), { timeout: 15_000 }).toEqual(["noise", "tone", "noise", "noise"]);
+    await expect(wick).toHaveAccessibleName("Blow out candle");
+    await expect.poll(async () => (await sounds()).slice(6)).toEqual(["noise", "tone", "noise", "noise"]);
     await page.screenshot({ path: "smoke-screenshots/candle-relit.png" });
     await putDown.click();
-    await expect(putDown).toBeHidden({ timeout: 15_000 });
-    await expect.poll(async () => (await sounds()).slice(10), { timeout: 15_000 }).toEqual(["tone", "tone", "tone"]);
+    await expect(putDown).toBeHidden();
+    await expect.poll(async () => (await sounds()).slice(10)).toEqual(["tone", "tone", "tone"]);
 
     const menu = page.getByRole("button", { name: "Menu", exact: true });
     await menu.click();
@@ -128,10 +128,10 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await page.keyboard.press("e");
     await expect(wick).toHaveAccessibleName("Needs candle lighter", { timeout: 15_000 });
     const peer = await context.newPage();
-    await peer.setViewportSize({ width: 800, height: 450 });
+    await peer.setViewportSize({ width: 800, height: 500 });
     await visit(peer, worker.port, true);
     const lighter = peer.locator('[data-target="lighter"]');
-    await expect(lighter).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+    await expect(lighter).toHaveAttribute("aria-keyshortcuts", "E");
     await peer.keyboard.press("e");
     await expect(wick).toHaveAccessibleName("Needs candle lighter");
     await page.waitForFunction(() => window.cafeScene.getObjectByName("players:tavern")?.children.some(
@@ -139,21 +139,21 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     ), undefined, { timeout: 15_000 });
     const peerWick = peer.locator('[data-target="candle:east"]');
     await hoverPoint(peer, [2.69, 1.42, 2.535]);
-    await expect(peerWick).toHaveAccessibleName("Light candle", { timeout: 15_000 });
+    await expect(peerWick).toHaveAccessibleName("Light candle");
     await clickPoint(peer, [2.69, 1.42, 2.535]);
     await expect(wick).toHaveAccessibleName("Blow out candle", { timeout: 15_000 });
     await page.keyboard.press("e");
-    await expect(peerWick).toHaveAccessibleName("Light candle", { timeout: 15_000 });
+    await expect(peerWick).toHaveAccessibleName("Light candle");
     await peer.close();
-    await expect(page.getByTestId("guest-count")).toHaveText("1 guest", { timeout: 15_000 });
+    await expect(page.getByTestId("guest-count")).toHaveText("1 guest");
     const returned = await hoverPoint(page, brassBase);
-    await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible({ timeout: 15_000 });
+    await expect(world.getByRole("button", { name: "Pick up candle lighter" })).toBeVisible();
     await canvas.click({ position: returned });
-    await expect(wick).toHaveAccessibleName("Light candle", { timeout: 15_000 });
+    await expect(wick).toHaveAccessibleName("Light candle");
     await page.keyboard.press("e");
-    await expect(wick).toHaveAccessibleName("Blow out candle", { timeout: 15_000 });
+    await expect(wick).toHaveAccessibleName("Blow out candle");
     await putDown.click();
-    await expect(putDown).toBeHidden({ timeout: 15_000 });
+    await expect(putDown).toBeHidden();
     expect(await sounds()).toEqual([]);
   } finally {
     await worker.stop();

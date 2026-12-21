@@ -1,9 +1,132 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ClientMessage, PlayerState } from "../party/protocol";
 import { avatars, isAvatarId } from "../src/core/avatars/catalog";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { observeWorld, pauseBeforeWalking } from "./world";
 
 // Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
 test.use({ viewport: { width: 1024, height: 576 } });
+
+async function startInAisle(page: Page, x: number, guests?: Record<string, PlayerState>) {
+  await page.addInitScript(({ key, x }) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      name: "Maple", avatarId: "honey-bear", roomSlug: "tavern", position: [x, 0, -4.99],
+      rotationY: 0, color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
+    }));
+  }, { key: RELOAD_SNAPSHOT_KEY, x });
+  const moves: Extract<ClientMessage, { type: "move" }>[] = [];
+  let room: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    room = socket;
+    if (guests) socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: guests, recentChat: [], roomState: {} }));
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "move") moves.push(message);
+    });
+  });
+  return { moves, update: (player: PlayerState) => room.send(JSON.stringify({ type: "player_updated", player })) };
+}
+
+test("taking and leaving the counter mark both aisle jumps without extra moves", async ({ page }) => {
+  await page.clock.install();
+  await observeWorld(page);
+  const { moves } = await startInAisle(page, 5.72);
+  await page.goto("/?open=bar-counter&style=2", { waitUntil: "domcontentloaded" });
+  const work = page.getByRole("button", { name: "Work the counter" });
+  await expect(work).toBeVisible();
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("local-player"));
+  await pauseBeforeWalking(page);
+  await work.click();
+  await page.clock.fastForward(200);
+  const pose = await page.evaluate(() => {
+    const actor = window.cafeScene.getObjectByName("local-player")!;
+    return {
+      x: actor.position.x,
+      lift: actor.getObjectByName("left-boot")!.position.y - actor.getObjectByName("right-boot")!.position.y,
+      puff: actor.parent!.getObjectByName("heel-puffs")!.children.some(puff => puff.visible),
+    };
+  });
+  expect(pose.x).toBeCloseTo(3.43);
+  expect(pose.lift).toBeCloseTo(0);
+  expect(pose.puff).toBe(false);
+  await page.clock.resume();
+  await page.getByRole("button", { name: "0 orders", exact: true }).click();
+  await page.getByRole("button", { name: "Step down" }).click();
+  await expect.poll(() => moves.length).toBe(2);
+  expect(moves[0].position[0]).toBeCloseTo(3.43);
+  expect(moves[1].position).toEqual([5.72, 0, -4.99]);
+  for (const move of moves) expect(move.walking).toBe(false);
+});
+
+test("only continuous remote walks animate along a clear path", async ({ page }) => {
+  await page.clock.install();
+  await observeWorld(page);
+  const guests: Record<string, PlayerState> = {};
+  const destination: PlayerState["position"] = [3.43, 0, -4.99];
+  // The same 2.29 m aisle segment can be walked or jumped by taking the counter.
+  for (const id of ["walker", "jump", "combined", "blocked", "legacy", "short"]) {
+    guests[id] = {
+      id, name: id, color: "#387779", hatColor: "#97435a", heldItem: null, role: null,
+      rotationY: 0, joinedAt: 1, walkEpoch: id === "legacy" ? undefined : 0,
+      position: id === "blocked" ? [3.94, 0, -1.5] : [id === "short" ? 4.43 : 5.72, 0, -4.99],
+    };
+  }
+  // A longer clear stride must animate even though the shorter diagonal
+  // from the free space in front of the counter cannot cross the bar.
+  guests.long = { ...guests.walker, id: "long", position: [6.6, 0, -4.99] };
+  const { moves, update } = await startInAisle(page, 6.3, guests);
+  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("walker"));
+  await pauseBeforeWalking(page);
+  await page.keyboard.down("a");
+  for (const ms of [75, 75, 500]) await page.clock.fastForward(ms);
+  await page.keyboard.up("a");
+  await expect.poll(() => moves.length).toBe(3);
+  expect(moves[1].position[0]).toBeCloseTo(5.72);
+  expect(moves[2].position[0]).toBeCloseTo(destination[0]);
+  expect(moves[2].walking).toBe(true);
+  // Emotes flush the pending pose without interrupting remote walk interpolation.
+  await page.keyboard.press("3");
+  await expect.poll(() => moves[3]).toMatchObject({ position: moves[2].position, walking: true });
+  const sample = () => page.evaluate((ids) => ids.map((id) => {
+    const actor = window.cafeScene.getObjectByName(id)!;
+    const left = actor.getObjectByName("left-boot")!.position;
+    const right = actor.getObjectByName("right-boot")!.position;
+    return { id, x: actor.position.x, z: actor.position.z, lift: Math.abs(left.y - right.y) };
+  }), Object.keys(guests));
+  const start = await sample();
+  for (const { id, x, z } of start) {
+    expect([x, 0, z]).toEqual(guests[id].position);
+    const jump = id === "jump" || id === "short";
+    update({
+      ...guests[id], position: id === "long" ? [2.95, 0, -4.99] : moves[2].position,
+      walking: id === "legacy" ? undefined : !jump,
+      walkEpoch: jump || id === "combined" ? 1 : guests[id].walkEpoch,
+    });
+  }
+  // Preserve the first moving frame even if the socket updates arrive separately.
+  const first = new Map<string, (typeof start)[number]>();
+  await expect.poll(async () => {
+    await page.clock.fastForward(40);
+    for (const pose of await sample()) {
+      if (!first.has(pose.id) && pose.x !== guests[pose.id].position[0]) first.set(pose.id, pose);
+    }
+    return first.size;
+  }).toBe(start.length);
+  expect(first.get("walker")!.x).toBeGreaterThan(destination[0]);
+  expect(first.get("walker")!.x).toBeLessThan(5.72);
+  expect(first.get("walker")!.lift).toBeGreaterThan(0);
+  expect(first.get("long")!.x).toBeGreaterThan(2.95);
+  expect(first.get("long")!.x).toBeLessThan(6.6);
+  await page.clock.fastForward(500);
+  await expect.poll(() => moves.at(-1)).toMatchObject({ seatId: null, walking: true });
+  for (const [id, pose] of first) {
+    if (id === "walker" || id === "long") continue;
+    expect(pose.x, id).toBeCloseTo(destination[0]);
+    expect(pose.z, id).toBeCloseTo(destination[2]);
+    expect(pose.lift, id).toBe(0);
+  }
+});
 
 test("switch characters live, see another guest switch, and keep the selection on reload", async ({ page }) => {
   test.setTimeout(90_000);

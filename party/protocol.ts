@@ -113,6 +113,9 @@ export interface PlayerState extends Partial<HeadLook> {
   joinedAt: number;
   away?: boolean;
   seatId?: string | null;
+  /** Server-owned continuity boundary, retained across coalesced updates. */
+  walkEpoch?: number;
+  walking?: boolean;
   preferredActivity?: Activity;
   activity?: Activity | null;
   portionsLeft?: number;
@@ -199,6 +202,8 @@ export type ClientMessage =
       position: Vec3;
       rotationY: number;
       seatId?: string | null;
+      /** True for a walking segment (including its final position), false for a relocation. */
+      walking?: boolean;
     }
   | ({ type: "update_profile" } & ProfilePatch)
   | ({ type: "chat" } & MessageBody)

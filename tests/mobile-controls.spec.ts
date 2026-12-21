@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Mesh, MeshBasicMaterial } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
-import { observeWorld, project } from "./world";
+import { pauseBeforeWalking, observeWorld, project } from "./world";
 
 async function visit(page: Page, position: Vec3 = [0, 0, 0.65]) {
   await observeWorld(page);
@@ -105,7 +105,62 @@ test.describe("touch controls", () => {
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
   });
 
+  test("a late floor tap only walks for the part of the frame after input", async ({ page }) => {
+    await page.clock.install();
+    await visit(page);
+    const destination = await project(page, [1.2, 0, 0.65]);
+    await pauseBeforeWalking(page);
+    // Skip a render to place the tap 450 ms into a 500 ms frame.
+    await page.evaluate(() => {
+      const raf = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => raf(() => {
+        window.requestAnimationFrame = raf;
+        raf(callback);
+      });
+    });
+    await page.clock.fastForward(75);
+    const start = await playerPosition(page);
+    await page.clock.fastForward(450);
+    await page.touchscreen.tap(destination.x, destination.y);
+    await page.clock.fastForward(50);
+    const distance = (await playerPosition(page))[0] - start[0];
+    expect(distance).toBeGreaterThan(0.05);
+    expect(distance).toBeLessThan(0.24);
+    await page.clock.fastForward(500);
+    expect((await playerPosition(page))[0]).toBeCloseTo(1.2, 1);
+  });
+
+  test("a late joystick drag only walks for the part of the frame after input", async ({ page, context }) => {
+    await page.clock.install();
+    await visit(page);
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const box = (await stick.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const session = await context.newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await pauseBeforeWalking(page);
+    // Skip a render to place the drag 450 ms into a 500 ms frame.
+    await page.evaluate(() => {
+      const raf = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => raf(() => {
+        window.requestAnimationFrame = raf;
+        raf(callback);
+      });
+    });
+    await page.clock.fastForward(75);
+    const start = await playerPosition(page);
+    await page.clock.fastForward(450);
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 42, y }] });
+    await page.clock.fastForward(50);
+    const distance = (await playerPosition(page))[0] - start[0];
+    expect(distance).toBeGreaterThan(0.05);
+    expect(distance).toBeLessThan(0.24);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  });
+
   test("floating analog joystick centers on thumb landing, respects dead zone, and scales speed", async ({ page, context }) => {
+    await page.clock.install();
     await visit(page, [0, 0, 0.65]);
     const stick = page.getByRole("group", { name: "Drag to walk" });
     const restBox = (await stick.boundingBox())!;
@@ -137,11 +192,13 @@ test.describe("touch controls", () => {
     expect(Math.hypot(afterDeadZone[0] - startPos[0], afterDeadZone[2] - startPos[2])).toBeLessThan(0.02);
     await expect(stick.locator("span")).toHaveCSS("transform", "none");
 
-    const waitFrames = (count: number) => page.evaluate((n) => new Promise<void>((resolve) => {
-      let left = n;
-      const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
-      requestAnimationFrame(step);
-    }), count);
+    // Ten real frames can take seconds on software WebGL and hit furniture.
+    // Give both deflections ten 40 ms frames in the open aisle instead.
+    await pauseBeforeWalking(page);
+    const sample = async () => {
+      for (let i = 0; i < 10; i++) await page.clock.fastForward(40);
+      return playerPosition(page);
+    };
 
     // Partial deflection moves slower than full deflection (analog speed).
     const beforeSlow = await playerPosition(page);
@@ -149,8 +206,7 @@ test.describe("touch controls", () => {
       type: "touchMove",
       touchPoints: [{ x: landing.x + 18, y: landing.y }],
     });
-    await waitFrames(10);
-    const afterSlow = await playerPosition(page);
+    const afterSlow = await sample();
     const slowDist = afterSlow[0] - beforeSlow[0];
     expect(slowDist).toBeGreaterThan(0.05);
 
@@ -159,8 +215,7 @@ test.describe("touch controls", () => {
       type: "touchMove",
       touchPoints: [{ x: landing.x + 42, y: landing.y }],
     });
-    await waitFrames(10);
-    const afterFast = await playerPosition(page);
+    const afterFast = await sample();
     const fastDist = afterFast[0] - beforeFast[0];
     expect(fastDist).toBeGreaterThan(slowDist * 1.3);
 
