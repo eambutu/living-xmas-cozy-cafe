@@ -11,6 +11,7 @@ export function VoiceControl() {
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
+  const { setPttActive } = voice;
   useEffect(() => {
     if (!open) return;
     function dismiss(event: Event) {
@@ -28,18 +29,21 @@ export function VoiceControl() {
     return () => {
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", escape);
+      setPttActive(false);
     };
-  }, [open]);
+  }, [open, setPttActive]);
 
   const statusLabel = !voice.enabled
     ? "Voice"
-    : voice.muteAll || soundMuted
-      ? "Voice muted"
-      : voice.micMuted
-        ? "Mic off"
-        : voice.mode === "ptt"
-          ? voice.pttActive ? "Talking" : "PTT · V"
-          : voice.speaking ? "Talking" : "Mic live";
+    : voice.micMuted
+      ? "Mic off"
+      : voice.mode === "ptt"
+        ? voice.pttActive ? "Talking" : voice.muteAll || soundMuted ? "PTT · Deafened" : "PTT · V"
+        : voice.speaking
+          ? "Talking"
+          : voice.muteAll || soundMuted
+            ? "Mic live · Deafened"
+            : "Mic live";
 
   return (
     <div ref={panel} className="relative shrink-0">
