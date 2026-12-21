@@ -223,7 +223,7 @@ export type ClientMessage =
 export type ServerMessage =
   | ({ type: "look"; id: string } & HeadLook)
   | WorldTicket
-  | { type: "hearth_stoked"; senderId: string; hearth: Hearth }
+  | { type: "hearth_stoked"; byYou?: boolean; hearth: Hearth }
   | {
       type: "serving_changed";
       settings: Settings;

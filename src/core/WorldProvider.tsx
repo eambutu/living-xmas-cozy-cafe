@@ -886,7 +886,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           const now = Date.now();
           const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
           setHearth({ ...msg.hearth, stokedAt });
-          if (msg.senderId === localPlayer.current.id) completeRef.current("interact");
+          if (msg.byYou) completeRef.current("interact");
           sounds.current?.play("stoke", now - stokedAt);
           break;
         }
