@@ -68,24 +68,27 @@ async function mergeBlocker(github, { owner, repo }, number, ref, contentOnly) {
   return reviewBlocker(statuses, runs, `https://app.devin.ai/review/${owner}/${repo}/pull/${number}`);
 }
 
-const VERCEL_AUTH_RE = /authorization required/i;
+const VERCEL_AUTH_RE = /^Authorization required to deploy\.?$/i;
 
 function isVercelAuthStatus(status) {
   return (
     (status.context === "Vercel" || status.context?.startsWith("Vercel ")) &&
     status.creator?.login === "vercel[bot]" &&
     status.state === "failure" &&
-    VERCEL_AUTH_RE.test(status.description || "")
+    VERCEL_AUTH_RE.test((status.description || "").trim())
   );
 }
 
 function isVercelAuthRun(run) {
+  const title = (run.output?.title || "").trim();
+  const summary = (run.output?.summary || "").trim();
   return (
     (run.name === "Vercel" || run.name?.startsWith("Vercel ")) &&
     run.app?.slug === "vercel" &&
     run.status === "completed" &&
     run.conclusion === "failure" &&
-    VERCEL_AUTH_RE.test([run.output?.title, run.output?.summary].join(" "))
+    VERCEL_AUTH_RE.test(title) &&
+    (!summary || VERCEL_AUTH_RE.test(summary))
   );
 }
 

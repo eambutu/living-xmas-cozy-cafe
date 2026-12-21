@@ -141,6 +141,14 @@ for (const workflow of ["merge-train", "auto-merge"]) {
         [],
       );
       assert.deepEqual(
+        await merges(
+          [main, cozy, { ...vercelAuth, description: "Build failed; Authorization required to deploy." }],
+          undefined,
+          unstable,
+        ),
+        [],
+      );
+      assert.deepEqual(
         await merges([main, cozy, { ...vercelAuth, creator: { login: "someone" } }], undefined, unstable),
         [],
       );
