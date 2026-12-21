@@ -1,5 +1,6 @@
 import { MathUtils, Vector3 } from "three";
 import { BALL_RADIUS, BEACH_COURT, BUMP_REACH, GRAVITY, NET_X, type Vec3, type VolleyBall } from "@sdk";
+import { bumpDuration, contactHeight } from "./aim";
 
 export { BALL_RADIUS };
 
@@ -52,8 +53,11 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
 export function launchBall(
   hit: Hit, ball: VolleyballState, cur: Vector3, player: Vec3,
   airborne: boolean, now: number, lastHit: number,
+  bump?: { target: [number, number]; dive: boolean; bot: boolean },
 ): VolleyballState | null {
-  if (now - lastHit < HIT_COOLDOWN_MS || Math.hypot(player[0] - cur.x, player[2] - cur.z) > BUMP_REACH) return null;
+  if (!bump?.bot && now - lastHit < HIT_COOLDOWN_MS) return null;
+  const inReach = Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
+  if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
 
   let x = cur.x;
   let y = clamp(cur.y + 0.6, 0.95, 2.1);
@@ -75,10 +79,10 @@ export function launchBall(
     targetZ = z;
     duration = 1.85;
   } else {
-    const drift = clamp((z - player[2]) * 0.75, -1.6, 1.6);
-    targetX = (x < NET_X ? 4 : -2) + (Math.random() - 0.5) * 2;
-    targetZ = clamp(drift + (Math.random() - 0.5) * 1.4, -2.5, 2.5);
-    duration = 1.55;
+    if (!bump) return null;
+    [targetX, targetZ] = bump.target;
+    y = contactHeight(x, cur.y, BALL_RADIUS);
+    duration = bumpDuration(x, y, targetX, bump.dive ? 1.9 : 1.55, BALL_RADIUS, GRAVITY);
   }
   x = courtX(x);
   z = courtZ(z);
@@ -99,7 +103,7 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
   const { origin, velocity: [vx, vy, vz], flightDuration: duration } = state;
   if (duration <= 0.01) {
     out.set(origin[0], BALL_RADIUS, origin[2]);
-    return { inAir: false, settled: true };
+    return { inAir: false, settled: true, falling: false };
   }
   const t = clamp(elapsed, 0, duration);
   // Match shots can go wide; PartyServer awards the point at first contact.
@@ -109,12 +113,12 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
   const z = match ? rawZ : courtZ(rawZ);
   if (elapsed < duration) {
     out.set(x, clamp(origin[1] + vy * t - 0.5 * GRAVITY * t * t, BALL_RADIUS, 8), z);
-    return { inAir: true, settled: false };
+    return { inAir: true, settled: false, falling: vy < GRAVITY * t };
   }
 
   // Two damped bounces. Sampling past both gives the same anchor as the final frame.
   out.set(x, BALL_RADIUS, z);
-  if (match) return { inAir: false, settled: true };
+  if (match) return { inAir: false, settled: true, falling: false };
   let remaining = elapsed - duration;
   let speed = Math.abs(vy - GRAVITY * duration);
   for (let i = 0; i < 2; i++) {
@@ -125,11 +129,11 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
     out.z = courtZ(out.z + vz * travel);
     if (remaining < length) {
       out.y += speed * remaining - 0.5 * GRAVITY * remaining * remaining;
-      return { inAir: i === 0, settled: false };
+      return { inAir: i === 0, settled: false, falling: i === 0 && speed < GRAVITY * remaining };
     }
     remaining -= length;
   }
-  return { inAir: false, settled: true };
+  return { inAir: false, settled: true, falling: false };
 }
 
 export function computeRestPosition(state: VolleyballState): [number, number] {

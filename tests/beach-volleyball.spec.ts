@@ -6,7 +6,7 @@ import { BEACH_COURT, beachHopHeight, onBeachCourt } from "../src/sdk/beachCourt
 import {
   BALL_RADIUS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
-import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
+import { connectToParty, observeWorld, pauseBeforeWalking, waitForParty } from "./world";
 
 test("the hop is confined to standing guests on the chalk and hits share reach and cooldown", () => {
   expect(onBeachCourt({ position: [-4.6, 0, 3.2] })).toBe(true);
@@ -136,6 +136,7 @@ test("two guests share the hop, set, spike and resting spot over PartyServer", a
 });
 
 test("off-court guests keep normal keyboard input and have no volleyball pad", async ({ page }) => {
+  await page.clock.install();
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await enter(page, -1.8, 3.3);
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
@@ -145,9 +146,10 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await page.keyboard.down("w");
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
   await page.keyboard.up("w");
-  const hopped = await watchRender(page, "keyboard hop", scene =>
-    scene.getObjectByName("local-player")!.getObjectByName("pose")!.position.y > 0,
-  );
+  await pauseBeforeWalking(page);
   await page.keyboard.press("Space");
-  await hopped();
+  await page.clock.fastForward(400);
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectByName("local-player")!.getObjectByName("pose")!.position.y,
+  )).toBeGreaterThan(0.9);
 });
