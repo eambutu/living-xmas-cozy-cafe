@@ -3,6 +3,8 @@ import { initialCandles } from "../party/candles";
 import { initialSettings, transfer } from "../party/servings";
 import { communal, servingSpots, tables } from "../src/content/rooms/tavern/layout";
 import * as bar from "../src/content/interactables/bar-counter/layout";
+import { clampBearX } from "../src/content/rooms/beach/Practice";
+import { NET_X } from "../src/content/rooms/beach/aim";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { interactionTargets, orderCameraTarget, portalAccess } from "../src/core/interactions";
 import { servingTargets } from "../src/core/servingTargets";
@@ -90,11 +92,47 @@ test("Seaside seating is solid and reachable without fencing off the court or Ar
   expect(canStand(behindPlanter, layout)).toBe(true);
   expect(floorRoute(behindPlanter, spawn, layout)).not.toBeNull();
   for (const z of [-2.8, 0, 2.8]) {
-    expect(walk([-4.6, 0, z], 11.2, 0, layout)[0]).toBeCloseTo(6.6);
+    expect(walk([-4.6, 0, z], 5, 0, layout)[0]).toBeCloseTo(0.4);
+    expect(walk([6.6, 0, z], -5, 0, layout)[0]).toBeCloseTo(1.6);
   }
   const portal = beach.portals!.find(p => p.targetRoomSlug === "arcade")!;
   expect(doorwayArrival(beach, "arcade", layout)?.position).toEqual([-8.9, 0, -1.75]);
   expect(doorwayApproach(spawn, portal, layout)).not.toBeNull();
+});
+
+test("Seaside volleyball net blocks guests and plushies without blocking court entry or routing around", () => {
+  const beach = ALL_ROOMS.find(room => room.slug === "beach")!;
+  const layout = buildFloor(beach, ALL_INTERACTABLES.filter(item => item.roomSlug === beach.slug));
+  for (const z of [-3.4, -2.8, 0, 2.8, 3.4]) {
+    expect(canStand([NET_X, 0, z], layout)).toBe(false);
+  }
+  for (const z of [-3.2, -2.8, 0, 2.8, 3.2]) {
+    const westStop = walk([-4.6, 0, z], 11.2, 0, layout);
+    expect(westStop[0]).toBeLessThan(NET_X - 0.45);
+    expect(westStop[0]).toBeGreaterThan(0);
+    const eastStop = walk([6.6, 0, z], -11.2, 0, layout);
+    expect(eastStop[0]).toBeGreaterThan(NET_X + 0.45);
+    expect(eastStop[0]).toBeLessThan(2);
+  }
+  // Guests can still enter either half of the court and route around the net.
+  expect(canStand([0, 0, 0.3], layout)).toBe(true);
+  expect(canStand([2, 0, 0.3], layout)).toBe(true);
+  const cross = floorRoute(beach.spawnPosition, [4, 0, 0], layout);
+  expect(cross).not.toBeNull();
+  for (const point of cross!) {
+    expect(canStand(point, layout)).toBe(true);
+  }
+  // Plushie players stay on their own side of the net collider.
+  for (const x of [-2, 0.5, NET_X, 1.5, 4]) {
+    const westX = clampBearX(x, "west");
+    const eastX = clampBearX(x, "east");
+    expect(westX).toBeLessThan(NET_X - 0.45);
+    expect(eastX).toBeGreaterThan(NET_X + 0.45);
+    expect(canStand([westX, 0, 0], layout)).toBe(true);
+    expect(canStand([eastX, 0, 0], layout)).toBe(true);
+  }
+  expect(clampBearX(-2, "west")).toBe(-2);
+  expect(clampBearX(4, "east")).toBe(4);
 });
 
 for (const state of ["absent", "active", "disabled"]) {
