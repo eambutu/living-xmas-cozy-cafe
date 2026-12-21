@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { expect, test } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import { musicBoxIds, type ServerMessage } from "../party/protocol";
+import { DISCO_LEAD_MS, musicBoxIds, type ServerMessage } from "../party/protocol";
 import { needsBeatSync, TRACKS } from "../src/sdk/vinyl/audio";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -57,10 +57,10 @@ test("the arcade timestamps requests and limits back-to-back switches across gue
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
   const guests = ["Maple", "Cedar"].map(() => new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/arcade`));
-  const picks: unknown[] = [];
+  const picks: Extract<ServerMessage, { type: "ns_state_updated" }>[] = [];
   guests[0].addEventListener("message", event => {
     const msg: ServerMessage = JSON.parse(event.data);
-    if (msg.type === "ns_state_updated" && msg.namespace === "arcade-disco") picks.push(msg.value);
+    if (msg.type === "ns_state_updated" && msg.namespace === "arcade-disco") picks.push(msg);
   });
   const pick = (guest: WebSocket, id: string) => guest.send(JSON.stringify({
     type: "ns_state_set", namespace: "arcade-disco", key: "song", value: { id, startedAt: 1 },
@@ -74,13 +74,14 @@ test("the arcade timestamps requests and limits back-to-back switches across gue
     pick(guests[0], "unknown");
     pick(guests[0], "silent-night");
     await expect.poll(() => picks.length).toBe(1);
-    expect(picks[0]).toMatchObject({ id: "silent-night" });
-    expect((picks[0] as { startedAt: number }).startedAt).toBeGreaterThanOrEqual(now);
+    expect(picks[0].serverTime).toBeGreaterThanOrEqual(now);
+    expect(picks[0].value).toEqual({ id: "silent-night", startedAt: picks[0].serverTime! + DISCO_LEAD_MS });
     pick(guests[1], "jingle-bells");
     // A following write confirms the second guest's preceding request was processed.
     guests[1].send(JSON.stringify({ type: "ns_state_set", namespace: "arcade-disco", key: "seen", value: true }));
-    await expect.poll(() => picks.at(-1)).toBe(true);
+    await expect.poll(() => picks.at(-1)?.value).toBe(true);
     expect(picks).toHaveLength(2);
+    expect(picks[1].serverTime).toBeUndefined();
   } finally {
     guests.forEach(guest => guest.close());
     await worker.stop();

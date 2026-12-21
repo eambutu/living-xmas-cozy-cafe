@@ -1583,12 +1583,14 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
+        let serverTime: number | undefined;
         if (msg.namespace === "arcade-disco" && msg.key === "song") {
           const pick = msg.value;
           if (this.name !== "arcade" || !pick || typeof pick !== "object" || !("id" in pick)) return;
           const id = musicBoxIds.find(track => track === pick.id);
           if (!id || !this.takeCooldown("arcade-disco", DISCO_COOLDOWN_MS)) return;
-          msg.value = { id, startedAt: Date.now() + DISCO_LEAD_MS };
+          serverTime = Date.now();
+          msg.value = { id, startedAt: serverTime + DISCO_LEAD_MS };
         }
         const size = jsonByteLength(msg.value);
         if (size > MAX_STATE_BYTES) {
@@ -1649,7 +1651,7 @@ export class CozyRoomServer extends Server<Env> {
         bucket[msg.key] = msg.value;
         this.broadcastMessage({
           type: "ns_state_updated",
-          serverTime: Date.now(),
+          serverTime,
           namespace: msg.namespace,
           key: msg.key,
           value: msg.value,
