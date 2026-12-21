@@ -672,8 +672,17 @@ function mentionsFile(text, file) {
   return re.test(text);
 }
 
+function hasIssueLabel(issue, name) {
+  return Array.isArray(issue?.labels) && issue.labels.some((l) => (typeof l === "string" ? l : l?.name) === name);
+}
+
 export function isOpenRefactorIssueForFile(issue, file) {
   if (!issue || issue.pull_request || issue.state === "closed") return false;
+  // Require maintainer-applied roadmap + area:factory labels (and not raw intake)
+  // so untrusted public issue submissions cannot suppress hotspot refactor filing.
+  if (!hasIssueLabel(issue, "roadmap") || !hasIssueLabel(issue, "area:factory") || hasIssueLabel(issue, "intake")) {
+    return false;
+  }
   const issueTitle = issue.title ?? "";
   if (issueTitle === title || issueTitle === HOTSPOT_ISSUE_TITLE) return false;
   if (!/\b(?:scoping\s+refactor|refactor)\b/i.test(issueTitle)) return false;

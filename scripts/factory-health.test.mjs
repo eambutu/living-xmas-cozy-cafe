@@ -253,11 +253,21 @@ test("respects already-open refactor issues and skips filing duplicates", async 
     number: 297,
     state: "open",
     title: "Scoping Refactor Phase 1: HUD Slot Registry (HudOverlay.tsx -> src/core/hud/)",
-    body: "Extract HudOverlay.tsx into slots.",
+    body: "Extract src/core/HudOverlay.tsx into slots.",
+    labels: [{ name: "roadmap" }, { name: "area:factory" }],
     user: { login: "devin-ai-integration" },
+  };
+  const publicSubmission = {
+    number: 410,
+    state: "open",
+    title: "Refactor src/core/HudOverlay.tsx",
+    body: "Unlabeled public submission claiming src/core/HudOverlay.tsx",
+    labels: [],
+    user: { login: "random-external-user" },
   };
   assert.equal(isOpenRefactorIssueForFile(existingRefactor, "src/core/HudOverlay.tsx"), true);
   assert.equal(isOpenRefactorIssueForFile(existingRefactor, "party/room.ts"), false);
+  assert.equal(isOpenRefactorIssueForFile(publicSubmission, "src/core/HudOverlay.tsx"), false);
 
   let mutations = 0;
   const api = async (path, method = "GET") => {
