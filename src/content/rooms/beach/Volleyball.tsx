@@ -86,7 +86,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const pendingSpike = useRef<number | null>(null);
   const lastDive = useRef(-Infinity);
   const lastBlock = useRef(-Infinity);
-  const activeBlock = useRef<{ startedAt: number; until: number; x: number; z: number } | null>(null);
+  const activeBlock = useRef<{ startedAt: number; until: number; x: number; z: number; intercepted?: boolean } | null>(null);
   const remoteBlock = useRef<{ x: number; z: number; at: number } | null>(null);
   const aimKeys = useAimKeys();
   const blockShield = useRef<THREE.Group>(null);
@@ -117,14 +117,19 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   function tryInterceptBlock(now: number, cur: THREE.Vector3) {
     const block = activeBlock.current;
     if (!block) return false;
-    if (now > block.until || !court.airborne()) {
+    if (now > block.until) {
+      activeBlock.current = null;
+      return false;
+    }
+    if (block.intercepted) return false;
+    if (!court.airborne()) {
       activeBlock.current = null;
       return false;
     }
     const player = court.position() ?? selfPlayer.position;
     const next = blockBall(ball, cur, player, now, lastHit.current);
     if (!next) return false;
-    activeBlock.current = null;
+    block.intercepted = true;
     lastHit.current = now;
     if (match?.ball) {
       emitEvent("court", { action: "block", deadline: match.deadline });
