@@ -264,15 +264,35 @@ jobs:
                 owner,
                 repo,
                 ref: pr.headRefOid,
-                check_name: "build-and-smoke",
-                per_page: 20,
+                per_page: 100,
               });
-              const ciPassed = (checkRuns.check_runs || []).some(
-                (c) => c.status === "completed" && c.conclusion === "success",
+              const runs = checkRuns.check_runs || [];
+              const ciPassed = runs.some(
+                (c) =>
+                  c.name === "build-and-smoke" &&
+                  c.status === "completed" &&
+                  c.conclusion === "success",
               );
               if (!ciPassed) {
                 core.info(
                   `PR #${pr.number} build-and-smoke has not succeeded on ${pr.headRefOid} — skipping.`,
+                );
+                continue;
+              }
+
+              const devinReviews = runs.filter(
+                (c) => c.name === "Devin Review" || c.name.startsWith("Devin Review /"),
+              );
+              const devinReviewBlocking =
+                devinReviews.length > 0 &&
+                devinReviews.some(
+                  (c) =>
+                    c.status !== "completed" ||
+                    (c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped"),
+                );
+              if (devinReviewBlocking) {
+                core.info(
+                  `PR #${pr.number} Devin Review check(s) still pending or failed on ${pr.headRefOid} — skipping.`,
                 );
                 continue;
               }
