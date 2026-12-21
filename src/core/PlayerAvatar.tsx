@@ -86,7 +86,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const transitioning = seat || motion.sit > 0.01;
     // A change of station is a jump across the bar. Interpolating that jump
     // would drag the guest through the counter, especially for other guests.
-    const changedStation = actor.position.distanceToSquared(target) > 4;
+    // A local walking frame can cover 4.6 m/s for up to half a second.
+    const strideLimit = isSelf ? Math.max(2, 4.6 * Math.min(delta, 0.5) + 0.001) : 2;
+    const changedStation = actor.position.distanceToSquared(target) > strideLimit * strideLimit;
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
     const distance = actor.position.distanceTo(target) * follow;
     actor.position.lerp(target, follow);
