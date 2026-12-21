@@ -254,6 +254,16 @@ export function canBlockBall(
   const blockerWest = blocker[0] < NET_X;
   if ((ball.origin[0] < NET_X) === blockerWest) return false;
   if (blockerWest ? ball.velocity[0] >= -0.5 : ball.velocity[0] <= 0.5) return false;
+  const impact = netImpact(ball);
+  if (
+    impact &&
+    impact.position[1] <= NET_TOP - 0.05 &&
+    impact.position[1] + BALL_RADIUS >= NET_BOTTOM &&
+    (impact.kind === "mesh" ||
+      (impact.kind === "antenna" && Math.abs(impact.position[2]) <= NET_POLE_Z))
+  ) {
+    return false;
+  }
   return Math.abs(cur.x - NET_X) <= BLOCK_X_ZONE &&
     Math.abs(cur.z - blocker[2]) <= BLOCK_Z_REACH &&
     cur.y >= 1.65 && cur.y <= 3.75;
