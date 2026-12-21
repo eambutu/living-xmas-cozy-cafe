@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type AttentionQuestion, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -61,7 +61,11 @@ export function isTrustedActor(row: Record<string, unknown>): boolean {
   return false;
 }
 
-const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start)\s*-->|\[vc\]:\s*#/;
+const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start|pr-regression-alert:)|\[vc\]:\s*#/;
+const regressionAlertMarker = /<!--\s*pr-regression-alert:v1\s+(\{[\s\S]*?\})\s*-->/;
+const hexSha = /^[0-9a-f]{7,40}$/i;
+const safeRepoPath = /^[a-zA-Z0-9._/@-]+$/;
+export const regressionCheckLabel = /^needs-regression-check$/i;
 
 function stripQuestionMarkdown(body: string): string {
   return body
@@ -134,6 +138,120 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     fallback ??= question;
   }
   return fallback;
+}
+
+export function parseRegressionAlert(comments: unknown, headSha: string): RegressionAlert | undefined {
+  if (!Array.isArray(comments) || typeof headSha !== "string" || !hexSha.test(headSha)) return undefined;
+  const normalizedHead = headSha.toLowerCase();
+
+  let latest: {
+    time: number;
+    row: Record<string, unknown>;
+    payload: Record<string, unknown>;
+  } | undefined;
+
+  for (const entry of comments) {
+    if (!record(entry) || !isTrustedActor(entry) || typeof entry.body !== "string") continue;
+    const match = entry.body.match(regressionAlertMarker);
+    if (!match) continue;
+    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const time = Date.parse(rawTime);
+    if (!Number.isFinite(time)) continue;
+    try {
+      const parsed: unknown = JSON.parse(match[1]);
+      if (!record(parsed) || typeof parsed.headSha !== "string" || parsed.headSha.toLowerCase() !== normalizedHead) {
+        continue;
+      }
+      if (!latest || time >= latest.time) {
+        latest = { time, row: entry, payload: parsed };
+      }
+    } catch {
+      // Ignore malformed marker JSON.
+    }
+  }
+  if (!latest) return undefined;
+
+  const uniquePositiveInts = (value: unknown, max: number): number[] => {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set<number>();
+    const out: number[] = [];
+    for (const item of value) {
+      if (typeof item === "number" && Number.isSafeInteger(item) && item > 0 && !seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+        if (out.length >= max) break;
+      }
+    }
+    return out;
+  };
+
+  const affectedPrs = uniquePositiveInts(latest.payload.affectedPrs, 10);
+  const affectedIssues = uniquePositiveInts(latest.payload.affectedIssues, 10);
+  if (!affectedPrs.length && !affectedIssues.length) return undefined;
+
+  const affectedContributors: string[] = [];
+  const seenContributors = new Set<string>();
+  if (Array.isArray(latest.payload.affectedContributors)) {
+    for (const item of latest.payload.affectedContributors) {
+      const handle = clean(item, 40);
+      const lower = handle.toLowerCase();
+      if (handle && publicHandle.test(handle) && !unsafe(handle) && !seenContributors.has(lower)) {
+        seenContributors.add(lower);
+        affectedContributors.push(handle);
+        if (affectedContributors.length >= 10) break;
+      }
+    }
+  }
+
+  const files: string[] = [];
+  const seenFiles = new Set<string>();
+  if (Array.isArray(latest.payload.files)) {
+    for (const item of latest.payload.files) {
+      const file = clean(item, 140);
+      if (file && safeRepoPath.test(file) && !file.includes("..") && !file.startsWith("/") && !seenFiles.has(file)) {
+        seenFiles.add(file);
+        files.push(file);
+        if (files.length >= 8) break;
+      }
+    }
+  }
+
+  // A newer human comment from an affected contributor or trusted maintainer resolves the alert.
+  const resolved = comments.some(entry => {
+    if (!record(entry) || typeof entry.body !== "string") return false;
+    if (automatedBoilerplate.test(entry.body)) return false;
+    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const time = Date.parse(rawTime);
+    if (!Number.isFinite(time) || time <= latest.time) return false;
+    const isBot = record(entry.user) && entry.user.type === "Bot";
+    if (isBot) return false;
+    if (typeof entry.author_association === "string" && trustedAssociations.has(entry.author_association)) {
+      return true;
+    }
+    const login = record(entry.user) ? clean(entry.user.login, 64).toLowerCase() : "";
+    return Boolean(login && seenContributors.has(login));
+  });
+  if (resolved) return undefined;
+
+  const fallbackSummary = [
+    affectedPrs.length ? `May revert changes from ${affectedPrs.slice(0, 3).map(n => `#${n}`).join(", ")}` : "May revert recently merged changes",
+    files.length ? `in ${files.slice(0, 2).join(", ")}` : "",
+    "— comment before it merges.",
+  ].filter(Boolean).join(" ");
+  const summary = sanitizeQuestionSnippet(latest.payload.summary, 160) || truncateSnippet(fallbackSummary, 160);
+  const rawUrl = typeof latest.row.html_url === "string" ? latest.row.html_url : "";
+  const url = rawUrl.startsWith(repoUrl + "/pull/") || rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
+
+  return {
+    headSha,
+    affectedPrs,
+    affectedIssues,
+    affectedContributors,
+    files,
+    summary,
+    updatedAt: new Date(latest.time).toISOString(),
+    ...(url ? { url } : {}),
+  };
 }
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {

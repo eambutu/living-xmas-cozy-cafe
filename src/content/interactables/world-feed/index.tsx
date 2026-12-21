@@ -100,6 +100,14 @@ function Card({ item, dependencies, linkedPulls, feed }: {
           ))}
         </div>
       )}
+      {!issue && item.state === "open" && item.regressionAlert && (
+        <p className="menu-note mt-2 break-words text-[var(--berry)]">
+          Possible regression · {item.regressionAlert.summary}{" "}
+          <a href={repoUrl + "/pull/" + item.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
+            Comment ↗
+          </a>
+        </p>
+      )}
       {issue && item.attentionQuestion && (
         <p className="menu-note mt-2 break-words text-[var(--berry)]">
           Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}

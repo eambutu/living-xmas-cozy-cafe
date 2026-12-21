@@ -1,24 +1,38 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getSubmittedIssues, useSubmittedIssues } from "./submitIdea";
+import { getSubmittedIssues, useGithubHandle, useSubmittedIssues } from "./submitIdea";
 import { useWorldFeed } from "./useWorldFeed";
-import type { Change, RoadmapItem, WorldFeed } from "./worldFeed";
+import type { Change, RegressionAlert, RoadmapItem, WorldFeed } from "./worldFeed";
 
 export const FACTORY_SEEN_KEY = "cozy-cafe:factory-seen:v1";
 export const FACTORY_TOAST_SEEN_KEY = "cozy-cafe:factory-toast-seen:v1";
 export const NEEDS_ATTENTION_LABEL = /^(question|status:needs-input|status:needs-info|status:blocked)$/i;
 
 export type SeenMap = Record<string, string>;
-export type FactoryNotificationKind = "completed" | "needs_attention";
+export type FactoryNotificationKind = "completed" | "needs_attention" | "pr_regression";
 
-export interface FactoryNotification {
+export interface IssueFactoryNotification {
   issue: RoadmapItem;
-  kind: FactoryNotificationKind;
+  pull?: undefined;
+  regressionAlert?: undefined;
+  kind: "completed" | "needs_attention";
   version: string;
   transitionKey: string;
   mergedPull?: Change;
 }
+
+export interface RegressionFactoryNotification {
+  issue?: RoadmapItem;
+  pull: Change;
+  regressionAlert: RegressionAlert;
+  kind: "pr_regression";
+  version: string;
+  transitionKey: string;
+  mergedPull?: undefined;
+}
+
+export type FactoryNotification = IssueFactoryNotification | RegressionFactoryNotification;
 
 const seenListeners = new Set<() => void>();
 const toastListeners = new Set<() => void>();
@@ -60,56 +74,110 @@ export function isIssueViewed(seen: SeenMap, issue: RoadmapItem): boolean {
   return recorded !== undefined && recorded >= issueSeenVersion(issue);
 }
 
+export function notificationSeenKey(notification: FactoryNotification): string {
+  return notification.kind === "pr_regression"
+    ? notification.transitionKey
+    : issueSeenKey(notification.issue);
+}
+
+export function notificationSeenVersion(notification: FactoryNotification): string {
+  return notification.kind === "pr_regression"
+    ? notification.version
+    : issueSeenVersion(notification.issue);
+}
+
+export function isNotificationViewed(seen: SeenMap, notification: FactoryNotification): boolean {
+  const recorded = seen[notificationSeenKey(notification)];
+  return recorded !== undefined && recorded >= notificationSeenVersion(notification);
+}
+
 export function isNotificationDismissed(toastSeen: SeenMap, notification: FactoryNotification): boolean {
   const recorded = toastSeen[notification.transitionKey];
   return recorded !== undefined && recorded >= notification.version;
 }
 
-// Only shipped ideas and explicit requests for guest input trigger notifications,
-// never a blocked build, failed CI check, or sample roadmap entry.
-export function detectFactoryNotifications(feed: WorldFeed, saved: number[]): FactoryNotification[] {
-  if (feed.sampleIssues || !saved.length) return [];
+// Shipped ideas, explicit requests for guest input, and PR regression alerts
+// affecting a contributor's recent work trigger notifications — never a blocked
+// build, failed CI check, or sample roadmap entry.
+export function detectFactoryNotifications(
+  feed: WorldFeed,
+  saved: number[],
+  viewerHandle = "",
+): FactoryNotification[] {
+  const normalizedHandle = viewerHandle.trim().toLowerCase();
+  if (!saved.length && !normalizedHandle) return [];
   const mine = new Set(saved);
-  const mergedPullByIssue = new Map<number, Change>();
+  const issueByNumber = new Map<number, RoadmapItem>();
+  if (!feed.sampleIssues) {
+    for (const issue of feed.issues) issueByNumber.set(issue.number, issue);
+  }
+
+  const prRegressions: RegressionFactoryNotification[] = [];
   if (!feed.samplePulls) {
     for (const pull of feed.pulls) {
-      if (!pull.merged || !pull.linkedIssues?.length) continue;
-      for (const issueNumber of pull.linkedIssues) {
-        if (!mine.has(issueNumber)) continue;
-        const existing = mergedPullByIssue.get(issueNumber);
-        if (!existing || pull.updatedAt > existing.updatedAt) {
-          mergedPullByIssue.set(issueNumber, pull);
+      if (pull.state !== "open" || pull.merged || pull.draft || !pull.regressionAlert) continue;
+      const alert = pull.regressionAlert;
+      const matchedIssueNumber = alert.affectedIssues.find(id => mine.has(id));
+      const matchedHandle = Boolean(
+        normalizedHandle
+        && alert.affectedContributors.some(handle => handle.toLowerCase() === normalizedHandle),
+      );
+      if (matchedIssueNumber === undefined && !matchedHandle) continue;
+      const linkedIssue = matchedIssueNumber !== undefined ? issueByNumber.get(matchedIssueNumber) : undefined;
+      prRegressions.push({
+        kind: "pr_regression",
+        pull,
+        regressionAlert: alert,
+        ...(linkedIssue ? { issue: linkedIssue } : {}),
+        version: alert.updatedAt,
+        transitionKey: `pr:${pull.number}:regression`,
+      });
+    }
+  }
+
+  const needsAttention: IssueFactoryNotification[] = [];
+  const completed: IssueFactoryNotification[] = [];
+  if (!feed.sampleIssues && saved.length > 0) {
+    const mergedPullByIssue = new Map<number, Change>();
+    if (!feed.samplePulls) {
+      for (const pull of feed.pulls) {
+        if (!pull.merged || !pull.linkedIssues?.length) continue;
+        for (const issueNumber of pull.linkedIssues) {
+          if (!mine.has(issueNumber)) continue;
+          const existing = mergedPullByIssue.get(issueNumber);
+          if (!existing || pull.updatedAt > existing.updatedAt) {
+            mergedPullByIssue.set(issueNumber, pull);
+          }
         }
+      }
+    }
+
+    for (const issue of feed.issues) {
+      if (!mine.has(issue.number)) continue;
+      const mergedPull = mergedPullByIssue.get(issue.number);
+      if (issue.state === "closed" && issue.status === "Shipped") {
+        completed.push({
+          issue,
+          kind: "completed",
+          version: "1",
+          transitionKey: `${issue.number}:completed`,
+          ...(mergedPull ? { mergedPull } : {}),
+        });
+      } else if (
+        issue.state === "open"
+        && (issue.labels.some(label => NEEDS_ATTENTION_LABEL.test(label)) || Boolean(issue.attentionQuestion))
+      ) {
+        needsAttention.push({
+          issue,
+          kind: "needs_attention",
+          version: issue.attentionQuestion?.updatedAt ?? "0",
+          transitionKey: `${issue.number}:needs_attention`,
+        });
       }
     }
   }
 
-  const needsAttention: FactoryNotification[] = [];
-  const completed: FactoryNotification[] = [];
-  for (const issue of feed.issues) {
-    if (!mine.has(issue.number)) continue;
-    const mergedPull = mergedPullByIssue.get(issue.number);
-    if (issue.state === "closed" && issue.status === "Shipped") {
-      completed.push({
-        issue,
-        kind: "completed",
-        version: "1",
-        transitionKey: `${issue.number}:completed`,
-        ...(mergedPull ? { mergedPull } : {}),
-      });
-    } else if (
-      issue.state === "open"
-      && (issue.labels.some(label => NEEDS_ATTENTION_LABEL.test(label)) || Boolean(issue.attentionQuestion))
-    ) {
-      needsAttention.push({
-        issue,
-        kind: "needs_attention",
-        version: issue.attentionQuestion?.updatedAt ?? "0",
-        transitionKey: `${issue.number}:needs_attention`,
-      });
-    }
-  }
-  return [...needsAttention, ...completed];
+  return [...prRegressions, ...needsAttention, ...completed];
 }
 
 export function pendingToastNotifications(
@@ -118,7 +186,7 @@ export function pendingToastNotifications(
   toastSeen: SeenMap,
 ): FactoryNotification[] {
   return notifications.filter(
-    notification => !isIssueViewed(menuSeen, notification.issue) && !isNotificationDismissed(toastSeen, notification),
+    notification => !isNotificationViewed(menuSeen, notification) && !isNotificationDismissed(toastSeen, notification),
   );
 }
 
@@ -126,10 +194,19 @@ async function persistEntry(storageKey: string, entryKey: string, version: strin
   function save() {
     const latest = readSeenMap(storageKey);
     if (latest[entryKey] !== undefined && latest[entryKey] >= version) return;
-    // Keep one timestamp per notification kind for each of the 100 bookmarks.
+    // Keep one timestamp per notification kind for each bookmarked issue plus recent PR alerts.
     const saved = new Set(getSubmittedIssues());
-    for (const id of Object.keys(latest)) {
-      if (!saved.has(Number(id.split(":")[0]))) delete latest[id];
+    const prKeys: [string, string][] = [];
+    for (const [id, value] of Object.entries(latest)) {
+      if (id.startsWith("pr:")) {
+        prKeys.push([id, value]);
+      } else if (!saved.has(Number(id.split(":")[0]))) {
+        delete latest[id];
+      }
+    }
+    if (prKeys.length > 50) {
+      prKeys.sort((a, b) => b[1].localeCompare(a[1]));
+      for (const [staleKey] of prKeys.slice(50)) delete latest[staleKey];
     }
     latest[entryKey] = version;
     localStorage.setItem(storageKey, JSON.stringify(latest));
@@ -145,9 +222,16 @@ async function persistEntry(storageKey: string, entryKey: string, version: strin
 
 export function useFactoryNotifications() {
   const saved = useSubmittedIssues();
-  const feed = useWorldFeed(saved.length > 0);
-  const notifications = useMemo(() => detectFactoryNotifications(feed, saved), [feed, saved]);
-  const updates = useMemo(() => notifications.map(item => item.issue), [notifications]);
+  const viewerHandle = useGithubHandle();
+  const feed = useWorldFeed(saved.length > 0 || Boolean(viewerHandle));
+  const notifications = useMemo(
+    () => detectFactoryNotifications(feed, saved, viewerHandle),
+    [feed, saved, viewerHandle],
+  );
+  const updates = useMemo(
+    () => notifications.filter((item): item is IssueFactoryNotification => item.kind !== "pr_regression").map(item => item.issue),
+    [notifications],
+  );
   const [seen, setSeen] = useState<SeenMap>(() => readSeenMap(FACTORY_SEEN_KEY));
   const [toastSeen, setToastSeen] = useState<SeenMap>(() => readSeenMap(FACTORY_TOAST_SEEN_KEY));
 
@@ -173,7 +257,7 @@ export function useFactoryNotifications() {
     const version = issueSeenVersion(issue);
     await persistEntry(FACTORY_SEEN_KEY, key, version, seenListeners);
     setSeen(current => (isIssueViewed(current, issue) ? current : { ...current, [key]: version }));
-    const match = notifications.find(item => item.issue.number === issue.number);
+    const match = notifications.find(item => item.kind !== "pr_regression" && item.issue.number === issue.number);
     const toastKey = match?.transitionKey ?? (issue.state === "closed" ? `${issue.number}:completed` : `${issue.number}:needs_attention`);
     const toastVersion = match?.version ?? (issue.state === "closed" ? "1" : issue.attentionQuestion?.updatedAt ?? "0");
     await persistEntry(FACTORY_TOAST_SEEN_KEY, toastKey, toastVersion, toastListeners);
@@ -183,6 +267,23 @@ export function useFactoryNotifications() {
         : { ...current, [toastKey]: toastVersion }
     ));
   }, [notifications]);
+
+  const markNotificationSeen = useCallback(async (notification: FactoryNotification) => {
+    if (notification.kind !== "pr_regression") {
+      await markSeen(notification.issue);
+      return;
+    }
+    const key = notificationSeenKey(notification);
+    const version = notificationSeenVersion(notification);
+    await persistEntry(FACTORY_SEEN_KEY, key, version, seenListeners);
+    setSeen(current => (isNotificationViewed(current, notification) ? current : { ...current, [key]: version }));
+    await persistEntry(FACTORY_TOAST_SEEN_KEY, notification.transitionKey, notification.version, toastListeners);
+    setToastSeen(current => (
+      isNotificationDismissed(current, notification)
+        ? current
+        : { ...current, [notification.transitionKey]: notification.version }
+    ));
+  }, [markSeen]);
 
   const dismissToast = useCallback(async (notification: FactoryNotification) => {
     await persistEntry(FACTORY_TOAST_SEEN_KEY, notification.transitionKey, notification.version, toastListeners);
@@ -195,11 +296,11 @@ export function useFactoryNotifications() {
 
   const acknowledgeNotification = useCallback(async (notification: FactoryNotification) => {
     await dismissToast(notification);
-    await markSeen(notification.issue);
-  }, [dismissToast, markSeen]);
+    await markNotificationSeen(notification);
+  }, [dismissToast, markNotificationSeen]);
 
   const unreadCount = useMemo(
-    () => notifications.filter(item => !isIssueViewed(seen, item.issue)).length,
+    () => notifications.filter(item => !isNotificationViewed(seen, item)).length,
     [notifications, seen],
   );
   const pendingToasts = useMemo(
@@ -215,6 +316,7 @@ export function useFactoryNotifications() {
     unreadCount,
     pendingToasts,
     markSeen,
+    markNotificationSeen,
     dismissToast,
     acknowledgeNotification,
   };

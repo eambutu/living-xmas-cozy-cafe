@@ -17,6 +17,10 @@ env:
 jobs:
   path-guardrail:
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     runs-on: ubuntu-latest
     outputs:
       content_only: ${{ steps.check.outputs.content_only }}
@@ -97,6 +101,35 @@ jobs:
             echo "ci_image=" >> "$GITHUB_OUTPUT"
             echo "Pre-baked GHCR CI image not yet published — using native ubuntu-latest runner."
           fi
+
+      - name: Detect potential regressions of recent contributor work
+        if: github.event.pull_request.draft != true
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          IS_SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          BODY_FILE=$(mktemp)
+          trap 'rm -f "$BODY_FILE"' EXIT
+          printf '%s' "$PR_BODY" > "$BODY_FILE"
+          set -- \
+            --base-sha="$BASE_SHA" \
+            --head-sha="$HEAD_SHA" \
+            --pr="$PR_NUMBER" \
+            --pr-author="$PR_AUTHOR" \
+            --pr-title="$PR_TITLE" \
+            --pr-body-file="$BODY_FILE"
+          if [ "$IS_SAME_REPO" = "true" ]; then
+            set -- "$@" --post-pr-comment
+          fi
+          node scripts/detect-pr-regression.mjs "$@"
 
   fast-checks:
     runs-on: ubuntu-latest

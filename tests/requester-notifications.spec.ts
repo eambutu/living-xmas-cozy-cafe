@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   isTrustedActor,
   parseIssue,
+  parseRegressionAlert,
   parseTrustedQuestion,
   sanitizeQuestionSnippet,
 } from "../src/app/api/github/feed/parse";
@@ -13,6 +14,7 @@ import {
   isNotificationDismissed,
   pendingToastNotifications,
 } from "../src/sdk/factoryNotifications";
+import { GITHUB_HANDLE_KEY } from "../src/sdk/submitIdea";
 import { repoUrl, sampleFeed, type Change, type WorldFeed } from "../src/sdk/worldFeed";
 
 const BOOKMARKS_KEY = "cozy-cafe:submitted-issues:v1";
@@ -221,7 +223,7 @@ test("status transition detection and deduplication fire once per transition and
 
   const notifications = detectFactoryNotifications(feed, [201, 202, 203, 204]);
   // Open issue #204 with a merged linked PR (e.g. Part of #204) is not marked shipped until closed.
-  expect(notifications.map(n => [n.issue.number, n.kind])).toEqual([
+  expect(notifications.map(n => [n.issue?.number, n.kind])).toEqual([
     [202, "needs_attention"],
     [201, "completed"],
   ]);
@@ -243,7 +245,7 @@ test("status transition detection and deduplication fire once per transition and
   };
   const questionViewed = { "202:open": "2026-12-21T10:06:00.000Z" };
   const shippedNotifications = detectFactoryNotifications({ ...feed, issues: [shippedAfterQuestion] }, [202]);
-  expect(pendingToastNotifications(shippedNotifications, questionViewed, toastSeen).map(n => [n.issue.number, n.kind])).toEqual([
+  expect(pendingToastNotifications(shippedNotifications, questionViewed, toastSeen).map(n => [n.issue?.number, n.kind])).toEqual([
     [202, "completed"],
   ]);
 
@@ -385,4 +387,196 @@ test("HUD parchment toast renders for needs_attention and completed ideas and pe
   );
   expect(seenStorage.seen["302:closed"]).toBe(shippedIssue.updatedAt);
   expect(seenStorage.toast["301:needs_attention"]).toBe("2026-12-21T10:05:00.000Z");
+});
+
+test("parseRegressionAlert validates trusted alerts, ignores forged or stale markers, and clears on resolution", () => {
+  const headSha = "abcdef1234567890";
+  const marker = `<!-- pr-regression-alert:v1 ${JSON.stringify({
+    headSha,
+    affectedPrs: [365],
+    affectedIssues: [350],
+    affectedContributors: ["ForisKuang"],
+    files: ["src/core/volleyball.ts", "../escape.ts"],
+    summary: "May revert changes from #365 in src/core/volleyball.ts — comment before it merges.",
+  })} -->\n### Possible Regression`;
+
+  // Untrusted user cannot spoof a regression alert.
+  expect(
+    parseRegressionAlert(
+      [
+        {
+          author_association: "NONE",
+          user: { login: "spoofer", type: "User" },
+          body: marker,
+          updated_at: "2026-12-21T10:00:00Z",
+        },
+      ],
+      headSha,
+    ),
+  ).toBeUndefined();
+
+  // Trusted bot comment produces sanitized regression alert (dropping unsafe ../ path).
+  const alertComment = {
+    author_association: "NONE",
+    user: { login: "github-actions[bot]", type: "Bot" },
+    body: marker,
+    updated_at: "2026-12-21T10:00:00Z",
+    html_url: repoUrl + "/pull/610#issuecomment-1",
+  };
+  const parsed = parseRegressionAlert([alertComment], headSha);
+  expect(parsed).toEqual({
+    headSha,
+    affectedPrs: [365],
+    affectedIssues: [350],
+    affectedContributors: ["ForisKuang"],
+    files: ["src/core/volleyball.ts"],
+    summary: "May revert changes from #365 in src/core/volleyball.ts — comment before it merges.",
+    updatedAt: "2026-12-21T10:00:00.000Z",
+    url: repoUrl + "/pull/610#issuecomment-1",
+  });
+
+  // Stale alert for an older commit SHA is ignored.
+  expect(parseRegressionAlert([alertComment], "1111111222222222")).toBeUndefined();
+
+  // Unrelated public commenter does not resolve the alert.
+  expect(
+    parseRegressionAlert(
+      [
+        alertComment,
+        {
+          author_association: "NONE",
+          user: { login: "someone-else", type: "User" },
+          body: "Looks fine to me",
+          updated_at: "2026-12-21T10:05:00Z",
+        },
+      ],
+      headSha,
+    ),
+  ).toBeDefined();
+
+  // Affected contributor commenting resolves the alert.
+  expect(
+    parseRegressionAlert(
+      [
+        alertComment,
+        {
+          author_association: "NONE",
+          user: { login: "foriskuang", type: "User" },
+          body: "This change is intentional, safe to merge.",
+          updated_at: "2026-12-21T10:06:00Z",
+        },
+      ],
+      headSha,
+    ),
+  ).toBeUndefined();
+});
+
+test("detectFactoryNotifications notifies affected contributors by bookmarked issue or GitHub handle", () => {
+  const openRegressionPr: Change = {
+    number: 610,
+    title: "Tune volleyball court physics",
+    state: "open",
+    merged: false,
+    author: "devin-ai-integration[bot]",
+    updatedAt: "2026-12-21T11:00:00.000Z",
+    url: repoUrl + "/pull/610",
+    labels: ["needs-regression-check"],
+    regressionAlert: {
+      headSha: "abcdef1234567890",
+      affectedPrs: [365],
+      affectedIssues: [350],
+      affectedContributors: ["ForisKuang"],
+      files: ["src/core/volleyball.ts"],
+      summary: "May revert changes from #365 in src/core/volleyball.ts — comment before it merges.",
+      updatedAt: "2026-12-21T11:00:00.000Z",
+    },
+  };
+  const feed: WorldFeed = {
+    ...sampleFeed,
+    sampleIssues: false,
+    samplePulls: false,
+    issues: [],
+    pulls: [openRegressionPr],
+  };
+
+  // Match via bookmarked issue number.
+  const byIssue = detectFactoryNotifications(feed, [350]);
+  expect(byIssue).toHaveLength(1);
+  expect(byIssue[0].kind).toBe("pr_regression");
+  expect(byIssue[0].transitionKey).toBe("pr:610:regression");
+
+  // Match via saved GitHub handle (case-insensitive) even without bookmarked issues.
+  const byHandle = detectFactoryNotifications(feed, [], "foriskuang");
+  expect(byHandle).toHaveLength(1);
+  expect(byHandle[0].kind).toBe("pr_regression");
+
+  // Unrelated visitor receives no notification.
+  expect(detectFactoryNotifications(feed, [999], "other-user")).toEqual([]);
+});
+
+test("HUD parchment toast prompts affected contributor to comment on regressing PR and persists dismissal", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.addInitScript(
+    ([handleKey]) => localStorage.setItem(handleKey, "ForisKuang"),
+    [GITHUB_HANDLE_KEY],
+  );
+
+  const regressingPull: Change = {
+    number: 610,
+    title: "Tune volleyball court physics",
+    state: "open",
+    merged: false,
+    author: "devin-ai-integration[bot]",
+    updatedAt: "2026-12-21T11:00:00.000Z",
+    url: repoUrl + "/pull/610",
+    labels: ["needs-regression-check"],
+    regressionAlert: {
+      headSha: "abcdef1234567890",
+      affectedPrs: [365],
+      affectedIssues: [350],
+      affectedContributors: ["ForisKuang"],
+      files: ["src/core/volleyball.ts"],
+      summary: "May revert changes from #365 in src/core/volleyball.ts — comment before it merges.",
+      updatedAt: "2026-12-21T11:00:00.000Z",
+    },
+  };
+
+  await page.route("**/api/github/feed", route =>
+    route.fulfill({
+      json: {
+        ...sampleFeed,
+        sampleIssues: false,
+        samplePulls: false,
+        issues: [],
+        pulls: [regressingPull],
+      },
+    }),
+  );
+
+  await page.goto("/?style=1");
+  await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
+
+  const toast = page.getByTestId("factory-toast");
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute("data-notification-kind", "pr_regression");
+  await expect(toast).toContainText("PR #610 may regress your work");
+  await expect(toast).toContainText("May revert changes from #365");
+  await expect(toast.getByRole("link", { name: /Comment on PR #610/ })).toHaveAttribute(
+    "href",
+    repoUrl + "/pull/610#new_comment_field",
+  );
+
+  // Dismissing persists the PR regression toast key across reloads.
+  await toast.getByRole("button", { name: "Dismiss factory notification" }).click();
+  await expect(toast).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
+  await expect(toast).toHaveCount(0);
+
+  const toastStorage = await page.evaluate(
+    key => JSON.parse(localStorage.getItem(key) ?? "{}"),
+    FACTORY_TOAST_SEEN_KEY,
+  );
+  expect(toastStorage["pr:610:regression"]).toBe("2026-12-21T11:00:00.000Z");
 });
