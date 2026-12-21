@@ -322,10 +322,11 @@ export function useProximityVoice({
         audioCtxRef.current = ctx;
         const master = ctx.createGain();
         master.gain.value = 1;
-        master.connect(ctx.destination);
         masterGainRef.current = master;
         if (outputDeviceIdRef.current) {
           void applyOutputRouting(outputDeviceIdRef.current);
+        } else {
+          master.connect(ctx.destination);
         }
       }
     }
@@ -576,17 +577,24 @@ export function useProximityVoice({
     }
 
     if (entry.audioEl) {
+      const audioEl = entry.audioEl;
       entry.fallbackAudio = true;
-      entry.audioEl.muted = false;
-      entry.audioEl.volume = initialGain;
+      audioEl.volume = initialGain;
       if (outputDeviceIdRef.current) {
-        void applyAudioElementSinkId(entry.audioEl, outputDeviceIdRef.current).then((applied) => {
+        audioEl.muted = true;
+        void applyAudioElementSinkId(audioEl, outputDeviceIdRef.current).then((applied) => {
           if (!applied && mountedRef.current) {
             setOutputRoutingWarning("Could not route to selected speaker; using system default.");
           }
+          if (peersRef.current.get(peerId) === entry && entry.fallbackAudio) {
+            audioEl.muted = false;
+            void audioEl.play().catch(() => {});
+          }
         });
+      } else {
+        audioEl.muted = false;
+        void audioEl.play().catch(() => {});
       }
-      void entry.audioEl.play().catch(() => {});
     }
   }, [ensureAudioContext]);
 
