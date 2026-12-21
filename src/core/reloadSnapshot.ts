@@ -70,10 +70,11 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
     if (typeof obj.savedAt !== "number" || !Number.isFinite(obj.savedAt)) {
       return null;
     }
-    const age = Date.now() - obj.savedAt;
-    if (age > RELOAD_SNAPSHOT_TTL_MS || age < -5_000) {
-      return null;
-    }
+    const now = Date.now();
+    if (now - obj.savedAt < -5_000) return null;
+    // Measure from page load, so waiting for the kill switch cannot expire a fresh reload.
+    const loadedAt = Math.min(now, performance.timeOrigin);
+    if (loadedAt - obj.savedAt > RELOAD_SNAPSHOT_TTL_MS) return null;
 
     if (typeof obj.roomSlug !== "string" || !obj.roomSlug.trim()) return null;
     if (!isValidVec3(obj.position)) return null;
