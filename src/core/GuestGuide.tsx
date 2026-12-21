@@ -11,11 +11,12 @@ const hints = {
 };
 
 export function GuestGuide() {
-  const { tutorial: { step, skip, complete }, ideaIntake, setActiveInteractableSlug } = useWorldContext();
-  const unavailable = step === "idea" && !ideaIntake?.Overlay;
+  const { tutorial: { step, skip, complete }, targets, ideaIntake, setActiveInteractableSlug } = useWorldContext();
+  const unavailable = (step === "idea" && !ideaIntake?.Overlay) ||
+    (step === "door" && !targets.some(target => target.kind === "portal" && target.built));
   useEffect(() => {
-    if (unavailable) complete("idea");
-  }, [unavailable, complete]);
+    if (unavailable) complete(step);
+  }, [unavailable, complete, step]);
   if (step === "done" || unavailable) return null;
   return (
     <aside

@@ -16,6 +16,16 @@ test("unavailable Idea Drop ends the tour instead of repeating the last hint", a
   await expect(page.getByRole("complementary", { name: "Tavern tutorial" })).toHaveCount(0);
 });
 
+test("Beach skips the doorway hint when Arcade is disabled", async ({ page }) => {
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["arcade"] } }));
+  await page.addInitScript(() => {
+    localStorage.setItem("cozy-cafe:guest-profile:v1", JSON.stringify({ name: "Jun" }));
+    localStorage.setItem("cozy-cafe:tutorial:v1", "door");
+  });
+  await page.goto("/?room=beach");
+  await expect(page.getByRole("button", { name: "Open Idea Drop" })).toBeVisible();
+});
+
 async function arrive(page: Page) {
   await observeWorld(page);
   await page.goto("/", { waitUntil: "domcontentloaded" });
