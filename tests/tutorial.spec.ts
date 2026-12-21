@@ -4,6 +4,18 @@ import { observeWorld, project } from "./world";
 
 test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
 
+test("unavailable Idea Drop ends the tour instead of repeating the last hint", async ({ page }) => {
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["idea-intake"] } }));
+  await page.addInitScript(() => {
+    localStorage.setItem("cozy-cafe:guest-profile:v1", JSON.stringify({ name: "Jun" }));
+    localStorage.setItem("cozy-cafe:tutorial:v1", "idea");
+  });
+  await page.goto("/");
+  await expect(menu(page)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:tutorial:v1"))).toBe("done");
+  await expect(page.getByRole("complementary", { name: "Tavern tutorial" })).toHaveCount(0);
+});
+
 async function arrive(page: Page) {
   await observeWorld(page);
   await page.goto("/", { waitUntil: "domcontentloaded" });

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useWorldContext } from "./WorldContext";
 import { steps } from "./useTutorial";
 
@@ -10,9 +11,12 @@ const hints = {
 };
 
 export function GuestGuide() {
-  const { tutorial: { step, skip }, ideaIntake, setActiveInteractableSlug } = useWorldContext();
-  if (step === "done") return null;
+  const { tutorial: { step, skip, complete }, ideaIntake, setActiveInteractableSlug } = useWorldContext();
   const unavailable = step === "idea" && !ideaIntake?.Overlay;
+  useEffect(() => {
+    if (unavailable) complete("idea");
+  }, [unavailable, complete]);
+  if (step === "done" || unavailable) return null;
   return (
     <aside
       aria-label="Tavern tutorial"
@@ -21,7 +25,7 @@ export function GuestGuide() {
       <div>
         <div aria-live="polite" aria-atomic="true">
           <strong className="block font-serif text-[#325545]">A host’s tip · {steps.indexOf(step) + 1} of {steps.length}</strong>
-          {unavailable ? "That’s the tour! Find more under Menu → Things to try." : hints[step]}
+          {hints[step]}
         </div>
         {step === "idea" && ideaIntake?.Overlay && (
           <button
