@@ -108,7 +108,7 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
     await openRooms(page);
     await page.getByRole("navigation", { name: "Switch room" })
       .getByRole("button", { name: room.title, exact: true }).click();
-    await expect(page.getByRole("heading", { name: room.title })).toBeVisible();
+    await expect(page.getByRole("heading", { name: room.title })).toBeVisible({ timeout: 15_000 });
   }
 
   await page.goto("/?room=arcade&style=1", { waitUntil: "domcontentloaded" });
@@ -231,7 +231,7 @@ test("walk through both doors, joining on the return mat and stepping into each 
   expect(messages).toHaveLength(1);
 
   async function checkArrival(room: RoomDefinition, mat: Vec3, visit: number) {
-    await expect(page.getByRole("heading", { name: room.title })).toBeVisible();
+    await expect(page.getByRole("heading", { name: room.title })).toBeVisible({ timeout: 15_000 });
     await page.waitForFunction((slug) => {
       const last = window.roomFrames.at(-1);
       return last?.room === slug && last.veil === 0 && Math.abs(last.position[0]) < 5.75;

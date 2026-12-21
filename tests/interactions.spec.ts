@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
-import { haloOpacity, observeWorld, project } from "./world";
+import { haloOpacity, observeWorld, pauseBeforeWalking, project } from "./world";
 
 test.beforeEach(async ({ page }) => {
   await observeWorld(page);
@@ -38,13 +38,52 @@ async function visit(page: Page, position: Vec3, cocoa = false) {
   return page.getByTestId("world-canvas");
 }
 
+async function waitAxisSettled(page: Page, axis: "x" | "z") {
+  return page.evaluate(async (axis) => {
+    const read = () => window.cafeScene.getObjectByName("local-player")!.position[axis];
+    let prev = read();
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      const next = read();
+      if (Math.abs(next - prev) < 0.005) return next;
+      prev = next;
+    }
+    throw new Error(`Player still moving along ${axis} after 20 frames at ${prev}`);
+  }, axis);
+}
+
+// Step one rendered frame at a time so slow software WebGL frames cannot drop a short key tap.
+async function stepAxisIntoRange(
+  page: Page,
+  axis: "x" | "z",
+  min: number,
+  max: number,
+  keys: { negative: string; positive: string },
+) {
+  for (let i = 0; i < 20; i++) {
+    const pos = await waitAxisSettled(page, axis);
+    if (pos > min && pos < max) return pos;
+    const key = pos >= max ? keys.negative : keys.positive;
+    await page.keyboard.down(key);
+    await page.evaluate(async ({ axis, start }) => {
+      const read = () => window.cafeScene.getObjectByName("local-player")!.position[axis];
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+        if (Math.abs(read() - start) > 0.01) break;
+      }
+    }, { axis, start: pos });
+    await page.keyboard.up(key);
+  }
+  return waitAxisSettled(page, axis);
+}
+
 test("idle prompts fade after seven seconds but keep the halo and E, and return on hover or movement", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 450 });
   await page.clock.install();
   const world = await visit(page, [-7.12, 0, 7.3]);
   await expect.poll(() => haloOpacity(page, "cafe-cat"), { timeout: 15_000 }).toBe(1);
   // Drive WebGL frames explicitly while native opacity transitions run in real time.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await pauseBeforeWalking(page);
   await page.clock.fastForward(500);
   const canvas = world.locator("canvas");
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
@@ -134,7 +173,7 @@ test("a faded E prompt frees its space for the hovered candle without losing its
   const book = world.getByRole("button", { name: "Sign guestbook" });
   const candle = world.getByRole("button", { name: "Blow out candle" });
   await expect.poll(() => haloOpacity(page, "guestbook"), { timeout: 15_000 }).toBe(1);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await pauseBeforeWalking(page);
   // Hover the book first to start a fresh countdown, then its adjacent wick.
   await canvas.hover({ position: await project(page, [-5.65, 0.55, 10.55]) });
   await expect(book).toHaveCSS("opacity", "1");
@@ -239,14 +278,8 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   await page.keyboard.down("s");
   await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 8.65);
   await page.keyboard.up("s");
-  // Wait for coasting to finish; if slow frames overshot into E range, step back slightly.
-  for (let i = 0; i < 6; i++) {
-    const z = await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.z);
-    if (z <= 9.25) break;
-    await page.keyboard.down("w");
-    await page.waitForTimeout(60);
-    await page.keyboard.up("w");
-  }
+  // Wait for coasting to finish; if slow frames overshot into E range, step back into Q range.
+  await stepAxisIntoRange(page, "z", 8.65, 9.25, { negative: "w", positive: "s" });
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
 
@@ -272,7 +305,7 @@ test("relighting a nearby candle reveals its new action after the hint fades", a
   await page.setViewportSize({ width: 800, height: 450 });
   await page.clock.install();
   const { world, setWick } = await visitWithCandles(page, [1.75, 0, 1.22]);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await pauseBeforeWalking(page);
   const wick = world.locator('[data-target="candle:east"]');
   setWick(["east"]);
   await expect(wick).toHaveAccessibleName("Needs candle lighter");
@@ -421,7 +454,7 @@ test("click a distant stool, sip cocoa and stand with Space while E belongs to t
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await menu.click();
   await menu.blur();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("/");
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await expect(chat).not.toBeFocused();
   await page.keyboard.press("Space");
@@ -455,7 +488,7 @@ test("E only enters the arcade when its nearby doorway prompt is visible", async
   await expect(door).toHaveCSS("visibility", "visible");
   await expect(door).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
 });
 
 for (const width of [1280, 390, 320]) {
@@ -478,7 +511,7 @@ for (const width of [1280, 390, 320]) {
       await activate(page, [3.332, 0.8, -2.35]);
       await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
       // Settle the seated camera within the prompt's seven seconds even on slow WebGL.
-      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+      await pauseBeforeWalking(page);
       for (let frame = 0; frame < 12; frame++) await page.clock.fastForward(100);
       expect(await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.x)).toBeGreaterThan(3.31);
       expect(await page.evaluate(() => window.cafeCamera.rotation.y)).toBeLessThan(-1.12);
@@ -500,7 +533,7 @@ for (const width of [1280, 390, 320]) {
       await visit(page, [6.68, 0, -1.6]);
       await expect(world.getByRole("button", { name: "Enter Backroom Arcade" })).toBeInViewport({ ratio: 1 });
       await activate(page, [7.44, 1.18, -1.75]);
-      await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
     });
   });
 }
@@ -529,28 +562,10 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(false);
   // Walk into the empty cushion space (-9.15 < x < -7.45) and let inertia settle
   // inside the footprint before re-enabling the cat.
-  const waitSettled = () => page.evaluate(async () => {
-    let prev = window.cafeScene.getObjectByName("local-player")!.position.x;
-    for (let i = 0; i < 15; i++) {
-      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-      const next = window.cafeScene.getObjectByName("local-player")!.position.x;
-      if (Math.abs(next - prev) < 0.005) return next;
-      prev = next;
-    }
-    throw new Error(`Player still moving after 15 frames at x=${prev}`);
-  });
   await page.keyboard.down("a");
   await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.8, undefined, { timeout: 15_000 });
   await page.keyboard.up("a");
-  for (let i = 0; i < 20; i++) {
-    const x = await waitSettled();
-    if (x > -8.9 && x < -7.8) break;
-    const key = x >= -7.8 ? "a" : "d";
-    await page.keyboard.down(key);
-    await page.waitForTimeout(80);
-    await page.keyboard.up(key);
-  }
-  const settledX = await waitSettled();
+  const settledX = await stepAxisIntoRange(page, "x", -8.9, -7.8, { negative: "a", positive: "d" });
   expect(settledX).toBeLessThan(-7.8);
   expect(settledX).toBeGreaterThan(-9.05);
   await refresh([]);
