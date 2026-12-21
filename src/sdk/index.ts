@@ -10,7 +10,7 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { BEACH_COURT } from "./beachCourt";
+export { BEACH_COURT, beachMoveStart } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";

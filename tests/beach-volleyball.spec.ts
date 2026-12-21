@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { Vector3 } from "three";
 import { unstable_dev } from "wrangler";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { BEACH_COURT, beachHopHeight, onBeachCourt } from "../src/sdk/beachCourt";
+import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../src/sdk/beachCourt";
 import {
   BALL_RADIUS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
@@ -19,6 +19,16 @@ test("the hop is confined to standing guests on the chalk and hits share reach a
   expect(launchBall("set", INITIAL_BALL, ball, [0, 0, 0], false, 1000, 501)).toBeNull();
   expect(launchBall("spike", INITIAL_BALL, ball, [0, 0, 0], false, 1000, 0)).toBeNull();
   expect(launchBall("spike", INITIAL_BALL, ball, [-2, 0, 0], true, 1000, 0)).toBeNull();
+});
+
+test("a peer 400 ms behind still sees the hop and set without scheduling a future launch", () => {
+  const start = beachMoveStart(1400, 1000)!;
+  expect(beachHopHeight(1400 - start)).toBe(1);
+  const pos = new Vector3(...INITIAL_BALL.origin);
+  const pass = launchBall("set", INITIAL_BALL, pos, [0, 0, 0], false, 1400, 0)!;
+  expect(sanitizeBallState(pass, 1000)).toEqual({ ...pass, launchedAt: 1000 });
+  expect(sanitizeBallState(pass, 1700)).toEqual(pass);
+  expect(beachMoveStart(Infinity, 1000)).toBeNull();
 });
 
 test("high sets stay put; spikes clear the tape both ways and stop inside the lines", () => {

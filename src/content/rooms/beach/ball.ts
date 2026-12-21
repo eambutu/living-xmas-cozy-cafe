@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from "three";
-import { BALL_RADIUS, BEACH_COURT, BUMP_REACH, GRAVITY, NET_X, type Vec3, type VolleyBall } from "@sdk";
+import { BALL_RADIUS, BEACH_COURT, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
 export { BALL_RADIUS };
@@ -32,9 +32,9 @@ function isFiniteVec3(v: unknown): v is Vec3 {
 
 export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
   if (!raw || typeof raw !== "object") return INITIAL_BALL;
-  const { origin, target, velocity, flightDuration, launchedAt, rally, lastSide, hit } = raw as Partial<VolleyballState>;
-  if (!isFiniteVec3(origin) || !isFiniteVec3(target) || !isFiniteVec3(velocity) ||
-      typeof launchedAt !== "number" || !Number.isFinite(launchedAt) || launchedAt < 0 || launchedAt > now + 250) {
+  const { origin, target, velocity, flightDuration, launchedAt: start, rally, lastSide, hit } = raw as Partial<VolleyballState>;
+  const launchedAt = beachMoveStart(start, now);
+  if (!isFiniteVec3(origin) || !isFiniteVec3(target) || !isFiniteVec3(velocity) || launchedAt === null) {
     return INITIAL_BALL;
   }
   return {

@@ -18,7 +18,7 @@ import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
-import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "@/sdk/beachCourt";
+import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
 const SEAT_OFFSET = 0.26;
@@ -84,10 +84,11 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const jumpedAt = useRef(-Infinity);
   useEffect(() => {
     if (roomSlug !== "beach") return;
-    return subscribeNamespaceEvent("beach", "jump", (start, { senderId }) => {
-      if (senderId !== player.id || typeof start !== "number" || !Number.isFinite(start)) return;
-      const age = serverNow() - start;
-      if (age >= -150 && age < BEACH_HOP_MS && start - jumpedAt.current >= BEACH_HOP_MS) {
+    return subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
+      if (senderId !== player.id) return;
+      const now = serverNow();
+      const start = beachMoveStart(payload, now);
+      if (start !== null && now - start < BEACH_HOP_MS && start - jumpedAt.current >= BEACH_HOP_MS) {
         jumpedAt.current = start;
       }
     });
