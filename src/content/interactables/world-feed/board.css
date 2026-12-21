@@ -28,6 +28,35 @@
 
 .factory-latest:hover, .factory-ticket a:hover { text-decoration: underline; }
 
+.factory-search {
+  margin-top: 12px;
+  align-items: center;
+}
+
+.factory-search input {
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 14px;
+}
+
+.factory-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.factory-search-status {
+  margin-top: 6px;
+}
+
+.factory-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 12px;
+  text-align: center;
+}
+
 [data-overlay="world-feed"] [data-stage="Intake"] { --ink: #115b61; --wash: #c3ede6; }
 [data-overlay="world-feed"] [data-stage="In CI"] { --ink: #17526d; --wash: #c5ebfa; }
 [data-overlay="world-feed"] [data-stage="Checks unknown"] { --ink: #604b3c; --wash: #eee0cd; }
@@ -133,7 +162,7 @@
 /* Keep the pipeline visible while browsing a long column of recent PRs. */
 @container (width >= 940px) {
   .factory-lanes:has(section:nth-child(5)) .factory-cards {
-    max-height: max(240px, 100dvh - 446px);
+    max-height: max(240px, 100dvh - 498px);
     overflow-y: auto;
     scrollbar-width: thin;
     padding: 0 2px 4px;
