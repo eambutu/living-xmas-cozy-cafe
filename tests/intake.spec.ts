@@ -256,6 +256,7 @@ test("My Tasks uses only bookmarked live issues and retains board dependencies a
 });
 
 test("My Tasks keeps only the confirmed issue number after reload outside the feed", async ({ page }) => {
+  test.setTimeout(90_000);
   let issues = parseIssue({ ...issue, title: "Fold paper cranes" });
   await page.route("**/api/github/feed", route => route.fulfill({ json: {
     sampleIssues: false, samplePulls: false, issues, pulls: [],

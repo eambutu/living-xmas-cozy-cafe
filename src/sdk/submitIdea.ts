@@ -47,7 +47,7 @@ async function bookmark(number: number) {
   }
   try {
     // Serialize the whole read-modify-write across tabs on secure origins.
-    if (navigator.locks) await navigator.locks.request(bookmarkKey, save);
+    if (navigator.locks) await navigator.locks.request(bookmarkKey, { signal: AbortSignal.timeout(3000) }, save);
     else save();
   } catch {
     // Storage restrictions must not turn a confirmed creation into a retry.
