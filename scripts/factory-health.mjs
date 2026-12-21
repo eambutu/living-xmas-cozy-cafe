@@ -662,7 +662,9 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
 
 function mentionsFile(text, file) {
   if (!text || !file) return false;
-  const re = new RegExp(`(^|[^A-Za-z0-9_./-])${escapeRegExp(file)}($|[^A-Za-z0-9_./-])`);
+  const re = new RegExp(
+    `(?:^|[^A-Za-z0-9_./-]|(?:^|\\/)(?:blob|tree)\\/[^/\\s]+\\/|\\.\\/)${escapeRegExp(file)}(?:$|\\.(?![A-Za-z0-9_/-])|[^A-Za-z0-9_./-])`,
+  );
   return re.test(text);
 }
 

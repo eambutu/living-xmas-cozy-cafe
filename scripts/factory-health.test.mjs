@@ -335,6 +335,14 @@ test("respects already-open refactor issues and skips filing duplicates", async 
     labels: [{ name: "roadmap" }, { name: "area:factory" }],
     user: { login: "devin-ai-integration" },
   };
+  const linkedAndPunctuated = {
+    number: 412,
+    state: "open",
+    title: "Refactor WorldCanvas",
+    body: "See https://github.com/eambutu/living-xmas-cozy-cafe/blob/main/src/core/WorldCanvas.tsx and src/core/WorldTargets.tsx.",
+    labels: [{ name: "roadmap" }, { name: "area:factory" }],
+    user: { login: "devin-ai-integration" },
+  };
   assert.equal(isOpenRefactorIssueForFile(existingRefactor, "src/core/HudOverlay.tsx"), true);
   assert.equal(isOpenRefactorIssueForFile(existingRefactor, "party/room.ts"), false);
   assert.equal(isOpenRefactorIssueForFile(publicSubmission, "src/core/HudOverlay.tsx"), false);
@@ -346,6 +354,8 @@ test("respects already-open refactor issues and skips filing duplicates", async 
     isOpenRefactorIssueForFile(sameBasenameOtherDir, "src/content/rooms/beach/Lighting.tsx"),
     true,
   );
+  assert.equal(isOpenRefactorIssueForFile(linkedAndPunctuated, "src/core/WorldCanvas.tsx"), true);
+  assert.equal(isOpenRefactorIssueForFile(linkedAndPunctuated, "src/core/WorldTargets.tsx"), true);
 
   let mutations = 0;
   const api = async (path, method = "GET") => {
