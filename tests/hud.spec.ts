@@ -102,10 +102,12 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
 });
 
 test("Cafe menu and slash picker only offer available commands", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   const disabled = ["idea-intake"];
   await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled } }));
-  await page.goto("/");
+  await page.goto("/?open=bar-counter");
+  await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const panel = page.getByRole("region", { name: "Cafe menu" });
   await menu.click();

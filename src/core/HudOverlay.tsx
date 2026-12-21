@@ -25,10 +25,11 @@ import styles from "./HudOverlay.module.css";
 
 const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
 
-function RoomMenu({ spinning, hasDraft, onCommands }: {
+function RoomMenu({ spinning, hasDraft, overlayOpen, onCommands }: {
   spinning: boolean;
   hasDraft: boolean;
-  onCommands?: () => void;
+  overlayOpen: boolean;
+  onCommands: () => void;
 }) {
   const { activeRoom, rooms, switchRoom, notifications, ideaIntake, worldFeed } = useWorldContext();
   const saved = useSubmittedIssues();
@@ -119,16 +120,13 @@ function RoomMenu({ spinning, hasDraft, onCommands }: {
                 {ideaIntake?.Overlay && <><dt><code>/triage &lt;idea&gt;</code></dt><dd>Suggest a change</dd></>}
                 {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
               </dl>
-              {onCommands ? (
-                <MenuAction className="w-full" onClick={() => {
-                  setOpen(false);
-                  onCommands();
-                }}>
-                  {hasDraft ? "Return to chat draft" : "Show slash commands"}
-                </MenuAction>
-              ) : (
-                <p className="menu-note">Close the other menu first to use commands.</p>
-              )}
+              <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
+                setOpen(false);
+                onCommands();
+              }}>
+                {hasDraft ? "Return to chat draft" : "Show slash commands"}
+              </MenuAction>
+              {overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
             </section>
           )}
           <FactoryUpdates updates={updates} />
@@ -357,7 +355,8 @@ function GuestHud() {
         <RoomMenu
           spinning={spinning}
           hasDraft={!!chatInput && chatInput !== "/"}
-          onCommands={overlayOpen ? undefined : () => {
+          overlayOpen={overlayOpen}
+          onCommands={() => {
             setSelectedGuestId(null);
             focusChat(true);
           }}
