@@ -454,6 +454,22 @@ test("parseRegressionAlert validates trusted alerts, ignores forged or stale mar
     ),
   ).toBeDefined();
 
+  // Affected contributor objecting keeps the alert visible.
+  expect(
+    parseRegressionAlert(
+      [
+        alertComment,
+        {
+          author_association: "NONE",
+          user: { login: "foriskuang", type: "User" },
+          body: "Please do not merge — this breaks my volleyball spike behavior.",
+          updated_at: "2026-12-21T10:05:30Z",
+        },
+      ],
+      headSha,
+    ),
+  ).toBeDefined();
+
   // Affected contributor commenting resolves the alert.
   expect(
     parseRegressionAlert(

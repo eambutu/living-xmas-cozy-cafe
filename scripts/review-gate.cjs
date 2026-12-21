@@ -159,8 +159,21 @@ function commentTimestamp(comment) {
   return Number.isFinite(time) ? time : NaN;
 }
 
+const REGRESSION_OBJECTION_RE =
+  /\b(?:do\s*not\s*merge|don'?t\s*merge|hold\s+off|wait\s+to\s+merge|please\s+(?:don'?t|do\s+not|fix|keep|restore|revert|wait|hold)|breaks?|broken|needs?\s+(?:changes?|fix(?:es|ing)?)|request(?:ing)?\s+changes?)\b/i;
+
+function isRegressionObjection(body) {
+  if (typeof body !== "string") return false;
+  const visible = body
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith(">"))
+    .join("\n");
+  return REGRESSION_OBJECTION_RE.test(visible);
+}
+
 // Block auto-merge when a trusted regression alert matches the current PR head
-// until an affected contributor or maintainer leaves a newer comment.
+// until an affected contributor or maintainer leaves a newer non-objection comment.
 function regressionBlocker(comments, headRefOid) {
   if (!Array.isArray(comments) || !comments.length || typeof headRefOid !== "string" || !headRefOid) {
     return null;
@@ -193,21 +206,31 @@ function regressionBlocker(comments, headRefOid) {
       : [],
   );
 
-  const resolved = comments.some((comment) => {
-    if (!comment || typeof comment.body !== "string") return false;
-    if (AUTOMATED_BOILERPLATE_RE.test(comment.body)) return false;
+  let latestResponse = null;
+  for (const comment of comments) {
+    if (!comment || typeof comment.body !== "string") continue;
+    if (AUTOMATED_BOILERPLATE_RE.test(comment.body)) continue;
+    if (isBotComment(comment)) continue;
     const time = commentTimestamp(comment);
-    if (!Number.isFinite(time) || time <= latestAlert.time) return false;
+    if (!Number.isFinite(time) || time <= latestAlert.time) continue;
     const assoc = comment.authorAssociation || comment.author_association || "";
-    if (TRUSTED_ASSOCIATIONS.has(assoc) && !isBotComment(comment)) return true;
     const login = commentAuthorLogin(comment).toLowerCase();
-    return Boolean(login && !isBotComment(comment) && affectedContributors.has(login));
-  });
+    const authorized = TRUSTED_ASSOCIATIONS.has(assoc) || Boolean(login && affectedContributors.has(login));
+    if (!authorized) continue;
+    if (!latestResponse || time >= latestResponse.time) {
+      latestResponse = { time, objection: isRegressionObjection(comment.body) };
+    }
+  }
 
-  if (resolved) return null;
+  if (latestResponse && !latestResponse.objection) return null;
   const prs = Array.isArray(latestAlert.payload.affectedPrs)
     ? latestAlert.payload.affectedPrs.filter((n) => Number.isSafeInteger(n) && n > 0).map((n) => `#${n}`).join(", ")
     : "";
+  if (latestResponse?.objection) {
+    return prs
+      ? `regression hold (${prs}) — contributor or maintainer requested changes`
+      : "regression hold — contributor or maintainer requested changes";
+  }
   return prs
     ? `unresolved regression alert (${prs}) — waiting for contributor or maintainer comment`
     : "unresolved regression alert — waiting for contributor or maintainer comment";

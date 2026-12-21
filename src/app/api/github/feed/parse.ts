@@ -216,22 +216,34 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
     }
   }
 
-  // A newer human comment from an affected contributor or trusted maintainer resolves the alert.
-  const resolved = comments.some(entry => {
-    if (!record(entry) || typeof entry.body !== "string") return false;
-    if (automatedBoilerplate.test(entry.body)) return false;
+  // The latest human comment from an affected contributor or trusted maintainer resolves
+  // the alert unless it asks for changes or tells merge-train not to merge.
+  const objectionRe =
+    /\b(?:do\s*not\s*merge|don'?t\s*merge|hold\s+off|wait\s+to\s+merge|please\s+(?:don'?t|do\s+not|fix|keep|restore|revert|wait|hold)|breaks?|broken|needs?\s+(?:changes?|fix(?:es|ing)?)|request(?:ing)?\s+changes?)\b/i;
+  let latestResponse: { time: number; objection: boolean } | null = null;
+  for (const entry of comments) {
+    if (!record(entry) || typeof entry.body !== "string") continue;
+    if (automatedBoilerplate.test(entry.body)) continue;
     const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
     const time = Date.parse(rawTime);
-    if (!Number.isFinite(time) || time <= latest.time) return false;
+    if (!Number.isFinite(time) || time <= latest.time) continue;
     const isBot = record(entry.user) && entry.user.type === "Bot";
-    if (isBot) return false;
-    if (typeof entry.author_association === "string" && trustedAssociations.has(entry.author_association)) {
-      return true;
-    }
+    if (isBot) continue;
     const login = record(entry.user) ? clean(entry.user.login, 64).toLowerCase() : "";
-    return Boolean(login && seenContributors.has(login));
-  });
-  if (resolved) return undefined;
+    const authorized =
+      (typeof entry.author_association === "string" && trustedAssociations.has(entry.author_association)) ||
+      Boolean(login && seenContributors.has(login));
+    if (!authorized) continue;
+    if (!latestResponse || time >= latestResponse.time) {
+      const visible = entry.body
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .split(/\r?\n/)
+        .filter(line => !line.trim().startsWith(">"))
+        .join("\n");
+      latestResponse = { time, objection: objectionRe.test(visible) };
+    }
+  }
+  if (latestResponse && !latestResponse.objection) return undefined;
 
   const fallbackSummary = [
     affectedPrs.length ? `May revert changes from ${affectedPrs.slice(0, 3).map(n => `#${n}`).join(", ")}` : "May revert recently merged changes",

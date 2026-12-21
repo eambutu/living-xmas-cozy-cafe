@@ -258,6 +258,23 @@ for (const workflow of ["merge-train"]) {
       );
       // Stale alert for an earlier commit SHA does not block the current head.
       assert.equal(regressionBlocker([alertComment], "different-sha"), null);
+      // An affected contributor or maintainer objecting keeps the hold active.
+      assert.match(
+        regressionBlocker(
+          [
+            alertComment,
+            {
+              author: { login: "foriskuang", __typename: "User" },
+              authorAssociation: "NONE",
+              body: "Please do not merge — this breaks my volleyball spike fix.",
+              createdAt: "2026-12-21T10:15:00Z",
+              updatedAt: "2026-12-21T10:15:00Z",
+            },
+          ],
+          "head",
+        ) || "",
+        /requested changes/i,
+      );
     }
   });
 }
