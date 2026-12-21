@@ -51,7 +51,10 @@ test("tavern 3D world boots cleanly with spatial chat and bar interaction", asyn
   await observeWorld(page);
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 20_000 });
-  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const worldCanvas = page.getByTestId("world-canvas");
+  await expect(worldCanvas).toHaveAttribute("data-room-slug", "tavern");
+  await expect(worldCanvas).toHaveAttribute("data-party-connected", /^(true|false)$/);
+  const canvas = worldCanvas.locator("canvas");
   await expect(canvas).toBeVisible({ timeout: 20_000 });
   const hover = async (point: [number, number, number]) => {
     await canvas.hover({ position: await project(page, point) });

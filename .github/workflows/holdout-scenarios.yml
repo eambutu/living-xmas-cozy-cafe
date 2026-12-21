@@ -1,0 +1,49 @@
+name: Holdout Scenarios
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional PR number to associate with the holdout run"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: holdout-scenarios-${{ github.event_name == 'pull_request' && github.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  dispatch-holdout:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.draft != true &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout holdout dispatcher
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/holdout-scenarios.mjs
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Dispatch external holdout scenarios (optional)
+        env:
+          HOLDOUT_REPO: ${{ secrets.HOLDOUT_REPO }}
+          HOLDOUT_APP_TOKEN: ${{ secrets.HOLDOUT_APP_TOKEN }}
+          HOLDOUT_EVENT_TYPE: ${{ vars.HOLDOUT_EVENT_TYPE }}
+          HOLDOUT_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          HOLDOUT_HEAD_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+          HOLDOUT_BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || 'main' }}
+          HOLDOUT_PR_NUMBER: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr_number }}
+        run: node scripts/holdout-scenarios.mjs
