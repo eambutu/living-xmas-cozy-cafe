@@ -569,16 +569,35 @@ async function enrichHitFromGitHub(hit, repository, token) {
   };
 }
 
+async function listPrComments(repository, prNumber, token) {
+  const all = [];
+  for (let page = 1; page <= 5; page += 1) {
+    const batch = await githubRequest(
+      `repos/${repository}/issues/${prNumber}/comments?per_page=100&page=${page}`,
+      token,
+    );
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return all;
+}
+
 async function syncPrCommentAndLabel({ repository, prNumber, headSha, hits, token }) {
-  const comments = await githubRequest(`repos/${repository}/issues/${prNumber}/comments?per_page=100`, token);
-  const existing = Array.isArray(comments)
-    ? comments.find(
-        (c) =>
-          (c?.user?.type === "Bot" || c?.user?.login === "github-actions[bot]") &&
-          typeof c?.body === "string" &&
-          (c.body.includes(REGRESSION_ALERT_PREFIX) || c.body.includes(REGRESSION_RESOLVED_MARKER)),
-      )
-    : null;
+  const comments = await listPrComments(repository, prNumber, token);
+  let existingIndex = -1;
+  for (let i = comments.length - 1; i >= 0; i -= 1) {
+    const c = comments[i];
+    if (
+      (c?.user?.type === "Bot" || c?.user?.login === "github-actions[bot]") &&
+      typeof c?.body === "string" &&
+      (c.body.includes(REGRESSION_ALERT_PREFIX) || c.body.includes(REGRESSION_RESOLVED_MARKER))
+    ) {
+      existingIndex = i;
+      break;
+    }
+  }
+  const existing = existingIndex >= 0 ? comments[existingIndex] : null;
 
   if (hits.length === 0) {
     if (existing && existing.body.includes(REGRESSION_ALERT_PREFIX)) {
@@ -600,12 +619,22 @@ async function syncPrCommentAndLabel({ repository, prNumber, headSha, hits, toke
 
   const payload = buildRegressionAlertPayload({ headSha, hits });
   const body = formatRegressionComment(payload, hits);
-  if (existing) {
+  const buriedInHistory = existing && comments.length - 1 - existingIndex >= 90;
+  if (existing && !buriedInHistory) {
     await githubRequest(`repos/${repository}/issues/comments/${existing.id}`, token, {
       method: "PATCH",
       body: { body },
     });
   } else {
+    if (existing && buriedInHistory) {
+      try {
+        await githubRequest(`repos/${repository}/issues/comments/${existing.id}`, token, {
+          method: "DELETE",
+        });
+      } catch {
+        // Non-fatal if old bot comment cannot be deleted.
+      }
+    }
     await githubRequest(`repos/${repository}/issues/${prNumber}/comments`, token, {
       method: "POST",
       body: { body },
@@ -694,12 +723,20 @@ async function main() {
   let hits = detectRegressions({ pr: prMeta, prDiff, recentCommits });
   const token = process.env.GITHUB_TOKEN?.trim() || "";
   if (hits.length > 0 && token && args.repository) {
-    const [enrichedPr, ...enrichedHits] = await Promise.all([
-      enrichPrMetaFromGitHub(prMeta, args.repository, token),
-      ...hits.slice(0, 6).map((hit) => enrichHitFromGitHub(hit, args.repository, token)),
-    ]);
-    prMeta = enrichedPr;
-    hits = enrichedHits.filter((hit) => !isSameContributorWork(prMeta, hit));
+    prMeta = await enrichPrMetaFromGitHub(prMeta, args.repository, token);
+    const qualified = [];
+    for (let i = 0; i < hits.length && qualified.length < 6; i += 4) {
+      const batch = await Promise.all(
+        hits.slice(i, i + 4).map((hit) => enrichHitFromGitHub(hit, args.repository, token)),
+      );
+      for (const enriched of batch) {
+        if (!isSameContributorWork(prMeta, enriched)) {
+          qualified.push(enriched);
+          if (qualified.length >= 6) break;
+        }
+      }
+    }
+    hits = qualified;
   }
 
   if (args.postPrComment && token && args.repository && args.prNumber > 0) {
