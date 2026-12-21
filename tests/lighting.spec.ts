@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import type { AmbientLight, Mesh, MeshBasicMaterial, PointLight } from "three";
+import type { AmbientLight, Mesh, MeshBasicMaterial, PointLight, ShaderMaterial } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { clickPoint, connectToParty, haloOpacity, hoverPoint, observeWorld, waitForParty } from "./world";
@@ -121,6 +121,54 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await startRound("Starlight Sleigh");
   expect(await notes()).toHaveLength(6);
   await page.screenshot({ path: "smoke-screenshots/arcade-cabinets.png" });
+});
+
+test("Seaside surf follows world time while the wall switch controls both light pools and festoons", async ({ page }) => {
+  test.setTimeout(120_000);
+  await observeWorld(page);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "ns_state_set") {
+        socket.send(JSON.stringify({ ...message, type: "ns_state_updated" }));
+      }
+    });
+  });
+  await page.addInitScript(key => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "beach", position: [-8.9, 0, -0.15], rotationY: 0, name: "Maple",
+      color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
+    }));
+  }, RELOAD_SNAPSHOT_KEY);
+  const levels = () => page.evaluate(() => {
+    const scene = window.cafeScene;
+    const lamps = scene.getObjectsByProperty("type", "PointLight") as PointLight[];
+    const surf = scene.getObjectByName("beach-surf") as Mesh;
+    const haze = scene.getObjectByName("pendant-haze") as Mesh;
+    return {
+      lamps: lamps.map(light => light.intensity),
+      daylight: (surf.material as ShaderMaterial).uniforms.daylight.value,
+      waveTime: (surf.material as ShaderMaterial).uniforms.time.value,
+      glow: (haze.material as MeshBasicMaterial).opacity,
+      sway: scene.getObjectByName("palm-leaves")!.rotation.z,
+    };
+  });
+  await page.goto("/?room=beach&time=12&style=1");
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("beach-surf"));
+  await expect.poll(async () => (await levels()).daylight, { timeout: 15_000 }).toBe(1);
+  const noon = await levels();
+  expect(noon.lamps).toHaveLength(2);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByLabel("World time").selectOption("23");
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await levels()).daylight, { timeout: 15_000 }).toBe(0);
+  const night = await levels();
+  expect(night.waveTime).toBeGreaterThan(noon.waveTime);
+  expect(night.sway).not.toBe(noon.sway);
+  expect(night.glow).toBeGreaterThan(noon.glow);
+  expect(night.lamps[0]).toBeGreaterThan(noon.lamps[0]);
+  await page.getByRole("button", { name: "Turn off overhead lights" }).press("Enter");
+  await expect.poll(levels, { timeout: 15_000 }).toMatchObject({ lamps: [0, 0], glow: 0, daylight: 0 });
 });
 
 test("the Arcade wall switch dims the default fill and custom lamps for late guests", async ({ page, context }) => {

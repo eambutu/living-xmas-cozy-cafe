@@ -3,7 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { directionalShadows, OverheadPower, useCafeStyle } from "@sdk";
+import { directionalShadows, OverheadPower, useWorldClock } from "@sdk";
 
 const { lerp } = THREE.MathUtils;
 
@@ -16,30 +16,14 @@ export function BeachLighting({
   ambientColor: string;
   power: RefObject<number>;
 }) {
-  const style = useCafeStyle();
-  const morning = style === "morning";
-  const evening = style === "evening";
-
-  const palette = useMemo(
-    () => ({
-      ambient: new THREE.Color(
-        morning ? "#fff8e8" : evening ? "#ffd9be" : ambientColor,
-      ),
-      ambientDim: new THREE.Color(
-        morning ? "#dceeff" : evening ? "#8c7699" : "#5e6f9c",
-      ),
-      sky: new THREE.Color(
-        morning ? "#d4f0ff" : evening ? "#ffb88c" : "#7c94c4",
-      ),
-      ground: new THREE.Color(
-        morning ? "#e8c493" : evening ? "#b57c59" : "#4b5169",
-      ),
-      key: new THREE.Color(
-        morning ? "#fff3cf" : evening ? "#ffc68a" : "#b8ccff",
-      ),
-    }),
-    [morning, evening, ambientColor],
-  );
+  const world = useWorldClock();
+  const palette = useMemo(() => ({
+    ambient: new THREE.Color(ambientColor), sun: new THREE.Color("#fff8e8"),
+    dim: new THREE.Color("#5e6f9c"), sky: new THREE.Color("#d4f0ff"),
+    night: new THREE.Color("#7c94c4"), dusk: new THREE.Color("#ffb88c"),
+    sand: new THREE.Color("#e8c493"), shade: new THREE.Color("#4b5169"),
+    key: new THREE.Color("#fff3cf"), moon: new THREE.Color("#b8ccff"),
+  }), [ambientColor]);
 
   const ambient = useRef<THREE.AmbientLight>(null!);
   const hemi = useRef<THREE.HemisphereLight>(null!);
@@ -49,34 +33,20 @@ export function BeachLighting({
 
   useFrame(() => {
     const light = power.current;
-    const dark = 1 - light;
+    const { daylight, dawn, golden } = world.current;
+    const warmth = dawn + golden;
+    ambient.current.intensity = lerp(0.3, 0.62, daylight) + 0.2 * light;
+    ambient.current.color.copy(palette.ambient).lerp(palette.sun, daylight)
+      .lerp(palette.dim, (1 - light) * (1 - daylight) * 0.45);
 
-    ambient.current.intensity = morning
-      ? lerp(0.62, 0.84, light)
-      : evening
-        ? lerp(0.38, 0.62, light)
-        : lerp(0.3, 0.48, light);
-    ambient.current.color
-      .copy(palette.ambient)
-      .lerp(palette.ambientDim, dark * 0.45);
+    hemi.current.intensity = lerp(0.55, 1.05, daylight) + 0.3 * light;
+    hemi.current.color.copy(palette.night).lerp(palette.sky, daylight).lerp(palette.dusk, warmth);
+    hemi.current.groundColor.copy(palette.shade).lerp(palette.sand, daylight);
+    key.current.intensity = lerp(0.68, 1.55, daylight) + 0.3 * light;
+    key.current.color.copy(palette.moon).lerp(palette.key, daylight).lerp(palette.dusk, warmth);
+    key.current.position.set(9, 11 + 3 * daylight, -7 + 13 * daylight);
 
-    hemi.current.intensity = morning
-      ? lerp(1.05, 1.35, light)
-      : evening
-        ? lerp(0.68, 0.96, light)
-        : lerp(0.55, 0.82, light);
-    hemi.current.color.copy(palette.sky);
-    hemi.current.groundColor.copy(palette.ground);
-
-    key.current.intensity = morning
-      ? lerp(1.55, 1.85, light)
-      : evening
-        ? lerp(1.05, 1.35, light)
-        : lerp(0.68, 0.92, light);
-    key.current.color.copy(palette.key);
-
-    // Warm string-light pools over the court (strictly 2 dynamic pointLights < 3)
-    const stringBoost = morning ? 2.5 : evening ? 9.5 : 12.5;
+    const stringBoost = lerp(12.5, 2.5, daylight * (1 - 0.7 * warmth));
     westString.current.intensity = stringBoost * light;
     eastString.current.intensity = stringBoost * light;
   }, -1);
@@ -87,7 +57,6 @@ export function BeachLighting({
       <hemisphereLight ref={hemi} />
       <directionalLight
         ref={key}
-        position={morning ? [9, 14, 6] : evening ? [12, 8, -5] : [8, 11, -7]}
         {...directionalShadows}
         shadow-camera-left={-14}
         shadow-camera-right={14}
