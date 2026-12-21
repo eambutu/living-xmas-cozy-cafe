@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pauseBeforeWalking } from "./world";
 import type { Scene } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 
@@ -57,7 +58,7 @@ test("trotting alternates boots, keeps the cocoa paw steady and settles after re
   await page.waitForFunction(() => (window.strides.at(-1)?.carryingPaw ?? 0) > 0.42);
   // At low render rates one frame can span multiple boot landings.
   // Sample actual rendered poses every 50 ms for the first second.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseBeforeWalking(page);
   await page.keyboard.down("s");
   for (let i = 0; i < 20; i++) await page.clock.fastForward(50);
   await page.waitForFunction(() => window.strides.at(-1)!.z > 4.8);

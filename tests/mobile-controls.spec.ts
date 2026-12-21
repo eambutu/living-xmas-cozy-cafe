@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Mesh, MeshBasicMaterial } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
-import { observeWorld, project } from "./world";
+import { pauseBeforeWalking, observeWorld, project } from "./world";
 
 async function visit(page: Page, position: Vec3 = [0, 0, 0.65]) {
   await observeWorld(page);
@@ -109,7 +109,7 @@ test.describe("touch controls", () => {
 
     // Ten real frames can take seconds on software WebGL and hit furniture.
     // Give both deflections ten 40 ms frames in the open aisle instead.
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await pauseBeforeWalking(page);
     const sample = async () => {
       for (let i = 0; i < 10; i++) await page.clock.fastForward(40);
       return playerPosition(page);

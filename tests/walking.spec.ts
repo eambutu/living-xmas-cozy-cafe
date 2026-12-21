@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { observeWorld } from "./world";
+import { pauseBeforeWalking, observeWorld } from "./world";
 
 async function visit(page: Page, position: number[]) {
   await page.clock.install();
@@ -14,7 +14,7 @@ async function visit(page: Page, position: number[]) {
   }, { key: RELOAD_SNAPSHOT_KEY, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseBeforeWalking(page);
 }
 
 for (const fps of [2, 5]) {

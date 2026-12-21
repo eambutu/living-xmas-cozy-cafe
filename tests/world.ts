@@ -44,6 +44,16 @@ export function connectToParty(page: Page, port: number) {
   }, port);
 }
 
+// Freeze wall time before pausing timers: a slow render between commands
+// can otherwise put the pause target in the past. Restore Date after pausing
+// so it advances with the simulated frames.
+export async function pauseBeforeWalking(page: Page) {
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await page.clock.pauseAt(now + 1000);
+  await page.clock.setSystemTime(now + 1000);
+}
+
 // Read the actual renderer so clicks follow the room across camera changes.
 export function observeWorld(page: Page) {
   return page.addInitScript(() => {
