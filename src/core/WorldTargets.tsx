@@ -188,20 +188,6 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
   );
 }
 
-function cameraMoved(a: Matrix4, b: Matrix4, pa: Matrix4, pb: Matrix4) {
-  const ae = a.elements;
-  const be = b.elements;
-  const dx = ae[12] - be[12];
-  const dy = ae[13] - be[13];
-  const dz = ae[14] - be[14];
-  if (dx * dx + dy * dy + dz * dz > 0.015 * 0.015) return true;
-  for (let i = 0; i < 11; i++) {
-    if (i !== 3 && i !== 7 && Math.abs(ae[i] - be[i]) > 0.0015) return true;
-  }
-  return Math.abs(pa.elements[0] - pb.elements[0]) > 0.002 ||
-    Math.abs(pa.elements[5] - pb.elements[5]) > 0.002;
-}
-
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
     targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
@@ -235,7 +221,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     if (paused) return;
     camera.updateMatrixWorld();
     const unchanged = lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix);
-    const moving = !unchanged && cameraMoved(lastView, camera.matrixWorld, lastProjection, camera.projectionMatrix);
+    const moving = !unchanged;
     if (moving !== cameraMovingRef.current) {
       cameraMovingRef.current = moving;
       setCameraMoving(moving);
