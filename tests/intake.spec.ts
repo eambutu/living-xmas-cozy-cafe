@@ -289,8 +289,51 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   expect(broadcasts).toEqual([]);
 });
 
-test("slash shortcut and keyboard completion keep commands local until submission", async ({ page }) => {
-  const { chat, broadcasts, dialog } = await openChat(page);
+test("Enter runs the highlighted command once and returns to chat after Escape", async ({ page }) => {
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  const { chat, broadcasts, dialog, requests } = await openChat(page);
+  await expect(chat).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(chat).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByLabel("Your idea")).toHaveValue("");
+  await expect(chat).toHaveValue("");
+  await expect(chat).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await chat.press("/");
+  await chat.press("ArrowDown");
+  await chat.press("Enter");
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board.getByRole("button", { name: "Close" })).toBeFocused();
+  await expect(chat).toHaveValue("");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(board).toBeHidden();
+  expect(requests).toEqual([]);
+  expect(broadcasts).toEqual([]);
+});
+
+test("clicking /triage opens a blank idea without posting or broadcasting", async ({ page }) => {
+  const { chat, broadcasts, dialog, requests } = await openChat(page);
+  await chat.fill("/");
+  await chat.press("ArrowDown");
+  await page.getByRole("option", { name: /\/triage/ }).click();
+  await expect(dialog.getByLabel("Your idea")).toHaveValue("");
+  await expect(dialog.getByRole("button", { name: "Review idea" })).toBeDisabled();
+  await expect(chat).toHaveValue("");
+  await expect(chat).not.toBeFocused();
+  await expect(page.getByRole("listbox")).toBeHidden();
+  expect(requests).toEqual([]);
+  expect(broadcasts).toEqual([]);
+});
+
+test("Tab completes slash commands for inline arguments without running them", async ({ page }) => {
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  const { chat, broadcasts, dialog, requests } = await openChat(page);
   const list = page.getByRole("listbox", { name: "Chat commands" });
   const factory = list.getByRole("option", { name: /\/factory/ });
   await expect(chat).toBeVisible();
@@ -304,11 +347,13 @@ test("slash shortcut and keyboard completion keep commands local until submissio
   await chat.press("ArrowUp");
   await chat.press("Tab");
   await expect(chat).toHaveValue("/triage ");
+  await expect(chat).toBeFocused();
+  await expect(dialog).toBeHidden();
   await expect(list).toBeHidden();
   await chat.pressSequentially("hello @guest");
   await expect(page.getByRole("listbox")).toBeHidden();
   await chat.press("Enter");
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("hello @guest");
   await page.keyboard.press("/");
   await expect(chat).not.toBeFocused();
   await page.keyboard.press("Escape");
@@ -319,10 +364,16 @@ test("slash shortcut and keyboard completion keep commands local until submissio
   await chat.press("F");
   await expect(list.getByRole("option")).toHaveCount(1);
   await expect(factory).toBeVisible();
-  await chat.press("Enter");
+  await chat.press("Tab");
   await expect(chat).toHaveValue("/factory");
   await expect(list).toBeHidden();
   await expect(chat).toBeFocused();
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board).toBeHidden();
+  await chat.pressSequentially(" mine");
+  await chat.press("Enter");
+  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "true");
+  expect(requests).toEqual([]);
   expect(broadcasts).toEqual([]);
 });
 
@@ -350,7 +401,7 @@ test("empty chat shows a quiet command hint only on focus and preserves drafts",
   await chat.press("Enter");
   await expect(chat).toHaveValue("");
   await chat.fill("/");
-  await page.getByRole("option", { name: /\/triage/ }).click();
+  await chat.press("Tab");
   await expect(chat).toHaveValue("/triage ");
   await expect(chat).toBeFocused();
   await chat.fill("tea");
@@ -365,7 +416,8 @@ test("empty chat shows a quiet command hint only on focus and preserves drafts",
 
 test.describe("touch chat commands", () => {
   test.use({ hasTouch: true });
-  test("tap chat and complete a command on a narrow phone", async ({ page }) => {
+  test("tapping a command opens the board on a narrow phone", async ({ page }) => {
+    await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
     const { chat, broadcasts } = await openChat(page);
     await page.setViewportSize({ width: 320, height: 640 });
     const tip = page.getByText("Type / for commands", { exact: true });
@@ -375,8 +427,11 @@ test.describe("touch chat commands", () => {
     await expect(tip).toBeHidden();
     await expect(chat).toBeFocused();
     await page.getByRole("option", { name: /\/factory/ }).tap();
-    await expect(chat).toHaveValue("/factory");
-    await expect(chat).toBeFocused();
+    const board = page.getByRole("dialog", { name: "Devin World Feed" });
+    await board.getByRole("button", { name: "Close" }).tap();
+    await expect(board).toBeHidden();
+    await expect(chat).toHaveValue("");
+    await expect(chat).not.toBeFocused();
     await expect(page.getByRole("listbox")).toBeHidden();
     expect(broadcasts).toEqual([]);
   });

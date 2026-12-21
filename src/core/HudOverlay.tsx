@@ -387,9 +387,8 @@ function GuestHud(props: StyleControl) {
   const ActiveOverlay = activeInteractable?.Overlay;
   const overlayOpen = !!(ActiveOverlay || activePortalPrompt);
 
-  const handleChatSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const command = chatCommand(chatInput);
+  const submitChat = (text: string) => {
+    const command = chatCommand(text);
     if (command) {
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
@@ -403,8 +402,8 @@ function GuestHud(props: StyleControl) {
       }
       setActiveInteractableSlug(target.slug, command.section ?? command.draft);
       setChatInput("");
-    } else if (chatInput.trim()) {
-      if (chatInput.trim() !== "/") sendChat(chatInput);
+    } else if (text.trim()) {
+      if (text.trim() !== "/") sendChat(text);
       setChatInput("");
     }
     chatField.current?.blur();
@@ -619,7 +618,10 @@ function GuestHud(props: StyleControl) {
             )}
           </div>
           <form
-            onSubmit={handleChatSubmit}
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitChat(chatInput);
+            }}
             title={`Spatial Chat (within ${hearingRadius}m)`}
             className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
@@ -627,7 +629,8 @@ function GuestHud(props: StyleControl) {
               <EmoteBar />
               <StickerPicker onSend={(stickerId) => sendChat({ stickerId })} />
             </div>
-            <ChatField field={chatField} value={chatInput} onChange={setChatInput} onFocus={showLatest} />
+            <ChatField field={chatField} value={chatInput} onChange={setChatInput}
+              onFocus={showLatest} onRunCommand={submitChat} />
             {!chatInput && (
               <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
                 Chat
