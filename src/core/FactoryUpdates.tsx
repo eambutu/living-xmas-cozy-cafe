@@ -56,10 +56,9 @@ export function useFactoryUpdates() {
     return () => window.removeEventListener("storage", sync);
   }, []);
 
-  const markSeen = useCallback((issue: RoadmapItem) => {
+  const markSeen = useCallback(async (issue: RoadmapItem) => {
     const key = updateKey(issue);
-    setSeen(current => viewed(current, issue) ? current : { ...current, [key]: issue.updatedAt });
-    try {
+    function save() {
       const latest = readSeen();
       if (viewed(latest, issue)) return;
       // Keep one timestamp per notification kind for each of the 100 bookmarks.
@@ -69,9 +68,14 @@ export function useFactoryUpdates() {
       }
       latest[key] = issue.updatedAt;
       localStorage.setItem(seenKey, JSON.stringify(latest));
+    }
+    try {
+      if (navigator.locks) await navigator.locks.request(seenKey, { signal: AbortSignal.timeout(3000) }, save);
+      else save();
     } catch {
       // The badge still clears for this visit.
     }
+    setSeen(current => viewed(current, issue) ? current : { ...current, [key]: issue.updatedAt });
   }, []);
 
   const unreadCount = updates.filter(issue => !viewed(seen, issue)).length;
