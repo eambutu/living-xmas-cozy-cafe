@@ -81,9 +81,12 @@ jobs:
                   .filter((row) => {
                     if (row.pull_request || row.number === issue.number) return false;
                     const labelNames = (row.labels ?? []).map((l) =>
-                      typeof l === "string" ? l : l?.name ?? "",
+                      (typeof l === "string" ? l : l?.name ?? "").toLowerCase(),
                     );
-                    return labelNames.includes("roadmap") && !labelNames.includes("duplicate");
+                    const isRoadmap =
+                      labelNames.includes("roadmap") ||
+                      labelNames.some((name) => name.startsWith("area:"));
+                    return isRoadmap && !labelNames.includes("duplicate");
                   })
                   .map((row) => ({ number: row.number, title: row.title ?? "", body: row.body ?? "" }));
                 activePrs = pulls
