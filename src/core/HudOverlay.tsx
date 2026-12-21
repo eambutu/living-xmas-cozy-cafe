@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { WelcomeCard } from "./WelcomeCard";
-import { ChatField, ChatText, triageDraft } from "./Mentions";
+import { ChatField, ChatText, chatCommand } from "./Mentions";
 import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
@@ -232,6 +233,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               <dt>F</dt><dd>Pick up, sip or eat</dd>
               <dt>R</dt><dd>Start or put away your seated activity</dd>
               <dt>Space</dt><dd>Stand up</dd>
+              <dt>/</dt><dd>Show chat commands</dd>
               <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
               <dt>1 – 9</dt><dd>Play an emote from the smile menu</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
@@ -355,6 +357,14 @@ function GuestHud(props: StyleControl) {
 
   const [chatInput, setChatInput] = useState("");
   const chatField = useRef<HTMLInputElement>(null);
+  const focusChat = useCallback((commands = false) => {
+    const input = chatField.current;
+    if (!input) return;
+    if (commands && !input.value) {
+      flushSync(() => setChatInput("/"));
+    }
+    input.focus();
+  }, []);
   const chatLog = useRef<HTMLDivElement>(null);
   const lastMessage = spatialChat.at(-1)?.id;
   function showLatest() {
@@ -370,10 +380,10 @@ function GuestHud(props: StyleControl) {
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const draft = triageDraft(chatInput);
-    const factory = chatInput.trim().toLowerCase() === "/factory";
-    if (factory || draft !== undefined) {
-      const target = factory ? worldFeed : ideaIntake;
+    const command = chatCommand(chatInput);
+    if (command) {
+      const factory = command.target === "worldFeed";
+      const target = { worldFeed, ideaIntake }[command.target];
       const menuBusy = overlayOpen || (factory && !!document.querySelector('[role="dialog"]'));
       if (menuBusy || !target?.Overlay) {
         const unavailable = factory ? "World Feed is unavailable." : "Idea Drop is unavailable.";
@@ -382,7 +392,7 @@ function GuestHud(props: StyleControl) {
         chatField.current?.setCustomValidity("");
         return;
       }
-      setActiveInteractableSlug(target.slug, draft);
+      setActiveInteractableSlug(target.slug, command.draft);
       setChatInput("");
     } else if (chatInput.trim()) {
       sendChat(chatInput);
@@ -546,7 +556,7 @@ function GuestHud(props: StyleControl) {
       </div>
 
       <div data-hud-controls className={`${styles.controls} row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3`}>
-        <PlayerActions chatField={chatField} />
+        <PlayerActions focusChat={focusChat} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
         <div className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
           {spatialChat.length > 0 && (
@@ -604,25 +614,38 @@ function GuestHud(props: StyleControl) {
                 Chat
               </span>
             )}
-            <button
-              type="submit"
-              aria-label="Send"
-              className="chat-focus grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
-            >
-              <svg
-                aria-hidden="true"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            {!chatInput ? (
+              <button
+                type="button"
+                key="commands"
+                aria-label="Show chat commands"
+                title="Press / for chat commands"
+                className="chat-focus grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-[#f4dfb6] font-mono font-bold text-[#325545] hover:bg-[#e4c992]"
+                onClick={() => focusChat(true)}
               >
-                <path d="M21 3 3 10l8 3 3 8zM11 13 21 3" />
-              </svg>
-            </button>
+                /
+              </button>
+            ) : (
+              <button
+                type="submit"
+                aria-label="Send"
+                className="chat-focus grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
+              >
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 3 3 10l8 3 3 8zM11 13 21 3" />
+                </svg>
+              </button>
+            )}
           </form>
         </div>
       </div>

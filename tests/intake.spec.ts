@@ -233,6 +233,75 @@ async function openChat(page: Page) {
   return { chat, dialog, button, send, broadcasts, requests, release, validation, retry, url };
 }
 
+test("slash shortcut and keyboard completion keep commands local until submission", async ({ page }) => {
+  const { chat, broadcasts, dialog } = await openChat(page);
+  const list = page.getByRole("listbox", { name: "Chat commands" });
+  const factory = list.getByRole("option", { name: /\/factory/ });
+  await expect(chat).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("/");
+  await expect(list.getByRole("option")).toHaveCount(2);
+  await chat.press("ArrowDown");
+  await expect(factory).toHaveAttribute("aria-selected", "true");
+  await expect(chat).toHaveAttribute("aria-activedescendant", (await factory.getAttribute("id"))!);
+  await chat.press("ArrowUp");
+  await chat.press("Tab");
+  await expect(chat).toHaveValue("/triage ");
+  await expect(list).toBeHidden();
+  await chat.pressSequentially("hello @guest");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await chat.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(chat).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await chat.fill("/");
+  await chat.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(chat).toBeFocused();
+  await chat.press("F");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await expect(factory).toBeVisible();
+  await chat.press("Enter");
+  await expect(chat).toHaveValue("/factory");
+  await expect(list).toBeHidden();
+  await expect(chat).toBeFocused();
+  expect(broadcasts).toEqual([]);
+});
+
+test("command keycap and pointer selection preserve focus and ordinary drafts", async ({ page }) => {
+  const { chat, broadcasts } = await openChat(page);
+  await page.getByRole("button", { name: "Show chat commands" }).click();
+  await expect(chat).toHaveValue("/");
+  await page.getByRole("option", { name: /\/triage/ }).click();
+  await expect(chat).toHaveValue("/triage ");
+  await expect(chat).toBeFocused();
+  await chat.fill("tea");
+  await chat.press("/");
+  await expect(chat).toHaveValue("tea/");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await chat.press("Escape");
+  await page.keyboard.press("/");
+  await expect(chat).toHaveValue("tea/");
+  expect(broadcasts).toEqual([]);
+});
+
+test.describe("touch chat commands", () => {
+  test.use({ hasTouch: true });
+  test("tap the keycap and complete a command on a narrow phone", async ({ page }) => {
+    const { chat, broadcasts } = await openChat(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.getByRole("button", { name: "Show chat commands" }).tap();
+    await expect(chat).toBeFocused();
+    await page.getByRole("option", { name: /\/factory/ }).tap();
+    await expect(chat).toHaveValue("/factory");
+    await expect(chat).toBeFocused();
+    await expect(page.getByRole("listbox")).toBeHidden();
+    expect(broadcasts).toEqual([]);
+  });
+});
+
 test("Tavern /factory opens the Basement pipeline privately and respects an active menu", async ({ page }) => {
   await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
   const { chat, dialog, send, broadcasts } = await openChat(page);

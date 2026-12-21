@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
+import { useEffect, useRef, type PointerEvent } from "react";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { useWorldContext } from "./WorldProvider";
@@ -162,7 +162,7 @@ function ActivitySwitcher() {
   );
 }
 
-export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputElement | null> }) {
+export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
   const {
     selfPlayer, setActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
@@ -198,8 +198,9 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if ((key === "enter" || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"], [role="dialog"]')) return;
-      if (key === "enter") {
+      const chatKey = key === "enter" || key === "/";
+      if ((chatKey || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"], [role="dialog"]')) return;
+      if (chatKey) {
         if (
           e.defaultPrevented ||
           e.isComposing ||
@@ -208,7 +209,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
             e.target.closest('button, a[href], summary, input, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]'))
         ) return;
         e.preventDefault();
-        chatField.current?.focus();
+        focusChat(key === "/");
         return;
       }
       if ((key === "e" && primary) || key === "q") {
@@ -234,7 +235,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [
-    activeInteractableSlug, activePortalPrompt, canCollect, chatField, collectOrder, item, nearestInteractable,
+    activeInteractableSlug, activePortalPrompt, canCollect, focusChat, collectOrder, item, nearestInteractable,
     primary, seatId, canUseActivity, blocked, quickActivity, setActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
