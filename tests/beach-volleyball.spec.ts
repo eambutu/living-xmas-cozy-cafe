@@ -159,6 +159,7 @@ test("short phones keep court actions clear of the walk zone", async ({ page }) 
     const box = (await dock.boundingBox())!;
     const zone = (await page.locator("[data-walk-zone]").boundingBox())!;
     expect(box.y + box.height < zone.y || box.x > zone.x + zone.width).toBe(true);
+    await expect.poll(async () => (await project(page, [0, 0, 0.3])).y).toBeLessThan(box.y);
     await bump.tap({ trial: true });
   }
   await bump.tap();
@@ -221,7 +222,7 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     const controls = dock.getByRole("group", { name: "Volleyball controls" });
     await expect(dock).toBeInViewport({ ratio: 1 });
     const box = (await dock.boundingBox())!;
-    expect((await project(page, [0, 0, 0.3])).y).toBeLessThan(box.y);
+    expect((await project(page, [0, 0, -2.3])).y).toBeLessThan(box.y);
     expect(box.x + box.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
     expect(box.y + box.height).toBeLessThan((await page.locator("[data-walk-zone]").boundingBox())!.y);
     await expect(controls.getByRole("button")).toHaveText(["Bump / dive · H", "Jump · Space", "Set · J", "Spike · K"]);
