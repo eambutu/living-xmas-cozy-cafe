@@ -85,7 +85,7 @@ Open work is tracked in GitHub Issues labeled `roadmap`. Work that improves the 
 
 ## CI Guardrails, Selective PR Tests & Merge Train
 
-The **`build-and-smoke`** check requires fast checks, a production build and all scheduled shards. Configure the ruleset below to require it. Use the train rather than manual merges: the PR check alone does not enforce pre-merge verification.
+On PRs, **`path-guardrail`** checks changed file modes before verification and build. It rejects symlinks, submodules and unreadable diffs. **`build-and-smoke`** requires that PR guard, fast checks, a production build and all scheduled shards. The train verifies the full merge result before landing.
 
 - **Selective PR CI (`tests/spec-map.json`)**: PRs run `fast-checks` (`pnpm verify`), `build`, and only the Playwright specs matching changed files: (a) changed `tests/*.spec.ts`, (b) specs mapped via `tests/spec-map.json` (plus `content-slugs.spec.ts` and any spec mentioning a changed `src/content/**/<slug>`), and (c) the always-on ~2-minute core suite (`smoke.spec.ts`, `floor.spec.ts`, `trot.spec.ts`). Shard count scales dynamically from 1 to 8 based on estimated spec weight.
 - **Fail-safe full fallback**: Changes to shared engine files (`WorldProvider.tsx`, `HudOverlay.tsx`, `LocalPlayerController.tsx`, `WorldCanvas.tsx`, `party/room.ts`, `party/protocol.ts`, `src/sdk/index.ts`), registry build configuration (`scripts/generate-content-registry.mjs`), test infrastructure (`tests/world.ts`, `tests/fixtures/**`, `playwright.config.ts`, `scripts/run-smoke-shard.mjs`, `tests/spec-map.json`), `package.json`/lockfile, or any unmapped path automatically fall back to the full 8-shard suite.
@@ -98,7 +98,7 @@ The **`build-and-smoke`** check requires fast checks, a production build and all
 
 ### `main` Branch Ruleset Reference
 
-The standalone `main` ruleset (from #125, unchanged required context `build-and-smoke` with `strict_required_status_checks_policy: false` so the train can verify a fresh merge result without forcing PR branch churn):
+The standalone `main` ruleset example from #125 includes all three required GitHub Actions checks. Preserve existing review and branch protections when configuring checks.
 
 ```json
 {
@@ -129,6 +129,14 @@ The standalone `main` ruleset (from #125, unchanged required context `build-and-
         "strict_required_status_checks_policy": false,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
+          {
+            "context": "path-guardrail",
+            "integration_id": 15368
+          },
+          {
+            "context": "fast-checks",
+            "integration_id": 15368
+          },
           {
             "context": "build-and-smoke",
             "integration_id": 15368
