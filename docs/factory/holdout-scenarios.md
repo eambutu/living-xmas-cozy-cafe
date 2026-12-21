@@ -33,7 +33,7 @@ pnpm exec wrangler dev --port 1999
 
 * WebSocket paths served by PartyServer:
   * Room socket: `/parties/cozy-room-server/<roomSlug>` (emits initial `{ "type": "welcome", ... }` JSON frame after join).
-  * Directory socket: `/parties/cozy-directory-server/main`.
+  * Directory socket: `/parties/world-server/lobby`.
 * To route the client to an isolated port without rebuilding, intercept `/parties/**` WebSocket URLs in Playwright `addInitScript` (matching `tests/world.ts`) or build with `NEXT_PUBLIC_PARTYKIT_HOST=127.0.0.1:<port>`.
 
 ### 1.3 Persistence API
@@ -83,7 +83,7 @@ All public test hooks are **strictly read-only** (or standard user-facing URL/st
 | `[data-testid="world-canvas"][data-party-connected]` | `"true"` when connected to PartyServer, `"false"` otherwise (read-only). |
 | `[data-testid="world-gate"]` | `role="status"` loading / gate indicator. |
 | `[data-testid="room-veil"]` | Room transition veil shown during portal passage. |
-| `[data-testid="guest-count"]` | Active guest count in the current room. |
+| `[data-testid="guest-count"]` | Total active guests across all rooms while the world directory is online (falls back to current-room players when offline). |
 | `[data-testid="guest-card"]` | Guest presence / profile card. |
 | `[data-testid="following-pill"]` | Active follow-guest HUD indicator. |
 | `getByRole("textbox", { name: "Spatial chat" })` | Spatial chat input. |
@@ -117,7 +117,7 @@ The optional workflow `.github/workflows/holdout-scenarios.yml` invokes `scripts
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `HOLDOUT_REPO` | Repository / Org Secret | Optional (enables dispatch) | Target private holdout repository in `owner/repo` format. Must not equal `GITHUB_REPOSITORY`. |
-| `HOLDOUT_APP_TOKEN` | Repository / Org Secret | Required when `HOLDOUT_REPO` is set | GitHub App installation token or fine-grained PAT with `contents: write` on `HOLDOUT_REPO` to send `repository_dispatch`. |
+| `HOLDOUT_APP_TOKEN` | Repository / Org Secret | Required when `HOLDOUT_REPO` is set | Fine-grained PAT with `contents: write` on `HOLDOUT_REPO` to send `repository_dispatch`. Do not store a static 1-hour GitHub App installation token here; for GitHub App auth, mint a fresh installation token per workflow run. |
 | `HOLDOUT_EVENT_TYPE` | Repository / Org Variable | Optional | Custom `repository_dispatch` event type (default: `holdout-scenarios`, matches `^[a-z0-9][a-z0-9._-]{0,63}$`). |
 
 ### 3.2 Fail-Open / Graceful Skip Behavior
@@ -172,13 +172,12 @@ When the private holdout runner finishes executing against `head_sha`, it report
 * `satisfaction_score`: integer `0..100` (optional)
 * `scenarios_passed` / `scenarios_total`: aggregate counts (optional)
 * `categories`: array of `{ category, status }` using only the 5 high-level journey categories (`join`, `navigation`, `multi-room`, `multiplayer`, `persistence`) and status `"pass" | "fail" | "skipped"`
-* `note`: optional short high-level note (`<= 240` chars)
 
 ### Prohibited Feedback Content
 
 To avoid leaking holdout tests to coding agents, public PR feedback must **never** include:
 
-* Scenario titles, step descriptions, or test file names
+* Free-text notes, scenario titles, step descriptions, or test file names
 * Playwright assertions (`expect(...)`), selectors (`getBy...`, `locator(...)`, `data-testid`), or DOM snapshots
 * Stack traces, code blocks, or private runner artifact/log links
 
@@ -189,5 +188,5 @@ To avoid leaking holdout tests to coding agents, public PR feedback must **never
 ## 5. Security Boundaries
 
 * **Fork isolation**: `.github/workflows/holdout-scenarios.yml` only runs on in-repo PRs (`head.repo.full_name == github.repository`) and `workflow_dispatch`; external forks never receive holdout secrets.
-* **Least privilege**: The public dispatcher workflow requests only `contents: read` and checks out only `scripts/holdout-scenarios.mjs`.
+* **Least privilege & trusted script**: The public dispatcher workflow requests only `contents: read` and checks out `scripts/holdout-scenarios.mjs` exclusively from `refs/heads/main`, never from the PR head.
 * **Token hygiene**: `HOLDOUT_APP_TOKEN` is never logged, written to summaries, or included in error messages.
