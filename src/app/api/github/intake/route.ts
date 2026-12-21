@@ -15,10 +15,11 @@ function error(status: number, message: string, headers?: HeadersInit) {
   return Response.json({ error: message }, { status, headers });
 }
 
-function withCookies(response: Response, cookies: string[]) {
-  if (!cookies.length) return response;
+function withCookies(response: Response, cookies: string[], sessionCleared = false) {
+  if (!cookies.length && !sessionCleared) return response;
   const headers = new Headers(response.headers);
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+  if (sessionCleared) headers.set("X-GitHub-Session-Cleared", "1");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -101,6 +102,7 @@ export async function POST(request: Request) {
   ].join("\n");
 
   const cookiesToSet: string[] = [];
+  let sessionCleared = false;
 
   function prefill() {
     const params = new URLSearchParams({ labels: "intake", title, body });
@@ -111,21 +113,24 @@ export async function POST(request: Request) {
       return withCookies(
         Response.json({ mode: "prefill", fallbackUrl: base + params, bodyToCopy: body } satisfies Receipt),
         cookiesToSet,
+        sessionCleared,
       );
     }
     return withCookies(
       Response.json({ mode: "prefill", fallbackUrl: base + params } satisfies Receipt),
       cookiesToSet,
+      sessionCleared,
     );
   }
 
   // Keep token exchange + issue creation within submitIdea's 12s client timeout.
   const deadline = Date.now() + 9000;
 
-  // Prefer the signed-in guest's GitHub App user-to-server token when available.
-  const resolvedUser = await resolveValidUserSession(request);
+  // Prefer the signed-in guest's GitHub App user-to-server token unless they chose Use Guest.
+  const resolvedUser = idea.anonymous ? { status: "none" as const } : await resolveValidUserSession(request);
   if (resolvedUser.status === "invalid") {
     cookiesToSet.push(clearSessionCookie(request));
+    sessionCleared = true;
   } else if (resolvedUser.status === "valid") {
     if (resolvedUser.refreshedCookie) cookiesToSet.push(resolvedUser.refreshedCookie);
     const userRemaining = Math.min(7000, deadline - Date.now());
@@ -165,18 +170,21 @@ export async function POST(request: Request) {
                 pulse: queued && pulseSecret ? signPulse(issue.number, Date.now(), pulseSecret) : undefined,
               } satisfies Receipt),
               cookiesToSet,
+              sessionCleared,
             );
           }
         } else if ([401, 403, 404].includes(userResponse.status)) {
           if (userResponse.status === 401) {
             cookiesToSet.length = 0;
             cookiesToSet.push(clearSessionCookie(request));
+            sessionCleared = true;
           }
           // Fall through cleanly to the anonymous bot installation token / prefill path.
         } else {
           return withCookies(
             error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
             cookiesToSet,
+            sessionCleared,
           );
         }
       } catch {
@@ -184,6 +192,7 @@ export async function POST(request: Request) {
         return withCookies(
           error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
           cookiesToSet,
+          sessionCleared,
         );
       }
     }
@@ -229,6 +238,7 @@ export async function POST(request: Request) {
             pulse: queued ? signPulse(issue.number, Date.now(), auth.pulseSecret) : undefined,
           } satisfies Receipt),
           cookiesToSet,
+          sessionCleared,
         );
       }
     }
@@ -238,5 +248,6 @@ export async function POST(request: Request) {
   return withCookies(
     error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
     cookiesToSet,
+    sessionCleared,
   );
 }

@@ -65,6 +65,7 @@ export interface Idea {
   authorName?: string;
   roomSlug?: string;
   handle?: string;
+  anonymous?: boolean;
   category?: typeof ideaCategories[number];
 }
 

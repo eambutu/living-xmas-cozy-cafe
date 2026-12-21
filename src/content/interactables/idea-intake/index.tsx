@@ -114,7 +114,14 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
         url = await uploadIntakeScreenshot(image);
         setScreenshotUrl(url);
       }
-      const receipt = await submitIdea({ prompt: prompt.trim(), screenshotUrl: url, authorName, roomSlug, handle: handle || undefined });
+      const receipt = await submitIdea({
+        prompt: prompt.trim(),
+        screenshotUrl: url,
+        authorName,
+        roomSlug,
+        handle: handle || undefined,
+        anonymous: anonymous && githubAuth.signedIn ? true : undefined,
+      });
       setResult(receipt);
       setHandle("");
       setDraft(undefined);
@@ -150,7 +157,9 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
             <div data-testid="idea-github-auth" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#b08a56]/60 bg-[#fffaf0] px-2.5 py-1.5 text-sm">
               {githubAuth.signedIn && githubAuth.user ? (
                 <>
-                  <span>Signed in as <strong>@{githubAuth.user.login}</strong> · Posting as @{githubAuth.user.login}</span>
+                  <span>
+                    Signed in as <strong>@{githubAuth.user.login}</strong> · Posting as {anonymous ? "cozy-tavern-bot" : `@${githubAuth.user.login}`}
+                  </span>
                   <button
                     type="button"
                     className="menu-key"

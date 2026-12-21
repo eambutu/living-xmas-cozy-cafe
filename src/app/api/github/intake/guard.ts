@@ -152,8 +152,12 @@ export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> 
     if (handle !== undefined && (typeof handle !== "string" || !publicHandle.test(handle) || !plain(handle, 1, 39))) {
       return { ok: false, field: "requester" };
     }
+    const anonymous = body?.anonymous;
+    if (anonymous !== undefined && typeof anonymous !== "boolean") {
+      return { ok: false, field: "requester" };
+    }
     if (!authorName) return { ok: false, field: "requester" };
-    return { ok: true, idea: { prompt, authorName, roomSlug, handle, category, screenshotUrl } };
+    return { ok: true, idea: { prompt, authorName, roomSlug, handle, anonymous, category, screenshotUrl } };
   } catch {
     return { ok: false, field: "prompt" };
   }
