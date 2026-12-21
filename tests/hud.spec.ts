@@ -54,6 +54,13 @@ test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu ac
   await page.keyboard.press("Enter");
   await expect(panel).toBeVisible();
   await expect(chat).not.toBeFocused();
+  await page.keyboard.press("/");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.dispatchEvent("keydown", { key: "/", code: "Digit7", shiftKey: true, bubbles: true });
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("unsent draft");
 });
 
 test("menu, profile and chime preferences survive a fresh visit", async ({ page, context }) => {

@@ -204,8 +204,8 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         if (
           e.defaultPrevented ||
           e.isComposing ||
-          e.shiftKey ||
-          (e.target instanceof HTMLElement &&
+          (key === "enter" && e.shiftKey) ||
+          (key === "enter" && e.target instanceof HTMLElement &&
             e.target.closest('button, a[href], summary, input, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]'))
         ) return;
         e.preventDefault();
