@@ -150,16 +150,16 @@ async function enter(page: Page, x: number, z: number) {
 
 test("short phones keep court actions clear of the walk zone", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
-  await enter(page, 0, 0.3);
+  await enter(page, -1.8, -2);
   const dock = page.getByRole("region", { name: "Beach volleyball" });
   const bump = dock.getByRole("button", { name: "Bump / dive · H" });
-  for (const [width, height] of [[480, 320], [390, 520], [320, 480]]) {
+  for (const [width, height] of [[480, 320], [390, 320], [390, 520], [320, 480]]) {
     await page.setViewportSize({ width, height });
-    await expect(bump).toBeInViewport({ ratio: 1 });
+    await expect(dock).toBeInViewport({ ratio: 1 });
     const box = (await dock.boundingBox())!;
     const zone = (await page.locator("[data-walk-zone]").boundingBox())!;
-    expect(box.y + box.height < zone.y || box.x > zone.x + zone.width).toBe(true);
-    await expect.poll(async () => (await project(page, [0, 0, 0.3])).y).toBeLessThan(box.y);
+    expect(box.y + box.height).toBeLessThan(zone.y);
+    await expect.poll(async () => (await project(page, [-1.8, 0, 0.3])).y).toBeLessThan(box.y);
     await bump.tap({ trial: true });
   }
   await bump.tap();
@@ -231,6 +231,15 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
         button.getBoundingClientRect().top === buttons[0].getBoundingClientRect().top),
     )).toBe(true);
     await page.screenshot({ path: "smoke-screenshots/beach-volleyball.png" });
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
+    await chat.fill("A long message to fill the nearby chat log. ".repeat(4));
+    await chat.press("Enter");
+    await chat.focus();
+    const log = page.getByRole("log", { name: "Nearby spatial chat" });
+    await expect(log).toBeVisible();
+    expect(box.y + box.height).toBeLessThan((await log.boundingBox())!.y);
+    await controls.getByRole("button", { name: "Spike" }).tap({ trial: true });
+    await chat.blur();
     for (const [trigger, label] of [["Match", "Join match"], ["Records", "Volleyball records"]]) {
       await dock.getByRole("button", { name: trigger }).tap();
       const panel = dock.getByRole("group", { name: label });

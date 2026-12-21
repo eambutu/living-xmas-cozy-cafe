@@ -63,16 +63,13 @@ export function CourtPill({ match, rally, canHit, onAction }: {
   return (
     <Html fullscreen calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
-      {/* Phones stack the walk zone above chat. On wider screens it sits beside chat. */}
       <div
-        role="region" aria-label="Beach volleyball"
+        data-court-dock role="region" aria-label="Beach volleyball"
         className="pointer-events-auto absolute bottom-[calc(var(--clearance)+env(safe-area-inset-bottom))] left-1/2 flex
-          max-h-[calc(100%-var(--clearance)-5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))]
+          max-h-[calc(100%-var(--clearance)-3.5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))]
           w-[min(25rem,96vw)] -translate-x-1/2 flex-col-reverse gap-2 text-center text-xs font-bold tabular-nums
-          [--clearance:15rem] sm:w-[min(25rem,100vw-20rem)] sm:[--clearance:5rem]
-          min-[480px]:max-sm:[@media(max-height:500px)]:left-auto min-[480px]:max-sm:[@media(max-height:500px)]:right-2
-          min-[480px]:max-sm:[@media(max-height:500px)]:translate-x-0 min-[480px]:max-sm:[@media(max-height:500px)]:w-[min(100vw-12rem,25rem)]
-          min-[480px]:max-sm:[@media(max-height:500px)]:[--clearance:8rem]"
+          [--clearance:10rem] max-sm:[@media(max-height:420px)]:[--clearance:7.5rem]
+          sm:w-[min(25rem,100vw-20rem)] sm:[--clearance:5rem]"
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
           if (!event.detail || !(event.target instanceof HTMLButtonElement)) return;
@@ -88,7 +85,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
           }
         }}
       >
-        <div ref={scopeRef} tabIndex={-1} className="relative shrink-0 rounded-[1.25rem] border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] p-1.5 text-[#fff4d9] shadow-md">
+        <div ref={scopeRef} tabIndex={-1} className="relative shrink-0 rounded-[1.25rem] border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] p-1.5 [@media(max-height:420px)]:py-0.5 text-[#fff4d9] shadow-md">
           <div className="flex items-center justify-center gap-1">
             <div role="status" className="min-w-0 flex-1 wrap-anywhere">
               <div className="font-serif text-sm">
