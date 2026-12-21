@@ -24,6 +24,8 @@ export interface Seat {
   /** Top of the cushion, in meters above the floor. */
   height: number;
   rotationY: number;
+  /** Forward clearance from the seat center to the near edge of its work surface. */
+  tableEdge?: number;
   /** Render the seat in its own local space for exact pointer hits on the entire model. */
   Component?: ComponentType;
   /** Optional pointer target relative to the cushion top, facing along the seat's local Z axis. */

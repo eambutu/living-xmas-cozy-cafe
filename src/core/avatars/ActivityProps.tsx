@@ -146,6 +146,7 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
   const { activity, center } = pose;
   useFrame(() => {
     if (!prop.current || !detail.current) return;
+    prop.current.position.copy(center);
     prop.current.visible = pose.open > 0;
     prop.current.scale.setScalar(pose.open);
     if (activity === "laptop") {
@@ -162,7 +163,7 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
     }
   });
   return (
-    <group ref={prop} name={"activity:" + activity} position={center} visible={false}>
+    <group ref={prop} name={"activity:" + activity} visible={false}>
       {activity === "laptop" && (
         <group scale={pose.onLap ? 0.8 : 1}>
           <Scenery build={keyboard} />

@@ -21,6 +21,7 @@ import {
   pushOutsideFootKeepOut,
   SEAT_BOOT_ROTATION_X,
   solveArmIk,
+  tableReach,
   updateCurvedSleeveGeometry,
 } from "./armIk";
 import { createCharacter } from "./cast";
@@ -31,6 +32,7 @@ export interface Motion {
   walk: number;
   bank: number;
   sit: number;
+  scootZ: number;
   headYaw: number;
   headPitch: number;
   emote: EmoteMotion;
@@ -94,7 +96,8 @@ function Boot({ side, geometry, motion }: { side: number; geometry: THREE.Buffer
     hip.current.position.set(
       side * 0.16,
       0.38 + sit * 0.058 + lift * 0.15 + tap * 0.11,
-      sit * 0.108 + swing * 0.15 + tap * 0.14,
+      // Leave the boots at the chair as the guest leans over their knees.
+      sit * 0.108 + swing * 0.15 + tap * 0.14 - motion.scootZ,
     );
     hip.current.rotation.x = sit * SEAT_BOOT_ROTATION_X + kick - swing * 0.42 + lift * 0.22 - tap * 0.28;
   });
@@ -194,8 +197,9 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
     const sleeveMargin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
     pushOutsideFootKeepOut(reach, side, motion.sit, sleeveMargin);
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
-    shoulder.current.y = 0.78 + pose.shrug;
-    solveArmIk(shoulder.current, hand, side, elbowPoint, ikScratch, motion.sit, sleeveMargin);
+    const reachLimit = tableReach(shoulder.current, side, motion.scootZ);
+    shoulder.current.y += pose.shrug;
+    solveArmIk(shoulder.current, hand, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
     updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, hand, model.flippers);
 
     if (upperMarker.current) {
