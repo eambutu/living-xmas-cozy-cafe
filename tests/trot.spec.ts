@@ -17,6 +17,7 @@ declare global {
 }
 
 test("trotting alternates boots, keeps the cocoa paw steady and settles after release", async ({ page }) => {
+  await page.clock.install();
   await page.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
   await page.addInitScript((key) => {
     sessionStorage.setItem(key, JSON.stringify({
@@ -54,9 +55,14 @@ test("trotting alternates boots, keeps the cocoa paw steady and settles after re
 
   await page.goto("/");
   await page.waitForFunction(() => (window.strides.at(-1)?.carryingPaw ?? 0) > 0.42);
+  // At low render rates one frame can span multiple boot landings.
+  // Sample actual rendered poses every 50 ms for the first second.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.keyboard.down("s");
+  for (let i = 0; i < 20; i++) await page.clock.fastForward(50);
   await page.waitForFunction(() => window.strides.at(-1)!.z > 4.8);
   await page.keyboard.up("s");
+  await page.clock.resume();
   const walking = await page.evaluate(() => window.strides.filter((frame) => frame.z > 1));
   for (const side of [-1, 1]) {
     expect(walking.some(({ lift }) => side * lift > 0.08)).toBe(true);
