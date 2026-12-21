@@ -948,7 +948,7 @@ export class CozyRoomServer extends Server<Env> {
         const next = stoke(this.hearth, Date.now());
         if (!next) return;
         this.hearth = next;
-        this.broadcastMessage({ type: "hearth_stoked", hearth: next });
+        this.broadcastMessage({ type: "hearth_stoked", senderId: sender.id, hearth: next });
         try {
           await this.ctx.storage.put(STORAGE_HEARTH_KEY, next);
         } catch {

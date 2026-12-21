@@ -399,6 +399,8 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const [room, setRoom] = useState<RoomDefinition | null>(null);
   const tutorial = useTutorial();
   const { resume, complete } = tutorial;
+  const completeRef = useRef(complete);
+  useEffect(() => { completeRef.current = complete; }, [complete]);
   const activeRoom = room ?? defaultRoom;
   const roomInteractables = useMemo(
     () => interactablesFor(allInteractables, activeRoom, disabledSlugs),
@@ -884,6 +886,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           const now = Date.now();
           const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
           setHearth({ ...msg.hearth, stokedAt });
+          if (msg.senderId === localPlayer.current.id) completeRef.current("interact");
           sounds.current?.play("stoke", now - stokedAt);
           break;
         }
@@ -1282,8 +1285,9 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     if (next) {
       setHearth(next);
       sounds.current?.play("stoke");
+      complete("interact");
     }
-  }, [hearth, sendSocket, sounds]);
+  }, [hearth, sendSocket, sounds, complete]);
 
   // Gaze and other guests' updates don't affect the path to a door.
   const approachFrom = standingPosition();
@@ -1307,7 +1311,6 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         break;
       case "firewood":
         addFirewood();
-        complete("interact");
         break;
       case "candle":
       case "lighter": {
