@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import {
   BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, BUMP_REACH,
-  GRAVITY, NET_BOTTOM, NET_POLE_Z, NET_TOP, NET_X, SPIKE_NET_DIST, SPIKE_REACH,
+  GRAVITY, MAX_SIDE_TOUCHES, NET_BOTTOM, NET_POLE_Z, NET_TOP, NET_X, SPIKE_NET_DIST, SPIKE_REACH,
   SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
   beachMoveStart, blockFlight, canSpikeBall, netImpact, type Vec3, type VolleyBall, type VolleyHit,
 } from "@sdk";
@@ -47,7 +47,7 @@ function isFiniteVec3(v: unknown): v is Vec3 {
 
 export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
   if (!raw || typeof raw !== "object") return INITIAL_BALL;
-  const { origin, target, velocity, flightDuration, launchedAt: start, rally, lastSide, hit } = raw as Partial<VolleyballState>;
+  const { origin, target, velocity, flightDuration, launchedAt: start, rally, lastSide, sideTouches, hit } = raw as Partial<VolleyballState>;
   const launchedAt = beachMoveStart(start, now);
   if (!isFiniteVec3(origin) || !isFiniteVec3(target) || !isFiniteVec3(velocity) || launchedAt === null) {
     return INITIAL_BALL;
@@ -62,8 +62,33 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
     launchedAt,
     rally: typeof rally === "number" && Number.isFinite(rally) ? clamp(Math.floor(rally), 0, 999) : 0,
     lastSide: lastSide === "east" ? "east" : "west",
+    sideTouches: typeof sideTouches === "number" && Number.isFinite(sideTouches)
+      ? clamp(Math.floor(sideTouches), 0, MAX_SIDE_TOUCHES) : 0,
     hit: safeHit,
   };
+}
+
+export function groundContactTime(state: VolleyballState, match = false): number {
+  const { velocity: [, vy], flightDuration: duration } = state;
+  if (duration <= 0.01) return 0;
+  const impact = netImpact(state);
+  const netCeiling = match ? NET_TOP + BALL_RADIUS : NET_TOP - 0.05;
+  const hitsNetMesh = impact !== null &&
+    impact.position[1] <= netCeiling &&
+    impact.position[1] + BALL_RADIUS >= NET_BOTTOM &&
+    (impact.kind === "mesh" ||
+      (impact.kind === "antenna" && Math.abs(impact.position[2]) <= NET_POLE_Z));
+  if (!hitsNetMesh) return duration;
+  const ry = clamp(impact.position[1], BALL_RADIUS, 8);
+  const vyAtNet = vy - GRAVITY * impact.time;
+  const rvy = Math.min(vyAtNet * 0.25, 0.8);
+  const dropTime = (rvy + Math.sqrt(rvy * rvy + 2 * GRAVITY * Math.max(0, ry - BALL_RADIUS))) / GRAVITY;
+  return impact.time + dropTime;
+}
+
+export function hasHitGround(state: VolleyballState, elapsed: number, match = false): boolean {
+  if (state.launchedAt <= 0 || state.flightDuration <= 0.01) return true;
+  return elapsed >= groundContactTime(state, match);
 }
 
 export function launchBall(
@@ -75,6 +100,11 @@ export function launchBall(
   if (!bump?.bot && (player[0] < NET_X) !== (cur.x < NET_X)) return null;
   const inReach = Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
   if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
+
+  const elapsed = ball.launchedAt > 0 ? Math.max(0, (now - ball.launchedAt) / 1000) : Infinity;
+  const inRally = !hasHitGround(ball, elapsed);
+  const prevTouches = inRally ? (ball.sideTouches ?? 0) : 0;
+  if (!bump?.bot && prevTouches >= MAX_SIDE_TOUCHES) return null;
 
   let x = cur.x;
   let y = clamp(cur.y + 0.6, 0.95, 2.1);
@@ -123,14 +153,16 @@ export function launchBall(
   x = courtX(x);
   z = courtZ(z);
   const vy = (BALL_RADIUS - y + 0.5 * GRAVITY * duration * duration) / duration;
+  const sameSide = (x < NET_X) === (targetX < NET_X);
   return {
     origin: [x, y, z],
     target: [targetX, BALL_RADIUS, targetZ],
     velocity: [(targetX - x) / duration, vy, (targetZ - z) / duration],
     flightDuration: duration,
     launchedAt: now,
-    rally: ball.launchedAt > 0 && now - ball.launchedAt < 5000 ? Math.min(999, ball.rally + 1) : 1,
+    rally: inRally ? Math.min(999, ball.rally + 1) : 1,
     lastSide: targetX < NET_X ? "west" : "east",
+    sideTouches: sameSide ? prevTouches + 1 : 0,
     hit,
   };
 }
@@ -273,7 +305,8 @@ export function blockBall(
   ball: VolleyballState, cur: Vector3, blocker: Vec3, now: number, lastHit: number,
 ): VolleyballState | null {
   if (!canBlockBall(ball, cur, blocker, now, lastHit)) return null;
-  const rally = ball.launchedAt > 0 && now - ball.launchedAt < 5000 ? Math.min(999, ball.rally + 1) : 1;
+  const elapsed = ball.launchedAt > 0 ? Math.max(0, (now - ball.launchedAt) / 1000) : Infinity;
+  const rally = !hasHitGround(ball, elapsed) ? Math.min(999, ball.rally + 1) : 1;
   return blockFlight(
     ball,
     [courtX(cur.x), cur.y, courtZ(cur.z)],
