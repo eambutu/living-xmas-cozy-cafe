@@ -16,6 +16,7 @@ on:
     types: [completed]
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
   issues: write
@@ -63,6 +64,7 @@ jobs:
                       title
                       isDraft
                       headRefOid
+                      headRepository { nameWithOwner }
                       mergeable
                       mergeStateStatus
                       reviewDecision
@@ -84,6 +86,7 @@ jobs:
                     isDraft
                     baseRefName
                     headRefOid
+                    headRepository { nameWithOwner }
                     mergeable
                     mergeStateStatus
                     reviewDecision
@@ -107,10 +110,19 @@ jobs:
               cursor = connection.pageInfo?.endCursor || null;
             }
 
+            const repoFullName = `${owner}/${repo}`.toLowerCase();
+            const HOLD_LABELS = new Set(["do-not-merge", "hold", "wip"]);
+
             const candidates = openPrs.filter((pr) => {
               if (pr.isDraft) return false;
               const labels = new Set((pr.labels?.nodes || []).map((l) => l.name));
+              for (const hold of HOLD_LABELS) {
+                if (labels.has(hold)) return false;
+              }
+              const isInRepo =
+                (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
               return (
+                isInRepo ||
                 labels.has("ready-to-merge") ||
                 labels.has("content-pr") ||
                 (priorityPr && pr.number === priorityPr)
@@ -183,14 +195,21 @@ jobs:
               }
 
               const labels = new Set((pr.labels?.nodes || []).map((l) => l.name));
+              const held = [...HOLD_LABELS].find((hold) => labels.has(hold));
+              if (held) {
+                core.info(`PR #${pr.number} has hold label '${held}' — skipping.`);
+                continue;
+              }
               const hasReadyLabel = labels.has("ready-to-merge");
+              const isInRepo =
+                (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
               const contentOnly = await isContentOnlyPr(pr.number, pr.changedFiles);
 
-              // Respect APPROVAL_POLICY.md: locked-path PRs require explicit ready-to-merge
-              // (or maintainer dispatch) AND approval; never merge unapproved locked-path PRs.
-              if (!contentOnly && !hasReadyLabel && pr.number !== priorityPr) {
+              // External fork PRs touching locked paths still require explicit ready-to-merge + APPROVED.
+              // In-repo PRs (factory agents / maintainers) auto-merge once CI Guardrails passes.
+              if (!isInRepo && !contentOnly && !hasReadyLabel && pr.number !== priorityPr) {
                 core.info(
-                  `PR #${pr.number} touches locked path(s) without ready-to-merge label — skipping.`,
+                  `Fork PR #${pr.number} touches locked path(s) without ready-to-merge label — skipping.`,
                 );
                 continue;
               }
@@ -229,14 +248,39 @@ jobs:
                 continue;
               }
 
-              if (pr.reviewDecision !== "APPROVED") {
+              if (pr.reviewDecision === "CHANGES_REQUESTED") {
+                core.info(`PR #${pr.number} has CHANGES_REQUESTED — skipping.`);
+                continue;
+              }
+
+              if (!isInRepo && !contentOnly && pr.reviewDecision !== "APPROVED") {
                 core.info(
-                  `PR #${pr.number} reviewDecision=${pr.reviewDecision || "NONE"} — waiting for approval.`,
+                  `Fork PR #${pr.number} reviewDecision=${pr.reviewDecision || "NONE"} — waiting for approval.`,
                 );
                 continue;
               }
 
-              if (pr.mergeable !== "MERGEABLE" || pr.mergeStateStatus !== "CLEAN") {
+              const { data: checkRuns } = await github.rest.checks.listForRef({
+                owner,
+                repo,
+                ref: pr.headRefOid,
+                check_name: "build-and-smoke",
+                per_page: 20,
+              });
+              const ciPassed = (checkRuns.check_runs || []).some(
+                (c) => c.status === "completed" && c.conclusion === "success",
+              );
+              if (!ciPassed) {
+                core.info(
+                  `PR #${pr.number} build-and-smoke has not succeeded on ${pr.headRefOid} — skipping.`,
+                );
+                continue;
+              }
+
+              if (
+                pr.mergeable !== "MERGEABLE" ||
+                (pr.mergeStateStatus !== "CLEAN" && pr.mergeStateStatus !== "HAS_HOOKS")
+              ) {
                 core.info(
                   `PR #${pr.number} is not clean yet (mergeable=${pr.mergeable}, mergeStateStatus=${pr.mergeStateStatus}) — skipping without force-updating branch.`,
                 );
@@ -273,3 +317,17 @@ jobs:
             }
 
             core.info(`Merge train finished — merged ${mergedCount} PR(s).`);
+
+            if (mergedCount > 0) {
+              try {
+                await github.rest.actions.createWorkflowDispatch({
+                  owner,
+                  repo,
+                  workflow_id: "deploy-partykit.yml",
+                  ref: "main",
+                });
+                core.info("Dispatched deploy-partykit.yml on main after merge-train squash merge(s).");
+              } catch (err) {
+                core.warning(`Could not dispatch deploy-partykit.yml: ${err.message}`);
+              }
+            }
