@@ -132,14 +132,18 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
       send({ event: "command", func: "addEventListener", args: ["onError"] });
       return;
     }
-    // Allow for delayed widget initialization, but stop polling a blocked embed.
+    // Allow for delayed widget initialization, and surface a retry if a
+    // blocked or sign-in embed never becomes ready.
     let attempts = 0;
     const timer = window.setInterval(() => {
       send({ event: "listening" });
-      if (++attempts === 30) window.clearInterval(timer);
+      if (++attempts === 30) {
+        window.clearInterval(timer);
+        stopYouTube("failed");
+      }
     }, 500);
     return () => window.clearInterval(timer);
-  }, [ready, send]);
+  }, [ready, send, stopYouTube]);
 
   useLayoutEffect(() => {
     if (!ready || playerLevel.current === percent) return;

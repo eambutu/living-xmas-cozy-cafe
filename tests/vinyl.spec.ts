@@ -311,7 +311,8 @@ test("the YouTube audio iframe stays visually hidden and non-interactive across 
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
-    contentType: "text/html", body: "<body>Record</body>",
+    contentType: "text/html",
+    body: '<body>Record<script>window.addEventListener("message", e => { if (JSON.parse(e.data).event === "listening") parent.postMessage({ event: "onReady" }, e.origin); });</script></body>',
   }));
   await page.goto("/?interactable=record-player");
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
@@ -437,7 +438,7 @@ test("Lofi Girl winter study beats uses the embeddable replacement and migrates 
   });
   await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
     contentType: "text/html",
-    body: "<body>Lofi Girl Winter Mix</body>",
+    body: '<body>Lofi Girl Winter Mix<script>window.addEventListener("message", e => { if (JSON.parse(e.data).event === "listening") parent.postMessage({ event: "onReady" }, e.origin); });</script></body>',
   }));
 
   await page.goto("/?interactable=record-player");

@@ -772,7 +772,8 @@ test("Factory updates stay readable while hidden YouTube audio plays on short vi
   await page.setViewportSize({ width: 460, height: 360 });
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
-    contentType: "text/html", body: "<body>Record</body>",
+    contentType: "text/html",
+    body: '<body>Record<script>window.addEventListener("message", e => { if (JSON.parse(e.data).event === "listening") parent.postMessage({ event: "onReady" }, e.origin); });</script></body>',
   }));
   await page.addInitScript(key => localStorage.setItem(key, "[41]"), bookmarks);
   const issues = parseIssue({ ...issue, number: 41, title: "Paper stars", labels: ["roadmap", "question"] });
