@@ -13,6 +13,7 @@ async function run({
   changes = {},
   main = "main",
   conclusion = "success",
+  number = 3,
 } = {}) {
   const pr = {
     number: 3,
@@ -44,7 +45,7 @@ async function run({
       git: { getRef: async () => ({ data: { object: { sha: main } } }) },
       actions: {
         listWorkflowRuns: async () => ({
-          data: { workflow_runs: [{ conclusion }] },
+          data: { workflow_runs: [{ conclusion, pull_requests: [{ number }] }] },
         }),
       },
       pulls: {
@@ -81,6 +82,7 @@ test("stale snapshots, CI failures and withdrawn approval or readiness prevent m
   for (const scenario of [
     { main: "moved" },
     { conclusion: "failure" },
+    { number: 4 },
     { changes: { headRefOid: "new" } },
     { changes: { baseRef: { target: { oid: "new" } } } },
     { env: { ...verified, VERIFIED_MERGE: "old" } },

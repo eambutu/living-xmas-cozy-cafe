@@ -241,9 +241,12 @@ module.exports = async ({ github, context, core }, env = process.env) => {
       workflow_id: "ci-guardrails.yml",
       event: "pull_request",
       head_sha: pr.headRefOid,
-      per_page: 1,
+      per_page: 100,
     });
-    if (runs.workflow_runs[0]?.conclusion !== "success") continue;
+    const latest = runs.workflow_runs.find((run) =>
+      run.pull_requests?.some((link) => link.number === pr.number),
+    );
+    if (latest?.conclusion !== "success") continue;
 
     if (!verifying) {
       core.setOutput("number", pr.number);
