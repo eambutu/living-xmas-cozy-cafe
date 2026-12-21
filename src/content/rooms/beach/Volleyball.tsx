@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
@@ -90,6 +90,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const practice = usePractice(anchorX, anchorZ, !!match?.ball, freeBall.launchedAt);
   const lastRemoteEvent = useRef(-Infinity);
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
+  const [ballOnWest, setBallOnWest] = useState(anchorX < NET_X);
+  const ballOnWestRef = useRef(anchorX < NET_X);
   const ballMesh = useRef<THREE.Mesh>(null);
   const shadowMesh = useRef<THREE.Mesh>(null);
   const landing = useMemo(() => {
@@ -235,6 +237,11 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     }
     const elapsed = ball.launchedAt ? Math.max(0, (now - ball.launchedAt) / 1000) : 0;
     sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
+    const liveWest = livePos.current.x < NET_X;
+    if (liveWest !== ballOnWestRef.current) {
+      ballOnWestRef.current = liveWest;
+      setBallOnWest(liveWest);
+    }
     tryInterceptBlock(now, livePos.current);
     feedback.update(elapsed, camera, !match?.ball && lastRemoteEvent.current === launchId);
     if (practice.receive(ball, elapsed, livePos.current, delta)) hitBall("bump", true);
@@ -268,7 +275,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   });
 
   const rally = match?.point?.rally ?? ball.rally;
-  const sameSideAnchor = (selfPlayer.position[0] < NET_X) === (anchorX < NET_X);
+  const sameSideAnchor = !!match?.ball ||
+    ((selfPlayer.position[0] < NET_X) === ballOnWest && (selfPlayer.position[0] < NET_X) === (anchorX < NET_X));
   return (
     <>
       <CourtPill match={match} rally={rally} canHit={canHit} onAction={court.enabled ? handleAction : undefined} />
