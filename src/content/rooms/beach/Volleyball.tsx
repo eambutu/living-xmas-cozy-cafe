@@ -130,7 +130,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       return false;
     }
     if (block.intercepted) return false;
-    if (!court.airborne()) {
+    if (now > block.startedAt + 30 && !court.airborne()) {
       activeBlock.current = null;
       return false;
     }
