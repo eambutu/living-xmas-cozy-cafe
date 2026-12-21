@@ -132,7 +132,9 @@ function syncSnapshots(
     }
     for (const item of shipped) {
       if (!savedSet.has(item.number) || item.state !== "closed" || item.status !== "Shipped") continue;
-      if (!snapshotsEqual(current.get(item.number), item)) {
+      const existing = current.get(item.number);
+      if (existing && existing.updatedAt > item.updatedAt) continue;
+      if (!snapshotsEqual(existing, item)) {
         current.set(item.number, item);
         changed = true;
       }
