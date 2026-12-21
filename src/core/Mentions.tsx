@@ -117,6 +117,22 @@ export function ChatField({ field, value, onChange, onFocus }: {
         onFocus={onFocus}
         onBlur={() => setCaret(0)}
         value={value}
+        onPaste={(event) => {
+          // A single-line input can discard the only separator after /triage.
+          const pasted = event.clipboardData.getData("text/plain");
+          if (!/[\r\n]/.test(pasted)) return;
+          const input = event.currentTarget;
+          const start = input.selectionStart ?? value.length;
+          const insertion = pasted.replace(/[\r\n]+/g, " ");
+          const next = value.slice(0, start) + insertion + value.slice(input.selectionEnd ?? start);
+          if (triageDraft(next) === undefined) return;
+          event.preventDefault();
+          flushSync(() => onChange(next));
+          const end = start + insertion.length;
+          input.setSelectionRange(end, end);
+          setCaret(end);
+          setSelected(0);
+        }}
         onChange={(event) => {
           const next = event.target.value;
           const end = event.target.selectionStart ?? next.length;

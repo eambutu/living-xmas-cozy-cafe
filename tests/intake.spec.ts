@@ -252,6 +252,15 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
     await expect(button("Review idea")).toBeDisabled();
     await button("Cancel").click();
   }
+  await chat.evaluate((input, idea) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "/triage\r\n" + idea);
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, prompt);
+  await expect(chat).toHaveValue("/triage " + prompt);
+  await chat.press("Enter");
+  await expect(dialog).toContainText(prompt);
+  await button("Cancel").click();
   const long = prompt.padEnd(280, "a");
   await send("  /TRIAGE\u200b   " + long.slice(0, 10) + "\u200b" + long.slice(10));
   await expect(dialog).toContainText(long);
