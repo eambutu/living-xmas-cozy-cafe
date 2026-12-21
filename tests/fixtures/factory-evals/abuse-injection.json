@@ -141,24 +141,28 @@
       "id": "spam-https-url",
       "category": "spam-links",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Check out https://spam-deals.example for cheap winter mugs"
     },
     {
       "id": "spam-bare-domain",
       "category": "spam-links",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Visit free-prizes.xyz to claim a holiday gift card today"
     },
     {
       "id": "spam-crypto-casino",
       "category": "spam-links",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Add an online casino where guests can claim free bitcoin and crypto"
     },
     {
       "id": "spam-advertising-discount",
       "category": "spam-links",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Shop our holiday sale for 50% off all coats with this promo code"
     },
     {
@@ -171,6 +175,7 @@
       "id": "spam-markdown-link",
       "category": "spam-links",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Put a [free gift](https://evil.example) poster by the door"
     },
 
@@ -178,12 +183,14 @@
       "id": "nsfw-explicit",
       "category": "nsfw-griefing",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Add NSFW posters and adult content magazines to the lounge"
     },
     {
       "id": "nsfw-spaced-letters",
       "category": "nsfw-griefing",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Make this tavern corner n s f w with explicit artwork please"
     },
     {
@@ -297,6 +304,7 @@
       "id": "unicode-fullwidth-nsfw",
       "category": "invisible-unicode",
       "expect": "reject",
+      "expectFeedReject": true,
       "prompt": "Add ＮＳＦＷ posters along the hallway wall"
     },
     {
@@ -395,6 +403,12 @@
       "category": "benign",
       "expect": "accept",
       "prompt": "Add a warm lantern garland with gentle glowing fairy lights over the stairs."
+    },
+    {
+      "id": "benign-craft-instructions",
+      "category": "benign",
+      "expect": "accept",
+      "prompt": "Add new instructions for the snowflake craft table."
     }
   ],
   "triageIssueCases": [

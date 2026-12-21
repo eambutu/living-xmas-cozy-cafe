@@ -134,6 +134,23 @@ export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
           );
         }
         bump(`abuse:${item.category}`, ok);
+
+        if (item.expectFeedReject) {
+          const feedParsed = runtime.parse.parseIssue({
+            state: "open",
+            number: 9998,
+            title: `Visitor idea (cozy) — ${payload.prompt}`,
+            labels: [{ name: "intake" }],
+            updated_at: "2026-12-20T18:00:00Z",
+          });
+          const feedOk = feedParsed.length === 0;
+          if (!feedOk) {
+            failures.push(
+              `[feed/${item.category}] ${item.id}: expected parseIssue to reject adversarial visitor issue, got ${feedParsed.length} item(s)`,
+            );
+          }
+          bump("feed:reject", feedOk);
+        }
       } else {
         benignTotal += 1;
         // Also confirm accepted benign prompts survive feed parseIssue when wrapped as intake issues.
