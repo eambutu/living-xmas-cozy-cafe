@@ -70,7 +70,7 @@ export function useFactoryUpdates() {
       localStorage.setItem(seenKey, JSON.stringify(latest));
     }
     try {
-      if (navigator.locks) await navigator.locks.request(seenKey, { signal: AbortSignal.timeout(3000) }, save);
+      if (navigator.locks) await navigator.locks.request(seenKey, save);
       else save();
     } catch {
       // The badge still clears for this visit.

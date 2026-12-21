@@ -708,6 +708,12 @@ test("Cafe menu shows only live completions and explicit questions for this brow
   await expect(panel).toBeVisible();
   await expect(updates).toHaveCount(0);
   await expect(menu).not.toHaveAccessibleDescription(/Factory/);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:factory-seen:v1") ?? "{}"));
+  expect(stored).toEqual({
+    "41:closed": issues[0].updatedAt,
+    "42:open": issues[1].updatedAt,
+    "45:open": issues[4].updatedAt,
+  });
 });
 
 test("Factory updates stay unread below the fold and only new versions return after reload", async ({ page }) => {
