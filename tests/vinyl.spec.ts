@@ -203,7 +203,9 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(frame).toHaveCount(0);
-  await expect(pill).toHaveCount(0);
+  await expect(title).toHaveCount(0);
+  await expect(pill.getByRole("button", { name: /Open Arcade Disco/ })).toBeVisible();
+  await expect(pill.getByRole("button", { name: "Unmute arcade music" })).toBeVisible();
   expect(writes).not.toContain("record-player");
   expect(errors).toEqual([]);
 });
