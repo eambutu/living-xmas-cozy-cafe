@@ -295,11 +295,12 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
         const id = toFetch[nextIndex++];
         const settle = deferred.get(id)!;
         if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken)) {
+          feedCache.issues.delete(id);
           settle(null);
           continue;
         }
         try {
-          const { data, token: nextToken } = await github("issues/" + id, signal, "issues/" + id, activeToken);
+          const { data, token: nextToken } = await github("issues/" + id, signal, undefined, activeToken);
           activeToken = nextToken;
           const item = parseIssue(data)[0] ?? null;
           if (item?.state === "closed") {
