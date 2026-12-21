@@ -63,11 +63,19 @@ Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex:
 
 ---
 
-## Rules for Auto-Approval
+## Independent review
+
+The [approval policy](./APPROVAL_POLICY.md) applies to every author.
+Authorized client changes with focused specs, test maintenance and new
+architecture notes can also qualify for an independent automated approval.
+Protected changes require human review. Review eligibility does not grant
+permission to edit locked files or enable automatic merging.
+
+## Rules for Community Content Auto-Approval
 
 To qualify for automatic approval under [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md) and [`REVIEW.md`](./REVIEW.md), follow these rules (also summarized in [`AGENTS.md`](./AGENTS.md)):
 
-- **Stay in the Open Plugin Zone**: Only add or edit files under `src/content/rooms/**` or `src/content/interactables/**`. Modifying locked paths (`party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `package.json`, or root config files) requires human maintainer review.
+- **Stay in the Open Plugin Zone**: Only add or edit files under `src/content/rooms/**` or `src/content/interactables/**`. Changes outside these directories are not community content PRs.
 - **Use `@sdk` & Allowed Libraries Only**: Import world hooks and builders from `@sdk` (never `@/core/*`), alongside `react`, `three`, `@react-three/fiber`, and `@react-three/drei`. Do not add new npm dependencies.
 - **Isolate Your Namespace**: Pass your own unique folder slug as the `namespace` argument to `useRoomLiveState`, `useRoomEvent`, `useEmitRoomEvent`, and `usePersistentState` (and avoid reusing the same slug across both `rooms/` and `interactables/`). Never read or overwrite another module's state.
 - **Procedural Low-Poly & Lightweight**: Build props with Three.js / R3F primitives instead of external CDN URLs or large binary assets. Keep `< 3` dynamic `pointLight`s per room, keep spawn points clear inside `bounds`, and avoid unbounded allocations in `useFrame`.
