@@ -234,10 +234,9 @@ export function netImpact(ball: Pick<VolleyBall, "origin" | "velocity" | "flight
   }
   const halfSpan = BALL_RADIUS / Math.abs(vx);
   const tStart = Math.max(0, crossing - halfSpan);
-  const tEnd = Math.min(ball.flightDuration, crossing + halfSpan);
   const steps = 6;
   for (let i = 0; i <= steps; i++) {
-    const t = tStart + ((tEnd - tStart) * i) / steps;
+    const t = tStart + ((crossing - tStart) * i) / steps;
     const pos = positionAt(ball as VolleyBall, t);
     const dx = pos[0] - NET_X;
     const dy = pos[1] - NET_TOP;

@@ -121,6 +121,16 @@ test("shared flight scales with distance; match calls distinguish line-in, out, 
   expect(isNetTapeGraze(tapeShot)).toBe(true);
   expect(contact(tapeShot)).toMatchObject({ side: "west", reason: "sand", callKind: "in" });
 
+  // A descending shot that clears the net plane at center crossing and grazes the tape after crossing stays in play.
+  const descendingGraze = {
+    origin: [-1, 2.0, 0] as [number, number, number],
+    target: [2, 0.24, 0] as [number, number, number],
+    velocity: [2, 4.72, 0] as [number, number, number],
+    flightDuration: 1.5, launchedAt: 1000, rally: 1, lastSide: "east" as Side,
+  };
+  expect(netImpact(descendingGraze)).toBeNull();
+  expect(contact(descendingGraze)).toMatchObject({ side: "west", reason: "sand", callKind: "in" });
+
   // 2v2 serve rotation tracks nextServerId, sideOut flag, and alternating service lanes.
   const doubles = join(join(join(join(null, "west", "W1", 2), "west", "W2", 2), "east", "E1", 2), "east", "E2", 2);
   expect(serverId(doubles)).toBe("W1");
