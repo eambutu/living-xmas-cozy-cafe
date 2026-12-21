@@ -63,6 +63,8 @@ export function createServingsHandler(): ServingsHandler {
   let barista: string | null = null;
   let counterClosed = false;
   let lastKillSwitchCheckAt = 0;
+  let killSwitchWindowStart = 0;
+  let killSwitchWindowCount = 0;
   let killSwitchRefresh: Promise<boolean> | null = null;
   const prep = new Map<string, number>();
   // Recipes a guest brought from another room or an earlier page. They can
@@ -111,6 +113,15 @@ export function createServingsHandler(): ServingsHandler {
       return counterClosed;
     }
     if (!killSwitchRefresh) {
+      const now = Date.now();
+      if (now - killSwitchWindowStart >= 60_000) {
+        killSwitchWindowStart = now;
+        killSwitchWindowCount = 0;
+      }
+      if (killSwitchWindowCount >= 20) {
+        return true;
+      }
+      killSwitchWindowCount += 1;
       killSwitchRefresh = fetchSlugDisabled(sharedCounter, env)
         .then((next) => {
           lastKillSwitchCheckAt = Date.now();

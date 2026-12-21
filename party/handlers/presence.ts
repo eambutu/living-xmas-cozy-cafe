@@ -208,20 +208,22 @@ export function createPresenceHandler(deps: {
               !existing.order &&
               sanitized?.source === sharedCounter &&
               requestOrder(existing, sanitized, servings.baristaId(ctx.players)) !== undefined;
-            const counterClosed = placingBarOrder
-              ? await servings.syncCounterClosed(ctx, ctx.checkEventRateLimit(sender.id))
-              : servings.isCounterClosed();
-            const current = ctx.players.get(sender.id);
-            if (!current) return;
-            const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), { counterClosed });
-            if (order !== undefined) {
-              servings.setOrder(ctx, current, order);
-            } else if (placingBarOrder && counterClosed) {
-              ctx.send(sender, {
-                type: "error",
-                code: COUNTER_CLOSED_CODE,
-                message: COUNTER_CLOSED_MESSAGE,
-              });
+            if (!placingBarOrder || ctx.checkEventRateLimit(sender.id)) {
+              const counterClosed = placingBarOrder
+                ? await servings.syncCounterClosed(ctx, true)
+                : servings.isCounterClosed();
+              const current = ctx.players.get(sender.id);
+              if (!current) return;
+              const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), { counterClosed });
+              if (order !== undefined) {
+                servings.setOrder(ctx, current, order);
+              } else if (placingBarOrder && counterClosed) {
+                ctx.send(sender, {
+                  type: "error",
+                  code: COUNTER_CLOSED_CODE,
+                  message: COUNTER_CLOSED_MESSAGE,
+                });
+              }
             }
           }
           const latest = ctx.players.get(sender.id);
