@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import { useWorldContext } from "@/core/WorldContext";
+import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "./beachCourt";
 import type {
   InteractableDefinition,
   RoomDefinition,
@@ -66,6 +67,29 @@ export function useWorld() {
     updateProfile: ctx.updateProfile,
     canCollect: ctx.canCollect,
     collectOrder: ctx.collectOrder,
+  };
+}
+
+/** Court actions use the same clock as the avatar pose, never the device wall clock. */
+export function useBeachCourt() {
+  const { roomSlug, localPlayer, selfPlayer, activeInteractableSlug, activePortalPrompt,
+    selectedGuestId, serverNow, emitNamespaceEvent } = useWorldContext();
+  const jumpedAt = useRef(-Infinity);
+  const enabled = roomSlug === "beach" && !!selfPlayer.name && !activeInteractableSlug &&
+    !activePortalPrompt && !selectedGuestId && onBeachCourt(selfPlayer);
+  const position = () => enabled && onBeachCourt(localPlayer.current) ? localPlayer.current.position : null;
+  return {
+    enabled,
+    position,
+    serverNow,
+    jump() {
+      const now = serverNow();
+      if (!position() || now - jumpedAt.current < BEACH_HOP_MS + 150) return false;
+      jumpedAt.current = now;
+      emitNamespaceEvent("beach", "jump", now);
+      return true;
+    },
+    airborne: () => !!position() && beachHopHeight(serverNow() - jumpedAt.current) > 0,
   };
 }
 
