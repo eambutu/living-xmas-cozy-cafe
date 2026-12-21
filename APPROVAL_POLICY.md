@@ -6,7 +6,7 @@ This repository is a solo-owner AI software factory (`@eambutu` is the only huma
 
 For all in-repo PRs targeting `main` — including routine features, mixed `src/core/` + `src/content/` changes, `src/sdk/`, `src/app/`, `party/`, `tests/`, `scripts/`, and `.github/` workflows:
 
-- **Required gate:** Exact-head CI Guardrails (`path-guardrail`, `fast-checks`, `build`, `smoke-test`, `build-and-smoke`) passing **and** exact-head `Devin Review` status/checks reporting `success` with no unresolved blocking findings.
+- **Required gate:** Exact-head CI Guardrails (`path-guardrail`, `fast-checks`, `build`, `smoke-test`, `build-and-smoke`) passing **and** exact-head `Devin Review` status/checks confirming completed analysis and a completed `Cozy Vibe & Safety` review for this PR with no unresolved blocking findings. A green status alone (including a skipped review) is insufficient. Missing or unfamiliar results block automatic merge until the provider reports completion on the current head.
 - **No human signoff required:** Once exact-head CI and `Devin Review` pass on a non-draft, conflict-free in-repo PR without an explicit hold label (`do-not-merge`, `hold`, `wip`), `merge-train.yml` auto-merges it to `main`.
 - **Never hold for an "independent maintainer":** Do not add `do-not-merge` or wait for human approval on an in-repo PR solely because it mixes paths or touches locked directories. Only ask `@eambutu` for genuine product/UX ambiguity or explicit risk questions.
 

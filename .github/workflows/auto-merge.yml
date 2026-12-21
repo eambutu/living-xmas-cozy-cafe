@@ -22,6 +22,13 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
+      - name: Load gate from trusted main, never the PR head
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/review-gate.cjs
       - name: Mint optional GitHub App token
         id: app-token
         env:
@@ -34,12 +41,13 @@ jobs:
           app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
 
-      - name: Evaluate content-only eligibility and toggle squash auto-merge
+      - name: Evaluate content-only eligibility and squash the reviewed head
         id: auto-merge
         uses: actions/github-script@v7
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
+            const { mergeBlocker } = require("./scripts/review-gate.cjs");
             const { owner, repo } = context.repo;
             const run = context.payload.workflow_run;
             const headSha = run.head_sha;
@@ -122,6 +130,18 @@ jobs:
                 (l) => l.name === "content-pr",
               );
 
+              // Retire workflow-owned native requests: they can outlive the reviewed head.
+              if (hadContentLabel && pr.auto_merge) {
+                await github.graphql(
+                  `mutation($id: ID!) {
+                    disablePullRequestAutoMerge(input: { pullRequestId: $id }) {
+                      pullRequest { number }
+                    }
+                  }`,
+                  { id: pr.node_id },
+                );
+              }
+
               if (!isContentOnly || pr.draft) {
                 core.info(
                   pr.draft
@@ -129,30 +149,7 @@ jobs:
                     : `PR #${pull_number} modifies locked path(s) outside src/content/ (${nonContentFiles.map((f) => (f.previous_filename ? `${f.previous_filename} -> ${f.filename}` : f.filename)).join(", ")}) — human maintainer review required.`,
                 );
 
-                // Only revoke auto-merge if this workflow previously marked the PR as content-pr
-                // so manually enabled maintainer auto-merge on locked PRs is preserved.
-                let revokeFailed = false;
-                if (hadContentLabel && pr.auto_merge) {
-                  try {
-                    await github.graphql(
-                      `mutation($id: ID!) {
-                        disablePullRequestAutoMerge(input: { pullRequestId: $id }) {
-                          pullRequest { number }
-                        }
-                      }`,
-                      { id: pr.node_id },
-                    );
-                    core.info(
-                      `Disabled previously enabled content auto-merge on PR #${pull_number}.`,
-                    );
-                  } catch (err) {
-                    revokeFailed = true;
-                    core.warning(`Could not disable auto-merge: ${err.message}`);
-                  }
-                }
-
-                // Keep content-pr label if revocation failed so the next run retries it
-                if (hadContentLabel && !revokeFailed) {
+                if (hadContentLabel) {
                   try {
                     await github.rest.issues.removeLabel({
                       owner,
@@ -174,19 +171,9 @@ jobs:
                 continue;
               }
 
-              const { data: checkRuns } = await github.rest.checks.listForRef({
-                owner,
-                repo,
-                ref: headSha,
-                check_name: "roadmap-issue",
-              });
-              const roadmapPassed = checkRuns.check_runs.some(
-                (c) => c.status === "completed" && c.conclusion === "success",
-              );
-              if (!roadmapPassed) {
-                core.info(
-                  `PR #${pull_number} has not passed the roadmap-issue check — skipping auto-merge enablement.`,
-                );
+              const blocker = await mergeBlocker(github, context.repo, pull_number, headSha, true);
+              if (blocker) {
+                core.info(`PR #${pull_number} at ${headSha}: ${blocker} — skipping.`);
                 continue;
               }
 
@@ -213,45 +200,36 @@ jobs:
                 });
               }
 
-              if (pr.auto_merge) {
-                core.info(
-                  `Squash auto-merge is already enabled on content-only PR #${pull_number}.`,
-                );
+              // Leave forks and PRs awaiting other checks to the merge train.
+              if (pr.head.repo?.full_name !== `${owner}/${repo}`) continue;
+              const { repository } = await github.graphql(
+                `query($owner: String!, $repo: String!, $pull_number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $pull_number) {
+                      state isDraft baseRefName headRefOid mergeable mergeStateStatus reviewDecision
+                      labels(first: 100) { nodes { name } }
+                    }
+                  }
+                }`,
+                { owner, repo, pull_number },
+              );
+              const fresh = repository.pullRequest;
+              if (fresh?.state !== "OPEN" || fresh.isDraft || fresh.baseRefName !== "main" ||
+                  fresh.headRefOid !== headSha || fresh.mergeable !== "MERGEABLE" ||
+                  fresh.mergeStateStatus !== "CLEAN" || fresh.reviewDecision === "CHANGES_REQUESTED" ||
+                  fresh.labels.nodes.some(({ name }) => ["hold", "do-not-merge", "wip"].includes(name))) {
                 continue;
               }
 
-              // Enable native GitHub squash auto-merge bound to the exact audited head SHA
-              try {
-                await github.graphql(
-                  `mutation($id: ID!, $headOid: GitObjectID!) {
-                    enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $headOid }) {
-                      pullRequest { number autoMergeRequest { mergeMethod } }
-                    }
-                  }`,
-                  { id: pr.node_id, headOid: pr.head.sha },
-                );
-                core.info(
-                  `Enabled GitHub squash auto-merge for content-only PR #${pull_number} at ${pr.head.sha}.`,
-                );
-              } catch (err) {
-                if (/clean status/i.test(err.message)) {
-                  await github.rest.pulls.merge({
-                    owner,
-                    repo,
-                    pull_number,
-                    sha: pr.head.sha,
-                    merge_method: "squash",
-                  });
-                  core.setOutput("direct_merged", "true");
-                  core.info(
-                    `PR #${pull_number} was already in clean status — squash-merged directly at ${pr.head.sha}.`,
-                  );
-                } else {
-                  core.notice(
-                    `Could not enable auto-merge automatically (${err.message}). Ensure "Allow auto-merge" is enabled in repo Settings -> General and branch protection requires CI + review.`,
-                  );
-                }
-              }
+              await github.rest.pulls.merge({
+                owner,
+                repo,
+                pull_number,
+                sha: headSha,
+                merge_method: "squash",
+              });
+              core.setOutput("direct_merged", "true");
+              core.info(`Squash-merged content PR #${pull_number} at ${headSha}.`);
             }
 
       # Merges made with GITHUB_TOKEN do not trigger push workflows, so dispatch

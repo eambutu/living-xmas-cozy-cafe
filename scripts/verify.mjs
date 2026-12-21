@@ -52,6 +52,7 @@ async function main() {
   const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   const checks = [
     runStep("test:factory-health", process.execPath, ["--test", "scripts/test-factory-health.mjs"]),
+    runStep("test:review-gate", process.execPath, ["--test", "scripts/review-gate.test.mjs"]),
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
     runStep("test:worker-imports", process.execPath, ["scripts/check-worker-imports.mjs"]),

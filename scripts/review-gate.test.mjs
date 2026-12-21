@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import test from "node:test";
+import { reviewBlocker } from "./review-gate.cjs";
+
+const url = "https://app.devin.ai/review/example/cafe/pull/7";
+const main = {
+  context: "Devin Review",
+  state: "success",
+  description: "Completed analysis in 1m 41s",
+  target_url: url,
+  creator: { login: "devin-ai-integration[bot]" },
+};
+const cozy = {
+  ...main,
+  context: "Devin Review / Cozy Vibe & Safety",
+  description: "No findings",
+  target_url: url + "#check-reviewer-example",
+};
+const skipped = { ...main, description: "Full review skipped: auto-review spend limit reached" };
+const check = {
+  name: cozy.context,
+  app: { slug: "devin-ai-integration" },
+  details_url: url,
+  status: "completed",
+  conclusion: "success",
+  output: { title: "All 3 findings resolved" },
+};
+
+test("both trusted reviews must positively confirm completion on this PR", () => {
+  for (const statuses of [
+    [], [main], [cozy], [skipped], [skipped, cozy], [skipped, main, cozy],
+    [{ ...main, state: "pending" }, cozy],
+    [main, { ...cozy, description: "1 of 3 findings unresolved" }],
+    [main, { ...cozy, description: "Skipped" }],
+    [main, { ...cozy, state: "failure" }],
+    [{ ...main, description: null }, cozy],
+    [{ ...main, description: "success" }, cozy],
+    [{ ...main, creator: null }, cozy],
+    [{ ...main, target_url: url + "1" }, cozy],
+    [main, cozy, { ...cozy, context: "Devin Review / Extra", state: "pending" }],
+  ]) assert.ok(reviewBlocker(statuses, [], url), JSON.stringify(statuses));
+
+  assert.equal(reviewBlocker([main, skipped, cozy], [], url), null);
+  assert.equal(reviewBlocker([{ ...main, description: "No findings left on this commit" },
+    { ...cozy, description: "All 1 finding resolved" }], [], url), null);
+  assert.equal(reviewBlocker([main], [check], url), null);
+  for (const change of [
+    { status: "queued" }, { conclusion: "skipped" }, { conclusion: "neutral" },
+    { output: { title: "No findings", summary: "Full review skipped" } },
+    { output: { title: "Review skipped" } }, { output: {} }, { app: null },
+  ]) assert.ok(reviewBlocker([main, cozy], [{ ...check, ...change }], url));
+});
+
+// Execute the actual GitHub scripts with only inert API doubles.
+const AsyncFunction = (async () => {}).constructor;
+for (const workflow of ["merge-train", "auto-merge"]) {
+  const yaml = readFileSync(new URL(`../.github/workflows/${workflow}.yml`, import.meta.url), "utf8");
+  const script = yaml.split("script: |\n")[1].split(/\n(?= {0,11}\S)/)[0];
+  const run = new AsyncFunction("github", "context", "core", "require", script);
+  test(`${workflow} merges only the exact reviewed, eligible head`, async () => {
+    const pr = {
+      number: 7, state: "OPEN", baseRefName: "main", headRefOid: "head",
+      headRepository: { nameWithOwner: "example/cafe" }, changedFiles: 1,
+      labels: { nodes: [] }, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
+    };
+    const data = {
+      state: "open", base: { ref: "main" }, changed_files: 1, labels: [],
+      head: { sha: "head", repo: { full_name: "example/cafe" } },
+    };
+    const context = {
+      repo: { owner: "example", repo: "cafe" },
+      payload: { workflow_run: {
+        head_sha: "head", conclusion: "success", pull_requests: [{ number: 7, base: data.base }],
+      } },
+    };
+    const ci = { name: "build-and-smoke", status: "completed", conclusion: "success" };
+    const roadmap = { ...ci, name: "roadmap-issue" };
+    async function merges(statuses, runs = [ci, roadmap], changes = {}) {
+      const merged = [];
+      const github = {
+        graphql: async (query) => {
+          assert.doesNotMatch(query, /mutation/);
+          return { repository: {
+            pullRequests: { nodes: [pr], pageInfo: {} },
+            pullRequest: { ...pr, ...changes },
+          } };
+        },
+        paginate: async (method, params) => {
+          if (method === "files") return [{ filename: "src/content/rooms/cafe/index.tsx" }];
+          assert.equal(params.ref, "head");
+          return method === "checks" ? runs : statuses;
+        },
+        rest: {
+          pulls: { get: async () => ({ data }), listFiles: "files", merge: ({ sha }) => merged.push(sha) },
+          checks: { listForRef: "checks" }, repos: { listCommitStatusesForRef: "statuses" },
+          issues: { createLabel() {}, addLabels() {} }, actions: { createWorkflowDispatch() {} },
+        },
+      };
+      await run(github, context, { info() {}, setOutput() {} }, createRequire(new URL("../package.json", import.meta.url)));
+      return merged;
+    }
+    assert.deepEqual(await merges([skipped]), []);
+    assert.deepEqual(await merges([main]), []);
+    assert.deepEqual(await merges([main, cozy], [ci]), []);
+    assert.deepEqual(await merges([main, cozy], [roadmap]), []);
+    assert.deepEqual(await merges([main, cozy], undefined, { reviewDecision: "CHANGES_REQUESTED" }), []);
+    assert.deepEqual(await merges([main, cozy], undefined, { labels: { nodes: [{ name: "hold" }] } }), []);
+    assert.deepEqual(await merges([main, cozy]), ["head"]);
+  });
+}
