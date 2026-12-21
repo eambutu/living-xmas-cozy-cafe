@@ -8,6 +8,15 @@ export const BUMP_REACH = 3.2;
 const FLIGHT_DURATION = 1.55;
 const IDLE_MS = 60_000;
 
+// Colons are not legal in PartyServer connection IDs.
+const bearId = (side: Side, slot: number) => `bear:${side}:${slot}`;
+const plushies = new Map([
+  [bearId("west", 0), "Maple Bot"], [bearId("west", 1), "Honey Bot"],
+  [bearId("east", 0), "Cocoa Bot"], [bearId("east", 1), "Mochi Bot"],
+]);
+
+export const plushieName = (id: string) => plushies.get(id);
+
 export interface VolleyBall {
   origin: Vec3;
   target: Vec3;
@@ -94,7 +103,15 @@ export function leaveCourt(match: BeachMatch | null, id: string): BeachMatch | n
   if (!match) return null;
   const { west, east } = match.teams;
   if (!west.includes(id) && !east.includes(id)) return match;
-  if (match.ball || west.length + east.length === 1) return null;
+  const roster = [...west, ...east];
+  if (!roster.some(player => player !== id && !plushieName(player))) return null;
+  if (match.ball) {
+    if (!roster.some(plushieName)) return null;
+    // Keep the current rotation, even if the departing guest was about to serve.
+    const side = west.includes(id) ? "west" : "east";
+    const team = match.teams[side].map((player, i) => player === id ? bearId(side, i) : player);
+    return { ...match, teams: { ...match.teams, [side]: team } };
+  }
   return { ...match, teams: { west: west.filter(p => p !== id), east: east.filter(p => p !== id) } };
 }
 
@@ -131,6 +148,12 @@ export function courtAction(
   if (action === "leave") return leaveCourt(match, id);
   const standing = courtSide(position);
   if (!standing || (match && now >= match.deadline)) return match;
+  if (action === "fill") {
+    if (!match || match.ball || ![...match.teams.west, ...match.teams.east].includes(id)) return match;
+    const fill = (side: Side) => Array.from({ length: match.size }, (_, i) =>
+      match.teams[side][i] ?? bearId(side, i));
+    return start(match.size, { west: fill("west"), east: fill("east") }, "west", now);
+  }
   if (action === "join") {
     if (match?.ball || (side !== "west" && side !== "east") || (size !== 1 && size !== 2)) return match;
     const teams = match?.teams ?? { west: [], east: [] };
@@ -150,6 +173,38 @@ export function courtAction(
       Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
   const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1);
   return { ...match, ball: next, point: null, deadline: now + Math.ceil(contact(next).time * 1000) };
+}
+
+// Shared by the room timer and the models. Only the bear covering the landing
+// lane moves in; a human partner can still take the ball before the late return.
+export function plushieTurn(match: BeachMatch) {
+  const ball = match.ball;
+  if (!ball || match.winner) return null;
+  const slot = match.size === 2 && ball.target[2] > 0 ? 1 : 0;
+  const id = ball.rally ? match.teams[ball.lastSide][slot] : serverId(match);
+  if (!plushieName(id)) return null;
+  if (!ball.rally) return { id, position: ball.origin, at: match.deadline - IDLE_MS + 1800 };
+  if (contact(ball).reason !== "sand") return null;
+  const delay = Math.round(ball.flightDuration * 1000 * 0.86);
+  return { id, position: positionAt(ball, delay / 1000), at: ball.launchedAt + delay };
+}
+
+export function plushieShot(match: BeachMatch, now: number) {
+  const turn = plushieTurn(match);
+  const ball = match.ball;
+  if (!turn || !ball) return null;
+  const point = match.score.west + match.score.east;
+  // Tire after a few exchanges so a steady receiver can win and two bears
+  // never keep a rally alive indefinitely. Wide corners are harder to cover.
+  if (ball.rally >= 4 + point % 4 - (Math.abs(ball.target[2]) > 2 ? 2 : 0)) return null;
+  const lane = (point + Math.floor(ball.rally / 2)) % 4;
+  const depth = [3, 3.6, 2.7, 3.3][lane];
+  const x = NET_X + (ball.lastSide === "west" ? depth : -depth);
+  const z = [-1.4, 1.7, 0, -1.9][lane];
+  const at = Math.max(now, turn.at);
+  const next = courtAction(match, turn, { action: "bump", deadline: match.deadline, x, z }, at);
+  if (!next?.ball || next === match || contact(next.ball).reason !== "sand") return null;
+  return { at, next };
 }
 
 export function finishPlay(match: BeachMatch, now: number): BeachMatch | null {

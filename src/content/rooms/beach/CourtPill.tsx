@@ -4,7 +4,7 @@ import { Html } from "@react-three/drei";
 import { useMemo, useState } from "react";
 import {
   courtSide, serverId, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
-  type BeachMatch, type CourtSide, type VolleyResult,
+  plushieName, type BeachMatch, type CourtSide, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
 
@@ -40,7 +40,7 @@ export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: n
 
   useRoomEvent<VolleyResult>("beach", "matchWon", (result, meta) => {
     if (team || standing) playSoftChime();
-    // The room nominates just one winner to commit this non-replayed result.
+    // The room nominates just one guest, even when the bears win.
     if (meta.senderId === selfId) void records.save(old => beachRecords(old, result));
   });
 
@@ -48,6 +48,7 @@ export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: n
   const active = match?.ball;
   const mode = match?.size ?? size;
   const serving = match ? serverId(match) : "";
+  const serverName = plushieName(serving) ?? players[serving]?.name.slice(0, 12);
   const point = match?.point;
   const join = (side: CourtSide) => {
     emit("court", { action: "join", size: mode, side });
@@ -70,13 +71,17 @@ export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: n
               <div className="max-w-56 text-[#ffe0a7]">
                 {match.winner ? sides[match.winner] + " wins! · Rematch soon" :
                   active.rally ? sides[active.lastSide] + " to return" :
-                  <>{point && `+1 ${point.reason} · `}{sides[match.serving]} serve: {serving === selfId ? "You" : players[serving]?.name.slice(0, 12) ?? "Guest"}</>}
+                  <>{point && `+1 ${point.reason} · `}{sides[match.serving]} serve: {serving === selfId ? "You" : serverName ?? "Guest"}</>}
               </div>
             )}
             {team && match && (!active || standing !== team) && (
               <div>{sides[team]} · {active ? "Move to your side" : `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}`}</div>
             )}
           </div>
+          {team && !active && connected && (
+            <button className={button + " shrink-0 bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0]"}
+              disabled={!standing} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
+          )}
           {team ? (
             <button className={button} onClick={() => emit("court", { action: "leave" })}>Leave</button>
           ) : !active && connected && (

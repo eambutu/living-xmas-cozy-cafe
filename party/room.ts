@@ -38,7 +38,7 @@ import type {
 } from "./protocol";
 import { guestName, headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
-import { courtAction, leaveCourt, finishPlay, serverId, type BeachMatch, type VolleyResult } from "./volleyball";
+import { courtAction, leaveCourt, finishPlay, plushieShot, plushieName, serverId, type BeachMatch, type VolleyResult } from "./volleyball";
 import { EMOTE_CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteChatActions, isEmote } from "./protocol";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
@@ -950,27 +950,32 @@ export class CozyRoomServer extends Server<Env> {
 
   private updateCourt(next: BeachMatch | null, senderId: string) {
     if (next === this.match) return;
+    const previous = this.match;
     this.match = next;
     if (this.courtTimer !== undefined) clearTimeout(this.courtTimer);
     this.broadcastMessage({
       type: "ns_state_updated", namespace: "beach", key: "match", value: next, senderId,
     });
     if (!next) return;
-    if (next.winner) {
+    if (next.winner && !previous?.winner) {
+      const human = (id: string) => !plushieName(id);
+      const winners = next.teams[next.winner].filter(human);
+      const players = [...next.teams.west, ...next.teams.east].filter(human);
       const names = (ids: string[]) => ids.map(id => this.players.get(id)?.name ?? "Guest");
       const result: VolleyResult = {
-        winners: names(next.teams[next.winner]), players: names([...next.teams.west, ...next.teams.east]),
+        winners: names(winners), players: names(players),
         longest: next.longest,
       };
       this.broadcastMessage({
         type: "ns_event", namespace: "beach", event: "matchWon", payload: result,
-        senderId: serverId(next), timestamp: Date.now(),
+        senderId: human(serverId(next)) ? serverId(next) : winners[0] ?? players[0], timestamp: Date.now(),
       });
     }
-    // One room timer owns the first contact, rematch or inactivity timeout.
+    // A human return replaces this snapshot and cancels its planned bear shot.
+    const shot = plushieShot(next, Date.now());
     this.courtTimer = setTimeout(() => {
-      if (this.match === next) this.updateCourt(finishPlay(next, next.deadline), senderId);
-    }, Math.max(0, next.deadline - Date.now()));
+      if (this.match === next) this.updateCourt(shot?.next ?? finishPlay(next, next.deadline), senderId);
+    }, Math.max(0, (shot?.at ?? next.deadline) - Date.now()));
   }
 
   private announceProfile(conn: RoomConnection) {

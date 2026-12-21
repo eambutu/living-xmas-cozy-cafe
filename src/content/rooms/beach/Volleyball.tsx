@@ -19,7 +19,7 @@ import {
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
 import { aimTarget, bumpDuration, canDive, contactHeight, onCourt, returnTarget } from "./aim";
-import { usePractice } from "./Practice";
+import { CourtBears, usePractice } from "./Practice";
 import { CourtPill } from "./CourtPill";
 import { Scoreboard } from "./Scoreboard";
 
@@ -408,6 +408,7 @@ export function BeachVolleyball() {
       <Scoreboard match={match} rally={rally} />
       <CourtPill match={match} rally={rally} />
       {practice.models}
+      {match?.ball && <CourtBears match={match} />}
       <group ref={paws} visible={false}>
         {[-1, 1].map(side => (
           <mesh key={side} position={[side * 0.16, 0, 0.64]} rotation={[Math.PI / 2, 0, 0]}>

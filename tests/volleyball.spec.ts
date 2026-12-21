@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
-  courtAction, finishPlay, serverId, leaveCourt, returnAnchor, type BeachMatch, type Side,
+  contact, courtAction, finishPlay, serverId, leaveCourt, plushieShot, plushieTurn, returnAnchor, type BeachMatch, type Side,
 } from "../party/volleyball";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, observeWorld, waitForParty } from "./world";
+import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
 
 function guest(id: string, side: Side) {
   return { id, position: [side === "west" ? -2 : 4, 0, 0] as [number, number, number] };
@@ -80,6 +80,67 @@ test("deuce requires a two-point lead, then resets for a rematch with the other 
   expect(finishPlay(rematch, rematch.deadline)).toBeNull();
 });
 
+function fill(match: BeachMatch, id: string) {
+  return courtAction(match, guest(id, "west"), { action: "fill" }, 2000)!;
+}
+
+test("only queued guests can fill; mixed doubles keep their seats and rotate through bear servers", () => {
+  const lobby = join(join(null, "west", "W", 2), "east", "E", 2);
+  expect(fill(lobby, "observer")).toBe(lobby);
+  const mixed = fill(lobby, "W");
+  expect(mixed.teams).toEqual({ west: ["W", "bear:west:1"], east: ["E", "bear:east:1"] });
+  expect(fill(mixed, "E")).toBe(mixed);
+  expect(plushieShot(mixed, 2000)).toBeNull();
+  const west = score(score(mixed, true), true);
+  expect(serverId(west)).toBe("bear:west:1");
+  expect(hit(west, "W", 4)).toBe(west);
+  const serve = plushieShot(west, west.deadline - 60_000)!;
+  expect(serve.next.ball?.rally).toBe(1);
+  expect(contact(serve.next.ball!).reason).toBe("sand");
+  const returned = hit(serve.next, "E", -2, 1, serve.at + 1200);
+  expect(plushieTurn(returned)?.id).toBe("bear:west:1");
+  const early = hit(returned, "W", 4, 0, serve.at + 2400);
+  expect(early.ball?.rally).toBe(3);
+  expect(plushieTurn(early)).toBeNull();
+  const east = finishPlay(returned, returned.deadline)!;
+  expect(serverId(east)).toBe("bear:east:1");
+  expect(plushieShot(east, returned.deadline)?.next.ball?.lastSide).toBe("west");
+  const solo = leaveCourt(east, "E")!;
+  expect(solo.teams.east).toEqual(["bear:east:0", "bear:east:1"]);
+  expect(leaveCourt(solo, "W")).toBeNull();
+
+  const coop = join(join(null, "west", "W", 2), "west", "W2", 2);
+  expect(fill(coop, "W2").teams.west).toEqual(["W", "W2"]);
+  expect(fill(join(coop, "east", "E", 2), "E").teams.east).toEqual(["E", "bear:east:1"]);
+});
+
+for (const size of [1, 2] as const) {
+  test(`solo ${size}v${size}: steady human returns can win seven playable rallies`, () => {
+    let match = fill(join(null, "west", "W", size), "W");
+    let now = 2000;
+    for (let point = 1; point <= 7; point++) {
+      match = hit(match, "W", 4, 0, now + 1000);
+      for (let rally = 1; rally < 10; rally++) {
+        const bear = plushieShot(match, match.ball!.launchedAt);
+        if (!bear) break;
+        expect(contact(bear.next.ball!).reason).toBe("sand");
+        expect(bear.at).toBeLessThan(match.deadline);
+        match = hit(bear.next, "W", 4, 0, bear.at + 1200);
+        expect(match.ball?.lastSide).toBe("east");
+      }
+      now = match.deadline;
+      match = finishPlay(match, now)!;
+      expect(match.score).toEqual({ west: point, east: 0 });
+    }
+    expect(match.winner).toBe("west");
+    expect(match.longest).toBeGreaterThan(3);
+    expect(plushieShot(match, now)).toBeNull();
+    const rematch = finishPlay(match, match.deadline)!;
+    expect(plushieShot(rematch, match.deadline)?.next.ball?.lastSide).toBe("west");
+    expect(leaveCourt(rematch, "W")).toBeNull();
+  });
+}
+
 test("records bound both rankings and merge personal bests without counting a name twice", () => {
   let ranked = EMPTY_RECORDS;
   for (let i = 1; i <= 60; i++) {
@@ -144,6 +205,69 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     await expect(west).toContainText("West 0 · 0 East");
     await east.getByRole("button", { name: "Leave" }).click();
     await expect(west).toContainText("Free play");
+  } finally {
+    await worker.stop();
+  }
+});
+
+test("solo doubles: a spectator sees the same plushies, rally, win and disconnect cleanup", async ({ page, context }) => {
+  test.setTimeout(150_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  try {
+    const results: unknown[] = [];
+    page.on("websocket", socket => {
+      if (!socket.url().includes("/parties/cozy-room-server/")) return;
+      socket.on("framereceived", ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.event === "matchWon") results.push(message.payload);
+      });
+    });
+    const west = await visit(page, worker.port);
+    await page.setViewportSize({ width: 1152, height: 600 });
+    await west.getByRole("button", { name: "Match" }).click();
+    await west.getByRole("button", { name: "2v2" }).click();
+    await west.getByRole("button", { name: /Join West/ }).click();
+    await expect(west).toContainText("Waiting · 1/4");
+    await page.screenshot({ path: "smoke-screenshots/volleyball-fill.png" });
+    await west.getByRole("button", { name: "Fill with AI" }).click();
+    await expect(west).toContainText("West serve: You");
+    await page.screenshot({ path: "smoke-screenshots/volleyball-doubles.png" });
+    const other = await context.newPage();
+    const spectator = await visit(other, worker.port, true);
+    await expect(spectator).toContainText("West serve: Pip");
+    for (const view of [page, other]) {
+      await view.waitForFunction(() => ["bear:west:1", "bear:east:0", "bear:east:1"]
+        .every(id => window.cafeScene.getObjectByName(id)));
+    }
+    const moved = await watchRender(other, "jog", scene =>
+      (scene.getObjectByName("bear:east:0")?.position.z ?? -2) > -1);
+    await page.keyboard.press("e");
+    await moved();
+    await Promise.all([west, spectator].map(async board => {
+      await expect(board).toContainText("East serve: Cocoa Bot", { timeout: 12_000 });
+      await expect(board).toContainText("West 0 · 1 East");
+    }));
+    // The guest lets the remaining serves go: the partner covers one lane,
+    // but cannot play both. No client emits a shot for a bear.
+    await Promise.all([west, spectator].map(async board => {
+      await expect(board).toContainText("East wins!", { timeout: 65_000 });
+      await expect(board).toContainText("West 0 · 7 East");
+    }));
+    await expect(west).toContainText("West serve: You", { timeout: 15_000 });
+    expect(results).toEqual([{ players: ["Pip"], winners: [], longest: expect.any(Number) }]);
+    await page.close();
+    await expect(spectator).toContainText("Free play", { timeout: 15_000 });
+    await other.waitForFunction(() => !window.cafeScene.getObjectByName("bear:west:1"));
+    await spectator.getByRole("button", { name: "Match" }).click();
+    await spectator.getByRole("button", { name: /Join East/ }).click();
+    await spectator.getByRole("button", { name: "Fill with AI" }).click();
+    await expect(spectator).toContainText("West serve: Maple Bot");
+    await spectator.getByRole("button", { name: "Leave" }).click();
+    await expect(spectator).toContainText("Free play");
+    await other.waitForFunction(() => !window.cafeScene.getObjectByName("bear:west:0"));
   } finally {
     await worker.stop();
   }

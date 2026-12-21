@@ -1,8 +1,12 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { useFrame } from "@react-three/fiber";
 import type { Group, Vector3 } from "three";
-import { paint, RoomPropTarget, useCozySfx, usePainting, useWorld } from "@sdk";
+import {
+  paint, plushieName, plushieTurn, RoomPropTarget, useCozySfx, usePainting, useWorld,
+  type BeachMatch, type CourtSide, type Vec3,
+} from "@sdk";
 import { NET_X, soloOpponent } from "./aim";
 import type { VolleyballState } from "./Volleyball";
 
@@ -49,20 +53,38 @@ function PracticeSign({ enabled, active, toggle }: {
   );
 }
 
-function PracticeBear() {
+function PracticeBear({ team, partner = false }: { team?: CourtSide; partner?: boolean }) {
+  const accent = team === "west" ? "#247d80" : "#be4934";
+  const fur = partner ? "#f8dba7" : "#e4a562";
   return (
     <group>
+      {team && (
+        <group position={[0, 1.4, 0]}>
+          <mesh scale={[1, 0.84, 1]}>
+            <sphereGeometry args={[0.34, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color={accent} />
+          </mesh>
+          <mesh position={[0, 0.3, 0]}>
+            <sphereGeometry args={[0.1, 10, 8]} />
+            <meshStandardMaterial color={partner ? "#fff3d7" : "#ffbb44"} />
+          </mesh>
+          <mesh position={[0, 0, 0.28]} scale={[1, 0.15, 0.76]}>
+            <sphereGeometry args={[0.32, 12, 6]} />
+            <meshStandardMaterial color={accent} />
+          </mesh>
+        </group>
+      )}
       <mesh position={[0, 0.49, 0]} scale={[1, 1.18, 0.93]}>
         <sphereGeometry args={[0.35, 14, 10]} />
-        <meshStandardMaterial color="#c88450" />
+        <meshStandardMaterial color={partner ? "#edc08b" : "#c88450"} />
       </mesh>
       <mesh position={[0, 0.76, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.31, 0.09, 8, 20]} />
-        <meshStandardMaterial color="#be4934" />
+        <meshStandardMaterial color={accent} />
       </mesh>
       <mesh position={[0, 1.08, 0]}>
         <sphereGeometry args={[0.44, 16, 12]} />
-        <meshStandardMaterial color="#e4a562" />
+        <meshStandardMaterial color={fur} />
       </mesh>
       {[-1, 1].map(side => (
         <group key={side}>
@@ -96,6 +118,42 @@ function PracticeBear() {
   );
 }
 
+function jog(body: Vector3, x: number, z: number, delta: number) {
+  const dx = x - body.x;
+  const dz = z - body.z;
+  const distance = Math.hypot(dx, dz);
+  const stride = Math.min(1, delta * 4.8 / Math.max(distance, 0.01));
+  body.x += dx * stride;
+  body.z += dz * stride;
+  body.y = distance > 0.1 ? Math.abs(Math.sin(performance.now() * 0.014)) * 0.09 : 0;
+}
+
+function CourtBear({ id, side, lane, target }: {
+  id: string; side: CourtSide; lane: number; target?: Vec3;
+}) {
+  const bear = useRef<Group>(null);
+  const sign = side === "east" ? 1 : -1;
+  const home = NET_X + sign * (lane > 0 ? 1.65 : 3);
+  useFrame((_, delta) => {
+    if (!bear.current) return;
+    jog(bear.current.position, target ? target[0] + sign * 0.5 : home, target?.[2] ?? lane, delta);
+  });
+  return (
+    <group name={id} ref={bear} position={[home, 0, lane]} rotation={[0, -sign * 1.16, 0]}>
+      <PracticeBear team={side} partner={lane > 0} />
+    </group>
+  );
+}
+
+export function CourtBears({ match }: { match: BeachMatch }) {
+  const turn = plushieTurn(match);
+  return (["west", "east"] as const).flatMap(side => match.teams[side].map((id, i) =>
+    plushieName(id) && (
+      <CourtBear key={id} id={id} side={side} lane={match.size === 1 ? 0 : i ? 1.5 : -1.5}
+        target={turn?.id === id ? turn.position : undefined} />
+    )));
+}
+
 export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean, lastLaunch: number) {
   const { selfPlayer, players } = useWorld();
   const { playSwitchClick } = useCozySfx();
@@ -113,13 +171,8 @@ export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean, 
     const incoming = (ball.target[0] >= NET_X) === east;
     const moving = elapsed < ball.flightDuration;
     const body = bear.current.position;
-    const dx = (incoming ? moving ? ball.target[0] : pos.x : home) - body.x;
-    const dz = (incoming ? moving ? ball.target[2] : pos.z : 0) - body.z;
-    const distance = Math.hypot(dx, dz);
-    const stride = Math.min(1, delta * 4.8 / Math.max(distance, 0.01));
-    body.x += dx * stride;
-    body.z += dz * stride;
-    body.y = distance > 0.1 ? Math.abs(Math.sin(performance.now() * 0.014)) * 0.09 : 0;
+    jog(body, incoming ? moving ? ball.target[0] : pos.x : home,
+      incoming ? moving ? ball.target[2] : pos.z : 0, delta);
 
     if (!incoming || (pos.x >= NET_X) !== east || elapsed < ball.flightDuration * 0.7 ||
       pos.y > 1.6 || Math.hypot(pos.x - body.x, pos.z - body.z) > 1.25) return false;
