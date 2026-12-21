@@ -87,42 +87,49 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
   test.setTimeout(90_000);
-  // Limit software WebGL work while both tabs render.
-  const viewport = { width: 768, height: 540 };
+  // Limit software WebGL work while both tabs render and avoid live socket churn.
+  const viewport = { width: 640, height: 360 };
+  await context.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await context.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
   const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
-  await page.goto("/");
-  await expect.poll(readProfile).toMatchObject({ soundMuted: false });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ soundMuted: false });
   const original = await readProfile();
   const other = await context.newPage();
   await other.setViewportSize(viewport);
   // Profile edits are shared across rooms. Use the smaller Arcade scene
   // in the second tab so the two renderers don't stall the profile form.
-  await other.goto("/?room=arcade");
-  await other.getByRole("button", { name: /change character/ }).click();
-  await other.getByLabel("Display name").fill("Juniper");
+  await other.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
+  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+  const otherPicker = other.getByRole("button", { name: /change character/ });
+  await expect(otherPicker).toBeVisible({ timeout: 15_000 });
+  await otherPicker.click();
+  const nameInput = other.getByLabel("Display name");
+  await expect(nameInput).toBeVisible({ timeout: 15_000 });
+  await nameInput.fill("Juniper");
   await other.getByRole("button", { name: "Save" }).click();
-  await expect.poll(readProfile).toMatchObject({ name: "Juniper" });
+  await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ name: "Juniper" });
   const saved = await readProfile();
   await other.close();
 
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   expect(await readProfile()).toEqual(saved);
   await menu.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
-  await expect.poll(readProfile).toEqual({ ...saved, soundMuted: true });
+  await expect.poll(readProfile, { timeout: 15_000 }).toEqual({ ...saved, soundMuted: true });
 
   await page.evaluate((original) => {
     sessionStorage.setItem("cozy-cafe:reload-snapshot:v1", JSON.stringify({
       ...original, roomSlug: "tavern", position: [0, 0, 0], rotationY: 0, savedAt: Date.now(),
     }));
   }, original);
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible({ timeout: 15_000 });
   await menu.click();
   await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
   expect(await readProfile()).toEqual({ ...saved, soundMuted: true });
@@ -233,6 +240,88 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
   });
 }
 
+test.describe("mobile HUD at 844×390", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+
+  test("landscape stick clears chat and viewport edges, touch controls show in menu, and overlays hide chat", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await observeWorld(page);
+    await page.addInitScript((key) => {
+      sessionStorage.setItem(key, JSON.stringify({
+        roomSlug: "tavern", position: [0, 0, 0.65], rotationY: 0, name: "Maple",
+        color: "#387779", hatColor: "#365f4d", avatarId: "polar-bear", savedAt: Date.now(),
+      }));
+    }, RELOAD_SNAPSHOT_KEY);
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+      socket.send(JSON.stringify({
+        type: "welcome", selfId: "guest", players: {}, recentChat: [], roomState: {},
+      }));
+    });
+    await page.goto("/?style=1");
+    await page.waitForFunction(() => !!window.cafeCamera);
+    await expect(page.locator("[data-avatar-id]")).toBeVisible();
+    await checkMenuPill(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const chatForm = page.locator("form").filter({ has: page.getByLabel("Spatial chat") });
+    await expect(stick).toBeInViewport({ ratio: 1 });
+    await expect(chatForm).toBeInViewport({ ratio: 1 });
+    const pad = (await stick.boundingBox())!;
+    const chat = (await chatForm.boundingBox())!;
+    expect(pad.x).toBeGreaterThanOrEqual(24);
+    expect(390 - (pad.y + pad.height)).toBeGreaterThanOrEqual(16);
+    expect(chat.x).toBeGreaterThanOrEqual(pad.x + pad.width + 8);
+    await page.screenshot({ path: "smoke-screenshots/mobile-hud-844x390.png" });
+
+    const session = await context.newCDPSession(page);
+    const x = pad.x + pad.width / 2;
+    const y = pad.y + pad.height / 2;
+    const position = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.toArray());
+    const [startX, , startZ] = await position();
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 40, y }] });
+    await expect.poll(async () => (await position())[0]).toBeLessThan(startX - 0.1);
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + 40 }] });
+    await expect.poll(async () => (await position())[2]).toBeGreaterThan(startZ + 0.1);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(stick.locator("span")).toHaveCSS("transform", "none");
+
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const panel = page.getByRole("region", { name: "Cafe menu" });
+    await menu.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText("WASD / arrows")).toBeHidden();
+    await expect(panel.getByText("Drag to walk")).toBeVisible();
+    await expect(panel.getByText("Look around with one finger")).toBeVisible();
+    await expect(panel.getByText("Zoom in and out when seated")).toBeVisible();
+    await expect(panel.getByText("Tap prompts")).toBeVisible();
+    await panel.getByText("Tap prompts").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "smoke-screenshots/mobile-touch-controls.png" });
+    await menu.click();
+    await expect(panel).toBeHidden();
+
+    await page.goto("/?open=bar-counter&style=1");
+    const barDialog = page.getByRole("dialog", { name: "Winter menu" });
+    await expect(barDialog).toBeVisible();
+    await expect(chatForm).toBeHidden();
+    await expect(stick).toBeHidden();
+    const workCounter = barDialog.getByRole("button", { name: "Work the counter" });
+    await workCounter.scrollIntoViewIfNeeded();
+    await expect(workCounter).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 390, height: 664 });
+    await expect(chatForm).toBeHidden();
+    await workCounter.scrollIntoViewIfNeeded();
+    await expect(workCounter).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: "smoke-screenshots/mobile-bar-counter.png" });
+
+    await barDialog.getByRole("button", { name: "Close" }).click();
+    await expect(barDialog).toBeHidden();
+    await expect(chatForm).toBeVisible();
+  });
+});
+
 test("the house fonts load and the HUD sheets fit desktop and phones", async ({ page }) => {
   await page.goto("/?style=2");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
@@ -269,6 +358,35 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
   }
 });
 
+test("music volume fits both menus and carries over an existing music-box level", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.addInitScript(() => {
+    localStorage.setItem("cozy-cafe:vinyl:v1", JSON.stringify({ source: "music-box", volume: 0.58 }));
+  });
+  await page.goto("/?interactable=record-player&style=2");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const cafe = page.getByRole("region", { name: "Cafe menu" });
+  await player.getByRole("button", { name: "Play & Listen" }).click();
+  await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
+  for (const [width, height] of [[1280, 844], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    for (const sheet of [player, cafe]) {
+      if (sheet === cafe) await menu.click();
+      const slider = sheet.getByRole("slider", { name: "Music volume" });
+      await expect(slider).toHaveValue("58");
+      await expect(slider).toHaveAttribute("aria-valuetext", "58%");
+      await slider.scrollIntoViewIfNeeded();
+      await expect(slider).toBeInViewport({ ratio: 1 });
+      await slider.click({ trial: true });
+      expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      if (sheet === cafe) await menu.click();
+    }
+  }
+});
+
 test("the vinyl queue fits its sheet and accepts long titles on narrow screens", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.goto("/?interactable=record-player");
@@ -290,7 +408,7 @@ test("the vinyl queue fits its sheet and accepts long titles on narrow screens",
   await expect(player.getByRole("button", { name: "Remove " + title })).toBeAttached();
   expect(await player.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   await player.getByRole("button", { name: /Cozy Music Box/ }).click();
-  const volume = player.getByRole("slider", { name: "Music box volume" });
+  const volume = player.getByRole("slider", { name: "Music volume" });
   await expect(volume).toBeVisible();
   const picker = page.getByRole("button", { name: /change character/ });
   await picker.click();

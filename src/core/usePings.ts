@@ -56,5 +56,10 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
     document.title = `(${unread.current}) ${label} from ${sender} — ${title.current}`;
   }, [dismissLater, sounds, notify]);
 
-  return { ping, toast };
+  const notice = useCallback((text: string) => {
+    setToast(text);
+    dismissLater();
+  }, [dismissLater]);
+
+  return { ping, notice, toast };
 }

@@ -1,8 +1,9 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { parseIssue, parsePull } from "./parse";
+import { feedCache } from "./cache";
+import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
-let cache: { until: number; result: Promise<WorldFeed> } | undefined;
 
 async function list(path: string, signal = AbortSignal.timeout(5000), publicPath = path) {
   const token = process.env.GITHUB_TOKEN;
@@ -35,6 +36,8 @@ async function roadmap() {
   // both the number of requests and their combined time per cache refresh.
   const signal = AbortSignal.timeout(5000);
   const items = new Map<number, RoadmapItem>();
+  let curated = 0;
+  let intake = 0;
   const pageSize = 30;
   const maxPages = 3;
   const path = (size: number, page: number) =>
@@ -45,18 +48,27 @@ async function roadmap() {
     const result = await list(path(pageSize, page), signal, publicPath).catch(() => null);
     if (!result) return items.size ? [...items.values()] : null;
     const { rows, authenticated } = result;
-    if (!authenticated) return rows.flatMap(parseIssue).slice(0, pageSize);
+    // Keep chronological order with independent budgets for tasks and ideas.
     for (const item of rows.flatMap(parseIssue)) {
-      if (!items.has(item.number)) items.set(item.number, item);
+      if (items.has(item.number)) continue;
+      if (item.status === "intake") {
+        if (intake >= pageSize) continue;
+        intake++;
+      } else {
+        if (curated >= pageSize) continue;
+        curated++;
+      }
+      items.set(item.number, item);
     }
-    if (rows.length < pageSize || items.size >= pageSize) break;
+    if (!authenticated || rows.length < pageSize || (curated >= pageSize && intake >= pageSize)) break;
   }
-  return [...items.values()].slice(0, pageSize);
+  return [...items.values()];
 }
 
 async function load(): Promise<WorldFeed> {
   const [pulls, issues] = await Promise.all([
-    list("pulls?state=all&per_page=15&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull)).catch(() => null),
+    // Fetch a wider window, since untriaged PRs from the public are skipped.
+    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull).slice(0, 15)).catch(() => null),
     roadmap(),
   ]);
   return {
@@ -67,9 +79,18 @@ async function load(): Promise<WorldFeed> {
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const receipt = request.headers.get("x-intake-pulse");
+  if (receipt != null) {
+    const issued = verifyPulse(receipt);
+    if (!issued) return new Response(null, { status: 403 });
+    if (issued > feedCache.until - ttl) feedCache.until = 0;
+  }
   // Coalesce concurrent visitors and cache failures too, so offline clients
   // cannot turn a rate limit into a retry storm.
-  if (!cache || cache.until <= Date.now()) cache = { until: Date.now() + ttl, result: load() };
-  return Response.json(await cache.result);
+  if (!feedCache.result || feedCache.until <= Date.now()) {
+    feedCache.until = Date.now() + ttl;
+    feedCache.result = load();
+  }
+  return Response.json(await feedCache.result);
 }

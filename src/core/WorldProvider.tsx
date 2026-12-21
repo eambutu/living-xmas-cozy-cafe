@@ -11,7 +11,8 @@ import { WorldContext } from "./WorldContext";
 export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
-import { isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
+import { HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
@@ -29,11 +30,12 @@ import type {
   InteractableDefinition,
   PortalDefinition,
   RoomDefinition,
+  Seat,
   SpatialChatEntry,
   Station,
 } from "@/sdk/types";
-import { ALL_INTERACTABLES, ALL_ROOMS } from "../generated-content";
-import { buildFloor, doorwayArrival, seatRoute, stationRoute, type Floor } from "./floor";
+import { INTERACTABLE_LOADERS, ROOM_LOADERS, type ContentLoader } from "../generated-content-loaders";
+import { buildFloor, doorwayArrival, floorRoute, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
@@ -56,6 +58,7 @@ const PARTY_NAME = "cozy-room-server";
 
 type AutoWalk =
   | { targetId: string; route: Vec3[]; floor: Floor }
+  | { destination: Vec3; route: Vec3[]; floor: Floor }
   | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number };
 
 const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
@@ -121,6 +124,7 @@ export interface WorldContextValue {
   selfPlayer: PlayerState;
   players: Record<string, PlayerState>;
   connected: boolean;
+  serverNow: () => number;
   directory: ReturnType<typeof useDirectory>;
   toast?: string;
   recoveringServing: boolean;
@@ -157,9 +161,18 @@ export interface WorldContextValue {
   primary: Target | null;
   hint: Target | null;
   interact: (target: Target) => void;
+  walkToFloor: (spot: Vec3) => boolean;
   autoWalk: React.RefObject<AutoWalk | null>;
   locateGuest: (guest: WorldGuest) => void;
+  followingGuest: WorldGuest | null;
+  followGuest: (guest: WorldGuest) => void;
+  stopFollowing: () => void;
+  followRoom: (slug: string, portal?: PortalDefinition) => boolean;
+  selectedGuestId: string | null;
+  setSelectedGuestId: (guestId: string | null) => void;
+  sit: (seat: Seat) => void;
   stand: () => void;
+  standForFollow: () => void;
   toggleActivity: () => void;
   workspaceFull: boolean;
   slides: ReturnType<typeof useServings>["slides"];
@@ -170,7 +183,7 @@ export interface WorldContextValue {
   canCollect: boolean;
   collectOrder: () => void;
   updateProfile: (patch: ProfilePatch) => void;
-  sendChat: (text: string) => void;
+  sendChat: (message: string | { stickerId: StickerId }) => void;
   setNamespaceState: (namespace: string, key: string, value: unknown) => void;
   emitNamespaceEvent: (
     namespace: string,
@@ -194,32 +207,181 @@ function getPartyHost(): string {
   return "127.0.0.1:1999";
 }
 
-function interactablesFor(room: RoomDefinition, disabled: Set<string>) {
-  return ALL_INTERACTABLES.filter(
+function interactablesFor(all: InteractableDefinition[], room: RoomDefinition, disabled: Set<string>) {
+  return all.filter(
     (item) => item.roomSlug === room.slug && !disabled.has(item.slug),
   );
 }
 
+interface WorldContent {
+  disabledSlugs: Set<string>;
+  serverDate: React.RefObject<((utc: number) => void) | null>;
+  allRooms: RoomDefinition[];
+  allInteractables: InteractableDefinition[];
+}
+
+const KILL_SWITCH_RETRY_MS = [2_000, 5_000, 15_000];
+const KILL_SWITCH_TIMEOUT_MS = 10_000;
+
+function sameSlugs(a: Set<string>, b: Set<string>) {
+  return a.size === b.size && [...a].every(slug => b.has(slug));
+}
+
+// Community modules are only fetched and run once the kill switch has
+// answered successfully, and never for a disabled slug. Until then, or if
+// the first answer fails, the world stays closed and keeps retrying.
 export function WorldProvider({ children, fireplace }: { children: React.ReactNode; fireplace: boolean }) {
-  const [disabledSlugs, setDisabledSlugs] = useState<Set<string>>(new Set());
+  const [disabledSlugs, setDisabledSlugs] = useState<Set<string> | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
+  const [loadedRooms, setLoadedRooms] = useState<Map<string, RoomDefinition>>(new Map());
+  const [loadedInteractables, setLoadedInteractables] = useState<Map<string, InteractableDefinition>>(new Map());
+  const [loading, setLoading] = useState(true);
+  const requested = useRef(new Map<string, Promise<void>>());
+  const serverDate = useRef<((utc: number) => void) | null>(null);
+
+  useEffect(() => {
+    let inFlight: AbortController | undefined;
+    let retry: number | undefined;
+    let attempts = 0;
+    let known = false;
+    let stopped = false;
+    async function refresh() {
+      if (known && document.visibilityState !== "visible") return;
+      window.clearTimeout(retry);
+      inFlight?.abort();
+      const controller = inFlight = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), KILL_SWITCH_TIMEOUT_MS);
+      try {
+        const response = await fetch("/api/kill-switch", { cache: "no-store", signal: controller.signal });
+        // A partial (503) list only adds to a list that already succeeded.
+        const usable = response.ok || (known && response.status === 503);
+        const data = usable ? await response.json() : null;
+        if (controller.signal.aborted) throw new Error("Kill switch timed out");
+        if (!Array.isArray(data?.disabled) || !data.disabled.every((slug: unknown) => typeof slug === "string")) {
+          throw new Error("Kill switch unavailable");
+        }
+        serverDate.current?.(Date.parse(response.headers.get("Date") ?? ""));
+        const disabled = new Set<string>(data.disabled);
+        known = true;
+        attempts = 0;
+        setUnreachable(false);
+        setDisabledSlugs(previous => {
+          if (!previous) return disabled;
+          if (data.partial) return new Set([...previous, ...disabled]);
+          return sameSlugs(previous, disabled) ? previous : disabled;
+        });
+      } catch {
+        if (stopped || inFlight !== controller || known) return;
+        // Fail closed: keep community content unloaded until an answer arrives.
+        setUnreachable(true);
+        retry = window.setTimeout(refresh, KILL_SWITCH_RETRY_MS[Math.min(attempts++, KILL_SWITCH_RETRY_MS.length - 1)]);
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void refresh();
+    // Refresh on return to the tab and within one minute while visible.
+    const timer = window.setInterval(() => known && refresh(), 60_000);
+    const onVisible = () => known && refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.clearTimeout(retry);
+      document.removeEventListener("visibilitychange", onVisible);
+      inFlight?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!disabledSlugs) return;
+    let active = true;
+    function load<T extends { slug: string }>(
+      kind: string,
+      loaders: Record<string, ContentLoader<T>>,
+      store: React.Dispatch<React.SetStateAction<Map<string, T>>>,
+    ) {
+      return Object.entries(loaders).map(([slug, loader]) => {
+        const key = `${kind}/${slug}`;
+        if (disabledSlugs!.has(slug)) return;
+        let pending = requested.current.get(key);
+        if (!pending) {
+          pending = loader().then(
+            module => store(previous => new Map(previous).set(slug, module.default)),
+            error => {
+              requested.current.delete(key);
+              console.error(`[content] Failed to load ${key}`, error);
+            },
+          );
+          requested.current.set(key, pending);
+        }
+        return pending;
+      });
+    }
+    void Promise.all([
+      ...load("rooms", ROOM_LOADERS, setLoadedRooms),
+      ...load("interactables", INTERACTABLE_LOADERS, setLoadedInteractables),
+    ]).then(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [disabledSlugs]);
+
+  const allRooms = useMemo(
+    () => Object.keys(ROOM_LOADERS).flatMap(slug => loadedRooms.get(slug) ?? []),
+    [loadedRooms],
+  );
+  const allInteractables = useMemo(
+    () => Object.keys(INTERACTABLE_LOADERS).flatMap(slug => loadedInteractables.get(slug) ?? []),
+    [loadedInteractables],
+  );
+
+  const open = disabledSlugs && !loading && allRooms.some(r => !disabledSlugs.has(r.slug));
+  if (!open) {
+    const message = unreachable
+      ? "The cafe is checking which corners are open. Trying again shortly…"
+      : disabledSlugs && !loading
+        ? "The cafe is closed for a moment. Please check back soon."
+        : "Warming up the cafe…";
+    return (
+      <main className="grid h-dvh w-screen place-items-center bg-stone-950 px-6 text-center text-amber-100/80">
+        <p role="status" data-testid="world-gate">{message}</p>
+      </main>
+    );
+  }
+  return (
+    <WorldSession
+      fireplace={fireplace}
+      disabledSlugs={disabledSlugs}
+      serverDate={serverDate}
+      allRooms={allRooms}
+      allInteractables={allInteractables}
+    >
+      {children}
+    </WorldSession>
+  );
+}
+
+function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms, allInteractables }: WorldContent & {
+  children: React.ReactNode;
+  fireplace: boolean;
+}) {
   const rooms = useMemo(
-    () => ALL_ROOMS.filter((r) => !disabledSlugs.has(r.slug)),
-    [disabledSlugs],
+    () => allRooms.filter((r) => !disabledSlugs.has(r.slug)),
+    [allRooms, disabledSlugs],
   );
 
   const defaultRoom = useMemo(
-    () =>
-      rooms.find((r) => r.slug === "tavern") ??
-      rooms[0] ??
-      ALL_ROOMS.find((r) => r.slug === "tavern") ??
-      ALL_ROOMS[0],
+    () => rooms.find((r) => r.slug === "tavern") ?? rooms[0],
     [rooms],
   );
   const [room, setRoom] = useState<RoomDefinition | null>(null);
   const activeRoom = room ?? defaultRoom;
   const roomInteractables = useMemo(
-    () => interactablesFor(activeRoom, disabledSlugs),
-    [activeRoom, disabledSlugs],
+    () => interactablesFor(allInteractables, activeRoom, disabledSlugs),
+    [allInteractables, activeRoom, disabledSlugs],
   );
 
   const [connected, setConnected] = useState(false);
@@ -231,12 +393,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const consumables = useMemo(() => {
     const items = new Map<string, Consumable>();
     // Treats can travel through a portal with their owner.
-    for (const source of ALL_INTERACTABLES) {
+    for (const source of allInteractables) {
       if (disabledSlugs.has(source.slug)) continue;
       for (const item of source.consumables ?? []) items.set(item.name, item);
     }
     return items;
-  }, [disabledSlugs]);
+  }, [allInteractables, disabledSlugs]);
   const walkInput = useRef({ x: 0, z: 0 });
 
   const [rawChat, setRawChat] = useState<SpatialChatMessage[]>([]);
@@ -254,7 +416,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const candles = activeRoom.slug === "tavern"
     ? (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles
     : undefined;
-  const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
+  const [interaction, setInteraction] = useState<string | null>(null);
+  // Hide a just-disabled overlay in the same render, before the effect below clears it.
+  const activeInteractableSlug = interaction && disabledSlugs.has(interaction) ? null : interaction;
   const [selection, setSelection] = useState<string | Station>();
   const overlaySection = typeof selection === "string" ? selection : selection?.section;
   const overlayStationId = typeof selection === "object" ? selection.id : undefined;
@@ -268,38 +432,33 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const socketRef = useRef<PartySocket | null>(null);
   const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
 
-  // Refresh on return to the tab and within one minute while visible.
-  useEffect(() => {
-    let inFlight: AbortController | undefined;
-    async function refresh() {
-      if (document.visibilityState !== "visible") return;
-      inFlight?.abort();
-      const controller = inFlight = new AbortController();
-      try {
-        const response = await fetch("/api/kill-switch", { cache: "no-store", signal: controller.signal });
-        if (!response.ok && response.status !== 503) return;
-        const data = await response.json();
-        if (controller.signal.aborted || !Array.isArray(data?.disabled)) return;
-        const disabled = new Set<string>(data.disabled);
-        setDisabledSlugs(previous => {
-          if (data.partial) return new Set([...previous, ...disabled]);
-          return previous.size === disabled.size && [...disabled].every(slug => previous.has(slug))
-            ? previous : disabled;
-        });
-        setInteraction(slug => slug && disabled.has(slug) ? null : slug);
-      } catch {
-        // Keep the last known list through an offline visit.
-      }
+  // Anchor UTC to elapsed time so a device clock correction can't jump the sky.
+  // Keep the estimate through room changes until the next welcome.
+  const serverOrigin = useRef<number | undefined>(undefined);
+  const serverNow = useCallback(() => serverOrigin.current === undefined
+    ? Date.now()
+    : serverOrigin.current + performance.now(), []);
+  // A welcome or join echo queued before sleep can arrive after the tab
+  // refresh, even when the browser reports a short round trip.
+  const syncServerTime = useCallback((utc: number, elapsed = performance.now()) => {
+    const origin = utc - elapsed;
+    if (Number.isFinite(origin) && (serverOrigin.current === undefined || origin > serverOrigin.current)) {
+      serverOrigin.current = origin;
     }
-    void refresh();
-    const timer = window.setInterval(refresh, 60_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-      inFlight?.abort();
-    };
   }, []);
+
+  useEffect(() => {
+    setInteraction(slug => slug && disabledSlugs.has(slug) ? null : slug);
+  }, [disabledSlugs]);
+
+  // Some browsers pause performance.now() during sleep. Catch up from the
+  // kill switch's uncached responses, allowing for whole-second HTTP dates.
+  useEffect(() => {
+    serverDate.current = utc => {
+      if (serverOrigin.current !== undefined && utc > serverNow() + 1000) syncServerTime(utc);
+    };
+    return () => { serverDate.current = null; };
+  }, [serverDate, serverNow, syncServerTime]);
 
   const sendSocket = useCallback((msg: ClientMessage) => {
     const sock = socketRef.current;
@@ -407,8 +566,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
   const { notify, notifications } = useBrowserNotifications();
-  const { ping, toast } = usePings(sounds, notify);
-  const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notify);
+  const { ping, notice, toast } = usePings(sounds, notify);
+  const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notice, notify);
   const roomReady = room !== null;
   useEffect(() => {
     const previous = profile.current;
@@ -438,6 +597,47 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted]);
 
   const autoWalk = useRef<AutoWalk | null>(null);
+  const [followingId, setFollowingId] = useState<string | null>(null);
+  const followingIdRef = useRef<string | null>(null);
+  const followCrossingRef = useRef(false);
+  const cancelCrossingRef = useRef<(arrivalOnly?: boolean) => void>(() => {});
+  const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
+
+  const setDirectoryFollowing = directory.setFollowing;
+  const stopFollowing = useCallback(() => {
+    if (followCrossingRef.current) {
+      followCrossingRef.current = false;
+      cancelCrossingRef.current(false);
+    }
+    if (!followingIdRef.current) return;
+    followingIdRef.current = null;
+    setFollowingId(null);
+    setDirectoryFollowing(null);
+  }, [setDirectoryFollowing]);
+
+  const followingGuest: WorldGuest | null = useMemo(() => {
+    if (!followingId) return null;
+    if (directory.selfId) return directory.guests.find((g) => g.id === followingId) ?? null;
+    const peer = players[followingId];
+    return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
+  }, [followingId, directory.selfId, directory.guests, players, room]);
+
+  useEffect(() => {
+    if (followingId && !followingGuest) {
+      if (followCrossingRef.current) {
+        followCrossingRef.current = false;
+        cancelCrossingRef.current(false);
+      }
+      followingIdRef.current = null;
+      setFollowingId(null);
+      setDirectoryFollowing(null);
+    }
+  }, [followingId, followingGuest, setDirectoryFollowing]);
+
+  const standGuest = useCallback(() => {
+    stopFollowing();
+    stand();
+  }, [stand, stopFollowing]);
 
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
@@ -446,7 +646,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const trip = autoWalk.current;
     if (trip && (!("roomSlug" in trip) || trip.roomSlug !== destination.slug)) autoWalk.current = null;
     walkInput.current = { x: 0, z: 0 };
-    const layout = buildFloor(destination, interactablesFor(destination, disabledSlugs));
+    const layout = buildFloor(destination, interactablesFor(allInteractables, destination, disabledSlugs));
     const arrival = from ? doorwayArrival(destination, from, layout) : null;
     resetRoom(destination.spawnPosition, arrival,
       snapshot?.roomSlug === destination.slug ? { snapshot, floor: layout } : undefined);
@@ -454,6 +654,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     setOthers({});
     setActiveInteractableSlug(null);
     setActivePortalPrompt(null);
+    setSelectedGuestId(null);
     setRawChat([]);
     setRoomState({});
     nextOfflineSwitch.current = 0;
@@ -461,7 +662,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     resetSettings();
     setConnected(false);
     return arrival;
-  }, [disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
+  }, [allInteractables, disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
   useEffect(() => {
@@ -473,7 +674,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     // Strict Mode may repeat this effect. Consume the one-shot snapshot once.
     const snapshot = initialSnapshot.current ??= consumeReloadSnapshot();
     const params = new URLSearchParams(window.location.search);
-    const target = ALL_INTERACTABLES.find((item) => item.slug === (params.get("open") ?? params.get("interactable")));
+    const target = allInteractables.find((item) => item.slug === (params.get("open") ?? params.get("interactable")));
     const slug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
     const destination = rooms.find((candidate) => candidate.slug === slug) ?? defaultRoom;
     enterRoom(destination, snapshot);
@@ -487,7 +688,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
       setActiveInteractableSlug(target.slug, station);
     }
-  }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
+  }, [room, rooms, allInteractables, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
 
   useEffect(() => {
     if (!room) return;
@@ -498,8 +699,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
-    let clockOffset: number | undefined;
+    let hearthOffset: number | undefined;
     let joinSentAt = 0;
+    let joinStarted = 0;
     let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
 
@@ -507,19 +709,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       if (socketRef.current !== sock) return;
       setConnected(true);
       joinSentAt = Date.now();
+      joinStarted = performance.now();
       join();
     });
 
     sock.addEventListener("close", () => {
       if (socketRef.current !== sock) return;
       setWorldTicket(null);
-      clockOffset = undefined;
+      hearthOffset = undefined;
       setConnected(false);
       if (!welcomed) return;
       welcomed = false;
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
       disconnectServings();
-      patchLocal({ activity: null });
       if (room.slug === "tavern") setRoomState((prev) => {
         const state = prev.tavern?.candles as CandleState | undefined;
         if (!state?.holder) return prev;
@@ -551,9 +753,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           break;
         case "welcome": {
           resetSettings(msg.settings);
-          patchLocal({ activity: null, id: msg.selfId, joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now() });
           const guests = { ...msg.players };
           delete guests[msg.selfId];
+          const { seatId, activity, heldItem } = localPlayer.current;
+          const restoreActivity = !!seatId && !!activity && !heldItem;
+          patchLocal({
+            id: msg.selfId,
+            joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now(),
+            ...(restoreActivity ? {} : { activity: null }),
+          });
+          if (restoreActivity) {
+            sendSocket({ type: "set_activity", activity, seatId });
+          }
           setOthers(guests);
           present = new Map(Object.entries(guests));
           recentIds = new Set();
@@ -564,19 +775,21 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           });
           setRawChat(history);
           welcomed = true;
-          if (msg.hearth && msg.serverTime !== undefined) {
-            // Preserve the server's burn age even on a guest's skewed clock.
-            clockOffset = Date.now() - msg.serverTime;
-            setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + clockOffset });
+          if (msg.serverTime !== undefined) {
+            syncServerTime(msg.serverTime);
+            if (msg.hearth) {
+              hearthOffset = Date.now() - msg.serverTime;
+              setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + hearthOffset });
+            }
           }
           setCandleTimes({});
           setRoomState(msg.roomState);
           break;
         }
         case "hearth_stoked": {
-          if (!welcomed || clockOffset === undefined) break;
+          if (!welcomed || hearthOffset === undefined) break;
           const now = Date.now();
-          const stokedAt = Math.min(now, msg.hearth.stokedAt + clockOffset);
+          const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
           setHearth({ ...msg.hearth, stokedAt });
           sounds.current?.play("stoke", now - stokedAt);
           break;
@@ -593,12 +806,19 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         case "player_updated": {
           // The welcome is one-way. Refine its estimate using the midpoint
           // of our join round trip so transit time doesn't shift every log.
-          if (msg.type === "player_joined" && msg.player.id === localPlayer.current.id && clockOffset !== undefined) {
-            const midpoint = (joinSentAt + Date.now()) / 2;
-            const offset = midpoint - msg.player.joinedAt;
-            const correction = offset - clockOffset;
-            clockOffset = offset;
-            setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+          if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id) {
+            // A delayed echo can be much older than the advancing welcome
+            // estimate. Only refine UTC on a sub-second round trip.
+            const received = performance.now();
+            if (received - joinStarted < 1000) {
+              syncServerTime(msg.player.joinedAt, (joinStarted + received) / 2);
+            }
+            if (hearthOffset !== undefined) {
+              const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
+              const correction = offset - hearthOffset;
+              hearthOffset = offset;
+              setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+            }
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
@@ -642,7 +862,8 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
             else if (chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
               sounds.current?.play("chat");
-              const snippet = Array.from(message.text.replace(/\s+/g, " ").trim());
+              const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
+              const snippet = Array.from(content.replace(/\s+/g, " ").trim());
               const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");
               notify("room", `${message.senderName}: ${preview}`);
             }
@@ -684,26 +905,51 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       }
     });
 
+    const sendHeartbeat = () => {
+      if (socketRef.current === sock && sock.readyState === WebSocket.OPEN) {
+        sock.send(JSON.stringify({ type: "ping" } satisfies ClientMessage));
+      }
+    };
+    const heartbeat = window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) sendHeartbeat();
+    };
+    const onPageHide = () => {
+      if (socketRef.current === sock) sock.close(1000);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && socketRef.current === sock) sock.reconnect();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+
     return () => {
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       const switching = socketRef.current !== sock;
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster]);
+  }, [room, join, localPlayer, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
-    (text: string) => {
-      const cleaned = text.trim().slice(0, 180);
-      if (!cleaned) return;
+    (message: string | { stickerId: StickerId }) => {
+      const body = typeof message === "string"
+        ? { text: message.trim().slice(0, 180) }
+        : { stickerId: message.stickerId };
+      if (!body.text && !isStickerId(body.stickerId)) return;
       if (socketRef.current?.readyState === WebSocket.OPEN) {
-        sendSocket({ type: "chat", text: cleaned });
+        sendSocket({ type: "chat", ...body });
       } else {
         // Offline / solo fallback so spatial chat works locally even without PartyKit
         const localMsg: SpatialChatMessage = {
           id: `local-${Date.now()}`,
           senderId: selfId,
           senderName: selfPlayer.name,
-          text: cleaned,
+          ...body,
           position: [...selfPlayer.position] as Vec3,
           timestamp: Date.now(),
         };
@@ -795,6 +1041,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
         url.searchParams.set("room", to.slug);
         window.history.replaceState(window.history.state, "", url);
       }
+      followCrossingRef.current = false;
       return arrival;
     },
     [rooms, room, enterRoom, pending],
@@ -802,27 +1049,41 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const { start, drive: driveTransition, cancel, veil, departing } =
     useRoomTransition(activeRoom, localPlayer, floor, commitPassage, moveLocalPlayer);
+  cancelCrossingRef.current = cancel;
 
   const cancelTransition = useCallback((arrivalOnly = false) => {
     const trip = autoWalk.current;
-    cancel(arrivalOnly && !(trip && "playerId" in trip));
+    const cancelAll = !arrivalOnly || !!(trip && "playerId" in trip) || followCrossingRef.current;
+    if (cancelAll) followCrossingRef.current = false;
+    cancel(!cancelAll);
   }, [cancel]);
 
-  const switchRoom = useCallback((slug: string, portal?: PortalDefinition) => {
+  const travelToRoom = useCallback((slug: string, portal?: PortalDefinition, keepFollow = false) => {
     const destination = rooms.find((candidate) => candidate.slug === slug);
-    if (!destination || destination === room || departing || pending.current) return;
+    if (!destination || destination === room || departing || pending.current) return false;
+    if (!keepFollow) stopFollowing();
     autoWalk.current = null;
     // Menu travel has no approach. Keep the seat until the switch commits
     // so Escape during the fade leaves the guest seated.
     const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
-    if (!start(destination, exit, portal)) return;
+    if (!start(destination, exit, portal)) return false;
+    followCrossingRef.current = keepFollow;
     if (exit) stand();
     sounds.current?.play("door");
     return true;
-  }, [rooms, room, departing, pending, localPlayer, standingPosition, stand, sounds, start]);
+  }, [rooms, room, departing, pending, localPlayer, standingPosition, stand, sounds, start, stopFollowing]);
+
+  const switchRoom = useCallback((slug: string, portal?: PortalDefinition) => {
+    return travelToRoom(slug, portal, false);
+  }, [travelToRoom]);
+
+  const followRoom = useCallback((slug: string, portal?: PortalDefinition) => {
+    return travelToRoom(slug, portal, true);
+  }, [travelToRoom]);
 
   const locateGuest = useCallback(({ playerId, roomSlug }: WorldGuest) => {
     if (departing || pending.current) return;
+    stopFollowing();
     if (roomSlug !== room?.slug) {
       if (!switchRoom(roomSlug)) return;
     } else {
@@ -831,8 +1092,20 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
     setActiveInteractableSlug(null);
     setActivePortalPrompt(null);
+    setSelectedGuestId(null);
     autoWalk.current = { playerId, roomSlug, expires: performance.now() + ROOM_JOIN_TIMEOUT_MS, replanAt: 0 };
-  }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, setActiveInteractableSlug]);
+  }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, setActiveInteractableSlug, stopFollowing]);
+
+  const followGuest = useCallback((guest: WorldGuest) => {
+    if (guest.id === (directory.selfId ?? selfId)) return;
+    autoWalk.current = null;
+    setActiveInteractableSlug(null);
+    setActivePortalPrompt(null);
+    setSelectedGuestId(null);
+    followingIdRef.current = guest.id;
+    setFollowingId(guest.id);
+    setDirectoryFollowing(guest.id);
+  }, [directory.selfId, selfId, setActiveInteractableSlug, setDirectoryFollowing]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -908,6 +1181,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
+    stopFollowing();
     cancelTransition(true);
     autoWalk.current = null;
     switch (target.kind) {
@@ -968,8 +1242,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
     sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer,
-    departing, cancelTransition, collectOrder, order,
+    departing, cancelTransition, collectOrder, order, stopFollowing,
   ]);
+
+  const walkToFloor = useCallback((spot: Vec3) => {
+    if (activeInteractableSlug || activePortalPrompt || departing || localPlayer.current.seatId) return false;
+    const route = floorRoute(localPlayer.current.position, spot, floor);
+    if (!route?.length) return false;
+    stopFollowing();
+    cancelTransition(true);
+    autoWalk.current = { destination: spot, route, floor };
+    return true;
+  }, [activeInteractableSlug, activePortalPrompt, departing, localPlayer, floor, stopFollowing, cancelTransition]);
 
   // Resolve deep links before mounting the canvas or exposing a spawn.
   if (!room) return null;
@@ -992,6 +1276,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     latestBubbleByPlayer,
     hearingRadius: HEARING_RADIUS,
     nowTick,
+    serverNow,
     soundMuted,
     setSoundMuted,
     notifications,
@@ -1020,9 +1305,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     primary,
     hint,
     interact,
+    walkToFloor,
     autoWalk,
     locateGuest,
-    stand,
+    followingGuest,
+    followGuest,
+    stopFollowing,
+    followRoom,
+    selectedGuestId,
+    setSelectedGuestId,
+    sit,
+    stand: standGuest,
+    standForFollow: stand,
     toggleActivity,
     workspaceFull,
     slides,

@@ -19,14 +19,14 @@ test("cafe styles switch in place and keep the chat draft and URL", async ({ pag
   await draft.fill("A table by the window");
   await menu.click();
   await expect(style).toHaveValue("1");
-  await expect(style.locator("option:checked")).toHaveText("Sunlit Botanical Cafe, Morning");
+  await expect(style.locator("option:checked")).toHaveText("Sunlit Botanical Cafe");
   await style.selectOption("2");
   await expect(world).toHaveAttribute("data-cafe-style", "holiday");
-  await expect(style.locator("option:checked")).toHaveText("Festive Hearth & Bakery, Twilight");
+  await expect(style.locator("option:checked")).toHaveText("Festive Hearth & Bakery");
   await expect(page).toHaveURL(/\?style=2&visit=winter#cafe$/);
   await style.selectOption("0");
   await expect(world).toHaveAttribute("data-cafe-style", "evening");
-  await expect(style.locator("option:checked")).toHaveText("Lantern Kissaten, Evening");
+  await expect(style.locator("option:checked")).toHaveText("Lantern Kissaten");
   await expect(page).toHaveURL(/\?style=0&visit=winter#cafe$/);
   await style.selectOption("auto");
   await expect(page).toHaveURL(/\?visit=winter#cafe$/);
@@ -110,8 +110,8 @@ test("tavern 3D world boots cleanly with spatial chat and bar interaction", asyn
   ).toBeHidden();
 
   // Verify Supabase / fallback state API responds cleanly
-  const { version } = await (await page.request.get("/api/state/smoke-test/ping")).json();
-  const stateRes = await page.request.put("/api/state/smoke-test/ping", {
+  const { version } = await (await page.request.get("/api/state/tavern/smoke-ping")).json();
+  const stateRes = await page.request.put("/api/state/tavern/smoke-ping", {
     data: { version, value: { ok: true } },
   });
   expect(stateRes.ok()).toBeTruthy();

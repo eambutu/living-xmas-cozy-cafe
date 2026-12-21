@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
-import { getMemoryState, getSupabaseAdmin, setMemoryState } from "@/core/supabase-server";
-import { validGuestbook } from "@/sdk/guestbook";
+import {
+  MAX_KEYS_PER_NAMESPACE, countMemoryKeys, getMemoryState, getSupabaseAdmin, setMemoryState,
+} from "@/core/supabase-server";
+import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "@/generated-slugs";
+import { acceptGuestbookAppend, validGuestbook } from "@/sdk/guestbook";
 
 type Context = { params: Promise<{ namespace: string; key: string }> };
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const writeCounts = new Map<string, number>();
 let resetAt = 0;
+const MODULE_NAMESPACES = new Set([...ROOM_SLUGS, ...INTERACTABLE_SLUGS]);
 
 // A bounded per-instance guard against runaway clients in both storage modes.
 function allowWrite(namespace: string, caller: string | null) {
@@ -88,20 +92,49 @@ function validVersion(version: unknown): version is string | null {
     Number.isFinite(Date.parse(version)));
 }
 
+const COUNTERS: Record<string, string> = { "cafe-cat": "totalPets", "bar-counter": "totalServed" };
+
+function counterField(namespace: string, key: string) {
+  return key === "stats" && Object.hasOwn(COUNTERS, namespace) ? COUNTERS[namespace] : undefined;
+}
+
+function isGuestbook(namespace: string, key: string) {
+  return namespace === "guestbook" && key === "entries";
+}
+
 function validValue(namespace: string, key: string, value: unknown) {
   if (value == null) return false;
-  if (namespace === "guestbook" && key === "entries") return validGuestbook(value);
-  if (key === "stats" && (namespace === "cafe-cat" || namespace === "bar-counter")) {
-    const field = namespace === "cafe-cat" ? "totalPets" : "totalServed";
+  if (isGuestbook(namespace, key)) return validGuestbook(value);
+  const field = counterField(namespace, key);
+  if (field) {
     const count = (value as Record<string, unknown>)[field];
-    return typeof count === "number" && Number.isSafeInteger(count) && count >= 0;
+    return typeof count === "number" && Number.isSafeInteger(count) && count > 0;
   }
   return true;
+}
+
+/**
+ * Shared books and counters only move forward: the guestbook gains one page and
+ * each counter one step relative to the stored row for the sent version.
+ */
+function nextValue(namespace: string, key: string, value: unknown, stored: unknown) {
+  if (isGuestbook(namespace, key)) return acceptGuestbookAppend(stored, value) ?? undefined;
+  const field = counterField(namespace, key);
+  if (!field) return value;
+  const previous = (stored as Record<string, unknown> | null)?.[field];
+  const count = Number.isSafeInteger(previous) && (previous as number) >= 0 ? previous as number : 0;
+  return (value as Record<string, unknown>)[field] === count + 1 ? { [field]: count + 1 } : undefined;
+}
+
+// A replayed guestbook save keeps its version so other guests' pending signatures stay valid.
+function unchanged(value: unknown, stored: unknown) {
+  return stored != null && JSON.stringify(value) === JSON.stringify(stored);
 }
 
 export async function PUT(req: Request, context: Context) {
   const { namespace, key } = await context.params;
   if (!validParams(namespace, key)) return failure(400, "Invalid namespace or key");
+  if (!MODULE_NAMESPACES.has(namespace)) return failure(404, "Unknown module namespace");
   if (req.headers.get("sec-fetch-site") === "cross-site") return failure(403, "Cross-site write");
   if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return failure(415, "Expected application/json");
@@ -111,30 +144,57 @@ export async function PUT(req: Request, context: Context) {
   if (body === undefined) return failure(413, "Payload exceeds 16KB limit");
   if (!body || !Object.hasOwn(body, "value")) return failure(400, "Invalid state body");
   if (!Object.hasOwn(body, "version")) return failure(428, "Provide the version from GET");
-  const { value, version } = body;
-  if (!validVersion(version) || !validValue(namespace, key, value)) return failure(400, "Invalid state or version");
+  const { version } = body;
+  if (!validVersion(version) || !validValue(namespace, key, body.value)) return failure(400, "Invalid state or version");
+  const guarded = isGuestbook(namespace, key) || !!counterField(namespace, key);
 
   // The token must change even on the same millisecond or on a slower server clock.
   const updatedAt = new Date(Math.max(Date.now(), version ? Date.parse(version) + 1 : 0)).toISOString();
   const conflict = () => failure(409, "State changed. Refresh and retry.");
+  const quotaFull = () => failure(507, "Namespace storage quota reached");
   try {
     const supabase = getSupabaseAdmin();
     if (!supabase) {
       const current = getMemoryState(namespace, key);
       if ((current?.updatedAt ?? null) !== version) return conflict();
+      if (!current && countMemoryKeys(namespace) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
+      const value = nextValue(namespace, key, body.value, current?.value ?? null);
+      if (value === undefined) return failure(400, "Invalid state change");
+      if (guarded && unchanged(value, current?.value)) return snapshot(current!.value, version, "memory");
       if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
       return snapshot(value, updatedAt, "memory");
     }
 
+    let stored: unknown = null;
+    if (guarded && version !== null) {
+      const { data, error } = await supabase.from("world_state").select("value")
+        .eq("namespace", namespace).eq("key", key).eq("updated_at", version).maybeSingle();
+      if (error) return failure(500, "Failed to read world state");
+      if (!data) return conflict();
+      stored = data.value;
+    }
+    // The update below still matches this version, so the checked row is the one replaced.
+    const value = nextValue(namespace, key, body.value, stored);
+    if (value === undefined) return failure(400, "Invalid state change");
+    if (guarded && unchanged(value, stored)) return snapshot(stored, version, "supabase");
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");
+    if (version === null) {
+      // Fast rejection. The world_state_quota trigger enforces it atomically. Excluding
+      // this key lets a create that lost a race still return 409 so clients can replay.
+      const { count, error } = await supabase.from("world_state").select("key", { count: "exact", head: true })
+        .eq("namespace", namespace).neq("key", key);
+      if (error) return failure(500, "Failed to persist world state");
+      if ((count ?? 0) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
+    }
     const fields = { value, updated_at: updatedAt };
     const mutation = version === null
       ? table.insert({ namespace, key, ...fields })
       : table.update(fields).eq("namespace", namespace).eq("key", key).eq("updated_at", version);
     const { data, error } = await mutation.select("updated_at").maybeSingle();
     if (error?.code === "23505") return conflict();
+    if (error?.code === "54000") return quotaFull();
     if (error) return failure(500, "Failed to persist world state");
     if (!data) return conflict();
     return snapshot(value, data.updated_at, "supabase");

@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-guardrails-${{ github.workflow }}-${{ github.ref }}
+  group: ci-guardrails-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || format('push-{0}', github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -39,6 +39,13 @@ jobs:
             echo "content_only=false" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+
+          SYMLINKS=$(git diff --no-renames --raw "$BASE_SHA...$HEAD_SHA" | awk '$2 == "120000" {print $NF}')
+          if [ -n "$SYMLINKS" ]; then
+            echo "::error::Symlinks are not allowed in pull requests:"
+            echo "$SYMLINKS"
+            exit 1
           fi
 
           NON_DOCS=$(echo "$FILES" | grep -Ev '(^docs/|\.md$)' || true)
@@ -144,18 +151,20 @@ jobs:
             !.next/cache/
             !.next/trace
             src/generated-content.ts
+            src/generated-content-loaders.ts
+            src/generated-slugs.ts
           retention-days: 1
 
   smoke-test:
     needs: [path-guardrail, build]
-    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || (needs.path-guardrail.result == 'success' && github.event.pull_request.draft != true && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true'))
     runs-on: ubuntu-latest
     container:
       image: ${{ needs.path-guardrail.outputs.ci_image }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
 
@@ -204,8 +213,8 @@ jobs:
         if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
-      - name: WebGL Smoke Test (shard ${{ matrix.shard }}/3)
-        run: node scripts/run-smoke-shard.mjs --shard=${{ matrix.shard }}/3
+      - name: WebGL Smoke Test (shard ${{ matrix.shard }}/8)
+        run: node scripts/run-smoke-shard.mjs --shard=${{ matrix.shard }}/8
 
       - name: Upload Smoke Screenshot
         if: always()
@@ -216,9 +225,24 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Summarize Playwright results (shard ${{ matrix.shard }})
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (shard ${{ matrix.shard }})" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-shard-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
   smoke-test-content:
     needs: [path-guardrail, build]
-    if: always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only == 'true'
+    if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft != true && needs.build.result == 'success' && needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only == 'true'
     runs-on: ubuntu-latest
     container:
       image: ${{ needs.path-guardrail.outputs.ci_image }}
@@ -284,6 +308,21 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Summarize Playwright results (content subset)
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (content subset)" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-content
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
   build-and-smoke:
     needs: [path-guardrail, fast-checks, build, smoke-test, smoke-test-content]
     if: always()
@@ -303,6 +342,10 @@ jobs:
             echo "build=${{ needs.build.result }}"
             exit 1
           fi
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+            echo "Draft PR — WebGL smoke shards skipped until ready for review."
+            exit 0
+          fi
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.content_only }}" = "true" ]; then
             if [ "${{ needs.smoke-test-content.result }}" != "success" ]; then
               echo "smoke-test-content=${{ needs.smoke-test-content.result }}"
@@ -315,4 +358,36 @@ jobs:
             echo "smoke-test=${{ needs.smoke-test.result }}"
             exit 1
           fi
-          echo "Production build and all 3 WebGL smoke shards passed."
+          echo "Production build and all 8 WebGL smoke shards passed."
+
+      - name: Checkout summary script
+        if: always()
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/summarize-playwright-results.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Download Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: playwright-results-*
+          path: downloaded-playwright-results
+
+      - name: Publish Playwright flake & failure summary
+        if: always()
+        continue-on-error: true
+        run: |
+          EXPECTED=8
+          if [ "${{ needs.build.result }}" != "success" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+            EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.content_only }}" = "true" ]; then
+            EXPECTED=1
+          fi
+          node scripts/summarize-playwright-results.mjs --allow-empty --expected-reports="$EXPECTED" --title="CI Guardrails Playwright Summary" downloaded-playwright-results

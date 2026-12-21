@@ -12,6 +12,8 @@ out/
 
 # Generated content registry (rebuilt automatically before dev/build/typecheck)
 src/generated-content.ts
+src/generated-content-loaders.ts
+src/generated-slugs.ts
 
 # Env files
 .env

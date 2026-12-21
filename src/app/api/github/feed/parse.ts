@@ -2,7 +2,7 @@ import { repoUrl, type Change, type RoadmapItem } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
-    ? value.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, limit)
+    ? value.replace(/\p{Cf}/gu, "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim().slice(0, limit)
     : "";
 }
 
@@ -10,22 +10,52 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object";
 }
 
-// Screen public titles before they reach either the canvas or the menu.
-const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy now|promo code|(?:buy|free) (?:bitcoin|btc|crypto|ethereum)|online casino|limited time offer)\b/i;
-const adult = /\b(?:nsfw|xxx|porn(?:ography)?|onlyfans|nudes?|adult content)\b/i;
+// Screen public text before it reaches either the canvas or the menu. Fold
+// look-alike letters from other scripts first so they cannot dodge the lists.
+const confusables: Record<string, string> = {
+  а: "a", в: "b", с: "c", ԁ: "d", е: "e", ё: "e", һ: "h", н: "h", і: "i", ї: "i", ј: "j", к: "k",
+  м: "m", о: "o", р: "p", ԛ: "q", ѕ: "s", т: "t", у: "y", ү: "y", х: "x", ԝ: "w", ӏ: "l", Ӏ: "l",
+  α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u",
+  χ: "x", ω: "w", ı: "i", ł: "l", ø: "o", ß: "ss",
+  Α: "a", Β: "b", Ε: "e", Ζ: "z", Η: "h", Ι: "i", Κ: "k", Μ: "m", Ν: "n", Ο: "o", Ρ: "p", Τ: "t", Υ: "y", Χ: "x",
+};
+const leet: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s" };
+const fileExtensions = new Set(["css", "html", "js", "json", "jsx", "lock", "md", "mjs", "png", "sh", "sql", "svg", "toml", "ts", "tsx", "txt", "yaml", "yml"]);
+
+const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy\s*now|promo\s*code|(?:buy|claim|free)\s*(?:bitcoin|btc|crypto|ethereum)|online\s*casino|limited\s*time\s*offer)\b/;
+const domain = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})\b/g;
+const adult = /nsfw|xxx|porn|only[^a-z\s]*fans|nude|hentai|adult content/;
+
+function fold(text: string) {
+  const latin = (value: string) => value.replace(/./gu, char => confusables[char] ?? char);
+  return latin(latin(text.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase());
+}
+
+function unsafe(text: string) {
+  const folded = fold(text);
+  for (const [, tld] of folded.matchAll(domain)) if (!fileExtensions.has(tld)) return true;
+  const plain = folded.replace(/[0-9@$]/g, char => leet[char]);
+  // Rejoin words spelled out letter by letter, such as "p.o.r.n".
+  const spelled = plain.replace(/\b(\w)[\s._*~-]+(?=\w\b)/g, "$1");
+  return [folded, plain, spelled].some(value => promotion.test(value) || adult.test(value));
+}
+
+// Only maintainers can apply these labels, so they mark a reviewed proposal.
+const triagedLabel = (label: string) => label === "roadmap" || label.startsWith("area:");
+const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
   const { number, state, user, updated_at } = row;
   const title = clean(row.title, 256);
-  const normalized = title.normalize("NFKC");
-  if (promotion.test(normalized) || adult.test(normalized)) return null;
+  const author = (record(user) && clean(user.login, 64)) || "ghost";
+  if (unsafe(title) || unsafe(author)) return null;
   if (!title || typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
       (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
     return null;
   }
   return {
     number, title, state, merged: kind === "pull" && state === "closed" && !!row.merged_at,
-    author: (record(user) && clean(user.login, 64)) || "ghost",
+    author,
     updatedAt: new Date(updated_at).toISOString(),
     url: repoUrl + "/" + kind + "/" + number,
     labels: Array.isArray(row.labels)
@@ -36,7 +66,11 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
 
 export function parsePull(row: unknown): Change[] {
   const item = record(row) && parse(row, "pull");
-  return item && (item.merged || item.state === "open") ? [item] : [];
+  if (!item || !(item.merged || item.state === "open")) return [];
+  // Anyone can open a PR on the public repo, so an open PR joins the feed only
+  // once a collaborator wrote it or a maintainer triaged it, like issues.
+  const trusted = typeof row.author_association === "string" && trustedAssociations.has(row.author_association);
+  return item.merged || trusted || item.labels.some(label => triagedLabel(label.toLowerCase())) ? [item] : [];
 }
 
 const groups = new Map<string, RoadmapItem["area"]>([
@@ -44,14 +78,28 @@ const groups = new Map<string, RoadmapItem["area"]>([
   ["area:cozy-gameplay", "Cozy Gameplay"], ["area:infra-security", "Infra & Security"],
 ]);
 
+const advertising = /\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
+
+// Check the full visitor text before shortening it for the GitHub title.
+export function unsafeVisitorText(text: string) {
+  const folded = fold(text.replace(/\p{Cf}/gu, ""));
+  const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
+  const spelled = words.replace(/\b(\w) (?=\w\b)/g, "$1");
+  return [folded, words, spelled].some(value => unsafe(value) || advertising.test(value));
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
   if (!item) return [];
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
-  // A new proposal only joins the public roadmap once it has been triaged.
-  if (!area && !labels.includes("roadmap")) return [];
+  if (!area && !labels.includes("roadmap")) {
+    // Visitor text is never a source of dependencies or a shipped milestone.
+    if (!labels.includes("intake") || item.state !== "open") return [];
+    if (unsafeVisitorText(item.title)) return [];
+    return [{ ...item, area: "AI Triage", status: "intake", dependsOn: [] }];
+  }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
