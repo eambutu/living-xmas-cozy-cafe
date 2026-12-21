@@ -1,7 +1,7 @@
 import type { RoomFeatureHandler } from "../dispatch";
 import { sanitizeVoiceSignal } from "../protocol";
 
-const MAX_VOICE_SIGNALS_PER_SECOND = 60;
+const MAX_VOICE_SIGNALS_PER_SECOND = 120;
 
 export function createVoiceHandler(): RoomFeatureHandler {
   const signalWindow = new Map<string, { count: number; resetAt: number }>();
@@ -33,8 +33,9 @@ export function createVoiceHandler(): RoomFeatureHandler {
         if (Boolean(existing.voiceEnabled) === enabled && Boolean(existing.voiceSpeaking) === speaking) {
           return;
         }
-        // Always honor opt-outs immediately; rate-limit opt-in/speaking updates.
-        if (enabled && !ctx.takeCooldown(`voice:${sender.id}:voice_state`, 150)) return;
+        const enabledChanged = Boolean(existing.voiceEnabled) !== enabled;
+        // Always honor opt-in/opt-out transitions immediately; rate-limit rapid speaking flickers.
+        if (!enabledChanged && enabled && !ctx.takeCooldown(`voice:${sender.id}:voice_state`, 150)) return;
         existing.voiceEnabled = enabled;
         existing.voiceSpeaking = speaking;
         ctx.checkpoint(sender.id);
@@ -55,8 +56,14 @@ export function createVoiceHandler(): RoomFeatureHandler {
         if (!targetPlayer || !targetPlayer.voiceEnabled) return;
         const signal = sanitizeVoiceSignal(msg.signal);
         if (!signal) return;
-        const cooldownMs = signal.type === "ice" ? 20 : 100;
-        if (!ctx.takeCooldown(`voice:${sender.id}:voice_signal:${msg.to}:${signal.type}`, cooldownMs)) return;
+        // ICE candidates arrive in bursts during WebRTC negotiation; rely on the per-second
+        // quota for ICE rather than a per-candidate cooldown that drops STUN candidates.
+        if (
+          signal.type !== "ice" &&
+          !ctx.takeCooldown(`voice:${sender.id}:voice_signal:${msg.to}:${signal.type}`, 100)
+        ) {
+          return;
+        }
         if (!takeSignalQuota(sender.id)) return;
         ctx.sendTo(msg.to, { type: "voice_signal", from: sender.id, signal });
       }
