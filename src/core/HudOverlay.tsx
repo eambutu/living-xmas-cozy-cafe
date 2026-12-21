@@ -574,7 +574,7 @@ function GuestHud(props: StyleControl) {
           >
             <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:flex">
               <span>Nearby · {hearingRadius}m</span>
-              <span className="font-normal text-[#866a52]">Type / for commands</span>
+              <span id="chat-command-tip" className="font-normal text-[#866a52]">Type / for commands</span>
             </div>
             {spatialChat.length > 0 && (
               <div

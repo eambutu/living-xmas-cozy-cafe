@@ -334,9 +334,11 @@ test("empty chat shows a quiet command hint only on focus and preserves drafts",
   await expect(tip).toBeHidden();
   await chat.click();
   await expect(tip).toBeVisible();
+  await expect(chat).toHaveAccessibleDescription("Type / for commands");
   await expect(page.getByText(/^Nearby · \d+m$/)).toBeVisible();
   await chat.press("/");
   await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();
+  await expect(chat).toHaveAccessibleDescription("");
   await expect(tip).toBeHidden();
   await expect(chat).toHaveValue("/");
   await page.getByRole("button", { name: "Send", exact: true }).click();
