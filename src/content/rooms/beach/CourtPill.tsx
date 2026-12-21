@@ -7,10 +7,17 @@ import {
   plushieName, type BeachMatch, type CourtSide, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
+import { Scoreboard } from "./Scoreboard";
 
 const sides = { west: "West", east: "East" };
-const button = "cursor-pointer rounded-full px-2.5 py-2 hover:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
+const button = "min-h-10 cursor-pointer rounded-full px-2.5 py-2 hover:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
+const primary = button + " shrink-0 bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0]";
 const sheet = "mt-2 rounded-2xl border-2 border-[#cfad72] bg-[#fff3d7] p-3 text-[#432619] shadow-md";
+
+// Let Escape reach the HUD after a world interaction without stealing focus from its buttons.
+function focusFromBoard(panel: HTMLDivElement | null) {
+  if (panel && !panel.parentElement?.contains(document.activeElement)) panel.focus({ preventScroll: true });
+}
 
 function Confetti() {
   return (
@@ -35,7 +42,7 @@ export function CourtPill({ match, rally, children }: {
   const { playSoftChime } = useCozySfx();
   const records = usePersistentState("beach", "volleyball-records", EMPTY_RECORDS);
   const leaders = useMemo(() => beachRecords(records.value), [records.value]);
-  const [panel, setPanel] = useState<"join" | "records" | null>(null);
+  const [panel, setPanel] = useState<"match" | "records" | null>(null);
   const [size, setSize] = useState<1 | 2>(1);
   const standing = courtSide(selfPlayer.position);
   const team = match?.teams.west.includes(selfId) ? "west" : match?.teams.east.includes(selfId) ? "east" : null;
@@ -48,9 +55,11 @@ export function CourtPill({ match, rally, children }: {
     }
   });
 
-  if (!standing && !team) return null;
   const active = match?.ball;
   const mode = match?.size ?? size;
+  const matchLabel = active || team ? "View match" : match ? `Join ${mode}v${mode}` : "Start match";
+  const toggleMatch = () => setPanel(panel === "match" ? null : "match");
+  const canJoin = connected && standing && !team && !active;
   const serving = match ? serverId(match) : "";
   const serverName = plushieName(serving) ?? players[serving]?.name.slice(0, 12);
   const point = match?.point;
@@ -58,7 +67,7 @@ export function CourtPill({ match, rally, children }: {
     emit("court", { action: "join", size: mode, side });
     setPanel(null);
   };
-  return (
+  const hud = (
     <Html calculatePosition={(_, _camera, { width }) => [width / 2, width < 1300 ? 72 : 20]} zIndexRange={[9, 9]}>
       <div
         role="region" aria-label="Beach volleyball" tabIndex={-1}
@@ -81,7 +90,9 @@ export function CourtPill({ match, rally, children }: {
         <div className="flex items-center justify-center gap-1 rounded-3xl border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] py-1 pr-1 pl-3 text-[#fff4d9] shadow-md">
           <div role="status" className="min-w-0">
             <div className="font-serif text-sm">
-              {active ? `West ${match.score.west}  ·  ${match.score.east} East` : "Free play"} · Rally {rally}
+              {active ? `West ${match.score.west}  ·  ${match.score.east} East · Rally ${rally}` :
+                match ? `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}` :
+                `Free play · Rally ${rally}`}
             </div>
             {active && (
               <div className="max-w-56 text-[#ffe0a7]">
@@ -90,19 +101,19 @@ export function CourtPill({ match, rally, children }: {
                   <>{point && `+1 ${point.reason} · `}{sides[match.serving]} serve: {serving === selfId ? "You" : serverName ?? "Guest"}</>}
               </div>
             )}
-            {team && match && (!active || standing !== team) && (
-              <div>{sides[team]} · {active ? "Move to your side" : `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}`}</div>
+            {team && (!active || standing !== team) && (
+              <div>{sides[team]} · {standing === team ? `${mode}v${mode}` : "Move to your side"}</div>
             )}
           </div>
           {team && !active && connected && (
-            <button className={button + " shrink-0 bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0]"}
+            <button className={primary}
               disabled={!standing} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
           )}
           {team ? (
             <button className={button} onClick={() => emit("court", { action: "leave" })}>Leave</button>
-          ) : !active && connected && (
-            <button className={button} aria-expanded={panel === "join"} onClick={() => setPanel(panel === "join" ? null : "join")}>
-              {match ? `Join ${mode}v${mode}` : "Match"}
+          ) : !active && (
+            <button className={primary} aria-expanded={panel === "match"} onClick={toggleMatch}>
+              {matchLabel}
             </button>
           )}
           <button className={button} aria-expanded={panel === "records"} onClick={() => {
@@ -112,22 +123,34 @@ export function CourtPill({ match, rally, children }: {
         </div>
         {!active && !panel && children}
         {match?.winner && <Confetti />}
-        {panel === "join" && !team && !active && (
-          <div className={sheet}>
-            <p className="font-serif text-base">First to 7 · Win by 2</p>
-            <p className="font-normal">Bump from your side to serve or return.</p>
-            <div className="my-2" role="group" aria-label="Team size">
-              {([1, 2] as const).map(n => (
-                <button key={n} aria-pressed={mode === n} disabled={!!match && n !== mode}
-                  className={button + " aria-pressed:bg-[#e5bd79]"} onClick={() => setSize(n)}>{n}v{n}</button>
-              ))}
+        {panel === "match" && (
+          <div ref={focusFromBoard} tabIndex={-1} className={sheet + " max-h-[50dvh] overflow-auto outline-none"}>
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-serif text-base">First to 7 · Win by 2</p>
+              <button className={button + " hover:bg-black/5"} onClick={toggleMatch}>Close</button>
             </div>
-            {(["west", "east"] as const).map(side => (
-              <button key={side} className={button + " mx-1 bg-[#315440] text-[#fff4d9] hover:bg-[#496a53]"}
-                disabled={!connected || match?.teams[side].length === mode} onClick={() => join(side)}>
-                Join {sides[side]}{match && ` · ${match.teams[side].length}/${mode}`}
-              </button>
-            ))}
+            <p className="font-normal">
+              {!connected ? "Connect to the room to play a match." :
+                active ? "Bump from your side to serve or return." :
+                !standing ? "Step inside the court lines to play a match." :
+                <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
+            </p>
+            {canJoin && (
+              <>
+                <div className="my-2" role="group" aria-label="Team size">
+                  {([1, 2] as const).map(n => (
+                    <button key={n} aria-pressed={mode === n} disabled={!!match && n !== mode}
+                      className={button + " min-w-16 aria-pressed:bg-[#e5bd79]"} onClick={() => setSize(n)}>{n}v{n}</button>
+                  ))}
+                </div>
+                {(["west", "east"] as const).map(side => (
+                  <button key={side} className={button + " mx-1 bg-[#315440] text-[#fff4d9] hover:bg-[#496a53]"}
+                    disabled={match?.teams[side].length === mode} onClick={() => join(side)}>
+                    Join {sides[side]}{match && ` · ${match.teams[side].length}/${mode}`}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
         {panel === "records" && (
@@ -145,5 +168,11 @@ export function CourtPill({ match, rally, children }: {
         )}
       </div>
     </Html>
+  );
+  return (
+    <>
+      <Scoreboard match={match} rally={rally} label={matchLabel} onInteract={toggleMatch} />
+      {(standing || team || panel) && hud}
+    </>
   );
 }

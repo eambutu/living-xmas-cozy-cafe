@@ -7,7 +7,7 @@ import {
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import { INITIAL_BALL } from "../src/content/rooms/beach/ball";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
+import { clickPoint, connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
 function guest(id: string, side: Side) {
   return { id, position: [side === "west" ? -2 : 4, 0, 0] as [number, number, number] };
@@ -212,16 +212,17 @@ test("records bound both rankings and merge personal bests without counting a na
   expect(beachRecords({ wins: [null], rallies: "bad" } as never)).toEqual(EMPTY_RECORDS);
 });
 
-async function visit(page: Page, port: number, east = false) {
-  await page.setViewportSize({ width: 900, height: 540 });
+test.use({ viewport: { width: 900, height: 540 } });
+
+async function visit(page: Page, port: number, east = false, z = 0) {
   await observeWorld(page);
   await connectToParty(page, port);
-  await page.addInitScript(({ key, east }) => {
+  await page.addInitScript(({ key, east, z }) => {
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "beach", position: [east ? 4 : -2, 0, 0], rotationY: 0, name: east ? "Jun" : "Pip",
+      roomSlug: "beach", position: [east ? 4 : -2, 0, z], rotationY: 0, name: east ? "Jun" : "Pip",
       color: "#387779", hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, east });
+  }, { key: RELOAD_SNAPSHOT_KEY, east, z });
   await page.goto("/?room=beach", { waitUntil: "domcontentloaded" });
   await waitForParty(page, "beach", 30_000);
   await page.waitForFunction(() => !!window.cafeCamera);
@@ -257,7 +258,7 @@ test("a late free-play bump is not relayed once a scored match starts", async ()
   }
 });
 
-test("two guests see free play, seven shared points, a rematch and a return to free play", async ({ page, context }) => {
+test("the scoreboard opens match setup and both guests see seven points, a rematch and free play", async ({ page, context }) => {
   test.setTimeout(150_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
@@ -269,11 +270,21 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     const east = await visit(other, worker.port, true);
     await page.keyboard.press("e");
     await expect(east).toContainText("Free play · Rally 1", { timeout: 12_000 });
-    await west.getByRole("button", { name: "Match" }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const start = west.getByRole("button", { name: "Start match" });
+    await expect(start).toBeVisible();
+    await page.screenshot({ path: "smoke-screenshots/volleyball-start.png" });
+    await clickPoint(page, [-0.82, 1.4, -5]);
+    await expect(start).toHaveAttribute("aria-expanded", "true");
+    await page.screenshot({ path: "smoke-screenshots/volleyball-setup.png" });
+    await page.keyboard.press("Escape");
+    await expect(start).toHaveAttribute("aria-expanded", "false");
+    await start.click();
     await west.getByRole("button", { name: /Join West/ }).click();
     await east.getByRole("button", { name: "Join 1v1" }).click();
     await east.getByRole("button", { name: /Join East/ }).click();
     await expect(west).toContainText("West serve: You");
+    await expect(start).toHaveCount(0);
     await expect(west.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
     await page.keyboard.press("j");
     const saved = page.waitForResponse(response =>
@@ -285,7 +296,10 @@ test("two guests see free play, seven shared points, a rematch and a return to f
       for (const board of [west, east]) {
         await expect(board).toContainText(`West ${point} · 0 East`, { timeout: 10_000 });
       }
-      if (point === 1) await page.screenshot({ path: "smoke-screenshots/volleyball.png" });
+      if (point === 1) {
+        await page.screenshot({ path: "smoke-screenshots/volleyball.png" });
+        await page.setViewportSize({ width: 900, height: 540 });
+      }
     }
     await expect(east).toContainText("West wins!");
     expect((await saved).request().postDataJSON().value.wins[0].name).toBe("Pip");
@@ -293,10 +307,60 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     await expect(west).toContainText("West 0 · 0 East");
     await east.getByRole("button", { name: "Leave" }).click();
     await expect(west).toContainText("Free play · Rally 1");
+    await expect(start).toBeVisible();
     await expect(west.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
   } finally {
     await worker.stop();
   }
+});
+
+test.describe("phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping the scoreboard off court explains where to stand before joining", async ({ page }) => {
+    const worker = await unstable_dev("party/room.ts", {
+      port: 0, persist: false, logLevel: "error",
+      experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+    });
+    try {
+      const court = await visit(page, worker.port, false, -3.8);
+      await expect(court).toHaveCount(0);
+      await page.screenshot({ path: "smoke-screenshots/volleyball-offcourt.png" });
+      await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
+      await expect(court).toContainText("Step inside the court lines");
+      await expect(court.getByRole("button", { name: "Join West" })).toHaveCount(0);
+      await court.getByRole("button", { name: "Close" }).tap();
+      await expect(court).toHaveCount(0);
+    } finally {
+      await worker.stop();
+    }
+  });
+
+  test("start a match with AI by touch", async ({ page }) => {
+    const worker = await unstable_dev("party/room.ts", {
+      port: 0, persist: false, logLevel: "error",
+      experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+    });
+    try {
+      const court = await visit(page, worker.port);
+      const start = court.getByRole("button", { name: "Start match" });
+      await expect(start).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: "smoke-screenshots/volleyball-phone.png" });
+      await start.tap();
+      await expect(court).toContainText("Fill with AI");
+      await expect(court.getByRole("button", { name: "1v1" })).toHaveAttribute("aria-pressed", "true");
+      await page.screenshot({ path: "smoke-screenshots/volleyball-phone-setup.png" });
+      await court.getByRole("button", { name: "Join West" }).tap();
+      await expect(court).toContainText("Waiting · 1/2");
+      await court.getByRole("button", { name: "Fill with AI" }).tap();
+      await expect(court.getByRole("status")).toContainText("West serve: You");
+      await expect(start).toHaveCount(0);
+      await court.getByRole("button", { name: "Leave" }).tap();
+      await expect(start).toBeVisible();
+    } finally {
+      await worker.stop();
+    }
+  });
 });
 
 test("solo doubles: a spectator sees the same plushies, rally, win and disconnect cleanup", async ({ page, context }) => {
