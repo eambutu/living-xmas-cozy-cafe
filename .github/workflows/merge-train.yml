@@ -133,7 +133,7 @@ jobs:
                       nodes { author { login } state commit { oid } }
                     }
                     changedFiles
-                    comments(last: 30) {
+                    comments(last: 100) {
                       nodes {
                         author { login __typename }
                         authorAssociation

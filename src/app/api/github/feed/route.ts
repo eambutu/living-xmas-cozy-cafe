@@ -166,8 +166,8 @@ async function pullWindow(token: string | null) {
       ...commentTargets.filter(target => !target.labeled),
     ].slice(0, 8);
     await Promise.all(regressionCandidates.map(async ({ item, headSha, count }) => {
-      const lastPage = Math.max(1, Math.ceil(count / 30));
-      const comments = await read(`issues/${item.number}/comments?per_page=30&page=${lastPage}`);
+      const lastPage = Math.max(1, Math.ceil(count / 100));
+      const comments = await read(`issues/${item.number}/comments?per_page=100&page=${lastPage}`);
       const alert = parseRegressionAlert(comments, headSha);
       if (alert) item.regressionAlert = alert;
     }));
