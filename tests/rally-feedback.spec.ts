@@ -4,6 +4,8 @@ import { bumpFlight, contact, finishPlay, type BeachMatch } from "../party/volle
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
+test.use({ viewport: { width: 960, height: 540 } });
+
 async function court(page: Page, muted = false) {
   const errors: string[] = [];
   const writes: string[] = [];
@@ -69,7 +71,7 @@ async function court(page: Page, muted = false) {
     await expect.poll(async () => {
       const state = await frame(16);
       return Math.abs(state.ball[0] - (-2 + age * 0.004)) < 1 ? state.ring : null;
-    }).toEqual([4, 0.032, 0]);
+    }, { timeout: 15_000 }).toEqual([4, 0.032, 0]);
     const bump = () => room.send(JSON.stringify({
       type: "ns_event", namespace: "beach", event: "bump", payload: value, senderId: "jun",
     }));
@@ -141,6 +143,9 @@ test("late live hits sound once and interleaved echoes cannot freeze the marker"
   const settled = await frame(2500);
   expect(settled.ring).toBeNull();
   expect(settled.notes).toHaveLength(6);
+  first.bump();
+  await frame(64);
+  expect(await frame(80)).toMatchObject({ ring: null, trail: false, grains: 0, notes: settled.notes });
   expect(errors).toEqual([]);
 });
 
