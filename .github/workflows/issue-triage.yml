@@ -78,7 +78,13 @@ jobs:
                   }),
                 ]);
                 openIssues = issues
-                  .filter((row) => !row.pull_request && row.number !== issue.number)
+                  .filter((row) => {
+                    if (row.pull_request || row.number === issue.number) return false;
+                    const labelNames = (row.labels ?? []).map((l) =>
+                      typeof l === "string" ? l : l?.name ?? "",
+                    );
+                    return labelNames.includes("roadmap") && !labelNames.includes("duplicate");
+                  })
                   .map((row) => ({ number: row.number, title: row.title ?? "", body: row.body ?? "" }));
                 activePrs = pulls
                   .filter((pr) => pr.state === "open")
