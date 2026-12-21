@@ -187,7 +187,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     if (!player) return false;
     const now = serverNow();
     const cur = livePos.current;
-    const { inAir, falling, settled } = sampleBallPosition(ball, (now - ball.launchedAt) / 1000, cur, !!match?.ball);
+    const elapsed = ball.launchedAt > 0 ? Math.max(0, (now - ball.launchedAt) / 1000) : Infinity;
+    const grounded = !match?.ball && hasHitGround(ball, elapsed);
+    const { inAir, falling, settled } = sampleBallPosition(ball, elapsed, cur, !!match?.ball);
     const onWest = cur.x < NET_X;
     const hitterWest = player[0] < NET_X;
     if (match?.ball ? onWest !== (standing === "west") : !bot && hitterWest !== onWest) return false;
@@ -195,7 +197,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const dive = hit === "bump" && !bot && !match?.ball && hitterWest === onWest && onCourt(selfPlayer) &&
       canDive(Math.hypot(px - cur.x, pz - cur.z), cur.y, falling, now - lastDive.current);
     const sameSide = hit === "bump" && shouldBumpSameSide({
-      ball, settled: settled || !inAir, now, sendOver, bot, soloPractice: practice.active, inMatch: !!match?.ball,
+      ball, settled: settled || !inAir || grounded, now, sendOver, bot, soloPractice: practice.active, inMatch: !!match?.ball,
     });
     const target = bot
       ? returnTarget(onWest, player)
