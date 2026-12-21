@@ -34,8 +34,14 @@ export function createVoiceHandler(): RoomFeatureHandler {
           return;
         }
         const enabledChanged = Boolean(existing.voiceEnabled) !== enabled;
-        // Always honor opt-in/opt-out transitions immediately; rate-limit rapid speaking flickers.
-        if (!enabledChanged && enabled && !ctx.takeCooldown(`voice:${sender.id}:voice_state`, 150)) return;
+        // Always honor opt-outs immediately; rate-limit opt-in transitions and speaking updates separately
+        // so a recent speaking flicker never blocks joining, while rapid opt-in toggling cannot flood rooms.
+        if (enabled) {
+          const cooldownKey = enabledChanged
+            ? `voice:${sender.id}:voice_enabled`
+            : `voice:${sender.id}:voice_speaking`;
+          if (!ctx.takeCooldown(cooldownKey, 150)) return;
+        }
         existing.voiceEnabled = enabled;
         existing.voiceSpeaking = speaking;
         ctx.checkpoint(sender.id);

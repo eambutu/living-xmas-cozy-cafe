@@ -388,12 +388,19 @@ test("audio input level meter and server ICE burst forwarding work reliably", ()
   }
   expect(sentTo).toHaveLength(6);
 
-  // Rapid speaking -> opt-out -> opt-in transitions must not drop enabled transitions.
+  // Rapid speaking -> opt-out -> opt-in works immediately (separate cooldown keys),
+  // while repeated opt-in toggling within the cooldown window is throttled.
   handler.handle(ctx, senderA, { type: "voice_state", enabled: true, speaking: true });
   handler.handle(ctx, senderA, { type: "voice_state", enabled: false, speaking: false });
   handler.handle(ctx, senderA, { type: "voice_state", enabled: true, speaking: false });
   expect(players.get("peer-a")?.voiceEnabled).toBe(true);
   expect(broadcasts.filter((m) => m.type === "voice_state")).toHaveLength(3);
+
+  handler.handle(ctx, senderA, { type: "voice_state", enabled: false, speaking: false });
+  handler.handle(ctx, senderA, { type: "voice_state", enabled: true, speaking: false });
+  // Second opt-in within 150ms is throttled while opt-out is still honored immediately.
+  expect(players.get("peer-a")?.voiceEnabled).toBe(false);
+  expect(broadcasts.filter((m) => m.type === "voice_state")).toHaveLength(4);
 });
 
 test("push-to-talk buffers early ICE candidates, activates mic track on V/hold, and runs mic + speaker tests", async ({ page }) => {
