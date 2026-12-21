@@ -342,8 +342,14 @@ async function captureSession(page, baseUrl, session) {
         currentDragY = angle.dragY;
       }
 
+      if (pageErrors.length > 0) {
+        throw new Error(
+          `Uncaught page error(s) while capturing ${shot.label}: ${pageErrors.join("; ")}`,
+        );
+      }
       await page.screenshot({ path: shot.outPath });
       if (pageErrors.length > 0) {
+        fs.rmSync(shot.outPath, { force: true });
         throw new Error(
           `Uncaught page error(s) while capturing ${shot.label}: ${pageErrors.join("; ")}`,
         );

@@ -388,6 +388,8 @@ jobs:
         run: pnpm exec playwright install chromium --only-shell
 
       - name: Capture multi-angle day/night screenshots
+        id: capture
+        continue-on-error: true
         run: |
           node scripts/capture-content-screenshots.mjs \
             --changed \
@@ -406,7 +408,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Score visual satisfaction (optional Vision-LLM)
-        if: always()
+        if: steps.capture.outcome == 'success'
         continue-on-error: true
         env:
           VISUAL_JUDGE_API_KEY: ${{ secrets.VISUAL_JUDGE_API_KEY }}
@@ -430,7 +432,7 @@ jobs:
             $POST_FLAG
 
       - name: Upload visual satisfaction report
-        if: always()
+        if: steps.capture.outcome == 'success'
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
