@@ -1,9 +1,11 @@
+import { once } from "node:events";
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
   contact, courtAction, finishPlay, serverId, leaveCourt, plushieShot, plushieTurn, returnAnchor, type BeachMatch, type Side,
 } from "../party/volleyball";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
+import { INITIAL_BALL } from "../src/content/rooms/beach/ball";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
 
@@ -188,6 +190,35 @@ async function visit(page: Page, port: number, east = false) {
   await page.waitForFunction(() => !!window.cafeCamera);
   return page.getByRole("region", { name: "Beach volleyball" });
 }
+
+test("a late free-play bump is not relayed once a scored match starts", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const guest = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+  const received: string[] = [];
+  guest.addEventListener("message", event => {
+    const frame = JSON.parse(event.data);
+    if (frame.type === "ns_event") received.push(frame.event);
+    if (frame.key === "match" && frame.value?.ball) received.push("serve");
+  });
+  const emit = (event: string, payload: unknown) =>
+    guest.send(JSON.stringify({ type: "ns_event", namespace: "beach", event, payload }));
+  try {
+    await once(guest, "open");
+    guest.send(JSON.stringify({ type: "join", name: "Pip", position: [-2, 0, 0] }));
+    emit("court", { action: "join", size: 1, side: "west" });
+    emit("bump", INITIAL_BALL);
+    emit("court", { action: "fill" });
+    emit("bump", INITIAL_BALL);
+    emit("marker", null);
+    await expect.poll(() => received).toEqual(["bump", "serve", "marker"]);
+  } finally {
+    guest.close();
+    await worker.stop();
+  }
+});
 
 test("two guests see free play, seven shared points, a rematch and a return to free play", async ({ page, context }) => {
   test.setTimeout(150_000);
