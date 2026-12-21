@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
-import { parseHealth, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { parseHealth, parseIssue, parsePull, pullChecks } from "../src/app/api/github/feed/parse";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
@@ -67,10 +67,57 @@ test("pull parser keeps same-repo maintainer PRs, filters untrusted fork PRs, an
     labels: ["roadmap", "area:infra-security", "status:in-progress"], user: { login: "eambutu" }, body: "",
   });
   const live = factory({ pulls: [sameRepoPr], issues: [inProgressIssue], samplePulls: false, sampleIssues: false });
-  expect(live.lanes["In Progress"].map(item => item.number)).toEqual([102]);
+  expect(live.lanes["Checks unknown"].map(item => item.number)).toEqual([102]);
   expect(live.linkedPulls.get(102)?.map(pr => pr.number)).toEqual([88]);
   const sample = factory({ pulls: [sameRepoPr], issues: [inProgressIssue], samplePulls: false, sampleIssues: true });
   expect(sample.linkedPulls.size).toBe(0);
+});
+
+test("only fresh CI Guardrails on the current PR head can signal readiness", () => {
+  const row = { number: 167, head: { sha: "current" }, mergeable: true };
+  const run = {
+    pull_requests: [{ number: 167 }], head_sha: "current", updated_at: new Date().toISOString(),
+    status: "completed", conclusion: "success",
+  };
+  const check = (change: object) => pullChecks(row, { workflow_runs: [{ ...run, ...change }] }, row).checks;
+  expect(check({})).toBe("passed");
+  expect(check({ status: "queued", conclusion: null })).toBe("running");
+  expect(check({ status: "in_progress", conclusion: null })).toBe("running");
+  expect(check({ conclusion: "failure" })).toBe("failed");
+  expect(check({ head_sha: "older" })).toBe("unknown");
+  expect(check({ pull_requests: [{ number: 168 }] })).toBe("unknown");
+  expect(check({ updated_at: "2000-01-01" })).toBe("unknown");
+  expect(check({ conclusion: "cancelled" })).toBe("unknown");
+  expect(pullChecks(row, null, { ...row, mergeable: false }).conflicts).toBe(true);
+  expect(pullChecks(row, { workflow_runs: [run] }, null).checks).toBe("unknown");
+  expect(pullChecks(row, { workflow_runs: [run] }, { ...row, head: { sha: "new" } }).checks).toBe("unknown");
+});
+
+test("the wall and overlay share one stage per linked task across tabs", () => {
+  const base = { state: "open", title: "Factory work", updated_at: "2026-12-20T18:00:00Z" };
+  const [issue] = parseIssue({ ...base, number: 145, labels: ["roadmap", "area:ci", "status:in-progress"] });
+  expect(issue.area).toBe("Factory");
+  const [pr] = parsePull({ ...base, number: 167, labels: ["area:factory"], body: "Closes #145" });
+  const feed = { issues: [issue], pulls: [pr], sampleIssues: false, samplePulls: false };
+  expect(factory({ ...feed, pulls: [] }).lanes.Building).toEqual([issue]);
+  for (const [stage, fields] of [
+    ["Building", { draft: true }], ["In CI", { checks: "running" }],
+    ["Needs Fix", { checks: "failed" }], ["Needs Fix", { conflicts: true }],
+    ["Ready / In Review", { checks: "passed" }], ["Checks unknown", {}],
+  ] as const) {
+    for (const tab of ["All", "PRs", "Roadmap"] as const) {
+      const pull = { ...pr, ...fields };
+      const { lanes } = factory({ ...feed, pulls: [pull] }, tab);
+      const expected = tab === "PRs" ? pull : issue;
+      expect(lanes[stage]).toEqual([expected]);
+      expect(Object.values(lanes).flat()).toEqual([expected]);
+    }
+  }
+  const standalone = { ...pr, number: 170, linkedIssues: [999], checks: "running" as const };
+  const multiple = factory({ ...feed, pulls: [pr, { ...pr, number: 169, conflicts: true }, standalone] });
+  expect(multiple.lanes["Needs Fix"]).toEqual([issue]);
+  expect(multiple.lanes["In CI"]).toEqual([standalone]);
+  expect(Object.values(multiple.lanes).flat()).toHaveLength(2);
 });
 
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {
@@ -233,6 +280,10 @@ test("wall, holo inspection, console Easter eggs and a pod respond to clicks", a
   const wall = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(wall).toBeVisible();
   await expect(wall.getByRole("link").first()).toHaveAttribute("href", feed.pulls[0].url);
+  const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
+  for (const [stage, items] of Object.entries(factory(feed).lanes)) {
+    await expect(pipeline.getByRole("button", { name: items.length + " " + stage, exact: true })).toBeVisible();
+  }
   await capture("feed");
   await wall.getByRole("button", { name: "Roadmap" }).click();
   await expect(wall.getByRole("link", { name: /Propose an Idea/ })).toHaveAttribute("href", repoUrl + "/issues/new");

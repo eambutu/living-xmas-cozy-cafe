@@ -9,7 +9,7 @@ import {
   paint, Scenery, usePainting, type Model,
 } from "@sdk";
 import { Workstation, desks } from "../../rooms/basement/Pods";
-import { factory, feedSource, stages, type Feed, type Stage } from "../world-feed/factory";
+import { factory, feedSource, stages, type Feed } from "../world-feed/factory";
 import "./terminal.css";
 
 const commands: Record<ConsoleCommand, [string, string]> = {
@@ -44,7 +44,7 @@ function Telemetry({ feed }: { feed: Feed }) {
       <dl className="grid grid-cols-3 gap-1 text-center">
         {stages.map(stage => (
           <div key={stage} className="flex flex-col-reverse justify-end gap-1 rounded bg-[#244059] py-2">
-            <dt className="text-[11px] leading-tight">{stage === "In Progress" ? "Active" : stage}</dt>
+            <dt className="text-[11px] leading-tight">{stage}</dt>
             <dd className="text-lg leading-none font-bold text-[#89ffea]">{lanes[stage].length}</dd>
           </div>
         ))}
@@ -55,8 +55,8 @@ function Telemetry({ feed }: { feed: Feed }) {
 }
 
 function Tickets({ feed, pulls }: { feed: Feed; pulls: boolean }) {
-  const { lanes, dependencies } = factory(feed);
-  const selected: Stage[] = pulls ? ["In Review", "Shipped"] : ["Intake", "Queued", "Blocked", "In Progress"];
+  const { lanes, dependencies } = factory(feed, pulls ? "PRs" : "Roadmap");
+  const selected = stages.filter(stage => lanes[stage].length);
   return (
     <>
       <p className="text-[#9dcbeb]">{feedSource(feed)}</p>
