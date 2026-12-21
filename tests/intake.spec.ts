@@ -1108,7 +1108,7 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
   const punctuation = ".,!?;:'\"/+-=%";
   await chat.pressSequentially(punctuation);
   await expect(chat).toHaveValue(punctuation);
-  await chat.fill("/triage");
+  await chat.fill("/idea");
   await chat.press("Enter");
   await expect(idea).toBeFocused();
   await idea.press("Control+Enter");
