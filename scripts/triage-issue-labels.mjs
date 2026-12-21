@@ -2,6 +2,7 @@
 // Pure, zero-dependency label inference for GitHub issues.
 // Treats issue title and body strictly as untrusted data and only ever returns
 // labels from ALLOWED_LABELS.
+import { detectDuplicateRequest } from "./duplicate-request-detector.mjs";
 
 export const AREA_LABELS = [
   "area:rooms",
@@ -16,6 +17,7 @@ export const ALLOWED_LABELS = new Set([
   "roadmap",
   "status:triage",
   "bug",
+  "duplicate",
   ...AREA_LABELS,
 ]);
 
@@ -285,6 +287,67 @@ export function inferIssueLabels({ title = "", body = "", existingLabels = [], a
   }
 
   return toAdd.filter((label) => ALLOWED_LABELS.has(label));
+}
+
+/**
+ * Run triage label inference together with deterministic duplicate detection
+ * against shipped content, open roadmap issues, active PRs, and merged PRs.
+ * Duplicates are flagged with `duplicate` instead of being queued as new roadmap work.
+ */
+export function triageIssueWithDuplicates({
+  title = "",
+  body = "",
+  existingLabels = [],
+  action = "opened",
+  eventIssue,
+  number,
+  catalog,
+} = {}) {
+  const existing = normalizeExistingLabels(existingLabels);
+  const baseLabels = inferIssueLabels({ title, body, existingLabels, action, eventIssue });
+
+  if (!catalog || action !== "opened") {
+    return {
+      labels: baseLabels,
+      duplicate: { decision: "unique", isDuplicate: false, confidence: 0, bestMatch: null, matches: [] },
+      flaggedDuplicate: false,
+    };
+  }
+
+  // Never override already-screened or in-flight roadmap items.
+  if (
+    existing.has("duplicate") ||
+    existing.has("status:in-progress") ||
+    existing.has("status:ready") ||
+    existing.has("roadmap")
+  ) {
+    return {
+      labels: baseLabels,
+      duplicate: { decision: "unique", isDuplicate: false, confidence: 0, bestMatch: null, matches: [] },
+      flaggedDuplicate: false,
+    };
+  }
+
+  const duplicate = detectDuplicateRequest({ title, body, number }, catalog);
+  if (!duplicate.isDuplicate) {
+    return { labels: baseLabels, duplicate, flaggedDuplicate: false };
+  }
+
+  const isVisitor =
+    existing.has("intake") ||
+    baseLabels.includes("intake") ||
+    hasVisitorMarker({ title, body }) ||
+    Boolean(eventIssue && hasVisitorMarker(eventIssue));
+
+  const labels = [];
+  if (isVisitor && !existing.has("intake")) labels.push("intake");
+  if (!existing.has("duplicate")) labels.push("duplicate");
+
+  return {
+    labels: labels.filter((label) => ALLOWED_LABELS.has(label)),
+    duplicate,
+    flaggedDuplicate: true,
+  };
 }
 
 if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {

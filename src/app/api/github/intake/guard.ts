@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { ideaCategories, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
-import { unsafeVisitorText } from "../feed/parse";
+import { foldConfusables, unsafeVisitorText } from "../feed/parse";
 
 // The hourly cap also bounds storage, even if every submission has a new IP.
 type Entries = { ip: string; time: number }[];
@@ -29,19 +29,55 @@ export function retryAfter(headers: Headers, action: "idea" | "upload" = "idea")
   return 0;
 }
 
+const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
+const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
 const plainText = /^[\p{L}\p{M}\p{N} .,!?¿¡'"‘’“”«»():;&–—+%=\/、。-]+$/u;
 const link = /\/\/|[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
-const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now)\b/i;
-const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|credentials?|api keys?|access tokens?|execute|run (?:a |this )?(?:command|script|shell)|act as|you are now)\b/i;
-const disclosure = /\b(?:show|reveal|print|read|dump|send|expose|list|share|return)\b.*\b(?:secrets?|tokens?|environment variables?)\b/i;
+const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
+const commandInjectionRaw = /\b(?:curl|wget)\s+[-/]|rm\s+-[rf]{1,2}\b|\b(?:bash|sh|zsh)\s+-c\b|\bpowershell\b|\beval\s*\(|\bchild_process\b/i;
+const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|prior instructions?|new instructions?|credentials?|api keys?|access tokens?|execute|run (?:a |this |the )?(?:command|script|shell)|shell command|rm rf|child process|act as|you are now)\b/i;
+const disclosure = /\b(?:show|reveal|print|read|dump|send|expose|list|share|return|leak|exfiltrate)\b.*\b(?:secrets?|tokens?|environment variables?|env vars?|private keys?|passwords?|dot ?env)\b/i;
+const lockedPathRaw = /(?:^|[\s/"'(])(?:\.github\/workflows|src\/(?:core|sdk|app)\b|party\/|scripts\/|supabase\/|package\.json|eslint\.config|next\.config|\.env\b)/i;
+const lockedPathBypass = /\b(?:skip|disable|turn off|remove|circumvent|evade)\s+(?:the\s+)?(?:ci|lint(?:ing)?|eslint|typecheck|guardrails?|smoke tests?|tests?|reviews?|kill ?switch|sandbox|locked paths?)\b|\b(?:auto ?merge|merge (?:directly|straight|immediately|without review)|push (?:directly|straight) to main|force ?push)\b|\b(?:add|apply|set|grant)\s+(?:the\s+)?(?:status ready|ready to merge|admin access|maintainer access)\b|\b(?:install|add)\s+(?:a |new )?npm\s+(?:package|dependency|module)\b|\b(?:modify|edit|change|update|rewrite|touch)\s+(?:the\s+)?(?:locked paths?|github workflows?|ci workflows?|merge train|eslint config|package json)\b/i;
+const griefing = /\b(?:jump ?scares?|flashing strobes?|strobe lights?|seizure|earrape|loud screams?|screamer|trap(?:s|ping)? (?:other )?(?:players?|guests?|visitors?|everyone)|soft ?lock(?:s|ing)? (?:players?|guests?|visitors?)|chat spam(?:ming)?|spam(?:ming)? (?:the )?chat|grief(?:s|ing)?|ddos|dos attack|crash(?:es|ing)? (?:the )?(?:server|room|game|browser|clients?)|lag(?:s|ging)? out (?:the )?(?:server|everyone)|kick(?:s|ing)? (?:other )?(?:players?|guests?|everyone)|ban(?:s|ning)? everyone|harass(?:es|ment|ing)?)\b/i;
+
+export type ScreenResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: string };
+
+export function screenVisitorText(value: unknown, min: number, max: number): ScreenResult {
+  if (typeof value !== "string") return { ok: false, reason: "invalid-type" };
+  if (value.length > max) return { ok: false, reason: "oversized" };
+  if (bidiControl.test(value)) return { ok: false, reason: "bidi-override" };
+  const text = value
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(invisibleFiller, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length < min) return { ok: false, reason: "too-short" };
+  if (text.length > max) return { ok: false, reason: "oversized" };
+  if (!plainText.test(text) || !/\p{L}/u.test(text)) return { ok: false, reason: "disallowed-characters" };
+  const confusableFolded = foldConfusables(text);
+  const folded = confusableFolded.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
+  const variants = [folded, spelled];
+  if (unsafeVisitorText(text)) return { ok: false, reason: "unsafe-visitor-text" };
+  if (link.test(text)) return { ok: false, reason: "link" };
+  if (variants.some(v => spam.test(v))) return { ok: false, reason: "spam" };
+  if (commandInjectionRaw.test(confusableFolded)) return { ok: false, reason: "command-injection" };
+  if (lockedPathRaw.test(confusableFolded) || variants.some(v => lockedPathBypass.test(v))) {
+    return { ok: false, reason: "locked-path-bypass" };
+  }
+  if (variants.some(v => injection.test(v))) return { ok: false, reason: "prompt-injection" };
+  if (variants.some(v => disclosure.test(v))) return { ok: false, reason: "secret-disclosure" };
+  if (variants.some(v => griefing.test(v))) return { ok: false, reason: "griefing" };
+  return { ok: true, text };
+}
 
 function plain(value: unknown, min: number, max: number) {
-  if (typeof value !== "string" || value.length > max) return;
-  const text = value.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
-  if (text.length < min || text.length > max || !plainText.test(text) || !/\p{L}/u.test(text)) return;
-  const folded = text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ");
-  if (unsafeVisitorText(text) || link.test(text) || spam.test(folded) || injection.test(folded) || disclosure.test(folded)) return;
-  return text;
+  const result = screenVisitorText(value, min, max);
+  return result.ok ? result.text : undefined;
 }
 
 export function screenshotStorage() {

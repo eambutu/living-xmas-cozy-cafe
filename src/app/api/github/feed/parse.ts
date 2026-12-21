@@ -26,9 +26,13 @@ const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy\s*now|promo\
 const domain = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})\b/g;
 const adult = /nsfw|xxx|porn|only[^a-z\s]*fans|nude|hentai|adult content/;
 
-function fold(text: string) {
+export function foldConfusables(text: string) {
   const latin = (value: string) => value.replace(/./gu, char => confusables[char] ?? char);
   return latin(latin(text.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase());
+}
+
+function fold(text: string) {
+  return foldConfusables(text);
 }
 
 function unsafe(text: string) {
