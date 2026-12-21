@@ -220,15 +220,23 @@ function NativeAmbientAudio() {
     setActiveAmbientTrackId(overrideTrackId);
   }, [overrideTrackId, setActiveAmbientTrackId]);
 
+  const isLocalFallback = Boolean(
+    overrideTrackId && overrideTrackId !== syncedTrack.id,
+  );
+
   const expectedPositionSec = useCallback(() => {
-    if (overrideTrackId && overrideTrackId !== syncedTrack.id) {
+    if (isLocalFallback) {
       return 0;
     }
     return resolveSyncedPlayback(tracks, playback, serverNow()).positionSec;
-  }, [overrideTrackId, syncedTrack.id, tracks, playback, serverNow]);
+  }, [isLocalFallback, tracks, playback, serverNow]);
 
   const seekIfDrifted = useCallback(
     (audio: HTMLAudioElement, force = false) => {
+      if (isLocalFallback && !force) {
+        pendingSeekRef.current = false;
+        return;
+      }
       if (audio.readyState < 1) {
         if (force) pendingSeekRef.current = true;
         return;
@@ -256,7 +264,7 @@ function NativeAmbientAudio() {
         pendingSeekRef.current = false;
       }
     },
-    [expectedPositionSec, effectiveTrack.durationSec],
+    [isLocalFallback, expectedPositionSec, effectiveTrack.durationSec],
   );
 
   const handleTrackFailure = useCallback(
@@ -317,7 +325,6 @@ function NativeAmbientAudio() {
       if (playPromise && typeof playPromise.then === "function") {
         playPromise
           .then(() => {
-            retryCountsRef.current.delete(trackId);
             setAudioStatus("playing");
             seekIfDrifted(audio);
           })
@@ -365,7 +372,8 @@ function NativeAmbientAudio() {
     }
 
     const baseUrl = resolveTrackAudioUrl(effectiveTrack);
-    const failureKey = `${effectiveTrack.id}:${retryToken}:${attemptNonce}`;
+    const attemptKey = `${retryToken}:${attemptNonce}`;
+    const failureKey = `${effectiveTrack.id}:${attemptKey}`;
     if (!baseUrl) {
       handleTrackFailure(effectiveTrack.id, failureKey);
       return;
@@ -374,12 +382,15 @@ function NativeAmbientAudio() {
     const src =
       retryCount > 0 ? `${baseUrl}?retry=${retryCount}-${attemptNonce}` : baseUrl;
 
-    const changed = audio.dataset.trackSrc !== src;
+    const changed =
+      audio.dataset.trackId !== effectiveTrack.id ||
+      audio.dataset.attemptKey !== attemptKey;
     if (changed) {
       pendingSeekRef.current = true;
       audio.crossOrigin = isCrossOriginUrl(src) ? "anonymous" : null;
       audio.dataset.trackSrc = src;
       audio.dataset.trackId = effectiveTrack.id;
+      audio.dataset.attemptKey = attemptKey;
       audio.dataset.failureKey = failureKey;
       audio.src = src;
       audio.load();
