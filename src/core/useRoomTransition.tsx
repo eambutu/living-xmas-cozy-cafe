@@ -48,6 +48,7 @@ export function useRoomTransition(
   const committed = useRef(false);
 
   const start = useCallback((to: RoomDefinition, seatExit?: Vec3, portal?: PortalDefinition) => {
+    if (portal && document.hidden) return false;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const standMs = seatExit && !reduced ? 120 : 0;
     approach.current = null;
@@ -65,6 +66,10 @@ export function useRoomTransition(
   const cross = useCallback(() => {
     if (!passage || committed.current) return;
     committed.current = true;
+    if (approach.current && document.hidden) {
+      setPassage(null);
+      return;
+    }
     // The compositor can finish the fade between two slow WebGL frames.
     // Send the remaining stride before detaching the departing socket.
     if (approach.current && passage.from === room) {
@@ -96,8 +101,20 @@ export function useRoomTransition(
     function onEscape(event: KeyboardEvent) {
       if (event.key === "Escape") cancel();
     }
+    // The fade and watchdog use wall time. Cancel unfinished approaches
+    // before either can finish the walk while the tab is hidden.
+    function onVisibilityChange() {
+      if (document.hidden && approach.current && !committed.current) {
+        committed.current = true;
+        setPassage(null);
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("keydown", onEscape, true);
-    return () => window.removeEventListener("keydown", onEscape, true);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("keydown", onEscape, true);
+    };
   }, [cancel]);
 
   useEffect(() => {
@@ -119,7 +136,7 @@ export function useRoomTransition(
   const drive = useCallback((steering: boolean, dt: number) => {
     const { position } = player.current;
     if (passage && room === passage.from) {
-      if (!committed.current && approach.current) advance(approach.current, (performance.now() - approach.current.start) / APPROACH_MS, position, floor, move);
+      if (dt > 0 && !committed.current && approach.current) advance(approach.current, (performance.now() - approach.current.start) / APPROACH_MS, position, floor, move);
       return true;
     }
     if (steering) step.current = null;
