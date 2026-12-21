@@ -103,6 +103,13 @@ test("cold room and directory restore only verified visits and complete pending 
     expect((await reset()).world.alarm).toBeNull();
     b.lobby.send({ type: "dm", recipientId: rejoined.id, text: "across rooms" });
     expect(await rejoined.lobby.read("dm")).toMatchObject({ message: { senderId: b.id, text: "across rooms" } });
+
+    arcade.socket.close(ROOM_SWITCH_CODE);
+    await expect.poll(async () => (await reset()).world.alarm).not.toBeNull();
+    rejoined.lobby.send({ type: "dm", recipientId: b.id, text: "leaving" });
+    await b.lobby.read("dm");
+    rejoined.lobby.socket.close();
+    await expect.poll(async () => (await reset()).world.alarm).toBeNull();
   } finally {
     for (const socket of sockets) socket.close();
     await worker.stop();

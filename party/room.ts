@@ -271,6 +271,12 @@ export class WorldServer extends Server<Env> {
   }
 
   onClose(socket: WorldConnection) {
+    const deadline = socket.state?.closeAt;
+    this.removeGuest(socket);
+    if (deadline) return this.expireSwitches();
+  }
+
+  private removeGuest(socket: WorldConnection) {
     const id = socket.state?.id;
     if (!id) return;
     // The hibernating iterator omits the closing socket on a cold close.
@@ -314,7 +320,7 @@ export class WorldServer extends Server<Env> {
       const deadline = socket.state?.closeAt;
       if (!deadline) continue;
       if (deadline <= Date.now()) {
-        this.onClose(socket);
+        this.removeGuest(socket);
         socket.close(4003, "Room connection ended");
       } else next = Math.min(next, deadline);
     }
@@ -376,9 +382,10 @@ export class WorldServer extends Server<Env> {
       }
     }
     const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
-    socket.setState({ ...socket.state, token, guest, checking: undefined,
-      closeAt: socket.state.token === token ? socket.state.closeAt : undefined });
-    if (state?.closeAt && state.token !== token) void this.expireSwitches();
+    const current = socket.state;
+    socket.setState({ ...current, token, guest, checking: undefined,
+      closeAt: current.token === token ? current.closeAt : undefined });
+    if (current.closeAt && current.token !== token) void this.expireSwitches();
     const existing = this.guests.get(id);
     if (existing && JSON.stringify(existing) === JSON.stringify(guest)) return;
     this.guests.set(id, guest);
