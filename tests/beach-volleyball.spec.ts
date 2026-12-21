@@ -81,10 +81,14 @@ for (const gesture of ["bump", "set", "spike", "dive", "block"]) {
       const shoulder = new Vector3(side * 0.3, 0.78, 0);
       let longest = 0;
       let shortest = Infinity;
-      for (let age = 1; age < 490; age++) {
+      let previous: Vector3 | undefined;
+      for (let age = 0; age <= 490; age++) {
         pose.update(1000 + age, true);
         const stride = new Vector3(side * 0.446, 0.637, side * 0.29 + 0.083);
-        const length = courtPaw(pose, side, stride).distanceTo(shoulder);
+        const paw = courtPaw(pose, side, stride);
+        if (previous && (age === 1 || age === 490)) expect(paw.distanceTo(previous)).toBeLessThan(0.001);
+        previous = paw;
+        const length = paw.distanceTo(shoulder);
         longest = Math.max(longest, length);
         shortest = Math.min(shortest, length);
       }
@@ -156,12 +160,12 @@ test("a pass lifts both paws then releases them to the current stride", () => {
   pose.play({ launchedAt: 1000 }, 1080, -Infinity);
   const hand = (age: number) => {
     pose.update(1000 + age, true);
-    return courtPaw(pose, 1, new Vector3(0.45, 0.6, -0.2));
+    return courtPaw(pose, 1, new Vector3(0.45, 0.59, -0.2));
   };
   expect(hand(90).y).toBeLessThan(0.65);
   expect(hand(220).y).toBeGreaterThan(0.87);
   expect(hand(390).z).toBeLessThan(hand(220).z);
-  expect(hand(500).toArray()).toEqual([0.45, 0.6, -0.2]);
+  expect(hand(500).distanceTo(new Vector3(0.45, 0.59, -0.2))).toBeLessThan(1e-6);
 });
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 640 } });

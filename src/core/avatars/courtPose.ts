@@ -94,7 +94,6 @@ export class CourtPose {
   }
 
   apply(side: number, hand: Vector3, shoulder: Vector3) {
-    if (!this.weight) return;
     const target = side < 0 ? this.left : this.right;
     hand.sub(shoulder).lerp(target, this.weight);
     // Sweep around the hip when bringing a trailing paw in for a bump.

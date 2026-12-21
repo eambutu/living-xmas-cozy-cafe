@@ -233,7 +233,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
     const reachLimit = tableReach(shoulder.current, side, motion.scootZ);
     shoulder.current.y += pose.shrug;
     // Keep the stride in phase while IK solves the visible gesture.
-    const target = motion.court?.weight ? reach.copy(hand) : hand;
+    const target = motion.court ? reach.copy(hand) : hand;
     motion.court?.apply(side, target, shoulder.current);
     solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
     const tip = paw.current.position.copy(target);
