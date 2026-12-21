@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openRooms } from "./world";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
+import { DEFAULT_PLAYLIST, sanitizeQueueTracks } from "../src/sdk/vinyl/playlist";
 
 declare global {
   interface Window {
@@ -293,7 +294,7 @@ test("skipping clears a YouTube error but respects a guest's dismissal", async (
   await player.getByRole("button", { name: "YouTube Jukebox" }).click();
   await expect(page.getByRole("group", { name: "Now playing" })).toContainText("YouTube unavailable");
   await next.click();
-  await expect(page.locator("iframe")).toHaveAttribute("src", /jfKfPfyJRdk/);
+  await expect(page.locator("iframe")).toHaveAttribute("src", /S-4hwfyK-XQ/);
   await page.getByRole("button", { name: "Dismiss YouTube player" }).click();
   await volume.fill("90");
   await expect(page.locator("iframe")).toHaveCount(0);
@@ -406,4 +407,50 @@ test("the compact crate supports keyboard queueing, transport and removal", asyn
   await button("Remove Night Train").click();
   await expect(title).toHaveCount(0);
   await expect(first).toHaveAttribute("aria-current", "true");
+});
+
+test("Lofi Girl winter study beats uses the embeddable replacement and migrates persisted queues", async ({ page }) => {
+  test.setTimeout(90_000);
+  const curated = DEFAULT_PLAYLIST.find(track => track.id === "curated-lofi-girl");
+  expect(curated?.videoId).toBe("S-4hwfyK-XQ");
+
+  const migrated = sanitizeQueueTracks([
+    { id: "curated-lofi-girl", videoId: "jfKfPfyJRdk", title: "Lofi Girl — Winter Study Beats", addedBy: "House Crate" },
+    { id: "yt-custom", videoId: "jfKfPfyJRdk", title: "Guest Custom Track", addedBy: "Guest" },
+  ]);
+  expect(migrated[0].videoId).toBe("S-4hwfyK-XQ");
+  expect(migrated[1].videoId).toBe("jfKfPfyJRdk");
+
+  const writes: string[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === "ns_state_set") writes.push(msg.namespace);
+    });
+    socket.send(JSON.stringify({
+      type: "welcome", selfId: "guest", players: {}, recentChat: [],
+      roomState: {
+        "record-player": {
+          queue: DEFAULT_PLAYLIST.map(track =>
+            track.id === "curated-lofi-girl" ? { ...track, videoId: "jfKfPfyJRdk" } : track,
+          ),
+          playback: { currentTrackId: "curated-lofi-girl", isPlaying: true },
+        },
+      },
+    }));
+  });
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
+    contentType: "text/html",
+    body: "<body>Lofi Girl Winter Mix</body>",
+  }));
+
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  await expect(player.getByRole("heading", { name: /Lofi Girl/ })).toBeVisible({ timeout: 20_000 });
+  await player.getByRole("button", { name: "Listen Locally" }).click();
+  const frame = page.locator('iframe[title="Lofi Girl — Winter Study Beats"]');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute("src", /https:\/\/www\.youtube-nocookie\.com\/embed\/S-4hwfyK-XQ\?/);
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  expect(writes).not.toContain("record-player");
 });
