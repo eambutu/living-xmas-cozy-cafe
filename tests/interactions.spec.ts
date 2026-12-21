@@ -357,7 +357,7 @@ test("E only enters the arcade when its nearby doorway prompt is visible", async
   await expect(door).toHaveCSS("visibility", "visible");
   await expect(door).toHaveCSS("opacity", "1", { timeout: 15_000 });
   await page.keyboard.press("e");
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
 });
 
 for (const width of [1280, 390, 320]) {
@@ -372,18 +372,24 @@ for (const width of [1280, 390, 320]) {
     }
 
     test("directly select a secondary bar stool, then use the counter", async ({ page }) => {
+      await page.clock.install();
       const world = await visit(page, [2.6, 0, -1.4]);
       const sit = world.getByRole("button", { name: "Sit" });
       await expect(sit).toHaveAttribute("data-target", "seat:bar-counter.stool-0");
       await expect(sit).toBeInViewport({ ratio: 1 });
       await activate(page, [3.332, 0.8, -2.35]);
       await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
-      await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > 3.31);
+      // Settle the seated camera within the prompt's seven seconds even on slow WebGL.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+      for (let frame = 0; frame < 12; frame++) await page.clock.fastForward(100);
+      expect(await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.x)).toBeGreaterThan(3.31);
+      expect(await page.evaluate(() => window.cafeCamera.rotation.y)).toBeLessThan(-1.12);
       const order = world.getByRole("button", { name: "Order" });
       await expect(order).toBeInViewport({ ratio: 1 });
-      // The prompt may fade while the seated camera swings around the stool.
-      await page.waitForFunction(() => window.cafeCamera.rotation.y < -1.12);
-      await activate(page, [3.332, 1.16, -3.58]);
+      await expect(order).toHaveCSS("opacity", "1");
+      if (touch) await order.tap();
+      else await order.click();
+      await page.clock.resume();
       await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
     });
 
