@@ -145,7 +145,7 @@ test("late live hits sound once and interleaved echoes cannot freeze the marker"
   expect(settled.notes).toHaveLength(6);
   first.bump();
   await frame(64);
-  expect(await frame(80)).toMatchObject({ ring: null, trail: false, grains: 0, notes: settled.notes });
+  expect(await frame(80)).toMatchObject({ ball: settled.ball, ring: null, trail: false, grains: 0, notes: settled.notes });
   expect(errors).toEqual([]);
 });
 

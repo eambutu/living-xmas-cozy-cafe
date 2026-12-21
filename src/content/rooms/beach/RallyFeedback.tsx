@@ -161,8 +161,6 @@ export function useRallyFeedback(
 
   function update(elapsed: number, camera: THREE.Camera, clockMatches: boolean) {
     if (!mesh.current || !ring.current || !ribbon.current || !burst.current) return;
-    // An event for another launch must not restart this snapshot's effects.
-    if (!clockMatches) elapsed = Math.max(0, (Date.now() - launchedAt) / 1000);
     const active = launchedAt > 0 && duration > 0.01;
     const flying = active && elapsed < (contact?.time ?? duration);
     const sandAge = elapsed - duration;

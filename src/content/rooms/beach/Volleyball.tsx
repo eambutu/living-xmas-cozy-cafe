@@ -357,12 +357,13 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   });
 
   useFrame(({ camera }, delta) => {
-    const elapsed = match?.ball && ball.launchedAt ? Math.max(0, (serverNow() - ball.launchedAt) / 1000) :
-      ball.launchedAt > 0
-        ? Math.max(0, (performance.now() - localLaunchRef.current.perfMs) / 1000)
-        : 0;
+    // An event can precede its snapshot. Render the ball and effects on one clock.
+    const clockMatches = !!match?.ball || localLaunchRef.current.launchedAt === ball.launchedAt;
+    const age = match?.ball ? serverNow() - ball.launchedAt :
+      clockMatches ? performance.now() - localLaunchRef.current.perfMs : Date.now() - ball.launchedAt;
+    const elapsed = ball.launchedAt > 0 ? Math.max(0, age / 1000) : 0;
     sampleBallPosition(ball, elapsed, livePos.current);
-    feedback.update(elapsed, camera, !!match?.ball || localLaunchRef.current.launchedAt === ball.launchedAt);
+    feedback.update(elapsed, camera, clockMatches);
     if (practice.receive(ball, elapsed, livePos.current, delta)) launch(true);
     if (paws.current) {
       const phase = (performance.now() - lastDive.current) / 420;
