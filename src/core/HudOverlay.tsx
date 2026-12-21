@@ -12,86 +12,23 @@ import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
-import { cafeStyles, useCafeStyle } from "@/sdk/style";
-import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
-import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
+import { MenuSwitch } from "./MenuSwitch";
+import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
 import { PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
-interface StyleControl {
-  override: number | null;
-  time: number | null;
-  select: (key: "style" | "time", value: number | null) => void;
-}
-
 const repo = "eambutu/living-xmas-cozy-cafe";
 const repoUrl = "https://github.com/" + repo;
 
-const presets = [6.5, 10, 13, 17.5, 19, 23];
-
-function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
-  // WorldProvider already refreshes the HUD every second.
-  const { serverNow } = useWorldContext();
-
-  return (
-    <div className="menu-row flex-wrap justify-between">
-      <div>
-        <label htmlFor="world-time">World time</label>
-        <span className="menu-note block tabular-nums" data-testid="world-time">{worldTimeLabel(time ?? worldHour(serverNow()))}</span>
-      </div>
-      <select
-        id="world-time"
-        className="text-xs"
-        value={time ?? "live"}
-        onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
-      >
-        <option value="live">Live (Chicago CT)</option>
-        {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
-        {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
-      </select>
-    </div>
-  );
-}
-
-function MenuSwitch({ label, note, checked, disabled, title, toggle }: {
-  label: string;
-  note: string;
-  checked: boolean;
-  disabled?: boolean;
-  title?: string;
-  toggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      title={title}
-      disabled={disabled}
-      onClick={toggle}
-      className="menu-row group justify-between"
-    >
-      <span className="text-left">
-        {label}
-        <span className="menu-note block">{note}</span>
-      </span>
-      <span className="w-12 shrink-0 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)] group-disabled:opacity-50">
-        <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
-      </span>
-    </button>
-  );
-}
-
-function RoomMenu({ override, time, select, spinning }: StyleControl & { spinning: boolean }) {
-  const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted, notifications } = useWorldContext();
+function RoomMenu({ spinning }: { spinning: boolean }) {
+  const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
   const [open, setOpen] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy");
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const style = useCafeStyle();
 
   useEffect(() => {
     if (!open) return;
@@ -199,32 +136,8 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
             trigger.current?.focus();
           }} />
           <div>
-            <MenuRule>Ambience</MenuRule>
-            <WorldTime time={time} select={select} />
-            <MenuSwitch
-              label="Cafe sound"
-              note="Notification chimes, effects and vinyl"
-              checked={!soundMuted}
-              title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
-              toggle={() => setSoundMuted(!soundMuted)}
-            />
-            <MusicVolumeSlider />
+            <MenuRule>Notifications</MenuRule>
             <MenuSwitch label="Browser Notifications" {...notifications} />
-            {activeRoom.slug === "tavern" && (
-              <label className="menu-row flex-wrap justify-between">
-                Cafe style
-                <select
-                  value={override ?? "auto"}
-                  onChange={(event) => select("style", event.target.value === "auto" ? null : Number(event.target.value))}
-                  className="flex-[1_1_210px] text-xs"
-                >
-                  <option value="auto">Auto (CT){override === null && " · " + cafeStyles.find((s) => s.id === style)?.label}</option>
-                  {cafeStyles.map(({ id, name }, i) => (
-                    <option key={id} value={i}>{name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
           </div>
           <div>
             <MenuRule>Controls</MenuRule>
@@ -305,7 +218,7 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={`${soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action} · ${percent}%`}
+        title={`${soundMuted ? "Enable Cafe sound in Your character to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
@@ -321,12 +234,12 @@ function NowPlaying() {
   );
 }
 
-export function HudOverlay(props: StyleControl) {
+export function HudOverlay() {
   const { selfPlayer } = useWorldContext();
-  return selfPlayer.name ? <GuestHud {...props} /> : <WelcomeCard />;
+  return selfPlayer.name ? <GuestHud /> : <WelcomeCard />;
 }
 
-function GuestHud(props: StyleControl) {
+function GuestHud() {
   const {
     activeRoom,
     recoveringServing,
@@ -409,7 +322,7 @@ function GuestHud(props: StyleControl) {
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
-        <RoomMenu {...props} spinning={spinning} />
+        <RoomMenu spinning={spinning} />
         <Participants
           compact={spinning}
           open={participantsOpen}

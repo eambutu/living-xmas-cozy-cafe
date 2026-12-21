@@ -3,6 +3,7 @@ import { MAX_NAME_LENGTH } from "../../../party/protocol";
 import { Canvas } from "@react-three/fiber";
 import { MenuAction, MenuSheet } from "@/sdk/Menu";
 import type { PlayerState } from "@/sdk/types";
+import { MenuSwitch } from "../MenuSwitch";
 import { useWorldContext } from "../WorldProvider";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
 import { CharacterModel } from "./CharacterModels";
@@ -52,7 +53,7 @@ const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avat
 });
 
 export function CharacterPicker({ compact }: { compact: boolean }) {
-  const { selfPlayer, updateProfile } = useWorldContext();
+  const { selfPlayer, updateProfile, soundMuted, setSoundMuted } = useWorldContext();
   const selected = resolveAvatar(selfPlayer.avatarId);
   const outfit = resolveOutfit(selected, selfPlayer.outfit);
   const [openedBy, setOpenedBy] = useState<"keyboard" | "pointer" | null>(null);
@@ -173,6 +174,13 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
               ))}
             </div>
           </fieldset>
+          <MenuSwitch
+            label="Cafe sound"
+            note="Notification chimes, effects and vinyl"
+            checked={!soundMuted}
+            title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
+            toggle={() => setSoundMuted(!soundMuted)}
+          />
         </MenuSheet>
       )}
     </div>

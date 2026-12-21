@@ -307,7 +307,7 @@ test("all nine gestures reach a second guest and their sounds respect distance a
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("emote:clap"));
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("emote:clap"));
 
-    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name: /change character/ }).click();
     await page.getByRole("switch", { name: "Notification chimes" }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("8");

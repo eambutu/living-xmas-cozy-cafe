@@ -111,10 +111,10 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await clickPoint(page, cocoaCabinet);
   await startRound("Cocoa Catch");
   await expect.poll(notes).toHaveLength(6);
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  await menu.click();
+  const profile = page.getByRole("button", { name: /change character/ });
+  await profile.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
-  await menu.click();
+  await profile.click();
   await advance(4);
   await hoverPoint(page, [1, 1.48, -5.38]);
   await primary.click();

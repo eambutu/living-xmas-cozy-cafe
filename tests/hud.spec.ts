@@ -72,11 +72,11 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   const readProfile = () => page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!));
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const panel = page.getByRole("region", { name: "Cafe menu" });
-  const chimes = panel.getByRole("switch", { name: "Notification chimes" });
+  const chimes = page.getByRole("switch", { name: "Notification chimes" });
   await page.goto("/?style=1");
   await expect(menu).toBeVisible();
   await expect(panel).toBeHidden();
-  await expect.poll(readProfile).toMatchObject({
+  await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({
     visitorId: expect.stringMatching(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/),
     color: expect.stringMatching(/^#[a-f0-9]{6}$/i),
     hatColor: expect.stringMatching(/^#[a-f0-9]{6}$/i),
@@ -86,6 +86,9 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   await page.getByRole("button", { name: /change character/ }).click();
   await page.getByLabel("Display name").fill("Maple");
   await page.getByRole("button", { name: "Snow Fox" }).click();
+  await expect(chimes).toBeChecked();
+  await chimes.click();
+  await expect(chimes).not.toBeChecked();
   await page.getByRole("button", { name: "Save" }).click();
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
@@ -96,9 +99,6 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   const rooms = panel.getByRole("navigation", { name: "Switch room" });
   await expect(rooms.getByRole("button", { name: "The Hearth & Mug Tavern" })).toHaveAttribute("aria-current", "location");
   await expect(rooms.getByRole("button", { name: "Backroom Arcade" })).toBeVisible();
-  await expect(chimes).toBeChecked();
-  await chimes.click();
-  await expect(chimes).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(menu).toBeFocused();
@@ -108,12 +108,13 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   await page.reload();
   await expect(page.getByRole("button", { name: /Rename Maple/ })).toBeVisible();
   await expect(page.locator('[data-avatar-id="snow-fox"]')).toHaveText("Maple", { timeout: 20_000 });
-  await menu.click();
+  await page.getByRole("button", { name: /change character/ }).click();
   await expect(chimes).not.toBeChecked();
   expect(await readProfile()).toEqual(saved);
-  await page.screenshot({ path: "smoke-screenshots/menu-desktop.png" });
   await chimes.click();
   await expect.poll(readProfile).toEqual({ ...saved, soundMuted: false });
+  await menu.click();
+  await page.screenshot({ path: "smoke-screenshots/menu-desktop.png" });
   // The open Controls list must leave chat clickable on short screens.
   await page.setViewportSize({ width: 1280, height: 640 });
   await page.getByLabel("Spatial chat").click();
@@ -171,7 +172,7 @@ async function checkSharedProfile(page: Page, port: number) {
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
   expect(await readProfile()).toEqual(saved);
-  await menu.click();
+  await page.getByRole("button", { name: /change character/ }).click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   await expect.poll(readProfile).toEqual({ ...saved, soundMuted: true });
 
@@ -182,7 +183,7 @@ async function checkSharedProfile(page: Page, port: number) {
   }, original);
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible();
-  await menu.click();
+  await page.getByRole("button", { name: /change character/ }).click();
   await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
   expect(await readProfile()).toEqual({ ...saved, soundMuted: true });
 }
@@ -375,6 +376,8 @@ test.describe("mobile HUD at 844×390", () => {
 });
 
 test("the house fonts load and the HUD sheets fit desktop and phones", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.goto("/?style=2");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const cafe = page.getByRole("region", { name: "Cafe menu" });
@@ -382,9 +385,10 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
   const character = page.getByRole("region", { name: "Your character" });
   await menu.click();
   await expect(cafe.getByRole("heading", { name: "Cafe menu" })).toHaveCSS("font-family", /Fraunces/);
-  for (const name of ["Cafe sound", "Browser Notifications"]) {
-    await expect(cafe.getByRole("switch", { name })).toHaveCSS("font-family", /DM Sans/);
-  }
+  await expect(cafe.getByRole("switch")).toHaveCount(1);
+  await expect(cafe.getByRole("switch", { name: "Browser Notifications" })).toHaveCSS("font-family", /DM Sans/);
+  await expect(cafe).not.toContainText(/World time|Cafe sound|Music volume|Cafe style/i);
+  await expect(cafe.getByRole("navigation", { name: "Switch room" })).toContainText("Rooms");
   await expect(cafe.locator("code")).toHaveCSS("font-family", /IBM Plex Mono/);
   const families = await page.evaluate(async () => {
     await document.fonts.ready;
@@ -410,7 +414,7 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
   }
 });
 
-test("music volume fits both menus and carries over an existing music-box level", async ({ page }) => {
+test("music volume fits the record player and carries over an existing music-box level", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.addInitScript(() => {
@@ -418,24 +422,18 @@ test("music volume fits both menus and carries over an existing music-box level"
   });
   await page.goto("/?interactable=record-player&style=2");
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  const cafe = page.getByRole("region", { name: "Cafe menu" });
   await player.getByRole("button", { name: "Play & Listen" }).click();
   await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
   for (const [width, height] of [[1280, 844], [390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
-    for (const sheet of [player, cafe]) {
-      if (sheet === cafe) await menu.click();
-      const slider = sheet.getByRole("slider", { name: "Music volume" });
-      await expect(slider).toHaveValue("58");
-      await expect(slider).toHaveAttribute("aria-valuetext", "58%");
-      await slider.scrollIntoViewIfNeeded();
-      await expect(slider).toBeInViewport({ ratio: 1 });
-      await slider.click({ trial: true });
-      expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-      if (sheet === cafe) await menu.click();
-    }
+    const slider = player.getByRole("slider", { name: "Music volume" });
+    await expect(slider).toHaveValue("58");
+    await expect(slider).toHaveAttribute("aria-valuetext", "58%");
+    await slider.scrollIntoViewIfNeeded();
+    await expect(slider).toBeInViewport({ ratio: 1 });
+    await slider.click({ trial: true });
+    expect(await player.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
 });
 

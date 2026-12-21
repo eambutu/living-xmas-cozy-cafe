@@ -116,8 +116,8 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect(putDown).toBeHidden();
     await expect.poll(async () => (await sounds()).slice(10)).toEqual(["tone", "tone", "tone"]);
 
-    const menu = page.getByRole("button", { name: "Menu", exact: true });
-    await menu.click();
+    const profile = page.getByRole("button", { name: /change character/ });
+    await profile.click();
     await page.getByRole("switch", { name: "Notification chimes" }).click();
     await page.reload({ waitUntil: "domcontentloaded" });
     // Wait for the live room and the projected shortcut after reloading.
