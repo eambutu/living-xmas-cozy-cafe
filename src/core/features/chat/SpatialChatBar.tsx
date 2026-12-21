@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from "react";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import styles from "../../HudOverlay.module.css";
-import { ChatField, ChatText, chatCommand } from "../../Mentions";
+import { ChatField, ChatText, chatCommand } from "./Mentions";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";

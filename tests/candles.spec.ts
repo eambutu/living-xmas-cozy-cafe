@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { changeCandles, initialCandles } from "../party/candles";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, connectToParty, haloOpacity, hoverPoint, observeWorld, waitForParty, watchRender } from "./world";
 
 test("concurrent candle actions preserve other wicks and only the holder can return or light", () => {

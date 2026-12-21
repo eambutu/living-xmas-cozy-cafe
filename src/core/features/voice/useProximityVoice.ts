@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ClientMessage, PlayerState, VoiceSignalPayload } from "../../../party/protocol";
+import type { ClientMessage, PlayerState, VoiceSignalPayload } from "../../../../party/protocol";
 import {
   VOICE_HEARING_RADIUS,
   avatarDistance,

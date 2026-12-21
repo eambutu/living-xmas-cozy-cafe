@@ -6,7 +6,7 @@ import {
   VOICE_MUTES_STORAGE_KEY,
   computeVoiceGain,
   toggleMutedVoiceId,
-} from "../src/core/voice/proximityVoice";
+} from "../src/core/features/voice/proximityVoice";
 
 test("voice spatial gain attenuates smoothly with distance and respects all mute flags", () => {
   expect(computeVoiceGain(0, false, false, false)).toBe(1);

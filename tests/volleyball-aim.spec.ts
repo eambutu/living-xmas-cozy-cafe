@@ -1,5 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { bumpFlight, contact } from "../party/volleyball";
 import {
   aimTarget, bumpDuration, canDive, contactHeight, NET_X, sameSideBumpTarget, shouldBumpSameSide,

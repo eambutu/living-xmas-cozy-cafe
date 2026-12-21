@@ -9,7 +9,7 @@ import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
 import type { RoomProp, Target } from "./interactions";
-import { propPresses } from "./useLookAround";
+import { propPresses } from "./features/presence/useLookAround";
 import styles from "./WorldTargets.module.css";
 
 // One shared, unlit decal. A narrow brass rim sits inside a soft falloff.

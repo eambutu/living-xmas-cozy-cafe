@@ -1,6 +1,6 @@
-import { guestName, isActivity, type Activity, type Vec3 } from "../../party/protocol";
-import { isAvatarId } from "./avatars/catalog";
-import { sanitizeOutfit, type Outfit } from "./avatars/outfits";
+import { guestName, isActivity, type Activity, type Vec3 } from "../../../../party/protocol";
+import { isAvatarId } from "../../avatars/catalog";
+import { sanitizeOutfit, type Outfit } from "../../avatars/outfits";
 
 export const RELOAD_SNAPSHOT_KEY = "cozy-cafe:reload-snapshot:v1";
 export const RELOAD_SNAPSHOT_TTL_MS = 60_000;

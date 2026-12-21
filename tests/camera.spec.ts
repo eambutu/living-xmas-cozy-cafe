@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { ALL_ROOMS } from "../src/generated-content";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, project } from "./world";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;

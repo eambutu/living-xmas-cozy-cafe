@@ -7,7 +7,7 @@ import { clampBearX } from "../src/content/rooms/beach/Practice";
 import { NET_X } from "../src/content/rooms/beach/aim";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { interactionTargets, orderCameraTarget, portalAccess } from "../src/core/interactions";
-import { servingTargets } from "../src/core/servingTargets";
+import { servingTargets } from "../src/core/features/servings/servingTargets";
 import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, floorRoute, followRoute, interactablesFor, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
 import type { InteractableDefinition, PlayerState, Vec3 } from "../src/sdk/types";
 

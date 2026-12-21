@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import { getPartyHost, useRoomTransport } from "../../transport/RoomTransportContext";
-import { useDirectory } from "../../useDirectory";
+import { useDirectory } from "./useDirectory";
 import { useNotifications } from "../notifications/NotificationsProvider";
 
 export interface DirectoryContextValue {

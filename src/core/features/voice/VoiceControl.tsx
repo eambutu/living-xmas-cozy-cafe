@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet, MenuTabs } from "@/sdk/Menu";
-import { hudPill, hudPillAction } from "./hudStyles";
-import { useWorldContext } from "./WorldProvider";
+import { hudPill, hudPillAction } from "../../hudStyles";
+import { useNotifications } from "../notifications/NotificationsProvider";
+import { useVoice } from "./VoiceProvider";
 
 export function VoiceControl() {
-  const { voice, soundMuted } = useWorldContext();
+  const voice = useVoice();
+  const { soundMuted } = useNotifications();
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);

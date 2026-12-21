@@ -3,7 +3,7 @@ import { openRooms } from "./world";
 import type { Scene } from "three";
 import type { ClientMessage, Vec3 } from "../party/protocol";
 import { ALL_ROOMS } from "../src/generated-content";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import type { RoomDefinition } from "../src/sdk/types";
 
 interface Frame {

@@ -4,7 +4,7 @@ import React from "react";
 import { RecordPlayerAudio } from "@/sdk/vinyl/player";
 import { GuestGuide } from "../GuestGuide";
 import styles from "../HudOverlay.module.css";
-import { hudMenuOpen } from "../PlayerActions";
+import { hudMenuOpen } from "../features/movement/PlayerActions";
 import { WelcomeCard } from "../WelcomeCard";
 import { useFollow } from "../features/follow/FollowProvider";
 import { useNotifications } from "../features/notifications/NotificationsProvider";

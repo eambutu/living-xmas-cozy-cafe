@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Mesh, MeshBasicMaterial } from "three";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
 import { pauseBeforeWalking, observeWorld, project } from "./world";
 

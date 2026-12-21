@@ -1,7 +1,7 @@
 import type { Settings } from "../../party/servings";
-import { servingTargets, type ServingTarget } from "./servingTargets";
+import { servingTargets, type ServingTarget } from "./features/servings/servingTargets";
 import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Station, Vec3 } from "@/sdk/types";
-import { candleTargets, type CandleTarget } from "./candleTargets";
+import { candleTargets, type CandleTarget } from "./features/tavern-props/candleTargets";
 import type { CandleState } from "../../party/candles";
 import { toWorld, doorwayApproach, SEAT_REACH, type Floor } from "./floor";
 export interface RoomProp {

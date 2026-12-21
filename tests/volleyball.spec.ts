@@ -10,7 +10,7 @@ import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records"
 import { INITIAL_BALL, launchBall } from "../src/content/rooms/beach/ball";
 import { shouldBumpSameSide } from "../src/content/rooms/beach/aim";
 import { Vector3 } from "three";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
 function guest(id: string, side: Side) {

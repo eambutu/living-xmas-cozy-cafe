@@ -1,25 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import type { PortalDefinition, Seat, Vec3 } from "@/sdk/types";
+import type { Seat, Vec3 } from "@/sdk/types";
 import { onBeachCourt } from "@/sdk/beachCourt";
-import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldProvider";
 import {
-  canStand, doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute,
-  MAX_FRAME, MAX_STEP, MOVE_SPEED, type Floor,
+  followRoute, guestRoute,
+  MAX_FRAME, MAX_STEP, MOVE_SPEED,
 } from "./floor";
-import { advanceStride, isSkating } from "./stride";
+import { isSkating } from "./stride";
 import { orderCameraTarget } from "./interactions";
-import { useLookAround } from "./useLookAround";
+import { useLookAround } from "./features/presence/useLookAround";
 import { hudParchment } from "./hudStyles";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
+import { WalkDestinationMarker } from "./features/movement/WalkDestinationMarker";
+import { useTapToWalk } from "./features/movement/useTapToWalk";
+import { useKeyboardWalk } from "./features/movement/useKeyboardWalk";
+import { useFollowStep } from "./features/follow/useFollowStep";
 
 const SEATED_PITCH = -0.46;
-const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
 function seatFocus(seat: Seat): Vec3 {
   return seat.lookTarget ?? [
@@ -29,73 +31,6 @@ function seatFocus(seat: Seat): Vec3 {
   ];
 }
 
-function paintDestinationMarker() {
-  return paint(256, 256, (ctx) => {
-    const glow = ctx.createRadialGradient(128, 128, 0, 128, 128, 124);
-    glow.addColorStop(0, "#fff5d6");
-    glow.addColorStop(0.15, "#ffdb80");
-    glow.addColorStop(0.19, "#65351599");
-    glow.addColorStop(0.56, "#65351555");
-    glow.addColorStop(0.62, "#653515cc");
-    glow.addColorStop(0.65, "#ffdb80");
-    glow.addColorStop(0.7, "#fff2c6");
-    glow.addColorStop(0.75, "#ffdb80");
-    glow.addColorStop(0.78, "#653515cc");
-    glow.addColorStop(0.84, "#ffad3c33");
-    glow.addColorStop(1, "#ffad3c00");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 256, 256);
-  });
-}
-
-function WalkDestinationMarker() {
-  const { autoWalk } = useWorldContext();
-  const texture = usePainting(paintDestinationMarker);
-  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
-  const meshRef = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>(null);
-
-  useFrame(({ clock }, delta) => {
-    const mesh = meshRef.current;
-    if (!mesh) return;
-    const trip = autoWalk.current;
-    const dest = trip && "destination" in trip ? trip.destination : null;
-    if (dest) mesh.position.set(dest[0], dest[1] + 0.035, dest[2]);
-    const target = dest ? 0.9 : 0;
-    const next = THREE.MathUtils.damp(mesh.material.opacity, target, 18, delta);
-    const level = reducedMotion.matches || Math.abs(next - target) < 0.01 ? target : next;
-    mesh.visible = level > 0.005;
-    mesh.material.opacity = level;
-    if (mesh.visible) {
-      const pulse = dest && !reducedMotion.matches ? 1 + 0.055 * Math.sin(clock.elapsedTime * 5) : 1;
-      const scale = 0.96 * (0.85 + 0.15 * (level / 0.9)) * pulse;
-      mesh.scale.set(scale, scale, 1);
-    }
-  });
-
-  return (
-    <mesh
-      ref={meshRef}
-      name="walk-destination"
-      visible={false}
-      rotation={[-Math.PI / 2, 0, 0]}
-      raycast={() => null}
-    >
-      <planeGeometry />
-      <meshBasicMaterial map={texture} transparent opacity={0} depthWrite={false} toneMapped={false} />
-    </mesh>
-  );
-}
-
-function isSolidHit(object: THREE.Object3D) {
-  if (!(object as THREE.Mesh).isMesh) return false;
-  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
-    if (!current.visible) return false;
-  }
-  const material = (object as THREE.Mesh).material;
-  const solid = (item: THREE.Material) => item.visible && item.depthWrite && (!item.transparent || item.opacity > 0.25);
-  return Array.isArray(material) ? material.some(solid) : !!material && solid(material);
-}
-
 export function LocalPlayerController() {
   const {
     activeRoom, rooms, floor, localPlayer, selfPlayer, walkInput, moveLocalPlayer, lookAround, sit, stand, standForFollow,
@@ -103,24 +38,8 @@ export function LocalPlayerController() {
     activeInteractableSlug, activePortalPrompt, nearestInteractable, panelOnLeft, autoWalk, targets, interact, walkToFloor, players,
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
-  const { camera, gl, scene, size } = useThree();
-  const raycaster = useMemo(() => new THREE.Raycaster(), []);
-  const pointerNdc = useMemo(() => new THREE.Vector2(), []);
-  const keys = useMemo(() => new Map<string, number>(), []);
-  const pendingStride = useRef(0);
-  const skipMovement = useRef(false);
-  const velocity = useMemo(() => new THREE.Vector2(), []);
+  const { camera, size } = useThree();
   const wasWalking = useRef(false);
-  const follow = useRef<{
-    guestId: string;
-    roomSlug: string;
-    route?: Vec3[];
-    floor?: Floor;
-    seatId?: string;
-    portal?: PortalDefinition;
-    replanAt: number;
-    seatCheckAt: number;
-  } | null>(null);
   const camTarget = useMemo(() => new THREE.Vector3(), []);
   const pivot = useMemo(() => new THREE.Vector3(), []);
   const firstFrame = useRef(true);
@@ -131,117 +50,47 @@ export function LocalPlayerController() {
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const pauseGuestTravel = paused && (activeInteractableSlug !== "idea-intake" || !!activePortalPrompt);
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
   const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
-  const [walkHint, setWalkHint] = useState<Vec3 | null>(null);
-  useEffect(() => {
-    if (!walkHint) return;
-    const dismiss = () => setWalkHint(null);
-    const timeout = window.setTimeout(dismiss, 2200);
-    window.addEventListener("pointerdown", dismiss, true);
-    window.addEventListener("keydown", dismiss, true);
-    return () => {
-      window.clearTimeout(timeout);
-      window.removeEventListener("pointerdown", dismiss, true);
-      window.removeEventListener("keydown", dismiss, true);
-    };
-  }, [walkHint]);
-  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
-    floorSpot(event) {
-      if (localPlayer.current.seatId) return;
-      const rect = gl.domElement.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      pointerNdc.set(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      raycaster.setFromCamera(pointerNdc, camera);
-      const floorY = activeRoom.spawnPosition[1];
-      const hit = raycaster.intersectObjects(scene.children, true).find((item) => isSolidHit(item.object));
-      if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return;
-      const spot: Vec3 = [hit.point.x, floorY, hit.point.z];
-      if (canStand(spot, floor)) return spot;
-    },
-    onHint: setWalkHint,
-    onWalk: walkToFloor,
-    onRecenter() {
-      if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;
-    },
-  });
   const previousSeat = useRef(seat);
 
-  useEffect(() => {
-    if (!paused && !selfPlayer.seatId) return;
-    if (selfPlayer.seatId || pauseGuestTravel || !autoWalk.current || !("playerId" in autoWalk.current)) autoWalk.current = null;
-    keys.clear();
-    pendingStride.current = 0;
-    velocity.set(0, 0);
-    walkInput.current.x = 0;
-    walkInput.current.z = 0;
-  }, [paused, pauseGuestTravel, selfPlayer.seatId, autoWalk, keys, velocity, walkInput]);
+  const { walkHint, floorSpot, onHint, onWalk, onRecenter } = useTapToWalk({
+    activeRoom,
+    floor,
+    localPlayer,
+    autoWalk,
+    walkToFloor,
+  });
 
-  useEffect(() => {
-    const stop = () => {
-      autoWalk.current = null;
-      keys.clear();
-      pendingStride.current = 0;
-      velocity.set(0, 0);
-      walkInput.current.x = 0;
-      walkInput.current.z = 0;
-    };
+  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
+    floorSpot,
+    onHint,
+    onWalk,
+    onRecenter,
+  });
 
-    const onVisibilityChange = () => {
-      skipMovement.current = true;
-      if (document.hidden) stop();
-    };
+  const { resetFollow, hasFollowRoute, stepFollow } = useFollowStep({
+    activeRoom,
+    rooms,
+    floor,
+    players,
+    sit,
+    standForFollow,
+    followRoom,
+    moveLocalPlayer,
+  });
 
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        autoWalk.current = null;
-        follow.current = null;
-        stopFollowing();
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (pausedRef.current || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
-      // Arrow keys belong to a focused style slider. WASD still walks.
-      if (e.target instanceof HTMLInputElement && e.target.type === "range") {
-        if (e.key.startsWith("Arrow")) return;
-      } else if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return;
-      const key = e.key.toLowerCase();
-      if (!DIRECTIONS.has(key)) return;
-      e.preventDefault();
-      cancelTransition(true);
-      autoWalk.current = null;
-      follow.current = null;
-      stopFollowing();
-      if (localPlayer.current.seatId) stand();
-      pendingStride.current = 0;
-      keys.set(key, performance.now());
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (keys.delete(e.key.toLowerCase())) pendingStride.current = 0;
-    };
-    const onFocus = (e: FocusEvent) => {
-      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) stop();
-    };
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("keydown", onEscape, true);
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", stop);
-    window.addEventListener("focusin", onFocus);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("keydown", onEscape, true);
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", stop);
-      window.removeEventListener("focusin", onFocus);
-    };
-  }, [keys, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
+  const { pendingStride, skipMovement, velocity, readInput, stepManualWalk } = useKeyboardWalk({
+    paused,
+    pauseGuestTravel,
+    seated: !!selfPlayer.seatId,
+    localPlayer,
+    walkInput,
+    autoWalk,
+    stand,
+    cancelTransition,
+    stopFollowing,
+    onCancelFollow: resetFollow,
+  });
 
   function advance(route: Vec3[], dt: number) {
     const { position } = localPlayer.current;
@@ -263,16 +112,7 @@ export function LocalPlayerController() {
   }
 
   useFrame((_, delta) => {
-    const direction = (before = Infinity, stick = walkInput.current) => {
-      const held = (key: string) => (keys.get(key) ?? Infinity) < before;
-      let { x, z } = stick;
-      if (held("w") || held("arrowup")) z -= 1;
-      if (held("s") || held("arrowdown")) z += 1;
-      if (held("a") || held("arrowleft")) x -= 1;
-      if (held("d") || held("arrowright")) x += 1;
-      return { x, z };
-    };
-    const input = direction();
+    const input = readInput();
     const { x: dx, z: dz } = input;
 
     const player = localPlayer.current;
@@ -288,25 +128,25 @@ export function LocalPlayerController() {
       if (autoWalk.current && "playerId" in autoWalk.current) cancelTransition();
       autoWalk.current = null;
       if (steering) {
-        follow.current = null;
+        resetFollow();
         stopFollowing();
       }
     }
     const trip = autoWalk.current;
-    const tripTime = trip ? Math.min(dt, (performance.now() - trip.startedAt) / 1000) : 0;
+    const now = performance.now();
+    const tripTime = trip ? Math.min(dt, (now - trip.startedAt) / 1000) : 0;
     if (trip && followingGuest) {
-      follow.current = null;
+      resetFollow();
       stopFollowing();
     }
     const followingActive = !!(followingGuest && !pauseGuestTravel && !trip);
-    if (!followingActive) follow.current = null;
+    if (!followingActive) resetFollow();
     const crossing = driveTransition(steering || pauseGuestTravel, dt);
     if (crossing) {
       velocity.set(0, 0);
       wasWalking.current = true;
     } else if (trip && "playerId" in trip) {
       velocity.set(0, 0);
-      const now = performance.now();
       const target = Object.hasOwn(players, trip.playerId) ? players[trip.playerId] : undefined;
       // A cross-room trip waits for the destination's welcome snapshot.
       // Keeping it on autoWalk lets manual steering cancel even this wait.
@@ -364,212 +204,12 @@ export function LocalPlayerController() {
       }
     } else if (followingActive && followingGuest) {
       velocity.set(0, 0);
-      const now = performance.now();
-      if (!follow.current || follow.current.guestId !== followingGuest.id || follow.current.roomSlug !== activeRoom.slug) {
-        follow.current = { guestId: followingGuest.id, roomSlug: activeRoom.slug, replanAt: 0, seatCheckAt: 0 };
-      }
-      const state = follow.current;
-      if (followingGuest.roomSlug !== activeRoom.slug) {
-        if (player.seatId) {
-          standForFollow();
-        } else if (rooms.some((r) => r.slug === followingGuest.roomSlug)) {
-          const portal = activeRoom.portals?.find((p) => p.targetRoomSlug === followingGuest.roomSlug);
-          if (portal) {
-            const dist = Math.hypot(player.position[0] - portal.position[0], player.position[2] - portal.position[2]);
-            if (dist <= 2.8 && doorwayApproach(player.position, portal, floor)) {
-              state.route = undefined;
-              state.portal = undefined;
-              if (!followRoom(followingGuest.roomSlug, portal)) followRoom(followingGuest.roomSlug);
-            } else {
-              if (state.portal !== portal || state.floor !== floor || (!state.route?.length && now >= state.replanAt)) {
-                state.portal = portal;
-                state.floor = floor;
-                state.replanAt = now + 500;
-                state.route = portalRoute(player.position, portal, floor) ?? undefined;
-                if (!state.route) {
-                  state.portal = undefined;
-                  followRoom(followingGuest.roomSlug);
-                }
-              }
-              if (state.route?.length) {
-                advance(state.route, dt);
-              } else if (state.route) {
-                state.route = undefined;
-                state.portal = undefined;
-                if (!followRoom(followingGuest.roomSlug, portal)) followRoom(followingGuest.roomSlug);
-              }
-            }
-          } else {
-            followRoom(followingGuest.roomSlug);
-          }
-        }
-      } else {
-        state.portal = undefined;
-        const target = Object.hasOwn(players, followingGuest.playerId) ? players[followingGuest.playerId] : undefined;
-        if (target) {
-          let standNearTarget = true;
-          if (target.seatId) {
-            const distToTarget = Math.hypot(player.position[0] - target.position[0], player.position[2] - target.position[2]);
-            if (player.seatId && distToTarget <= 3.6) {
-              state.route = undefined;
-              state.seatId = undefined;
-              standNearTarget = false;
-            } else {
-              const plannedSeat = state.seatId ? floor.seats.find((s) => s.id === state.seatId) : undefined;
-              let plannedTaken = false;
-              if (plannedSeat) {
-                for (const id in players) {
-                  if (players[id]?.seatId === plannedSeat.id) {
-                    plannedTaken = true;
-                    break;
-                  }
-                }
-              }
-              const plannedValid = !!(
-                plannedSeat &&
-                !plannedTaken &&
-                state.floor === floor &&
-                Math.hypot(plannedSeat.x - target.position[0], plannedSeat.z - target.position[2]) <= 3.6
-              );
-              if (plannedValid && plannedSeat) {
-                standNearTarget = false;
-                if (!state.route?.length) {
-                  sit(plannedSeat);
-                  state.route = undefined;
-                  state.seatId = undefined;
-                  wasWalking.current = false;
-                } else {
-                  advance(state.route, dt);
-                }
-              } else if (now >= state.seatCheckAt) {
-                if (player.seatId) {
-                  standForFollow();
-                  standNearTarget = false;
-                } else {
-                  state.seatCheckAt = now + 450;
-                  const occupied = new Set<string>();
-                  for (const id in players) {
-                    const taken = players[id]?.seatId;
-                    if (taken) occupied.add(taken);
-                  }
-                  const candidates = nearbySeats(target.position, floor, occupied, 3.2);
-                  let chosen: { seat: Seat; route: Vec3[] } | undefined;
-                  for (const candidate of candidates) {
-                    const route = seatRoute(player.position, candidate, floor);
-                    if (route) {
-                      chosen = { seat: candidate, route };
-                      break;
-                    }
-                  }
-                  if (chosen) {
-                    standNearTarget = false;
-                    state.seatId = chosen.seat.id;
-                    state.route = chosen.route;
-                    state.floor = floor;
-                    if (!chosen.route.length) {
-                      sit(chosen.seat);
-                      state.route = undefined;
-                      state.seatId = undefined;
-                      wasWalking.current = false;
-                    } else {
-                      advance(chosen.route, dt);
-                    }
-                  } else {
-                    state.seatId = undefined;
-                  }
-                }
-              } else if (state.seatId) {
-                state.seatId = undefined;
-              }
-            }
-          } else {
-            state.seatId = undefined;
-          }
-
-          if (standNearTarget) {
-            if (player.seatId) {
-              standForFollow();
-              state.route = undefined;
-              state.replanAt = 0;
-            } else {
-              const [tx, , tz] = target.position;
-              const currentDist = Math.hypot(tx - player.position[0], tz - player.position[2]);
-              if (state.route?.length) {
-                const end = state.route[0];
-                const endDist = Math.hypot(tx - end[0], tz - end[2]);
-                if (state.floor !== floor || ((endDist > 1.75 || endDist < 0.9) && now >= state.replanAt)) {
-                  state.replanAt = now + 350;
-                  const others = Object.values(players).filter((p) => p.id !== player.id).map((p) => p.position);
-                  state.route = guestRoute(player.position, target.position, others, floor) ?? undefined;
-                  state.floor = floor;
-                }
-                if (state.route?.length) {
-                  advance(state.route, dt);
-                } else {
-                  moveLocalPlayer(player.position, Math.atan2(tx - player.position[0], tz - player.position[2]), null);
-                  wasWalking.current = false;
-                }
-              } else if ((currentDist > 1.65 || currentDist < 0.9) && now >= state.replanAt) {
-                state.replanAt = now + 350;
-                const others = Object.values(players).filter((p) => p.id !== player.id).map((p) => p.position);
-                state.route = guestRoute(player.position, target.position, others, floor) ?? undefined;
-                state.floor = floor;
-                if (state.route?.length) {
-                  advance(state.route, dt);
-                }
-              } else if (wasWalking.current) {
-                moveLocalPlayer(player.position, Math.atan2(tx - player.position[0], tz - player.position[2]), null);
-                wasWalking.current = false;
-              }
-            }
-          }
-        }
-      }
+      stepFollow(followingGuest, player, dt, now, advance, wasWalking);
     } else if (paused || player.seatId) {
       velocity.set(0, 0);
       if (!paused && steering) stand();
     } else {
-      // Only credit time after the thumb left the dead zone or a key went down.
-      const stick = walkInput.current;
-      const usingStick = !!(stick.x || stick.z);
-      const keyboardOnly = keys.size && !usingStick;
-      const now = performance.now();
-      const startedAt = usingStick ? stick.startedAt : keys.size ? Math.min(...keys.values()) : undefined;
-      const elapsed = startedAt === undefined ? dt : (now - startedAt) / 1000;
-      // Start with one short stride so a tap off a mat stays controllable.
-      // dt is already capped. The deferred time belongs to the previous frame.
-      const budget = Math.min(dt + pendingStride.current, elapsed);
-      const duration = keyboardOnly && !velocity.lengthSq() ? Math.min(MAX_STEP, budget) : budget;
-      pendingStride.current = budget - duration;
-
-      const advance = (seconds: number, leg = input) => {
-        nextPosition = advanceStride(nextPosition, velocity, leg, seconds, player.gait, floor);
-      };
-
-      if (usingStick && stick.legs?.length) {
-        // A turn ends the previous deflection; don't apply it retroactively.
-        let cursor = now - duration * 1000;
-        for (const leg of stick.legs) {
-          if (leg.until <= cursor) continue;
-          advance((leg.until - cursor) / 1000, direction(leg.until, leg));
-          cursor = leg.until;
-        }
-        stick.legs.length = 0;
-        advance((now - cursor) / 1000);
-      } else if (keyboardOnly && keys.size > 1) {
-        // Held keys are in press order. Integrate each leg up to (not through)
-        // the next press, including any time deferred by the short first step.
-        let cursor = now - budget * 1000;
-        const end = cursor + duration * 1000;
-        for (const pressedAt of keys.values()) {
-          if (pressedAt <= cursor || pressedAt >= end) continue;
-          advance((pressedAt - cursor) / 1000, direction(pressedAt));
-          cursor = pressedAt;
-        }
-        advance((end - cursor) / 1000, direction(end));
-      } else {
-        advance(duration);
-      }
+      nextPosition = stepManualWalk(dt, now, player, floor, input);
     }
 
     const moved = nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2];
@@ -621,7 +261,7 @@ export function LocalPlayerController() {
     const projectionX = camera.projectionMatrix.elements[0] / camera.zoom;
     const projectionY = camera.projectionMatrix.elements[5] / camera.zoom;
     firstFrame.current = false;
-    if (crossing || trip || (followingActive && follow.current?.route?.length) || steering || (counter && !showPickup) || paused || seat !== previousSeat.current) resetLook();
+    if (crossing || trip || (followingActive && hasFollowRoute()) || steering || (counter && !showPickup) || paused || seat !== previousSeat.current) resetLook();
     previousSeat.current = seat;
     const baseYaw = station?.viewAngle ?? seat?.viewAngle ?? 0;
     const yaw = THREE.MathUtils.clamp(baseYaw - look.x * 0.56, -1.15, 1.15);

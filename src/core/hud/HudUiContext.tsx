@@ -4,7 +4,7 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useStat
 import { flushSync } from "react-dom";
 import type { InteractableDefinition } from "@/sdk/types";
 import { useVinyl } from "@/sdk/vinyl/player";
-import { useLiveVersion } from "../useLiveVersion";
+import { useLiveVersion } from "../features/live-update/useLiveVersion";
 import { useDirectoryStore } from "../features/directory/DirectoryProvider";
 import { useInteractions } from "../features/interactions/InteractionsProvider";
 import { useRoomTransport } from "../transport/RoomTransportContext";

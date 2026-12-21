@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
-import { TapButton } from "./TapButton";
-import { Sticker } from "./Sticker";
-import { StickerPicker } from "./StickerPicker";
-import { Portrait } from "./avatars/CharacterPicker";
-import { resolveAvatar } from "./avatars/catalog";
-import { hudPill, hudPillAction } from "./hudStyles";
-import { useRoomTransport } from "./transport/RoomTransportContext";
-import { useDirectoryStore, type DirectoryContextValue } from "./features/directory/DirectoryProvider";
-import { useFollow } from "./features/follow/FollowProvider";
-import { useWorldContext } from "./WorldProvider";
-import { useMovement } from "./features/movement/MovementProvider";
-import { usePresence } from "./features/presence/PresenceProvider";
+import { TapButton } from "../../TapButton";
+import { Sticker } from "../stickers/Sticker";
+import { StickerPicker } from "../stickers/StickerPicker";
+import { Portrait } from "../../avatars/CharacterPicker";
+import { resolveAvatar } from "../../avatars/catalog";
+import { hudPill, hudPillAction } from "../../hudStyles";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useDirectoryStore, type DirectoryContextValue } from "./DirectoryProvider";
+import { useFollow } from "../follow/FollowProvider";
+import { useVoice } from "../voice/VoiceProvider";
+import { useMovement } from "../movement/MovementProvider";
+import { usePresence } from "../presence/PresenceProvider";
 
 type Guest = DirectoryContextValue["directory"]["guests"][number];
 
@@ -89,7 +89,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
   const { roomSlug, rooms, connected } = useRoomTransport();
   const { locateGuest } = useMovement();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
-  const { voice } = useWorldContext();
+  const voice = useVoice();
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const peer = directory.guests.find((guest) => guest.id === thread);

@@ -4,7 +4,7 @@ import { unstable_dev } from "wrangler";
 import { DISCO_LEAD_MS, musicBoxIds, type ServerMessage } from "../party/protocol";
 import { needsBeatSync, TRACKS } from "../src/sdk/vinyl/audio";
 import { EmoteMotion } from "../src/core/avatars/emotes";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { audioBeat, discoBeat, discoSong, onDanceFloor } from "../src/sdk/vinyl/disco";
 import { connectToParty, observeWorld, openRooms, waitForParty } from "./world";
 

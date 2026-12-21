@@ -6,7 +6,7 @@ import { discoSong } from "@/sdk/vinyl/disco";
 import {
   VinylContext, useTurntable, type ListeningPrefs, type YouTubeStop,
 } from "@/sdk/vinyl/player";
-import { useWorldContext } from "./WorldProvider";
+import { useWorldContext } from "../../WorldProvider";
 
 const preferenceKey = "cozy-cafe:vinyl:v1";
 const volumeKey = "cozy-cafe:music-volume";

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from "react";
 import { useWorldContext } from "@/core/WorldContext";
 import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "./beachCourt";
-import type { CourtSound } from "@/core/soundEffects";
+import type { CourtSound } from "@/core/features/notifications/soundEffects";
 import type {
   InteractableDefinition,
   RoomDefinition,

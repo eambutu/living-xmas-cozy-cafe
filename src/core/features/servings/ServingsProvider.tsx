@@ -12,8 +12,8 @@ import type { Vec3 } from "../../../../party/protocol";
 import { sharedCounter, type Settings, type Transfer } from "../../../../party/servings";
 import type { Consumable } from "@/sdk/types";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
-import { useServings } from "../../useServings";
-import { guestDistance } from "../../useTavernAudio";
+import { useServings } from "./useServings";
+import { guestDistance } from "../notifications/useTavernAudio";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
 

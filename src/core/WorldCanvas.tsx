@@ -13,7 +13,7 @@ import { LocalPlayerController } from "./LocalPlayerController";
 import { directionalShadows } from "@/sdk/style";
 import { atmosphere, WorldClockContext, worldHour } from "@/sdk/worldClock";
 import { WorldTargets } from "./WorldTargets";
-import type { ServingTarget } from "./servingTargets";
+import type { ServingTarget } from "./features/servings/servingTargets";
 import type { Target } from "./interactions";
 
 function PortalMarker({ targetExists }: { targetExists: boolean }) {

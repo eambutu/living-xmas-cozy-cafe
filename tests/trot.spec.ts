@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pauseBeforeWalking } from "./world";
 import type { Scene } from "three";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 
 declare global {
   interface Window {

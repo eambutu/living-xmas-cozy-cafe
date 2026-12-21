@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ClientMessage, Order, PlayerState, Vec3 } from "../party/protocol";
 import { beginHandoff, initialSettings, leaveOrder, prepTime, transfer, traySlots } from "../party/servings";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, haloOpacity, observeWorld, project, watchRender, openRooms } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;
