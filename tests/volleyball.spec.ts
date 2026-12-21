@@ -413,6 +413,9 @@ test("solo doubles: a spectator sees the same plushies, rally, win and disconnec
     const other = await context.newPage();
     const spectator = await visit(other, worker.port, true);
     await expect(spectator).toContainText("West serve: Pip");
+    await clickPoint(other, [-0.82, 1.4, -5]);
+    await expect(spectator).toContainText("Match in progress");
+    await spectator.getByRole("button", { name: "Close" }).click();
     for (const view of [page, other]) {
       await view.waitForFunction(() => ["bear:west:1", "bear:east:0", "bear:east:1"]
         .every(id => window.cafeScene.getObjectByName(id)));
