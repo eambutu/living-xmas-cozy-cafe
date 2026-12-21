@@ -83,7 +83,7 @@ export function useRallyFeedback(
   const { playCourtSound } = useCozySfx();
   const reduced = useRef(false);
   const flexed = useRef(false);
-  const sounded = useRef({ launch: 0, landed: false });
+  const sounded = useRef<{ launch: number; hit: boolean; sand: boolean }[]>([]);
   const scratch = useMemo(() => ({
     tangent: new THREE.Vector3(), eye: new THREE.Vector3(), grain: new THREE.Matrix4(),
   }), []);
@@ -154,18 +154,24 @@ export function useRallyFeedback(
     const impactAge = flying ? elapsed : sandAge;
     const animate = active && !reduced.current;
 
-    // Optimistic local state and the server echo describe the same contact.
-    if (active && clockMatches && impactAge < 0.35 && sounded.current.launch !== launchedAt) {
-      sounded.current.launch = launchedAt;
-      sounded.current.landed = false;
-      if (flying) {
+    // Another guest's hit can render between an optimistic return and its echo.
+    if (active && clockMatches && impactAge < 0.35) {
+      const recent = sounded.current;
+      let cues = recent.find(item => item.launch === launchedAt);
+      if (!cues) {
+        cues = { launch: launchedAt, hit: false, sand: false };
+        if (recent.length === 8) recent.shift();
+        recent.push(cues);
+      }
+      if (flying && !cues.hit) {
+        cues.hit = true;
         playCourtSound(hit, 0.9 + power * 0.3);
         if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
       }
-    }
-    if (active && clockMatches && !flying && sandAge < 0.35 && !sounded.current.landed) {
-      sounded.current.landed = true;
-      playCourtSound("sand", 0.85 + power * 0.25);
+      if (!flying && !cues.sand) {
+        cues.sand = true;
+        playCourtSound("sand", 0.85 + power * 0.25);
+      }
     }
 
     ring.current.visible = flying;

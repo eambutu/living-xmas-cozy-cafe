@@ -55,8 +55,8 @@ async function court(page: Page, muted = false) {
       };
     });
   };
-  async function launch(rally: number, hit?: string) {
-    const launchedAt = await page.evaluate(() => Date.now());
+  async function launch(rally: number, hit?: string, age = 0) {
+    const launchedAt = await page.evaluate(() => Date.now()) - age;
     const value = {
       origin: [-2, 1.05, 0], target: [4, 0.24, 0], velocity: [4, 5.76, 0],
       launchedAt, flightDuration: 1.5, lastSide: "east", rally, hit,
@@ -67,9 +67,12 @@ async function court(page: Page, muted = false) {
     echo();
     await expect.poll(async () => {
       const state = await frame(16);
-      return state.ball[0] < -1 ? state.ring : null;
+      return Math.abs(state.ball[0] - (-2 + age * 0.004)) < 1 ? state.ring : null;
     }).toEqual([4, 0.032, 0]);
-    return echo;
+    const bump = () => room.send(JSON.stringify({
+      type: "ns_event", namespace: "beach", event: "bump", payload: value, senderId: "jun",
+    }));
+    return { echo, bump };
   }
   return { errors, writes, launch, frame };
 }
@@ -78,7 +81,7 @@ test("shared flight predicts first contact, flexes the net and settles without a
   const { errors, writes, launch, frame } = await court(page);
   const idle = await frame(32);
   expect(idle.ring).toBeNull();
-  const echo = await launch(5, "spike");
+  const { echo } = await launch(5, "spike");
   const start = await frame(48);
   expect(start.grains).toBe(16);
   expect(start.scale).not.toBe(1);
@@ -110,6 +113,28 @@ test("shared flight predicts first contact, flexes the net and settles without a
   expect(set.notes).toHaveLength(8);
   expect(new Set([set.notes[0], ...set.notes.slice(4, 7)]).size).toBe(4);
   expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("late live hits sound once and interleaved echoes cannot freeze the marker", async ({ page }) => {
+  const { errors, launch, frame } = await court(page);
+  const first = await launch(5, "spike", 500);
+  expect((await frame(32)).notes).toEqual([]);
+  first.bump();
+  await expect.poll(async () => (await frame(16)).notes).toHaveLength(4);
+  await frame(300);
+  const second = await launch(6, "set");
+  await expect.poll(async () => (await frame(16)).notes).toHaveLength(6);
+  first.echo();
+  first.bump();
+  await frame(64);
+  second.echo();
+  await frame(300);
+  first.bump(); // Mismatched event without a matching state change
+  await frame(64);
+  const settled = await frame(2500);
+  expect(settled.ring).toBeNull();
+  expect(settled.notes).toHaveLength(6);
   expect(errors).toEqual([]);
 });
 
