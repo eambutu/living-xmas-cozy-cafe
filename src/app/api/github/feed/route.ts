@@ -9,6 +9,8 @@ const shippedIssueTtl = 10 * 60_000;
 const maxLookupIds = 25;
 const maxCachedIssues = 500;
 const lookupConcurrency = 5;
+const maxAuthLookupsPerMinute = 60;
+const maxPublicLookupsPerMinute = 15;
 
 async function github(path: string, signal = AbortSignal.timeout(5000), publicPath?: string, token?: string | null) {
   const fallbackToken = process.env.GITHUB_TOKEN?.trim() || null;
@@ -231,6 +233,18 @@ function setCachedIssue(id: number, entry: CachedIssue) {
   }
 }
 
+function consumeLookupBudget(authenticated: boolean): boolean {
+  const now = Date.now();
+  if (now - feedCache.lookupWindowStart >= ttl) {
+    feedCache.lookupWindowStart = now;
+    feedCache.lookupCount = 0;
+  }
+  const limit = authenticated ? maxAuthLookupsPerMinute : maxPublicLookupsPerMinute;
+  if (feedCache.lookupCount >= limit) return false;
+  feedCache.lookupCount++;
+  return true;
+}
+
 async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
   const now = Date.now();
   const resolved = new Map<number, RoadmapItem>();
@@ -280,7 +294,7 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
       while (nextIndex < toFetch.length) {
         const id = toFetch[nextIndex++];
         const settle = deferred.get(id)!;
-        if (rateLimited || signal.aborted) {
+        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken)) {
           settle(null);
           continue;
         }
