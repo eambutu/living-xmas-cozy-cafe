@@ -1,84 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import { MenuRule } from "@/sdk/Menu";
-import { getSubmittedIssues, useSubmittedIssues } from "@/sdk/submitIdea";
-import { useWorldFeed } from "@/sdk/useWorldFeed";
+import {
+  cleanIdeaTitle,
+  detectFactoryNotifications,
+  isIssueViewed,
+  useFactoryNotifications,
+  type FactoryNotification,
+} from "@/sdk/factoryNotifications";
 import { repoUrl, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { useDirectoryStore } from "./features/directory/DirectoryProvider";
+import { useInteractions } from "./features/interactions/InteractionsProvider";
+import { useNotifications } from "./features/notifications/NotificationsProvider";
+import { useServingsStore } from "./features/servings/ServingsProvider";
+import { useHudUi } from "./hud/HudUiContext";
 
 // Only an explicit request for information needs the guest, not a blocked build or a failed check.
 export function ideaUpdates(feed: WorldFeed, saved: number[]) {
-  if (feed.sampleIssues || !saved.length) return [];
-  const mine = new Set(saved);
-  const questions: RoadmapItem[] = [];
-  const shipped: RoadmapItem[] = [];
-  for (const issue of feed.issues) {
-    if (!mine.has(issue.number)) continue;
-    if (issue.state === "closed" && issue.status === "Shipped") shipped.push(issue);
-    else if (issue.state === "open" && issue.labels.some(label => /^(question|status:needs-input)$/i.test(label))) {
-      questions.push(issue);
-    }
-  }
-  return [...questions, ...shipped];
-}
-
-const seenKey = "cozy-cafe:factory-seen:v1";
-type Seen = Record<string, string>;
-
-function readSeen(): Seen {
-  try {
-    const data: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "{}");
-    if (data && typeof data === "object" && !Array.isArray(data)) {
-      return Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === "string"));
-    }
-  } catch {
-    // Ignore unavailable or malformed browser storage.
-  }
-  return {};
-}
-
-function updateKey(issue: RoadmapItem) {
-  return `${issue.number}:${issue.state}`;
-}
-
-function viewed(seen: Seen, issue: RoadmapItem) {
-  return seen[updateKey(issue)] >= issue.updatedAt;
+  return detectFactoryNotifications(feed, saved).map(item => item.issue);
 }
 
 export function useFactoryUpdates() {
-  const saved = useSubmittedIssues();
-  const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
-  const [seen, setSeen] = useState(readSeen);
-
-  useEffect(() => {
-    function sync(event: StorageEvent) {
-      if (event.key === seenKey || event.key === null) setSeen(readSeen());
-    }
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, []);
-
-  const markSeen = useCallback(async (issue: RoadmapItem) => {
-    const key = updateKey(issue);
-    function save() {
-      const latest = readSeen();
-      if (viewed(latest, issue)) return;
-      // Keep one timestamp per notification kind for each of the 100 bookmarks.
-      const saved = new Set(getSubmittedIssues());
-      for (const id of Object.keys(latest)) {
-        if (!saved.has(Number(id.split(":")[0]))) delete latest[id];
-      }
-      latest[key] = issue.updatedAt;
-      localStorage.setItem(seenKey, JSON.stringify(latest));
-    }
-    try {
-      if (navigator.locks) await navigator.locks.request(seenKey, save);
-      else save();
-    } catch {
-      // The badge still clears for this visit.
-    }
-    setSeen(current => viewed(current, issue) ? current : { ...current, [key]: issue.updatedAt });
-  }, []);
-
-  const unreadCount = updates.filter(issue => !viewed(seen, issue)).length;
+  const { updates, seen, markSeen, unreadCount } = useFactoryNotifications();
   return { updates, seen, markSeen, unreadCount };
 }
 
@@ -134,7 +78,12 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
           {shipped ? "Shipped" : "Needs your input"}
         </span>
         <span className="menu-note ml-2">#{issue.number}</span>
-        <span className="line-clamp-2">{issue.title.replace(/^Visitor idea \([^)]+\) — /, "")}</span>
+        <span className="line-clamp-2">{cleanIdeaTitle(issue.title)}</span>
+        {!shipped && issue.attentionQuestion && (
+          <span className="menu-note mt-0.5 line-clamp-2 block">
+            “{issue.attentionQuestion.snippet}” — @{issue.attentionQuestion.author}
+          </span>
+        )}
       </span>
       <span aria-hidden="true" className="text-lg text-[var(--cocoa)]">↗</span>
       <span className="sr-only">Open on GitHub in a new tab</span>
@@ -145,10 +94,10 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
 export function FactoryUpdates({ updates: all, seen, markSeen }: ReturnType<typeof useFactoryUpdates>) {
   // Keep links in place until the menu closes, including the one being read.
   const [seenOnOpen] = useState(seen);
-  const updates = all.filter(issue => !viewed(seenOnOpen, issue));
+  const updates = all.filter(issue => !isIssueViewed(seenOnOpen, issue));
   if (!updates.length) return null;
   const updateLink = (issue: RoadmapItem) => (
-    <UpdateLink key={issue.number} issue={issue} onView={viewed(seen, issue) ? undefined : markSeen} />
+    <UpdateLink key={issue.number} issue={issue} onView={isIssueViewed(seen, issue) ? undefined : markSeen} />
   );
   return (
     <section aria-label="Factory updates" className="mb-2 border-b border-[var(--hairline)] pb-1">
@@ -164,5 +113,148 @@ export function FactoryUpdates({ updates: all, seen, markSeen }: ReturnType<type
         </details>
       )}
     </section>
+  );
+}
+
+export function FactoryToastBanner() {
+  const { pendingToasts, dismissToast, acknowledgeNotification } = useFactoryNotifications();
+  const { playSfx } = useNotifications();
+  const { worldFeed, setActiveInteractableSlug, setActivePortalPrompt } = useInteractions();
+  const { setSelectedGuestId } = useDirectoryStore();
+  const { recoveringServing } = useServingsStore();
+  const { overlayOpen, updateNotice, setParticipantsOpen, bumpOverlayGeneration } = useHudUi();
+  const chimedRef = useRef<Set<string>>(new Set());
+
+  const current: FactoryNotification | undefined = pendingToasts[0];
+  const visible = Boolean(current && !recoveringServing && !updateNotice && !overlayOpen);
+
+  useEffect(() => {
+    if (!visible || !current) return;
+    const key = `${current.transitionKey}@${current.version}`;
+    if (chimedRef.current.has(key)) return;
+    chimedRef.current.add(key);
+    playSfx("brass");
+  }, [visible, current, playSfx]);
+
+  if (!visible || !current) return null;
+
+  const { issue, kind, mergedPull } = current;
+  const shipped = kind === "completed";
+  const githubHref = shipped
+    ? (mergedPull?.url ?? repoUrl + "/issues/" + issue.number)
+    : repoUrl + "/issues/" + issue.number + "#new_comment_field";
+
+  const openMyTasks = () => {
+    void acknowledgeNotification(current);
+    if (!worldFeed?.Overlay) return;
+    setActivePortalPrompt(null);
+    setSelectedGuestId(null);
+    setParticipantsOpen(false);
+    bumpOverlayGeneration();
+    setActiveInteractableSlug(worldFeed.slug, "mine");
+  };
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="factory-toast"
+      data-notification-kind={kind}
+      className="pointer-events-auto row-start-2 z-10 mt-2 flex max-w-[min(360px,calc(100vw-1.5rem))] items-start gap-2.5 justify-self-center rounded-2xl border border-[#e5bd79] bg-[#fff6e4]/95 px-3.5 py-2.5 text-xs text-[#452d21] shadow-lg backdrop-blur sm:justify-self-end"
+    >
+      <span
+        aria-hidden="true"
+        className={`mt-1 size-2 shrink-0 rounded-full ${shipped ? "bg-[#305944]" : "bg-[#912f27]"}`}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="font-serif text-[13px] leading-snug font-bold text-[#452d21]">
+            {shipped
+              ? `Your idea #${issue.number} shipped!`
+              : `Factory needs your input on #${issue.number}`}
+          </p>
+          {pendingToasts.length > 1 && (
+            <span className="shrink-0 font-mono text-[11px] text-[#755d4d]">
+              1/{pendingToasts.length}
+            </span>
+          )}
+        </div>
+        {!shipped && issue.attentionQuestion ? (
+          <p className="mt-0.5 line-clamp-2 text-[#5c4333]">
+            “{issue.attentionQuestion.snippet}”{" "}
+            <span className="text-[#755d4d]">— @{issue.attentionQuestion.author}</span>
+          </p>
+        ) : (
+          <p className="mt-0.5 line-clamp-2 text-[#755d4d]">
+            {cleanIdeaTitle(issue.title)}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {shipped ? (
+            <>
+              {worldFeed?.Overlay && (
+                <button
+                  type="button"
+                  onClick={openMyTasks}
+                  className="cursor-pointer rounded-full bg-[#325545] px-2.5 py-1 text-xs font-medium text-[#fff4d9] transition hover:bg-[#416b55]"
+                >
+                  Open My Tasks
+                </button>
+              )}
+              <a
+                href={githubHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => void acknowledgeNotification(current)}
+                className="rounded-full border border-[#d4b078] bg-[#fffaf0] px-2.5 py-1 text-xs font-medium text-[#325545] transition hover:bg-[#f6e8cc]"
+              >
+                {mergedPull ? `View PR #${mergedPull.number} ↗` : `View #${issue.number} ↗`}
+              </a>
+            </>
+          ) : (
+            <>
+              <a
+                href={githubHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => void acknowledgeNotification(current)}
+                className="rounded-full bg-[#325545] px-2.5 py-1 text-xs font-medium text-[#fff4d9] transition hover:bg-[#416b55]"
+              >
+                Reply on GitHub ↗
+              </a>
+              {worldFeed?.Overlay && (
+                <button
+                  type="button"
+                  onClick={openMyTasks}
+                  className="cursor-pointer rounded-full border border-[#d4b078] bg-[#fffaf0] px-2.5 py-1 text-xs font-medium text-[#325545] transition hover:bg-[#f6e8cc]"
+                >
+                  My Tasks
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => void dismissToast(current)}
+        aria-label="Dismiss factory notification"
+        title="Dismiss"
+        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-[#755d4d] transition hover:bg-[#ebdcc4] hover:text-[#452d21]"
+      >
+        <svg
+          aria-hidden="true"
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        >
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
+    </div>
   );
 }

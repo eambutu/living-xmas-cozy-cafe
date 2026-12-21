@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { repoUrl, repository, type AttentionQuestion, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -48,6 +48,71 @@ function unsafe(text: string) {
 // Only maintainers can apply these labels, so they mark a reviewed proposal.
 const triagedLabel = (label: string) => label === "roadmap" || label.startsWith("area:");
 const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const trustedBotLogins = new Set(["devin-ai-integration[bot]", "github-actions[bot]"]);
+export const needsAttentionLabel = /^(question|status:needs-input|status:needs-info|status:blocked)$/i;
+
+export function isTrustedActor(row: Record<string, unknown>): boolean {
+  if (typeof row.author_association === "string" && trustedAssociations.has(row.author_association)) {
+    return true;
+  }
+  if (record(row.user) && row.user.type === "Bot" && typeof row.user.login === "string") {
+    return trustedBotLogins.has(row.user.login.toLowerCase());
+  }
+  return false;
+}
+
+const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start)\s*-->|\[vc\]:\s*#/;
+
+export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
+  if (typeof body !== "string") return "";
+  const stripped = body
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/~~~[\s\S]*?~~~/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/^\s*(?:>+|#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/[*_`~]/g, "");
+  const normalized = clean(stripped, limit + 1);
+  if (!normalized || unsafeVisitorText(normalized)) return "";
+  const chars = Array.from(normalized);
+  if (chars.length <= limit) return normalized;
+  const trimmed = chars.slice(0, limit).join("").replace(/\S*$/, "").trimEnd();
+  return (trimmed || chars.slice(0, limit - 1).join("")) + "…";
+}
+
+export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
+  if (!Array.isArray(comments)) return undefined;
+  const candidates: { row: Record<string, unknown>; time: number }[] = [];
+  for (const entry of comments) {
+    if (!record(entry) || !isTrustedActor(entry)) continue;
+    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const time = Date.parse(rawTime);
+    if (!Number.isFinite(time)) continue;
+    candidates.push({ row: entry, time });
+  }
+  candidates.sort((a, b) => b.time - a.time);
+  for (const { row, time } of candidates) {
+    if (typeof row.body !== "string" || automatedBoilerplate.test(row.body)) continue;
+    const author = record(row.user) ? clean(row.user.login, 64) : "";
+    if (!author || unsafe(author)) continue;
+    const snippet = sanitizeQuestionSnippet(row.body, 160);
+    if (!snippet) continue;
+    if (requireQuestionMark && !snippet.includes("?")) continue;
+    const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
+    const url = rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
+    return {
+      author,
+      snippet,
+      updatedAt: new Date(time).toISOString(),
+      ...(url ? { url } : {}),
+    };
+  }
+  return undefined;
+}
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
   const { number, state, user, updated_at } = row;

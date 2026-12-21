@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { BackSide } from "three";
 import {
   areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, paint, repoUrl, usePainting, useWorldFeed, useCozySfx,
-  useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
+  useFactoryNotifications, useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
   factory, feedSource, filterLanes, matchesMissingIssue, matchesSearch, pullLabel, pullStage, searchTokens, stages,
@@ -100,6 +100,14 @@ function Card({ item, dependencies, linkedPulls, feed }: {
           ))}
         </div>
       )}
+      {issue && item.attentionQuestion && (
+        <p className="menu-note mt-2 break-words text-[var(--berry)]">
+          Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}
+          <a href={repoUrl + "/issues/" + item.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
+            Reply ↗
+          </a>
+        </p>
+      )}
       {issue && item.requester && <p className="menu-note mt-2 break-words">Requested by: {item.requester}</p>}
       <p className="menu-note mt-2">{sample ? "Sample issue" : "@" + item.author}</p>
     </article>
@@ -109,6 +117,7 @@ function Card({ item, dependencies, linkedPulls, feed }: {
 function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const saved = useSubmittedIssues();
+  const { unreadCount } = useFactoryNotifications();
   const [mine, setMine] = useState(section === "mine");
   const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(feed, mine ? "My Tasks" : tab === "Health" ? "All" : tab, saved);
@@ -262,7 +271,20 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
               if (name !== "My Tasks") select(name);
               setFocus(undefined);
               setArea(undefined);
-            }}>{name}{name === "My Tasks" && <span aria-label={activeCount + " active"}> ({activeCount})</span>}</button>
+            }}>{name}{name === "My Tasks" && (
+              <>
+                <span aria-label={activeCount + " active"}> ({activeCount})</span>
+                {unreadCount > 0 && (
+                  <span
+                    data-testid="my-tasks-unread"
+                    className="ml-1.5 inline-block min-w-4 rounded-full bg-[#912f27] px-1 text-center text-[11px] leading-4 font-bold text-[#fff4d9]"
+                  >
+                    {unreadCount}
+                    <span className="sr-only"> unread {unreadCount === 1 ? "update" : "updates"}</span>
+                  </span>
+                )}
+              </>
+            )}</button>
           ))}
         </MenuTabs>
         {mine ? <span className="factory-latest">Saved on this browser</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
