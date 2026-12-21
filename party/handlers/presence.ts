@@ -204,9 +204,12 @@ export function createPresenceHandler(deps: {
           }
           if (msg.order !== undefined) {
             const sanitized = sanitizeOrder(msg.order);
-            const placingBarOrder = !existing.order && sanitized?.source === sharedCounter;
+            const placingBarOrder =
+              !existing.order &&
+              sanitized?.source === sharedCounter &&
+              requestOrder(existing, sanitized, servings.baristaId(ctx.players)) !== undefined;
             const counterClosed = placingBarOrder
-              ? await servings.syncCounterClosed(ctx, true)
+              ? await servings.syncCounterClosed(ctx, ctx.checkEventRateLimit(sender.id))
               : servings.isCounterClosed();
             const current = ctx.players.get(sender.id);
             if (!current) return;
