@@ -4,13 +4,21 @@ import { Html } from "@react-three/drei";
 import { useMemo, useRef, useState } from "react";
 import {
   courtSide, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
-  plushieName, type BeachMatch, type CourtSide, type VolleyResult,
+  plushieName, type BeachMatch, type CourtSide, type MatchCallKind, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
 import { CourtControls } from "./CourtControls";
 import { Scoreboard } from "./Scoreboard";
 
 const sides = { west: "West", east: "East" };
+const callLabels: Record<MatchCallKind, string> = {
+  in: "In",
+  "line-in": "Line in",
+  out: "Out",
+  antenna: "Antenna out",
+  net: "Net fault",
+  "under-net": "Under net",
+};
 const buttonBase = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
 const button = buttonBase + " hover:bg-white/15 aria-expanded:bg-white/15";
 const primary = buttonBase + " bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0] aria-expanded:bg-[#ffeac0]";
@@ -65,8 +73,14 @@ export function CourtPill({ match, rally, canHit, onAction }: {
   const toggleMatch = () => setPanel(panel === "match" ? null : "match");
   const canJoin = connected && standing && !team && !active;
   const serving = match ? serverId(match) : "";
-  const serverName = plushieName(serving) ?? players[serving]?.name.slice(0, 12);
+  const playerLabel = (id: string | undefined) =>
+    !id ? "Guest" : id === selfId ? "You" : (plushieName(id) ?? players[id]?.name.slice(0, 12) ?? "Guest");
+  const serverName = playerLabel(serving);
   const point = match?.point;
+  const call = match?.call;
+  const callPrefix = call
+    ? `${callLabels[call.kind]}${call.sideOut ? (match?.size === 2 ? " · Rotate" : " · Side-out") : ""} · `
+    : point ? `+1 ${point.reason} · ` : "";
   const join = (side: CourtSide) => {
     emit("court", { action: "join", size: mode, side });
     setPanel(null);
@@ -108,10 +122,10 @@ export function CourtPill({ match, rally, canHit, onAction }: {
                   `Free play · Rally ${rally}`}
               </div>
               {active && (
-                <div className="max-w-56 text-[#ffe0a7]">
-                  {match.winner ? sides[match.winner] + " wins! · Rematch soon" :
+                <div className="max-w-72 text-[#ffe0a7]">
+                  {match.winner ? `${call ? `${callLabels[call.kind]} · ` : ""}${sides[match.winner]} wins! · Rematch soon` :
                     active.rally ? sides[active.lastSide] + " to return" :
-                    <>{point && `+1 ${point.reason} · `}{sides[match.serving]} serve: {serving === selfId ? "You" : serverName ?? "Guest"}</>}
+                    <>{callPrefix}{sides[match.serving]} serve: {serverName}</>}
                 </div>
               )}
               {team && (!active || standing !== team) && (

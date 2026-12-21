@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { WorldContextValue } from "./WorldProvider";
+import type { WorldContextValue } from "./WorldCompatBridge";
 
 export const WorldContext = createContext<WorldContextValue | null>(null);
 

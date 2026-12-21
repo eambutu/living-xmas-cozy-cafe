@@ -5,21 +5,21 @@ import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import styles from "../../HudOverlay.module.css";
 import { ChatField, ChatText, chatCommand } from "../../Mentions";
-import { useWorldContext } from "../../WorldProvider";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useDirectoryStore } from "../directory/DirectoryProvider";
+import { useInteractions } from "../interactions/InteractionsProvider";
+import { useChat } from "./ChatProvider";
 
 export function SpatialChatBar() {
+  const { activeRoom } = useRoomTransport();
   const {
-    activeRoom,
     ideaIntake,
     worldFeed,
-    nowTick,
-    spatialChat,
-    hearingRadius,
     setActiveInteractableSlug,
     setActivePortalPrompt,
-    setSelectedGuestId,
-    sendChat,
-  } = useWorldContext();
+  } = useInteractions();
+  const { nowTick, spatialChat, hearingRadius, sendChat } = useChat();
+  const { setSelectedGuestId } = useDirectoryStore();
   const {
     overlayOpen,
     chatInput,

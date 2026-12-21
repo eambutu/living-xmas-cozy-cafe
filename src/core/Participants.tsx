@@ -6,9 +6,13 @@ import { StickerPicker } from "./StickerPicker";
 import { Portrait } from "./avatars/CharacterPicker";
 import { resolveAvatar } from "./avatars/catalog";
 import { hudPill, hudPillAction } from "./hudStyles";
-import { useWorldContext, type WorldContextValue } from "./WorldProvider";
+import { useRoomTransport } from "./transport/RoomTransportContext";
+import { useDirectoryStore, type DirectoryContextValue } from "./features/directory/DirectoryProvider";
+import { useFollow } from "./features/follow/FollowProvider";
+import { useMovement } from "./features/movement/MovementProvider";
+import { usePresence } from "./features/presence/PresenceProvider";
 
-type Guest = WorldContextValue["directory"]["guests"][number];
+type Guest = DirectoryContextValue["directory"]["guests"][number];
 
 function Unread() {
   return (
@@ -17,7 +21,7 @@ function Unread() {
 }
 
 function Thread({ peer, back }: { peer: Guest; back: () => void }) {
-  const { directory: { markRead, sendDM } } = useWorldContext();
+  const { directory: { markRead, sendDM } } = useDirectoryStore();
   const [draft, setDraft] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const last = peer.messages.at(-1);
@@ -79,10 +83,11 @@ interface ParticipantsProps {
 }
 
 export function Participants({ compact, open, thread, onOpenChange, onThreadChange }: ParticipantsProps) {
-  const {
-    directory, players, selfId, roomSlug, rooms, connected, locateGuest,
-    followingGuest, followGuest, stopFollowing,
-  } = useWorldContext();
+  const { directory } = useDirectoryStore();
+  const { players, selfId } = usePresence();
+  const { roomSlug, rooms, connected } = useRoomTransport();
+  const { locateGuest } = useMovement();
+  const { followingGuest, followGuest, stopFollowing } = useFollow();
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const peer = directory.guests.find((guest) => guest.id === thread);

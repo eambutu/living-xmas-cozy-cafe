@@ -1,7 +1,8 @@
 "use client";
 
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
-import { useWorldContext } from "../WorldProvider";
+import { useInteractions } from "../features/interactions/InteractionsProvider";
+import { usePresence } from "../features/presence/PresenceProvider";
 import { useHudUi } from "./HudUiContext";
 
 export function InteractableSheet() {
@@ -11,8 +12,8 @@ export function InteractableSheet() {
     overlayStationId,
     panelOnLeft,
     setActiveInteractableSlug,
-    setWorking,
-  } = useWorldContext();
+  } = useInteractions();
+  const { setWorking } = usePresence();
   const { activeInteractable, overlayGeneration } = useHudUi();
   const ActiveOverlay = activeInteractable?.Overlay;
   if (!ActiveOverlay || !activeInteractable) return null;

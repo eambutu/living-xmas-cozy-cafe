@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { useWorldContext } from "./WorldContext";
+import { useRoomTransport } from "./transport/RoomTransportContext";
+import { useInteractions } from "./features/interactions/InteractionsProvider";
+import { usePresence } from "./features/presence/PresenceProvider";
 import { steps } from "./useTutorial";
 
 const hints = {
@@ -17,7 +19,8 @@ const hints = {
 };
 
 export function GuestGuide() {
-  const { tutorial: { step, skip, complete }, targets, ideaIntake, setActiveInteractableSlug } = useWorldContext();
+  const { tutorial: { step, skip, complete } } = usePresence();
+  const { targets, ideaIntake, setActiveInteractableSlug } = useInteractions();
   const unavailable = (step === "idea" && !ideaIntake?.Overlay) ||
     (step === "door" && !targets.some(target => target.kind === "portal" && target.built));
   useEffect(() => {
@@ -56,7 +59,9 @@ export function GuestGuide() {
 }
 
 export function ThingsToTry({ onReplay }: { onReplay: () => void }) {
-  const { activeRoom, roomInteractables, targets, tutorial } = useWorldContext();
+  const { activeRoom, roomInteractables } = useRoomTransport();
+  const { targets } = useInteractions();
+  const { tutorial } = usePresence();
   const suggestions = new Set([
     activeRoom.hint ?? activeRoom.description,
     ...targets.filter(target => target.kind === "prop" || target.kind === "firewood").map(target => target.label),

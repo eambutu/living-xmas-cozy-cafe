@@ -1,9 +1,9 @@
 "use client";
 
-import { useWorldContext } from "../../WorldProvider";
+import { useServingsStore } from "./ServingsProvider";
 
 export function RecoveringServingBanner() {
-  const { recoveringServing, abandonServing } = useWorldContext();
+  const { recoveringServing, abandonServing } = useServingsStore();
   if (!recoveringServing) return null;
 
   return (

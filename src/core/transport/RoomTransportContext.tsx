@@ -68,6 +68,7 @@ export interface RoomTransport {
   ) => () => void;
   subscribeOpen: (handler: () => void) => () => void;
   subscribeClose: (handler: (welcomed: boolean) => void) => () => void;
+  subscribeRoomEnter: (handler: (destination: RoomDefinition) => void) => () => void;
   enterTransportRoom: (destination: RoomDefinition) => void;
   setConnectEnabled: (enabled: boolean) => void;
   registerHooks: (hooks: RoomTransportHooks) => void;
@@ -329,6 +330,7 @@ function RoomTransportSession({
   >(new Map());
   const openListenersRef = useRef<Set<() => void>>(new Set());
   const closeListenersRef = useRef<Set<(welcomed: boolean) => void>>(new Set());
+  const roomEnterListenersRef = useRef<Set<(destination: RoomDefinition) => void>>(new Set());
   const hooksRef = useRef<RoomTransportHooks>({});
 
   const registerHooks = useCallback((hooks: RoomTransportHooks) => {
@@ -418,6 +420,16 @@ function RoomTransportSession({
     [],
   );
 
+  const subscribeRoomEnter = useCallback(
+    (handler: (destination: RoomDefinition) => void) => {
+      roomEnterListenersRef.current.add(handler);
+      return () => {
+        roomEnterListenersRef.current.delete(handler);
+      };
+    },
+    [],
+  );
+
   const subscribeNamespaceEvent = useCallback(
     (namespace: string, event: string, handler: EventHandler) => {
       const key = `${namespace}:${event}`;
@@ -445,6 +457,9 @@ function RoomTransportSession({
     setRoomState({});
     nextOfflineSwitch.current = 0;
     setConnected(false);
+    for (const listener of roomEnterListenersRef.current) {
+      listener(destination);
+    }
   }, []);
 
   const roomReady = room !== null && connectEnabled;
@@ -701,6 +716,7 @@ function RoomTransportSession({
       subscribeMessage,
       subscribeOpen,
       subscribeClose,
+      subscribeRoomEnter,
       enterTransportRoom,
       setConnectEnabled,
       registerHooks,
@@ -727,6 +743,7 @@ function RoomTransportSession({
       subscribeMessage,
       subscribeOpen,
       subscribeClose,
+      subscribeRoomEnter,
       enterTransportRoom,
       registerHooks,
       roomState,

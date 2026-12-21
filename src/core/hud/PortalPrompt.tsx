@@ -1,11 +1,11 @@
 "use client";
 
 import { MenuSheet } from "@/sdk/Menu";
-import { useWorldContext } from "../WorldProvider";
+import { useInteractions } from "../features/interactions/InteractionsProvider";
 import { useHudUi } from "./HudUiContext";
 
 export function PortalPrompt() {
-  const { activePortalPrompt, setActivePortalPrompt } = useWorldContext();
+  const { activePortalPrompt, setActivePortalPrompt } = useInteractions();
   const { activeInteractable } = useHudUi();
   if (!activePortalPrompt || activeInteractable?.Overlay) return null;
 

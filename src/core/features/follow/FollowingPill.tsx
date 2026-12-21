@@ -1,9 +1,9 @@
 "use client";
 
-import { useWorldContext } from "../../WorldProvider";
+import { useFollow } from "./FollowProvider";
 
 export function FollowingPill() {
-  const { followingGuest, stopFollowing } = useWorldContext();
+  const { followingGuest, stopFollowing } = useFollow();
   if (!followingGuest) return null;
 
   return (

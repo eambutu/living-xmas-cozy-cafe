@@ -63,7 +63,7 @@ for (const workflow of ["merge-train"]) {
   const run = new AsyncFunction("github", "context", "core", "require", script);
   test(`${workflow} merges only the exact reviewed, eligible head`, async () => {
     const pr = {
-      number: 7, state: "OPEN", baseRefName: "main", headRefOid: "head",
+      number: 7, state: "OPEN", baseRefName: "main", baseRefOid: "base", headRefOid: "head",
       headRepository: { nameWithOwner: "example/cafe" }, changedFiles: 1,
       labels: { nodes: [] }, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
     };
@@ -79,7 +79,7 @@ for (const workflow of ["merge-train"]) {
     };
     const ci = { name: "build-and-smoke", status: "completed", conclusion: "success" };
     const roadmap = { ...ci, name: "roadmap-issue" };
-    async function merges(statuses, runs = [ci, roadmap], changes = {}) {
+    async function merges(statuses, runs = [ci, roadmap], changes = {}, files = [{ filename: "src/content/rooms/cafe/index.tsx" }]) {
       const merged = [];
       const github = {
         graphql: async (query) => {
@@ -90,13 +90,19 @@ for (const workflow of ["merge-train"]) {
           } };
         },
         paginate: async (method, params) => {
-          if (method === "files") return [{ filename: "src/content/rooms/cafe/index.tsx" }];
           assert.equal(params.ref, "head");
           return method === "checks" ? runs : statuses;
         },
         rest: {
-          pulls: { get: async () => ({ data }), listFiles: "files", merge: ({ sha }) => merged.push(sha) },
-          checks: { listForRef: "checks" }, repos: { listCommitStatusesForRef: "statuses" },
+          pulls: { get: async () => ({ data }), merge: ({ sha }) => merged.push(sha) },
+          checks: { listForRef: "checks" },
+          repos: {
+            listCommitStatusesForRef: "statuses",
+            compareCommitsWithBasehead: async ({ basehead }) => {
+              assert.equal(basehead, "base...head");
+              return { data: { files } };
+            },
+          },
           issues: { createLabel() {}, addLabels() {} }, actions: { createWorkflowDispatch() {} },
         },
       };
@@ -113,19 +119,27 @@ for (const workflow of ["merge-train"]) {
     if (workflow === "merge-train") {
       assert.match(yaml, /workflows: .*"Roadmap Issue Guardrail"/);
       const fork = { headRepository: { nameWithOwner: "guest/cafe" } };
+      const lockedFiles = [{ filename: "src/core/HudOverlay.tsx" }];
       const aggregate = { ...fork, reviewDecision: "APPROVED" };
       const approval = (login, oid) => ({
         ...aggregate,
         latestOpinionatedReviews: { nodes: [{ author: { login }, state: "APPROVED", commit: { oid } }] },
       });
       const approved = approval("example", "head");
-      assert.deepEqual(await merges([main, cozy], undefined, aggregate), []);
-      assert.deepEqual(await merges([main, cozy], undefined, approval("bot", "head")), []);
-      assert.deepEqual(await merges([main, cozy], undefined, approval("example", "old")), []);
-      assert.deepEqual(await merges([main, cozy], undefined, fork), []);
-      assert.deepEqual(await merges([skipped, cozy], undefined, approved), []);
-      assert.deepEqual(await merges([main, cozy], undefined, approved), ["head"]);
-      assert.deepEqual(await merges([main, cozy], undefined, { ...approved, changedFiles: 2 }), []);
+
+      // Content-only fork PRs auto-merge once CI + Devin Review pass (no manual owner approval needed).
+      assert.deepEqual(await merges([main, cozy], undefined, fork), ["head"]);
+      assert.deepEqual(await merges([skipped, cozy], undefined, fork), []);
+      // File count mismatch disables contentOnly so unapproved forks cannot slip past locked-path checks.
+      assert.deepEqual(await merges([main, cozy], undefined, { ...fork, changedFiles: 2 }), []);
+
+      // Locked-path fork PRs still require current-head repo-owner approval (no ready-to-merge label needed).
+      assert.deepEqual(await merges([main, cozy], undefined, fork, lockedFiles), []);
+      assert.deepEqual(await merges([main, cozy], undefined, aggregate, lockedFiles), []);
+      assert.deepEqual(await merges([main, cozy], undefined, approval("bot", "head"), lockedFiles), []);
+      assert.deepEqual(await merges([main, cozy], undefined, approval("example", "old"), lockedFiles), []);
+      assert.deepEqual(await merges([skipped, cozy], undefined, approved, lockedFiles), []);
+      assert.deepEqual(await merges([main, cozy], undefined, approved, lockedFiles), ["head"]);
 
       const vercelAuth = {
         context: "Vercel",
@@ -133,7 +147,7 @@ for (const workflow of ["merge-train"]) {
         description: "Authorization required to deploy.",
         creator: { login: "vercel[bot]" },
       };
-      const unstable = { ...approved, mergeStateStatus: "UNSTABLE" };
+      const unstable = { ...fork, mergeStateStatus: "UNSTABLE" };
       assert.deepEqual(await merges([main, cozy, vercelAuth], undefined, unstable), ["head"]);
       assert.deepEqual(await merges([main, cozy], undefined, unstable), []);
       assert.deepEqual(

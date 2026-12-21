@@ -11,6 +11,8 @@ on:
     types: [labeled]
   pull_request_review:
     types: [submitted]
+  issue_comment:
+    types: [created]
   status:
   check_run:
     types: [completed]
@@ -30,6 +32,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && github.event.label.name == 'ready-to-merge') ||
       (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, '/merge')) ||
       (github.event_name == 'status' && startsWith(github.event.context, 'Devin Review') && github.event.state == 'success') ||
       (github.event_name == 'check_run' && startsWith(github.event.check_run.name, 'Devin Review') && github.event.check_run.conclusion == 'success') ||
       (github.event_name == 'status' && (github.event.context == 'Vercel' || startsWith(github.event.context, 'Vercel ')) && github.event.state == 'failure') ||
@@ -118,6 +121,7 @@ jobs:
                     state
                     isDraft
                     baseRefName
+                    baseRefOid
                     headRefOid
                     headRepository { nameWithOwner }
                     mergeable
@@ -155,16 +159,7 @@ jobs:
               for (const hold of HOLD_LABELS) {
                 if (labels.has(hold)) return false;
               }
-              const isInRepo =
-                (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
-              return (
-                isInRepo ||
-                // Review can finish after the content-label workflow has run.
-                pr.reviewDecision === "APPROVED" ||
-                labels.has("ready-to-merge") ||
-                labels.has("content-pr") ||
-                (priorityPr && pr.number === priorityPr)
-              );
+              return true;
             });
 
             if (priorityPr) {
@@ -189,13 +184,15 @@ jobs:
               ".github/workflows/build-ci-image.yml",
             ]);
 
-            async function inspectPrFiles(pull_number, expectedChangedFiles) {
-              const files = await github.paginate(github.rest.pulls.listFiles, {
-                owner,
-                repo,
-                pull_number,
-                per_page: 100,
-              });
+            async function inspectPrFiles(baseRefOid, headRefOid, expectedChangedFiles) {
+              const { data: comparison } =
+                await github.rest.repos.compareCommitsWithBasehead({
+                  owner,
+                  repo,
+                  basehead: `${baseRefOid}...${headRefOid}`,
+                  per_page: 1,
+                });
+              const files = comparison.files || [];
               const touchesCiImage = files.some(
                 (f) =>
                   CI_IMAGE_PATHS.has(f.filename) ||
@@ -252,16 +249,23 @@ jobs:
                 core.info(`PR #${pr.number} has hold label '${held}' — skipping.`);
                 continue;
               }
-              const hasReadyLabel = labels.has("ready-to-merge");
               const isInRepo =
                 (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
-              const { contentOnly, touchesCiImage } = await inspectPrFiles(pr.number, pr.changedFiles);
+              const { contentOnly, touchesCiImage } = await inspectPrFiles(
+                pr.baseRefOid,
+                pr.headRefOid,
+                pr.changedFiles,
+              );
 
-              // External fork PRs touching locked paths still require explicit ready-to-merge + APPROVED.
-              // In-repo PRs (factory agents / maintainers) auto-merge once CI Guardrails passes.
-              if (!isInRepo && !contentOnly && !hasReadyLabel && pr.number !== priorityPr) {
+              // Content-only fork PRs auto-merge once CI Guardrails, Roadmap Issue Guardrail, and Devin Review pass.
+              // External fork PRs touching locked paths require current-head repo-owner approval.
+              const ownerApproved = pr.latestOpinionatedReviews?.nodes?.some(
+                (review) => review.author?.login?.toLowerCase() === owner.toLowerCase() &&
+                  review.state === "APPROVED" && review.commit?.oid === pr.headRefOid,
+              );
+              if (!isInRepo && !contentOnly && (pr.reviewDecision !== "APPROVED" || !ownerApproved)) {
                 core.info(
-                  `Fork PR #${pr.number} touches locked path(s) without ready-to-merge label — skipping.`,
+                  `Fork PR #${pr.number} touches locked path(s) (reviewDecision=${pr.reviewDecision || "NONE"}) — waiting for current-head maintainer approval.`,
                 );
                 continue;
               }
@@ -305,17 +309,6 @@ jobs:
                 continue;
               }
 
-              const ownerApproved = pr.latestOpinionatedReviews?.nodes?.some(
-                (review) => review.author?.login?.toLowerCase() === owner.toLowerCase() &&
-                  review.state === "APPROVED" && review.commit?.oid === pr.headRefOid,
-              );
-              if (!isInRepo && (pr.reviewDecision !== "APPROVED" || !ownerApproved)) {
-                core.info(
-                  `Fork PR #${pr.number} reviewDecision=${pr.reviewDecision || "NONE"} — waiting for current-head maintainer approval.`,
-                );
-                continue;
-              }
-
               const blocker = await mergeBlocker(github, context.repo, pr.number, pr.headRefOid, contentOnly);
               if (blocker) {
                 core.info(`PR #${pr.number} at ${pr.headRefOid}: ${blocker} — skipping.`);
@@ -346,7 +339,7 @@ jobs:
                 mergedCount += 1;
                 if (touchesCiImage) ciImageChanged = true;
                 core.info(`Squash-merged PR #${pr.number} at ${pr.headRefOid}.`);
-                if (hasReadyLabel) {
+                if (labels.has("ready-to-merge")) {
                   try {
                     await github.rest.issues.removeLabel({
                       owner,

@@ -2,7 +2,9 @@
 
 import { hudParchment } from "./hudStyles";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useWorldContext } from "./WorldProvider";
+import { useRoomTransport } from "./transport/RoomTransportContext";
+import { useInteractions } from "./features/interactions/InteractionsProvider";
+import { usePresence } from "./features/presence/PresenceProvider";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds, type EmoteId } from "../../party/protocol";
 import { emotes } from "./avatars/emotes";
 
@@ -19,7 +21,9 @@ const icons: Record<EmoteId, string> = {
 };
 
 export function EmoteBar() {
-  const { emitNamespaceEvent, activeInteractableSlug, activePortalPrompt, tutorial: { complete } } = useWorldContext();
+  const { emitNamespaceEvent } = useRoomTransport();
+  const { activeInteractableSlug, activePortalPrompt } = useInteractions();
+  const { tutorial: { complete } } = usePresence();
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);

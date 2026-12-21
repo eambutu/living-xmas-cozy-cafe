@@ -1,10 +1,12 @@
 "use client";
 
 import { useHudUi } from "../../hud/HudUiContext";
-import { useWorldContext } from "../../WorldProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { useServingsStore } from "../servings/ServingsProvider";
 
 export function LiveUpdateBanner() {
-  const { recoveringServing, reloadInPlace } = useWorldContext();
+  const { recoveringServing } = useServingsStore();
+  const { reloadInPlace } = usePresence();
   const { updateNotice, dismissUpdate } = useHudUi();
   if (recoveringServing || !updateNotice) return null;
 

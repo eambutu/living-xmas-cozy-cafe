@@ -180,6 +180,46 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
   expect(blockBall(incoming, new Vector3(1.2, 2.6, 0), [0.3, 0, 0], 2200, 1000)).not.toBeNull();
 });
 
+test("shots hitting the net mesh rebound onto the hitter's side and sand bounces roll to rest", () => {
+  const pos = new Vector3();
+  const netBall = {
+    origin: [-1, 1.5, 0] as [number, number, number],
+    target: [3, BALL_RADIUS, 0] as [number, number, number],
+    velocity: [4, 2.94, 0] as [number, number, number],
+    flightDuration: 1,
+    launchedAt: 1000,
+    rally: 1,
+    lastSide: "east" as const,
+  };
+  sampleBallPosition(netBall, 0.75, pos);
+  expect(pos.x).toBeLessThan(1);
+  const settled = sampleBallPosition(netBall, 4, pos);
+  expect(settled.settled).toBe(true);
+  expect(pos.x).toBeLessThan(1);
+  expect(pos.y).toBe(BALL_RADIUS);
+  expect(computeRestPosition(netBall)).toEqual([pos.x, pos.z]);
+
+  // Sand bounces decay smoothly and roll before settling.
+  const lob = {
+    origin: [-2, 1.05, 0] as [number, number, number],
+    target: [4, BALL_RADIUS, 0] as [number, number, number],
+    velocity: [4, 5.76, 0] as [number, number, number],
+    flightDuration: 1.5,
+    launchedAt: 1000,
+    rally: 1,
+    lastSide: "east" as const,
+  };
+  const bounce1 = new Vector3();
+  const bounce2 = new Vector3();
+  sampleBallPosition(lob, 1.85, bounce1);
+  sampleBallPosition(lob, 2.35, bounce2);
+  expect(bounce1.y).toBeGreaterThan(BALL_RADIUS + 0.15);
+  expect(bounce2.y).toBeLessThan(bounce1.y);
+  expect(sampleBallPosition(lob, 3.2, pos).settled).toBe(true);
+  expect(pos.x).toBeGreaterThan(4);
+  expect(pos.y).toBe(BALL_RADIUS);
+});
+
 function courtPaw(pose: CourtPose, side: number, tip = new Vector3(side * 0.446, 0.517, 0.083)) {
   const shoulder = new Vector3(side * 0.3, 0.78, 0);
   pose.apply(side, tip, shoulder);

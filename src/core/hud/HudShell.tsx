@@ -6,7 +6,11 @@ import { GuestGuide } from "../GuestGuide";
 import styles from "../HudOverlay.module.css";
 import { hudMenuOpen } from "../PlayerActions";
 import { WelcomeCard } from "../WelcomeCard";
-import { useWorldContext } from "../WorldProvider";
+import { useFollow } from "../features/follow/FollowProvider";
+import { useNotifications } from "../features/notifications/NotificationsProvider";
+import { usePresence } from "../features/presence/PresenceProvider";
+import { useServingsStore } from "../features/servings/ServingsProvider";
+import { useRoomTransport } from "../transport/RoomTransportContext";
 import { HudUiProvider, useHudUi } from "./HudUiContext";
 import { HudSlot } from "./slots";
 
@@ -22,7 +26,9 @@ function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
 }
 
 function HudGrid() {
-  const { toast, followingGuest, recoveringServing } = useWorldContext();
+  const { toast } = useNotifications();
+  const { followingGuest } = useFollow();
+  const { recoveringServing } = useServingsStore();
   const { overlayOpen, participantsOpen, updateNotice } = useHudUi();
 
   return (
@@ -53,7 +59,8 @@ function HudGrid() {
 }
 
 export function HudShell() {
-  const { selfPlayer, activeRoom } = useWorldContext();
+  const { selfPlayer } = usePresence();
+  const { activeRoom } = useRoomTransport();
   if (!selfPlayer.name) return <WelcomeCard />;
   return (
     <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(min-width:480px)_and_(max-height:500px)]:flex-row-reverse">

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { guestName, MAX_NAME_LENGTH } from "../../party/protocol";
 import { HouseMark } from "@/sdk/Menu";
-import { useWorldContext } from "./WorldContext";
+import { useRoomTransport } from "./transport/RoomTransportContext";
+import { usePresence } from "./features/presence/PresenceProvider";
 import styles from "./WelcomeCard.module.css";
 
 const flavors = ["Maple", "Cocoa", "Yuzu", "Ginger", "Honey", "Matcha"];
 const friends = ["Fox", "Bear", "Bunny", "Otter", "Finch", "Cat"];
 
 export function WelcomeCard() {
-  const { activeRoom, introduce } = useWorldContext();
+  const { activeRoom } = useRoomTransport();
+  const { introduce } = usePresence();
   const tavern = activeRoom.slug === "tavern";
   const [name, setName] = useState("");
   const input = useRef<HTMLInputElement>(null);

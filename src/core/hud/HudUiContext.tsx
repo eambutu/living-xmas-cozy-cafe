@@ -5,7 +5,9 @@ import { flushSync } from "react-dom";
 import type { InteractableDefinition } from "@/sdk/types";
 import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "../useLiveVersion";
-import { useWorldContext } from "../WorldProvider";
+import { useDirectoryStore } from "../features/directory/DirectoryProvider";
+import { useInteractions } from "../features/interactions/InteractionsProvider";
+import { useRoomTransport } from "../transport/RoomTransportContext";
 
 type LiveVersionState = ReturnType<typeof useLiveVersion>;
 
@@ -31,14 +33,14 @@ export interface HudUiContextValue {
 const HudUiContext = createContext<HudUiContextValue | null>(null);
 
 export function HudUiProvider({ children }: { children: React.ReactNode }) {
+  const { roomInteractables } = useRoomTransport();
   const {
-    roomInteractables,
     ideaIntake,
     worldFeed,
     activeInteractableSlug,
     activePortalPrompt,
-    setSelectedGuestId,
-  } = useWorldContext();
+  } = useInteractions();
+  const { setSelectedGuestId } = useDirectoryStore();
 
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const [dmThread, setDmThread] = useState<string>();

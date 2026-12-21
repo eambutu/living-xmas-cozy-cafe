@@ -9,12 +9,18 @@ import { ThingsToTry } from "../../GuestGuide";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import { hudPill, hudPillAction } from "../../hudStyles";
-import { useWorldContext } from "../../WorldProvider";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useDirectoryStore } from "../directory/DirectoryProvider";
+import { useInteractions } from "../interactions/InteractionsProvider";
+import { useMovement } from "../movement/MovementProvider";
 
 const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
 
 export function RoomMenu() {
-  const { activeRoom, rooms, switchRoom, ideaIntake, worldFeed, setSelectedGuestId } = useWorldContext();
+  const { activeRoom, rooms } = useRoomTransport();
+  const { switchRoom } = useMovement();
+  const { ideaIntake, worldFeed } = useInteractions();
+  const { setSelectedGuestId } = useDirectoryStore();
   const { spinning, chatInput, overlayOpen, activeInteractable, focusChat } = useHudUi();
   const hasDraft = !!chatInput && chatInput !== "/";
   const onCommands = activeInteractable?.Overlay && activeInteractable === ideaIntake

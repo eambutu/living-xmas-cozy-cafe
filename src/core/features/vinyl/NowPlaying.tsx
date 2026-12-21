@@ -2,10 +2,14 @@
 
 import { useVinyl } from "@/sdk/vinyl/player";
 import { useHudUi } from "../../hud/HudUiContext";
-import { useWorldContext } from "../../WorldProvider";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useInteractions } from "../interactions/InteractionsProvider";
+import { usePresence } from "../presence/PresenceProvider";
 
 export function NowPlaying() {
-  const { setActiveInteractableSlug, setActivePortalPrompt, selfId, roomState } = useWorldContext();
+  const { setActiveInteractableSlug, setActivePortalPrompt } = useInteractions();
+  const { selfId } = usePresence();
+  const { roomState } = useRoomTransport();
   const { spinning } = useHudUi();
   const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco, youtubeStop } = useVinyl();
   if (!spinning) return null;

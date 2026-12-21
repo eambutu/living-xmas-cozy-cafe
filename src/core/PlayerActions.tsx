@@ -5,7 +5,12 @@ import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
-import { useWorldContext } from "./WorldProvider";
+import { useRoomTransport } from "./transport/RoomTransportContext";
+import { useActivities } from "./features/activities/ActivitiesProvider";
+import { useInteractions } from "./features/interactions/InteractionsProvider";
+import { useMovement } from "./features/movement/MovementProvider";
+import { usePresence } from "./features/presence/PresenceProvider";
+import { useServingsStore } from "./features/servings/ServingsProvider";
 
 const STICK_DEAD_ZONE = 8;
 const MAX_STICK_LEGS = 64;
@@ -18,7 +23,7 @@ export function hudMenuOpen(ignoreRoomMenu = false) {
 }
 
 export function WalkStick() {
-  const { walkInput, autoWalk, cancelTransition } = useWorldContext();
+  const { walkInput, autoWalk, cancelTransition } = useMovement();
   const anchor = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
@@ -163,7 +168,8 @@ const activityOptions = {
 } satisfies Record<Activity, { label: string; action: string; icon: string }>;
 
 function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | null; blocked: boolean }) {
-  const { selfPlayer, setActivity, workspaceFull } = useWorldContext();
+  const { selfPlayer } = usePresence();
+  const { setActivity, workspaceFull } = useActivities();
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -270,12 +276,15 @@ function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | 
 }
 
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
+  const { selfPlayer, players, taste, tasting } = usePresence();
+  const { setActivity, workspaceFull } = useActivities();
   const {
-    selfPlayer, setActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
+    primary, targets, interact, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
-    heldConsumable: item, taste, tasting, canCollect, collectOrder, disabledSlugs,
-    canServeClosedBar, players, emitNamespaceEvent,
-  } = useWorldContext();
+  } = useInteractions();
+  const { stand, autoWalk } = useMovement();
+  const { heldConsumable: item, canCollect, collectOrder, canServeClosedBar } = useServingsStore();
+  const { disabledSlugs, emitNamespaceEvent } = useRoomTransport();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
