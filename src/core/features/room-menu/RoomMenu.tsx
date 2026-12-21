@@ -1,0 +1,201 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
+import { useSubmittedIssues } from "@/sdk/submitIdea";
+import { useWorldFeed } from "@/sdk/useWorldFeed";
+import { FactoryUpdates, ideaUpdates } from "../../FactoryUpdates";
+import { ThingsToTry } from "../../GuestGuide";
+import { useHudUi } from "../../hud/HudUiContext";
+import { HudSlot } from "../../hud/slots";
+import { hudPill, hudPillAction } from "../../hudStyles";
+import { useWorldContext } from "../../WorldProvider";
+
+const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
+
+export function RoomMenu() {
+  const { activeRoom, rooms, switchRoom, ideaIntake, worldFeed, setSelectedGuestId } = useWorldContext();
+  const { spinning, chatInput, overlayOpen, activeInteractable, focusChat } = useHudUi();
+  const hasDraft = !!chatInput && chatInput !== "/";
+  const onCommands = activeInteractable?.Overlay && activeInteractable === ideaIntake
+    ? undefined
+    : () => {
+        setSelectedGuestId(null);
+        focusChat(true);
+      };
+  const saved = useSubmittedIssues();
+  const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
+  const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: Event) {
+      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        if (event.target === document.body) setOpen(false);
+        else close();
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return (
+    // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
+    <div ref={panel} className="contents">
+      <h1 aria-labelledby="room-title" className={`min-w-11 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
+        <button
+          ref={trigger}
+          type="button"
+          aria-label="Menu"
+          aria-describedby="room-title factory-count"
+          title="Menu"
+          aria-expanded={open}
+          aria-controls="cafe-menu"
+          onClick={(event) => {
+            if (event.detail > 0) event.currentTarget.blur();
+            setOpen(!open);
+          }}
+          className={`${hudPill} ${hudPillAction} w-full text-left transition-[filter] hover:brightness-110 focus-visible:brightness-110 motion-reduce:transition-none`}
+        >
+          <svg aria-hidden="true" className="mx-2.5 shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d={open ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
+          </svg>
+          <span
+            id="room-title"
+            title={activeRoom.description}
+            className={`line-clamp-2 pr-3 font-serif text-[clamp(13px,3.65vw,16px)] leading-[1.1] font-semibold tracking-tight text-balance wrap-anywhere sm:pr-4 sm:text-lg sm:leading-[1.1] ${spinning ? "max-[520px]:sr-only" : ""}`}
+          >
+            {activeRoom.title}
+          </span>
+          <span id="factory-count" aria-live="polite" aria-atomic="true">
+            {updates.length > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-5 rounded-full border border-[#f4ce88] bg-[#912f27] px-1 text-center text-xs leading-5 font-bold">
+                {updates.length}<span className="sr-only"> Factory {updates.length === 1 ? "update" : "updates"}</span>
+              </span>
+            )}
+          </span>
+        </button>
+      </h1>
+      {open && (
+        <MenuSheet
+          id="cafe-menu"
+          role="region"
+          title="Cafe menu"
+          eyebrow="Hearth & Mug"
+          onClose={close}
+          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,100%)]"
+        >
+          {(ideaIntake?.Overlay || worldFeed?.Overlay) && (
+            <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
+              <MenuRule>Slash commands</MenuRule>
+              <p className="font-serif text-xl font-semibold tracking-tight text-[var(--pine)]">
+                {ideaIntake?.Overlay ? "Help shape the café" : "See what’s brewing"}
+              </p>
+              <p className="mt-1">
+                {ideaIntake?.Overlay && "Want a reading nook or a new game? "}Type <code>/</code> in chat to get started.
+              </p>
+              <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
+                {ideaIntake?.Overlay && <><dt><code>/idea &lt;your idea&gt;</code></dt><dd>Suggest a change</dd></>}
+                {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
+              </dl>
+              {onCommands ? (
+                <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
+                  setOpen(false);
+                  onCommands();
+                }}>
+                  {hasDraft ? "Return to chat draft" : "Show slash commands"}
+                </MenuAction>
+              ) : (
+                <p className="menu-note">Finish your idea first. If it’s sending, wait for confirmation.</p>
+              )}
+              {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
+            </section>
+          )}
+          <FactoryUpdates updates={updates} />
+          <HudSlot slot="cafe-menu:ambience" />
+          <nav aria-label="Switch room">
+            <details className="border-t border-[var(--hairline)]">
+              <summary className={menuSummary}>Rooms</summary>
+              {rooms.map((room) => (
+                <button
+                  key={room.slug}
+                  type="button"
+                  aria-current={room.slug === activeRoom.slug ? "location" : undefined}
+                  onClick={() => {
+                    switchRoom(room.slug);
+                    close();
+                  }}
+                  className="menu-row justify-between text-sm font-medium"
+                >
+                  {room.title}
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d={room.slug === activeRoom.slug ? "M4 12l5 5L20 6" : "M9 6l6 6-6 6"} />
+                  </svg>
+                </button>
+              ))}
+            </details>
+          </nav>
+          <details className="border-t border-[var(--hairline)]">
+            <summary className={menuSummary}>Help &amp; controls</summary>
+            <ThingsToTry onReplay={close} />
+            <MenuRule>Controls</MenuRule>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 pointer-coarse:hidden [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
+              <HudSlot slot="cafe-menu:controls" props={{ pointer: "fine" }} />
+            </dl>
+            <dl className="hidden grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 pointer-coarse:grid [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
+              <HudSlot slot="cafe-menu:controls" props={{ pointer: "coarse" }} />
+            </dl>
+          </details>
+        </MenuSheet>
+      )}
+    </div>
+  );
+}
+
+export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
+  if (pointer === "coarse") {
+    return (
+      <>
+        <dt>Joystick</dt><dd>Drag to walk</dd>
+        <dt>Drag</dt><dd>Look around with one finger</dd>
+        <dt>Pinch</dt><dd>Zoom in and out when seated</dd>
+        <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
+        <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
+      </>
+    );
+  }
+  return (
+    <>
+      <dt>WASD / arrows</dt><dd>Walk</dd>
+      <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
+      <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
+      <dt>Double-click</dt><dd>Walk to open floor, or reset the view on other scenery</dd>
+      <dt>E / Q</dt><dd>Use primary / hovered target</dd>
+      <dt>B</dt><dd>Open nearby object</dd>
+      <dt>F</dt><dd>Pick up, sip or eat</dd>
+      <dt>R</dt><dd>Start or put away your seated activity</dd>
+      <dt>Space</dt><dd>Stand up</dd>
+      <dt>/</dt><dd>Show chat commands</dd>
+      <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
+      <dt>1 – 9</dt><dd>Play an emote from the smile menu</dd>
+      <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
+    </>
+  );
+}
