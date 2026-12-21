@@ -2,9 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
-import { useSubmittedIssues } from "@/sdk/submitIdea";
-import { useWorldFeed } from "@/sdk/useWorldFeed";
-import { FactoryUpdates, ideaUpdates } from "../../FactoryUpdates";
+import { FactoryUpdates, useFactoryUpdates } from "../../FactoryUpdates";
 import { ThingsToTry } from "../../GuestGuide";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
@@ -23,8 +21,8 @@ export function RoomMenu() {
         setSelectedGuestId(null);
         focusChat(true);
       };
-  const saved = useSubmittedIssues();
-  const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
+  const factory = useFactoryUpdates();
+  const { unreadCount } = factory;
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -85,9 +83,9 @@ export function RoomMenu() {
             {activeRoom.title}
           </span>
           <span id="factory-count" aria-live="polite" aria-atomic="true">
-            {updates.length > 0 && (
+            {unreadCount > 0 && (
               <span className="absolute -top-1 -right-1 min-w-5 rounded-full border border-[#f4ce88] bg-[#912f27] px-1 text-center text-xs leading-5 font-bold">
-                {updates.length}<span className="sr-only"> Factory {updates.length === 1 ? "update" : "updates"}</span>
+                {unreadCount}<span className="sr-only"> Factory {unreadCount === 1 ? "update" : "updates"}</span>
               </span>
             )}
           </span>
@@ -128,7 +126,7 @@ export function RoomMenu() {
               {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
             </section>
           )}
-          <FactoryUpdates updates={updates} />
+          <FactoryUpdates {...factory} />
           <HudSlot slot="cafe-menu:ambience" />
           <nav aria-label="Switch room">
             <details className="border-t border-[var(--hairline)]">
