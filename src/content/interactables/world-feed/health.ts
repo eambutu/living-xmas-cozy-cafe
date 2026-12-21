@@ -20,7 +20,7 @@ function factoryLabel(item: Change) {
   return item.labels.some(label => /^area:(factory|ci)$/i.test(label));
 }
 
-function condition(health: Feed["health"], open: Change[], passed: number, recentCi?: Feed["recentCi"]) {
+function condition(health: Feed["health"], open: Change[], passed: number, checked: number, recentCi?: Feed["recentCi"]) {
   if (health?.redMinutes) return { status: "Needs Attention", reason: "Main is red" };
   if (open.some(pr => pr.conflicts || pr.checks === "failed")) {
     return { status: "Needs Attention", reason: "Failed checks or merge conflicts" };
@@ -30,7 +30,7 @@ function condition(health: Feed["health"], open: Change[], passed: number, recen
     return { status: "Busy", reason: "Checks in progress" };
   }
   if (health?.redMinutes === 0 || passed) return { status: "Healthy", reason: "No reported failures" };
-  if (recentCi && recentCi.passed > 0) return { status: "Healthy", reason: "No open failures" };
+  if (!checked && recentCi && recentCi.passed > 0) return { status: "Healthy", reason: "No open failures" };
   return { status: "Unavailable", reason: "Waiting for main or CI results" };
 }
 
@@ -97,7 +97,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   }).map(stage => ({ stage, count: lanes[stage].length }));
   const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";
   return {
-    ...condition(health, open, passed, recentCi),
+    ...condition(health, open, passed, checked, recentCi),
     rate, rateDetail, hasMergeData, hasMergeTimes, buckets, peak: Math.max(1, ...buckets),
     queue: minutes(health?.queueMinutes), queueDetail,
     red: minutes(health?.redMinutes), redDetail,

@@ -42,6 +42,10 @@ check(busy.status === "Needs Attention", "Failures take precedence over pending 
 const cancelled = pull(12, "cancelled");
 check(factoryHealth({ ...base, pulls: [pull(11, "passed"), cancelled] }).ci === "50%", "Cancellations are completed runs");
 check(factoryHealth({ ...base, pulls: [cancelled] }).status !== "Healthy", "Cancellation alone is not a green result");
+check(
+  factoryHealth({ ...base, pulls: [cancelled], recentCi: { passed: 5, completed: 5 } }).status !== "Healthy",
+  "Cancelled open PR checks do not fall back to recent CI for Healthy status",
+);
 
 const issue: RoadmapItem = { ...pull(6), area: "Factory", status: "Queued", dependsOn: [], updatedAt: merges[2].updatedAt };
 const mixed = { ...base, issues: [issue], pulls: [
