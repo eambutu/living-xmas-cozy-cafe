@@ -85,6 +85,19 @@ test("court gestures ignore stale hits, grounded spikes, practice returns and du
   expect(pose.rock).toBe(0);
 });
 
+test("rapid hit events cannot restart a pose before the shared hit cooldown", () => {
+  const pose = new CourtPose();
+  pose.play({ launchedAt: 1000 }, 1000, -Infinity);
+  for (let now = 1050; now < 1500; now += 50) {
+    pose.play({ hit: "set", launchedAt: now + 400 }, now, -Infinity);
+  }
+  pose.update(1499, true);
+  expect(pose.weight).toBe(0);
+  pose.play({ hit: "set", launchedAt: 1500 }, 1500, -Infinity);
+  pose.update(1765, true);
+  expect(pose.right.y).toBeGreaterThan(1.9);
+});
+
 test("a dive faces the contact point then releases to the current heading", () => {
   const pose = new CourtPose();
   pose.play({ launchedAt: 1000, diveYaw: 0 }, 1000, -Infinity);

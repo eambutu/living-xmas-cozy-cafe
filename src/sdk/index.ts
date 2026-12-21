@@ -11,7 +11,7 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { BEACH_COURT, beachMoveStart } from "./beachCourt";
+export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, beachMoveStart } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";

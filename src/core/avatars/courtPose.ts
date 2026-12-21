@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from "three";
-import { BEACH_HOP_MS, beachMoveStart } from "@/sdk/beachCourt";
+import { BEACH_HIT_COOLDOWN_MS, BEACH_HOP_MS, beachMoveStart } from "@/sdk/beachCourt";
 
 type Gesture = { kind: "bump" | "set" | "spike" } | { kind: "dive"; yaw: number };
 const { smoothstep } = MathUtils;
@@ -23,7 +23,7 @@ export class CourtPose {
     if (bot || (hit !== "bump" && hit !== "set" && hit !== "spike")) return;
     if (typeof launchedAt !== "number" || launchedAt <= this.launchedAt) return;
     const start = beachMoveStart(launchedAt, now);
-    if (start === null || now - start >= DURATION) return;
+    if (start === null || now - start >= DURATION || start - this.start < BEACH_HIT_COOLDOWN_MS) return;
     if (hit === "spike") {
       const remaining = jumpedAt + BEACH_HOP_MS - start;
       if (start < jumpedAt || remaining <= 0) return;
