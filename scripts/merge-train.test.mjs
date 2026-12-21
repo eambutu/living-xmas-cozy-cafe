@@ -43,7 +43,7 @@ async function run({
         pullRequest: pr,
       },
     }),
-    paginate: async () => [{ filename: "package.json" }],
+    paginate: async () => [{ filename: changes.filename ?? "package.json" }],
     rest: {
       git: { getRef: async () => ({ data: { object: { sha: main } } }) },
       actions: {
@@ -76,7 +76,7 @@ async function run({
       output.failed = true;
     },
   };
-  await train({ github, context: { repo: {}, payload: {} }, core }, env);
+  await train({ github, context: { repo: {}, payload: { inputs: { pr_number: "3" } } }, core }, env);
   return output;
 }
 
@@ -103,4 +103,9 @@ test("stale snapshots, CI failures and withdrawn approval or readiness prevent m
     { changes: { labels: { nodes: [{ name: "content-pr" }] } } },
   ])
     assert.deepEqual(await run(scenario), { failed: true });
+});
+
+test("priority cannot restore withdrawn content queue labels", async () => {
+  const changes = { filename: "src/content/rooms/basement/index.tsx", labels: { nodes: [] } };
+  assert.equal((await run({ changes })).mergedHead, undefined);
 });

@@ -80,8 +80,7 @@ module.exports = async ({ github, context, core }, env = process.env) => {
     const labels = new Set((pr.labels?.nodes || []).map((l) => l.name));
     return (
       labels.has("ready-to-merge") ||
-      labels.has("content-pr") ||
-      (priorityPr && pr.number === priorityPr)
+      labels.has("content-pr")
     );
   });
 
@@ -173,6 +172,7 @@ module.exports = async ({ github, context, core }, env = process.env) => {
 
     const labels = new Set((pr.labels?.nodes || []).map((l) => l.name));
     const hasReadyLabel = labels.has("ready-to-merge");
+    if (!hasReadyLabel && !labels.has("content-pr")) continue;
     const contentOnly = await isContentOnlyPr(pr.number, pr.changedFiles);
 
     // Respect APPROVAL_POLICY.md: locked-path PRs require explicit ready-to-merge
