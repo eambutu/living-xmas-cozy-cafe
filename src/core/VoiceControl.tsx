@@ -33,6 +33,8 @@ export function VoiceControl() {
     };
   }, [open, setPttActive]);
 
+  const volumePercent = Math.round(voice.volume * 100);
+
   const statusLabel = !voice.enabled
     ? "Voice"
     : voice.micMuted
@@ -143,6 +145,22 @@ export function VoiceControl() {
               )}
 
               <MenuRule>Safety &amp; audio</MenuRule>
+              <label className="menu-row music-volume">
+                Voice volume
+                <input
+                  type="range"
+                  aria-label="Voice volume"
+                  aria-valuetext={`${volumePercent}%`}
+                  min={0}
+                  max={100}
+                  value={volumePercent}
+                  onChange={(event) => voice.setVolume(event.currentTarget.valueAsNumber / 100)}
+                  style={{ backgroundSize: `${volumePercent}% 6px, 100% 6px` }}
+                />
+                <span className="w-10 text-right font-mono text-[13px] font-semibold text-[var(--pine)]">
+                  {volumePercent}%
+                </span>
+              </label>
               <div className="menu-row">
                 <div className="min-w-0 flex-1">
                   <strong>Mute microphone</strong>

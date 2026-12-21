@@ -5,13 +5,17 @@ import type { ClientMessage, PlayerState, VoiceSignalPayload } from "../../../pa
 import {
   VOICE_HEARING_RADIUS,
   avatarDistance,
+  clampVoiceVolume,
   computeVoiceGain,
   loadMutedVoiceIds,
+  loadVoiceSettings,
   saveMutedVoiceIds,
+  saveVoiceSettings,
   toggleMutedVoiceId,
+  type VoiceInputMode,
 } from "./proximityVoice";
 
-export type VoiceInputMode = "ptt" | "open";
+export type { VoiceInputMode } from "./proximityVoice";
 
 export interface ProximityVoiceState {
   enabled: boolean;
@@ -20,6 +24,7 @@ export interface ProximityVoiceState {
   pttActive: boolean;
   micMuted: boolean;
   muteAll: boolean;
+  volume: number;
   speaking: boolean;
   error: string | null;
   hearingRadius: number;
@@ -29,6 +34,7 @@ export interface ProximityVoiceState {
   setMode: (mode: VoiceInputMode) => void;
   setMicMuted: (muted: boolean) => void;
   setMuteAll: (muted: boolean) => void;
+  setVolume: (volume: number) => void;
   setPttActive: (active: boolean) => void;
   toggleMutePeer: (peerId: string) => void;
   isPeerMuted: (peerId: string) => boolean;
@@ -68,12 +74,14 @@ export function useProximityVoice({
   sendMessage,
   subscribeSignal,
 }: UseProximityVoiceOptions): ProximityVoiceState {
+  const [initialSettings] = useState(() => loadVoiceSettings());
   const [enabled, setEnabled] = useState(false);
   const [joining, setJoining] = useState(false);
-  const [mode, setMode] = useState<VoiceInputMode>("ptt");
+  const [mode, setModeState] = useState<VoiceInputMode>(initialSettings.mode);
   const [pttActive, setPttActive] = useState(false);
-  const [micMuted, setMicMuted] = useState(false);
-  const [muteAll, setMuteAll] = useState(false);
+  const [micMuted, setMicMutedState] = useState(initialSettings.micMuted);
+  const [muteAll, setMuteAllState] = useState(initialSettings.muteAll);
+  const [volume, setVolumeState] = useState(initialSettings.volume);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mutedList, setMutedList] = useState<string[]>(() => loadMutedVoiceIds());
@@ -88,24 +96,67 @@ export function useProximityVoice({
   selfPlayerRef.current = selfPlayer;
   const globalMutedRef = useRef(globalSoundMuted);
   globalMutedRef.current = globalSoundMuted;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const micMutedRef = useRef(micMuted);
+  micMutedRef.current = micMuted;
   const muteAllRef = useRef(muteAll);
   muteAllRef.current = muteAll;
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  const autoJoinPendingRef = useRef(initialSettings.enabled);
+  const announcedKeyRef = useRef<string | null>(null);
   const joinSeqRef = useRef(0);
   const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const peersRef = useRef<Map<string, PeerAudio>>(new Map());
   const speakingRef = useRef(false);
+
+  const persistSettings = useCallback((patch?: {
+    enabled?: boolean;
+    mode?: VoiceInputMode;
+    micMuted?: boolean;
+    muteAll?: boolean;
+    volume?: number;
+  }) => {
+    saveVoiceSettings({
+      enabled: patch?.enabled ?? (enabledRef.current || autoJoinPendingRef.current),
+      mode: patch?.mode ?? modeRef.current,
+      micMuted: patch?.micMuted ?? micMutedRef.current,
+      muteAll: patch?.muteAll ?? muteAllRef.current,
+      volume: patch?.volume ?? volumeRef.current,
+    });
+  }, []);
+
+  const setMode = useCallback((next: VoiceInputMode) => {
+    modeRef.current = next;
+    setModeState(next);
+    persistSettings({ mode: next });
+  }, [persistSettings]);
+
+  const setMicMuted = useCallback((next: boolean) => {
+    micMutedRef.current = next;
+    setMicMutedState(next);
+    persistSettings({ micMuted: next });
+  }, [persistSettings]);
+
+  const setMuteAll = useCallback((next: boolean) => {
+    muteAllRef.current = next;
+    setMuteAllState(next);
+    persistSettings({ muteAll: next });
+  }, [persistSettings]);
+
+  const setVolume = useCallback((next: number) => {
+    const clamped = clampVoiceVolume(next);
+    volumeRef.current = clamped;
+    setVolumeState(clamped);
+    persistSettings({ volume: clamped });
+  }, [persistSettings]);
 
   const closePeer = useCallback((peerId: string) => {
     const entry = peersRef.current.get(peerId);
@@ -119,11 +170,16 @@ export function useProximityVoice({
     try { entry.pc.close(); } catch { /* ignore */ }
   }, []);
 
-  const teardownAll = useCallback((notifyServer: boolean) => {
-    joinSeqRef.current += 1;
+  const closeAllPeers = useCallback(() => {
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
     }
+  }, [closePeer]);
+
+  const teardownAll = useCallback((notifyServer: boolean) => {
+    joinSeqRef.current += 1;
+    announcedKeyRef.current = null;
+    closeAllPeers();
     if (localStreamRef.current) {
       for (const track of localStreamRef.current.getTracks()) {
         track.stop();
@@ -136,27 +192,64 @@ export function useProximityVoice({
       audioCtxRef.current = null;
     }
     speakingRef.current = false;
+    enabledRef.current = false;
     setSpeaking(false);
     setPttActive(false);
-    setMode("ptt");
     setEnabled(false);
     setJoining(false);
     if (notifyServer && connected) {
       sendMessage({ type: "voice_state", enabled: false, speaking: false });
     }
-  }, [closePeer, connected, sendMessage]);
+  }, [closeAllPeers, connected, sendMessage]);
 
   const leaveVoice = useCallback(() => {
+    autoJoinPendingRef.current = false;
     setError(null);
     teardownAll(true);
-  }, [teardownAll]);
+    persistSettings({ enabled: false });
+  }, [persistSettings, teardownAll]);
 
-  // Reset voice cleanly on room switch or unmount (strict opt-in per room).
+  // Close room-scoped WebRTC peers on room switch while keeping opt-in, mic stream,
+  // and global voice settings intact across room changes.
   useEffect(() => {
+    announcedKeyRef.current = null;
+    closeAllPeers();
+    speakingRef.current = false;
+    setSpeaking(false);
+    setPttActive(false);
+  }, [roomSlug, closeAllPeers]);
+
+  // Clean up room-scoped peers when disconnected so reconnects negotiate cleanly.
+  useEffect(() => {
+    if (!connected) {
+      announcedKeyRef.current = null;
+      closeAllPeers();
+      speakingRef.current = false;
+      setSpeaking(false);
+    }
+  }, [connected, closeAllPeers]);
+
+  // Release mic and audio resources only on unmount without clearing saved settings.
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      teardownAll(false);
+      mountedRef.current = false;
+      joinSeqRef.current += 1;
+      announcedKeyRef.current = null;
+      closeAllPeers();
+      if (localStreamRef.current) {
+        for (const track of localStreamRef.current.getTracks()) {
+          track.stop();
+        }
+        localStreamRef.current = null;
+      }
+      analyserRef.current = null;
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
     };
-  }, [roomSlug, teardownAll]);
+  }, [closeAllPeers]);
 
   const ensureAudioContext = useCallback(() => {
     if (!audioCtxRef.current && typeof window !== "undefined") {
@@ -193,6 +286,7 @@ export function useProximityVoice({
         mutedIdsRef.current.has(peerId),
         globalMutedRef.current,
         muteAllRef.current,
+        volumeRef.current,
       );
       source.connect(gain);
       gain.connect(ctx.destination);
@@ -279,7 +373,7 @@ export function useProximityVoice({
         return;
       }
       localStreamRef.current = stream;
-      const shouldTransmit = mode === "open" ? !micMuted : false;
+      const shouldTransmit = modeRef.current === "open" ? !micMutedRef.current : false;
       for (const track of stream.getAudioTracks()) {
         track.enabled = shouldTransmit;
       }
@@ -297,18 +391,37 @@ export function useProximityVoice({
         }
       }
 
+      autoJoinPendingRef.current = false;
       enabledRef.current = true;
       setEnabled(true);
       setJoining(false);
-      if (connected) {
-        sendMessage({ type: "voice_state", enabled: true, speaking: false });
-      }
+      persistSettings({ enabled: true });
     } catch (err) {
+      autoJoinPendingRef.current = false;
       setJoining(false);
+      persistSettings({ enabled: false });
       const message = err instanceof Error ? err.message : "Microphone permission denied.";
       setError(message);
     }
-  }, [connected, ensureAudioContext, joining, micMuted, mode, sendMessage]);
+  }, [connected, ensureAudioContext, joining, persistSettings]);
+
+  // Re-announce opt-in to the active room server whenever welcomed into a room.
+  useEffect(() => {
+    if (!enabled || !connected || selfId === "local-guest") return;
+    const key = `${roomSlug}:${selfId}`;
+    if (announcedKeyRef.current === key) return;
+    announcedKeyRef.current = key;
+    sendMessage({ type: "voice_state", enabled: true, speaking: false });
+  }, [connected, enabled, roomSlug, selfId, sendMessage]);
+
+  // Restore a persisted opt-in once connected after reload or direct room navigation.
+  useEffect(() => {
+    if (!autoJoinPendingRef.current || !connected || selfId === "local-guest") return;
+    autoJoinPendingRef.current = false;
+    if (!enabledRef.current) {
+      void joinVoice();
+    }
+  }, [connected, joinVoice, selfId]);
 
   // Sync local audio track enabled state with PTT / open-mic / micMuted.
   const canTransmit = enabled && !micMuted && (mode === "open" || pttActive);
@@ -356,7 +469,7 @@ export function useProximityVoice({
 
   // Reconcile WebRTC peers whenever opted-in room players change.
   useEffect(() => {
-    if (!enabled || !connected) return;
+    if (!enabled || !connected || selfId === "local-guest") return;
     const optedInIds = new Set<string>();
     for (const [id, peer] of Object.entries(players)) {
       if (id === selfId || !peer.voiceEnabled) continue;
@@ -437,6 +550,7 @@ export function useProximityVoice({
           mutedIdsRef.current.has(peerId),
           globalMutedRef.current,
           muteAllRef.current,
+          volumeRef.current,
         );
       }
 
@@ -466,6 +580,23 @@ export function useProximityVoice({
     return () => window.clearInterval(timer);
   }, [canTransmit, connected, enabled, mode, pttActive, sendMessage]);
 
+  // Apply volume and mute changes to active peers immediately.
+  useEffect(() => {
+    const selfPos = selfPlayerRef.current.position;
+    for (const [peerId, entry] of peersRef.current.entries()) {
+      if (!entry.gain) continue;
+      const peer = playersRef.current[peerId];
+      const dist = peer ? avatarDistance(selfPos, peer.position) : Infinity;
+      entry.gain.gain.value = computeVoiceGain(
+        dist,
+        mutedIds.has(peerId),
+        globalSoundMuted,
+        muteAll,
+        volume,
+      );
+    }
+  }, [globalSoundMuted, muteAll, mutedIds, volume]);
+
   const toggleMutePeer = useCallback((peerId: string) => {
     setMutedList((prev) => {
       const next = toggleMutedVoiceId(prev, peerId);
@@ -483,6 +614,7 @@ export function useProximityVoice({
     pttActive,
     micMuted,
     muteAll,
+    volume,
     speaking,
     error,
     hearingRadius: VOICE_HEARING_RADIUS,
@@ -492,6 +624,7 @@ export function useProximityVoice({
     setMode,
     setMicMuted,
     setMuteAll,
+    setVolume,
     setPttActive,
     toggleMutePeer,
     isPeerMuted,
