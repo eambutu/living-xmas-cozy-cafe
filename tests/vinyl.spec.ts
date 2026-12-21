@@ -209,6 +209,7 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
 });
 
 test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.addInitScript(() => Object.defineProperty(Element.prototype, "moveBefore", { value: undefined }));
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
@@ -235,7 +236,12 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   await expect(people).toBeInViewport({ ratio: 1 });
   await people.getByRole("button", { name: "Close" }).click();
   await player.getByRole("button", { name: "Close" }).click();
+  await page.setViewportSize({ width: 320, height: 480 });
   await expect(frame).toBeInViewport({ ratio: 1 });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await expect(chat).toBeInViewport({ ratio: 1 });
+  await chat.click();
+  await expect(chat).toBeFocused();
 });
 
 test("the compact crate supports keyboard queueing, transport and removal", async ({ page }) => {
