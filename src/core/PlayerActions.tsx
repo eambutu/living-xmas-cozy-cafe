@@ -139,7 +139,7 @@ function ActivitySwitcher() {
     >
       {activities.map((activity) => {
         const { label, action, icon } = activityOptions[activity];
-        const blocked = workspaceFull && needsWorkspace(activity);
+        const blocked = workspaceFull && needsWorkspace(activity, selfPlayer.seatId);
         const active = selfPlayer.activity === activity;
         return (
           <button
@@ -173,7 +173,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
   const quickActivity = selfPlayer.activity ? null : selfPlayer.preferredActivity ?? "laptop";
-  const blocked = workspaceFull && needsWorkspace(quickActivity);
+  const blocked = workspaceFull && needsWorkspace(quickActivity, seatId);
   const closedBar = disabledSlugs.has(sharedCounter);
   const pickup = closedBar && canCollect && selfPlayer.order?.source === sharedCounter;
   // Offer one accepted ticket at a time without mounting the disabled menu.

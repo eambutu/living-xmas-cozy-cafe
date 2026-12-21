@@ -545,7 +545,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [applySlide, localPlayer, sounds]);
 
   const workspaceFull = !!selfPlayer.seatId && !selfPlayer.heldItem &&
-    !prepareActivity(settings, selfPlayer, "laptop");
+    !prepareActivity(settings, selfPlayer, "journal");
   const setActivity = useCallback((activity: Activity | null) => {
     const player = localPlayer.current;
     const seatId = player.seatId;

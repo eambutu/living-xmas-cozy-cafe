@@ -19,12 +19,14 @@ function relativeTo(seat: Seat, floorY: number, [x, y, z]: Vec3) {
 // One timeline keeps both paws, the moving detail and the eyes in step.
 export class ActivityPose {
   readonly center: Vector3;
+  readonly onLap: boolean = false;
   readonly left = new Vector3();
   readonly right = new Vector3();
   readonly nib = new Vector3();
   readonly penAxis = new Vector3();
   readonly origin?: Vector3;
   readonly destination?: Vector3;
+  readonly slide?: CoasterSlide;
   private start?: number;
   open = 0;
   lid = 0;
@@ -34,21 +36,30 @@ export class ActivityPose {
   pitch = 0;
   glow = 0;
 
-  constructor(readonly activity: Activity, seat: Seat, floorY: number, spot?: Vec3, readonly slide?: CoasterSlide) {
+  constructor(readonly activity: Activity, seat: Seat, floorY: number, spot?: Vec3, slide?: CoasterSlide) {
     if (activity === "journal") {
       // Rest the open notebook over the lap, clear of the boots and tabletop.
       this.center = new Vector3(0, Math.max(0.56, spot ? spot[1] - floorY : 0.63), 0.59);
     } else if (activity === "phone" || activity === "book") {
       this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, 0.49);
     } else {
-      this.center = spot ? relativeTo(seat, floorY, spot) : new Vector3(0, 0.63, 0.62);
-      if (activity === "laptop") {
-        // Keep the near edge over the lap even at deep serving spots.
-        this.center.z = Math.min(this.center.z, 0.59);
+      const table = spot && relativeTo(seat, floorY, spot);
+      // Pull the keyboard to the near edge of a bistro or communal table.
+      // A deeper or off-axis setting would leave the base unsupported.
+      if (table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.01 &&
+          table.y >= 0.5 && table.y <= 0.65) {
+        this.center = table;
+        this.center.z = Math.min(table.z, 0.59);
         this.center.x *= 0.25;
+      } else {
+        // A compact laptop clears the window ledge (z=0.74) and boot kicks (y=0.54).
+        this.onLap = true;
+        this.center = new Vector3(0, 0.55, 0.525);
+        return;
       }
     }
     if (slide) {
+      this.slide = slide;
       // PlacedServing slides horizontally at the destination's height.
       this.origin = relativeTo(seat, floorY, slide.origin);
       this.destination = relativeTo(seat, floorY, slide.destination);
@@ -83,8 +94,10 @@ export class ActivityPose {
         this.pitch = 0.35 + glance * 0.22;
         const typing = smoothstep(Math.cos(t * 1.8), -0.95, -0.55);
         const tap = Math.sin(t * 16) * typing * 0.028;
-        this.left.set(-0.29 + this.sway * 0.3, 0.165 + tap, -0.205 + this.sway * 0.2);
-        this.right.set(0.29 + this.sway * 0.3, 0.165 - tap, -0.205 - this.sway * 0.2);
+        const row = this.onLap ? -0.15 : -0.22;
+        const spread = this.onLap ? 0.245 : 0.29;
+        this.left.set(-spread + this.sway * 0.3, 0.165 + tap, row + this.sway * 0.2);
+        this.right.set(spread + this.sway * 0.3, 0.165 - tap, row - this.sway * 0.2);
         break;
       }
       case "phone": {
