@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
-  defineInteractable, ideaValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
+  defineInteractable, publicHandle, ideaValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
   submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
@@ -76,7 +76,12 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const [image, setImage] = useState<Blob>();
   const [screenshotUrl, setScreenshotUrl] = useState<string>();
   const emit = useEmitRoomEvent("idea-intake");
-  const { roomSlug } = useWorld();
+  const { roomSlug, selfPlayer } = useWorld();
+  const [anonymous, setAnonymous] = useState(false);
+  const [handle, setHandle] = useState("");
+  const display = selfPlayer.name.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N} .’'-]/gu, "").trim().slice(0, 24);
+  const authorName = anonymous || !/\p{L}/u.test(display) ? "Guest" : display;
+  const validHandle = !handle || publicHandle.test(handle);
   const inBasement = useRef(false);
   useLayoutEffect(() => {
     inBasement.current = roomSlug === "basement";
@@ -98,7 +103,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   }, [sending]);
 
   async function submit() {
-    if (sending || preparing || !validLength) return;
+    if (sending || preparing || !validLength || !validHandle) return;
     setSending(true);
     setError("");
     let url = screenshotUrl;
@@ -107,8 +112,9 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
         url = await uploadIntakeScreenshot(image);
         setScreenshotUrl(url);
       }
-      const receipt = await submitIdea({ prompt: prompt.trim(), screenshotUrl: url });
+      const receipt = await submitIdea({ prompt: prompt.trim(), screenshotUrl: url, authorName, roomSlug, handle: handle || undefined });
       setResult(receipt);
+      setHandle("");
       setDraft(undefined);
       setImage(undefined);
       setScreenshotUrl(undefined);
@@ -144,9 +150,22 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
               : <span className="menu-note">{privacyNote}</span>}
             <span id="idea-count" className="menu-note ml-auto shrink-0 whitespace-nowrap tabular-nums">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
+          <label className="mt-2 block text-sm">
+            <input type="checkbox" checked={anonymous} disabled={sending} onChange={event => {
+              setAnonymous(event.target.checked);
+              setHandle("");
+            }} /> Use Guest · Posting as {authorName} from {roomSlug}
+          </label>
+          {!anonymous && <label className="mt-2 block text-sm">
+            Public GitHub handle (optional)
+            <input value={handle} disabled={sending} autoComplete="off" aria-invalid={!validHandle}
+              onChange={event => setHandle(event.target.value.trim().replace(/^@/, ""))}
+              className="block w-full rounded border border-[#b08a56] bg-[#fffaf0] px-2 py-1 text-base" />
+            {!validHandle && <span role="alert">Use letters, numbers and single hyphens between them.</span>}
+          </label>}
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
-          <MenuAction onClick={submit} disabled={sending || preparing || !validLength}
+          <MenuAction onClick={submit} disabled={sending || preparing || !validLength || !validHandle}
             className={`mt-3 ${actionLayout}`}
             aria-keyshortcuts={shortcuts} onKeyDown={onShortcut(submit)}
             aria-describedby={image ? "image-notice" : undefined}

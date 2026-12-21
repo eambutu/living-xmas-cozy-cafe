@@ -55,10 +55,15 @@ export function fitsScreenshotPixels(bytes: Uint8Array, format: ReturnType<typeo
   return false;
 }
 
+export const publicHandle = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+export const publicRoom = /^[a-z0-9][a-z0-9-]{1,47}$/;
+
 export interface Idea {
   prompt: string;
   screenshotUrl?: string;
   authorName?: string;
+  roomSlug?: string;
+  handle?: string;
   category?: typeof ideaCategories[number];
 }
 

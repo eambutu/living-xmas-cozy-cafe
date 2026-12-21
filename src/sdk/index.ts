@@ -31,7 +31,7 @@ export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
-export { MAX_IDEA_LENGTH, ideaValidationMessage, type Idea, type Receipt } from "./intake";
+export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues } from "./submitIdea";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";

@@ -100,6 +100,7 @@ function Card({ item, dependencies, linkedPulls, feed }: {
           ))}
         </div>
       )}
+      {issue && item.requester && <p className="menu-note mt-2 break-words">Requested by: {item.requester}</p>}
       <p className="menu-note mt-2">{sample ? "Sample issue" : "@" + item.author}</p>
     </article>
   );
@@ -345,7 +346,7 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.font = "32px monospace";
       c.fillStyle = "#9dddf7";
       const detail = "area" in item
-        ? item.area + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
+        ? item.area + (item.requester ? "   Requested by: " + item.requester : "") + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
         : "@" + item.author;
       c.fillText(detail, 350, y + 89, 1290);
     }

@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { ideaCategories, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
+import { ideaCategories, publicRoom, publicHandle, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
 import { foldConfusables, unsafeVisitorText } from "../feed/parse";
 
 // The hourly cap also bounds storage, even if every submission has a new IP.
@@ -134,11 +134,15 @@ export async function readIdea(request: Request): Promise<Idea | null> {
     const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
     const prompt = plain(body?.prompt, 12, MAX_IDEA_LENGTH);
     const authorName = body?.authorName === undefined ? "Guest" : plain(body.authorName, 1, 24);
+    const roomSlug = body?.roomSlug;
+    if (roomSlug !== undefined && (typeof roomSlug !== "string" || !publicRoom.test(roomSlug) || !plain(roomSlug, 2, 48))) return null;
+    const handle = body?.handle;
+    if (handle !== undefined && (typeof handle !== "string" || !publicHandle.test(handle) || !plain(handle, 1, 39))) return null;
     const category = body?.category;
     if (!prompt || !authorName || (category !== undefined && !ideaCategories.includes(category))) return null;
     const screenshotUrl = body.screenshotUrl;
     if (screenshotUrl !== undefined && !validScreenshot(screenshotUrl)) return null;
-    return { prompt, authorName, category, screenshotUrl };
+    return { prompt, authorName, roomSlug, handle, category, screenshotUrl };
   } catch {
     return null;
   }

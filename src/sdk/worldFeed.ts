@@ -18,6 +18,7 @@ export interface Change {
 }
 
 export interface RoadmapItem extends Change {
+  requester?: string;
   area: typeof areas[number];
   status: "intake" | "In Progress" | "Queued" | "Shipped";
   dependsOn: number[];

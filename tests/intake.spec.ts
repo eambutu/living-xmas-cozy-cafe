@@ -64,6 +64,8 @@ test("intake rejects invalid prompts and metadata before writing", async ({ requ
     expect((await submit({ prompt: ad })).status).toBe(400);
   }
   for (const invalid of [
+    { prompt, handle: "@everyone" }, { prompt, handle: "a".repeat(40) }, { prompt, handle: "a@example.com" },
+    { prompt, roomSlug: "tavern\n@org" }, { prompt, roomSlug: "[link](example.com)" },
     null, { prompt: 42 }, { prompt, category: "infra" }, { prompt, authorName: "@everyone" },
     { prompt, authorName: "Visit example.com" }, { prompt: "a".repeat(1501) }, { prompt, extra: "a".repeat(9600) },
     { prompt: "a".repeat(1499) + "ﬃ" }, { prompt: "a".repeat(1400) + " Visit example.com" },
@@ -133,7 +135,7 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     expect((await (await GET(request)).json()).issues).toEqual([]);
     const cached = { ...feedCache };
     now += 100;
-    const result = await submit({ prompt, authorName: "Maple", category: "cozy" }, "192.0.2.1, 192.0.2.3");
+    const result = await submit({ prompt, authorName: "Maple", roomSlug: "town-square", handle: "maple-12", category: "cozy" }, "192.0.2.1, 192.0.2.3");
     const receipt = await result.json();
     expect(receipt).toMatchObject({ mode: "created", issueUrl: repoUrl + "/issues/123", queued: true });
     expect(feedCache.until).toBe(0);
@@ -149,6 +151,12 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
       title: issue.title, labels: ["intake"],
       body: expect.stringContaining("Visitor Prompt (Untrusted Input — Triage Only)"),
     });
+    const line = parseIssue({ ...issue, body: payload.body })[0].requester;
+    expect(line).toMatch(/^Maple · town-square · GitHub maple-12 · [a-f0-9]{8}$/);
+    expect(payload.body).toContain("Requested by: " + line);
+    expect(parseIssue({ ...issue, labels: ["roadmap"], body: payload.body })[0].requester).toBe(line);
+    expect(parseIssue({ ...issue, body: payload.body.replace("maple-12", "@org") })[0].requester).toBeUndefined();
+    expect(parseIssue({ ...issue, body: url.searchParams.get("body") })[0].requester).toMatch(/^Guest · unknown · [a-f0-9]{8}$/);
     expect(payload.body).toContain("\nVisitor: Maple\nIdea: " + prompt + "\n```");
     expect((await (await GET(request)).json()).issues).toMatchObject([{ area: "AI Triage", status: "intake", number: 123, dependsOn: [] }]);
     expect(parseIssue({ ...issue, state: "closed" })).toEqual([]);
@@ -1004,7 +1012,7 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   const liveFeed = {
     sampleIssues: false,
     samplePulls: false,
-    issues: sampleFeed.issues,
+    issues: sampleFeed.issues.map(item => ({ ...item, requester: "Maple · tavern · abcd1234" })),
     pulls: sampleFeed.pulls,
   };
   await observeWorld(page);
@@ -1031,6 +1039,7 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   await page.keyboard.type("cocoa", { delay: 10 });
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
   await expect(board.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
+  await expect(board.locator("article.factory-ticket")).toContainText("Requested by: Maple · tavern · abcd1234");
   await expect(pipeline.getByRole("button", { name: "1 Blocked", exact: true })).toBeVisible();
   await expect(pipeline.getByRole("button", { name: "0 Building", exact: true })).toBeVisible();
   await expect(board).not.toContainText("Issue #999");
@@ -1140,6 +1149,8 @@ test("/triage stays hidden in the picker and works as an alias for /idea", async
   await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/triageLater" }]);
 });
 
+const chatAttribution = { authorName: "Guest-123", roomSlug: "tavern" };
+
 test("/idea posts only the edited idea and offers a fresh request after creation", async ({ page }) => {
   await page.route("**/api/github/intake/upload", route => route.fulfill({ json: { enabled: false } }));
   const { dialog, button, send, broadcasts, requests, url } = await openChat(page);
@@ -1159,6 +1170,7 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   const submit = button("Send request to factory");
   await expect(submit).toHaveAccessibleDescription(privacyNote);
   const full = (prompt + " ").padEnd(1500, "a");
+  await dialog.getByLabel("Public GitHub handle").fill("@maple-12");
   await idea.fill(full + "b");
   await expect(idea).toHaveValue(full);
   await expect(idea).toHaveAccessibleDescription("1500/1500");
@@ -1168,7 +1180,7 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   const link = dialog.getByRole("link", { name: /View issue #123/ });
   await expect(link).toHaveAttribute("href", url);
   await expect(link).toHaveCSS("text-decoration-line", "underline");
-  expect(requests).toEqual([{ prompt: full }]);
+  expect(requests).toEqual([{ ...chatAttribution, handle: "maple-12", prompt: full }]);
   await button("Submit another").click();
   await expect(idea).toBeFocused();
   await expect(idea).toHaveValue("");
@@ -1176,9 +1188,11 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await expect(submit).toBeDisabled();
   await page.keyboard.insertText(prompt);
+  await expect(dialog.getByLabel("Public GitHub handle")).toHaveValue("");
+  await dialog.getByRole("checkbox", { name: /Use Guest/ }).check();
   await submit.click();
   await expect(link).toBeVisible();
-  expect(requests).toEqual([{ prompt: full }, { prompt }]);
+  expect(requests).toEqual([{ ...chatAttribution, handle: "maple-12", prompt: full }, { ...chatAttribution, authorName: "Guest", prompt }]);
   expect(broadcasts).toEqual([]);
 });
 
@@ -1207,7 +1221,7 @@ test("Idea Drop shows the shortcut to send and start another idea without resubm
   await expect(idea).toBeFocused();
   await expect(idea).toHaveValue("");
   await expect(submit).toBeDisabled();
-  expect(requests).toEqual([{ prompt }]);
+  expect(requests).toEqual([{ ...chatAttribution, prompt }]);
 });
 
 test("chat and Idea Drop keep punctuation, and only modified Enter submits a valid idea", async ({ page }) => {
@@ -1232,7 +1246,7 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
     await expect(button("Send request to factory")).toBeEnabled();
     await idea.fill(prompt);
   }
-  expect(requests).toEqual([{ prompt: "Tea/coffee + cocoa = 100% cozy!" }, { prompt }]);
+  expect(requests).toEqual([{ ...chatAttribution, prompt: "Tea/coffee + cocoa = 100% cozy!" }, { ...chatAttribution, prompt }]);
   expect(broadcasts).toEqual([]);
 });
 
@@ -1293,14 +1307,14 @@ test("/idea previews one screenshot locally and uploads only on Send", async ({ 
   expect(screenshotFormat(uploads[0])).toBe("image/webp");
   expect(uploads[0].length).toBeLessThanOrEqual(maxScreenshotBytes);
   expect(uploads[0].length).toBeGreaterThan(5000); // A blank WebGL frame compresses to a few KiB.
-  expect(requests).toEqual([{ prompt, screenshotUrl }]);
+  expect(requests).toEqual([{ ...chatAttribution, prompt, screenshotUrl }]);
   await button("Submit another").click();
   await expect(button("Attach image")).toBeVisible();
   await expect(preview).toHaveCount(0);
   await dialog.getByLabel("Your idea").fill(prompt);
   await button("Send request to factory").click();
   await expect(button("Submit another")).toBeVisible();
-  expect(requests).toEqual([{ prompt, screenshotUrl }, { prompt }]);
+  expect(requests).toEqual([{ ...chatAttribution, prompt, screenshotUrl }, { ...chatAttribution, prompt }]);
   expect(uploads).toHaveLength(1);
   expect(broadcasts).toEqual([]);
 });
@@ -1378,7 +1392,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await button("Close").click();
   await send("done");
   await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "done" }]);
-  expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ prompt })));
+  expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ ...chatAttribution, prompt })));
 });
 
 for (const entry of ["chat", "Basement"]) {
@@ -1423,7 +1437,7 @@ for (const entry of ["chat", "Basement"]) {
     }
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).toBeHidden();
-    expect(requests).toEqual([{ prompt }]);
+    expect(requests).toEqual([{ ...chatAttribution, roomSlug: entry === "chat" ? "tavern" : "basement", prompt }]);
     expect(broadcasts).toEqual([]);
   });
 }
@@ -1476,7 +1490,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await expect(submit).toHaveAccessibleDescription(privacyNote);
     await expect(dialog.getByText(privacyNote, { exact: true })).toBeVisible();
-    await expect(dialog).not.toContainText("Yuzu");
+    await expect(dialog).toContainText("Posting as Yuzu from basement");
     await mobile.screenshot({ path: "smoke-screenshots/intake-mobile.png" });
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -1489,7 +1503,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     expect(await mobile.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
     await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
     await expect(dialog.getByRole("status")).not.toContainText("/factory mine");
-    expect(submissions).toEqual([{ prompt }]);
+    expect(submissions).toEqual([{ prompt, authorName: "Yuzu", roomSlug: "basement" }]);
     await expect(dialog.getByRole("link", { name: /Open GitHub draft/ })).toHaveAttribute("href", draft);
     await expectFit(mobile);
     await mobile.getByRole("button", { name: "Close", exact: true }).click();

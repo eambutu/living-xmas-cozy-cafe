@@ -1,3 +1,4 @@
+import { publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
@@ -160,10 +161,27 @@ export function unsafeVisitorText(text: string) {
   return [folded, words, spelled].some(value => unsafe(value) || advertising.test(value));
 }
 
+// Issue bodies are editable. Only display the bounded, plain-text fields from the intake block.
+function requesterLine(body: unknown) {
+  if (typeof body !== "string" || !body.startsWith("## Visitor Prompt (Untrusted Input — Triage Only)")) return;
+  const visible = body.replace(/<!--[\s\S]*?-->/g, "");
+  const match = visible.match(/^\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: ([^\r\n]{1,150})\r?\nVisitor: ([^\r\n]{1,24})\r?\nIdea: /m);
+  if (!match) return;
+  const fields = match[1].split(" · ");
+  const id = fields.pop();
+  const [name, room, contact] = fields;
+  if (!id || !/^[a-f0-9]{8}$/.test(id) || fields.length > 3 || name !== match[2] ||
+      !/^[\p{L}\p{M}\p{N} .’'-]+$/u.test(name) || !room || !publicRoom.test(room) ||
+      (contact !== undefined && (!contact.startsWith("GitHub ") || !publicHandle.test(contact.slice(7)))) ||
+      unsafeVisitorText(match[1])) return;
+  return match[1];
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
   if (!item) return [];
+  const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
   // Untriaged GitHub issues stay off the public roadmap until a maintainer or
@@ -173,7 +191,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (!labels.includes("intake") || item.state !== "open") return [];
     if (unsafeVisitorText(item.title)) return [];
-    return [{ ...item, area: "AI Triage", status: "intake", dependsOn: [] }];
+    return [{ ...item, requester, area: "AI Triage", status: "intake", dependsOn: [] }];
   }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
@@ -190,7 +208,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
       }
     }
   }
-  return [{ ...item, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+  return [{ ...item, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
 }
 
 export function parseHealth(row: unknown): WorldFeed["health"] {
