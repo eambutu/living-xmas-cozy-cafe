@@ -90,7 +90,7 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 | `useSpatialChat()` | Access proximity-attenuated chat `{ messages, sendChat, hearingRadius }`. |
 | `useRoomLiveState<T>(ns, key, init)` | Real-time room state via PartyServer. Ordinary keys persist in per-room Durable Object SQLite with best-effort restoration. |
 | `useRoomEvent<T>(ns, event, fn)` / `useEmitRoomEvent(ns)` | Broadcast and subscribe to real-time PartyServer room events (e.g., reactions, chimes, serving drinks). |
-| `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). |
+| `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). Writes need an installed module namespace; each namespace holds up to 128 keys. |
 
 ---
 
@@ -115,7 +115,7 @@ Copy `.env.example` to `.env.local` if you want to connect local dev to Supabase
 
 - **Frontend & API (Vercel)**: Next.js 15 + React Three Fiber + Three.js + Tailwind CSS. Pushes to `main` deploy automatically to `https://cozytavern.club`. Configure `NEXT_PUBLIC_PARTYKIT_HOST` (your deployed Cloudflare Worker host, e.g. `living-xmas-cozy-cafe.<your-subdomain>.workers.dev`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `DISABLED_CONTENT_SLUGS`.
 - **Multiplayer (PartyServer / Cloudflare Workers & Durable Objects)**: `party/` and `wrangler.toml` run room presence, spatial chat, and namespaced live state/events. Add `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` to GitHub Actions secrets; pushes to `main` touching `party/` or `wrangler.toml` auto-deploy via `.github/workflows/deploy-partykit.yml` (`wrangler deploy`).
-- **Persistence (Supabase)**: Run `supabase/schema.sql` to back `/api/state/[namespace]/[key]` with durable JSON storage.
+- **Persistence (Supabase)**: Run `supabase/schema.sql` (re-run it after updates to install the per-namespace quota trigger) to back `/api/state/[namespace]/[key]` with durable JSON storage.
 - **Automated Review (Devin Review)**: Reads [`REVIEW.md`](./REVIEW.md), [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md), and [`CODEOWNERS`](./CODEOWNERS) directly from the repo to run `Cozy Vibe & Safety` checks and Autoapprover on safe community PRs.
 
 ---

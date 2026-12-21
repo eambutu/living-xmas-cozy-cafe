@@ -141,6 +141,7 @@ const eslintConfig = [
       "test-results/**",
       "next-env.d.ts",
       "src/generated-content.ts",
+      "src/generated-content-loaders.ts",
       "tests/fixtures/**",
     ],
   },
@@ -152,6 +153,9 @@ const eslintConfig = [
         patterns: [{
           group: ["**/content/**"],
           message: "Read content definitions through the registry and shared features through @sdk.",
+        }, {
+          group: ["**/generated-content", "@/generated-content"],
+          message: "Load content through generated-content-loaders so the kill switch can skip disabled modules.",
         }],
       }],
     },

@@ -151,6 +151,7 @@ jobs:
             !.next/cache/
             !.next/trace
             src/generated-content.ts
+            src/generated-content-loaders.ts
             src/generated-slugs.ts
           retention-days: 1
 
