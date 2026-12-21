@@ -24,21 +24,34 @@ export function shelfOf(value: unknown): Shelf {
   return shelf;
 }
 
-export type Win = { prize: Prize; id: string };
+export type Win = { prize: Prize; id: string; before?: Shelf };
+const historySize = 64;
+
+// After enough other deliveries the ID may have been evicted. Don't
+// replay an ambiguous write unless the prize count proves it never landed.
+export function expired(value: unknown, { before, prize }: Win) {
+  if (!before) return false;
+  const now = shelfOf(value);
+  if (now[prize] <= before[prize]) return false;
+  const keys = Object.keys(names) as Prize[];
+  return keys.reduce((sum, key) => sum + (now[key] - before[key]), 0) > historySize;
+}
 
 // A dropped response can leave a successful write looking like a failure.
 // Remember a bounded window of delivery IDs so retrying won't count twice.
-export function collect(value: unknown, { prize, id }: Win) {
+export function collect(value: unknown, delivery: Win) {
+  const { prize, id } = delivery;
   const shelf = shelfOf(value);
   const previous = (value as { recent?: unknown } | null)?.recent;
   const recent = Array.isArray(previous)
-    ? previous.filter(entry => typeof entry === "string" && /^\d{1,10}-\d{1,10}$/.test(entry)).slice(-64)
+    ? previous.filter(entry => typeof entry === "string" && /^\d{1,10}-\d{1,10}$/.test(entry)).slice(-historySize)
     : [];
   if (!recent.includes(id)) {
+    if (expired(shelf, delivery)) throw new Error("Delivery too old to retry safely");
     shelf[prize] = Math.min(Number.MAX_SAFE_INTEGER, shelf[prize] + 1);
     recent.push(id);
   }
-  return { ...shelf, recent: recent.slice(-64) };
+  return { ...shelf, recent: recent.slice(-historySize) };
 }
 
 // One press moves one notch. Empty half-steps between toys are real misses.

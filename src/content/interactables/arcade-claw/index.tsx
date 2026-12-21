@@ -7,7 +7,7 @@ import {
   usePersistentState, useRoomEvent, useWorld, type InteractableOverlayProps,
 } from "@sdk";
 import { angle, Cabinet, PrizeBay } from "./Cabinet";
-import { collect, Crane, crane, emptyShelf, isPrize, names, shelfOf, type Prize, type Win } from "./game";
+import { collect, Crane, crane, emptyShelf, expired, isPrize, names, shelfOf, type Prize, type Win } from "./game";
 import styles from "./play.module.css";
 
 const slug = "arcade-claw";
@@ -53,6 +53,7 @@ function Play({ onClose }: InteractableOverlayProps) {
   const shelf = usePersistentState(slug, "collection", emptyShelf);
   const counts = shelfOf(shelf.value);
   const unsaved = useSyncExternalStore(subscribe, () => retries);
+  const retryable = unsaved.filter(delivery => !expired(counts, delivery));
   const busy = !ready || phase !== "aim";
 
   useRoomEvent(slug, "collected", (prize, { senderId }) => {
@@ -61,8 +62,10 @@ function Play({ onClose }: InteractableOverlayProps) {
 
   async function save(delivery: Win) {
     const saved = await shelf.save(value => collect(value, delivery));
-    if (!saved) setRetries([...retries, delivery]);
-    else if (win.current) emit("collected", delivery.prize);
+    if (!saved) {
+      setRetries([...retries, { ...delivery, before: delivery.before ?? counts }]);
+      if (delivery.before) void shelf.refresh();
+    } else if (win.current) emit("collected", delivery.prize);
   }
 
   const input = useGameInput({
@@ -161,11 +164,12 @@ function Play({ onClose }: InteractableOverlayProps) {
         </div>
       </div>
       {shelf.saving && <p className="menu-note">Saving to the arcade…</p>}
-      {unsaved.length > 0 ? (
+      {retryable.length < unsaved.length && <p className="menu-note">An older win could not be confirmed safely.</p>}
+      {retryable.length > 0 ? (
         <button type="button" className="menu-key" disabled={shelf.saving} onClick={() => {
           setRetries([]);
-          unsaved.forEach(delivery => void save(delivery));
-        }}>Not saved · Retry {unsaved.length} {unsaved.length === 1 ? "win" : "wins"}</button>
+          retryable.forEach(delivery => void save(delivery));
+        }}>Retry {retryable.length} unconfirmed {retryable.length === 1 ? "win" : "wins"}</button>
       ) : shelf.error && <p className="menu-note">Arcade collection unavailable. Reopen it to retry.</p>}
     </MenuSheet>
   );

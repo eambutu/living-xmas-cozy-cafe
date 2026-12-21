@@ -35,6 +35,15 @@ const win = { prize: "bear", id: "1-2" } as const;
 const saved = collect(initial, win);
 check(collect(saved, win).bear === 4, "Retry after lost response does not duplicate a win");
 check(collect(saved, { ...win, id: "3-4" }).bear === 5, "Distinct deliveries count independently");
+const retry = { ...win, before: shelfOf(initial) };
+let latest = saved;
+for (let i = 0; i < 63; i++) latest = collect(latest, { prize: "mug", id: "2-" + i });
+check(collect(latest, retry).bear === 4, "Oldest known delivery still deduplicates");
+latest = collect(latest, { prize: "mug", id: "2-63" });
+let blocked = false;
+try { collect(latest, retry); } catch { blocked = true; }
+check(blocked && latest.bear === 4, "Evicted delivery cannot be counted twice on retry");
+check(collect(latest, { ...retry, prize: "penguin" }).penguin === 1, "Retry when prize count hasn't moved");
 check(initial.bear === 3 && saved.bear === 4, "Pure conflict-replayable update");
 check(saved.penguin === 0 && saved.mug === 0 && !("fake" in saved), "Ignore malformed counts");
 check(shelfOf(JSON.parse(JSON.stringify(saved))).bear === 4, "Reload saved collection");
