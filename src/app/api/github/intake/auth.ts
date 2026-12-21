@@ -4,6 +4,7 @@ import { repository } from "@/sdk/worldFeed";
 const JWT_ISSUED_AT_SKEW_SECONDS = 60;
 const JWT_LIFETIME_SECONDS = 9 * 60;
 const REFRESH_BUFFER_MS = 60_000;
+const TOKEN_EXCHANGE_TIMEOUT_MS = 4000;
 const GITHUB_API_VERSION = "2022-11-28";
 const REPO_NAME = repository.split("/")[1];
 
@@ -142,7 +143,7 @@ async function fetchInstallationToken(
           repositories: [REPO_NAME],
           permissions: { issues: "write" },
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(TOKEN_EXCHANGE_TIMEOUT_MS),
         redirect: "error",
         cache: "no-store",
       },

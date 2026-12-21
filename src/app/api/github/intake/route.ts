@@ -42,8 +42,12 @@ export async function POST(request: Request) {
     const params = new URLSearchParams({ labels: "intake", title, body });
     return Response.json({ mode: "prefill", fallbackUrl: repoUrl + "/issues/new?" + params } satisfies Receipt);
   }
+  // Keep token exchange + issue creation within submitIdea's 12s client timeout.
+  const deadline = Date.now() + 9000;
   const auth = await resolveIntakeAuth();
   if (!auth) return prefill();
+  const remaining = Math.min(8000, deadline - Date.now());
+  if (remaining <= 0) return prefill();
 
   try {
     const response = await fetch("https://api.github.com/repos/" + repository + "/issues", {
@@ -56,7 +60,7 @@ export async function POST(request: Request) {
         "X-GitHub-Api-Version": "2022-11-28",
       },
       body: JSON.stringify({ title, body, labels: ["intake"] }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(remaining),
       redirect: "error",
     });
     if ([401, 403, 404].includes(response.status)) {
