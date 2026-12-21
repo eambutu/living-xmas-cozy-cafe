@@ -68,4 +68,65 @@ async function mergeBlocker(github, { owner, repo }, number, ref, contentOnly) {
   return reviewBlocker(statuses, runs, `https://app.devin.ai/review/${owner}/${repo}/pull/${number}`);
 }
 
-module.exports = { mergeBlocker, reviewBlocker };
+const VERCEL_AUTH_RE = /authorization required/i;
+
+function isVercelAuthStatus(status) {
+  return (
+    (status.context === "Vercel" || status.context?.startsWith("Vercel ")) &&
+    status.creator?.login === "vercel[bot]" &&
+    status.state === "failure" &&
+    VERCEL_AUTH_RE.test(status.description || "")
+  );
+}
+
+function isVercelAuthRun(run) {
+  return (
+    (run.name === "Vercel" || run.name?.startsWith("Vercel ")) &&
+    run.app?.slug === "vercel" &&
+    run.status === "completed" &&
+    run.conclusion === "failure" &&
+    VERCEL_AUTH_RE.test([run.output?.title, run.output?.summary].join(" "))
+  );
+}
+
+function onlyVercelAuthFailure(statuses, runs) {
+  let sawVercelAuth = false;
+  const seen = new Set();
+  for (const status of statuses) {
+    if (seen.has(status.context)) continue;
+    seen.add(status.context);
+    if (status.state === "success") continue;
+    if (isVercelAuthStatus(status)) {
+      sawVercelAuth = true;
+      continue;
+    }
+    return false;
+  }
+  for (const run of runs) {
+    if (run.status === "completed" && ["success", "skipped", "neutral"].includes(run.conclusion)) {
+      continue;
+    }
+    if (isVercelAuthRun(run)) {
+      sawVercelAuth = true;
+      continue;
+    }
+    return false;
+  }
+  return sawVercelAuth;
+}
+
+async function isVercelAuthOnlyUnstable(github, { owner, repo }, ref) {
+  const params = { owner, repo, ref, per_page: 100 };
+  const [runs, statuses] = await Promise.all([
+    github.paginate(github.rest.checks.listForRef, { ...params, filter: "latest" }),
+    github.paginate(github.rest.repos.listCommitStatusesForRef, params),
+  ]);
+  return onlyVercelAuthFailure(statuses, runs);
+}
+
+module.exports = {
+  isVercelAuthOnlyUnstable,
+  mergeBlocker,
+  onlyVercelAuthFailure,
+  reviewBlocker,
+};

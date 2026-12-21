@@ -126,6 +126,32 @@ for (const workflow of ["merge-train", "auto-merge"]) {
       assert.deepEqual(await merges([skipped, cozy], undefined, approved), []);
       assert.deepEqual(await merges([main, cozy], undefined, approved), ["head"]);
       assert.deepEqual(await merges([main, cozy], undefined, { ...approved, changedFiles: 2 }), []);
+
+      const vercelAuth = {
+        context: "Vercel",
+        state: "failure",
+        description: "Authorization required to deploy.",
+        creator: { login: "vercel[bot]" },
+      };
+      const unstable = { ...approved, mergeStateStatus: "UNSTABLE" };
+      assert.deepEqual(await merges([main, cozy, vercelAuth], undefined, unstable), ["head"]);
+      assert.deepEqual(await merges([main, cozy], undefined, unstable), []);
+      assert.deepEqual(
+        await merges([main, cozy, { ...vercelAuth, description: "Deployment has failed" }], undefined, unstable),
+        [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy, { ...vercelAuth, creator: { login: "someone" } }], undefined, unstable),
+        [],
+      );
+      assert.deepEqual(
+        await merges(
+          [main, cozy, vercelAuth],
+          [ci, roadmap, { name: "other-check", status: "completed", conclusion: "failure" }],
+          unstable,
+        ),
+        [],
+      );
     }
   });
 }
