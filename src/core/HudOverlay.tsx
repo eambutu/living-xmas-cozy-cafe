@@ -14,7 +14,7 @@ import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { cafeStyles, useCafeStyle } from "@/sdk/style";
 import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
-import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
+import { MusicVolumeSlider, RecordPlayerAudio, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
@@ -323,7 +323,15 @@ function NowPlaying() {
 
 export function HudOverlay(props: StyleControl) {
   const { selfPlayer } = useWorldContext();
-  return selfPlayer.name ? <GuestHud {...props} /> : <WelcomeCard />;
+  if (!selfPlayer.name) return <WelcomeCard />;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-50 flex flex-col lg:flex-row [@media(min-width:540px)_and_(max-height:500px)]:flex-row">
+      <RecordPlayerAudio />
+      <div className="relative min-h-0 min-w-0 flex-1">
+        <GuestHud {...props} />
+      </div>
+    </div>
+  );
 }
 
 function GuestHud(props: StyleControl) {

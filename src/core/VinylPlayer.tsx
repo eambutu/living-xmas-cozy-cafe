@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getTrackById } from "@/sdk/vinyl/audio";
 import {
-  RecordPlayerAudio, VinylContext, useTurntable, type ListeningPrefs,
+  VinylContext, useTurntable, type ListeningPrefs,
 } from "@/sdk/vinyl/player";
 import { useWorldContext } from "./WorldProvider";
 
@@ -98,7 +98,6 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     <VinylContext.Provider value={{
       ...turntable, ...prefs, enabled, listening, soundMuted, updatePrefs, musicVolume, changeMusicVolume,
     }}>
-      {enabled && <RecordPlayerAudio />}
       {children}
     </VinylContext.Provider>
   );
