@@ -122,9 +122,11 @@ export function ChatField({ field, value, onChange, onFocus }: {
           const end = event.target.selectionStart ?? next.length;
           // Limit the insertion, not the existing text after the caret.
           const overflow = triageDraft(next) === undefined ? Math.max(0, next.length - 180) : 0;
-          const start = Math.max(0, end - overflow);
+          let start = Math.max(0, end - overflow);
           if (overflow) {
-            event.target.value = next.slice(0, start) + next.slice(end, end + 180 - start);
+            const prefix = next.slice(0, start).replace(/[\uD800-\uDBFF]$/, "");
+            start = prefix.length;
+            event.target.value = prefix + next.slice(end, end + 180 - start).replace(/[\uD800-\uDBFF]$/, "");
             event.target.setSelectionRange(start, start);
           }
           onChange(event.target.value);

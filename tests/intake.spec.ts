@@ -235,6 +235,10 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await chat.press("Home");
   await chat.press("b");
   await expect(chat).toHaveValue(full);
+  await chat.fill(full.slice(1));
+  await chat.press("Home");
+  await page.keyboard.insertText("🍵");
+  await expect(chat).toHaveValue(full.slice(1));
   await send("hello");
   await expect.poll(() => broadcasts.length).toBe(1);
   for (const text of ["/triage", "/triage short", "/triage\ufeffshort", "/triage " + "a".repeat(281)]) {
