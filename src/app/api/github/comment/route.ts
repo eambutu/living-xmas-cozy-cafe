@@ -5,12 +5,12 @@ import {
   isSameOriginRequest,
   resolveValidUserSession,
 } from "@/app/api/auth/github/session";
-import { readBounded, retryAfter } from "../intake/guard";
+import { readBounded, retryAfter, screenVisitorText } from "../intake/guard";
 
 const MIN_COMMENT_LENGTH = 2;
 const MAX_COMMENT_LENGTH = 1000;
 
-const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
+const mergeCommand = /\/merge/i;
 const COMMENT_TIMEOUT_MS = 5_000;
 
 function error(status: number, message: string, headers?: HeadersInit) {
@@ -35,13 +35,11 @@ async function readCommentPayload(
       body?: unknown;
     };
     const number = parsed?.number;
-    const rawBody = parsed?.body;
     if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
-    if (typeof rawBody !== "string" || rawBody.length > MAX_COMMENT_LENGTH) return null;
-    if (bidiControl.test(rawBody)) return null;
-    const body = rawBody.trim();
-    if (body.length < MIN_COMMENT_LENGTH || body.length > MAX_COMMENT_LENGTH) return null;
-    return { number, body };
+    const screened = screenVisitorText(parsed?.body, MIN_COMMENT_LENGTH, MAX_COMMENT_LENGTH);
+    if (!screened.ok) return null;
+    if (mergeCommand.test(screened.text)) return null;
+    return { number, body: screened.text };
   } catch {
     return null;
   }
