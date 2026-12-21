@@ -12,6 +12,7 @@ import { useLookAround } from "./useLookAround";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
 
 const MOVE_SPEED = 4.6;
+const MAX_STEP = 0.075;
 const SEATED_PITCH = -0.46;
 const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
@@ -215,8 +216,19 @@ export function LocalPlayerController() {
 
   function advance(route: Vec3[], dt: number) {
     const { position } = localPlayer.current;
-    const next = followRoute(position, route, MOVE_SPEED * dt, floor);
-    moveLocalPlayer(next, Math.atan2(next[0] - position[0], next[2] - position[2]));
+    // Each collision check starts at the previous substep, even around corners.
+    const steps = Math.ceil(dt / MAX_STEP);
+    let next = position;
+    let heading = localPlayer.current.rotationY;
+    for (let i = 0; i < steps && route.length; i++) {
+      const from = next;
+      next = followRoute(from, route, MOVE_SPEED * dt / steps, floor);
+      if (next[0] !== from[0] || next[2] !== from[2]) {
+        heading = Math.atan2(next[0] - from[0], next[2] - from[2]);
+      }
+    }
+    if (next === position) return;
+    moveLocalPlayer(next, heading);
     wasWalking.current = true;
   }
 
@@ -486,7 +498,7 @@ export function LocalPlayerController() {
       const keyboardOnly = keys.size && !walkInput.current.x && !walkInput.current.z;
       const elapsed = keyboardOnly ? (performance.now() - Math.min(...keys.values())) / 1000 : dt;
       const duration = Math.min(dt, elapsed);
-      const steps = Math.max(1, Math.ceil(duration / 0.075));
+      const steps = Math.max(1, Math.ceil(duration / MAX_STEP));
       const step = duration / steps;
       for (let i = 0; i < steps; i++) {
         velocity.x = THREE.MathUtils.damp(velocity.x, dx * speed, response, step);
