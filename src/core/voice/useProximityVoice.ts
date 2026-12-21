@@ -360,7 +360,7 @@ export function useProximityVoice({
     setPttActiveState(active);
     const stream = localStreamRef.current;
     if (stream && enabledRef.current && modeRef.current === "ptt") {
-      const shouldSend = active && !micMutedRef.current;
+      const shouldSend = active && !micMutedRef.current && !micTestActiveRef.current;
       for (const track of stream.getAudioTracks()) {
         track.enabled = shouldSend;
       }
@@ -726,6 +726,12 @@ export function useProximityVoice({
 
       micTestStreamRef.current = testStream;
       micTestActiveRef.current = true;
+      // Pause live transmission while the local mic test is running so Open Mic never broadcasts.
+      if (localStreamRef.current) {
+        for (const track of localStreamRef.current.getAudioTracks()) {
+          track.enabled = false;
+        }
+      }
       setMicTestActive(true);
       void refreshOutputDevices();
 
@@ -789,8 +795,8 @@ export function useProximityVoice({
     sendMessage({ type: "voice_state", enabled: true, speaking: false });
   }, [connected, enabled, roomSlug, selfId, sendMessage]);
 
-  // Sync local audio track enabled state with PTT / open-mic / micMuted.
-  const canTransmit = enabled && !micMuted && (mode === "open" || pttActive);
+  // Sync local audio track enabled state with PTT / open-mic / micMuted / micTestActive.
+  const canTransmit = enabled && !micMuted && !micTestActive && (mode === "open" || pttActive);
   useEffect(() => {
     const stream = localStreamRef.current;
     if (!stream) return;
