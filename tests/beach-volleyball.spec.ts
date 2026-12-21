@@ -141,7 +141,7 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     for (const [i, tab] of guests.entries()) {
       await connectToParty(tab, worker.port);
       // Pip can set the first ball, but needs a dive for Jun's deep return.
-      await enter(tab, i ? junX : 0, i ? 1.7 : 2.9);
+      await enter(tab, i ? junX : 0, i ? 0.8 : -2.3);
       await waitForParty(tab, "beach");
     }
     await Promise.all(guests.map(tab => tab.waitForFunction(() =>
@@ -224,17 +224,17 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
       expect((await paws(tab, junX)).reach).toBeGreaterThan(0.7);
     }
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
-    await step(5500);
+    await step(6000);
     await page.getByRole("button", { name: "Bump / dive · H" }).tap();
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 4");
-    await step(5620);
+    await step(6120);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.95);
       expect((await paws(tab)).width).toBeGreaterThan(1);
       expect((await paws(tab)).floor).toBe(0);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-dive.png" });
-    await step(6100);
+    await step(6600);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeLessThan(0.2);
     }
