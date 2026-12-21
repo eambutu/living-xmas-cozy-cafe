@@ -181,10 +181,16 @@ test.describe("touch controls", () => {
     });
     await page.clock.fastForward(75);
     const start = await playerPosition(page);
-    await page.clock.fastForward(450);
+    await page.clock.fastForward(475);
     expect(await playerPosition(page)).toEqual(start);
+    // Native timestamps don't follow the fake clock. Model 25 ms of input queueing.
+    await page.evaluate(() => {
+      window.addEventListener("pointermove", event => {
+        Object.defineProperty(event, "timeStamp", { value: performance.now() - 25 });
+      }, { capture: true, once: true });
+    });
     await page.mouse.move(x, y + 42);
-    await page.clock.fastForward(50);
+    await page.clock.fastForward(25);
     const end = await playerPosition(page);
     expect(end[0] - start[0]).toBeGreaterThan(2);
     expect(end[0] - start[0]).toBeLessThan(2.31);

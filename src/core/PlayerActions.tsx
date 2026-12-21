@@ -52,10 +52,14 @@ export function WalkStick() {
     const previous = walkInput.current;
     if (magnitude && (previous.x || previous.z)) {
       if (previous.x === x && previous.z === z) return;
-      const until = performance.now();
+      const now = performance.now();
+      const movedAt = e.nativeEvent.timeStamp;
+      const until = movedAt > 0 && movedAt <= now ? movedAt : now;
       const legs = previous.legs ?? [];
       while (legs.length && legs[0].until <= until - MAX_FRAME * 1000) legs.shift();
-      legs.push({ x: previous.x, z: previous.z, until });
+      if (until > (legs.at(-1)?.until ?? previous.startedAt ?? 0)) {
+        legs.push({ x: previous.x, z: previous.z, until });
+      }
       walkInput.current = { x, z, startedAt: previous.startedAt, legs };
     } else {
       walkInput.current = { x, z, startedAt: magnitude ? performance.now() : undefined };
