@@ -268,6 +268,29 @@ test("guests can dismiss a silent sign-in prompt and retry locally after a YouTu
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:vinyl:v1")!).muted)).toBe(false);
 });
 
+test("skipping clears a YouTube error but respects a guest's dismissal", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
+    contentType: "text/html",
+    body: route.request().url().includes("Dx5qFachd3A")
+      ? '<script>parent.postMessage({event:"onError", info:100}, new URL(location.href).searchParams.get("origin"))</script>'
+      : "<body>Record</body>",
+  }));
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  const next = player.getByRole("button", { name: "Skip / Next" });
+  const retry = page.getByRole("button", { name: "Retry YouTube playback" });
+  await player.getByRole("button", { name: "Play & Listen" }).click();
+  await expect(retry).toBeVisible();
+  await next.click();
+  await expect(page.locator("iframe")).toHaveAttribute("src", /jfKfPfyJRdk/);
+  await page.getByRole("button", { name: "Dismiss YouTube player" }).click();
+  await next.click();
+  await expect(player.getByRole("heading", { name: /Chillhop/ })).toBeVisible();
+  await expect(retry).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+});
+
 test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => Object.defineProperty(Element.prototype, "moveBefore", { value: undefined }));

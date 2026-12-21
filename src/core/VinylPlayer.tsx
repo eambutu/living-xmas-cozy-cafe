@@ -46,6 +46,11 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   const [unlocked, setUnlocked] = useState(false);
   const [youtubeStop, stopYouTube] = useState<YouTubeStop | null>(null);
 
+  // An error belongs to one record; a guest's dismissal survives a skip.
+  useEffect(() => {
+    stopYouTube(reason => reason === "failed" ? null : reason);
+  }, [turntable.currentTrack.id, turntable.currentTrack.videoId]);
+
   useEffect(() => {
     try {
       localStorage.setItem(volumeKey, String(musicVolume));
