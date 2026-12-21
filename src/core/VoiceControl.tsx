@@ -152,6 +152,11 @@ export function VoiceControl() {
           </select>
         </div>
       )}
+      {voice.outputRoutingWarning && (
+        <p role="alert" className="mt-1 text-xs font-semibold text-[#933529]">
+          {voice.outputRoutingWarning}
+        </p>
+      )}
     </>
   );
 

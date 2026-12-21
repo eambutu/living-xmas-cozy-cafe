@@ -131,11 +131,13 @@ export async function applyAudioElementSinkId(el: HTMLAudioElement, deviceId: st
 
 /**
  * Play a gentle two-note cozy chime to verify output speaker routing.
+ * Returns `{ routed: false }` without playing if a non-default speaker was requested
+ * but neither AudioContext.setSinkId nor HTMLAudioElement.setSinkId could select it.
  */
-export async function playSpeakerTestTone(outputDeviceId = ""): Promise<void> {
-  if (typeof window === "undefined") return;
+export async function playSpeakerTestTone(outputDeviceId = ""): Promise<{ routed: boolean }> {
+  if (typeof window === "undefined") return { routed: true };
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctx) return;
+  if (!Ctx) return { routed: true };
 
   const ctx = new Ctx();
   let tempEl: HTMLAudioElement | null = null;
@@ -148,16 +150,26 @@ export async function playSpeakerTestTone(outputDeviceId = ""): Promise<void> {
 
     if (cleanId) {
       const appliedOnCtx = await applyAudioContextSinkId(ctx, cleanId);
-      if (!appliedOnCtx && typeof document !== "undefined" && typeof ctx.createMediaStreamDestination === "function") {
-        const streamDest = ctx.createMediaStreamDestination();
-        const el = document.createElement("audio");
-        el.srcObject = streamDest.stream;
-        el.autoplay = true;
-        el.setAttribute("playsinline", "");
-        await applyAudioElementSinkId(el, cleanId);
-        await el.play().catch(() => {});
-        tempEl = el;
-        destination = streamDest;
+      if (!appliedOnCtx) {
+        let appliedOnEl = false;
+        if (typeof document !== "undefined" && typeof ctx.createMediaStreamDestination === "function") {
+          const streamDest = ctx.createMediaStreamDestination();
+          const el = document.createElement("audio");
+          el.srcObject = streamDest.stream;
+          el.autoplay = true;
+          el.setAttribute("playsinline", "");
+          appliedOnEl = await applyAudioElementSinkId(el, cleanId);
+          if (appliedOnEl) {
+            await el.play().catch(() => {});
+            tempEl = el;
+            destination = streamDest;
+          } else {
+            el.srcObject = null;
+          }
+        }
+        if (!appliedOnEl) {
+          return { routed: false };
+        }
       }
     }
 
@@ -183,6 +195,7 @@ export async function playSpeakerTestTone(outputDeviceId = ""): Promise<void> {
     await new Promise<void>((resolve) => {
       window.setTimeout(resolve, 480);
     });
+    return { routed: true };
   } finally {
     if (tempEl) {
       tempEl.pause();

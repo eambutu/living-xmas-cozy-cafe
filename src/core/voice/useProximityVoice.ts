@@ -53,6 +53,7 @@ export interface ProximityVoiceState {
   outputDevices: AudioOutputDevice[];
   outputDeviceId: string;
   outputSelectionSupported: boolean;
+  outputRoutingWarning: string | null;
   testingSpeaker: boolean;
   joinVoice: () => Promise<void>;
   leaveVoice: () => void;
@@ -127,6 +128,7 @@ export function useProximityVoice({
   const [outputDevices, setOutputDevices] = useState<AudioOutputDevice[]>([]);
   const [outputDeviceId, setOutputDeviceIdState] = useState<string>(() => loadPreferredOutputDeviceId());
   const [outputSelectionSupported, setOutputSelectionSupported] = useState(false);
+  const [outputRoutingWarning, setOutputRoutingWarning] = useState<string | null>(null);
   const [testingSpeaker, setTestingSpeaker] = useState(false);
 
   const mutedIds = useMemo(() => new Set(mutedList), [mutedList]);
@@ -197,6 +199,7 @@ export function useProximityVoice({
     const cleanId = sanitizeOutputDeviceId(deviceId);
     const ctx = audioCtxRef.current;
     const masterGain = masterGainRef.current;
+    let routingFailed = false;
     if (ctx && masterGain) {
       let routedViaCtx = false;
       if (!cleanId) {
@@ -219,8 +222,6 @@ export function useProximityVoice({
         if (!outputStreamDestRef.current) {
           outputStreamDestRef.current = ctx.createMediaStreamDestination();
         }
-        try { masterGain.disconnect(); } catch { /* ignore */ }
-        masterGain.connect(outputStreamDestRef.current);
         if (!outputAudioElRef.current) {
           const el = document.createElement("audio");
           el.autoplay = true;
@@ -228,15 +229,34 @@ export function useProximityVoice({
           el.srcObject = outputStreamDestRef.current.stream;
           outputAudioElRef.current = el;
         }
-        await applyAudioElementSinkId(outputAudioElRef.current, cleanId);
-        void outputAudioElRef.current.play().catch(() => {});
+        const routedViaEl = await applyAudioElementSinkId(outputAudioElRef.current, cleanId);
+        if (routedViaEl) {
+          try { masterGain.disconnect(); } catch { /* ignore */ }
+          masterGain.connect(outputStreamDestRef.current);
+          void outputAudioElRef.current.play().catch(() => {});
+        } else {
+          routingFailed = true;
+          try { masterGain.disconnect(); } catch { /* ignore */ }
+          masterGain.connect(ctx.destination);
+        }
+      } else if (cleanId) {
+        routingFailed = true;
       }
     }
 
     for (const entry of peersRef.current.values()) {
       if (entry.fallbackAudio && entry.audioEl) {
-        await applyAudioElementSinkId(entry.audioEl, cleanId);
+        const applied = await applyAudioElementSinkId(entry.audioEl, cleanId);
+        if (cleanId && !applied) {
+          routingFailed = true;
+        }
       }
+    }
+
+    if (mountedRef.current) {
+      setOutputRoutingWarning(
+        routingFailed ? "Could not route to selected speaker; using system default." : null,
+      );
     }
   }, []);
 
@@ -557,7 +577,11 @@ export function useProximityVoice({
       entry.audioEl.muted = false;
       entry.audioEl.volume = initialGain;
       if (outputDeviceIdRef.current) {
-        void applyAudioElementSinkId(entry.audioEl, outputDeviceIdRef.current);
+        void applyAudioElementSinkId(entry.audioEl, outputDeviceIdRef.current).then((applied) => {
+          if (!applied && mountedRef.current) {
+            setOutputRoutingWarning("Could not route to selected speaker; using system default.");
+          }
+        });
       }
       void entry.audioEl.play().catch(() => {});
     }
@@ -777,8 +801,12 @@ export function useProximityVoice({
   const testSpeaker = useCallback(async () => {
     if (testingSpeaker || globalMutedRef.current) return;
     setTestingSpeaker(true);
+    setOutputRoutingWarning(null);
     try {
-      await playSpeakerTestTone(outputDeviceIdRef.current);
+      const result = await playSpeakerTestTone(outputDeviceIdRef.current);
+      if (!result.routed && mountedRef.current) {
+        setOutputRoutingWarning("Could not route to selected speaker; switch to System default.");
+      }
     } finally {
       if (mountedRef.current) {
         setTestingSpeaker(false);
@@ -1044,6 +1072,7 @@ export function useProximityVoice({
     outputDevices,
     outputDeviceId,
     outputSelectionSupported,
+    outputRoutingWarning,
     testingSpeaker,
     joinVoice,
     leaveVoice,
