@@ -257,7 +257,7 @@ export function compareDiffsForRegression(prDiff, commitDiff, options = {}) {
 
   for (const [filePath, prFile] of prDiff.entries()) {
     if (isIgnoredPath(filePath)) continue;
-    const commitFile = commitDiff.get(filePath) ?? (prFile.oldPath ? commitDiff.get(prFile.oldPath) : undefined);
+    const commitFile = (prFile.oldPath ? commitDiff.get(prFile.oldPath) : undefined) ?? commitDiff.get(filePath);
     if (!commitFile) continue;
 
     if (commitFile.status === "added" && prFile.status === "deleted") {
