@@ -127,6 +127,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   await expect.poll(light).toBeGreaterThan(8);
   await expect.poll(async () => (await trace()).level).toBeGreaterThan(quiet * 2);
   await page.screenshot({ path: "smoke-screenshots/hearth-stoked.png" });
+  await page.getByTestId("world-canvas").locator("canvas").hover({ position: await project(page, [-12.54, 0.66, -4.68]) });
   await prompt.click();
   await expect.poll(() => requests).toBe(2);
   expect(hearth.stokedAt).toBe(now - 1450);
@@ -221,7 +222,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await expect(toggle).not.toBeChecked();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible();
-  await page.getByRole("button", { name: /Sit$/ }).click();
+  await page.getByRole("button", { name: /Sit$/ }).press("Enter");
   await page.getByRole("button", { name: /Stand up$/ }).click();
   await order();
   await pickup();
@@ -257,6 +258,42 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
   await expect.poll(trace).toMatchObject({ tones: 7, bursts: 2 });
   await page.getByRole("button", { name: /^Eat Butter Croissant/ }).click();
   await expect.poll(trace).toMatchObject({ tones: 7, bursts: 5, active: 1 });
+  expect(errors).toEqual([]);
+});
+
+test("my seated activities sound locally, except while scrolling or muted", async ({ page }) => {
+  const { trace, errors, menu, toggle, prompt } = await visit(page, (socket) => {
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+    socket.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === "set_activity") {
+        socket.send(JSON.stringify({ type: "player_updated", player: { id: "me", ...msg } }));
+      }
+    });
+  }, false);
+  await prompt.click();
+  await expect.poll(trace).toMatchObject({ tones: 1, bursts: 1 });
+  const choices = page.getByRole("group", { name: "Seated activity" });
+  for (const name of ["Laptop", "Journal", "Book"]) {
+    await choices.getByRole("button", { name }).click();
+    const before = await trace();
+    await expect.poll(async () => (await trace()).bursts, { timeout: 15_000 }).toBeGreaterThan(before.bursts);
+    if (name === "Laptop") expect((await trace()).tones).toBeGreaterThan(before.tones);
+  }
+
+  await choices.getByRole("button", { name: "Phone" }).click();
+  await expect(choices.getByRole("button", { name: "Phone", pressed: true })).toBeVisible();
+  const scrolling = await trace();
+  await page.waitForTimeout(3600); // Beyond a typing interval plus two 300 ms ticks.
+  expect((await trace()).bursts).toBe(scrolling.bursts);
+  await menu.click();
+  await toggle.click();
+  await expect.poll(trace).toMatchObject({ active: 0 });
+  await page.keyboard.press("Escape");
+  await choices.getByRole("button", { name: "Laptop" }).click();
+  await expect(choices.getByRole("button", { name: "Laptop", pressed: true })).toBeVisible();
+  await page.waitForTimeout(3600);
+  expect(await trace()).toMatchObject({ active: 0, bursts: scrolling.bursts, tones: scrolling.tones });
   expect(errors).toEqual([]);
 });
 

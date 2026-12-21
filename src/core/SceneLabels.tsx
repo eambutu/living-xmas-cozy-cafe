@@ -86,7 +86,10 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
           button.dataset.offset = offset;
           button.style.translate = offset;
         }
-        if (button.ariaHidden !== "true") blocked.push(best);
+        // Faded prompts stay measurable for E, but only reserve space when visible.
+        if (button.ariaHidden !== "true" && !button.matches("[data-idle]:not(:focus-visible)")) {
+          blocked.push(best);
+        }
       }
     };
 
@@ -94,13 +97,18 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
     const labels = new MutationObserver(update);
     labels.observe(container, {
       childList: true, subtree: true, attributes: true,
-      attributeFilter: ["style", "hidden", "aria-hidden", "aria-keyshortcuts"],
+      attributeFilter: ["style", "hidden", "aria-hidden", "aria-keyshortcuts", "data-idle"],
     });
+    // Keyboard focus reveals an idle prompt without changing its attributes.
+    container.addEventListener("focusin", update);
+    container.addEventListener("focusout", update);
     const layout = new ResizeObserver(update);
     layout.observe(container);
     controls.forEach((bar) => layout.observe(bar));
     update();
     return () => {
+      container.removeEventListener("focusin", update);
+      container.removeEventListener("focusout", update);
       labels.disconnect();
       layout.disconnect();
     };

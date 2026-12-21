@@ -80,6 +80,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   await menu.click();
   await advance(4);
+  await hoverPoint(page, [1, 1.48, -5.38]);
   await primary.click();
   await startRound("Starlight Sleigh");
   expect(await notes()).toHaveLength(6);
@@ -112,7 +113,7 @@ test("the Arcade wall switch dims the default fill and custom lamps for late gue
     await connectToParty(peer, worker.port);
     await enterArcade(peer, [-6.58, 0, -0.2]);
     await expect.poll(() => levels(peer), { timeout: 15_000 }).toEqual([0.3, 0, 0]);
-    await peer.locator('[data-target="light-switch"]').click();
+    await peer.locator('[data-target="light-switch"]').press("Enter");
     await expect.poll(() => levels(page), { timeout: 15_000 }).toEqual([0.55, 8.8, 9.2]);
   } finally {
     await worker.stop();

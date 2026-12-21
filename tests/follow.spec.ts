@@ -183,7 +183,7 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await phillip.keyboard.up("a");
     const sitPrompt = phillip.locator("button[data-target]").filter({ hasText: /Sit/ }).first();
     await expect(sitPrompt).toBeVisible({ timeout: 15_000 });
-    await sitPrompt.click();
+    await sitPrompt.press("Enter");
     await expect(phillip.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 20_000 });
 
