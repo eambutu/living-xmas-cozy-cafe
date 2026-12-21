@@ -1,0 +1,40 @@
+name: Idea / Feature
+description: Propose a new feature, social cue, cozy mechanic, or factory improvement
+title: "[Idea]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Anyone can open an issue — no collaborator access needed. You can also fork the repo, use your own coding agent, and open a PR directly. Devin handles triage, labels, roadmap updates, review, CI, merge, and deploy from there.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the cafe or software factory does this belong to?
+      options:
+        - "Rooms (area:rooms)"
+        - "Social (area:social)"
+        - "Cozy Gameplay (area:cozy-gameplay)"
+        - "Infra & Security (area:infra-security)"
+        - "Factory & Automation (area:factory)"
+        - "Not sure yet"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What and why
+      description: Describe what you want to add or change and why it would make the cafe better.
+      placeholder: What should happen, where in the cafe it fits, and why guests or contributors will enjoy it.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How will we know this is done? (Optional — bullet points are great.)
+      placeholder: |
+        - [ ] Guests can...
+        - [ ] Works on desktop and mobile...
+    validations:
+      required: false

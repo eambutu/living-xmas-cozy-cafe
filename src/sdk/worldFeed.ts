@@ -11,6 +11,7 @@ export interface Change {
   updatedAt: string;
   url: string;
   labels: string[];
+  linkedIssues?: number[];
 }
 
 export interface RoadmapItem extends Change {
@@ -20,6 +21,7 @@ export interface RoadmapItem extends Change {
 }
 
 export interface WorldFeed {
+  health?: { queueMinutes: number | null; mergesPerHour: number; redMinutes: number | null };
   pulls: Change[];
   issues: RoadmapItem[];
   samplePulls: boolean;

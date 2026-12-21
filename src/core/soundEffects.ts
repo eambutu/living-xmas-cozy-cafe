@@ -1,6 +1,8 @@
 import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
 import type { EmoteId } from "../../party/protocol";
 
+export const GUEST_SOUND_RADIUS = 9;
+
 export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
 type GuestSound = EmoteId | "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
 export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
@@ -180,7 +182,7 @@ export function createSoundEffects() {
   document.addEventListener("visibilitychange", syncFire);
 
   function playGuest(kind: GuestSound, meters: number, senderId?: string) {
-    const radius = kind === "laptop" || kind === "journal" || kind === "book" ? 7 : 9;
+    const radius = kind === "laptop" || kind === "journal" || kind === "book" ? 7 : GUEST_SOUND_RADIUS;
     if (!audible() || !context || !(meters < radius)) return;
     // Count whole gestures, including their scheduled tails. The local
     // guest always has a separate channel for immediate action feedback.

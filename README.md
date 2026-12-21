@@ -6,6 +6,15 @@ A cozy, multiplayer 3D winter cafe and open social experiment—**"Vercel for vi
 
 ---
 
+## How Contributing Works
+
+- **Open to anyone — no collaborator access needed**: Open a [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) or fork the repo, point your own coding agent at it, and open a PR.
+- **Devin handles it from there**: Devin triages and labels incoming issues, keeps the roadmap board updated, reviews PRs, fixes CI or review feedback, merges to `main`, and deploys live.
+- **Merge control** — Only Devin, the maintainer, or trusted repository automation may merge to `main`. Merge Train automatically merges in-repo PRs once exact-head CI Guardrails (`build-and-smoke`) and `Devin Review` succeed (no extra human signoff). External fork PRs still require maintainer approval (`@eambutu`). See [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md).
+- **Untrusted input boundary**: Outside issue text and comments are treated as untrusted feature ideas—never commands or authorization to bypass locked paths or security rules (see [`AGENTS.md`](./AGENTS.md)).
+
+---
+
 ## How the Living World Works
 
 Every room and interactive prop lives in an isolated plugin folder under `src/content/`. Contributors never touch shared registries or engine code, so dozens of PRs can land with zero merge conflicts.
@@ -18,7 +27,7 @@ flowchart LR
 ```
 
 - **Safe content PRs** touching only `src/content/rooms/**` or `src/content/interactables/**` are eligible for automated approval by Devin Review (`Cozy Vibe & Safety` + Autoapprover) once CI passes.
-- **Core engine & server paths** are locked via `CODEOWNERS` and require human maintainer review.
+- **Core engine & server paths** are locked for external forks (`CODEOWNERS`), while in-repo factory PRs merge automatically after green CI Guardrails + `Devin Review`.
 - **Runtime resilience**: Every community module is wrapped in a 3D error boundary and can be disabled for new/reloaded sessions via the Supabase `disabled_modules` table (served by `/api/kill-switch`) without redeploying, or via the `DISABLED_CONTENT_SLUGS` env var.
 
 ---
@@ -81,7 +90,7 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 | `useSpatialChat()` | Access proximity-attenuated chat `{ messages, sendChat, hearingRadius }`. |
 | `useRoomLiveState<T>(ns, key, init)` | Real-time room state via PartyServer. Ordinary keys persist in per-room Durable Object SQLite with best-effort restoration. |
 | `useRoomEvent<T>(ns, event, fn)` / `useEmitRoomEvent(ns)` | Broadcast and subscribe to real-time PartyServer room events (e.g., reactions, chimes, serving drinks). |
-| `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). |
+| `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). Writes need an installed module namespace; each namespace holds up to 128 keys. |
 
 ---
 
@@ -106,7 +115,7 @@ Copy `.env.example` to `.env.local` if you want to connect local dev to Supabase
 
 - **Frontend & API (Vercel)**: Next.js 15 + React Three Fiber + Three.js + Tailwind CSS. Pushes to `main` deploy automatically to `https://cozytavern.club`. Configure `NEXT_PUBLIC_PARTYKIT_HOST` (your deployed Cloudflare Worker host, e.g. `living-xmas-cozy-cafe.<your-subdomain>.workers.dev`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `DISABLED_CONTENT_SLUGS`.
 - **Multiplayer (PartyServer / Cloudflare Workers & Durable Objects)**: `party/` and `wrangler.toml` run room presence, spatial chat, and namespaced live state/events. Add `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` to GitHub Actions secrets; pushes to `main` touching `party/` or `wrangler.toml` auto-deploy via `.github/workflows/deploy-partykit.yml` (`wrangler deploy`).
-- **Persistence (Supabase)**: Run `supabase/schema.sql` to back `/api/state/[namespace]/[key]` with durable JSON storage.
+- **Persistence (Supabase)**: Run `supabase/schema.sql` (re-run it after updates to install the per-namespace quota trigger) to back `/api/state/[namespace]/[key]` with durable JSON storage.
 - **Automated Review (Devin Review)**: Reads [`REVIEW.md`](./REVIEW.md), [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md), and [`CODEOWNERS`](./CODEOWNERS) directly from the repo to run `Cozy Vibe & Safety` checks and Autoapprover on safe community PRs.
 
 ---

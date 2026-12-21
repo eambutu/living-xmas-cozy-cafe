@@ -45,8 +45,8 @@ export function connectToParty(page: Page, port: number) {
 }
 
 // Read the actual renderer so clicks follow the room across camera changes.
-export function observeWorld(page: Page) {
-  return page.addInitScript(() => {
+export function observeWorld(page: Page, readyObject = "local-player") {
+  return page.addInitScript((readyObject) => {
     const observer = new EventTarget();
     const watchers = new Map<string, { check: RenderWatcher; matched: boolean }>();
     Object.assign(window, { __THREE_DEVTOOLS__: observer, cafeWatchers: watchers });
@@ -54,7 +54,7 @@ export function observeWorld(page: Page) {
       const scene = (event as CustomEvent<Scene>).detail;
       if (!scene.isScene) return;
       scene.onAfterRender = (_renderer, _scene, camera) => {
-        if (scene.getObjectByName("local-player")) {
+        if (scene.getObjectByName(readyObject)) {
           window.cafeCamera = camera;
           window.cafeScene = scene;
           watchers.forEach((entry) => {
@@ -63,7 +63,7 @@ export function observeWorld(page: Page) {
         }
       };
     });
-  });
+  }, readyObject);
 }
 
 export async function project(page: Page, point: Vec3) {

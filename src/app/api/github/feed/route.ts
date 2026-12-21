@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { parseIssue, parsePull } from "./parse";
+import { parseHealth, parseIssue, parsePull } from "./parse";
 import { feedCache } from "./cache";
 import { verifyPulse } from "../intake/pulse";
 
@@ -36,6 +36,7 @@ async function roadmap() {
   // both the number of requests and their combined time per cache refresh.
   const signal = AbortSignal.timeout(5000);
   const items = new Map<number, RoadmapItem>();
+  let health: WorldFeed["health"];
   let curated = 0;
   let intake = 0;
   const pageSize = 30;
@@ -46,8 +47,9 @@ async function roadmap() {
   const publicPath = path(pageSize * maxPages, 1);
   for (let page = 1; page <= maxPages; page++) {
     const result = await list(path(pageSize, page), signal, publicPath).catch(() => null);
-    if (!result) return items.size ? [...items.values()] : null;
+    if (!result) return { health, issues: items.size ? [...items.values()] : null };
     const { rows, authenticated } = result;
+    health ??= rows.map(parseHealth).find(Boolean);
     // Keep chronological order with independent budgets for tasks and ideas.
     for (const item of rows.flatMap(parseIssue)) {
       if (items.has(item.number)) continue;
@@ -62,16 +64,24 @@ async function roadmap() {
     }
     if (!authenticated || rows.length < pageSize || (curated >= pageSize && intake >= pageSize)) break;
   }
-  return [...items.values()];
+  return { health, issues: [...items.values()] };
 }
 
 async function load(): Promise<WorldFeed> {
-  const [pulls, issues] = await Promise.all([
-    // Fetch a wider window, since untriaged PRs from the public are skipped.
-    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => rows.flatMap(parsePull).slice(0, 15)).catch(() => null),
+  const [pulls, { issues, health }] = await Promise.all([
+    // Fetch a wider window, since untriaged PRs from the public are skipped,
+    // and keep all eligible open PRs so recent merges cannot crowd them out.
+    list("pulls?state=all&per_page=50&sort=updated&direction=desc").then(({ rows }) => {
+      const parsed = rows.flatMap(parsePull);
+      const open = parsed.filter(pr => pr.state === "open");
+      const merged = parsed.filter(pr => pr.merged);
+      return [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }).catch(() => null),
     roadmap(),
   ]);
   return {
+    health,
     pulls: pulls?.length ? pulls : sampleFeed.pulls,
     issues: issues ?? sampleFeed.issues,
     samplePulls: !pulls?.length,

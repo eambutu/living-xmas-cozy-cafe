@@ -1,4 +1,4 @@
-import { isActivity, type Activity, type Vec3 } from "../../party/protocol";
+import { guestName, isActivity, type Activity, type Vec3 } from "../../party/protocol";
 import { isAvatarId } from "./avatars/catalog";
 import { sanitizeOutfit, type Outfit } from "./avatars/outfits";
 
@@ -70,18 +70,18 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
     if (typeof obj.savedAt !== "number" || !Number.isFinite(obj.savedAt)) {
       return null;
     }
-    const age = Date.now() - obj.savedAt;
-    if (age > RELOAD_SNAPSHOT_TTL_MS || age < -5_000) {
-      return null;
-    }
+    const now = Date.now();
+    if (now - obj.savedAt < -5_000) return null;
+    // Measure from page load, so waiting for the kill switch cannot expire a fresh reload.
+    const loadedAt = Math.min(now, performance.timeOrigin);
+    if (loadedAt - obj.savedAt > RELOAD_SNAPSHOT_TTL_MS) return null;
 
     if (typeof obj.roomSlug !== "string" || !obj.roomSlug.trim()) return null;
     if (!isValidVec3(obj.position)) return null;
     if (typeof obj.rotationY !== "number" || !Number.isFinite(obj.rotationY)) {
       return null;
     }
-    if (typeof obj.name !== "string") return null;
-    const name = obj.name.trim().slice(0, 24);
+    const name = guestName(obj.name);
     if (!name) return null;
     if (typeof obj.color !== "string" || !COLOR_RE.test(obj.color)) return null;
     if (typeof obj.hatColor !== "string" || !COLOR_RE.test(obj.hatColor)) {

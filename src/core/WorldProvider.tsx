@@ -12,10 +12,11 @@ export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
 import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
-import { HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { guestName, HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
+  Activity,
   ClientMessage,
   PlayerState,
   ProfilePatch,
@@ -34,7 +35,7 @@ import type {
   SpatialChatEntry,
   Station,
 } from "@/sdk/types";
-import { ALL_INTERACTABLES, ALL_ROOMS } from "../generated-content";
+import { INTERACTABLE_LOADERS, ROOM_LOADERS, type ContentLoader } from "../generated-content-loaders";
 import { buildFloor, doorwayArrival, floorRoute, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
@@ -46,6 +47,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { reconcileAuthoritativePlayer } from "./reconcilePlayer";
 import { usePings } from "./usePings";
 import { useBrowserNotifications } from "./useBrowserNotifications";
 import { useDirectory } from "./useDirectory";
@@ -85,7 +87,8 @@ function readGuestProfile(fallbackId?: string) {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const hex = /^#[0-9a-f]{6}$/i;
   const appearance: Partial<PlayerState> = { outfit: sanitizeOutfit(stored.outfit) };
-  if (typeof name === "string" && name.trim()) appearance.name = name.trim().slice(0, 24);
+  const savedName = guestName(name);
+  if (savedName) appearance.name = savedName;
   if (isActivity(stored.preferredActivity)) appearance.preferredActivity = stored.preferredActivity;
   if (isAvatarId(avatarId)) appearance.avatarId = avatarId;
   if (typeof color === "string" && hex.test(color)) appearance.color = color;
@@ -95,6 +98,14 @@ function readGuestProfile(fallbackId?: string) {
     soundMuted: typeof soundMuted === "boolean" ? soundMuted : undefined,
     appearance,
   };
+}
+
+function writeGuestProfile({ visitorId, appearance, soundMuted }: ReturnType<typeof readGuestProfile>) {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId, ...appearance, soundMuted }));
+  } catch {
+    // Storage is optional. Keep the current preferences for this visit.
+  }
 }
 
 function chatClarity(distance: number) {
@@ -174,15 +185,18 @@ export interface WorldContextValue {
   sit: (seat: Seat) => void;
   stand: () => void;
   standForFollow: () => void;
-  toggleActivity: () => void;
+  setActivity: (activity: Activity | null) => void;
   workspaceFull: boolean;
   slides: ReturnType<typeof useServings>["slides"];
   setWorking: (item: InteractableDefinition, working: boolean) => void;
   consumables: Map<string, Consumable>;
+  heldConsumable: Consumable | undefined;
   taste: (item: Consumable) => void;
   tasting: boolean;
   canCollect: boolean;
+  canServeClosedBar: boolean;
   collectOrder: () => void;
+  introduce: (name: string) => void;
   updateProfile: (patch: ProfilePatch) => void;
   sendChat: (message: string | { stickerId: StickerId }) => void;
   setNamespaceState: (namespace: string, key: string, value: unknown) => void;
@@ -208,32 +222,181 @@ function getPartyHost(): string {
   return "127.0.0.1:1999";
 }
 
-function interactablesFor(room: RoomDefinition, disabled: Set<string>) {
-  return ALL_INTERACTABLES.filter(
+function interactablesFor(all: InteractableDefinition[], room: RoomDefinition, disabled: Set<string>) {
+  return all.filter(
     (item) => item.roomSlug === room.slug && !disabled.has(item.slug),
   );
 }
 
+interface WorldContent {
+  disabledSlugs: Set<string>;
+  serverDate: React.RefObject<((utc: number) => void) | null>;
+  allRooms: RoomDefinition[];
+  allInteractables: InteractableDefinition[];
+}
+
+const KILL_SWITCH_RETRY_MS = [2_000, 5_000, 15_000];
+const KILL_SWITCH_TIMEOUT_MS = 10_000;
+
+function sameSlugs(a: Set<string>, b: Set<string>) {
+  return a.size === b.size && [...a].every(slug => b.has(slug));
+}
+
+// Community modules are only fetched and run once the kill switch has
+// answered successfully, and never for a disabled slug. Until then, or if
+// the first answer fails, the world stays closed and keeps retrying.
 export function WorldProvider({ children, fireplace }: { children: React.ReactNode; fireplace: boolean }) {
-  const [disabledSlugs, setDisabledSlugs] = useState<Set<string>>(new Set());
+  const [disabledSlugs, setDisabledSlugs] = useState<Set<string> | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
+  const [loadedRooms, setLoadedRooms] = useState<Map<string, RoomDefinition>>(new Map());
+  const [loadedInteractables, setLoadedInteractables] = useState<Map<string, InteractableDefinition>>(new Map());
+  const [loading, setLoading] = useState(true);
+  const requested = useRef(new Map<string, Promise<void>>());
+  const serverDate = useRef<((utc: number) => void) | null>(null);
+
+  useEffect(() => {
+    let inFlight: AbortController | undefined;
+    let retry: number | undefined;
+    let attempts = 0;
+    let known = false;
+    let stopped = false;
+    async function refresh() {
+      if (known && document.visibilityState !== "visible") return;
+      window.clearTimeout(retry);
+      inFlight?.abort();
+      const controller = inFlight = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), KILL_SWITCH_TIMEOUT_MS);
+      try {
+        const response = await fetch("/api/kill-switch", { cache: "no-store", signal: controller.signal });
+        // A partial (503) list only adds to a list that already succeeded.
+        const usable = response.ok || (known && response.status === 503);
+        const data = usable ? await response.json() : null;
+        if (controller.signal.aborted) throw new Error("Kill switch timed out");
+        if (!Array.isArray(data?.disabled) || !data.disabled.every((slug: unknown) => typeof slug === "string")) {
+          throw new Error("Kill switch unavailable");
+        }
+        serverDate.current?.(Date.parse(response.headers.get("Date") ?? ""));
+        const disabled = new Set<string>(data.disabled);
+        known = true;
+        attempts = 0;
+        setUnreachable(false);
+        setDisabledSlugs(previous => {
+          if (!previous) return disabled;
+          if (data.partial) return new Set([...previous, ...disabled]);
+          return sameSlugs(previous, disabled) ? previous : disabled;
+        });
+      } catch {
+        if (stopped || inFlight !== controller || known) return;
+        // Fail closed: keep community content unloaded until an answer arrives.
+        setUnreachable(true);
+        retry = window.setTimeout(refresh, KILL_SWITCH_RETRY_MS[Math.min(attempts++, KILL_SWITCH_RETRY_MS.length - 1)]);
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void refresh();
+    // Refresh on return to the tab and within one minute while visible.
+    const timer = window.setInterval(() => known && refresh(), 60_000);
+    const onVisible = () => known && refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.clearTimeout(retry);
+      document.removeEventListener("visibilitychange", onVisible);
+      inFlight?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!disabledSlugs) return;
+    let active = true;
+    function load<T extends { slug: string }>(
+      kind: string,
+      loaders: Record<string, ContentLoader<T>>,
+      store: React.Dispatch<React.SetStateAction<Map<string, T>>>,
+    ) {
+      return Object.entries(loaders).map(([slug, loader]) => {
+        const key = `${kind}/${slug}`;
+        if (disabledSlugs!.has(slug)) return;
+        let pending = requested.current.get(key);
+        if (!pending) {
+          pending = loader().then(
+            module => store(previous => new Map(previous).set(slug, module.default)),
+            error => {
+              requested.current.delete(key);
+              console.error(`[content] Failed to load ${key}`, error);
+            },
+          );
+          requested.current.set(key, pending);
+        }
+        return pending;
+      });
+    }
+    void Promise.all([
+      ...load("rooms", ROOM_LOADERS, setLoadedRooms),
+      ...load("interactables", INTERACTABLE_LOADERS, setLoadedInteractables),
+    ]).then(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [disabledSlugs]);
+
+  const allRooms = useMemo(
+    () => Object.keys(ROOM_LOADERS).flatMap(slug => loadedRooms.get(slug) ?? []),
+    [loadedRooms],
+  );
+  const allInteractables = useMemo(
+    () => Object.keys(INTERACTABLE_LOADERS).flatMap(slug => loadedInteractables.get(slug) ?? []),
+    [loadedInteractables],
+  );
+
+  const open = disabledSlugs && !loading && allRooms.some(r => !disabledSlugs.has(r.slug));
+  if (!open) {
+    const message = unreachable
+      ? "The cafe is checking which corners are open. Trying again shortly…"
+      : disabledSlugs && !loading
+        ? "The cafe is closed for a moment. Please check back soon."
+        : "Warming up the cafe…";
+    return (
+      <main className="grid h-dvh w-screen place-items-center bg-stone-950 px-6 text-center text-amber-100/80">
+        <p role="status" data-testid="world-gate">{message}</p>
+      </main>
+    );
+  }
+  return (
+    <WorldSession
+      fireplace={fireplace}
+      disabledSlugs={disabledSlugs}
+      serverDate={serverDate}
+      allRooms={allRooms}
+      allInteractables={allInteractables}
+    >
+      {children}
+    </WorldSession>
+  );
+}
+
+function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms, allInteractables }: WorldContent & {
+  children: React.ReactNode;
+  fireplace: boolean;
+}) {
   const rooms = useMemo(
-    () => ALL_ROOMS.filter((r) => !disabledSlugs.has(r.slug)),
-    [disabledSlugs],
+    () => allRooms.filter((r) => !disabledSlugs.has(r.slug)),
+    [allRooms, disabledSlugs],
   );
 
   const defaultRoom = useMemo(
-    () =>
-      rooms.find((r) => r.slug === "tavern") ??
-      rooms[0] ??
-      ALL_ROOMS.find((r) => r.slug === "tavern") ??
-      ALL_ROOMS[0],
+    () => rooms.find((r) => r.slug === "tavern") ?? rooms[0],
     [rooms],
   );
   const [room, setRoom] = useState<RoomDefinition | null>(null);
   const activeRoom = room ?? defaultRoom;
   const roomInteractables = useMemo(
-    () => interactablesFor(activeRoom, disabledSlugs),
-    [activeRoom, disabledSlugs],
+    () => interactablesFor(allInteractables, activeRoom, disabledSlugs),
+    [allInteractables, activeRoom, disabledSlugs],
   );
 
   const [connected, setConnected] = useState(false);
@@ -245,12 +408,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const consumables = useMemo(() => {
     const items = new Map<string, Consumable>();
     // Treats can travel through a portal with their owner.
-    for (const source of ALL_INTERACTABLES) {
+    for (const source of allInteractables) {
       if (disabledSlugs.has(source.slug)) continue;
       for (const item of source.consumables ?? []) items.set(item.name, item);
     }
     return items;
-  }, [disabledSlugs]);
+  }, [allInteractables, disabledSlugs]);
   const walkInput = useRef({ x: 0, z: 0 });
 
   const [rawChat, setRawChat] = useState<SpatialChatMessage[]>([]);
@@ -268,7 +431,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const candles = activeRoom.slug === "tavern"
     ? (roomState.tavern?.candles as CandleState | undefined) ?? initialCandles
     : undefined;
-  const [activeInteractableSlug, setInteraction] = useState<string | null>(null);
+  const [interaction, setInteraction] = useState<string | null>(null);
+  // Hide a just-disabled overlay in the same render, before the effect below clears it.
+  const activeInteractableSlug = interaction && disabledSlugs.has(interaction) ? null : interaction;
   const [selection, setSelection] = useState<string | Station>();
   const overlaySection = typeof selection === "string" ? selection : selection?.section;
   const overlayStationId = typeof selection === "object" ? selection.id : undefined;
@@ -297,44 +462,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     }
   }, []);
 
-  // Refresh on return to the tab and within one minute while visible.
   useEffect(() => {
-    let inFlight: AbortController | undefined;
-    async function refresh() {
-      if (document.visibilityState !== "visible") return;
-      inFlight?.abort();
-      const controller = inFlight = new AbortController();
-      try {
-        const response = await fetch("/api/kill-switch", { cache: "no-store", signal: controller.signal });
-        if (!response.ok && response.status !== 503) return;
-        const data = await response.json();
-        if (controller.signal.aborted || !Array.isArray(data?.disabled)) return;
-        // Some browsers pause performance.now() during sleep. Catch up from
-        // the existing uncached response, allowing for whole-second HTTP dates.
-        const responseTime = Date.parse(response.headers.get("Date") ?? "");
-        if (serverOrigin.current !== undefined && responseTime > serverNow() + 1000) {
-          syncServerTime(responseTime);
-        }
-        const disabled = new Set<string>(data.disabled);
-        setDisabledSlugs(previous => {
-          if (data.partial) return new Set([...previous, ...disabled]);
-          return previous.size === disabled.size && [...disabled].every(slug => previous.has(slug))
-            ? previous : disabled;
-        });
-        setInteraction(slug => slug && disabled.has(slug) ? null : slug);
-      } catch {
-        // Keep the last known list through an offline visit.
-      }
-    }
-    void refresh();
-    const timer = window.setInterval(refresh, 60_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-      inFlight?.abort();
+    setInteraction(slug => slug && disabledSlugs.has(slug) ? null : slug);
+  }, [disabledSlugs]);
+
+  // Some browsers pause performance.now() during sleep. Catch up from the
+  // kill switch's uncached responses, allowing for whole-second HTTP dates.
+  useEffect(() => {
+    serverDate.current = utc => {
+      if (serverOrigin.current !== undefined && utc > serverNow() + 1000) syncServerTime(utc);
     };
-  }, [serverNow, syncServerTime]);
+    return () => { serverDate.current = null; };
+  }, [serverDate, serverNow, syncServerTime]);
 
   const sendSocket = useCallback((msg: ClientMessage) => {
     const sock = socketRef.current;
@@ -344,11 +483,14 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, []);
 
   const {
-    player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
+    player: selfPlayer, current: localPlayer, finishedItem, patchLocal, resetRoom, move: moveLocalPlayer,
     reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
-  const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
+  const players = useMemo(
+    () => selfPlayer.name ? { ...others, [selfId]: selfPlayer } : others,
+    [others, selfId, selfPlayer],
+  );
 
   const {
     settings, slides, applySlide, resetSettings, disconnectServings, receiveServing, moveServing, pending,
@@ -364,7 +506,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
 
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const updateProfile = useCallback((patch: ProfilePatch) => {
-    if (patch.order && !localPlayer.current.order && pending.current) return;
+    // Room models run during the preview. SDK patches can't introduce a guest.
+    if (!localPlayer.current.name) return;
+    if (patch.order && !localPlayer.current.order &&
+        (pending.current || disabledSlugs.has(patch.order.source))) return;
     if (patch.outfit === undefined) return applyProfile(patch);
     // Merge the edited slot with the latest guest preferences before the
     // preview, room and storage receive the complete outfit.
@@ -373,7 +518,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const avatar = resolveAvatar(patch.avatarId ?? player.avatarId);
     const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
     applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
-  }, [applyProfile, localPlayer, pending]);
+  }, [applyProfile, disabledSlugs, localPlayer, pending]);
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
@@ -417,14 +562,21 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [applySlide, localPlayer, sounds]);
 
   const workspaceFull = !!selfPlayer.seatId && !selfPlayer.heldItem &&
-    !prepareActivity(settings, selfPlayer, selfPlayer.preferredActivity ?? "laptop");
-  const toggleActivity = useCallback(() => {
+    !prepareActivity(settings, selfPlayer, "laptop");
+  const setActivity = useCallback((activity: Activity | null) => {
     const player = localPlayer.current;
     const seatId = player.seatId;
     if (!seatId || pending.current || candles?.holder === player.id) return;
-    const activity = player.activity ? null : player.preferredActivity ?? "laptop";
     const result = prepareActivity(settings, player, activity);
     if (!result) return;
+    if (activity) {
+      // The click, even a repeat, determines save order across tabs. Room replies can arrive later.
+      const saved = readGuestProfile(profile.current?.visitorId);
+      saved.appearance.preferredActivity = activity;
+      writeGuestProfile(saved);
+      if (profile.current) profile.current.appearance.preferredActivity = activity;
+      patchLocal({ preferredActivity: activity });
+    }
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       sendSocket({ type: "set_activity", activity, seatId });
     } else {
@@ -460,7 +612,9 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   const { notify, notifications } = useBrowserNotifications();
   const { ping, notice, toast } = usePings(sounds, notify);
   const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notice, notify);
-  const roomReady = room !== null;
+  // A resolved room can render as a preview. Only named guests persist or join.
+  // Keep the socket keyed on readiness so later renames stay on the same connection.
+  const roomReady = room !== null && !!name;
   useEffect(() => {
     const previous = profile.current;
     if (!roomReady || !previous) return;
@@ -468,7 +622,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     // saved a different name or character since this one last rendered.
     const saved = readGuestProfile(previous.visitorId);
     const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
-    const next = { ...appearance, soundMuted };
+    const next = { ...appearance };
     for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
       const stored = saved.appearance[key];
       if (stored !== undefined && appearance[key] === previous.appearance[key]) {
@@ -479,13 +633,12 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
-    if (soundMuted === previous.soundMuted) next.soundMuted = saved.soundMuted ?? soundMuted;
     profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
-    try {
-      localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId: saved.visitorId, ...next }));
-    } catch {
-      // Storage is optional. Keep the current preferences for this visit.
-    }
+    writeGuestProfile({
+      visitorId: saved.visitorId,
+      appearance: next,
+      soundMuted: soundMuted === previous.soundMuted ? saved.soundMuted ?? soundMuted : soundMuted,
+    });
   }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted]);
 
   const autoWalk = useRef<AutoWalk | null>(null);
@@ -538,7 +691,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     const trip = autoWalk.current;
     if (trip && (!("roomSlug" in trip) || trip.roomSlug !== destination.slug)) autoWalk.current = null;
     walkInput.current = { x: 0, z: 0 };
-    const layout = buildFloor(destination, interactablesFor(destination, disabledSlugs));
+    const layout = buildFloor(destination, interactablesFor(allInteractables, destination, disabledSlugs));
     const arrival = from ? doorwayArrival(destination, from, layout) : null;
     resetRoom(destination.spawnPosition, arrival,
       snapshot?.roomSlug === destination.slug ? { snapshot, floor: layout } : undefined);
@@ -554,7 +707,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     resetSettings();
     setConnected(false);
     return arrival;
-  }, [disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
+  }, [allInteractables, disabledSlugs, resetRoom, resetSettings, setActiveInteractableSlug]);
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
   useEffect(() => {
@@ -566,7 +719,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     // Strict Mode may repeat this effect. Consume the one-shot snapshot once.
     const snapshot = initialSnapshot.current ??= consumeReloadSnapshot();
     const params = new URLSearchParams(window.location.search);
-    const target = ALL_INTERACTABLES.find((item) => item.slug === (params.get("open") ?? params.get("interactable")));
+    const target = allInteractables.find((item) => item.slug === (params.get("open") ?? params.get("interactable")));
     const slug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
     const destination = rooms.find((candidate) => candidate.slug === slug) ?? defaultRoom;
     enterRoom(destination, snapshot);
@@ -576,14 +729,30 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       const { name, avatarId, outfit, color, hatColor, preferredActivity } = localPlayer.current;
       profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     }
+    const queryName = guestName(params.get("name"));
+    if (queryName && !localPlayer.current.name) patchLocal({ name: queryName });
     if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
       setActiveInteractableSlug(target.slug, station);
     }
-  }, [room, rooms, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
+  }, [room, rooms, allInteractables, defaultRoom, disabledSlugs, enterRoom, localPlayer, patchLocal, setActiveInteractableSlug]);
+
+  // Keep the socket open across kill-switch refreshes.
+  const disabledAtJoin = useRef(disabledSlugs);
+  disabledAtJoin.current = disabledSlugs;
 
   useEffect(() => {
-    if (!room) return;
+    if (!roomReady) return;
+    // A name link is a one-time introduction. Don't undo a later rename on reload.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("name")) {
+      url.searchParams.delete("name");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [roomReady]);
+
+  useEffect(() => {
+    if (!roomReady) return;
     const sock = new PartySocket({
       host: getPartyHost(),
       party: PARTY_NAME,
@@ -591,6 +760,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     });
     socketRef.current = sock;
     let welcomed = false;
+    let confirmedDirectId: string | undefined;
     let hearthOffset: number | undefined;
     let joinSentAt = 0;
     let joinStarted = 0;
@@ -602,6 +772,10 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       setConnected(true);
       joinSentAt = Date.now();
       joinStarted = performance.now();
+      // A local ticket may never have reached the room. For closed counters
+      // only the room snapshot can restore it, before any queue advancement.
+      const ticket = localPlayer.current.order;
+      if (ticket && disabledAtJoin.current.has(ticket.source)) patchLocal({ order: null });
       join();
     });
 
@@ -644,14 +818,27 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           setWorldTicket(msg);
           break;
         case "welcome": {
-          resetSettings(msg.settings);
+          confirmedDirectId = undefined;
+          finishedItem.current = null;
+          const restoredHandoff = resetSettings(msg.settings, msg.selfId);
           const guests = { ...msg.players };
+          const selfSnapshot = guests[msg.selfId];
           delete guests[msg.selfId];
-          const { seatId, activity, heldItem } = localPlayer.current;
+          const reconciled = selfSnapshot
+            ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
+                snapshot: true,
+                preserveHeldItem: restoredHandoff,
+              })
+            : null;
+          const heldItem = reconciled && "heldItem" in reconciled
+            ? reconciled.heldItem
+            : localPlayer.current.heldItem;
+          const { seatId, activity } = localPlayer.current;
           const restoreActivity = !!seatId && !!activity && !heldItem;
           patchLocal({
+            ...(reconciled ?? {}),
             id: msg.selfId,
-            joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now(),
+            joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
             ...(restoreActivity ? {} : { activity: null }),
           });
           if (restoreActivity) {
@@ -714,13 +901,28 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
-          if (msg.player.id === local.id && local.seatId && msg.player.seatId === local.seatId &&
-              msg.player.activity !== local.activity) {
-            patchLocal({ activity: msg.player.activity });
-          }
-          // The local client predicts motion and gestures. A delayed profile
-          // echo must never rewind a walk, seat transition or bite.
-          if (msg.player.id !== localPlayer.current.id) {
+          if (msg.player.id === local.id) {
+            // Reconcile server-owned order and held item without rewinding
+            // predicted motion, seat transitions or in-flight bites.
+            const ticket = msg.player.order;
+            if (msg.type === "player_updated" && ticket?.direct && ticket.phase === "preparing" &&
+                ticket.id === confirmedDirectId) break;
+            if (local.order?.direct && !ticket && msg.player.heldItem === local.order.item) {
+              confirmedDirectId = local.order.id;
+            }
+            // Ordered self echoes can predate the final sip. An empty hand acknowledges
+            // the clear; an explicit pickup (even the same recipe) starts a new serving.
+            if (msg.type === "player_joined" || !msg.player.heldItem) finishedItem.current = null;
+            const patch = reconcileAuthoritativePlayer(local, msg.player, {
+              preserveHeldItem: !!finishedItem.current && msg.player.heldItem === finishedItem.current,
+              snapshot: msg.type === "player_joined",
+            }) ?? {};
+            if (local.seatId && msg.player.seatId === local.seatId &&
+                msg.player.activity !== local.activity && patch.activity === undefined) {
+              patch.activity = msg.player.activity;
+            }
+            if (Object.keys(patch).length > 0) patchLocal(patch);
+          } else {
             if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id)) {
               sounds.current?.play("arrival");
               notify("room", `${msg.player.name} arrived in ${room.title}`);
@@ -827,7 +1029,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [roomReady, room, join, localPlayer, finishedItem, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (message: string | { stickerId: StickerId }) => {
@@ -1014,13 +1216,34 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, [spatialChat, nowTick]);
 
   const order = selfPlayer.order;
-  const counter = roomInteractables.find((item) => item.slug === order?.source);
+  // A closed counter loses its mesh and ordering UI, but accepted tickets
+  // still use the same collection radius and server-side transfer checks.
+  const barDisabled = disabledSlugs.has(sharedCounter);
+  const closedMenu = barDisabled ? allInteractables.find(item => item.slug === sharedCounter) : undefined;
+  // Only use already-loaded recipe metadata for the action. Disabled models stay unmounted.
+  const heldConsumable = selfPlayer.heldItem ? consumables.get(selfPlayer.heldItem) ??
+    closedMenu?.consumables?.find(recipe => recipe.name === selfPlayer.heldItem) : undefined;
+  const closedBar = order?.source === sharedCounter && barDisabled;
+  const counter = closedBar && closedMenu?.roomSlug === activeRoom.slug
+    ? closedMenu
+    : roomInteractables.find(item => item.slug === order?.source);
+  const claim = roomState[sharedCounter]?.bartender as { playerId: string } | null | undefined;
+  const bartender = claim && players[claim.playerId];
+  const staffed = !!bartender && !bartender.away;
+  const canServeClosedBar = connected && barDisabled && activeRoom.slug === "tavern" &&
+    staffed && bartender.id === selfId;
   useEffect(() => {
-    if (order && disabledSlugs.has(order.source)) updateProfile({ order: null });
-  }, [disabledSlugs, order, updateProfile]);
+    if (!order || !disabledSlugs.has(order.source)) return;
+    if (!closedBar) {
+      updateProfile({ order: null });
+    } else if (connected && order.phase === "queued" && !staffed) {
+      // The unmounted counter normally starts the queue when the barista leaves.
+      updateProfile({ order: { ...order, phase: "preparing" } });
+    }
+  }, [closedBar, connected, disabledSlugs, order, staffed, updateProfile]);
 
   const canCollect = !!(
-    counter && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
+    counter && (!closedBar || connected) && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
     counter.consumables?.some(recipe => recipe.name === order.item) &&
     distance3D(selfPlayer.position, counter.position) <= (counter.interactionRadius ?? 2.8)
   );
@@ -1196,15 +1419,18 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
     sit,
     stand: standGuest,
     standForFollow: stand,
-    toggleActivity,
+    setActivity,
     workspaceFull,
     slides,
     setWorking,
     consumables,
+    heldConsumable,
     taste,
     tasting,
     canCollect,
+    canServeClosedBar,
     collectOrder,
+    introduce: name => patchLocal({ name: guestName(name) }),
     updateProfile,
     sendChat,
     setNamespaceState,

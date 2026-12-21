@@ -7,20 +7,20 @@ import {
 import { desks } from "../../rooms/basement/Pods";
 import { Kiosk } from "./Kiosk";
 
-const roadmap = repoUrl + "/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap";
+const roadmap = repoUrl + "/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap+-label%3Astatus%3Atriage+-label%3Aintake";
 const links = [
   ["GitHub Repository", repoUrl],
   ["AGENTS.md Guide", repoUrl + "/blob/main/AGENTS.md"],
   ["Open Roadmap Issues", roadmap],
-  ["Propose a Feature Issue", repoUrl + "/issues/new?title=Feature%3A+"],
+  ["Propose a Feature Issue", repoUrl + "/issues/new/choose"],
 ];
 
 const steps = [
-  "Pick or file a GitHub Issue",
-  "Point your agent at the repo",
-  "Edit src/content/**",
-  "CI Guardrails + Devin Review",
-  "Auto-Merge & Live on Vercel",
+  "Claim or open a roadmap issue",
+  "Point your coding agent at your fork",
+  "Edit src/content/** & open a PR",
+  "Devin triages, reviews & runs CI",
+  "Auto-merge / Devin lands & deploys live",
 ];
 
 const starters = [
@@ -34,7 +34,7 @@ const starters = [
   },
   {
     title: "Tackle a Roadmap Issue",
-    task: `Choose an unclaimed content issue from ${roadmap}. Check dependencies and acceptance criteria first. If none is ready, suggest a small issue and wait for my choice. Implement the change, test its acceptance criteria and include Closes #N with the issue number in the PR.`,
+    task: `Choose an unclaimed content issue from ${roadmap}. Check dependencies and acceptance criteria first. If none is ready, suggest a small issue and wait for my choice. Implement the change and test its acceptance criteria.`,
   },
 ];
 
@@ -71,16 +71,17 @@ function CopyAction({ label, value }: { label: string; value: string }) {
 }
 
 function FactoryPulse() {
-  const { pulls, issues, samplePulls, sampleIssues } = useWorldFeed();
+  const { pulls, issues, samplePulls, sampleIssues, health } = useWorldFeed();
   const metrics = [
-    { label: "Merged PRs", count: pulls.filter(pr => pr.merged).length, sample: samplePulls },
+    { label: "In progress", count: issues.filter(issue => issue.state === "open" && issue.status === "In Progress").length, sample: sampleIssues },
     { label: "Open PRs", count: pulls.filter(pr => pr.state === "open").length, sample: samplePulls },
     { label: "Open roadmap", count: issues.filter(issue => issue.state === "open" && issue.status !== "intake").length, sample: sampleIssues },
+    { label: "Merged PRs", count: pulls.filter(pr => pr.merged).length, sample: samplePulls },
   ];
   return (
     <>
       <MenuRule>{samplePulls && sampleIssues ? "Factory pulse · Archive" : "Live factory pulse"}</MenuRule>
-      <dl className="grid grid-cols-3 divide-x divide-[#b99056] rounded bg-[#102438] py-2 text-center text-xs text-[#ffedcf]">
+      <dl className="grid grid-cols-2 gap-y-2 rounded bg-[#102438] py-2 text-center text-xs text-[#ffedcf] sm:grid-cols-4 sm:divide-x sm:divide-[#b99056]">
         {metrics.map(({ label, count, sample }) => (
           <div key={label} className="flex flex-col-reverse justify-end">
             <dt>{label}{sample && " (sample)"}</dt>
@@ -89,6 +90,13 @@ function FactoryPulse() {
         ))}
       </dl>
       <p className="menu-note mt-1">Counts from the most recent World Feed entries.</p>
+      {health && (
+        <p className="menu-note mt-1">
+          Last 2h · {health.mergesPerHour.toFixed(1)} merges/h
+          {health.queueMinutes !== null && ` · Median queue ${health.queueMinutes.toFixed(1)} min`}
+          {health.redMinutes !== null && (health.redMinutes > 0 ? ` · Main red ${Math.ceil(health.redMinutes)} min` : " · Main green")}
+        </p>
+      )}
     </>
   );
 }
@@ -96,7 +104,7 @@ function FactoryPulse() {
 function Launchpad({ onClose }: InteractableOverlayProps) {
   const [selection, setSelection] = useState(0);
   const starter = starters[selection];
-  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots. Do not merge/rebase main into your branch unless GitHub reports CONFLICTING or a failing check is fixed on main. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.`;
+  const prompt = `Work on a new branch from main in a fork of ${repoUrl}. Read AGENTS.md and DESIGN.md first. Before writing code, claim an open roadmap issue (move status:queued to status:in-progress) or open a new one with a title, one-paragraph goal, and labels roadmap + one area:* + status:in-progress. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots and Closes #N (or Part of #N) in the PR description — Devin handles triage, review, CI, merge, and deploy from there. Do not merge/rebase main into your branch unless GitHub reports CONFLICTING or a failing check is fixed on main. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.`;
 
   return (
     <MenuSheet title="Point Your Agent Here" eyebrow="Open Agent Factory · B1" onClose={onClose}>

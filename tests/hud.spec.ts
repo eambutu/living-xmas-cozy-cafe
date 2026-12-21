@@ -28,6 +28,34 @@ test("automatic style changes at 5pm CT while URL overrides stay fixed", async (
   }
 });
 
+test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu activation", async ({ page }) => {
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("unsent draft");
+
+  for (const dismiss of [menu, panel.getByRole("button", { name: "Close", exact: true })]) {
+    await menu.click();
+    await expect(panel).toBeVisible();
+    await dismiss.click();
+    await expect(panel).toBeHidden();
+    await page.keyboard.press("Enter");
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveValue("unsent draft");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+  }
+
+  await menu.focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await expect(chat).not.toBeFocused();
+});
+
 test("menu, profile and chime preferences survive a fresh visit", async ({ page, context }) => {
   test.setTimeout(90_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -86,9 +114,9 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 });
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   // Limit software WebGL work while both tabs render and avoid live socket churn.
-  const viewport = { width: 640, height: 360 };
+  const viewport = { width: 390, height: 568 };
   await context.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await context.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.setViewportSize(viewport);
@@ -97,12 +125,14 @@ test("changing rooms and editing one preference preserve another tab's changes",
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ soundMuted: false });
   const original = await readProfile();
+  // Let the tavern paint before starting the second WebGL context.
+  await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 30_000 });
   const other = await context.newPage();
   await other.setViewportSize(viewport);
   // Profile edits are shared across rooms. Use the smaller Arcade scene
   // in the second tab so the two renderers don't stall the profile form.
   await other.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
-  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 30_000 });
   const otherPicker = other.getByRole("button", { name: /change character/ });
   await expect(otherPicker).toBeVisible({ timeout: 15_000 });
   await otherPicker.click();

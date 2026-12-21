@@ -1,4 +1,4 @@
-import { repoUrl, type Change, type RoadmapItem } from "@/sdk/worldFeed";
+import { repoUrl, repository, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -64,13 +64,36 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
   };
 }
 
+const linkedIssueRef = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|part\s+of)\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+
+function parseLinkedIssues(body: unknown, selfNumber: number): number[] {
+  if (typeof body !== "string") return [];
+  const visible = body.replace(/<!--[\s\S]*?-->/g, "");
+  const sameRepo = repository.toLowerCase();
+  const linked = new Set<number>();
+  for (const match of visible.matchAll(linkedIssueRef)) {
+    const targetRepo = match[1];
+    if (targetRepo && targetRepo.toLowerCase() !== sameRepo) continue;
+    const n = Number(match[2]);
+    if (Number.isSafeInteger(n) && n > 0 && n !== selfNumber) linked.add(n);
+  }
+  return Array.from(linked);
+}
+
 export function parsePull(row: unknown): Change[] {
   const item = record(row) && parse(row, "pull");
   if (!item || !(item.merged || item.state === "open")) return [];
   // Anyone can open a PR on the public repo, so an open PR joins the feed only
-  // once a collaborator wrote it or a maintainer triaged it, like issues.
+  // once a collaborator wrote it, a branch was pushed directly to the main repo
+  // (write access, including maintainer-installed coding agents), or a maintainer triaged it.
   const trusted = typeof row.author_association === "string" && trustedAssociations.has(row.author_association);
-  return item.merged || trusted || item.labels.some(label => triagedLabel(label.toLowerCase())) ? [item] : [];
+  const sameRepo = record(row.head) && record(row.head.repo)
+    && typeof row.head.repo.full_name === "string"
+    && row.head.repo.full_name.toLowerCase() === repository.toLowerCase();
+  const triaged = item.labels.some(label => triagedLabel(label.toLowerCase()));
+  if (!item.merged && !trusted && !sameRepo && !triaged) return [];
+  const linkedIssues = parseLinkedIssues(row.body, item.number);
+  return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
 const groups = new Map<string, RoadmapItem["area"]>([
@@ -94,6 +117,9 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (!item) return [];
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
+  // Untriaged GitHub issues stay off the public roadmap until a maintainer or
+  // Devin reviews them and removes `status:triage`.
+  if (labels.includes("status:triage")) return [];
   if (!area && !labels.includes("roadmap")) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (!labels.includes("intake") || item.state !== "open") return [];
@@ -116,4 +142,26 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     }
   }
   return [{ ...item, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+}
+
+export function parseHealth(row: unknown): WorldFeed["health"] {
+  if (!record(row) || row.title !== "Factory health" || row.state !== "open" || "pull_request" in row ||
+      !record(row.user) || row.user.login !== "github-actions[bot]" || typeof row.body !== "string") return;
+  const json = row.body.match(/<!-- factory-health:start -->\s*```json\s+([\s\S]*?)```\s*<!-- factory-health:end -->/)?.[1];
+  if (!json) return;
+  const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 1e7;
+  try {
+    const data = JSON.parse(json);
+    const age = Date.now() - Date.parse(data.generatedAt);
+    if (!(age >= 0 && age <= 3_600_000)) return;
+    const short = data.windows["2h"];
+    const queueMinutes = short.queueMinutes.p50;
+    const mergesPerHour = short.mergesPerHour;
+    const redMinutes = data.main.redMinutes;
+    if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
+      return { queueMinutes, mergesPerHour, redMinutes };
+    }
+  } catch {
+    return;
+  }
 }

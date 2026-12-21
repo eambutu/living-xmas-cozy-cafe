@@ -3,8 +3,13 @@
 This repository hosts **Living Xmas Cozy Cafe**, an open multiplayer 3D winter tavern where external contributors (often using AI coding agents) submit PRs adding 3D rooms and interactables under `src/content/`.
 
 ## Architecture Boundaries
-- **Open plugin zone (auto-approvable)**: `src/content/rooms/<slug>/**` and `src/content/interactables/<slug>/**`.
-- **Locked infrastructure (human maintainer required)**: `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `tests/`, `package.json`, `pnpm-lock.yaml`, and root config files.
+
+This repository is a solo-owner AI software factory (`@eambutu` is the sole owner; there are no extra human maintainers). See [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md):
+
+- **In-repo PRs** (all paths, including mixed `src/core/` + `src/content/` and infrastructure changes): `Devin Review` + CI Guardrails (`build-and-smoke`) are the complete merge gate. Flag real bugs, security/privacy/griefing risks, or weakened tests, but do **not** hold or block an in-repo PR merely because it mixes lanes or touches locked paths.
+- **External fork PRs**: Community content PRs must stay inside `src/content/rooms/<slug>/` or `src/content/interactables/<slug>/`; external fork PRs require explicit maintainer approval from `@eambutu`.
+- **Client changes**: Trace behavior across input, rendering, state, and cleanup. Verify tests cover the changed behavior rather than a proxy.
+- **Test changes**: Identify which regression each old assertion caught and verify it would still fail. Flag skips, timing shortcuts, or reduced coverage.
 
 ## What CI Already Enforces
 Do not waste review noise re-checking rules already verified by green `fast-checks` (`pnpm verify`) and `build-and-smoke`:
@@ -28,3 +33,8 @@ Focus findings strictly on real bugs, security/griefing risks, or theme violatio
 - Relative imports between sibling files inside `src/content/` (e.g., an interactable reusing geometry from `../../rooms/<room>/...`).
 - Unauthenticated `usePersistentState` / `useRoomLiveState` writes within the module's own namespace — this is an open casual hangout by design.
 - Style or refactor nits on otherwise safe, working community content PRs.
+
+## Merge Gate Notes
+
+- In-repo PRs auto-merge via `.github/workflows/merge-train.yml` once exact-head CI Guardrails (`build-and-smoke`) and `Devin Review` report `success` (no separate human reviewer is required).
+- External fork PRs require explicit maintainer approval (`APPROVED` from `@eambutu`) in addition to passing CI and `Devin Review`.

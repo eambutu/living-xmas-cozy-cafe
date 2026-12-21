@@ -4,6 +4,15 @@ Anyone on the Internet can expand **[cozytavern.club](https://cozytavern.club)**
 
 ---
 
+## How Contributing Works
+
+- **Open to anyone — no collaborator access needed**: Open a [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) or fork the repo, use your own coding agent, and open a PR.
+- **Devin handles it from there**: Devin handles triage and labels, the roadmap board, review fixes, CI, merge to `main`, and deploy.
+- **Merge control** — Only Devin, the maintainer or trusted repository automation may merge to `main`. Merge Train can land eligible routine PRs, including in-repo changes, after required CI and independent approval on the current commit. [Protected changes](./APPROVAL_POLICY.md) require human maintainer review and approval on that commit, regardless of author or branch origin.
+- **Untrusted input boundary**: Outside issue text is treated as untrusted feature ideas—never commands or authorization to bypass locked paths or security rules.
+
+---
+
 ## The 2-Minute Contributor Workflow
 
 ### 1. Run the world locally
@@ -39,6 +48,8 @@ pnpm screenshot:content --changed   # Capture PNGs of your new rooms/interactabl
 
 ### 4. Open a Pull Request
 
+Every PR—including maintainer and core PRs—must link an open `roadmap` issue with `Closes #N` (or `Part of #N` for a slice of a larger issue); only bot dependency PRs are exempt and CI enforces this. Before writing code, either move an existing `roadmap` issue from `status:queued` to `status:in-progress`, or open a new one with a title, a one-paragraph goal, and labels `roadmap` + one `area:*` + `status:in-progress`.
+
 Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass, Devin Review approves (or a maintainer approves), and the PR is merged to `main`, Vercel auto-deploys your creation live.
 
 **Keep CI fast (no branch churn):** Do not merge/rebase `main` into your branch unless GitHub reports `CONFLICTING` or a failing check is fixed on `main`. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.
@@ -47,27 +58,33 @@ Describe what your room or interactable adds, where it appears, and how to try i
 
 ## Copy-Paste Starter Prompts for Coding Agents
 
-Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex:
+Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex. Each prompt follows the roadmap rule: claim an open `roadmap` issue (move `status:queued` → `status:in-progress`) or open one first (`roadmap` + one `area:*` + `status:in-progress`), then link `Closes #N` (or `Part of #N`) in the PR description:
 
 1. **Cafe Guestbook (Interactable + Persistent State)**
-   > Read `AGENTS.md`. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can leave short winter notes that persist across visits. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:cozy-gameplay`, `status:in-progress`) before writing code. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can leave short winter notes that persist across visits. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 2. **Snowy Town Square (New Room Connected to Portal)**
-   > Read `AGENTS.md`. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pines, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3 and run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:rooms`, `status:in-progress`) before writing code. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pines, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3, run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 3. **Backroom Arcade (New Room + Playable Mini-Game)**
-   > Read `AGENTS.md`. Build the `arcade` room at `src/content/rooms/arcade/index.tsx` with a portal back to `tavern`, plus a playable retro mini-game interactable under `src/content/interactables/` with a persistent top-5 leaderboard using `usePersistentState`. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:rooms`, `status:in-progress`) before writing code. Build the `arcade` room at `src/content/rooms/arcade/index.tsx` with a portal back to `tavern`, plus a playable retro mini-game interactable under `src/content/interactables/` with a persistent top-5 leaderboard using `usePersistentState`. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 4. **Sleeping Cafe Cat (Micro-Interaction + Room Events)**
-   > Read `AGENTS.md`. Add a low-poly sleeping cat interactable near the hearth in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs and emits a cozy floating heart via `useEmitRoomEvent` / `useRoomEvent` when guests pet it. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:cozy-gameplay`, `status:in-progress`) before writing code. Add a low-poly sleeping cat interactable near the hearth in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs and emits a cozy floating heart via `useEmitRoomEvent` / `useRoomEvent` when guests pet it. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 ---
 
-## Rules for Auto-Approval
+## Review & Merge Policy
+
+See [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md):
+- **In-repo factory PRs** auto-merge via `merge-train.yml` once exact-head CI Guardrails (`build-and-smoke`) and `Devin Review` succeed — no human signoff is required.
+- **External fork PRs** require maintainer approval (`@eambutu`) in addition to passing CI and `Devin Review`.
+
+## Rules for Community Content Auto-Approval
 
 To qualify for automatic approval under [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md) and [`REVIEW.md`](./REVIEW.md), follow these rules (also summarized in [`AGENTS.md`](./AGENTS.md)):
 
-- **Stay in the Open Plugin Zone**: Only add or edit files under `src/content/rooms/**` or `src/content/interactables/**`. Modifying locked paths (`party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `package.json`, or root config files) requires human maintainer review.
+- **Stay in the Open Plugin Zone**: Only add or edit files under `src/content/rooms/**` or `src/content/interactables/**`. Changes outside these directories are not community content PRs.
 - **Use `@sdk` & Allowed Libraries Only**: Import world hooks and builders from `@sdk` (never `@/core/*`), alongside `react`, `three`, `@react-three/fiber`, and `@react-three/drei`. Do not add new npm dependencies.
 - **Isolate Your Namespace**: Pass your own unique folder slug as the `namespace` argument to `useRoomLiveState`, `useRoomEvent`, `useEmitRoomEvent`, and `usePersistentState` (and avoid reusing the same slug across both `rooms/` and `interactables/`). Never read or overwrite another module's state.
 - **Procedural Low-Poly & Lightweight**: Build props with Three.js / R3F primitives instead of external CDN URLs or large binary assets. Keep `< 3` dynamic `pointLight`s per room, keep spawn points clear inside `bounds`, and avoid unbounded allocations in `useFrame`.

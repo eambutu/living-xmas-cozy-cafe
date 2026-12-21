@@ -2,12 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
-import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { parseHealth, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
 import { GET } from "../src/app/api/github/feed/route";
+import { factory } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { repoUrl, type WorldFeed } from "../src/sdk/worldFeed";
+import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, project } from "./world";
 
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
@@ -25,6 +26,7 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     expect(parsePull({ ...row, title })).toEqual([]);
   }
   expect(parseIssue({ ...row, labels: [] })).toEqual([]);
+  expect(parseIssue({ ...row, labels: ["roadmap", "status:triage", "area:rooms"] })).toEqual([]);
   expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
   for (const state_reason of ["not_planned", "duplicate"]) {
     expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
@@ -40,6 +42,35 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     .toMatchObject({ area: "Infra & Security", status: "Queued" });
   expect(parsePull({ ...row, state: "closed" })).toEqual([]);
   expect(parsePull({ ...row, state: "closed", merged_at: row.updated_at })[0].merged).toBe(true);
+});
+
+test("pull parser keeps same-repo maintainer PRs, filters untrusted fork PRs, and extracts linked roadmap issues", () => {
+  const base = {
+    number: 88, state: "open", title: "Keep factory view current", updated_at: "2026-12-20T18:00:00Z",
+    labels: [], user: { login: "devin-ai-integration[bot]" }, author_association: "CONTRIBUTOR",
+    head: { repo: { full_name: repository } },
+    body: `Related #77\n<!-- Closes #999 -->\nCloses #102\nPart of ${repository}#51\nFixes other/repo#9\nResolves #88`,
+  };
+  const [sameRepoPr] = parsePull(base);
+  expect(sameRepoPr).toBeDefined();
+  expect(sameRepoPr.linkedIssues).toEqual([102, 51]);
+
+  const fork = { ...base, author_association: "NONE", head: { repo: { full_name: "stranger/living-xmas-cozy-cafe" } } };
+  expect(parsePull(fork)).toEqual([]);
+  expect(parsePull({ ...fork, labels: ["content-pr"] })).toEqual([]);
+  expect(parsePull({ ...fork, labels: ["roadmap"] })).toHaveLength(1);
+  expect(parsePull({ ...fork, author_association: "COLLABORATOR" })).toHaveLength(1);
+  expect(parsePull({ ...fork, state: "closed", merged_at: base.updated_at })).toHaveLength(1);
+
+  const [inProgressIssue] = parseIssue({
+    number: 102, state: "open", title: "Enforce roadmap issue linking", updated_at: "2026-12-20T18:00:00Z",
+    labels: ["roadmap", "area:infra-security", "status:in-progress"], user: { login: "eambutu" }, body: "",
+  });
+  const live = factory({ pulls: [sameRepoPr], issues: [inProgressIssue], samplePulls: false, sampleIssues: false });
+  expect(live.lanes["In Progress"].map(item => item.number)).toEqual([102]);
+  expect(live.linkedPulls.get(102)?.map(pr => pr.number)).toEqual([88]);
+  const sample = factory({ pulls: [sameRepoPr], issues: [inProgressIssue], samplePulls: false, sampleIssues: true });
+  expect(sample.linkedPulls.size).toBe(0);
 });
 
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {
@@ -70,6 +101,20 @@ test("feed parser only publishes merged, collaborator or triaged PRs and screens
   for (const title of ["Add DESIGN.md and link it from AGENTS.md", "Fix route.ts for Next.js 15.3", "Top ornaments for the tree", "Add a top-ornaments prop", "Seat only fans of cocoa at the bar"]) {
     expect(parsePull({ ...trusted, title }), title).toHaveLength(1);
   }
+});
+
+test("factory pulse accepts only fresh bot metrics and drops free text", () => {
+  const row = (p50: unknown, generatedAt = new Date().toISOString()) => ({
+    title: "Factory health", state: "open", user: { login: "github-actions[bot]" },
+    body: ["<!-- factory-health:start -->", "```json", JSON.stringify({
+      generatedAt, main: { redMinutes: 0 }, alerts: ["untrusted"],
+      windows: { "2h": { queueMinutes: { p50 }, mergesPerHour: 3 } },
+    }), "```", "<!-- factory-health:end -->"].join("\n"),
+  });
+  expect(parseHealth(row(2))).toEqual({ queueMinutes: 2, mergesPerHour: 3, redMinutes: 0 });
+  expect(parseHealth(row("untrusted"))).toBeUndefined();
+  expect(parseHealth(row(2, "2000-01-01"))).toBeUndefined();
+  expect(parseHealth({ ...row(2), user: { login: "visitor" } })).toBeUndefined();
 });
 
 test("a full page of PRs does not hide the public roadmap", async () => {
@@ -282,6 +327,7 @@ test("vault fades for both the switch operator and a later arrival", async ({ pa
     await visit(peer);
     await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(0.47);
     await peer.screenshot({ path: "smoke-screenshots/basement-night.png" });
+    await page.getByTestId("world-canvas").locator("canvas").hover({ position: await project(page, [-6.52, 1.19, 0.28]) });
     await toggle.click();
     await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(2.17);
   } finally {

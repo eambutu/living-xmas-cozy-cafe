@@ -67,7 +67,8 @@ export function useTavernAudio({
     const due = new Map<string, { activity: string; time: number }>();
     const timer = window.setInterval(() => {
       const { selfPlayer, others } = nearby.current;
-      const nearest = Object.values(others)
+      // The listener gets the same quiet close-up gain at zero meters.
+      const nearest = [selfPlayer, ...Object.values(others)]
         .filter((guest) => (guest.activity || guest.away) && guest.activity !== "phone" &&
           seats.some((seat) => seat.id === guest.seatId))
         .map((guest) => ({ guest, meters: guestDistance(selfPlayer.position, guest.position) }))
