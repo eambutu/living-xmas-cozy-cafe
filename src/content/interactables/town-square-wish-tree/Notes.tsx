@@ -83,6 +83,7 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
     : <p className="menu-aside" role="status">{status}</p>;
 
   if (!beach) {
+    const tagStamp = writing ? stamp : readStamp(current?.id);
     function browse(id?: string) {
       setSelected(id);
       setWriting(false);
@@ -106,8 +107,9 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
                     "Be the first to tie a wish to the tree.")}</p>
                 )}
                 <div className={styles.signature}>
-                  <Seal stamp={writing ? stamp : readStamp(current?.id)} />
+                  <Seal stamp={tagStamp} />
                   {(writing || current) && <bdi>{writing ? name : current?.name}</bdi>}
+                  {!writing && current && <span className="sr-only"> · {tagStamp} stamp</span>}
                 </div>
               </div>
             </div>
