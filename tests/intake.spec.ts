@@ -187,6 +187,7 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     method: "POST", body, headers: { "content-type": "image/png", "x-real-ip": "192.0.2.55", ...headers },
   }));
   const writes: string[] = [];
+  let isPublic = false;
   let issueBody = "";
   try {
     process.env = { ...env, SUPABASE_URL: origin, SUPABASE_INTAKE_BUCKET: "reports", SUPABASE_SERVICE_ROLE_KEY: "",
@@ -196,13 +197,16 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
         issueBody = JSON.parse(String(options?.body)).body;
         return Response.json(issue);
       }
-      if (String(input).endsWith("/bucket/reports")) return Response.json({ public: true });
+      if (String(input).endsWith("/bucket/reports")) return Response.json({ public: isPublic });
       writes.push(String(input));
       return Response.json({ Key: "ignored" });
     };
     expect(await (await attachments()).json()).toEqual({ enabled: false });
     expect((await send()).status).toBe(503);
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only";
+    expect(await (await attachments()).json()).toEqual({ enabled: false });
+    expect((await send(png, { "x-real-ip": "192.0.2.56" })).status).toBe(503);
+    isPublic = true;
     expect(await (await attachments()).json()).toEqual({ enabled: true });
     expect((await send(png, { "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await send(png, { origin: "https://other.test" })).status).toBe(403);
