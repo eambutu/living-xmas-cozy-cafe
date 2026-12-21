@@ -101,6 +101,20 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
   await expect(chat).toHaveValue("Save me a seat");
 });
 
+test("Cafe menu keeps an open Idea Drop draft out of the shortcut flow", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.goto("/?room=basement&open=idea-intake");
+  const idea = page.getByLabel("Your idea");
+  await idea.fill("Add a reading nook");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  const commands = page.getByRole("region", { name: "Slash commands" });
+  await expect(commands).toContainText("wait for confirmation");
+  await expect(commands.getByRole("button")).toHaveCount(0);
+  await menu.click();
+  await expect(idea).toHaveValue("Add a reading nook");
+});
+
 test("Cafe menu and slash picker only offer available commands", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});

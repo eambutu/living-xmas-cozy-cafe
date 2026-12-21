@@ -29,7 +29,7 @@ function RoomMenu({ spinning, hasDraft, overlayOpen, onCommands }: {
   spinning: boolean;
   hasDraft: boolean;
   overlayOpen: boolean;
-  onCommands: () => void;
+  onCommands?: () => void;
 }) {
   const { activeRoom, rooms, switchRoom, notifications, ideaIntake, worldFeed } = useWorldContext();
   const saved = useSubmittedIssues();
@@ -120,13 +120,17 @@ function RoomMenu({ spinning, hasDraft, overlayOpen, onCommands }: {
                 {ideaIntake?.Overlay && <><dt><code>/triage &lt;idea&gt;</code></dt><dd>Suggest a change</dd></>}
                 {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
               </dl>
-              <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
-                setOpen(false);
-                onCommands();
-              }}>
-                {hasDraft ? "Return to chat draft" : "Show slash commands"}
-              </MenuAction>
-              {overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
+              {onCommands ? (
+                <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
+                  setOpen(false);
+                  onCommands();
+                }}>
+                  {hasDraft ? "Return to chat draft" : "Show slash commands"}
+                </MenuAction>
+              ) : (
+                <p className="menu-note">Finish your idea first. If it’s sending, wait for confirmation.</p>
+              )}
+              {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
             </section>
           )}
           <FactoryUpdates updates={updates} />
@@ -356,7 +360,7 @@ function GuestHud() {
           spinning={spinning}
           hasDraft={!!chatInput && chatInput !== "/"}
           overlayOpen={overlayOpen}
-          onCommands={() => {
+          onCommands={ActiveOverlay && activeInteractable === ideaIntake ? undefined : () => {
             setSelectedGuestId(null);
             focusChat(true);
           }}
