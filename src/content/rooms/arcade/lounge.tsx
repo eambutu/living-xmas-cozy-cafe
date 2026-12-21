@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { Scenery, type Model, type Seat } from "@sdk";
 
 export const snackTable = { x: -3.1, z: 2.25, width: 0.96, depth: 1.62, rotationY: -0.1 };
+export const sofa = { x: -5.1, z: 2.2, width: 2.9, depth: 1.08, rotationY: Math.PI / 2 - 0.15 };
 const radius = 0.71;
 const height = 0.46;
 const fabrics = [
@@ -57,7 +58,21 @@ function upholstery() {
   return mesh;
 }
 
-function refreshments(m: Model) {
+function furniture(m: Model) {
+  m.group([sofa.x, 0, sofa.z], sofa.rotationY, () => {
+    m.shadow(0, 0, 4.45, 1.98, 0.024);
+    m.add("cushion", "#633826", [0, 0.24, 0], [2.8, 0.16, 1.08]);
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        m.add("pot", "#633826", [side * 1.24, 0.12, end * 0.4], [0.07, 0.24, 0.07]);
+      }
+      m.add("cushion", "#91a75e", [side * 0.6, 0.44, 0.06], [1.19, 0.28, 0.94]);
+      m.add("cushion", "#648558", [side * 0.61, 0.84, -0.38], [1.23, 0.82, 0.34], [-0.12, 0, 0]);
+      m.add("cushion", "#547653", [side * 1.32, 0.58, 0], [0.26, 0.62, 1.08]);
+      m.add("cushion", side === 1 ? "#dd573b" : "#ffc262", [side * 0.93, 0.79, -0.06],
+        [0.46, 0.48, 0.26], [0.14, -side * 0.28, side * 0.24]);
+    }
+  });
   for (const seat of beanbagSeats) m.shadow(seat.x, seat.z, 2.1, 2.1, 0.023);
   const { x, z, rotationY, width, depth } = snackTable;
   m.group([x, 0, z], rotationY, () => {
@@ -100,5 +115,5 @@ function Beanbag({ color }: { color: string }) {
 }
 
 export function Lounge() {
-  return <Scenery build={refreshments} />;
+  return <Scenery build={furniture} />;
 }

@@ -7,11 +7,12 @@ import { defineRoom, useRoomLighting, useWorldClock, WallLightSwitch, WinterSky,
 import {
   createArcadeFloorTexture,
   createArcadeRugTexture,
+  createRunnerTexture,
   createGlowHaloTexture,
   createWarmPlasterBrickTexture,
   createWinterAlleyTexture,
 } from "./textures";
-import { beanbagColliders, beanbagSeats, Lounge, snackTable } from "./lounge";
+import { beanbagColliders, beanbagSeats, Lounge, snackTable, sofa } from "./lounge";
 import { ArcadeWall } from "./wall";
 
 const WALNUT = "#633826";
@@ -25,14 +26,13 @@ const SAGE_LIGHT = "#708747";
 
 const cabinetXs = [-4.2, -1.6, 1, 3.6];
 const stoolOffsets = [[-1.08, 0.1], [1.08, -0.1], [0, 1.08]] as const;
-const sofaAngle = Math.PI / 2 - 0.15;
 const stools: Seat[] = stoolOffsets.map(([x, z], i) => ({
   id: "bistro-" + i, x: 4.6 + x, z: 1.8 + z, height: 0.705,
   rotationY: Math.atan2(-x, -z), lookTarget: [4.6, 1, 1.8],
 }));
 const cushions: Seat[] = [-0.56, 0.56].map((offset, i) => ({
-  id: "sofa-" + i, x: -5.1 + offset * Math.cos(sofaAngle), z: 2.2 - offset * Math.sin(sofaAngle),
-  height: 0.58, rotationY: sofaAngle, lookTarget: [snackTable.x, 0.67, snackTable.z],
+  id: "sofa-" + i, x: sofa.x + offset * Math.cos(sofa.rotationY), z: sofa.z - offset * Math.sin(sofa.rotationY),
+  height: 0.58, rotationY: sofa.rotationY, lookTarget: [snackTable.x, 0.67, snackTable.z],
 }));
 
 function useManagedTexture(factory: () => THREE.CanvasTexture) {
@@ -273,61 +273,6 @@ function TavernDoorNoren() {
   );
 }
 
-function CozyLoungeSofa({
-  position,
-  rotationY = 0,
-}: {
-  position: [number, number, number];
-  rotationY?: number;
-}) {
-  return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Walnut base & legs */}
-      <mesh position={[0, 0.24, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.8, 0.16, 1.08]} />
-        <meshStandardMaterial color={WALNUT} roughness={0.82} />
-      </mesh>
-      {(
-        [
-          [-1.24, -0.4],
-          [1.24, -0.4],
-          [-1.24, 0.4],
-          [1.24, 0.4],
-        ] as const
-      ).map(([lx, lz], idx) => (
-        <mesh key={idx} position={[lx, 0.12, lz]} castShadow>
-          <cylinderGeometry args={[0.055, 0.055, 0.24, 10]} />
-          <meshStandardMaterial color={WALNUT} roughness={0.85} />
-        </mesh>
-      ))}
-      {/* Sage green plush cushions matching tavern lounge */}
-      <mesh position={[0, 0.44, 0.06]} castShadow receiveShadow>
-        <boxGeometry args={[2.46, 0.28, 0.94]} />
-        <meshStandardMaterial color={SAGE_LIGHT} roughness={0.92} />
-      </mesh>
-      <mesh position={[0, 0.84, -0.38]} rotation={[-0.12, 0, 0]} castShadow>
-        <boxGeometry args={[2.56, 0.74, 0.3]} />
-        <meshStandardMaterial color={SAGE} roughness={0.92} />
-      </mesh>
-      {([-1.32, 1.32] as const).map((x, idx) => (
-        <mesh key={idx} position={[x, 0.58, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.62, 1.08]} />
-          <meshStandardMaterial color={SAGE} roughness={0.9} />
-        </mesh>
-      ))}
-      {/* Terracotta & honey throw pillows */}
-      <mesh position={[-0.86, 0.74, -0.1]} rotation={[0.14, 0.28, -0.14]} castShadow>
-        <boxGeometry args={[0.44, 0.42, 0.18]} />
-        <meshStandardMaterial color="#e8b664" roughness={0.9} />
-      </mesh>
-      <mesh position={[0.86, 0.74, -0.1]} rotation={[0.14, -0.28, 0.14]} castShadow>
-        <boxGeometry args={[0.44, 0.42, 0.18]} />
-        <meshStandardMaterial color="#cc623c" roughness={0.9} />
-      </mesh>
-    </group>
-  );
-}
-
 function ArcadeBistroTable({
   position,
 }: {
@@ -555,6 +500,7 @@ function BackroomArcadeRoom() {
   const floorTexture = useManagedTexture(createArcadeFloorTexture);
   const wallTexture = useManagedTexture(createWarmPlasterBrickTexture);
   const rugTexture = useManagedTexture(createArcadeRugTexture);
+  const runner = useManagedTexture(createRunnerTexture);
   const windowTexture = useManagedTexture(createWinterAlleyTexture);
   const haloTexture = useManagedTexture(createGlowHaloTexture);
 
@@ -584,7 +530,7 @@ function BackroomArcadeRoom() {
         receiveShadow
       >
         <planeGeometry args={[10.2, 1.9]} />
-        <meshStandardMaterial color={INDIGO} roughness={0.95} />
+        <meshStandardMaterial map={runner} roughness={0.95} />
       </mesh>
 
       {/* All three walls share one repeating plaster-brick texture. */}
@@ -672,7 +618,6 @@ function BackroomArcadeRoom() {
       <FestiveMiniTree position={[-6.35, 0, -5.5]} />
 
       {/* Cozy lounge seating (spawn [0, 0, 1.4] and portal path stay wide open) */}
-      <CozyLoungeSofa position={[-5.1, 0, 2.2]} rotationY={sofaAngle} />
       <Lounge />
       <ArcadeBistroTable position={[4.6, 0, 1.8]} />
 
@@ -684,17 +629,12 @@ function BackroomArcadeRoom() {
 
       {/* Washi paper lantern pendants, fairy light garlands & retro wooden sign */}
       <PaperLanternPendant
-        position={[-4.5, 3.6, -3.5]}
+        position={[-2.9, 3.9, -4.3]}
         scale={0.85}
         haloTexture={haloTexture}
       />
       <PaperLanternPendant
-        position={[0.2, 3.7, -3.6]}
-        scale={0.92}
-        haloTexture={haloTexture}
-      />
-      <PaperLanternPendant
-        position={[4.6, 3.55, -3.4]}
+        position={[2.3, 3.9, -4.3]}
         scale={0.85}
         haloTexture={haloTexture}
       />
@@ -734,7 +674,7 @@ export default defineRoom({
     ...cabinetXs.map((x) => ({ x, z: -5.64, width: 1.06, depth: 1.06 })),
     { x: -7.3, z: -4.5, width: 0.56, depth: 0.8 },
     { x: -6.35, z: -5.5, radius: 0.72 },
-    { x: -5.1, z: 2.2, width: 2.9, depth: 1.08, rotationY: sofaAngle },
+    sofa,
     snackTable,
     ...beanbagColliders,
     { x: 4.6, z: 1.8, radius: 0.84 },
