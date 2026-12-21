@@ -1,11 +1,14 @@
 name: Sync Roadmap Issue Status
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, labeled]
+  workflow_run:
+    workflows: ["Roadmap Issue Guardrail"]
+    types: [completed]
 
 concurrency:
-  group: roadmap-sync-${{ github.event.pull_request.number }}
+  group: roadmap-sync-${{ github.event.pull_request.number || github.event.workflow_run.id }}
   cancel-in-progress: false
 
 permissions:
@@ -14,6 +17,9 @@ permissions:
 
 jobs:
   sync-in-progress:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - name: Mark linked roadmap issues status:in-progress
@@ -21,13 +27,36 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const pr = context.payload.pull_request;
-            if (!pr || pr.state !== "open") {
-              core.info(`Skipping non-open PR #${pr?.number ?? "unknown"}.`);
+            let matchedPrs = [];
+            if (context.payload.pull_request) {
+              matchedPrs = [context.payload.pull_request];
+            } else if (context.payload.workflow_run) {
+              const run = context.payload.workflow_run;
+              const num = run.pull_requests?.[0]?.number;
+              if (num) {
+                const { data } = await github.rest.pulls.get({ owner, repo, pull_number: num });
+                matchedPrs = [data];
+              } else if (run.head_sha) {
+                const openPrs = await github.paginate(github.rest.pulls.list, {
+                  owner,
+                  repo,
+                  state: "open",
+                  per_page: 100,
+                });
+                const runRepo = (run.head_repository?.full_name || "").toLowerCase();
+                matchedPrs = openPrs.filter((candidate) => {
+                  if (candidate.head?.sha !== run.head_sha) return false;
+                  if (runRepo && (candidate.head?.repo?.full_name || "").toLowerCase() !== runRepo) return false;
+                  if (run.head_branch && candidate.head?.ref !== run.head_branch) return false;
+                  return true;
+                });
+              }
+            }
+            if (matchedPrs.length === 0) {
+              core.info("Skipping: no matching open PR found.");
               return;
             }
 
-            const author = (pr.user?.login || "").toLowerCase();
             const dependencyBots = new Set([
               "dependabot[bot]",
               "dependabot-preview[bot]",
@@ -35,20 +64,28 @@ jobs:
               "app/dependabot",
               "app/renovate",
             ]);
-            if (dependencyBots.has(author)) {
-              core.info(`Skipping bot dependency PR #${pr.number} by ${pr.user?.login}.`);
-              return;
-            }
-
             const sameRepo = `${owner}/${repo}`.toLowerCase();
             const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+            for (const pr of matchedPrs) {
+            if (!pr || pr.state !== "open") {
+              core.info(`Skipping non-open PR #${pr?.number ?? "unknown"}.`);
+              continue;
+            }
+
+            const author = (pr.user?.login || "").toLowerCase();
+            if (dependencyBots.has(author)) {
+              core.info(`Skipping bot dependency PR #${pr.number} by ${pr.user?.login}.`);
+              continue;
+            }
+
             const hasTrustedAssociation = trustedAssociations.has(pr.author_association || "");
             const isSameRepoBranch = (pr.head?.repo?.full_name || "").toLowerCase() === sameRepo;
             const prLabels = (pr.labels || []).map((l) => (typeof l === "string" ? l : l.name || "").toLowerCase());
             const isTriaged = prLabels.some((l) => l === "roadmap" || l.startsWith("area:"));
             if (!hasTrustedAssociation && !isSameRepoBranch && !isTriaged) {
               core.info(`Skipping untrusted fork PR #${pr.number} until maintainer triage.`);
-              return;
+              continue;
             }
 
             const body = (pr.body || "").replace(/<!--[\s\S]*?-->/g, "");
@@ -63,7 +100,7 @@ jobs:
 
             if (numbers.size === 0) {
               core.info(`PR #${pr.number} has no linked roadmap issue reference.`);
-              return;
+              continue;
             }
 
             for (const issue_number of numbers) {
@@ -102,4 +139,5 @@ jobs:
                   if (err.status !== 404) throw err;
                 }
               }
+            }
             }

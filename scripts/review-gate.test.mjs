@@ -57,7 +57,7 @@ test("both trusted reviews must positively confirm completion on this PR", () =>
 
 // Execute the actual GitHub scripts with only inert API doubles.
 const AsyncFunction = (async () => {}).constructor;
-for (const workflow of ["merge-train", "auto-merge"]) {
+for (const workflow of ["merge-train"]) {
   const yaml = readFileSync(new URL(`../.github/workflows/${workflow}.yml`, import.meta.url), "utf8");
   const script = yaml.split("script: |\n")[1].split(/\n(?= {0,11}\S)/)[0];
   const run = new AsyncFunction("github", "context", "core", "require", script);

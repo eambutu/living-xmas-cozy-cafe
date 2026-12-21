@@ -19,6 +19,7 @@ import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
 import { isSkating } from "./stride";
+import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
 const SEAT_OFFSET = 0.26;
@@ -47,7 +48,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
-    activeInteractableSlug, activePortalPrompt, setSelectedGuestId,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const hovered = useRef(false);
@@ -81,6 +82,18 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }, [burst, outOfEarshot, player.id, stopEmoteSound]);
 
   const puffs = useRef<THREE.Group>(null);
+  const jumpedAt = useRef(-Infinity);
+  useEffect(() => {
+    if (roomSlug !== "beach") return;
+    return subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
+      if (senderId !== player.id) return;
+      const now = serverNow();
+      const start = beachMoveStart(payload, now);
+      if (start !== null && now - start < BEACH_HOP_MS && start - jumpedAt.current >= BEACH_HOP_MS) {
+        jumpedAt.current = start;
+      }
+    });
+  }, [roomSlug, player.id, serverNow, subscribeNamespaceEvent]);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
   useFrame(({ clock }, delta) => {
@@ -132,6 +145,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     if (poseSource.gait === "skate") figure.current.position.y += 0.1 * (1 - pose);
+    if (roomSlug === "beach" && onBeachCourt(poseSource)) {
+      figure.current.position.y += beachHopHeight(serverNow() - jumpedAt.current);
+    }
     // Keep boots and tabletop activities anchored to a seat. The torso
     // carries the swivel and stretch instead of turning through the chair.
     figure.current.rotation.y = seat ? 0 : motion.emote.pose.spin;

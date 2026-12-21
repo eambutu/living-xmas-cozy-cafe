@@ -27,7 +27,9 @@ function Confetti() {
   );
 }
 
-export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: number }) {
+export function CourtPill({ match, rally, children }: {
+  match: BeachMatch | null; rally: number; children?: React.ReactNode;
+}) {
   const { players, selfId, selfPlayer, connected } = useWorld();
   const emit = useEmitRoomEvent("beach");
   const { playSoftChime } = useCozySfx();
@@ -56,10 +58,22 @@ export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: n
   return (
     <Html calculatePosition={(_, _camera, { width }) => [width / 2, width < 1300 ? 72 : 20]} zIndexRange={[9, 9]}>
       <div
-        role="region" aria-label="Beach volleyball"
+        role="region" aria-label="Beach volleyball" tabIndex={-1}
         className="w-max max-w-[96vw] -translate-x-1/2 text-center text-xs font-bold tabular-nums"
         onPointerDown={event => event.stopPropagation()}
-        onKeyDown={event => { if (event.key === "Escape") setPanel(null); }}
+        onClick={event => {
+          if (!event.detail || !(event.target instanceof HTMLButtonElement)) return;
+          // Pointer-opened panels receive Escape without occupying a keyboard shortcut.
+          if (event.target.getAttribute("aria-expanded") === "false") event.currentTarget.focus();
+          else if (event.target.hasAttribute("aria-expanded")) event.target.blur();
+        }}
+        onKeyDown={event => {
+          if (event.key === "Escape" && panel) {
+            event.stopPropagation();
+            setPanel(null);
+            if (event.target === event.currentTarget) event.currentTarget.blur();
+          }
+        }}
       >
         <div className="flex items-center justify-center gap-1 rounded-3xl border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] py-1 pr-1 pl-3 text-[#fff4d9] shadow-md">
           <div role="status" className="min-w-0">
@@ -89,6 +103,7 @@ export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: n
             setPanel(panel === "records" ? null : "records");
           }}>Records</button>
         </div>
+        {!active && !panel && children}
         {match?.winner && <Confetti />}
         {panel === "join" && !team && !active && (
           <div className={sheet}>

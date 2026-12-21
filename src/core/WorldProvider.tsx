@@ -1112,7 +1112,8 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           sendSocket({ type: "move", position, rotationY, walking: true, coasting });
         }
         sendSocket({ type: "ns_event", namespace, event, payload });
-        if (!emote) return;
+        // A beach hop starts on input. Its echo carries the same start time.
+        if (!emote && !(activeRoom.slug === "beach" && namespace === "beach" && event === "jump")) return;
       }
       const listeners = eventListenersRef.current.get(`${namespace}:${event}`);
       if (listeners) {
@@ -1121,7 +1122,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         }
       }
     },
-    [selfId, sendSocket, localPlayer],
+    [selfId, sendSocket, localPlayer, activeRoom.slug],
   );
 
   const commitPassage = useCallback(
