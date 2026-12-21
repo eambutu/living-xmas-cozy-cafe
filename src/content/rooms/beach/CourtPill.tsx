@@ -65,7 +65,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
       {/* Phones stack the walk zone above chat. On wider screens it sits beside chat. */}
       <div
-        ref={scopeRef} role="region" aria-label="Beach volleyball" tabIndex={-1}
+        role="region" aria-label="Beach volleyball"
         className="pointer-events-auto absolute bottom-[calc(var(--clearance)+env(safe-area-inset-bottom))] left-1/2 flex
           max-h-[calc(100%-var(--clearance)-5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))]
           w-[min(25rem,96vw)] -translate-x-1/2 flex-col-reverse gap-2 text-center text-xs font-bold tabular-nums
@@ -77,18 +77,18 @@ export function CourtPill({ match, rally, canHit, onAction }: {
         onClick={event => {
           if (!event.detail || !(event.target instanceof HTMLButtonElement)) return;
           // Pointer-opened panels receive Escape without occupying a keyboard shortcut.
-          if (event.target.getAttribute("aria-expanded") === "false") event.currentTarget.focus();
+          if (event.target.getAttribute("aria-expanded") === "false") scopeRef.current?.focus();
           else if (event.target.hasAttribute("aria-expanded")) event.target.blur();
         }}
         onKeyDown={event => {
           if (event.key === "Escape" && panel) {
             event.stopPropagation();
             setPanel(null);
-            if (event.target === event.currentTarget) event.currentTarget.blur();
+            if (event.target === scopeRef.current) scopeRef.current.blur();
           }
         }}
       >
-        <div className="relative shrink-0 rounded-[1.25rem] border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] p-1.5 text-[#fff4d9] shadow-md">
+        <div ref={scopeRef} tabIndex={-1} className="relative shrink-0 rounded-[1.25rem] border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] p-1.5 text-[#fff4d9] shadow-md">
           <div className="flex items-center justify-center gap-1">
             <div role="status" className="min-w-0 flex-1 wrap-anywhere">
               <div className="font-serif text-sm">
@@ -143,7 +143,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
           </div>
         )}
         {panel === "records" && (
-          <div className={sheet + " grid grid-cols-2 gap-4"} role="group" aria-label="Volleyball records">
+          <div className={sheet + " grid grid-cols-2 gap-4"} role="group" aria-label="Volleyball records" tabIndex={0}>
             {(["wins", "rallies"] as const).map(key => (
               <div key={key}>
                 <h3 className="mb-1 font-serif text-sm">{key === "wins" ? "Match wins" : "Longest rallies"}</h3>
