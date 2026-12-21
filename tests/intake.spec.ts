@@ -384,10 +384,21 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await button("Close").click();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
+  // Model another tab finishing a save while this receipt is in flight.
+  await page.evaluate(key => new Promise<void>(ready => {
+    void navigator.locks.request(key, async () => {
+      ready();
+      await new Promise<void>(resolve => window.addEventListener("finish-save", () => resolve(), { once: true }));
+      localStorage.setItem(key, "[456]");
+    });
+  }), bookmarks);
   release();
+  await expect.poll(() => page.evaluate(async key =>
+    (await navigator.locks.query()).pending?.some(lock => lock.name === key), bookmarks)).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-save")));
   await expect(dialog.getByRole("status")).toContainText("not queued");
   await expect(dialog.getByRole("status")).toContainText("/factory mine");
-  expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123]");
+  expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123,456]");
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await page.keyboard.press("Escape");
   await page.evaluate(key => {

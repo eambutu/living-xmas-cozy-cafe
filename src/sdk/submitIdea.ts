@@ -39,11 +39,16 @@ export function useSubmittedIssues() {
   return issueNumbers(useSyncExternalStore(subscribe, readBookmarks, () => null));
 }
 
-function bookmark(number: number) {
+async function bookmark(number: number) {
   if (!Number.isSafeInteger(number) || number <= 0) return;
-  const saved = issueNumbers(readBookmarks()).filter(n => n !== number);
-  try {
+  function save() {
+    const saved = issueNumbers(localStorage.getItem(bookmarkKey)).filter(n => n !== number);
     localStorage.setItem(bookmarkKey, JSON.stringify([number, ...saved].slice(0, 100)));
+  }
+  try {
+    // Serialize the whole read-modify-write across tabs on secure origins.
+    if (navigator.locks) await navigator.locks.request(bookmarkKey, save);
+    else save();
   } catch {
     // Storage restrictions must not turn a confirmed creation into a retry.
     return;
@@ -60,6 +65,6 @@ export async function submitIdea(idea: Idea): Promise<Receipt> {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
-  if (result.mode === "created") bookmark(result.number);
+  if (result.mode === "created") await bookmark(result.number);
   return result;
 }
