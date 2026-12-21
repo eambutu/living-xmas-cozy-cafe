@@ -2,10 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { useTavernAudio } from "./useTavernAudio";
 import type { Notify } from "./useBrowserNotifications";
 
+const labels = { tap: "Tap", mention: "@mention", dm: "DM", chat: "Chat" };
+
+function isActive() {
+  return !document.hidden && document.visibilityState === "visible" && document.hasFocus();
+}
+
 export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Notify) {
   const [toast, setToast] = useState<string>();
-  const unread = useRef(0);
-  const title = useRef("");
+  const unread = useRef<{ title: string; count: number } | null>(null);
   const timing = useRef<{ dismiss?: number; nextMention: number }>({ nextMention: 0 });
 
   const dismissLater = useCallback(() => {
@@ -17,24 +22,37 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
     const timers = timing.current;
     function restore() {
       if (!unread.current) return;
-      document.title = title.current;
-      unread.current = 0;
-      dismissLater();
+      document.title = unread.current.title;
+      unread.current = null;
     }
     function checkVisibility() {
-      if (!document.hidden && document.visibilityState === "visible") restore();
+      if (unread.current && isActive()) {
+        restore();
+        dismissLater();
+      }
     }
     document.addEventListener("visibilitychange", checkVisibility);
     window.addEventListener("focus", checkVisibility);
     return () => {
       document.removeEventListener("visibilitychange", checkVisibility);
       window.removeEventListener("focus", checkVisibility);
-      if (unread.current) document.title = title.current;
+      restore();
       window.clearTimeout(timers.dismiss);
     };
   }, [dismissLater]);
 
-  const ping = useCallback((kind: "tap" | "mention", sender: string) => {
+  const ping = useCallback((kind: keyof typeof labels, sender: string) => {
+    const active = isActive();
+    if (!active) {
+      const badge = unread.current ??= { title: document.title, count: 0 };
+      badge.count++;
+      document.title = `(${badge.count}) ${labels[kind]} from ${sender} — ${badge.title}`;
+    }
+    if (kind === "chat" || kind === "dm") {
+      sounds.current?.play(kind);
+      if (kind === "dm") notify("dm", `DM from ${sender}`);
+      return;
+    }
     notify(kind, kind === "tap" ? `${sender} tapped you on the shoulder` : `${sender} mentioned you`);
     // Group bursts into one alert without losing any highlighted chat entries.
     if (kind === "mention") {
@@ -44,16 +62,12 @@ export function usePings(sounds: ReturnType<typeof useTavernAudio>, notify: Noti
     }
     sounds.current?.play(kind);
     setToast(kind === "tap" ? `${sender} tapped your shoulder!` : `${sender} mentioned you in chat`);
-    if (!document.hidden && document.visibilityState === "visible") {
+    if (active) {
       dismissLater();
       return;
     }
     // Keep the latest toast for the guest to see when they come back.
     window.clearTimeout(timing.current.dismiss);
-    if (!unread.current) title.current = document.title;
-    unread.current++;
-    const label = kind === "tap" ? "Tap" : "@mention";
-    document.title = `(${unread.current}) ${label} from ${sender} — ${title.current}`;
   }, [dismissLater, sounds, notify]);
 
   const notice = useCallback((text: string) => {

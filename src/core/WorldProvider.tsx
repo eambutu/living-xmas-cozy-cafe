@@ -625,7 +625,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
   const { notify, notifications } = useBrowserNotifications();
   const { ping, notice, toast } = usePings(sounds, notify);
-  const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notice, notify);
+  const directory = useDirectory(getPartyHost(), worldTicket, ping, notice);
   // A resolved room can render as a preview. Only named guests persist or join.
   // Keep the socket keyed on readiness so later renames stay on the same connection.
   const roomReady = room !== null && !!name;
@@ -974,7 +974,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
             else if (audible) {
-              sounds.current?.play("chat");
+              ping("chat", message.senderName);
               const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
               const snippet = Array.from(content.replace(/\s+/g, " ").trim());
               const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");

@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
 import { SOCKET_BACKOFF } from "../../party/protocol";
 import type { DirectMessage, MessageBody, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
-import type { useTavernAudio } from "./useTavernAudio";
 import type { usePings } from "./usePings";
-import type { Notify } from "./useBrowserNotifications";
 
 interface Entry extends WorldGuest {
   tappedAt?: number;
@@ -24,8 +22,8 @@ function send(socket: PartySocket, request: WorldRequest) {
 }
 
 export function useDirectory(
-  host: string, ticket: WorldTicket | null, sounds: ReturnType<typeof useTavernAudio>,
-  ping: ReturnType<typeof usePings>["ping"], notice: ReturnType<typeof usePings>["notice"], notify: Notify,
+  host: string, ticket: WorldTicket | null,
+  ping: ReturnType<typeof usePings>["ping"], notice: ReturnType<typeof usePings>["notice"],
 ) {
   const socket = useRef<PartySocket | null>(null);
   const [selfId, setSelfId] = useState<string>();
@@ -47,6 +45,7 @@ export function useDirectory(
     // DMs carry only IDs. Keep names in wire order even if a profile
     // update and a DM arrive before React commits the guest list.
     const names = new Map<string, string>();
+    const recentDMs = new Set<string>();
     const toastedFollowers = new Set<string>();
     function clear() {
       me = undefined;
@@ -99,12 +98,12 @@ export function useDirectory(
           break;
         case "dm": {
           const { message } = update;
+          if (recentDMs.has(message.id)) break;
+          recentDMs.add(message.id);
+          if (recentDMs.size > 50) recentDMs.delete(recentDMs.values().next().value!);
           const incoming = message.recipientId === me;
           const peer = incoming ? message.senderId : message.recipientId;
-          if (incoming) {
-            sounds.current?.play("dm");
-            notify("dm", `DM from ${names.get(peer) ?? "a guest"}`);
-          }
+          if (incoming) ping("dm", names.get(peer) ?? "a guest");
           setGuests((list) => list.map((guest) => guest.id !== peer ? guest : {
             ...guest, messages: [...guest.messages.slice(-49), message],
             unread: incoming || guest.unread, error: incoming ? guest.error : undefined,
@@ -126,7 +125,7 @@ export function useDirectory(
       world.close();
       clear();
     };
-  }, [enabled, host, sounds, ping, notice, notify]);
+  }, [enabled, host, ping, notice]);
 
   const markRead = useCallback((id: string) => {
     setGuests((list) => list.map((g) => g.id === id ? { ...g, unread: false } : g));
