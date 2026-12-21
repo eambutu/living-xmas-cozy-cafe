@@ -85,6 +85,18 @@ test("court gestures ignore stale hits, grounded spikes, practice returns and du
   expect(pose.rock).toBe(0);
 });
 
+test("a dive faces the contact point then releases to the current heading", () => {
+  const pose = new CourtPose();
+  pose.play({ launchedAt: 1000, diveYaw: 0 }, 1000, -Infinity);
+  pose.update(1120, true);
+  expect(pose.turn(Math.PI)).toBeCloseTo(-Math.PI);
+  expect(pose.turn(2 * Math.PI - 0.1)).toBeCloseTo(0.1);
+  pose.update(1390, true);
+  expect(pose.turn(1)).toBeCloseTo(-0.5);
+  pose.update(1500, true);
+  expect(pose.turn(1)).toBe(0);
+});
+
 test("a pass lifts both paws then releases them to the current stride", () => {
   const pose = new CourtPose();
   pose.play({ launchedAt: 1000 }, 1080, -Infinity);

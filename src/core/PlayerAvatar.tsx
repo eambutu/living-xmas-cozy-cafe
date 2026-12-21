@@ -165,6 +165,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     // Keep boots and tabletop activities anchored to a seat. The torso
     // carries the swivel and stretch instead of turning through the chair.
     figure.current.rotation.y = seat ? 0 : motion.emote.pose.spin;
+    if (motion.court) figure.current.rotation.y += motion.court.turn(actor.rotation.y + figure.current.rotation.y);
     const tapAge = (Date.now() - tappedAt) / 800;
     figure.current.rotation.z = tapAge >= 0 && tapAge < 1 ? 0.12 * Math.sin(tapAge * Math.PI * 5) * (1 - tapAge) : 0;
     // Drive both local and interpolated guests from actual floor travel.

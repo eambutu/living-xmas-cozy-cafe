@@ -1,13 +1,13 @@
 import { MathUtils, Vector3 } from "three";
 import { BEACH_HOP_MS, beachMoveStart } from "@/sdk/beachCourt";
 
-type Gesture = "bump" | "set" | "spike" | "dive";
+type Gesture = { kind: "bump" | "set" | "spike" } | { kind: "dive"; yaw: number };
 const { smoothstep } = MathUtils;
 const DURATION = 490; // Finish before the next legal hit.
 
 // One server-clock sample drives both paws, including on a late peer.
 export class CourtPose {
-  private gesture: Gesture = "bump";
+  private gesture: Gesture = { kind: "bump" };
   private launchedAt = -Infinity;
   private start = -Infinity;
   private swingMs = 0;
@@ -19,7 +19,7 @@ export class CourtPose {
 
   play(payload: unknown, now: number, jumpedAt: number) {
     if (!payload || typeof payload !== "object") return;
-    const { hit = "bump", dive, bot, launchedAt } = payload as Record<string, unknown>;
+    const { hit = "bump", diveYaw, bot, launchedAt } = payload as Record<string, unknown>;
     if (bot || (hit !== "bump" && hit !== "set" && hit !== "spike")) return;
     if (typeof launchedAt !== "number" || launchedAt <= this.launchedAt) return;
     const start = beachMoveStart(launchedAt, now);
@@ -31,7 +31,14 @@ export class CourtPose {
     }
     this.launchedAt = launchedAt;
     this.start = start;
-    this.gesture = hit === "bump" && dive === true ? "dive" : hit;
+    this.gesture = hit === "bump" && typeof diveYaw === "number" && Number.isFinite(diveYaw)
+      ? { kind: "dive", yaw: diveYaw } : { kind: hit };
+  }
+
+  turn(facing: number) {
+    if (this.gesture.kind !== "dive" || !this.weight) return 0;
+    const angle = this.gesture.yaw - facing;
+    return Math.atan2(Math.sin(angle), Math.cos(angle)) * this.weight;
   }
 
   update(now: number, playing: boolean) {
@@ -42,7 +49,7 @@ export class CourtPose {
     if (age <= 0 || age >= DURATION) return;
     const release = 1 - smoothstep(age, 290, DURATION);
     this.weight = smoothstep(age, 0, 90) * release;
-    switch (this.gesture) {
+    switch (this.gesture.kind) {
       case "bump": {
         const lift = smoothstep(age, 75, 215);
         this.right.set(0.155, 0.48 + lift * 0.54, 0.55 + 0.23 * lift);
@@ -75,7 +82,7 @@ export class CourtPose {
       }
     }
     this.rock *= this.weight;
-    if (this.gesture !== "spike") this.left.set(-this.right.x, this.right.y, this.right.z);
+    if (this.gesture.kind !== "spike") this.left.set(-this.right.x, this.right.y, this.right.z);
   }
 
   apply(side: number, hand: Vector3, elbow: Vector3) {

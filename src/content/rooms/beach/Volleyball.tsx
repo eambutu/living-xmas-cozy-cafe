@@ -126,7 +126,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       return;
     }
     setBall(next);
-    emitEvent("bump", { ...next, dive, bot });
+    const diveYaw = dive ? Math.atan2(cur.x - px, cur.z - pz) : undefined;
+    emitEvent("bump", { ...next, diveYaw, bot });
   }
 
   function handleAction(action: string) {
