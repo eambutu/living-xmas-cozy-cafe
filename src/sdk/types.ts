@@ -80,6 +80,8 @@ export interface RoomDefinition extends Furnishings {
   slug: string;
   title: string;
   description: string;
+  /** Things to try in this room. Defaults to the room description. */
+  hint?: string;
   /** Clear floor point for direct entry and unpaired arrivals. */
   spawnPosition: Vec3;
   /** Limits for the guest's center on the X/Z plane. */
@@ -151,6 +153,8 @@ export interface InteractableDefinition extends Furnishings {
   roomSlug: string;
   title: string;
   promptLabel?: string;
+  /** Things to try in the room menu. Defaults to the prompt or title. */
+  hint?: string;
   /** Local tooltip anchor and horizontal halo radii, in meters. */
   cue?: { anchor: Vec3; radii: [number, number] };
   position: Vec3;

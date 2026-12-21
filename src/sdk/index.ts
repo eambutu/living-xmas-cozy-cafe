@@ -30,6 +30,10 @@ export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
+export {
+  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight, returnAnchor,
+  type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall,
+} from "../../party/volleyball";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
 export {
   useGameInput,
@@ -62,6 +66,7 @@ export function useWorld() {
     selfPlayer: ctx.selfPlayer,
     players: ctx.players,
     connected: ctx.connected,
+    serverNow: ctx.serverNow,
     switchRoom: ctx.switchRoom,
     updateProfile: ctx.updateProfile,
     canCollect: ctx.canCollect,

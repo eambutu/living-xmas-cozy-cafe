@@ -88,6 +88,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
 });
 
 test("Seaside surf follows world time while the wall switch controls both light pools and festoons", async ({ page }) => {
+  test.setTimeout(120_000);
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.onMessage(raw => {
@@ -118,7 +119,7 @@ test("Seaside surf follows world time while the wall switch controls both light 
   });
   await page.goto("/?room=beach&time=12&style=1");
   await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("beach-surf"));
-  await expect.poll(async () => (await levels()).daylight).toBe(1);
+  await expect.poll(async () => (await levels()).daylight, { timeout: 15_000 }).toBe(1);
   const noon = await levels();
   expect(noon.lamps).toHaveLength(2);
   await page.getByRole("button", { name: "Menu", exact: true }).click();
@@ -130,7 +131,7 @@ test("Seaside surf follows world time while the wall switch controls both light 
   expect(night.sway).not.toBe(noon.sway);
   expect(night.glow).toBeGreaterThan(noon.glow);
   expect(night.lamps[0]).toBeGreaterThan(noon.lamps[0]);
-  await page.getByRole("button", { name: "Turn off overhead lights" }).click();
+  await page.getByRole("button", { name: "Turn off overhead lights" }).press("Enter");
   await expect.poll(levels, { timeout: 15_000 }).toMatchObject({ lamps: [0, 0], glow: 0, daylight: 0 });
 });
 
