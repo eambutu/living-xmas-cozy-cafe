@@ -91,6 +91,8 @@ export interface RoomDefinition extends Furnishings {
   description: string;
   /** Things to try in this room. Defaults to the room description. */
   hint?: string;
+  /** Preferred map position from top left (0–1) and decorative HTML/SVG artwork. */
+  map?: { x: number; y: number; Preview?: ComponentType };
   /** Clear floor point for direct entry and unpaired arrivals. */
   spawnPosition: Vec3;
   /** Limits for the guest's center on the X/Z plane. */
