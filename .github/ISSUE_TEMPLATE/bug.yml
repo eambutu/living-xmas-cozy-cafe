@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report something broken in the 3D cafe, multiplayer, or CI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Anyone can open an issue or send a fix PR from a fork — Devin will triage, label, and route it onto the roadmap board.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which area is affected?
+      options:
+        - "Rooms (area:rooms)"
+        - "Social (area:social)"
+        - "Cozy Gameplay (area:cozy-gameplay)"
+        - "Infra & Security (area:infra-security)"
+        - "Factory & Automation (area:factory)"
+        - "Not sure yet"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened and why it matters
+      description: Describe the bug and what you expected instead.
+      placeholder: What went wrong, which room or prop you were using, and what should have happened.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: How can someone reproduce this? (Optional)
+      placeholder: |
+        1. Enter the Tavern
+        2. Interact with...
+        3. Observe...
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: What verifies the fix? (Optional)
+      placeholder: |
+        - [ ] No console/page errors when...
+        - [ ] Expected behavior works consistently
+    validations:
+      required: false

@@ -58,6 +58,7 @@ async function main() {
       "--test",
       "scripts/check-partykit-deploy-needed.test.mjs",
     ]),
+    runStep("test:issue-triage", process.execPath, ["scripts/test-issue-triage.mjs"]),
     runStep("typecheck:web", pnpmBin, ["exec", "tsc", "--noEmit"]),
     runStep("typecheck:party", pnpmBin, [
       "exec",

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
@@ -148,6 +148,46 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
+function PromptButton({ autoFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
+  autoFade: boolean;
+  seatId?: string | null;
+  label: string;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    setIdle(false);
+    const button = ref.current;
+    if (!button || !autoFade) return;
+    // SceneLabels hides offscreen prompts and also translates visible ones.
+    // Only a change in visibility should restart the idle countdown.
+    let timer: number | undefined;
+    const update = () => {
+      if (button.style.visibility === "hidden") {
+        window.clearTimeout(timer);
+        timer = undefined;
+        setIdle(false);
+      } else {
+        timer ??= window.setTimeout(() => setIdle(true), 7000);
+      }
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(button, { attributeFilter: ["style"] });
+    update();
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [autoFade, seatId, label]);
+
+  return (
+    <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined}>
+      {children}
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
     targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
@@ -264,7 +304,10 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
         {highlight}
         {lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
-            <button
+            <PromptButton
+              autoFade={settled && !promoted}
+              seatId={selfPlayer.seatId}
+              label={target.label}
               type="button"
               data-target={id}
               disabled={hint}
@@ -290,8 +333,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
                   {shortcut}
                 </kbd>
               )}
-              <span className="truncate">{target.label}</span>
-            </button>
+            </PromptButton>
           </Html>
         )}
       </group>

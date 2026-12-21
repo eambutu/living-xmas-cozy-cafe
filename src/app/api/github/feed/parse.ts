@@ -117,6 +117,9 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (!item) return [];
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
+  // Untriaged GitHub issues stay off the public roadmap until a maintainer or
+  // Devin reviews them and removes `status:triage`.
+  if (labels.includes("status:triage")) return [];
   if (!area && !labels.includes("roadmap")) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (!labels.includes("intake") || item.state !== "open") return [];

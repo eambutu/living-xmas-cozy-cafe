@@ -1095,6 +1095,7 @@ export class CozyRoomServer extends Server<Env> {
         }
         // Reserve the center in the same turn as moving the original dish.
         player.activity = msg.activity;
+        if (msg.activity) player.preferredActivity = msg.activity;
         this.settings = result.settings;
         this.broadcastMessage({
           type: "player_updated", player,

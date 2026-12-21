@@ -26,6 +26,7 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     expect(parsePull({ ...row, title })).toEqual([]);
   }
   expect(parseIssue({ ...row, labels: [] })).toEqual([]);
+  expect(parseIssue({ ...row, labels: ["roadmap", "status:triage", "area:rooms"] })).toEqual([]);
   expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
   for (const state_reason of ["not_planned", "duplicate"]) {
     expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
@@ -311,6 +312,7 @@ test("vault fades for both the switch operator and a later arrival", async ({ pa
     await visit(peer);
     await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(0.47);
     await peer.screenshot({ path: "smoke-screenshots/basement-night.png" });
+    await page.getByTestId("world-canvas").locator("canvas").hover({ position: await project(page, [-6.52, 1.19, 0.28]) });
     await toggle.click();
     await expect.poll(() => level(peer), { timeout: 15000 }).toBeCloseTo(2.17);
   } finally {
