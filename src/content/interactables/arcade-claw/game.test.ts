@@ -43,6 +43,7 @@ latest = collect(latest, { prize: "mug", id: "2-63" });
 let blocked = false;
 try { collect(latest, retry); } catch { blocked = true; }
 check(blocked && latest.bear === 4, "Evicted delivery cannot be counted twice on retry");
+check(collect(latest, { prize: "bear", id: "5-6" }).bear === 5, "A failed initial read has no retry baseline");
 check(collect(latest, { ...retry, prize: "penguin" }).penguin === 1, "Retry when prize count hasn't moved");
 check(initial.bear === 3 && saved.bear === 4, "Pure conflict-replayable update");
 check(saved.penguin === 0 && saved.mug === 0 && !("fake" in saved), "Ignore malformed counts");

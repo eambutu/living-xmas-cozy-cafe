@@ -61,9 +61,14 @@ function Play({ onClose }: InteractableOverlayProps) {
   });
 
   async function save(delivery: Win) {
-    const saved = await shelf.save(value => collect(value, delivery));
+    // A failed initial read never calls the updater or attempts a write.
+    let before = delivery.before;
+    const saved = await shelf.save(value => {
+      before = delivery.before ?? shelfOf(value);
+      return collect(value, delivery);
+    });
     if (!saved) {
-      setRetries([...retries, { ...delivery, before: delivery.before ?? counts }]);
+      setRetries([...retries, { ...delivery, before }]);
       if (delivery.before) void shelf.refresh();
     } else if (win.current) emit("collected", delivery.prize);
   }
