@@ -122,7 +122,14 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
 
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
-    <div ref={panel} className="contents">
+    <div
+      ref={panel}
+      className="contents"
+      onClick={(event) => {
+        // Close and room selection restore trigger focus. Keep it only for keyboard activation.
+        if (open && event.detail > 0) trigger.current?.blur();
+      }}
+    >
       <h1 aria-labelledby="room-title" className={`min-w-11 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
         <button
           ref={trigger}
