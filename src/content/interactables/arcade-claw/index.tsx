@@ -1,0 +1,163 @@
+"use client";
+
+import { Canvas } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  defineInteractable, MenuSheet, TouchPad, useCozySfx, useEmitRoomEvent, useGameInput,
+  usePersistentState, useRoomEvent, useWorld, type InteractableOverlayProps,
+} from "@sdk";
+import { angle, Cabinet, PrizeBay } from "./Cabinet";
+import { collect, Crane, crane, emptyShelf, isPrize, names, shelfOf, type Prize } from "./game";
+import styles from "./play.module.css";
+
+const slug = "arcade-claw";
+const phases = {
+  lower: "Lowering…",
+  grab: "Closing the claw…",
+  lift: "Lifting…",
+  carry: "Heading to the chute…",
+  release: "Special delivery…",
+};
+
+function status() {
+  if (crane.phase !== "aim") return phases[crane.phase];
+  if (crane.result === "miss") return "Just missed! Try another notch.";
+  if (crane.result) return "You won " + names[crane.result] + "!";
+  return crane.target ? "On target · " + names[crane.target.prize] : "Between toys · Keep steering";
+}
+
+const visit = { ...emptyShelf };
+
+function Play({ onClose }: InteractableOverlayProps) {
+  const scope = useRef<HTMLDivElement>(null);
+  const repeat = useRef(0);
+  const [message, setMessage] = useState(status);
+  const [phase, setPhase] = useState(crane.phase);
+  const { playCoinBeep, playWoodTap } = useCozySfx();
+  const { selfId } = useWorld();
+  const emit = useEmitRoomEvent(slug);
+  const shelf = usePersistentState(slug, "collection", emptyShelf);
+  const counts = shelfOf(shelf.value);
+  const [unsaved, setUnsaved] = useState<Prize[]>([]);
+  const busy = phase !== "aim";
+
+  useRoomEvent(slug, "collected", (prize, { senderId }) => {
+    if (senderId !== selfId && isPrize(prize)) void shelf.refresh();
+  });
+
+  async function save(prize: Prize) {
+    const saved = await shelf.save(value => collect(value, prize));
+    if (saved) emit("collected", prize);
+    else setUnsaved(previous => [...previous, prize]);
+  }
+
+  const input = useGameInput({
+    scopeRef: scope,
+    enabled: !busy,
+    onDirection: direction => {
+      const dx = direction === "left" ? -1 : direction === "right" ? 1 : 0;
+      const dz = direction === "up" ? -1 : direction === "down" ? 1 : 0;
+      crane.steer(dx, dz);
+      repeat.current = performance.now() + 360;
+      setMessage(status());
+    },
+    onAction: () => {
+      if (!crane.drop()) return;
+      playCoinBeep();
+      setPhase(crane.phase);
+      setMessage(status());
+    },
+  });
+
+  const win = useRef<((prize: Prize) => void) | null>(null);
+  useLayoutEffect(() => {
+    win.current = prize => {
+      visit[prize]++;
+      void save(prize);
+      emit("win", prize);
+    };
+  });
+
+  useEffect(() => {
+    scope.current?.focus({ preventScroll: true });
+    let last = performance.now();
+    let frame: number;
+    function tick(now: number) {
+      const { x, y } = input.current;
+      if ((x || y) && now >= repeat.current) {
+        crane.steer(x, y);
+        repeat.current = now + 190;
+        setMessage(status());
+      }
+      const before = crane.phase;
+      const prize = crane.advance(Math.max(0, Math.min(200, now - last)));
+      last = now;
+      if (prize) win.current?.(prize);
+      if (before !== crane.phase) {
+        if (crane.phase === "grab") playWoodTap();
+        setPhase(crane.phase);
+        setMessage(status());
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      Object.assign(crane, new Crane());
+    };
+  }, [input, playWoodTap]);
+
+  return (
+    <MenuSheet title="Plush Post" eyebrow="Arcade · Claw machine" onClose={onClose} className={styles.sheet}>
+      <div ref={scope} tabIndex={-1} className={styles.viewport} aria-label="Live claw camera">
+        <Canvas dpr={[1, 1.5]} camera={{ position: [0, 2.76, 2.48], fov: 33 }}
+          onCreated={({ camera }) => camera.lookAt(0, 1.47, 0)}>
+          <hemisphereLight intensity={2.05} color="#fff6ed" groundColor="#ffdece" />
+          <directionalLight position={[-2, 3, 3]} intensity={1.6} />
+          <PrizeBay playing />
+        </Canvas>
+      </div>
+      <p role="status" className={styles.status}>{message}</p>
+      <TouchPad input={input} focusTargetRef={scope} directionsDisabled={busy}
+        actions={[{ id: "primary", mode: "tap", label: "Drop", disabled: busy }]} />
+      <p className="menu-note text-center">Steer with WASD or arrows · Space to drop</p>
+      <details className={styles.shelf} onToggle={event => {
+        if (event.currentTarget.open) void shelf.refresh();
+      }}>
+        <summary>Collection · {Object.values(counts).filter(Boolean).length} / 4</summary>
+        <table>
+          <thead><tr><th>Plushie</th><th>This visit</th><th>Arcade</th></tr></thead>
+          <tbody>
+            {(Object.keys(names) as Prize[]).map(prize => (
+              <tr key={prize}>
+                <td>{names[prize]}</td><td>{visit[prize]}</td>
+                <td>{shelf.loading ? "…" : counts[prize]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="menu-note">The arcade saves everyone’s wins together.</p>
+      </details>
+      {shelf.saving && <p className="menu-note">Saving to the arcade…</p>}
+      {unsaved.length > 0 ? (
+        <button type="button" className="menu-key" disabled={shelf.saving} onClick={() => {
+          setUnsaved([]);
+          unsaved.forEach(prize => void save(prize));
+        }}>Not saved · Retry {unsaved.length} {unsaved.length === 1 ? "win" : "wins"}</button>
+      ) : shelf.error && <p className="menu-note">Arcade collection unavailable. Reopen it to retry.</p>}
+    </MenuSheet>
+  );
+}
+
+export default defineInteractable({
+  slug,
+  roomSlug: "arcade",
+  title: "Plush Post",
+  promptLabel: "Play plushie claw",
+  position: [6.1, 0, -5],
+  colliders: [{ x: 0, z: 0, width: 1.62, depth: 1.32, rotationY: angle }],
+  interactionRadius: 2,
+  cue: { anchor: [0, 2.93, 0], radii: [1.02, .96] },
+  Component: Cabinet,
+  Overlay: Play,
+});
