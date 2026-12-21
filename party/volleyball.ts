@@ -149,7 +149,9 @@ export function blockFlight(
   softTarget?: [number, number],
 ): VolleyBall {
   const oppSign = blockerSide === "west" ? 1 : -1;
-  const bx = softTarget ? contactPos[0] : NET_X + oppSign * 0.16;
+  const bx = softTarget
+    ? (blockerSide === "west" ? Math.min(contactPos[0], NET_X - 0.16) : Math.max(contactPos[0], NET_X + 0.16))
+    : NET_X + oppSign * 0.16;
   const by = Math.max(2.45, Math.min(3.6, contactPos[1]));
   const bz = Math.max(-2.96, Math.min(2.96, contactPos[2]));
   const depth = ball.hit === "spike"
