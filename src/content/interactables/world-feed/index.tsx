@@ -130,8 +130,9 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       const dialog = searchRef.current?.closest('[role="dialog"]');
-      if (!(event.target instanceof Node) || !dialog?.contains(event.target)) return;
-      if (event.isComposing && event.target === searchRef.current) {
+      const target = event.target;
+      if (target instanceof Element && !dialog?.contains(target) && target.tagName !== "BODY" && target !== document.documentElement) return;
+      if (event.isComposing && target === searchRef.current) {
         event.stopPropagation();
         return;
       }
