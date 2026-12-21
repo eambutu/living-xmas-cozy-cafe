@@ -26,10 +26,12 @@ export interface IntakeAuth {
   source: "app" | "token";
 }
 
+let cachedConfig: { rawKey: string; config: GitHubAppConfig } | null = null;
 let cachedToken: { cacheKey: string; token: string; expiresAt: number } | null = null;
 let inflight: { cacheKey: string; promise: Promise<{ token: string; expiresAt: number } | null> } | null = null;
 
 export function clearInstallationTokenCache() {
+  cachedConfig = null;
   cachedToken = null;
   inflight = null;
 }
@@ -72,26 +74,40 @@ export function readGitHubAppConfig(env: NodeJS.ProcessEnv = process.env): GitHu
   const rawPrivateKey = env.GITHUB_APP_PRIVATE_KEY?.trim() ?? "";
 
   if (!appId && !installationId && !rawPrivateKey) return { status: "absent" };
-  if (!appId || !installationId || !rawPrivateKey) return { status: "invalid" };
-  if (!/^[A-Za-z0-9._-]+$/.test(appId) || !/^[1-9]\d*$/.test(installationId)) {
-    return { status: "invalid" };
+
+  const rawKey = `${appId}\0${installationId}\0${rawPrivateKey}`;
+  if (cachedConfig && cachedConfig.rawKey === rawKey) return cachedConfig.config;
+
+  let config: GitHubAppConfig;
+  if (
+    !appId ||
+    !installationId ||
+    !rawPrivateKey ||
+    !/^[A-Za-z0-9._-]+$/.test(appId) ||
+    !/^[1-9]\d*$/.test(installationId)
+  ) {
+    config = { status: "invalid" };
+  } else {
+    const parsed = parsePrivateKey(rawPrivateKey);
+    if (!parsed) {
+      config = { status: "invalid" };
+    } else {
+      const cacheKey = createHash("sha256")
+        .update(`${appId}\0${installationId}\0${parsed.canonicalPem}`)
+        .digest("hex");
+      config = {
+        status: "configured",
+        appId,
+        installationId,
+        privateKey: parsed.key,
+        canonicalPem: parsed.canonicalPem,
+        cacheKey,
+      };
+    }
   }
 
-  const parsed = parsePrivateKey(rawPrivateKey);
-  if (!parsed) return { status: "invalid" };
-
-  const cacheKey = createHash("sha256")
-    .update(`${appId}\0${installationId}\0${parsed.canonicalPem}`)
-    .digest("hex");
-
-  return {
-    status: "configured",
-    appId,
-    installationId,
-    privateKey: parsed.key,
-    canonicalPem: parsed.canonicalPem,
-    cacheKey,
-  };
+  cachedConfig = { rawKey, config };
+  return config;
 }
 
 function base64UrlJson(value: unknown) {

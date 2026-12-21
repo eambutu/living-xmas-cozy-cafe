@@ -10,11 +10,12 @@ export function signPulse(number: number, time: number, secret: string) {
 }
 
 export function verifyPulse(receipt: string) {
-  const secret = resolvePulseSecret();
-  if (!secret || !/^\d{1,16}\.\d{13}\.[\w-]{43}$/.test(receipt)) return;
+  if (!/^\d{1,16}\.\d{13}\.[\w-]{43}$/.test(receipt)) return;
   const [number, time] = receipt.split(".").map(Number);
   const age = Date.now() - time;
   if (!Number.isSafeInteger(number) || number < 1 || age < -5000 || age > 30_000) return;
+  const secret = resolvePulseSecret();
+  if (!secret) return;
   const expected = signPulse(number, time, secret);
   if (receipt.length === expected.length && timingSafeEqual(Buffer.from(receipt), Buffer.from(expected))) return time;
 }
