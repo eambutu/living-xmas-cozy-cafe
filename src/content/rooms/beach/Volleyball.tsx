@@ -217,7 +217,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     sampleBallPosition(ball, ball.flightDuration, position);
     return position;
   }, [ball]);
-  const feedback = useRallyFeedback(ball, landing, ballMesh, net, GRAVITY, NET_X);
+  const feedback = useRallyFeedback(ball, landing, ballMesh, net, match, serverNow);
 
   useEffect(() => {
     if (ball.launchedAt !== localLaunchRef.current.launchedAt) {

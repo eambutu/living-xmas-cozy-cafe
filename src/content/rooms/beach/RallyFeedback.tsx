@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { paint, useCozySfx, usePainting } from "@sdk";
+import { GRAVITY, NET_X, paint, useCozySfx, usePainting, type BeachMatch } from "@sdk";
 import type { VolleyballState } from "./Volleyball";
 
 const STEPS = 14;
@@ -73,8 +73,8 @@ export function useRallyFeedback(
   landing: THREE.Vector3,
   mesh: RefObject<THREE.Mesh | null>,
   net: RefObject<THREE.PlaneGeometry | null>,
-  gravity: number,
-  netX: number,
+  match: BeachMatch | null,
+  serverNow: () => number,
 ) {
   const ring = useRef<THREE.Mesh>(null);
   const ribbon = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>(null);
@@ -105,9 +105,9 @@ export function useRallyFeedback(
   const [vx, vy, vz] = velocity;
   const speed = Math.hypot(vx, vy, vz);
   const power = hit === "spike" ? 1 : Math.min(1, speed / 15 + rally * 0.04);
-  const crossing = vx ? (netX - x) / vx : -1;
+  const crossing = vx ? (NET_X - x) / vx : -1;
   const crossZ = z + vz * crossing;
-  const crossY = y + vy * crossing - 0.5 * gravity * crossing ** 2;
+  const crossY = y + vy * crossing - 0.5 * GRAVITY * crossing ** 2;
   const nearNet = crossing >= 0 && crossing <= duration && Math.abs(crossZ) <= 3.44 &&
     crossY >= 0.95 && crossY <= 3.5;
 
@@ -121,10 +121,10 @@ export function useRallyFeedback(
       const u = i / STEPS;
       const t = elapsed - length * u;
       const px = x + vx * t;
-      const py = y + t * (vy - 0.5 * gravity * t);
+      const py = y + t * (vy - 0.5 * GRAVITY * t);
       const pz = z + vz * t;
       eye.set(px, py, pz).sub(camera.position);
-      tangent.set(vx, vy - gravity * t, vz).cross(eye).setLength((0.13 + power * 0.09) * (1 - u));
+      tangent.set(vx, vy - GRAVITY * t, vz).cross(eye).setLength((0.13 + power * 0.09) * (1 - u));
       points.setXYZ(i, px + tangent.x, py + tangent.y, pz + tangent.z);
       points.setXYZ(i + STEPS + 1, px - tangent.x, py - tangent.y, pz - tangent.z);
     }
@@ -159,7 +159,8 @@ export function useRallyFeedback(
     const animate = active && !reduced.current;
 
     // Another guest's hit can render between an optimistic return and its echo.
-    if (active && clockMatches && impactAge < 0.35) {
+    const liveMatch = match?.ball && flying && serverNow() < match.deadline;
+    if (active && clockMatches && (liveMatch || impactAge < 0.35)) {
       const audio = sounded.current;
       const { recent } = audio;
       let cues = recent.find(item => item.launch === launchedAt);
