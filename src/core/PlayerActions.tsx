@@ -3,6 +3,7 @@
 import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
+import { MAX_FRAME } from "./floor";
 import { useWorldContext } from "./WorldProvider";
 
 const STICK_DEAD_ZONE = 8;
@@ -49,8 +50,16 @@ export function WalkStick() {
       autoWalk.current = null;
     }
     const previous = walkInput.current;
-    const startedAt = previous.x || previous.z ? previous.startedAt : performance.now();
-    walkInput.current = { x, z, startedAt };
+    if (magnitude && (previous.x || previous.z)) {
+      if (previous.x === x && previous.z === z) return;
+      const until = performance.now();
+      const legs = previous.legs ?? [];
+      while (legs.length && legs[0].until <= until - MAX_FRAME * 1000) legs.shift();
+      legs.push({ x: previous.x, z: previous.z, until });
+      walkInput.current = { x, z, startedAt: previous.startedAt, legs };
+    } else {
+      walkInput.current = { x, z, startedAt: magnitude ? performance.now() : undefined };
+    }
     knob.current.style.transform = magnitude
       ? `translate(${x * STICK_KNOB_TRAVEL}px, ${z * STICK_KNOB_TRAVEL}px)`
       : "";

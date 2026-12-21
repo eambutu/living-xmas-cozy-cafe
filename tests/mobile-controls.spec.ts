@@ -159,6 +159,40 @@ test.describe("touch controls", () => {
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   });
 
+  test("a sustained joystick turn only redirects the remaining part of a slow frame", async ({ page }) => {
+    await page.clock.install();
+    await visit(page, [-1.5, 0, 0.65]);
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const box = (await stick.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await pauseBeforeWalking(page);
+    await page.mouse.move(x + 42, y);
+    await page.clock.fastForward(75);
+    // Skip a render to place the turn 450 ms into a 500 ms frame.
+    await page.evaluate(() => {
+      const raf = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => raf(() => {
+        window.requestAnimationFrame = raf;
+        raf(callback);
+      });
+    });
+    await page.clock.fastForward(75);
+    const start = await playerPosition(page);
+    await page.clock.fastForward(450);
+    expect(await playerPosition(page)).toEqual(start);
+    await page.mouse.move(x, y + 42);
+    await page.clock.fastForward(50);
+    const end = await playerPosition(page);
+    expect(end[0] - start[0]).toBeGreaterThan(2);
+    expect(end[0] - start[0]).toBeLessThan(2.31);
+    expect(end[2] - start[2]).toBeGreaterThan(0.05);
+    expect(end[2] - start[2]).toBeLessThan(0.24);
+    await page.mouse.up();
+  });
+
   test("floating analog joystick centers on thumb landing, respects dead zone, and scales speed", async ({ page, context }) => {
     await page.clock.install();
     await visit(page, [0, 0, 0.65]);

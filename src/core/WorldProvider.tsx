@@ -167,7 +167,12 @@ export interface WorldContextValue {
   reloadInPlace: () => void;
   floor: Floor;
   localPlayer: React.RefObject<PlayerState>;
-  walkInput: React.RefObject<{ x: number; z: number; startedAt?: number }>;
+  walkInput: React.RefObject<{
+    x: number;
+    z: number;
+    startedAt?: number;
+    legs?: { x: number; z: number; until: number }[];
+  }>;
   moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
   lookAround: (yaw: number, pitch: number) => void;
   targets: Target[];

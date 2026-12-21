@@ -241,9 +241,9 @@ export function LocalPlayerController() {
   }
 
   useFrame((_, delta) => {
-    const direction = (before = Infinity) => {
+    const direction = (before = Infinity, stick = walkInput.current) => {
       const held = (key: string) => (keys.get(key) ?? Infinity) < before;
-      let { x, z } = walkInput.current;
+      let { x, z } = stick;
       if (held("w") || held("arrowup")) z -= 1;
       if (held("s") || held("arrowdown")) z += 1;
       if (held("a") || held("arrowleft")) x -= 1;
@@ -537,7 +537,17 @@ export function LocalPlayerController() {
         }
       };
 
-      if (keyboardOnly && keys.size > 1) {
+      if (usingStick && stick.legs?.length) {
+        // A turn ends the previous deflection; don't apply it retroactively.
+        let cursor = now - duration * 1000;
+        for (const leg of stick.legs) {
+          if (leg.until <= cursor) continue;
+          advance((leg.until - cursor) / 1000, direction(leg.until, leg));
+          cursor = leg.until;
+        }
+        stick.legs.length = 0;
+        advance((now - cursor) / 1000);
+      } else if (keyboardOnly && keys.size > 1) {
         // Held keys are in press order. Integrate each leg up to (not through)
         // the next press, including any time deferred by the short first step.
         let cursor = now - budget * 1000;
