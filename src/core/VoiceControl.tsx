@@ -50,7 +50,7 @@ function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState,
       type="button"
       aria-label="Hold to talk"
       aria-pressed={pttActive}
-      className={`${hudEnamel} ${hudPillAction} -my-1.5 -mr-1.5 hidden h-12 w-12 shrink-0 touch-none items-center justify-center gap-1 text-xs font-bold select-none [-webkit-touch-callout:none] aria-pressed:from-[#ad493a] aria-pressed:to-[#802d28] pointer-coarse:flex @min-[15rem]:w-28`}
+      className={`${hudEnamel} ${hudPillAction} -my-1.5 -mr-1.5 hidden h-12 w-12 shrink-0 touch-none items-center justify-center gap-1 text-xs font-bold select-none [-webkit-touch-callout:none] aria-pressed:from-[#ad493a] aria-pressed:to-[#802d28] any-pointer-coarse:flex @min-[15rem]:w-28`}
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         if (event.button !== 0 || hold.current !== null) return;
@@ -218,8 +218,8 @@ export function VoiceControl() {
                 <div className="menu-row mt-2">
                   <div className="min-w-0 flex-1">
                     <strong>Hold to speak</strong>
-                    <p className="menu-note pointer-coarse:hidden">Hold <kbd>V</kbd> on keyboard or press the button</p>
-                    <p className="menu-note hidden pointer-coarse:block">Close this panel and hold the mic beside chat.</p>
+                    <p className="menu-note any-pointer-coarse:hidden">Hold <kbd>V</kbd> on keyboard or press the button</p>
+                    <p className="menu-note hidden any-pointer-coarse:block">Close this panel and hold the mic beside chat.</p>
                   </div>
                   <MenuAction
                     onPointerDown={() => voice.setPttActive(true)}
