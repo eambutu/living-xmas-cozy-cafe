@@ -924,10 +924,29 @@ export function useProximityVoice({
     return subscribeSignal((from, signal) => {
       if (!enabledRef.current || from === selfId) return;
       if (signal.type === "offer" && signal.sdp) {
-        // Reset only an already-negotiated stale peer connection so early-ICE buffers stay intact.
         const existing = peersRef.current.get(from);
-        if (existing && (existing.pc.localDescription || existing.pc.remoteDescription)) {
-          closePeer(from);
+        if (existing) {
+          const connState = existing.pc.connectionState;
+          if (connState === "connected") {
+            // Do not let an unsolicited offer interrupt an already-healthy live connection.
+            return;
+          }
+          const polite = selfId > from;
+          const offerCollision =
+            existing.pc.signalingState === "have-local-offer" ||
+            (Boolean(existing.pc.localDescription) && !existing.pc.remoteDescription);
+          if (offerCollision) {
+            if (!polite) {
+              // Impolite peer keeps its own outgoing offer so crossed retries do not cancel each other.
+              return;
+            }
+            closePeer(from);
+          } else if (connState === "failed" || connState === "disconnected" || connState === "closed") {
+            closePeer(from);
+          } else if (existing.pc.remoteDescription) {
+            // Ignore duplicate offers while an initial non-failed negotiation is already underway.
+            return;
+          }
         }
         const entry = getOrCreatePeer(from);
         if (!entry) return;
@@ -953,6 +972,9 @@ export function useProximityVoice({
       const entry = getOrCreatePeer(from);
       if (!entry) return;
       if (signal.type === "answer" && signal.sdp) {
+        if (entry.pc.signalingState && entry.pc.signalingState !== "have-local-offer") {
+          return;
+        }
         void entry.pc
           .setRemoteDescription({ type: "answer", sdp: signal.sdp })
           .then(() => {
