@@ -198,11 +198,12 @@ export function RoomTransportProvider({
         );
       } finally {
         window.clearTimeout(timeout);
+        if (inFlight === controller) inFlight = undefined;
       }
     }
     void refresh();
     refreshKillSwitch.current = () => {
-      if (known) void refresh();
+      if (known && !inFlight) void refresh();
     };
     // Refresh on return to the tab and within one minute while visible.
     const timer = window.setInterval(() => known && refresh(), 60_000);
