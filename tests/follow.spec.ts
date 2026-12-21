@@ -65,7 +65,6 @@ async function visit(
   roomSlug: string,
   position: [number, number, number],
 ) {
-  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await connectToParty(page, port);
   await observeWorld(page);
   await page.addInitScript(({ key, name, avatarId, roomSlug, position }) => {
@@ -75,7 +74,7 @@ async function visit(
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await waitForParty(page, roomSlug, 30_000);
+  await waitForParty(page, roomSlug);
   await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -98,12 +97,11 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-  const viewport = { width: 480, height: 420 };
-  const phillip = await browser.newPage({ viewport });
+  const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
 
   try {
     const timeline = await watchSeatedSwitch(phillip).catch(() => ["observer unavailable"]);
-    await page.setViewportSize(viewport);
+    await page.setViewportSize({ width: 800, height: 600 });
     // Let both tabs join before either scene monopolizes software rendering.
     await Promise.all([
       visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]),
@@ -169,21 +167,21 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.x < -1.2,
       undefined,
-      { timeout: 30_000 },
+      { timeout: 15_000 },
     );
     await phillip.keyboard.up("a");
     await phillip.keyboard.down("w");
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.z < -3.5,
       undefined,
-      { timeout: 30_000 },
+      { timeout: 15_000 },
     );
     await phillip.keyboard.up("w");
     await phillip.keyboard.down("a");
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.x < -2.8,
       undefined,
-      { timeout: 30_000 },
+      { timeout: 15_000 },
     );
     await phillip.keyboard.up("a");
     const sitPrompt = phillip.locator("button[data-target]").filter({ hasText: /Sit/ }).first();
@@ -196,23 +194,25 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await phillip.getByRole("button", { name: "Menu", exact: true }).click();
     try {
       await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
-      // Both guests render during the transition. Wait for the arcade welcome
-      // and first frame before checking the HUD, as we do for Kip below.
-      await waitForParty(phillip, "arcade", 30_000);
       await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
     } catch (error) {
       console.error("Seated Arcade switch:", timeline.join(" | ") || "no samples received");
       throw error;
     }
-    // Kip must walk from the west stools to the east portal before joining.
-    // Bound stalls per leg rather than charging the walk to the join budget.
-    for (const x of [0, 4]) {
-      await page.waitForFunction((x) => window.cafePartyWelcomed === "arcade" ||
-        (window.cafeScene.getObjectByName("local-player")?.position.x ?? -Infinity) > x,
-      x, { timeout: ROOM_JOIN_TIMEOUT_MS });
+    async function followToArcade() {
+      await waitForParty(phillip, "arcade");
+      for (const x of [0, 4]) {
+        await page.waitForFunction((x) => window.cafePartyWelcomed === "arcade" ||
+          (window.cafeScene.getObjectByName("local-player")?.position.x ?? -Infinity) > x,
+        x, { timeout: ROOM_JOIN_TIMEOUT_MS });
+      }
+      await waitForParty(page, "arcade");
     }
-    await waitForParty(page, "arcade");
-    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
+    // Check the full trip against the original deadline, including the walk.
+    await Promise.all([
+      expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS + 10_000 }),
+      followToArcade(),
+    ]);
     await expect(followPill(page)).toContainText("Following Phillip");
     await expect.poll(async () => distanceBetween(page, phillip), { timeout: 25_000 }).toBeLessThanOrEqual(1.65);
 

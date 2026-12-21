@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
@@ -25,10 +25,26 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
   return <>{parts}{text.slice(cursor)}</>;
 }
 
-export function triageDraft(value: string) {
+const commands = [
+  { name: "/triage", argument: "idea", description: "Suggest a world change", target: "ideaIntake" },
+  { name: "/factory", description: "Open the Basement board", target: "worldFeed" },
+] as const;
+
+export function chatCommand(value: string) {
+  for (const command of commands) {
+    if ("argument" in command) {
+      const draft = commandDraft(value, command.name);
+      if (draft !== undefined) return { target: command.target, draft };
+    } else if (value.trim().toLowerCase() === command.name) {
+      return { target: command.target, draft: undefined };
+    }
+  }
+}
+
+function commandDraft(value: string, name: string) {
   // Formatting can appear inside a pasted command or be its only separator.
   let text = value.replace(/^[\s\p{Cf}]+/u, "");
-  for (const letter of "/triage") {
+  for (const letter of name) {
     text = text.replace(/^\p{Cf}+/u, "");
     if (text[0]?.toLowerCase() !== letter) return;
     text = text.slice(1);
@@ -44,15 +60,33 @@ export function ChatField({ field, value, onChange, onFocus }: {
 }) {
   const { players, selfId } = useWorldContext();
   const [caret, setCaret] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
   const [selected, setSelected] = useState(0);
   const before = value.slice(0, caret);
   const at = Array.from(before.matchAll(mentionStarts)).at(-1)?.index ?? -1;
   const query = foldName(before.slice(at + 1));
   const guests = Object.values(players);
-  const exact = guests.some((guest) => foldName(guest.name) === query);
+  const isCommand = value.startsWith("/") && caret === value.length && !/\s/.test(value);
+  const exact = isCommand ? !!chatCommand(value) : guests.some((guest) => foldName(guest.name) === query);
   const suffix = value.slice(caret).trimStart();
-  const matches = [];
-  if (at >= 0 && triageDraft(value) === undefined) {
+  const matches: { id: string; prefix: string; label: ReactNode }[] = [];
+  if (isCommand) {
+    for (const command of commands) {
+      const prefix = command.name + ("argument" in command ? " " : "");
+      if (!prefix.startsWith(value.toLowerCase()) || prefix === value.toLowerCase()) continue;
+      matches.push({
+        id: command.name,
+        prefix,
+        label: (
+          <span>
+            {command.name}
+            {"argument" in command && <span className="font-normal"> &lt;{command.argument}&gt;</span>}
+            <span className="block text-xs font-medium">{command.description}</span>
+          </span>
+        ),
+      });
+    }
+  } else if (at >= 0 && !chatCommand(value)) {
     for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
       if (guest.id === selfId || !foldName(guest.name).startsWith(query)) continue;
       const token = "@" + guest.name;
@@ -69,15 +103,26 @@ export function ChatField({ field, value, onChange, onFocus }: {
         } else if (span.end !== leading.length + token.length) {
           trailing += " ";
         } else {
-          matches.push({ guest, prefix });
+          matches.push({
+            id: guest.id,
+            prefix,
+            label: (
+              <>
+                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: guest.color }} />
+                <span className="truncate">@{guest.name}</span>
+                {guest.away && <span className="ml-auto shrink-0 text-xs font-medium">Away from tab</span>}
+              </>
+            ),
+          });
           break;
         }
       }
       if (matches.length === 5) break;
     }
   }
+  const kind = isCommand ? "command" : "mention";
   const index = Math.min(selected, matches.length - 1);
-  const active = matches[index];
+  const active = dismissed ? undefined : matches[index];
 
   function complete(prefix: string) {
     // Position the caret before another keystroke can edit the completed text.
@@ -91,17 +136,15 @@ export function ChatField({ field, value, onChange, onFocus }: {
   return (
     <>
       {active && (
-        <ul id="mention-options" role="listbox" aria-label="Mention a guest"
+        <ul id={`${kind}-options`} role="listbox" aria-label={isCommand ? "Chat commands" : "Mention a guest"}
           className="absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl border border-[#d2ac70] bg-[#fff5e2] p-1.5 text-sm shadow-lg">
-          {matches.map(({ guest, prefix }, i) => (
-            <li key={guest.id} role="option" id={`mention-${i}`} aria-selected={i === index}
+          {matches.map(({ id, prefix, label }, i) => (
+            <li key={id} role="option" id={`${kind}-${i}`} aria-selected={i === index}
               className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 font-bold text-[#325545] aria-selected:bg-[#f4dfb6]"
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setSelected(i)}
               onClick={() => complete(prefix)}>
-              <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: guest.color }} />
-              <span className="truncate">@{guest.name}</span>
-              {guest.away && <span className="ml-auto shrink-0 text-xs font-medium">Away from tab</span>}
+              {label}
             </li>
           ))}
         </ul>
@@ -110,11 +153,19 @@ export function ChatField({ field, value, onChange, onFocus }: {
         ref={field}
         type="text"
         aria-label="Spatial chat"
-        aria-keyshortcuts="Enter"
+        aria-keyshortcuts="Enter /"
+        aria-haspopup="listbox"
         aria-autocomplete="list"
-        aria-controls={active ? "mention-options" : undefined}
-        aria-activedescendant={active ? `mention-${index}` : undefined}
-        onFocus={onFocus}
+        aria-controls={active ? `${kind}-options` : undefined}
+        aria-activedescendant={active ? `${kind}-${index}` : undefined}
+        onFocus={() => {
+          onFocus();
+          setDismissed(false);
+          if (value.startsWith("/")) {
+            setCaret(value.length);
+            setSelected(0);
+          }
+        }}
         onBlur={() => setCaret(0)}
         value={value}
         onPaste={(event) => {
@@ -125,7 +176,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
           const start = input.selectionStart ?? value.length;
           const insertion = pasted.replace(/[\r\n]+/g, " ");
           const next = value.slice(0, start) + insertion + value.slice(input.selectionEnd ?? start);
-          if (triageDraft(next) === undefined) return;
+          if (chatCommand(next)?.draft === undefined) return;
           event.preventDefault();
           flushSync(() => onChange(next));
           const end = start + insertion.length;
@@ -137,7 +188,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
           const next = event.target.value;
           const end = event.target.selectionStart ?? next.length;
           // Limit the insertion, not the existing text after the caret.
-          const overflow = triageDraft(next) === undefined ? Math.max(0, next.length - 180) : 0;
+          const overflow = chatCommand(next)?.draft === undefined ? Math.max(0, next.length - 180) : 0;
           let start = Math.max(0, end - overflow);
           if (overflow) {
             const prefix = next.slice(0, start).replace(/[\uD800-\uDBFF]$/, "");
@@ -145,6 +196,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
             event.target.value = prefix + next.slice(end, end + 180 - start).replace(/[\uD800-\uDBFF]$/, "");
             event.target.setSelectionRange(start, start);
           }
+          setDismissed(false);
           onChange(event.target.value);
           setCaret(start);
           setSelected(0);
@@ -158,12 +210,12 @@ export function ChatField({ field, value, onChange, onFocus }: {
           if (!active || event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.stopPropagation();
-            setCaret(0);
+            setDismissed(true);
           } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
             setSelected(next);
-            document.getElementById(`mention-${next}`)?.scrollIntoView({ block: "nearest" });
+            document.getElementById(`${kind}-${next}`)?.scrollIntoView({ block: "nearest" });
           } else if ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !exact)) {
             event.preventDefault();
             complete(active.prefix);

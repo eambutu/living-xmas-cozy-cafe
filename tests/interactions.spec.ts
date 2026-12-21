@@ -245,34 +245,40 @@ test.describe("touch hints", () => {
     const burning = () => page.evaluate(() =>
       window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
     );
+    // A camera sample only means submission. Read one pixel to finish the initial WebGL work.
+    await world.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const gl = canvas.getContext("webgl2");
+      if (!gl) throw new Error("Missing world WebGL context");
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    });
+    expect(await burning()).toBe(true);
     setWick(["east"]);
-    await expect.poll(burning, { timeout: 15_000 }).toBe(false);
+    await expect.poll(burning).toBe(false);
     const position = await project(page, [2.69, 1.42, 2.535]);
     await world.locator("canvas").tap({ position });
-    await expect(wick).toHaveAccessibleName("Needs candle lighter", { timeout: 15_000 });
+    await expect(wick).toHaveAccessibleName("Needs candle lighter");
     setWick([]);
-    await expect.poll(burning, { timeout: 15_000 }).toBe(true);
+    await expect.poll(burning).toBe(true);
     expect(await wick.count()).toBe(0);
   });
 });
 
 test("the empty table spot keeps its halo through a sip and a walk out of reach", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 450 });
   const world = await visit(page, [3, 0, 4.7], true);
   const spot = world.locator('[data-target="setting:east-front"]');
-  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
-  await expect.poll(() => haloOpacity(page, "setting:east-front"), { timeout: 15_000 }).toBe(1);
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(1);
   const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
   const initial = await haloId();
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toBeEnabled({ timeout: 15_000 });
   await page.keyboard.press("f");
   await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled({ timeout: 15_000 });
-  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
   expect(await haloId()).toBe(initial);
   await page.keyboard.down("s");
-  await expect(spot).toHaveCount(0, { timeout: 15_000 });
+  await expect(spot).toHaveCount(0);
   await page.keyboard.up("s");
-  await expect.poll(() => haloOpacity(page, "setting:east-front"), { timeout: 15_000 }).toBe(0);
+  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(0);
   expect(await haloId()).toBe(initial);
 });
 
@@ -447,7 +453,6 @@ for (const width of [1280, 390, 320]) {
 }
 
 test("returning to a tab refreshes disabled modules and closes an active overlay", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 450 });
   await page.addInitScript(key => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position: [-7.12, 0, 7.3], rotationY: 0, name: "Maple",
@@ -463,7 +468,7 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
     expect(await (await response).json()).toEqual({ disabled });
   }
   await page.goto("/?open=cafe-cat", { waitUntil: "domcontentloaded" });
-  await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible();
   const catMounted = () => page.evaluate(() => !!window.cafeScene?.getObjectByName("interactable:cafe-cat"));
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
   await refresh(["cafe-cat"]);
@@ -471,7 +476,6 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(false);
   // Walk into the empty cushion space (-9.15 < x < -7.45) and let inertia settle
   // inside the footprint before re-enabling the cat.
-  const playerX = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.x);
   const waitSettled = () => page.evaluate(async () => {
     let prev = window.cafeScene.getObjectByName("local-player")!.position.x;
     for (let i = 0; i < 15; i++) {
@@ -480,15 +484,15 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
       if (Math.abs(next - prev) < 0.005) return next;
       prev = next;
     }
-    return prev;
+    throw new Error(`Player still moving after 15 frames at x=${prev}`);
   });
   await page.keyboard.down("a");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.65, undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.8, undefined, { timeout: 15_000 });
   await page.keyboard.up("a");
   for (let i = 0; i < 6; i++) {
     const x = await waitSettled();
-    if (x > -8.9 && x < -7.65) break;
-    const key = x >= -7.65 ? "a" : "d";
+    if (x > -8.9 && x < -7.8) break;
+    const key = x >= -7.8 ? "a" : "d";
     await page.keyboard.down(key);
     await page.waitForFunction(
       ([prev, dir]) => (dir === "a"
@@ -499,8 +503,9 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
     );
     await page.keyboard.up(key);
   }
-  expect(await playerX()).toBeLessThan(-7.5);
-  expect(await playerX()).toBeGreaterThan(-9.05);
+  const settledX = await waitSettled();
+  expect(settledX).toBeLessThan(-7.8);
+  expect(settledX).toBeGreaterThan(-9.05);
   await refresh([]);
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
   await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -0.1, undefined, { timeout: 15_000 });
