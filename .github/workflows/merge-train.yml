@@ -279,7 +279,7 @@ jobs:
                 );
                 const alreadyNotified = comments.some(
                   (c) =>
-                    c.user?.login === "github-actions[bot]" &&
+                    (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
                     (c.body || "").includes(marker),
                 );
                 if (!alreadyNotified) {
