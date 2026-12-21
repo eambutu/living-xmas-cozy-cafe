@@ -287,6 +287,10 @@ test("free play counts sets and same-side bumps toward the three-touch cap and b
     target: [3, 0], dive: false, bot: false,
   })).toBeNull();
   expect(launchBall("spike", ball, new Vector3(-0.5, 2.8, 0), player, true, now, now - 600)).toBeNull();
+  // In scored matches, launchBall still allows emitting the 4th bump so the server awards the 4-touch fault.
+  expect(launchBall("bump", ball, new Vector3(-0.5, 2.5, 0), player, false, now, now - 600, {
+    target: [3, 0], dive: false, bot: false, inMatch: true,
+  })).not.toBeNull();
 
   // Normal 3-touch play (bump -> set -> spike) succeeds and resets sideTouches across the net.
   const pass = launchBall("bump", INITIAL_BALL, new Vector3(-1.5, 0.5, 0), [-1.5, 0, 0], false, 5000, 0, {

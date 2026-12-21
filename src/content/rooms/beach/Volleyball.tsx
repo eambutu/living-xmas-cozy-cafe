@@ -204,7 +204,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       : sameSide
         ? sameSideBumpTarget(hitterWest, selfPlayer, findTeammate(selfPlayer, players, match), aimKeys.current)
         : aimTarget(hitterWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
-    const next = launchBall(hit, ball, cur, player, court.airborne(), now, lastHit.current, { target, dive, bot });
+    const next = launchBall(hit, ball, cur, player, court.airborne(), now, lastHit.current, {
+      target, dive, bot, inMatch: !!match?.ball,
+    });
     if (!next) return false;
     spikeWindup.current = null;
     if (!bot) lastHit.current = now;

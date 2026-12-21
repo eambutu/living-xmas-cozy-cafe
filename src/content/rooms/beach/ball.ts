@@ -94,7 +94,7 @@ export function hasHitGround(state: VolleyballState, elapsed: number, match = fa
 export function launchBall(
   hit: Hit, ball: VolleyballState, cur: Vector3, player: Vec3,
   airborne: boolean, now: number, lastHit: number,
-  bump?: { target: [number, number]; dive: boolean; bot: boolean },
+  bump?: { target: [number, number]; dive: boolean; bot: boolean; inMatch?: boolean },
 ): VolleyballState | null {
   if (!bump?.bot && now - lastHit < BEACH_HIT_COOLDOWN_MS) return null;
   if (!bump?.bot && (player[0] < NET_X) !== (cur.x < NET_X)) return null;
@@ -106,7 +106,7 @@ export function launchBall(
   const curSide = cur.x < NET_X ? "west" : "east";
   if (!bump?.bot && inRally && curSide !== ball.lastSide) return null;
   const prevTouches = inRally ? (ball.sideTouches ?? 0) : 0;
-  if (!bump?.bot && prevTouches >= MAX_SIDE_TOUCHES) return null;
+  if (!bump?.bot && !bump?.inMatch && prevTouches >= MAX_SIDE_TOUCHES) return null;
 
   let x = cur.x;
   let y = clamp(cur.y + 0.6, 0.95, 2.1);
