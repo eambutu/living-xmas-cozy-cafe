@@ -87,15 +87,13 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
   test.setTimeout(90_000);
-  // Limit software WebGL work while both tabs render and avoid live socket churn.
-  const viewport = { width: 640, height: 360 };
-  await context.routeWebSocket("**/parties/cozy-room-server/**", () => {});
-  await context.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
+  // Limit software WebGL work while both tabs render.
+  const viewport = { width: 768, height: 540 };
   await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
   const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ soundMuted: false });
+  await expect.poll(readProfile).toMatchObject({ soundMuted: false });
   const original = await readProfile();
   const other = await context.newPage();
   await other.setViewportSize(viewport);
@@ -110,18 +108,18 @@ test("changing rooms and editing one preference preserve another tab's changes",
   await expect(nameInput).toBeVisible({ timeout: 15_000 });
   await nameInput.fill("Juniper");
   await other.getByRole("button", { name: "Save" }).click();
-  await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ name: "Juniper" });
+  await expect.poll(readProfile).toMatchObject({ name: "Juniper" });
   const saved = await readProfile();
   await other.close();
 
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
   expect(await readProfile()).toEqual(saved);
   await menu.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
-  await expect.poll(readProfile, { timeout: 15_000 }).toEqual({ ...saved, soundMuted: true });
+  await expect.poll(readProfile).toEqual({ ...saved, soundMuted: true });
 
   await page.evaluate((original) => {
     sessionStorage.setItem("cozy-cafe:reload-snapshot:v1", JSON.stringify({
@@ -129,7 +127,7 @@ test("changing rooms and editing one preference preserve another tab's changes",
     }));
   }, original);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible();
   await menu.click();
   await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
   expect(await readProfile()).toEqual({ ...saved, soundMuted: true });
