@@ -1,3 +1,4 @@
+import { getSharp } from "next/dist/server/image-optimizer";
 import { getSupabaseAdmin } from "@/core/supabase-server";
 import { maxScreenshotBytes, screenshotFormat } from "@/sdk/intake";
 import { readBounded, retryAfter, screenshotStorage } from "../guard";
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
   const bytes = await readBounded(request, maxScreenshotBytes);
   if (!bytes) return Response.json({ error: "Send an image up to 2 MiB." }, { status: 413 });
   const format = screenshotFormat(bytes);
-  if (!format || request.headers.get("content-type") !== format.type) {
+  if (!format || request.headers.get("content-type") !== format) {
     return Response.json({ error: "Use a PNG, JPEG or WebP image." }, { status: 415 });
   }
   const wait = retryAfter(request.headers, "upload");
@@ -37,10 +38,26 @@ export async function POST(request: Request) {
     status: 429, headers: { "Retry-After": String(wait) },
   });
 
+  // A signature alone cannot establish that the payload is an image. Publish
+  // only decoded pixels, never original metadata, animation or trailing data.
+  let image: Buffer;
+  try {
+    const sharp = getSharp(undefined);
+    image = await sharp(bytes, { limitInputPixels: 16_000_000 })
+      .timeout({ seconds: 5 })
+      .rotate()
+      .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 90 })
+      .toBuffer();
+  } catch {
+    return Response.json({ error: "Invalid screenshot." }, { status: 415 });
+  }
+  if (image.length > maxScreenshotBytes) return Response.json({ error: "Image too large." }, { status: 413 });
+
   const bucket = await publicBucket(config.bucket);
   if (!bucket) return Response.json({ error: "Attachments unavailable." }, { status: 503 });
-  const filename = crypto.randomUUID() + "." + format.extension;
-  const { error } = await bucket.upload(filename, bytes, { contentType: format.type });
+  const filename = crypto.randomUUID() + ".webp";
+  const { error } = await bucket.upload(filename, image, { contentType: "image/webp" });
   if (error) return Response.json({ error: "Unable to store screenshot." }, { status: 502 });
   return Response.json({ url: config.prefix + filename });
 }

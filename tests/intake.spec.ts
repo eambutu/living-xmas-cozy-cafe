@@ -187,6 +187,7 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     method: "POST", body, headers: { "content-type": "image/png", "x-real-ip": "192.0.2.55", ...headers },
   }));
   const writes: string[] = [];
+  const stored: Buffer[] = [];
   let isPublic = false;
   let issueBody = "";
   try {
@@ -199,6 +200,7 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
       }
       if (String(input).endsWith("/bucket/reports")) return Response.json({ public: isPublic });
       writes.push(String(input));
+      stored.push(options?.body as Buffer);
       return Response.json({ Key: "ignored" });
     };
     expect(await (await attachments()).json()).toEqual({ enabled: false });
@@ -215,16 +217,20 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
       expect((await send(Buffer.from(data))).status).toBe(415);
     }
     expect((await send(png, { "content-type": "image/jpeg" })).status).toBe(415);
+    expect((await send(png.subarray(0, 33), { "x-real-ip": "192.0.2.56" })).status).toBe(415);
     expect(writes).toEqual([]);
-    const { url } = await (await send()).json();
+    const trailer = Buffer.from("not image pixels");
+    const { url } = await (await send(Buffer.concat([png, trailer]))).json();
     const prefix = origin + "/storage/v1/object/public/reports/";
     expect(url.startsWith(prefix)).toBe(true);
-    expect(url.slice(prefix.length)).toMatch(/^[\da-f-]{36}\.png$/);
+    expect(url.slice(prefix.length)).toMatch(/^[\da-f-]{36}\.webp$/);
+    expect(screenshotFormat(stored[0])).toBe("image/webp");
+    expect(stored[0].includes(trailer)).toBe(false);
     expect(writes).toEqual([url.replace("/public/", "/")]);
     for (const screenshotUrl of [
       null, 1, "https://elsewhere.test/x.png", url.replace(".co/", ".co.evil/"), url.replace("reports/", "reports2/"),
       url.replace("reports/", "reports/../reports/"), url + "?a", url + "#x", url + ")", prefix + "foo.png",
-      url.replace(".png", ".svg"), url.replace("/reports/", "/reports/%2f"),
+      url.replace(".webp", ".svg"), url.replace("/reports/", "/reports/%2f"),
     ]) expect((await submit({ prompt, screenshotUrl })).status).toBe(400);
     expect(issueBody).toBe("");
     expect((await send()).status).toBe(200);
@@ -968,7 +974,7 @@ test("/triage previews one screenshot locally and uploads only on Send", async (
   await button("Send idea").click();
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toBeVisible();
   expect(uploads).toHaveLength(1);
-  expect(screenshotFormat(uploads[0])?.type).toBe("image/webp");
+  expect(screenshotFormat(uploads[0])).toBe("image/webp");
   expect(uploads[0].length).toBeLessThanOrEqual(maxScreenshotBytes);
   expect(uploads[0].length).toBeGreaterThan(5000); // A blank WebGL frame compresses to a few KiB.
   expect(requests).toEqual([{ prompt, category: "cozy", screenshotUrl }]);

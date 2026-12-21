@@ -38,7 +38,7 @@ function encode(source: ImageBitmap | HTMLCanvasElement) {
 export async function prepareIntakeScreenshot(file: File): Promise<Blob | null> {
   if (file.size > 16 * 1024 * 1024) return null;
   const format = screenshotFormat(new Uint8Array(await file.arrayBuffer()));
-  if (!format || format.type !== file.type) return null;
+  if (!format || format !== file.type) return null;
   const bitmap = await createImageBitmap(file);
   try {
     return encode(bitmap);
