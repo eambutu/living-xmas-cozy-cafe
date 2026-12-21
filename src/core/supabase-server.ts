@@ -18,6 +18,9 @@ export function getSupabaseAdmin(): SupabaseClient | null {
   return cachedClient;
 }
 
+/** New keys beyond this per-namespace budget return HTTP 507 in both storage modes. */
+export const MAX_KEYS_PER_NAMESPACE = 128;
+
 // Local development / CI fallback when Supabase env vars are not configured.
 const memoryStore = new Map<string, { value: unknown; updatedAt: string }>();
 const MAX_MEMORY_KEYS = 2048;
@@ -44,4 +47,13 @@ export function setMemoryState(namespace: string, key: string, value: unknown, u
   }
   memoryStore.set(id, { value, updatedAt });
   return true;
+}
+
+export function countMemoryKeys(namespace: string) {
+  const prefix = `${namespace}:`;
+  let count = 0;
+  for (const id of memoryStore.keys()) {
+    if (id.startsWith(prefix) && getMemoryState(namespace, id.slice(prefix.length))) count++;
+  }
+  return count;
 }
