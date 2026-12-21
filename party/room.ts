@@ -868,11 +868,13 @@ export class CozyRoomServer extends Server<Env> {
   }
 
   getConnectionTags(conn: Connection) {
+    this.sweep(Date.now());
     if (this.getConnection(conn.id)) throw new Error("Room connection already in use");
     return [];
   }
 
   worldProfile(playerId: string, token: string) {
+    this.sweep(Date.now());
     const connection = this.getConnection<{ token: string }>(playerId);
     const player = this.players.get(playerId);
     if (!player || connection?.readyState !== WebSocket.OPEN || connection.state?.token !== token) return null;
@@ -944,7 +946,6 @@ export class CozyRoomServer extends Server<Env> {
 
   onConnect(conn: RoomConnection) {
     const now = Date.now();
-    this.sweep(now);
     conn.setState({ seen: now });
     this.lastSeen.set(conn.id, now);
 
