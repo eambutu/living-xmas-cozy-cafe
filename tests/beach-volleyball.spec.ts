@@ -1,4 +1,4 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { Vector3 } from "three";
 import { unstable_dev } from "wrangler";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -132,6 +132,27 @@ test("rapid hit events cannot restart a pose before the shared hit cooldown", ()
   expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
 });
 
+test("a missed block can follow a hit and does not suppress the next legal hit", () => {
+  const pose = new CourtPose();
+  pose.play({ hit: "set", launchedAt: 1000 }, 1000, -Infinity);
+  pose.brace(1200, 1200);
+  pose.update(1300, true);
+  expect(courtPaw(pose, 1).x).toBeGreaterThan(0.54);
+  pose.play({ hit: "bump", launchedAt: 1500 }, 1500, -Infinity);
+  pose.brace(1200, 1510);
+  pose.update(1600, true);
+  expect(courtPaw(pose, 1).x).toBeLessThan(0.2);
+});
+
+test("block contact consumes the hit cooldown without restarting the brace", () => {
+  const pose = new CourtPose();
+  pose.brace(1000, 1000);
+  pose.play({ hit: "block", launchedAt: 1300 }, 1300, -Infinity);
+  pose.play({ hit: "set", launchedAt: 1500 }, 1500, -Infinity);
+  pose.update(1600, true);
+  expect(pose.weight).toBe(0);
+});
+
 test("a peer sees a legal quick spike even if the set arrived late", () => {
   const pose = new CourtPose();
   pose.play({ hit: "set", launchedAt: 1400 }, 1100, -Infinity);
@@ -253,7 +274,7 @@ test("a quick set, jump and spike connects once when the set cooldown ends", asy
   expect(hits).toHaveLength(2);
 });
 
-test("two guests share the hop, set, spike, resting spot, bump and dive over PartyServer", async ({ page, context }) => {
+test("two guests share the hop, set, spike, resting spot, bump, dive and block over PartyServer", async ({ page, context }) => {
   test.setTimeout(120_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
@@ -370,40 +391,18 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeLessThan(0.2);
     }
+    await page.keyboard.press("l");
+    await step(6850);
+    for (const tab of guests) {
+      await expect.poll(async () => (await paws(tab)).width).toBeGreaterThan(1.06);
+      expect((await paws(tab)).height).toBeGreaterThan(0.98);
+      expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
+      expect((await read(tab)).hop).toBeGreaterThan(0.75);
+    }
+    await peer.screenshot({ path: "smoke-screenshots/peer-block.png" });
   } finally {
     await worker.stop();
   }
-});
-
-test("a peer braces both paws wide on a block cue", async ({ page }) => {
-  let room: WebSocketRoute;
-  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { room = socket; });
-  await page.clock.install();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await enter(page, -3, 1);
-  const jun = {
-    id: "jun", name: "Jun", color: "#387779", hatColor: "#97435a", avatarId: "honey-bear",
-    position: [0.3, 0, 0], rotationY: 0, role: null, heldItem: null, joinedAt: 1,
-  };
-  await expect.poll(() => !!room).toBe(true);
-  room!.send(JSON.stringify({ type: "welcome", selfId: "me", recentChat: [], roomState: {}, players: { jun } }));
-  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("jun")?.getObjectByName("left-paw"));
-  await pauseBeforeWalking(page);
-  const at = await page.evaluate(() => Date.now());
-  const cue = { type: "ns_event", namespace: "beach", senderId: "jun" };
-  room!.send(JSON.stringify({ ...cue, event: "jump", payload: at }));
-  room!.send(JSON.stringify({ ...cue, event: "block", payload: { at, x: 0.3, z: 0 } }));
-  await page.clock.fastForward(250);
-  const paws = await page.evaluate(() => {
-    const actor = window.cafeScene.getObjectByName("jun")!;
-    return ["left-paw", "right-paw"].map(name => actor.getObjectByName(name)!.position.toArray());
-  });
-  for (const [x, y, z] of paws) {
-    expect(Math.abs(x)).toBeGreaterThan(0.53);
-    expect(y).toBeGreaterThan(0.98);
-    expect(Math.hypot(Math.abs(x) - 0.3, y - 0.78, z)).toBeLessThanOrEqual(0.360001);
-  }
-  await page.screenshot({ path: "smoke-screenshots/peer-block.png" });
 });
 
 test("off-court guests keep normal keyboard input and have no volleyball pad", async ({ page }) => {

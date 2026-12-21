@@ -95,7 +95,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     });
     const stopBlock = subscribeNamespaceEvent("beach", "block", (payload, { senderId }) => {
       if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
-      court.play({ hit: "block", launchedAt: payload.at }, serverNow(), jumpedAt.current);
+      court.brace(payload.at, serverNow());
     });
     const stopJump = subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
       if (senderId !== player.id) return;

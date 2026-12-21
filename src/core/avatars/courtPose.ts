@@ -17,6 +17,16 @@ export class CourtPose {
   weight = 0;
   rock = 0;
 
+  // Raising the shield isn't a ball contact and doesn't consume the hit cooldown.
+  brace(at: unknown, now: number) {
+    if (typeof at !== "number" || at < this.launchedAt) return;
+    const start = beachMoveStart(at, now);
+    if (start === null || now - start >= DURATION) return;
+    if (this.gesture.kind === "block" && start - this.start < DURATION) return;
+    this.start = start;
+    this.gesture = { kind: "block" };
+  }
+
   play(payload: unknown, now: number, jumpedAt: number) {
     if (!payload || typeof payload !== "object") return;
     const { hit = "bump", diveYaw, bot, launchedAt } = payload as Record<string, unknown>;
@@ -31,6 +41,8 @@ export class CourtPose {
       this.swingMs = Math.min(260, Math.max(100, remaining));
     }
     this.launchedAt = launchedAt;
+    // The interception counts as a hit but shouldn't restart an active brace.
+    if (hit === "block" && this.gesture.kind === "block" && start - this.start < DURATION) return;
     this.start = start;
     this.gesture = hit === "bump" && typeof diveYaw === "number" && Number.isFinite(diveYaw)
       ? { kind: "dive", yaw: diveYaw } : { kind: hit };
