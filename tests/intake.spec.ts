@@ -248,7 +248,21 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     expect((await send(motion, { "content-type": "image/jpeg" })).status).toBe(200);
     expect(screenshotFormat(stored[1])).toBe("image/webp");
     expect(stored[1].includes(trailer)).toBe(false);
-    expect((await send()).status).toBe(200);
+    // Seeded RGBA noise fits at canvas quality but grows past 2 MiB at server quality.
+    const size = 1083;
+    const pixels = Buffer.alloc(size * size * 4);
+    let seed = 7;
+    for (let i = 0; i < pixels.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      pixels[i] = seed >>> 24;
+    }
+    const sharp = getSharp(undefined);
+    const preview = await sharp(pixels, { raw: { width: size, height: size, channels: 4 } })
+      .webp({ quality: 86 }).toBuffer();
+    expect(preview.length).toBeLessThanOrEqual(maxScreenshotBytes);
+    expect((await send(preview, { "content-type": "image/webp" })).status).toBe(200);
+    expect(stored[2].length).toBeLessThanOrEqual(maxScreenshotBytes);
+    expect((await sharp(stored[2]).metadata()).width).toBeLessThan(size);
     const limited = await send();
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);

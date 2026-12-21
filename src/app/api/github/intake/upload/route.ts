@@ -49,12 +49,15 @@ export async function POST(request: Request) {
   let image: Buffer;
   try {
     const sharp = getSharp(undefined);
-    image = await sharp(bytes, { limitInputPixels: 16_000_000 })
+    const encode = (size: number) => sharp(bytes, { limitInputPixels: 16_000_000 })
       .timeout({ seconds: 5 })
       .rotate()
-      .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
+      .resize(size, size, { fit: "inside", withoutEnlargement: true })
       .webp({ quality: 90 })
       .toBuffer();
+    image = await encode(1600);
+    // Re-encoding can grow a near-limit upload, especially with transparency.
+    if (image.length > maxScreenshotBytes) image = await encode(800);
   } catch {
     return Response.json({ error: "Invalid screenshot." }, { status: 415 });
   }
