@@ -7,6 +7,7 @@ import type { MovementClientMessage } from "./protocol/movement";
 import type { NamespaceClientMessage, NamespaceServerMessage } from "./protocol/namespace";
 import type { PresenceClientMessage, PresenceServerMessage } from "./protocol/presence";
 import type { ServingsClientMessage, ServingsServerMessage } from "./protocol/servings";
+import type { VoiceClientMessage, VoiceServerMessage } from "./protocol/voice";
 import type { WorldTicket } from "./protocol/world";
 
 export * from "./protocol/common";
@@ -21,6 +22,7 @@ export * from "./protocol/namespace";
 export * from "./protocol/stickers";
 export * from "./protocol/emotes";
 export * from "./protocol/follow";
+export * from "./protocol/voice";
 export * from "./protocol/world";
 
 export type ClientMessage =
@@ -32,7 +34,8 @@ export type ClientMessage =
   | ActivitiesClientMessage
   | HearthClientMessage
   | CandlesClientMessage
-  | NamespaceClientMessage;
+  | NamespaceClientMessage
+  | VoiceClientMessage;
 
 export type ServerMessage =
   | CommonServerMessage
@@ -41,4 +44,5 @@ export type ServerMessage =
   | HearthServerMessage
   | ServingsServerMessage
   | ChatServerMessage
-  | NamespaceServerMessage;
+  | NamespaceServerMessage
+  | VoiceServerMessage;

@@ -480,6 +480,21 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
+    const unsubVoiceState = subscribeMessage("voice_state", (msg) => {
+      if (msg.id === localPlayer.current.id) {
+        patchLocal({ voiceEnabled: msg.enabled, voiceSpeaking: msg.speaking });
+      } else {
+        setOthers((prev) => {
+          const peer = prev[msg.id];
+          if (!peer) return prev;
+          return {
+            ...prev,
+            [msg.id]: { ...peer, voiceEnabled: msg.enabled, voiceSpeaking: msg.speaking },
+          };
+        });
+      }
+    });
+
     return () => {
       unsubOpen();
       unsubClose();
@@ -490,6 +505,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       unsubError();
       unsubLeft();
       unsubNsState();
+      unsubVoiceState();
     };
   }, [
     roomReady,

@@ -26,6 +26,7 @@ export interface RoomContext {
   readonly players: Map<string, PlayerState>;
   readonly roomState: Map<string, Record<string, unknown>>;
   send: (conn: RoomConnection, msg: ServerMessage) => void;
+  sendTo: (id: string, msg: ServerMessage) => void;
   broadcast: (msg: ServerMessage, exclude?: string[]) => void;
   checkpoint: (id: string) => void;
   announceProfile: (conn: RoomConnection) => void;

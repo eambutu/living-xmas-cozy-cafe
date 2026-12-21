@@ -52,7 +52,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
-    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const hovered = useRef(false);
@@ -290,6 +290,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                   </div>
                 )}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
+                {voice.enabled && voice.speaking && (
+                  <span aria-label="Speaking" className="inline-block size-2 rounded-full bg-[#79ffe5] shadow-[0_0_6px_#79ffe5]" />
+                )}
                 {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
                 {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
                 {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
@@ -314,6 +317,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                   className="pointer-events-auto flex cursor-pointer items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none transition hover:border-[#fff3c8] hover:bg-[#573322] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fff4d9]"
                 >
                   <span className="max-w-[28vw] truncate">{player.name}</span>
+                  {player.voiceEnabled && player.voiceSpeaking && !voice.isPeerMuted(player.id) && (
+                    <span aria-label="Speaking" className="inline-block size-2 rounded-full bg-[#79ffe5] shadow-[0_0_6px_#79ffe5]" />
+                  )}
                   {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
                   {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
                   {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}

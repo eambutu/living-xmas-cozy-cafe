@@ -56,6 +56,12 @@ export class CozyRoomServer extends Server<Env> {
         players: this.players,
         roomState: this.roomState,
         send: (conn, msg) => conn.send(JSON.stringify(msg)),
+        sendTo: (id, msg) => {
+          const target = this.getConnection<RoomState>(id);
+          if (target && target.readyState === WebSocket.OPEN) {
+            target.send(JSON.stringify(msg));
+          }
+        },
         broadcast: (msg, exclude) => this.broadcastMessage(msg, exclude),
         checkpoint: (id) => this.checkpoint(id),
         announceProfile: (conn) => this.announceProfile(conn),

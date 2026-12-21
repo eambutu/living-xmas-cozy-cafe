@@ -9,6 +9,7 @@ import { hudPill, hudPillAction } from "./hudStyles";
 import { useRoomTransport } from "./transport/RoomTransportContext";
 import { useDirectoryStore, type DirectoryContextValue } from "./features/directory/DirectoryProvider";
 import { useFollow } from "./features/follow/FollowProvider";
+import { useWorldContext } from "./WorldProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import { usePresence } from "./features/presence/PresenceProvider";
 
@@ -88,6 +89,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
   const { roomSlug, rooms, connected } = useRoomTransport();
   const { locateGuest } = useMovement();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
+  const { voice } = useWorldContext();
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const peer = directory.guests.find((guest) => guest.id === thread);
@@ -203,6 +205,14 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                             close();
                             locateGuest(guest);
                           }}>Locate</button>
+                          <button
+                            type="button"
+                            className={voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}
+                            aria-pressed={voice.isPeerMuted(guest.playerId)}
+                            onClick={() => voice.toggleMutePeer(guest.playerId)}
+                          >
+                            {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
+                          </button>
                           {online && guest.away && <TapButton guest={guest} directory={directory} />}
                         </div>
                       )}

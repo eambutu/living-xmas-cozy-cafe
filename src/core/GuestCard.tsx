@@ -10,6 +10,7 @@ import { useDirectoryStore } from "./features/directory/DirectoryProvider";
 import { useFollow } from "./features/follow/FollowProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import { usePresence } from "./features/presence/PresenceProvider";
+import { useWorldContext } from "./WorldProvider";
 
 export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void }) {
   const { selectedGuestId, setSelectedGuestId, directory } = useDirectoryStore();
@@ -17,6 +18,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const { roomSlug, rooms } = useRoomTransport();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
   const { locateGuest } = useMovement();
+  const { voice } = useWorldContext();
   const card = useRef<HTMLElement>(null);
 
   const online = !!directory.selfId;
@@ -140,6 +142,16 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
             onClick={() => locateGuest(guest)}
           >
             Walk to
+          </button>
+        </div>
+        <div className="mt-2">
+          <button
+            type="button"
+            className={`w-full ${voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}`}
+            aria-pressed={voice.isPeerMuted(guest.playerId)}
+            onClick={() => voice.toggleMutePeer(guest.playerId)}
+          >
+            {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
           </button>
         </div>
         {online && guest.away && (

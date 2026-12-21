@@ -8,6 +8,7 @@ import { createMovementHandler } from "./movement";
 import { createNamespaceHandler } from "./namespace";
 import { createPresenceHandler } from "./presence";
 import { createServingsHandler } from "./servings";
+import { createVoiceHandler } from "./voice";
 
 export function createRoomDispatcher() {
   const servings = createServingsHandler();
@@ -28,5 +29,6 @@ export function createRoomDispatcher() {
     createHearthHandler(),
     candles,
     namespace,
+    createVoiceHandler(),
   ]);
 }

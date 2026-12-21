@@ -42,6 +42,8 @@ export interface PlayerState extends Partial<HeadLook> {
   activity?: Activity | null;
   portionsLeft?: number;
   order?: Order | null;
+  voiceEnabled?: boolean;
+  voiceSpeaking?: boolean;
 }
 
 export type PresenceClientMessage =

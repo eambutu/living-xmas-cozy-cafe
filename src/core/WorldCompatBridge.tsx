@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import type {
   Activity,
   Gait,
   PlayerState,
   ProfilePatch,
+  ServerMessage,
   Vec3,
   WorldGuest,
 } from "../../party/protocol";
+import { useProximityVoice, type ProximityVoiceState } from "./voice/useProximityVoice";
 import type { StickerId } from "../../party/stickers";
 import type {
   Consumable,
@@ -66,6 +68,7 @@ export interface WorldContextValue {
   nowTick: number;
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
+  voice: ProximityVoiceState;
   notifications: ReturnType<typeof useBrowserNotifications>["notifications"];
   playSfx: (sound: CozySound) => void;
   stopEmoteSound: (senderId: string) => void;
@@ -143,6 +146,23 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
   const follow = useFollow();
   const interactions = useInteractions();
 
+  const subscribeVoiceSignal = useCallback(
+    (handler: (from: string, signal: Extract<ServerMessage, { type: "voice_signal" }>["signal"]) => void) =>
+      transport.subscribeMessage("voice_signal", (msg) => handler(msg.from, msg.signal)),
+    [transport],
+  );
+
+  const voice = useProximityVoice({
+    roomSlug: transport.activeRoom.slug,
+    selfId: presence.selfId,
+    selfPlayer: presence.selfPlayer,
+    players: presence.players,
+    connected: transport.connected,
+    globalSoundMuted: notifications.soundMuted,
+    sendMessage: transport.send,
+    subscribeSignal: subscribeVoiceSignal,
+  });
+
   const value = useMemo<WorldContextValue>(
     () => ({
       tutorial: presence.tutorial,
@@ -169,6 +189,7 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
       catClock: interactions.catClock,
       soundMuted: notifications.soundMuted,
       setSoundMuted: notifications.setSoundMuted,
+      voice,
       notifications: notifications.notifications,
       playSfx: notifications.playSfx,
       stopEmoteSound: notifications.stopEmoteSound,
@@ -239,6 +260,7 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
       movement,
       follow,
       interactions,
+      voice,
     ],
   );
 

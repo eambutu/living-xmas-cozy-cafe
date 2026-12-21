@@ -11,6 +11,7 @@ import { RecoveringServingBanner } from "../features/servings/RecoveringServingB
 import { NowPlaying } from "../features/vinyl/NowPlaying";
 import { GuestCard } from "../GuestCard";
 import { Participants } from "../Participants";
+import { VoiceControl } from "../VoiceControl";
 import { PlayerActions, WalkStick } from "../PlayerActions";
 import { StickerPicker } from "../StickerPicker";
 import { useChat } from "../features/chat/ChatProvider";
@@ -112,6 +113,7 @@ function getSlotRegistry(): HudSlotRegistry {
       "top-bar": sortSlot([
         { id: "room-menu", slot: "top-bar", order: 10, Component: RoomMenu },
         { id: "participants", slot: "top-bar", order: 20, Component: ParticipantsSlot },
+        { id: "voice", slot: "top-bar", order: 25, Component: VoiceControl },
         { id: "now-playing", slot: "top-bar", order: 30, Component: NowPlaying },
         { id: "character-picker", slot: "top-bar", order: 40, Component: CharacterPickerSlot },
       ]),
