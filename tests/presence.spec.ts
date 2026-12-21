@@ -45,12 +45,15 @@ test("autocomplete preserves handles and exact names with overlapping suggestion
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await chat.fill("@Jose");
   await expect(page.getByRole("option")).toHaveText("@Jose\u0301");
+  const tip = page.getByText("Type / for commands", { exact: true });
+  await expect(tip).toBeHidden();
   await chat.fill("@ΟΣ");
   await expect(page.getByRole("option")).toHaveText("@οσ");
   await chat.fill("Hello @@j");
   await expect(page.getByRole("option")).toHaveText("@@jun");
   await chat.press("Tab");
   await expect(chat).toHaveValue("Hello @@jun ");
+  await expect(tip).toBeVisible();
   await chat.fill("@J Lee");
   await chat.press("Home");
   await chat.press("ArrowRight");
