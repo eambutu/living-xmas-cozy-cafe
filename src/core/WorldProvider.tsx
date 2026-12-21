@@ -14,6 +14,7 @@ import { prepareActivity, sharedCounter } from "../../party/servings";
 import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
 import { guestName, HEARTBEAT_INTERVAL_MS, SOCKET_BACKOFF, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
+import type { BeachMatch } from "../../party/volleyball";
 import { HearthContext } from "@/sdk/style";
 import type {
   Activity,
@@ -982,6 +983,14 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           break;
         }
         case "ns_state_updated": {
+          // Scored bumps arrive only as accepted match updates, not free-play events.
+          if (room.slug === "beach" && msg.namespace === "beach" && msg.key === "match") {
+            const ball = (msg.value as BeachMatch | null)?.ball;
+            if (ball?.rally) {
+              eventListenersRef.current.get("beach:bump")?.forEach(fn =>
+                fn(ball, { senderId: msg.senderId, timestamp: ball.launchedAt }));
+            }
+          }
           if (msg.candleAction) candleEffect(msg.candleAction, msg.senderId);
           if (msg.namespace === room.slug && msg.key === "overheadLightsOn" &&
               msg.senderId === localPlayer.current.id) {
@@ -1110,8 +1119,9 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           sendSocket({ type: "move", position, rotationY, walking: true });
         }
         sendSocket({ type: "ns_event", namespace, event, payload });
-        // A beach hop starts on input. Its echo carries the same start time.
-        if (!emote && !(activeRoom.slug === "beach" && namespace === "beach" && event === "jump")) return;
+        // Court poses start on input. Their echoes carry the same start time.
+        const court = activeRoom.slug === "beach" && namespace === "beach" && (event === "jump" || event === "bump");
+        if (!emote && !court) return;
       }
       const listeners = eventListenersRef.current.get(`${namespace}:${event}`);
       if (listeners) {
