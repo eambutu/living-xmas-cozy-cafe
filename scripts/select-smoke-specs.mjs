@@ -33,6 +33,7 @@ export function selectSmokeSpecs({
   const selected = new Set();
   const reasons = [];
   const targets = new Set();
+  let allContent = false;
   function finish(mode, reason) {
     const specs = mode === "full" ? allSpecs : [...selected].sort();
     const shardCount = computeShardCount({
@@ -48,7 +49,7 @@ export function selectSmokeSpecs({
       totalWeight: weight(specs),
       reasons,
       reason,
-      targets: [...targets],
+      targets: allContent ? [] : [...targets],
     };
   }
   const full = (reason) => finish("full", reason);
@@ -87,6 +88,7 @@ export function selectSmokeSpecs({
         return full("Unmapped or deleted: " + file);
       }
     }
+    if (!contentMatch && specs.includes("content-slugs.spec.ts")) allContent = true;
     reasons.push(`${file} → ${specs.join(", ")}`);
     for (const name of specs) selected.add(name);
   }

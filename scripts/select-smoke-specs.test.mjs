@@ -104,6 +104,13 @@ test("content room/interactable changes select content-slugs plus specs mentioni
   assert.ok(basement.specs.includes("basement.spec.ts"));
   assert.ok(basement.specs.includes("smoke.spec.ts"));
 
+  for (const file of ["src/sdk/model.tsx", "tests/content-slugs.spec.ts"]) {
+    const mixed = selectSmokeSpecs({
+      changedFiles: [file, "src/content/rooms/basement/index.tsx"],
+    });
+    assert.deepEqual(mixed.targets, []);
+  }
+
   const newRoom = selectSmokeSpecs({
     changedFiles: ["src/content/rooms/brand-new-tea-house/index.tsx"],
   });
