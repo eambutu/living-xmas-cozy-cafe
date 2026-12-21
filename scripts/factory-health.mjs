@@ -127,7 +127,8 @@ export function detectHotspots({ now, pulls = [], config } = {}) {
     .sort((a, b) => b.touches - a.touches || a.file.localeCompare(b.file));
 
   const sampleSufficient = totalPrs >= cfg.minMergedPrs;
-  const flagged = sampleSufficient ? ranked.filter((entry) => entry.rate > cfg.threshold) : [];
+  const allFlagged = sampleSufficient ? ranked.filter((entry) => entry.rate > cfg.threshold) : [];
+  const flagged = allFlagged.slice(0, cfg.maxReportedFiles);
 
   return {
     windowDays: cfg.windowDays,
@@ -138,6 +139,7 @@ export function detectHotspots({ now, pulls = [], config } = {}) {
     windowPrs: windowPrs.length,
     missingPrFiles,
     sampleSufficient,
+    flaggedTotal: allFlagged.length,
     flagged,
     topFiles: ranked.slice(0, cfg.maxReportedFiles).map(({ file, touches, rate }) => ({
       file,

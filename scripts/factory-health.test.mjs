@@ -122,6 +122,15 @@ test("respects rolling windowDays and maxMergedPrs cap", () => {
     byCap.topFiles.some((f) => f.file === "src/legacy.ts"),
     false,
   );
+
+  // Bulk churn caps flagged list at maxReportedFiles so GitHub issue bodies never overflow 65,536 chars
+  const bulkFiles = Array.from({ length: 25 }, (_, i) => `src/bulk/file-${String(i).padStart(2, "0")}.ts`);
+  const bulkPulls = Array.from({ length: 10 }, (_, i) => mergedPr(300 + i, bulkFiles));
+  const bulkReport = health({ now, runs: [], pulls: bulkPulls });
+  assert.equal(bulkReport.hotspots.flaggedTotal, 25);
+  assert.equal(bulkReport.hotspots.flagged.length, 10);
+  assert.ok(render(bulkReport).length < 65536);
+  assert.ok(renderHotspotIssue(bulkReport).length < 65536);
 });
 
 test("renders hotspot table and JSON metrics in Factory health report and sanitizes filenames", () => {
