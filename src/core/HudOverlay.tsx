@@ -14,6 +14,7 @@ import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
 import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
+import { StickerPicker } from "./StickerPicker";
 import { PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
@@ -553,10 +554,13 @@ export function HudOverlay(props: StyleControl) {
             title={`Spatial Chat (within ${hearingRadius}m)`}
             className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
-            <EmoteBar key={activeRoom.slug} />
+            <div key={activeRoom.slug} className="flex shrink-0 items-center">
+              <EmoteBar />
+              <StickerPicker onSend={(stickerId) => sendChat({ stickerId })} />
+            </div>
             <ChatField field={chatField} value={chatInput} onChange={setChatInput} onFocus={showLatest} />
             {!chatInput && (
-              <span aria-hidden="true" className="pointer-events-none absolute left-12 text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
+              <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
                 Chat
               </span>
             )}

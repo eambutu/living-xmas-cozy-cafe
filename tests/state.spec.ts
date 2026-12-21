@@ -1,6 +1,44 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { getMemoryState, setMemoryState } from "../src/core/supabase-server";
+import { PUT } from "../src/app/api/state/[namespace]/[key]/route";
+import {
+  MAX_KEYS_PER_NAMESPACE, getMemoryState, setMemoryState,
+} from "../src/core/supabase-server";
+
+// Writes must target an installed module. Random keys keep runs independent.
+const SCRATCH = "arcade";
+
+function put(namespace: string, key: string, value: unknown, version: string | null = null) {
+  const request = new Request(`http://localhost/api/state/${namespace}/${key}`, {
+    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, version }),
+  });
+  return PUT(request, { params: Promise.resolve({ namespace, key }) });
+}
+
+test("writes stop at the per-namespace key budget but updates still succeed", async () => {
+  const now = new Date().toISOString();
+  const keys = ["last", ...Array.from({ length: MAX_KEYS_PER_NAMESPACE - 1 }, (_, i) => "k" + i)];
+  try {
+    for (const key of keys.slice(1)) expect(setMemoryState("record-player", key, 0, now)).toBe(true);
+    const last = await put("record-player", "last", 1);
+    expect(last.status).toBe(200);
+    expect((await put("record-player", "over", 1)).status).toBe(507);
+    expect(getMemoryState("record-player", "over")).toBeNull();
+    expect((await put("record-player", "last", 2, (await last.json()).version)).status).toBe(200);
+    expect((await put("world-feed", "fresh", 1)).status).toBe(200);
+  } finally {
+    // Expire these entries so the capacity test can reclaim the space.
+    const expired = new Date(0).toISOString();
+    for (const key of keys) setMemoryState("record-player", key, 0, expired);
+    setMemoryState("world-feed", "fresh", 0, expired);
+  }
+});
+
+test("state rejects writes to namespaces without an installed module", async ({ request }) => {
+  const res = await request.put("/api/state/junk-000001/k1", { data: { value: { junk: true }, version: null } });
+  expect(res.status()).toBe(404);
+  expect((await (await request.get("/api/state/junk-000001/k1")).json()).value).toBeNull();
+});
 
 test("local capacity protects live keys and reclaims expired ones", () => {
   const now = new Date().toISOString();
@@ -22,7 +60,7 @@ const viewport = { width: 840, height: 640 };
 test.use({ viewport });
 
 test("one CAS wins both concurrent creates and concurrent replacements", async ({ request }) => {
-  const url = "/api/state/cas-test/" + randomUUID();
+  const url = "/api/state/" + SCRATCH + "/" + randomUUID();
   const read = async () => (await request.get(url)).json();
   let state = await read();
   expect(state.version).toBeNull();
@@ -40,14 +78,14 @@ test("one CAS wins both concurrent creates and concurrent replacements", async (
 });
 
 test("state rejects malformed, unversioned, invalid ink and oversized writes", async ({ request }) => {
-  const url = "/api/state/cas-test/" + randomUUID();
+  const url = "/api/state/" + SCRATCH + "/" + randomUUID();
   const headers = { "content-type": "application/json" };
   for (const data of ["null", "[]", "{", "42", '{"version":false,"value":1}']) {
     expect((await request.put(url, { data, headers })).status()).toBe(400);
   }
   expect((await request.put(url, { data: { value: 1 } })).status()).toBe(428);
   expect((await request.put(url, { data: { value: "茶".repeat(5500), version: null } })).status()).toBe(413);
-  expect((await request.get("/api/state/cas-test/" + "x".repeat(65))).status()).toBe(400);
+  expect((await request.get("/api/state/" + SCRATCH + "/" + "x".repeat(65))).status()).toBe(400);
   const entries = [{
     id: "a", name: "Pip", message: "Hi", timestamp: 1,
     strokes: [{ color: 0, size: 1, points: Array(770).fill(1) }],
@@ -102,8 +140,10 @@ test("the guestbook only accepts one new page on top of the stored book", async 
 });
 
 test("shared counters only advance by one from the stored count", async ({ request }) => {
-  const { version } = await (await request.get("/api/state/constructor/stats")).json();
-  const plain = await request.put("/api/state/constructor/stats", { data: { value: "any", version } });
+  const proto = await request.put("/api/state/constructor/stats", { data: { value: "any", version: null } });
+  expect(proto.status()).toBe(404);
+  const { version } = await (await request.get(`/api/state/${SCRATCH}/stats`)).json();
+  const plain = await request.put(`/api/state/${SCRATCH}/stats`, { data: { value: "any", version } });
   expect(plain.status()).toBe(200);
   for (const [namespace, field] of [["cafe-cat", "totalPets"], ["bar-counter", "totalServed"]]) {
     const url = `/api/state/${namespace}/stats`;
@@ -136,7 +176,7 @@ async function openBook(page: Page, url: string, note: string, failFirst = false
 
 test("two guests signing the same empty book retain both entries", async ({ page, browser, baseURL, request }) => {
   test.setTimeout(90_000);
-  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const url = new URL("/api/state/" + SCRATCH + "/" + randomUUID(), baseURL).href;
   const second = await browser.newPage({ viewport });
   try {
     const buttons = await Promise.all([
@@ -152,7 +192,7 @@ test("two guests signing the same empty book retain both entries", async ({ page
 });
 
 test("a conflicting signature by the same guest cannot replay a duplicate note", async ({ page, baseURL, request }) => {
-  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const url = new URL("/api/state/" + SCRATCH + "/" + randomUUID(), baseURL).href;
   const sign = await openBook(page, url, "From Maple");
   await page.route("**/api/state/guestbook/entries", async route => {
     const { value } = route.request().postDataJSON();
@@ -168,7 +208,7 @@ test("a conflicting signature by the same guest cannot replay a duplicate note",
 });
 
 test("a failed first signature keeps the draft and retries exactly once", async ({ page, baseURL, request }) => {
-  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const url = new URL("/api/state/" + SCRATCH + "/" + randomUUID(), baseURL).href;
   const sign = await openBook(page, url, "Still here", true);
   await sign.click();
   await expect(page.getByRole("alert").filter({ hasText: "draft" })).toBeVisible();
@@ -216,7 +256,7 @@ test("remote pets during a slow load share one trailing refresh", async ({ page 
 
 test("concurrent pets replay increments against the winning version", async ({ page, browser, baseURL, request }) => {
   test.setTimeout(90_000);
-  const url = new URL("/api/state/cas-test/" + randomUUID(), baseURL).href;
+  const url = new URL("/api/state/" + SCRATCH + "/" + randomUUID(), baseURL).href;
   const second = await browser.newPage({ viewport });
   try {
     const buttons = await Promise.all([page, second].map(async guest => {

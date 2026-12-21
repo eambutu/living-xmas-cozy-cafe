@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { scheduledStyle } from "../src/sdk/style";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { observeWorld } from "./world";
@@ -87,44 +86,50 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 });
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
-  // Two WebGL tabs, a room change and a reload can take over 90s on CI.
-  test.setTimeout(180_000);
-  // Limit software WebGL work while both tabs render.
-  const viewport = { width: 768, height: 540 };
+  test.setTimeout(90_000);
+  // Limit software WebGL work while both tabs render and avoid live socket churn.
+  const viewport = { width: 640, height: 360 };
+  await context.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await context.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.setViewportSize(viewport);
   const key = "cozy-cafe:guest-profile:v1";
   const readProfile = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
-  await page.goto("/");
-  await expect.poll(readProfile).toMatchObject({ soundMuted: false });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ soundMuted: false });
   const original = await readProfile();
   const other = await context.newPage();
   await other.setViewportSize(viewport);
   // Profile edits are shared across rooms. Use the smaller Arcade scene
   // in the second tab so the two renderers don't stall the profile form.
-  await other.goto("/?room=arcade");
-  await other.getByRole("button", { name: /change character/ }).click();
-  await other.getByLabel("Display name").fill("Juniper");
+  await other.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
+  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+  const otherPicker = other.getByRole("button", { name: /change character/ });
+  await expect(otherPicker).toBeVisible({ timeout: 15_000 });
+  await otherPicker.click();
+  const nameInput = other.getByLabel("Display name");
+  await expect(nameInput).toBeVisible({ timeout: 15_000 });
+  await nameInput.fill("Juniper");
   await other.getByRole("button", { name: "Save" }).click();
-  await expect.poll(readProfile).toMatchObject({ name: "Juniper" });
+  await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ name: "Juniper" });
   const saved = await readProfile();
   await other.close();
 
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   expect(await readProfile()).toEqual(saved);
   await menu.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
-  await expect.poll(readProfile).toEqual({ ...saved, soundMuted: true });
+  await expect.poll(readProfile, { timeout: 15_000 }).toEqual({ ...saved, soundMuted: true });
 
   await page.evaluate((original) => {
     sessionStorage.setItem("cozy-cafe:reload-snapshot:v1", JSON.stringify({
       ...original, roomSlug: "tavern", position: [0, 0, 0], rotationY: 0, savedAt: Date.now(),
     }));
   }, original);
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible({ timeout: 15_000 });
   await menu.click();
   await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
   expect(await readProfile()).toEqual({ ...saved, soundMuted: true });

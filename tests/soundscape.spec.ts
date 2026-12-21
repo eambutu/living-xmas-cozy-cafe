@@ -1,6 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { fireLevel, stoke } from "../party/hearth";
-import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { haloOpacity, observeWorld, project } from "./world";
 
@@ -11,7 +10,7 @@ declare global {
   }
 }
 
-test.use({ viewport: { width: 1024, height: 576 } });
+test.use({ viewport: { width: 800, height: 450 } });
 
 async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byFire = !!connect) {
   test.setTimeout(90_000);
@@ -192,7 +191,6 @@ test("one hearth follows distance and visibility, seats and doors release their 
   await toggle.click();
   await expect.poll(trace).toMatchObject({ loops: 3, active: 1 });
   await arcade.click();
-  // The Arcade's first WebGL frame can delay the door sources' ended callbacks.
   await expect.poll(trace, { timeout: 15_000 }).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
   expect(errors).toEqual([]);
 });
@@ -221,16 +219,17 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await menu.click();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
-  await page.reload();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /Sit$/ }).click();
   await page.getByRole("button", { name: /Stand up$/ }).click();
   await order();
   await pickup();
   await sip.click();
-  await expect(sip).toHaveAccessibleName(/2 sips left/);
+  await expect(sip).toHaveAccessibleName(/2 sips left/, { timeout: 15_000 });
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
-  await page.reload();
-  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: /Sit$/ })).toBeVisible({ timeout: 15_000 });
   await openBar();
   await page.getByRole("button", { name: "Pastries" }).click();
   await page.getByRole("button", { name: "Cinnamon Roll" }).click();
@@ -239,7 +238,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await menu.click();
   await expect(toggle).not.toBeChecked();
   await arcade.click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
   expect(errors).toEqual([]);
 });

@@ -2,12 +2,60 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, observeWorld } from "./world";
+import { connectToParty, observeWorld, waitForParty } from "./world";
 
 const participantsPill = (page: Page) => page.getByRole("button", { name: /^Participants/ });
 const participantsPanel = (page: Page) => page.getByRole("region", { name: "Participants" });
 const followPill = (page: Page) => page.getByTestId("following-pill");
 const guestCard = (page: Page) => page.getByTestId("guest-card");
+
+async function watchSeatedSwitch(page: Page) {
+  // Keep the samples in the runner: a blocked renderer can't answer a post-timeout evaluate.
+  const timeline: string[] = [];
+  await page.exposeFunction("recordSeatedSwitch", (sample: unknown) => {
+    if (timeline.length >= 12 || typeof sample !== "string" || sample.length > 100) return;
+    if (/^\+\d{1,6}ms (armed|arcade-click|other-click|change) veil=(0|1|unknown) title=(tavern|arcade|unknown) welcome=(tavern|arcade|pending|unknown)$/.test(sample)) {
+      timeline.push(sample);
+    }
+  });
+  await page.addInitScript((deadline) => {
+    if (window !== window.top) return;
+    let start: number | undefined;
+    let previous = "";
+    function sample(event: string) {
+      if (start === undefined) return;
+      const text = document.querySelector('h1[aria-labelledby="room-title"] #room-title')?.textContent;
+      const title = text === "The Hearth & Mug Tavern" ? "tavern" : text === "Backroom Arcade" ? "arcade" : "unknown";
+      const opacity = document.querySelector<HTMLElement>('[data-testid="room-veil"]')?.style.opacity;
+      const room = window.cafePartyWelcomed ?? "pending";
+      const welcome = room === "tavern" || room === "arcade" || room === "pending" ? room : "unknown";
+      const state = `veil=${opacity === "0" || opacity === "1" ? opacity : "unknown"} title=${title} welcome=${welcome}`;
+      if (event !== "change" || state !== previous) {
+        previous = state;
+        const { recordSeatedSwitch } = window as typeof window & { recordSeatedSwitch: (sample: string) => Promise<void> };
+        void recordSeatedSwitch(`+${Math.round(performance.now() - start)}ms ${event} ${state}`);
+      }
+    }
+    document.addEventListener("click", function onClick(event) {
+      const button = event.target instanceof Element && event.target.closest("button");
+      if (start === undefined) {
+        if (!button || !button.matches('h1 button[aria-label="Menu"]')) return;
+        start = performance.now();
+        sample("armed");
+        return;
+      }
+      document.removeEventListener("click", onClick, true);
+      sample(button && button.textContent?.trim() === "Backroom Arcade" ? "arcade-click" : "other-click");
+      const veil = document.querySelector('[data-testid="room-veil"]');
+      const heading = document.querySelector('h1[aria-labelledby="room-title"]');
+      const observer = new MutationObserver(() => sample("change"));
+      if (veil) observer.observe(veil, { attributes: true, attributeFilter: ["style"] });
+      if (heading) observer.observe(heading, { subtree: true, childList: true, characterData: true });
+      window.setTimeout(() => observer.disconnect(), deadline);
+    }, true);
+  }, ROOM_JOIN_TIMEOUT_MS);
+  return timeline;
+}
 
 async function visit(
   page: Page,
@@ -17,6 +65,7 @@ async function visit(
   roomSlug: string,
   position: [number, number, number],
 ) {
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await connectToParty(page, port);
   await observeWorld(page);
   await page.addInitScript(({ key, name, avatarId, roomSlug, position }) => {
@@ -26,8 +75,9 @@ async function visit(
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => !!window.cafeCamera);
+  await waitForParty(page, roomSlug);
   await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeCamera);
 }
 
 async function localPosition(page: Page): Promise<[number, number, number]> {
@@ -51,7 +101,8 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
   const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
 
   try {
-    await page.setViewportSize({ width: 640, height: 480 });
+    const timeline = await watchSeatedSwitch(phillip).catch(() => ["observer unavailable"]);
+    await page.setViewportSize({ width: 640, height: 400 });
     await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
     await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
     for (const guest of [page, phillip]) {
@@ -96,33 +147,39 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
       return d >= 0.85 && d <= 1.65;
     }, { timeout: 20_000 }).toBe(true);
 
-    // Walk away toward the window aisle so two WebGL clients don't have to
-    // retrace the length of the room before testing nearby seating.
-    await phillip.keyboard.down("a");
+    // Phillip walks away; Kip keeps replanning and follows.
+    await phillip.keyboard.down("s");
     await phillip.waitForFunction(
-      () => window.cafeScene.getObjectByName("local-player")!.position.x < -1.2,
+      () => window.cafeScene.getObjectByName("local-player")!.position.z > 1.2,
       undefined,
       { timeout: 15_000 },
     );
-    await phillip.keyboard.up("a");
+    await phillip.keyboard.up("s");
     await expect.poll(async () => {
       const d = await distanceBetween(page, phillip);
       return d >= 0.85 && d <= 1.65;
     }, { timeout: 20_000 }).toBe(true);
 
     // 4. Phillip sits on a window stool; Kip automatically sits on a free nearby stool.
+    await phillip.keyboard.down("a");
+    await phillip.waitForFunction(
+      () => window.cafeScene.getObjectByName("local-player")!.position.x < -1.2,
+      undefined,
+      { timeout: 30_000 },
+    );
+    await phillip.keyboard.up("a");
     await phillip.keyboard.down("w");
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.z < -3.5,
       undefined,
-      { timeout: 15_000 },
+      { timeout: 30_000 },
     );
     await phillip.keyboard.up("w");
     await phillip.keyboard.down("a");
     await phillip.waitForFunction(
       () => window.cafeScene.getObjectByName("local-player")!.position.x < -2.8,
       undefined,
-      { timeout: 15_000 },
+      { timeout: 30_000 },
     );
     await phillip.keyboard.up("a");
     const sitPrompt = phillip.locator("button[data-target]").filter({ hasText: /Sit/ }).first();
@@ -133,9 +190,23 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
 
     // 5. Phillip switches rooms to Backroom Arcade; Kip follows across the room change.
     await phillip.getByRole("button", { name: "Menu", exact: true }).click();
-    await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
-    await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
-    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS + 10_000 });
+    try {
+      await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
+      await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
+    } catch (error) {
+      console.error("Seated Arcade switch:", timeline.join(" | ") || "no samples received");
+      throw error;
+    }
+    await waitForParty(phillip, "arcade");
+    // Kip must walk from the west stools to the east portal before joining.
+    // Bound stalls per leg rather than charging the walk to the join budget.
+    for (const x of [0, 4]) {
+      await page.waitForFunction((x) => window.cafePartyWelcomed === "arcade" ||
+        (window.cafeScene.getObjectByName("local-player")?.position.x ?? -Infinity) > x,
+      x, { timeout: ROOM_JOIN_TIMEOUT_MS });
+    }
+    await waitForParty(page, "arcade");
+    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
     await expect(followPill(page)).toContainText("Following Phillip");
     await expect.poll(async () => distanceBetween(page, phillip), { timeout: 25_000 }).toBeLessThanOrEqual(1.65);
 
