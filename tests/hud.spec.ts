@@ -129,6 +129,7 @@ test("changing rooms and editing one preference preserve another tab's changes",
 
 async function checkSharedProfile(page: Page, port: number) {
   await connectToParty(page, port);
+  await observeWorld(page);
   // Limit software WebGL work while both tabs render.
   const viewport = { width: 768, height: 540 };
   await page.setViewportSize(viewport);
@@ -139,6 +140,7 @@ async function checkSharedProfile(page: Page, port: number) {
   const original = await readProfile();
   // Let the tavern paint before starting the second WebGL context.
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 30_000 });
+  await page.waitForFunction(() => !!window.cafeCamera);
   const other = await page.context().newPage();
   await connectToParty(other, port);
   await other.setViewportSize(viewport);
