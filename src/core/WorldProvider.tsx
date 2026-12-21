@@ -183,6 +183,7 @@ export interface WorldContextValue {
   taste: (item: Consumable) => void;
   tasting: boolean;
   canCollect: boolean;
+  canServeClosedBar: boolean;
   collectOrder: () => void;
   updateProfile: (patch: ProfilePatch) => void;
   sendChat: (message: string | { stickerId: StickerId }) => void;
@@ -1180,8 +1181,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     ? closedMenu
     : roomInteractables.find(item => item.slug === order?.source);
   const claim = roomState[sharedCounter]?.bartender as { playerId: string } | null | undefined;
-  const bartender = claim && others[claim.playerId];
+  const bartender = claim && players[claim.playerId];
   const staffed = !!bartender && !bartender.away;
+  const canServeClosedBar = connected && barDisabled && activeRoom.slug === "tavern" &&
+    staffed && bartender.id === selfId;
   useEffect(() => {
     if (!order || !disabledSlugs.has(order.source)) return;
     if (!closedBar) {
@@ -1377,6 +1380,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     taste,
     tasting,
     canCollect,
+    canServeClosedBar,
     collectOrder,
     updateProfile,
     sendChat,

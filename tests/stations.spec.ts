@@ -253,6 +253,71 @@ test("a full tray replenishes its next free spot with a departing guest's ticket
   expect(result.settings["tray-left"]?.id).toBe("tray-left");
 });
 
+test("only the on-duty barista serves an accepted ticket while the counter stays closed", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const barista = await context.newPage();
+  const order: Order = { id: "accepted", source: "bar-counter", item: "Hot Cocoa", phase: "queued" };
+  const maple: PlayerState = {
+    id: "maple", name: "Maple", color: "#387779", hatColor: "#97435a", role: null,
+    position: [3.43, 0, -4.99], rotationY: 0, heldItem: null, joinedAt: 0, order,
+  };
+  const jun = { ...maple, id: "jun", name: "Jun", role: "bartender", order: null };
+  const sockets: WebSocketRoute[] = [];
+  const actions: ClientMessage[] = [];
+  let closed = false;
+  await context.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: closed ? [order.source] : [] } }));
+  for (const [client, self] of [[page, maple], [barista, jun]] as const) {
+    await visit(client, self.position, socket => {
+      sockets.push(socket);
+      socket.onMessage(raw => {
+        const message = JSON.parse(String(raw)) as ClientMessage;
+        if (message.type === "join") {
+          socket.send(JSON.stringify({
+            type: "welcome", selfId: self.id, players: { maple, jun },
+            roomState: { "bar-counter": { bartender: { playerId: jun.id, playerName: jun.name } } },
+            recentChat: [], settings: initialSettings(),
+          }));
+        } else if (message.type === "take_order") {
+          expect(self.id).toBe(maple.id);
+          expect(message).toMatchObject({ owner: maple.id, id: order.id });
+          socket.send(JSON.stringify({
+            type: "serving_changed", guestId: maple.id, collected: { owner: maple.id, id: order.id },
+            heldItem: order.item, portionsLeft: 1, settings: initialSettings(),
+          }));
+        } else if (message.type === "ns_event" || message.type === "update_profile" || message.type === "ns_state_set") {
+          actions.push(message);
+        }
+      });
+    });
+    await client.waitForFunction(() => !!window.cafeScene.getObjectByName("espresso-machine"));
+  }
+  closed = true;
+  for (const client of [page, barista]) {
+    await client.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await client.waitForFunction(() => !window.cafeScene.getObjectByName("espresso-machine"));
+    await client.keyboard.press("b");
+    await expect(client.getByRole("dialog", { name: "Winter menu" })).toBeHidden();
+  }
+  const serve = { name: "Serve Hot Cocoa for Maple" };
+  await expect(page.getByRole("button", serve)).toHaveCount(0);
+  await barista.getByRole("button", serve).click();
+  await expect.poll(() => actions).toContainEqual({
+    type: "ns_event", namespace: order.source, event: "order_served",
+    payload: { guestId: maple.id, orderId: order.id, item: order.item },
+  });
+  for (const phase of ["preparing", "ready"]) {
+    for (const socket of sockets) {
+      socket.send(JSON.stringify({ type: "player_updated", player: { ...maple, order: { ...order, phase } } }));
+    }
+    await expect(barista.getByRole("button", serve)).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
+  await page.getByRole("button", { name: /^Sip Hot Cocoa/ }).click();
+  await expect.poll(() => actions).toContainEqual(expect.objectContaining({ heldItem: null }));
+  expect(actions).not.toContainEqual(expect.objectContaining({ order: expect.anything() }));
+  expect(actions).not.toContainEqual(expect.objectContaining({ type: "ns_state_set", key: "bartender" }));
+});
+
 for (const direct of [true, false]) {
   test(direct ? "direct drinks wait for confirmation and ignore older preparation during a sip"
     : "a closed counter still honors an accepted pickup", async ({ page }) => {

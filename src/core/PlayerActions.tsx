@@ -121,6 +121,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
     selfPlayer, toggleActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
     heldConsumable: item, taste, tasting, canCollect, collectOrder, disabledSlugs,
+    canServeClosedBar, players, emitNamespaceEvent,
   } = useWorldContext();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
@@ -128,6 +129,11 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   const blocked = workspaceFull && !selfPlayer.activity;
   const closedBar = disabledSlugs.has(sharedCounter);
   const pickup = closedBar && canCollect && selfPlayer.order?.source === sharedCounter;
+  // Offer one accepted ticket at a time without mounting the disabled menu.
+  const guest = canServeClosedBar ? Object.values(players).find(({ order }) =>
+    order?.source === sharedCounter && order.phase === "queued" && !order.direct
+  ) : undefined;
+  const ticket = guest?.order;
   const remaining = item ? selfPlayer.portionsLeft ?? item.portions : 0;
   const sip = item?.kind === "drink";
   const portion = sip ? "sip" : "bite";
@@ -186,7 +192,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter && !pickup) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket) return null;
   return (
     <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end">
       {seatId && (
@@ -203,6 +209,17 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       {lighter && (
         <button type="button" className={actionStyle} onClick={() => interact(lighter)}>
           Put down lighter
+        </button>
+      )}
+      {guest && ticket && (
+        <button
+          type="button"
+          className={actionStyle}
+          onClick={() => emitNamespaceEvent(sharedCounter, "order_served", {
+            guestId: guest.id, orderId: ticket.id, item: ticket.item,
+          })}
+        >
+          Serve {ticket.item} for {guest.name}
         </button>
       )}
       {pickup && (

@@ -230,6 +230,10 @@ test("the room owns the barista claim", async () => {
     await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("queued");
     late.send({ type: "update_profile", order: { id: "t2", source: "bar-counter", item: "Espresso", phase: "preparing" } });
     jun.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
+    // Wait for the room to process Jun's attempt before Pip can mask a bad authorization.
+    jun.send({ type: "ns_event", namespace: "bar-counter", event: "probe", payload: null });
+    await expect.poll(() => front.frames.some(frame => frame.type === "ns_event" && frame.event === "probe")).toBe(true);
+    expect(latest(front.frames, late.id)?.order?.phase).toBe("queued");
     pip.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
     await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("preparing");
     const updates = front.frames.filter((frame) => frame.type === "player_updated" && frame.player.id === late.id);
