@@ -3,7 +3,7 @@
 import { Html } from "@react-three/drei";
 import { useMemo, useRef, useState } from "react";
 import {
-  courtSide, serverId, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
+  courtSide, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
   plushieName, type BeachMatch, type CourtSide, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
@@ -32,6 +32,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
   match: BeachMatch | null; rally: number; canHit: boolean; onAction?: (action: string) => void;
 }) {
   const scopeRef = useRef<HTMLDivElement>(null);
+  const tips = useCourtTips();
   const { players, selfId, selfPlayer, connected } = useWorld();
   const emit = useEmitRoomEvent("beach");
   const { playSoftChime } = useCozySfx();
@@ -105,6 +106,14 @@ export function CourtPill({ match, rally, canHit, onAction }: {
                 <div>{sides[team]} · {active ? "Move to your side" : `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}`}</div>
               )}
             </div>
+            {onAction && !active && (
+              <button className={button + " text-[#ffe0a7] [@media(max-height:500px)]:hidden"}
+                aria-expanded={tips.visible} aria-controls="volleyball-tips"
+                aria-label={tips.visible ? "Hide volleyball tips" : "Show volleyball tips"}
+                onClick={tips.toggle}>
+                Tips {tips.visible ? "−" : "+"}
+              </button>
+            )}
             {team && !active && connected && (
               <button className={button + " bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0]"}
                 disabled={!standing} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
@@ -121,7 +130,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
               setPanel(panel === "records" ? null : "records");
             }}>Records</button>
           </div>
-          {onAction && <CourtControls scopeRef={scopeRef} scored={!!active} canHit={canHit} onAction={onAction} />}
+          {onAction && <CourtControls scopeRef={scopeRef} scored={!!active} showTips={tips.visible} canHit={canHit} onAction={onAction} />}
           {match?.winner && <Confetti />}
         </div>
         {panel === "join" && !team && !active && (

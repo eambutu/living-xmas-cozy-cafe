@@ -241,6 +241,35 @@ async function enter(page: Page, x: number, z: number) {
   await page.waitForFunction(() => !!window.cafeScene);
 }
 
+test("volleyball tips collapse locally without hiding the controls", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
+  await enter(page, -1.8, -2);
+  const dock = page.getByRole("region", { name: "Beach volleyball" });
+  const tips = dock.locator("#volleyball-tips");
+  const toggle = dock.getByRole("button", { name: /volleyball tips/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(tips).toBeVisible();
+  const expanded = (await dock.boundingBox())!;
+  await toggle.tap();
+  await expect(tips).toBeHidden();
+  expect((await dock.boundingBox())!.height).toBeLessThan(expanded.height);
+  await expect(dock.getByRole("group", { name: "Volleyball controls" }).getByRole("button")).toHaveCount(6);
+  await page.screenshot({ path: "smoke-screenshots/volleyball-compact.png" });
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(tips).toBeHidden();
+  await dock.getByRole("button", { name: "Bump / dive · H" }).tap();
+  await expect(dock).toContainText("Rally 1");
+  await page.setViewportSize({ width: 1152, height: 600 });
+  await toggle.press("Enter");
+  await expect(tips).toBeVisible();
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(tips).toBeVisible();
+  await page.screenshot({ path: "smoke-screenshots/volleyball-tips.png" });
+});
+
 test("short phones keep court actions clear of the walk zone", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
   await enter(page, -1.8, -2);
