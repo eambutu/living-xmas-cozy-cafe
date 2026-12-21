@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
   areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, paint, repoUrl, usePainting, useWorldFeed, useCozySfx,
   useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
-import { factory, feedSource, pullStage, stages, type Feed, type Stage } from "./factory";
+import {
+  factory, feedSource, filterLanes, matchesMissingIssue, matchesSearch, pullStage, searchTokens, stages,
+  type Feed, type Stage,
+} from "./factory";
 import "./board.css";
 
 // Share the guest's view between the DOM and Fiber roots.
@@ -100,9 +103,48 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(feed, mine ? "My Tasks" : tab, saved);
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const latest = feed.pulls[0];
-  const shown = focus ? [focus] : stages;
-  const closed = feed.issues.filter(item => item.state === "closed" && (!area || item.area === area));
+  const shown: readonly Stage[] = focus ? [focus] : stages;
+  const hasQuery = searchTokens(query).length > 0;
+  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls });
+  const closed = feed.issues.filter(item =>
+    item.state === "closed"
+    && (!area || item.area === area)
+    && matchesSearch(item, query, linkedPulls),
+  );
+  const filteredMissing = missing.filter(id => matchesMissingIssue(id, query));
+  const shownOpenCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
+  const shownClosedCount = !mine && tab === "Roadmap" && !focus ? closed.length : 0;
+  const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
+  const totalVisible = shownOpenCount + shownClosedCount + shownMissingCount;
+  const totalAcrossStages = stages.reduce((sum, stage) => sum + filteredLanes[stage].length, 0)
+    + (!mine && tab === "Roadmap" ? closed.length : 0)
+    + (mine ? filteredMissing.length : 0);
+  function clearSearch() {
+    setQuery("");
+    searchRef.current?.focus();
+  }
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      const dialog = searchRef.current?.closest('[role="dialog"]');
+      const target = event.target;
+      if (target instanceof Element && !dialog?.contains(target) && target.tagName !== "BODY" && target !== document.documentElement) return;
+      if (event.isComposing && target === searchRef.current) {
+        event.stopPropagation();
+        return;
+      }
+      if (!query) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery("");
+      searchRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [query]);
   function ticket(item: Change | RoadmapItem) {
     return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} sampleIssues={feed.sampleIssues} />;
   }
@@ -126,31 +168,39 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           Propose an Idea ↗
         </a>
       </div>
+      <div className="factory-search menu-bar" role="search">
+        <input
+          ref={searchRef}
+          type="search"
+          aria-label="Search factory tasks"
+          placeholder="Search tasks, #number, area, or author…"
+          value={query}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          onChange={event => setQuery(event.target.value)}
+        />
+        {query && (
+          <button type="button" className="menu-key" onClick={clearSearch}>Clear</button>
+        )}
+      </div>
+      <p className="factory-search-status menu-note" role="status" aria-live="polite">
+        {hasQuery
+          ? (focus && totalAcrossStages !== totalVisible
+            ? `${totalVisible} in ${focus} · ${totalAcrossStages} total`
+            : `${totalVisible} matching ${totalVisible === 1 ? "task" : "tasks"}`)
+          : ""}
+      </p>
       <div className="factory-stages" role="group" aria-label="Factory pipeline">
         {stages.map(stage => (
           <button key={stage} data-stage={stage} aria-pressed={focus === stage} onClick={() => {
             setFocus(focus === stage ? undefined : stage);
           }}>
-            <b>{lanes[stage].length}</b>
+            <b>{filteredLanes[stage].length}</b>
             <span>{stage}</span>
           </button>
         ))}
       </div>
-      {mine && !saved.length && (
-        <p className="menu-aside mt-4">No bookmarks yet. Send /triage &lt;idea&gt; in chat or use the Basement Idea Drop.</p>
-      )}
-      {mine && !focus && !!missing.length && (
-        <>
-          <MenuRule>Status unknown · not in the current feed</MenuRule>
-          <div className="factory-cards">
-            {missing.map(id => (
-              <article key={id} className="factory-ticket">
-                <a href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">Issue #{id} ↗</a>
-              </article>
-            ))}
-          </div>
-        </>
-      )}
       {!mine && tab === "Roadmap" && (
         <div className="factory-areas" role="group" aria-label="Filter roadmap by area">
           {areas.filter(name => feed.issues.some(item => item.area === name)).map(name => (
@@ -160,25 +210,51 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           ))}
         </div>
       )}
-      <div className="factory-lanes">
-        {shown.map(stage => {
-          const items = lanes[stage].filter(item => !area || ("area" in item && item.area === area));
-          if (mine && !focus && !items.length) return null;
-          return (
-            <section key={stage} data-stage={stage} data-empty={!items.length}>
-              <h3>{stage}</h3>
-              <p className="menu-note">{mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}</p>
-              <div className="factory-cards">
-                {items.length ? items.map(ticket) : <p className="menu-aside">No tasks here</p>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      {!mine && tab === "Roadmap" && !focus && !!closed.length && (
+      {hasQuery && totalVisible === 0 ? (
+        <div className="factory-empty">
+          <p className="menu-aside">No matching tasks</p>
+          <button type="button" className="menu-key" onClick={clearSearch}>Clear search</button>
+        </div>
+      ) : (
         <>
-          <MenuRule>Completed issues</MenuRule>
-          <div className="factory-cards">{closed.map(ticket)}</div>
+          {mine && !saved.length && (
+            <p className="menu-aside mt-4">No bookmarks yet. Send /triage &lt;idea&gt; in chat or use the Basement Idea Drop.</p>
+          )}
+          {mine && !focus && !!filteredMissing.length && (
+            <>
+              <MenuRule>Status unknown · not in the current feed</MenuRule>
+              <div className="factory-cards">
+                {filteredMissing.map(id => (
+                  <article key={id} className="factory-ticket">
+                    <a href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">Issue #{id} ↗</a>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+          {(!hasQuery || shownOpenCount > 0) && (
+            <div className="factory-lanes">
+              {shown.map(stage => {
+                const items = filteredLanes[stage];
+                if (mine && !focus && !items.length) return null;
+                return (
+                  <section key={stage} data-stage={stage} data-empty={!items.length}>
+                    <h3>{stage}</h3>
+                    <p className="menu-note">{mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}</p>
+                    <div className="factory-cards">
+                      {items.length ? items.map(ticket) : <p className="menu-aside">No tasks here</p>}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+          {!mine && tab === "Roadmap" && !focus && !!closed.length && (
+            <>
+              <MenuRule>Completed issues</MenuRule>
+              <div className="factory-cards">{closed.map(ticket)}</div>
+            </>
+          )}
         </>
       )}
     </MenuSheet>

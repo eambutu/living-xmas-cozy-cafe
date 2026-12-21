@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
-import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
+import { PLAYER_RELAY_INTERVAL_MS, type ClientMessage, type PlayerState, type ServerMessage } from "../party/protocol";
 
 const join = (name: string): ClientMessage => ({ type: "join", name, color: "#387779", hatColor: "#97435a" });
 
@@ -51,6 +51,7 @@ test("server coalesces a flood of moves into about 20 relays per second", async 
 test("server throttles repeated joins and profile edits without losing the latest profile", async () => {
   const { send, received, updates, close } = await room("tavern");
   try {
+    const start = Date.now();
     for (let i = 0; i < 200; i++) {
       send(join("Mallory"));
       send({ type: "update_profile", name: `Mallory ${i}` });
@@ -58,7 +59,10 @@ test("server throttles repeated joins and profile edits without losing the lates
     const named = (player: PlayerState) => player.name === "Mallory 199";
     await expect.poll(() => updates().some((m) => named(m.player))).toBe(true);
     expect(received.filter((m) => m.type === "player_joined" && m.player.name === "Mallory")).toHaveLength(1);
-    expect(updates().length).toBeLessThanOrEqual(3);
+    // Hibernating sockets dispatch each frame as a separate worker event.
+    // Bound the actual relay rate, not the time needed to dispatch 400 frames.
+    const elapsed = Date.now() - start;
+    expect(updates().length).toBeLessThanOrEqual(Math.ceil(elapsed / PLAYER_RELAY_INTERVAL_MS) + 1);
   } finally {
     await close();
   }

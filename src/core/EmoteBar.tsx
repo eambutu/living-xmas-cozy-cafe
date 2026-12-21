@@ -18,7 +18,7 @@ const icons: Record<EmoteId, string> = {
 };
 
 export function EmoteBar() {
-  const { emitNamespaceEvent, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const { emitNamespaceEvent, activeInteractableSlug, activePortalPrompt, tutorial: { complete } } = useWorldContext();
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -29,8 +29,9 @@ export function EmoteBar() {
     if (now - last.current < EMOTE_COOLDOWN_MS) return;
     last.current = now;
     emitNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, id);
+    complete("greet");
     setOpen(false);
-  }, [emitNamespaceEvent]);
+  }, [emitNamespaceEvent, complete]);
 
   useEffect(() => {
     function dismiss(event: Event) {

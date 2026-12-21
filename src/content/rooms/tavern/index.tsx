@@ -22,6 +22,7 @@ function TavernRoom() {
 export default defineRoom({
   slug: "tavern",
   title: "The Hearth & Mug Tavern",
+  hint: "Settle into a chair and pick a seated activity.",
   description:
     "A warm winter hangout—order cocoa at the bar, chat nearby, or open a PR to build a new room.",
   spawnPosition: [0, 0, 0.65],

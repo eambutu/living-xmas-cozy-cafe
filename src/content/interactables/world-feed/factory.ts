@@ -82,3 +82,58 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" 
   }
   return { lanes, dependencies, linkedPulls, hasHolds, activeCount, missing: [...missing] };
 }
+
+export function searchTokens(query: string): string[] {
+  const trimmed = query.trim().toLowerCase();
+  return trimmed ? trimmed.split(/\s+/) : [];
+}
+
+export function matchesSearch(
+  item: Change | RoadmapItem,
+  query: string,
+  linkedPulls?: Map<number, Change[]>,
+): boolean {
+  const tokens = searchTokens(query);
+  if (!tokens.length) return true;
+  const parts: string[] = [
+    item.title,
+    `#${item.number}`,
+    `@${item.author}`,
+    ...item.labels,
+  ];
+  if ("area" in item) {
+    parts.push(item.area);
+    for (const pr of linkedPulls?.get(item.number) ?? []) {
+      parts.push(`#${pr.number}`, pr.title, `@${pr.author}`, ...pr.labels);
+    }
+  } else {
+    parts.push("pull request");
+    for (const id of item.linkedIssues ?? []) {
+      parts.push(`#${id}`);
+    }
+  }
+  const haystack = parts.join(" ").toLowerCase();
+  return tokens.every(token => haystack.includes(token));
+}
+
+export function matchesMissingIssue(id: number, query: string): boolean {
+  const tokens = searchTokens(query);
+  if (!tokens.length) return true;
+  const haystack = `issue #${id}`;
+  return tokens.every(token => haystack.includes(token));
+}
+
+export function filterLanes(
+  lanes: Record<Stage, (RoadmapItem | Change)[]>,
+  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]> } = {},
+): Record<Stage, (RoadmapItem | Change)[]> {
+  const { query = "", area, linkedPulls } = options;
+  const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
+  for (const stage of stages) {
+    filtered[stage] = lanes[stage].filter(item =>
+      (!area || ("area" in item && item.area === area))
+      && matchesSearch(item, query, linkedPulls),
+    );
+  }
+  return filtered;
+}

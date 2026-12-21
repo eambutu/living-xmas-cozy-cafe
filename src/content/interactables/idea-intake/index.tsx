@@ -138,6 +138,7 @@ export default defineInteractable({
   slug: "idea-intake",
   roomSlug: "basement",
   title: "Factory Idea Drop",
+  hint: "Suggest a change at the Factory Idea Drop.",
   promptLabel: "Prompt a Change",
   position,
   colliders: [{ x: 0, z: 0, radius: 0.58 }],
