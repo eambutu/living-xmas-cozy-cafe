@@ -59,6 +59,7 @@ test("taking and leaving the counter mark both aisle jumps without extra moves",
 });
 
 test("both boots show blades while a remote guest wears skates, even off ice", async ({ page }) => {
+  await page.clock.install();
   await observeWorld(page);
   const guest: PlayerState = {
     id: "skater", name: "Pip", color: "#387779", hatColor: "#97435a", heldItem: null, role: null,
@@ -68,9 +69,14 @@ test("both boots show blades while a remote guest wears skates, even off ice", a
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   const blades = () => page.evaluate(() =>
     window.cafeScene?.getObjectByName("skater")?.getObjectsByProperty("name", "skate-blade").length);
-  await expect.poll(blades, { timeout: 20_000 }).toBe(2);
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("skater"));
+  await pauseBeforeWalking(page);
+  expect(await blades()).toBe(2);
   update({ ...guest, gait: "walk" });
-  await expect.poll(blades).toBe(0);
+  await expect.poll(async () => {
+    await page.clock.fastForward(50);
+    return blades();
+  }, { timeout: 15_000 }).toBe(0);
 });
 
 test("only continuous remote walks animate along a clear path", async ({ page }) => {

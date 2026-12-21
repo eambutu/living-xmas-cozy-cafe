@@ -438,23 +438,21 @@ test("same-seat reconnect preserves activity atomically while keeping room autho
 
     // Room authority on reconnect: a full workspace rejects workspace activities (journal/laptop)
     // while still allowing lap activities like book.
-    const teaRight: [number, number, number] = [4.8, 0, 9.15];
-    const helper = await connect(worker.port, { position: eastRight });
+    // The tea sofa uses lap journals. The first window stool has just one side coaster.
+    const windowSeat: [number, number, number] = [-10, 0, -4.71];
+    const helper = await connect(worker.port, { position: windowSeat });
     sockets.push(helper.socket);
-    // Pip's earlier journal at east-right slid the croissant onto east-back.
-    helper.send({ type: "take_dish", slot: "east-back", id: "croissant", transferId: "fill-1" });
-    await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBe("Butter Croissant");
-    helper.send({ type: "move", position: teaRight, rotationY: 0 });
-    await expect.poll(() => latest(observer.frames, helper.id)?.position).toEqual(teaRight);
-    helper.send({ type: "set_down", slot: "tea-gap", transferId: "fill-2" });
+    helper.send({ type: "take_dish", slot: "window-1", id: "cider", transferId: "fill-1" });
+    await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBe("Mulled Cider");
+    helper.send({ type: "set_down", slot: "window-gap-0", transferId: "fill-2" });
     await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBeNull();
 
-    const fullTable = await connect(worker.port, { position: teaRight }, pipId);
+    const fullTable = await connect(worker.port, { position: windowSeat, gait: "skate" }, pipId);
     sockets.push(fullTable.socket);
-    fullTable.send({ type: "move", position: teaRight, rotationY: 0, seatId: "tea-right", activity: "journal" });
-    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "tea-right", activity: null });
-    fullTable.send({ type: "move", position: teaRight, rotationY: 0, seatId: "tea-right", activity: "book" });
-    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "tea-right", activity: "book" });
+    fullTable.send({ type: "move", position: windowSeat, rotationY: 0, seatId: "window-0", activity: "journal" });
+    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "window-0", activity: null, gait: "skate" });
+    fullTable.send({ type: "move", position: windowSeat, rotationY: 0, seatId: "window-0", activity: "book" });
+    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "window-0", activity: "book", gait: "skate" });
   } finally {
     for (const socket of sockets) socket.close();
     await worker.stop();
