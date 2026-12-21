@@ -7,6 +7,7 @@ import { MAX_FRAME } from "./floor";
 import { useWorldContext } from "./WorldProvider";
 
 const STICK_DEAD_ZONE = 8;
+const MAX_STICK_LEGS = 64;
 const STICK_MAX_TRAVEL = 36;
 const STICK_KNOB_TRAVEL = 30;
 
@@ -58,6 +59,17 @@ export function WalkStick() {
       const legs = previous.legs ?? [];
       while (legs.length && legs[0].until <= until - MAX_FRAME * 1000) legs.shift();
       if (until > (legs.at(-1)?.until ?? previous.startedAt ?? 0)) {
+        // At high pointer rates merge the closest samples, retaining long holds.
+        if (legs.length === MAX_STICK_LEGS) {
+          let closest = 1;
+          for (let i = 2; i < legs.length; i++) {
+            if (legs[i].until - legs[i - 1].until < legs[closest].until - legs[closest - 1].until) {
+              closest = i;
+            }
+          }
+          legs[closest - 1].until = legs[closest].until;
+          legs.splice(closest, 1);
+        }
         legs.push({ x: previous.x, z: previous.z, until });
       }
       walkInput.current = { x, z, startedAt: previous.startedAt, legs };
