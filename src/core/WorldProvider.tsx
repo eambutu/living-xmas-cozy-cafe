@@ -892,7 +892,7 @@ function WorldSession({ children, fireplace }: {
     cancel(!cancelAll);
   }, [cancel]);
 
-  const travelToRoom = useCallback((slug: string, portal?: PortalDefinition, keepFollow = false) => {
+  const travelToRoom = useCallback((slug: string, portal?: PortalDefinition, keepFollow = false, automatic = keepFollow) => {
     const destination = rooms.find((candidate) => candidate.slug === slug);
     if (!destination || destination === room || departing || pending.current) return false;
     if (!keepFollow) stopFollowing();
@@ -901,7 +901,7 @@ function WorldSession({ children, fireplace }: {
     // so Escape during the fade leaves the guest seated.
     const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
     if (!start(destination, exit, portal)) return false;
-    followCrossingRef.current = keepFollow;
+    followCrossingRef.current = automatic;
     if (exit) stand();
     sounds.current?.play("door");
     return true;
@@ -1039,7 +1039,7 @@ function WorldSession({ children, fireplace }: {
     if (target.kind === "portal" && target.built && followingGuest && target.portal.targetRoomSlug === followingGuest.roomSlug) {
       cancelTransition(true);
       autoWalk.current = null;
-      followRoom(target.portal.targetRoomSlug, target.portal);
+      travelToRoom(target.portal.targetRoomSlug, target.portal, true, false);
       return;
     }
     stopFollowing();
@@ -1102,7 +1102,7 @@ function WorldSession({ children, fireplace }: {
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
-    sit, stand, switchRoom, followRoom, followingGuest, candles, selfId, sendSocket, setRoomState, candleEffect, moveLocalPlayer,
+    sit, stand, switchRoom, travelToRoom, followingGuest, candles, selfId, sendSocket, setRoomState, candleEffect, moveLocalPlayer,
     departing, cancelTransition, collectOrder, order, stopFollowing, complete,
   ]);
 
