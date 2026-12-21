@@ -69,6 +69,7 @@ export function CourtPill({ match, rally, children }: {
         }}
         onKeyDown={event => {
           if (event.key === "Escape" && panel) {
+            event.stopPropagation();
             setPanel(null);
             if (event.target === event.currentTarget) event.currentTarget.blur();
           }
