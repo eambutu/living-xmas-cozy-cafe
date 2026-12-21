@@ -427,6 +427,25 @@ test("two guests see the drink slide before the laptop opens, every activity and
   }
 });
 
+test("Enter chats after clicking a seated action, but activates a tabbed action", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, true);
+  const laptop = page.getByRole("button", { name: "Open Laptop" });
+  const stand = page.getByRole("button", { name: "Stand up" });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await laptop.click();
+  await expect(laptop).not.toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+
+  await laptop.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(stand).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(stand).toBeHidden();
+  await expect(chat).not.toBeFocused();
+});
+
 test("standing before the server replies keeps the new choice", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 450 });
   // Hold the room response so no prop has appeared when we stand.

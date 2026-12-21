@@ -326,14 +326,27 @@ test("slash shortcut and keyboard completion keep commands local until submissio
   expect(broadcasts).toEqual([]);
 });
 
-test("command keycap and pointer selection preserve focus and ordinary drafts", async ({ page }) => {
+test("empty chat shows a quiet command hint only on focus and preserves drafts", async ({ page }) => {
   const { chat, broadcasts } = await openChat(page);
-  await page.getByRole("button", { name: "Show chat commands" }).click();
+  const tip = page.getByText("Type / for commands", { exact: true });
+  await expect(chat).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show chat commands" })).toHaveCount(0);
+  await expect(tip).toBeHidden();
+  await chat.click();
+  await expect(tip).toBeVisible();
+  await expect(chat).toHaveAccessibleDescription("Type / for commands");
+  await expect(page.getByText(/^Nearby · \d+m$/)).toBeVisible();
+  await chat.press("/");
+  await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();
+  await expect(chat).toHaveAccessibleDescription("");
+  await expect(tip).toBeHidden();
   await expect(chat).toHaveValue("/");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(chat).toHaveValue("");
+  await expect(tip).toBeHidden();
   await chat.fill("/");
   await chat.press("Escape");
+  await expect(tip).toBeVisible();
   await chat.press("Enter");
   await expect(chat).toHaveValue("");
   await chat.fill("/");
@@ -352,10 +365,14 @@ test("command keycap and pointer selection preserve focus and ordinary drafts", 
 
 test.describe("touch chat commands", () => {
   test.use({ hasTouch: true });
-  test("tap the keycap and complete a command on a narrow phone", async ({ page }) => {
+  test("tap chat and complete a command on a narrow phone", async ({ page }) => {
     const { chat, broadcasts } = await openChat(page);
     await page.setViewportSize({ width: 320, height: 640 });
-    await page.getByRole("button", { name: "Show chat commands" }).tap();
+    const tip = page.getByText("Type / for commands", { exact: true });
+    await chat.tap();
+    await expect(tip).toBeInViewport({ ratio: 1 });
+    await chat.fill("/");
+    await expect(tip).toBeHidden();
     await expect(chat).toBeFocused();
     await page.getByRole("option", { name: /\/factory/ }).tap();
     await expect(chat).toHaveValue("/factory");

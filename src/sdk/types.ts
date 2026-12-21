@@ -88,6 +88,8 @@ export interface RoomDefinition extends Furnishings {
   bounds: RoomBounds;
   /** Local footprints for active plugins that don't declare their own. */
   interactableObstacles?: Record<string, readonly Footprint[]>;
+  /** Inactive plugin slug → decorative replacement, positioned and turned by its room-space collider. */
+  interactableFallbacks?: Record<string, { Component: ComponentType; collider: Footprint }>;
   ambientColor?: string;
   /** Supply the room's own lighting in Component instead of the default rig. */
   customLighting?: boolean;
