@@ -168,6 +168,7 @@ const RETIRED_CURATED_VIDEOS: Readonly<
 export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
   const rawTracks = Array.isArray(raw) ? raw : [];
   const validTracks: QueueTrack[] = [];
+  const seenVideoIds = new Set<string>();
 
   for (
     let i = 0;
@@ -198,6 +199,8 @@ export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
       retired && record.videoId === retired.oldVideoId
         ? retired.videoId
         : record.videoId;
+    if (seenVideoIds.has(videoId)) continue;
+    seenVideoIds.add(videoId);
 
     validTracks.push({
       id,

@@ -416,10 +416,13 @@ test("Lofi Girl winter study beats uses the embeddable replacement and migrates 
 
   const migrated = sanitizeQueueTracks([
     { id: "curated-lofi-girl", videoId: "jfKfPfyJRdk", title: "Lofi Girl — Winter Study Beats", addedBy: "House Crate" },
+    { id: "yt-existing", videoId: "S-4hwfyK-XQ", title: "Already Queued Winter Mix", addedBy: "Guest" },
     { id: "yt-custom", videoId: "jfKfPfyJRdk", title: "Guest Custom Track", addedBy: "Guest" },
   ]);
-  expect(migrated[0].videoId).toBe("S-4hwfyK-XQ");
-  expect(migrated[1].videoId).toBe("jfKfPfyJRdk");
+  expect(migrated.map(track => [track.id, track.videoId])).toEqual([
+    ["curated-lofi-girl", "S-4hwfyK-XQ"],
+    ["yt-custom", "jfKfPfyJRdk"],
+  ]);
 
   const writes: string[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
