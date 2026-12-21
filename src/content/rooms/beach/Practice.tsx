@@ -187,6 +187,7 @@ export function usePractice(anchorX: number, anchorZ: number, inMatch: boolean, 
   }
 
   return {
+    active: !!side,
     receive,
     models: (
       <>

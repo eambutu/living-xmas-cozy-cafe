@@ -9,24 +9,19 @@ import React, {
 } from "react";
 import { WorldContext } from "./WorldContext";
 export { useWorldContext } from "./WorldContext";
-import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
 import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
-import { guestName, HEARTBEAT_INTERVAL_MS, SOCKET_BACKOFF, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { guestName, isActivity, ROOM_JOIN_TIMEOUT_MS } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
-import type { BeachMatch } from "../../party/volleyball";
 import { HearthContext } from "@/sdk/style";
 import type {
   Activity,
-  ClientMessage,
   Gait,
   PlayerState,
   ProfilePatch,
-  ServerMessage,
   SpatialChatMessage,
   Vec3,
   WorldGuest,
-  WorldTicket,
 } from "../../party/protocol";
 import type {
   Consumable,
@@ -37,13 +32,11 @@ import type {
   SpatialChatEntry,
   Station,
 } from "@/sdk/types";
-import { INTERACTABLE_LOADERS, ROOM_LOADERS, type ContentLoader } from "../generated-content-loaders";
 import { buildFloor, doorwayArrival, floorRoute, interactablesFor, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
 import type { CozySound } from "./soundEffects";
-import { EMOTE_EVENT, EMOTE_NAMESPACE } from "../../party/protocol";
 import { isAvatarId, resolveAvatar } from "./avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
@@ -55,11 +48,16 @@ import { usePings } from "./usePings";
 import { useBrowserNotifications } from "./useBrowserNotifications";
 import { useDirectory } from "./useDirectory";
 import { useRoomTransition, type Passage } from "./useRoomTransition";
+import {
+  getPartyHost,
+  RoomTransportProvider,
+  useRoomTransport,
+  type EventHandler,
+} from "./transport/RoomTransportContext";
 
 const HEARING_RADIUS = 12;
 const FULL_CLARITY_RADIUS = 5;
 const AUDIBILITY_THRESHOLD = 0.05;
-const PARTY_NAME = "cozy-room-server";
 
 type AutoWalk = { startedAt: number } & (
   | { targetId: string; route: Vec3[]; floor: Floor }
@@ -122,11 +120,6 @@ function distance3D(a: Vec3, b: Vec3): number {
   const dz = a[2] - b[2];
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
-
-type EventHandler = (
-  payload: unknown,
-  meta: { senderId: string; timestamp: number; position?: Vec3 },
-) => void;
 
 export interface WorldContextValue {
   tutorial: ReturnType<typeof useTutorial>;
@@ -224,196 +217,50 @@ export interface WorldContextValue {
   ) => () => void;
 }
 
-function getPartyHost(): string {
-  if (process.env.NEXT_PUBLIC_PARTYKIT_HOST) {
-    return process.env.NEXT_PUBLIC_PARTYKIT_HOST;
-  }
-  if (typeof window !== "undefined") {
-    return `${window.location.hostname}:1999`;
-  }
-  return "127.0.0.1:1999";
-}
-
-interface WorldContent {
-  disabledSlugs: Set<string>;
-  serverDate: React.RefObject<((utc: number) => void) | null>;
-  allRooms: RoomDefinition[];
-  allInteractables: InteractableDefinition[];
-}
-
-const KILL_SWITCH_RETRY_MS = [2_000, 5_000, 15_000];
-const KILL_SWITCH_TIMEOUT_MS = 10_000;
-
-function sameSlugs(a: Set<string>, b: Set<string>) {
-  return a.size === b.size && [...a].every(slug => b.has(slug));
-}
-
-// Community modules are only fetched and run once the kill switch has
-// answered successfully, and never for a disabled slug. Until then, or if
-// the first answer fails, the world stays closed and keeps retrying.
 export function WorldProvider({ children, fireplace }: { children: React.ReactNode; fireplace: boolean }) {
-  const [disabledSlugs, setDisabledSlugs] = useState<Set<string> | null>(null);
-  const [unreachable, setUnreachable] = useState(false);
-  const [loadedRooms, setLoadedRooms] = useState<Map<string, RoomDefinition>>(new Map());
-  const [loadedInteractables, setLoadedInteractables] = useState<Map<string, InteractableDefinition>>(new Map());
-  const [loading, setLoading] = useState(true);
-  const requested = useRef(new Map<string, Promise<void>>());
-  const serverDate = useRef<((utc: number) => void) | null>(null);
-
-  useEffect(() => {
-    let inFlight: AbortController | undefined;
-    let retry: number | undefined;
-    let attempts = 0;
-    let known = false;
-    let stopped = false;
-    async function refresh() {
-      if (known && document.visibilityState !== "visible") return;
-      window.clearTimeout(retry);
-      inFlight?.abort();
-      const controller = inFlight = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), KILL_SWITCH_TIMEOUT_MS);
-      try {
-        const response = await fetch("/api/kill-switch", { cache: "no-store", signal: controller.signal });
-        // A partial (503) list only adds to a list that already succeeded.
-        const usable = response.ok || (known && response.status === 503);
-        const data = usable ? await response.json() : null;
-        if (controller.signal.aborted) throw new Error("Kill switch timed out");
-        if (!Array.isArray(data?.disabled) || !data.disabled.every((slug: unknown) => typeof slug === "string")) {
-          throw new Error("Kill switch unavailable");
-        }
-        serverDate.current?.(Date.parse(response.headers.get("Date") ?? ""));
-        const disabled = new Set<string>(data.disabled);
-        known = true;
-        attempts = 0;
-        setUnreachable(false);
-        setDisabledSlugs(previous => {
-          if (!previous) return disabled;
-          if (data.partial) return new Set([...previous, ...disabled]);
-          return sameSlugs(previous, disabled) ? previous : disabled;
-        });
-      } catch {
-        if (stopped || inFlight !== controller || known) return;
-        // Fail closed: keep community content unloaded until an answer arrives.
-        setUnreachable(true);
-        retry = window.setTimeout(refresh, KILL_SWITCH_RETRY_MS[Math.min(attempts++, KILL_SWITCH_RETRY_MS.length - 1)]);
-      } finally {
-        window.clearTimeout(timeout);
-      }
-    }
-    void refresh();
-    // Refresh on return to the tab and within one minute while visible.
-    const timer = window.setInterval(() => known && refresh(), 60_000);
-    const onVisible = () => known && refresh();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-      window.clearTimeout(retry);
-      document.removeEventListener("visibilitychange", onVisible);
-      inFlight?.abort();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!disabledSlugs) return;
-    let active = true;
-    function load<T extends { slug: string }>(
-      kind: string,
-      loaders: Record<string, ContentLoader<T>>,
-      store: React.Dispatch<React.SetStateAction<Map<string, T>>>,
-    ) {
-      return Object.entries(loaders).map(([slug, loader]) => {
-        const key = `${kind}/${slug}`;
-        if (disabledSlugs!.has(slug)) return;
-        let pending = requested.current.get(key);
-        if (!pending) {
-          pending = loader().then(
-            module => store(previous => new Map(previous).set(slug, module.default)),
-            error => {
-              requested.current.delete(key);
-              console.error(`[content] Failed to load ${key}`, error);
-            },
-          );
-          requested.current.set(key, pending);
-        }
-        return pending;
-      });
-    }
-    void Promise.all([
-      ...load("rooms", ROOM_LOADERS, setLoadedRooms),
-      ...load("interactables", INTERACTABLE_LOADERS, setLoadedInteractables),
-    ]).then(() => {
-      if (active) setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [disabledSlugs]);
-
-  const allRooms = useMemo(
-    () => Object.keys(ROOM_LOADERS).flatMap(slug => loadedRooms.get(slug) ?? []),
-    [loadedRooms],
-  );
-  const allInteractables = useMemo(
-    () => Object.keys(INTERACTABLE_LOADERS).flatMap(slug => loadedInteractables.get(slug) ?? []),
-    [loadedInteractables],
-  );
-
-  const open = disabledSlugs && !loading && allRooms.some(r => !disabledSlugs.has(r.slug));
-  if (!open) {
-    const message = unreachable
-      ? "The cafe is checking which corners are open. Trying again shortly…"
-      : disabledSlugs && !loading
-        ? "The cafe is closed for a moment. Please check back soon."
-        : "Warming up the cafe…";
-    return (
-      <main className="grid h-dvh w-screen place-items-center bg-stone-950 px-6 text-center text-amber-100/80">
-        <p role="status" data-testid="world-gate">{message}</p>
-      </main>
-    );
-  }
   return (
-    <WorldSession
-      fireplace={fireplace}
-      disabledSlugs={disabledSlugs}
-      serverDate={serverDate}
-      allRooms={allRooms}
-      allInteractables={allInteractables}
-    >
-      {children}
-    </WorldSession>
+    <RoomTransportProvider>
+      <WorldSession fireplace={fireplace}>{children}</WorldSession>
+    </RoomTransportProvider>
   );
 }
 
-function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms, allInteractables }: WorldContent & {
+function WorldSession({ children, fireplace }: {
   children: React.ReactNode;
   fireplace: boolean;
 }) {
-  const rooms = useMemo(
-    () => allRooms.filter((r) => !disabledSlugs.has(r.slug)),
-    [allRooms, disabledSlugs],
-  );
+  const {
+    room,
+    activeRoom,
+    defaultRoom,
+    rooms,
+    allInteractables,
+    roomInteractables,
+    disabledSlugs,
+    connected,
+    ticket: worldTicket,
+    serverNow,
+    send: sendSocket,
+    subscribeMessage,
+    subscribeOpen,
+    subscribeClose,
+    enterTransportRoom,
+    setConnectEnabled,
+    registerHooks,
+    roomState,
+    setRoomState,
+    setNamespaceState,
+    emitNamespaceEvent,
+    subscribeNamespaceEvent,
+  } = useRoomTransport();
 
-  const defaultRoom = useMemo(
-    () => rooms.find((r) => r.slug === "tavern") ?? rooms[0],
-    [rooms],
-  );
-  const [room, setRoom] = useState<RoomDefinition | null>(null);
   const tutorial = useTutorial();
   const { resume, complete } = tutorial;
   const completeRef = useRef(complete);
   useEffect(() => { completeRef.current = complete; }, [complete]);
-  const activeRoom = room ?? defaultRoom;
-  const roomInteractables = useMemo(
-    () => interactablesFor(allInteractables, activeRoom, disabledSlugs),
-    [allInteractables, activeRoom, disabledSlugs],
-  );
 
-  const [connected, setConnected] = useState(false);
-  // Intentional room changes detach the old socket before close, keeping
-  // the world session alive until the new room announces its player ID.
-  const [worldTicket, setWorldTicket] = useState<WorldTicket | null>(null);
   const [others, setOthers] = useState<Record<string, PlayerState>>({});
+  const presentRef = useRef<Map<string, PlayerState>>(new Map());
   const floor = useMemo(() => buildFloor(activeRoom, roomInteractables), [activeRoom, roomInteractables]);
   const consumables = useMemo(() => {
     const items = new Map<string, Consumable>();
@@ -427,11 +274,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const walkInput = useRef({ x: 0, z: 0 });
 
   const [rawChat, setRawChat] = useState<SpatialChatMessage[]>([]);
-  const [roomState, setRoomState] = useState<
-    Record<string, Record<string, unknown>>
-  >({});
   const [candleTimes, setCandleTimes] = useState<Record<string, number>>({});
-  const nextOfflineSwitch = useRef(0);
   const [roomProps, setRoomProps] = useState<(RoomProp & { roomSlug: string })[]>([]);
   const registerRoomProp = useCallback((prop: RoomProp) => {
     const entry = { ...prop, roomSlug: activeRoom.slug };
@@ -461,43 +304,9 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const [activePortalPrompt, setActivePortalPrompt] =
     useState<PortalDefinition | null>(null);
 
-  const socketRef = useRef<PartySocket | null>(null);
-  const eventListenersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
-
-  // Anchor UTC to elapsed time so a device clock correction can't jump the sky.
-  // Keep the estimate through room changes until the next welcome.
-  const serverOrigin = useRef<number | undefined>(undefined);
-  const serverNow = useCallback(() => serverOrigin.current === undefined
-    ? Date.now()
-    : serverOrigin.current + performance.now(), []);
-  // A welcome or join echo queued before sleep can arrive after the tab
-  // refresh, even when the browser reports a short round trip.
-  const syncServerTime = useCallback((utc: number, elapsed = performance.now()) => {
-    const origin = utc - elapsed;
-    if (Number.isFinite(origin) && (serverOrigin.current === undefined || origin > serverOrigin.current)) {
-      serverOrigin.current = origin;
-    }
-  }, []);
-
   useEffect(() => {
     setInteraction(slug => slug && disabledSlugs.has(slug) ? null : slug);
   }, [disabledSlugs]);
-
-  // Some browsers pause performance.now() during sleep. Catch up from the
-  // kill switch's uncached responses, allowing for whole-second HTTP dates.
-  useEffect(() => {
-    serverDate.current = utc => {
-      if (serverOrigin.current !== undefined && utc > serverNow() + 1000) syncServerTime(utc);
-    };
-    return () => { serverDate.current = null; };
-  }, [serverDate, serverNow, syncServerTime]);
-
-  const sendSocket = useCallback((msg: ClientMessage) => {
-    const sock = socketRef.current;
-    if (sock && sock.readyState === WebSocket.OPEN) {
-      sock.send(JSON.stringify(msg));
-    }
-  }, []);
 
   const {
     player: selfPlayer, current: localPlayer, finishedItem, patchLocal, resetRoom, move: moveLocalPlayer,
@@ -548,21 +357,6 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       sinceLanding: (age - LANDING_MS) / 1000,
     };
   }, [hearth]);
-  const subscribeNamespaceEvent = useCallback(
-    (namespace: string, event: string, handler: EventHandler) => {
-      const key = `${namespace}:${event}`;
-      let set = eventListenersRef.current.get(key);
-      if (!set) {
-        set = new Set();
-        eventListenersRef.current.set(key, set);
-      }
-      set.add(handler);
-      return () => {
-        set?.delete(handler);
-      };
-    },
-    [],
-  );
   const sounds = useTavernAudio({
     roomSlug: room?.slug, seats: floor.seats, fireplace: fireplace ? room?.hearth?.position : undefined,
     counter: roomInteractables.find(item => item.slug === sharedCounter)?.position,
@@ -570,6 +364,22 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   });
   const playSfx = useCallback((sound: CozySound) => sounds.current?.play(sound), [sounds]);
   const stopEmoteSound = useCallback((senderId: string) => sounds.current?.stopEmote(senderId), [sounds]);
+
+  useEffect(() => {
+    registerHooks({
+      getSenderPosition: (senderId) => presentRef.current.get(senderId)?.position,
+      getLocalPlayerPosition: () => localPlayer.current.position,
+      beforeEmoteEmit: () => {
+        if (localPlayer.current.seatId === undefined) {
+          const { position, rotationY, coasting } = localPlayer.current;
+          sendSocket({ type: "move", position, rotationY, walking: true, coasting });
+        }
+      },
+      onOfflineLightSwitch: (on) => {
+        sounds.current?.play(on ? "switchOn" : "switchOff");
+      },
+    });
+  }, [registerHooks, localPlayer, sendSocket, sounds]);
 
   const slideCoaster = useCallback((slide: Parameters<typeof applySlide>[0], remote = false) => {
     const motion = applySlide(slide);
@@ -594,9 +404,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       if (profile.current) profile.current.appearance.preferredActivity = activity;
       patchLocal({ preferredActivity: activity });
     }
-    if (socketRef.current?.readyState === WebSocket.OPEN) {
-      sendSocket({ type: "set_activity", activity, seatId });
-    } else {
+    if (!sendSocket({ type: "set_activity", activity, seatId })) {
       if (result.slide) slideCoaster({ ...result.slide, settings: result.settings });
       patchLocal({ activity });
     }
@@ -632,6 +440,9 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   // A resolved room can render as a preview. Only named guests persist or join.
   // Keep the socket keyed on readiness so later renames stay on the same connection.
   const roomReady = room !== null && !!name;
+  useEffect(() => {
+    setConnectEnabled(!!name);
+  }, [name, setConnectEnabled]);
   useEffect(() => {
     const previous = profile.current;
     if (!roomReady || !previous) return;
@@ -704,7 +515,8 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
   const enterRoom = useCallback((destination: RoomDefinition, snapshot?: ReloadSnapshot | null, from?: string) => {
-    socketRef.current = null;
+    enterTransportRoom(destination);
+    presentRef.current.clear();
     const trip = autoWalk.current;
     if (trip && (!("roomSlug" in trip) || trip.roomSlug !== destination.slug)) autoWalk.current = null;
     walkInput.current = { x: 0, z: 0 };
@@ -712,19 +524,15 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     const arrival = from ? doorwayArrival(destination, from, layout) : null;
     resetRoom(destination.spawnPosition, arrival,
       snapshot?.roomSlug === destination.slug ? { snapshot, floor: layout } : undefined);
-    setRoom(destination);
     setOthers({});
     closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
     setRawChat([]);
-    setRoomState({});
-    nextOfflineSwitch.current = 0;
     setCandleTimes({});
     resetSettings();
-    setConnected(false);
     return arrival;
-  }, [allInteractables, disabledSlugs, resetRoom, resetSettings, closeRoomOverlay]);
+  }, [allInteractables, disabledSlugs, enterTransportRoom, resetRoom, resetSettings, closeRoomOverlay]);
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
   useEffect(() => {
@@ -770,27 +578,15 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [roomReady]);
 
   useEffect(() => {
-    if (!roomReady) return;
-    const sock = new PartySocket({
-      ...SOCKET_BACKOFF,
-      host: getPartyHost(),
-      party: PARTY_NAME,
-      room: room.slug,
-    });
-    socketRef.current = sock;
+    if (!roomReady || !room) return;
     let welcomed = false;
     let confirmedDirectId: string | undefined;
     let hearthOffset: number | undefined;
     let joinSentAt = 0;
-    let joinStarted = 0;
-    let present = new Map<string, PlayerState>();
     let recentIds = new Set<string>();
 
-    sock.addEventListener("open", () => {
-      if (socketRef.current !== sock) return;
-      setConnected(true);
+    const unsubOpen = subscribeOpen(() => {
       joinSentAt = Date.now();
-      joinStarted = performance.now();
       // A local ticket may never have reached the room. For closed counters
       // only the room snapshot can restore it, before any queue advancement.
       const ticket = localPlayer.current.order;
@@ -798,12 +594,9 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       join();
     });
 
-    sock.addEventListener("close", () => {
-      if (socketRef.current !== sock) return;
-      setWorldTicket(null);
+    const unsubClose = subscribeClose((wasWelcomed) => {
       hearthOffset = undefined;
-      setConnected(false);
-      if (!welcomed) return;
+      if (!wasWelcomed) return;
       welcomed = false;
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
       disconnectServings();
@@ -812,249 +605,208 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         if (!state?.holder) return prev;
         return { ...prev, tavern: { ...prev.tavern, candles: { ...state, holder: null } } };
       });
+      presentRef.current.clear();
       setOthers({});
     });
 
-    sock.addEventListener("message", (evt) => {
-      if (socketRef.current !== sock) return;
-      let msg: ServerMessage;
-      try {
-        msg = JSON.parse(String(evt.data)) as ServerMessage;
-      } catch {
-        return;
-      }
+    const unsubServingDenied = subscribeMessage("serving_denied", (msg) => {
+      receiveServing(msg);
+    });
 
-      switch (msg.type) {
-        case "serving_denied":
-        case "serving_changed":
-          receiveServing(msg);
-          if (msg.type === "serving_changed" && msg.guestId) {
-            const guest = present.get(msg.guestId);
-            if (guest) sounds.current?.playGuest("saucer", guestDistance(localPlayer.current.position, guest.position));
-          }
-          break;
-        case "presence":
-          setWorldTicket(msg);
-          break;
-        case "welcome": {
-          confirmedDirectId = undefined;
-          finishedItem.current = null;
-          const restoredHandoff = resetSettings(msg.settings, msg.selfId);
-          const guests = { ...msg.players };
-          const selfSnapshot = guests[msg.selfId];
-          delete guests[msg.selfId];
-          const reconciled = selfSnapshot
-            ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
-                snapshot: true,
-                preserveHeldItem: restoredHandoff,
-              })
-            : null;
-          const heldItem = reconciled && "heldItem" in reconciled
-            ? reconciled.heldItem
-            : localPlayer.current.heldItem;
-          const { seatId, activity } = localPlayer.current;
-          const restoreActivity = !!seatId && !!activity && !heldItem;
-          patchLocal({
-            ...(reconciled ?? {}),
-            id: msg.selfId,
-            joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
-            ...(restoreActivity ? {} : { activity: null }),
-          });
-          setOthers(guests);
-          present = new Map(Object.entries(guests));
-          recentIds = new Set();
-          const history = msg.recentChat.filter(({ id }) => {
-            if (recentIds.has(id)) return false;
-            recentIds.add(id);
-            return true;
-          });
-          setRawChat(history);
-          welcomed = true;
-          if (msg.serverTime !== undefined) {
-            syncServerTime(msg.serverTime);
-            if (msg.hearth) {
-              hearthOffset = Date.now() - msg.serverTime;
-              setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + hearthOffset });
-            }
-          }
-          setCandleTimes({});
-          setRoomState(msg.roomState);
-          break;
-        }
-        case "hearth_stoked": {
-          if (!welcomed || hearthOffset === undefined) break;
-          const now = Date.now();
-          const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
-          setHearth({ ...msg.hearth, stokedAt });
-          if (msg.byYou) completeRef.current("interact");
-          sounds.current?.play("stoke", now - stokedAt);
-          break;
-        }
-        case "look": {
-          const player = present.get(msg.id);
-          if (!player) break;
-          const next = { ...player, headYaw: msg.headYaw, headPitch: msg.headPitch };
-          present.set(msg.id, next);
-          setOthers((prev) => ({ ...prev, [msg.id]: next }));
-          break;
-        }
-        case "player_joined":
-        case "player_updated": {
-          // The welcome is one-way. Refine its estimate using the midpoint
-          // of our join round trip so transit time doesn't shift every log.
-          if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id) {
-            // A delayed echo can be much older than the advancing welcome
-            // estimate. Only refine UTC on a sub-second round trip.
-            const received = performance.now();
-            if (received - joinStarted < 1000) {
-              syncServerTime(msg.player.joinedAt, (joinStarted + received) / 2);
-            }
-            if (hearthOffset !== undefined) {
-              const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
-              const correction = offset - hearthOffset;
-              hearthOffset = offset;
-              setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
-            }
-          }
-          const local = localPlayer.current;
-          if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
-          if (msg.player.id === local.id) {
-            // Reconcile server-owned order and held item without rewinding
-            // predicted motion, seat transitions or in-flight bites.
-            const ticket = msg.player.order;
-            if (msg.type === "player_updated" && ticket?.direct && ticket.phase === "preparing" &&
-                ticket.id === confirmedDirectId) break;
-            if (local.order?.direct && !ticket && msg.player.heldItem === local.order.item) {
-              confirmedDirectId = local.order.id;
-            }
-            // Ordered self echoes can predate the final sip. An empty hand acknowledges
-            // the clear; an explicit pickup (even the same recipe) starts a new serving.
-            if (msg.type === "player_joined" || !msg.player.heldItem) finishedItem.current = null;
-            const patch = reconcileAuthoritativePlayer(local, msg.player, {
-              preserveHeldItem: !!finishedItem.current && msg.player.heldItem === finishedItem.current,
-              snapshot: msg.type === "player_joined",
-            }) ?? {};
-            if (local.seatId && msg.player.seatId === local.seatId &&
-                msg.player.activity !== local.activity && patch.activity === undefined) {
-              patch.activity = msg.player.activity;
-            }
-            if (Object.keys(patch).length > 0) patchLocal(patch);
-          } else {
-            if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id)) {
-              sounds.current?.play("arrival");
-              notify("room", `${msg.player.name} arrived in ${room.title}`);
-            }
-            present.set(msg.player.id, msg.player);
-            setOthers((prev) => ({ ...prev, [msg.player.id]: msg.player }));
-          }
-          break;
-        }
-        case "error": {
-          if (msg.code === "SEAT_TAKEN" && msg.seatId === localPlayer.current.seatId) stand();
-          break;
-        }
-        case "player_left": {
-          present.delete(msg.id);
-          setOthers((prev) => {
-            const next = { ...prev };
-            delete next[msg.id];
-            return next;
-          });
-          break;
-        }
-        case "chat": {
-          const message = msg.message;
-          if (recentIds.has(message.id)) break;
-          recentIds.add(message.id);
-          if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
-          const listener = localPlayer.current;
-          const speaker = present.get(message.senderId)?.position ?? message.position;
-          const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
-          if (message.kind === "action" && message.senderId !== listener.id && !audible) break;
-          if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
-            if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
-            else if (audible) {
-              ping("chat", message.senderName);
-              const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
-              const snippet = Array.from(content.replace(/\s+/g, " ").trim());
-              const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");
-              notify("room", `${message.senderName}: ${preview}`);
-            }
-          }
-          setRawChat((prev) => [...prev.slice(-29), message]);
-          break;
-        }
-        case "ns_state_updated": {
-          // A timed bear return can carry the previous guest's senderId.
-          if (room.slug === "beach" && msg.namespace === "beach" && msg.key === "match") {
-            const ball = (msg.value as BeachMatch | null)?.ball;
-            if (ball?.hitterId === msg.senderId) {
-              eventListenersRef.current.get("beach:bump")?.forEach(fn =>
-                fn(ball, { senderId: msg.senderId, timestamp: ball.launchedAt }));
-            }
-          }
-          if (msg.candleAction) candleEffect(msg.candleAction, msg.senderId);
-          if (msg.namespace === room.slug && msg.key === "overheadLightsOn" &&
-              msg.senderId === localPlayer.current.id) {
-            sounds.current?.play(msg.value ? "switchOn" : "switchOff");
-          }
-          setRoomState((prev) => ({
-            ...prev,
-            [msg.namespace]: {
-              ...(prev[msg.namespace] ?? {}),
-              [msg.key]: msg.value,
-            },
-          }));
-          break;
-        }
-        case "ns_event": {
-          // Emotes play locally on input. A late echo could restart a cancelled gesture.
-          if (msg.namespace === EMOTE_NAMESPACE && msg.event === EMOTE_EVENT && msg.senderId === localPlayer.current.id) break;
-          const key = `${msg.namespace}:${msg.event}`;
-          const listeners = eventListenersRef.current.get(key);
-          if (listeners) {
-            for (const fn of listeners) {
-              fn(msg.payload, {
-                senderId: msg.senderId,
-                timestamp: msg.timestamp,
-                position: present.get(msg.senderId)?.position,
-              });
-            }
-          }
-          break;
-        }
+    const unsubServingChanged = subscribeMessage("serving_changed", (msg) => {
+      receiveServing(msg);
+      if (msg.guestId) {
+        const guest = presentRef.current.get(msg.guestId);
+        if (guest) sounds.current?.playGuest("saucer", guestDistance(localPlayer.current.position, guest.position));
       }
     });
 
-    const sendHeartbeat = () => {
-      if (socketRef.current === sock && sock.readyState === WebSocket.OPEN) {
-        sock.send(JSON.stringify({ type: "ping" } satisfies ClientMessage));
+    const unsubWelcome = subscribeMessage("welcome", (msg) => {
+      confirmedDirectId = undefined;
+      finishedItem.current = null;
+      const restoredHandoff = resetSettings(msg.settings, msg.selfId);
+      const guests = { ...msg.players };
+      const selfSnapshot = guests[msg.selfId];
+      delete guests[msg.selfId];
+      const reconciled = selfSnapshot
+        ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
+            snapshot: true,
+            preserveHeldItem: restoredHandoff,
+          })
+        : null;
+      const heldItem = reconciled && "heldItem" in reconciled
+        ? reconciled.heldItem
+        : localPlayer.current.heldItem;
+      const { seatId, activity } = localPlayer.current;
+      const restoreActivity = !!seatId && !!activity && !heldItem;
+      patchLocal({
+        ...(reconciled ?? {}),
+        id: msg.selfId,
+        joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
+        ...(restoreActivity ? {} : { activity: null }),
+      });
+      setOthers(guests);
+      presentRef.current = new Map(Object.entries(guests));
+      recentIds = new Set();
+      const history = msg.recentChat.filter(({ id }) => {
+        if (recentIds.has(id)) return false;
+        recentIds.add(id);
+        return true;
+      });
+      setRawChat(history);
+      welcomed = true;
+      if (msg.serverTime !== undefined && msg.hearth) {
+        hearthOffset = Date.now() - msg.serverTime;
+        setHearth({ ...msg.hearth, stokedAt: msg.hearth.stokedAt + hearthOffset });
+      }
+      setCandleTimes({});
+    });
+
+    const unsubHearth = subscribeMessage("hearth_stoked", (msg) => {
+      if (!welcomed || hearthOffset === undefined) return;
+      const now = Date.now();
+      const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
+      setHearth({ ...msg.hearth, stokedAt });
+      if (msg.byYou) completeRef.current("interact");
+      sounds.current?.play("stoke", now - stokedAt);
+    });
+
+    const unsubLook = subscribeMessage("look", (msg) => {
+      const player = presentRef.current.get(msg.id);
+      if (!player) return;
+      const next = { ...player, headYaw: msg.headYaw, headPitch: msg.headPitch };
+      presentRef.current.set(msg.id, next);
+      setOthers((prev) => ({ ...prev, [msg.id]: next }));
+    });
+
+    const handlePlayerMessage = (
+      msg:
+        | { type: "player_joined"; player: PlayerState }
+        | { type: "player_updated"; player: PlayerState; slide?: Parameters<typeof applySlide>[0] },
+    ) => {
+      if (msg.type === "player_joined" && welcomed && msg.player.id === localPlayer.current.id) {
+        if (hearthOffset !== undefined) {
+          const offset = (joinSentAt + Date.now()) / 2 - msg.player.joinedAt;
+          const correction = offset - hearthOffset;
+          hearthOffset = offset;
+          setHearth((prev) => ({ ...prev, stokedAt: prev.stokedAt + correction }));
+        }
+      }
+      const local = localPlayer.current;
+      if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
+      if (msg.player.id === local.id) {
+        // Reconcile server-owned order and held item without rewinding
+        // predicted motion, seat transitions or in-flight bites.
+        const ticket = msg.player.order;
+        if (msg.type === "player_updated" && ticket?.direct && ticket.phase === "preparing" &&
+            ticket.id === confirmedDirectId) return;
+        if (local.order?.direct && !ticket && msg.player.heldItem === local.order.item) {
+          confirmedDirectId = local.order.id;
+        }
+        // Ordered self echoes can predate the final sip. An empty hand acknowledges
+        // the clear; an explicit pickup (even the same recipe) starts a new serving.
+        if (msg.type === "player_joined" || !msg.player.heldItem) finishedItem.current = null;
+        const patch = reconcileAuthoritativePlayer(local, msg.player, {
+          preserveHeldItem: !!finishedItem.current && msg.player.heldItem === finishedItem.current,
+          snapshot: msg.type === "player_joined",
+        }) ?? {};
+        if (local.seatId && msg.player.seatId === local.seatId &&
+            msg.player.activity !== local.activity && patch.activity === undefined) {
+          patch.activity = msg.player.activity;
+        }
+        if (Object.keys(patch).length > 0) patchLocal(patch);
+      } else {
+        if (welcomed && msg.type === "player_joined" && !presentRef.current.has(msg.player.id)) {
+          sounds.current?.play("arrival");
+          notify("room", `${msg.player.name} arrived in ${room.title}`);
+        }
+        presentRef.current.set(msg.player.id, msg.player);
+        setOthers((prev) => ({ ...prev, [msg.player.id]: msg.player }));
       }
     };
-    const heartbeat = window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
-    const onVisibility = () => {
-      if (!document.hidden) sendHeartbeat();
-    };
-    const onPageHide = () => {
-      if (socketRef.current === sock) sock.close(1000);
-    };
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted && socketRef.current === sock) sock.reconnect();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("pageshow", onPageShow);
+
+    const unsubJoined = subscribeMessage("player_joined", handlePlayerMessage);
+    const unsubUpdated = subscribeMessage("player_updated", handlePlayerMessage);
+
+    const unsubError = subscribeMessage("error", (msg) => {
+      if (msg.code === "SEAT_TAKEN" && msg.seatId === localPlayer.current.seatId) stand();
+    });
+
+    const unsubLeft = subscribeMessage("player_left", (msg) => {
+      presentRef.current.delete(msg.id);
+      setOthers((prev) => {
+        const next = { ...prev };
+        delete next[msg.id];
+        return next;
+      });
+    });
+
+    const unsubChat = subscribeMessage("chat", (msg) => {
+      const message = msg.message;
+      if (recentIds.has(message.id)) return;
+      recentIds.add(message.id);
+      if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
+      const listener = localPlayer.current;
+      const speaker = presentRef.current.get(message.senderId)?.position ?? message.position;
+      const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
+      if (message.kind === "action" && message.senderId !== listener.id && !audible) return;
+      if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
+        if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
+        else if (audible) {
+          ping("chat", message.senderName);
+          const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
+          const snippet = Array.from(content.replace(/\s+/g, " ").trim());
+          const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");
+          notify("room", `${message.senderName}: ${preview}`);
+        }
+      }
+      setRawChat((prev) => [...prev.slice(-29), message]);
+    });
+
+    const unsubNsState = subscribeMessage("ns_state_updated", (msg) => {
+      if (msg.candleAction) candleEffect(msg.candleAction, msg.senderId);
+      if (msg.namespace === room.slug && msg.key === "overheadLightsOn" &&
+          msg.senderId === localPlayer.current.id) {
+        sounds.current?.play(msg.value ? "switchOn" : "switchOff");
+      }
+    });
 
     return () => {
-      window.clearInterval(heartbeat);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("pageshow", onPageShow);
-      const switching = socketRef.current !== sock;
-      socketRef.current = null;
-      sock.close(switching ? ROOM_SWITCH_CODE : 1000);
+      unsubOpen();
+      unsubClose();
+      unsubServingDenied();
+      unsubServingChanged();
+      unsubWelcome();
+      unsubHearth();
+      unsubLook();
+      unsubJoined();
+      unsubUpdated();
+      unsubError();
+      unsubLeft();
+      unsubChat();
+      unsubNsState();
     };
-  }, [roomReady, room, join, localPlayer, finishedItem, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [
+    roomReady,
+    room,
+    subscribeOpen,
+    subscribeClose,
+    subscribeMessage,
+    setRoomState,
+    join,
+    localPlayer,
+    finishedItem,
+    patchLocal,
+    stand,
+    sounds,
+    ping,
+    notify,
+    candleEffect,
+    resetSettings,
+    disconnectServings,
+    receiveServing,
+    slideCoaster,
+  ]);
 
   const sendChat = useCallback(
     (message: string | { stickerId: StickerId }) => {
@@ -1063,9 +815,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         : { stickerId: message.stickerId };
       if (!body.text && !isStickerId(body.stickerId)) return;
       complete("greet");
-      if (socketRef.current?.readyState === WebSocket.OPEN) {
-        sendSocket({ type: "chat", ...body });
-      } else {
+      if (!sendSocket({ type: "chat", ...body })) {
         // Offline / solo fallback so spatial chat works locally even without PartyKit
         const localMsg: SpatialChatMessage = {
           id: `local-${Date.now()}`,
@@ -1079,60 +829,6 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       }
     },
     [selfId, selfPlayer.name, selfPlayer.position, sendSocket, complete],
-  );
-
-  const setNamespaceState = useCallback(
-    (namespace: string, key: string, value: unknown) => {
-      if (activeRoom.slug === "tavern" && namespace === "tavern" && key === "candles") return;
-      if (namespace === activeRoom.slug && key === "overheadLightsOn") {
-        if (typeof value !== "boolean") return;
-        // Follow server order so simultaneous clicks and rate-limited
-        // inputs can't leave a guest seeing a different room.
-        if (socketRef.current?.readyState === WebSocket.OPEN) {
-          sendSocket({ type: "ns_state_set", namespace, key, value });
-          return;
-        }
-        const now = performance.now();
-        if (now < nextOfflineSwitch.current) return;
-        nextOfflineSwitch.current = now + PROP_COOLDOWN_MS;
-        sounds.current?.play(value ? "switchOn" : "switchOff");
-      }
-      // Optimistic local update
-      setRoomState((prev) => ({
-        ...prev,
-        [namespace]: {
-          ...(prev[namespace] ?? {}),
-          [key]: value,
-        },
-      }));
-      sendSocket({ type: "ns_state_set", namespace, key, value });
-    },
-    [activeRoom.slug, sendSocket, sounds],
-  );
-
-  const emitNamespaceEvent = useCallback(
-    (namespace: string, event: string, payload: unknown) => {
-      if (socketRef.current?.readyState === WebSocket.OPEN) {
-        const emote = namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT;
-        // A walk uses undefined until its final, unthrottled move sends
-        // null. Flush any pending step first so observers see it in order.
-        if (emote && localPlayer.current.seatId === undefined) {
-          const { position, rotationY, coasting } = localPlayer.current;
-          sendSocket({ type: "move", position, rotationY, walking: true, coasting });
-        }
-        sendSocket({ type: "ns_event", namespace, event, payload });
-        // Court poses start on input. Their echoes carry the same start time.
-        const court = activeRoom.slug === "beach" && namespace === "beach" && (event === "jump" || event === "bump");
-        if (!emote && !court) return;
-      }
-      const listeners = eventListenersRef.current.get(`${namespace}:${event}`);
-      if (listeners) {
-        for (const fn of listeners) {
-          fn(payload, { senderId: selfId, timestamp: Date.now(), position: localPlayer.current.position });
-        }
-      }
-    },
-    [selfId, sendSocket, localPlayer, activeRoom.slug],
   );
 
   const commitPassage = useCallback(
@@ -1287,8 +983,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [canCollect, localPlayer, order, selfId, moveServing, updateProfile]);
 
   const addFirewood = useCallback(() => {
-    if (socketRef.current?.readyState === WebSocket.OPEN) {
-      sendSocket({ type: "stoke" });
+    if (sendSocket({ type: "stoke" })) {
       return;
     }
     const next = stoke(hearth, Date.now());
@@ -1326,9 +1021,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       case "lighter": {
         const { action } = target;
         if (!action || !candles) return;
-        if (socketRef.current?.readyState === WebSocket.OPEN) {
-          sendSocket({ type: "candle", action });
-        } else {
+        if (!sendSocket({ type: "candle", action })) {
           // A solo, offline visit uses the same rules until the next welcome.
           const next = changeCandles(candles, selfId, action);
           if (next === candles) return;
@@ -1374,7 +1067,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
-    sit, stand, switchRoom, candles, selfId, sendSocket, candleEffect, moveLocalPlayer,
+    sit, stand, switchRoom, candles, selfId, sendSocket, setRoomState, candleEffect, moveLocalPlayer,
     departing, cancelTransition, collectOrder, order, stopFollowing, complete,
   ]);
 

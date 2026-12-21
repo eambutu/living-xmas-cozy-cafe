@@ -4,7 +4,7 @@ import type { EmoteId } from "../../party/protocol";
 export const GUEST_SOUND_RADIUS = 9;
 
 type SimpleSound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
-export type CourtSound = "bump" | "set" | "spike" | "sand" | "rally";
+export type CourtSound = "bump" | "set" | "spike" | "block" | "sand" | "rally";
 export type CozySound = SimpleSound | { kind: CourtSound; pitch: number };
 type GuestSound = EmoteId | "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
 export type Sound = SimpleSound | CourtSound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
@@ -265,6 +265,10 @@ export function createSoundEffects() {
         case "spike":
           rustle(1860 * pitch, 0, 0.085, 0.036, 0.003);
           note(330 * pitch, 0, 0.13, 0.017, 94 * pitch);
+          break;
+        case "block":
+          note(195 * pitch, 0, 0.11, 0.022, 78 * pitch);
+          rustle(1320 * pitch, 0, 0.055, 0.032, 0.002);
           break;
         case "sand":
           rustle(480 * pitch, 0, 0.18, 0.034);

@@ -1,16 +1,21 @@
 import { MathUtils, Vector3 } from "three";
-import { BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BUMP_REACH, GRAVITY, NET_X, beachMoveStart, type Vec3, type VolleyBall } from "@sdk";
+import {
+  BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, BUMP_REACH,
+  GRAVITY, NET_X, beachMoveStart, blockFlight, type Vec3, type VolleyBall, type VolleyHit,
+} from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
-export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS };
+export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS, BLOCK_NET_DIST };
 
 const { clamp } = MathUtils;
+export const BLOCK_WINDOW_MS = 650;
+export const BLOCK_COOLDOWN_MS = 950;
 
 // Keep the entire ball inside the chalk, including both sand bounces.
 const courtX = (x: number) => clamp(x, BEACH_COURT.minX + BALL_RADIUS, BEACH_COURT.maxX - BALL_RADIUS);
 const courtZ = (z: number) => clamp(z, BEACH_COURT.minZ + BALL_RADIUS, BEACH_COURT.maxZ - BALL_RADIUS);
 
-export type Hit = "bump" | "set" | "spike";
+export type Hit = VolleyHit;
 export interface VolleyballState extends VolleyBall {
   hit?: Hit;
 }
@@ -45,7 +50,7 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
     launchedAt,
     rally: typeof rally === "number" && Number.isFinite(rally) ? clamp(Math.floor(rally), 0, 999) : 0,
     lastSide: lastSide === "east" ? "east" : "west",
-    hit: hit === "set" || hit === "spike" ? hit : "bump",
+    hit: hit === "set" || hit === "spike" || hit === "block" ? hit : "bump",
   };
 }
 
@@ -80,8 +85,11 @@ export function launchBall(
   } else {
     if (!bump) return null;
     [targetX, targetZ] = bump.target;
-    y = contactHeight(x, cur.y, BALL_RADIUS);
-    duration = bumpDuration(x, y, targetX, bump.dive ? 1.9 : 1.55, BALL_RADIUS, GRAVITY);
+    const sameSide = (x < NET_X) === (targetX < NET_X);
+    y = sameSide ? clamp(cur.y + 0.6, 0.95, 2.1) : contactHeight(x, cur.y, BALL_RADIUS);
+    duration = sameSide
+      ? (bump.dive ? 1.9 : 1.65)
+      : bumpDuration(x, y, targetX, bump.dive ? 1.9 : 1.55, BALL_RADIUS, GRAVITY);
   }
   x = courtX(x);
   z = courtZ(z);
@@ -133,6 +141,35 @@ export function sampleBallPosition(state: VolleyballState, elapsed: number, out:
     remaining -= length;
   }
   return { inAir: false, settled: true, falling: false };
+}
+
+export function canBlockBall(
+  ball: VolleyballState, cur: Vector3, blocker: Vec3, now: number, lastHit: number,
+) {
+  if (now - lastHit < BEACH_HIT_COOLDOWN_MS) return false;
+  if (!ball.launchedAt || ball.flightDuration <= 0.01) return false;
+  if (Math.abs(blocker[0] - NET_X) > BLOCK_NET_DIST) return false;
+  const blockerWest = blocker[0] < NET_X;
+  if ((ball.origin[0] < NET_X) === blockerWest) return false;
+  if (blockerWest ? ball.velocity[0] >= -0.5 : ball.velocity[0] <= 0.5) return false;
+  return Math.abs(cur.x - NET_X) <= BLOCK_X_ZONE &&
+    Math.abs(cur.z - blocker[2]) <= BLOCK_Z_REACH &&
+    cur.y >= 1.65 && cur.y <= 3.75;
+}
+
+export function blockBall(
+  ball: VolleyballState, cur: Vector3, blocker: Vec3, now: number, lastHit: number,
+): VolleyballState | null {
+  if (!canBlockBall(ball, cur, blocker, now, lastHit)) return null;
+  const rally = ball.launchedAt > 0 && now - ball.launchedAt < 5000 ? Math.min(999, ball.rally + 1) : 1;
+  return blockFlight(
+    ball,
+    [courtX(cur.x), cur.y, courtZ(cur.z)],
+    blocker[0] < NET_X ? "west" : "east",
+    blocker[2],
+    now,
+    rally,
+  );
 }
 
 export function computeRestPosition(state: VolleyballState): [number, number] {

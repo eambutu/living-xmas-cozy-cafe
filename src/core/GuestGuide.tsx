@@ -3,11 +3,17 @@ import { useWorldContext } from "./WorldContext";
 import { steps } from "./useTutorial";
 
 const hints = {
-  move: "Take a stroll. Use WASD or arrows, drag the stick or tap open floor.",
+  move: (
+    <>
+      Take a stroll. Use WASD or arrows,{" "}
+      <span className="pointer-coarse:hidden">or double-click open floor.</span>
+      <span className="hidden pointer-coarse:inline">drag the stick or tap open floor.</span>
+    </>
+  ),
   interact: "Try a seat, switch or prop. Tap its prompt or press E nearby.",
   greet: "Say hello in nearby chat, tap the smile to emote, or press 1 to wave.",
   door: "Explore another room. Walk up to a door and tap its prompt or press E.",
-  idea: "Have a wish for the Tavern? Visit the Factory Idea Drop or type /triage in chat.",
+  idea: "Have a wish for the Tavern? Visit the Factory Idea Drop or type /idea in chat.",
 };
 
 export function GuestGuide() {

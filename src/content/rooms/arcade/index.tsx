@@ -14,6 +14,7 @@ import {
 } from "./textures";
 import { beanbagColliders, beanbagSeats, Lounge, snackTable, sofa } from "./lounge";
 import { ArcadeWall } from "./wall";
+import { DiscoFloor } from "./Disco";
 
 const WALNUT = "#633826";
 const CHESTNUT = "#965334";
@@ -619,6 +620,7 @@ function BackroomArcadeRoom() {
 
       {/* Cozy lounge seating (spawn [0, 0, 1.4] and portal path stay wide open) */}
       <Lounge />
+      <DiscoFloor />
       <ArcadeBistroTable position={[4.6, 0, 1.8]} />
 
       {/* Knitted winter pouf near the snowy window */}

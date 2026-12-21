@@ -7,7 +7,7 @@ Meet friends in a multiplayer 3D winter café, chat with nearby guests or serve 
 ## Shape the café from chat
 
 1. Type `/` in [café chat](https://cozytavern.club) to see commands.
-2. Use `/triage <idea>` (try `/triage Add a window seat by the fire`) or visit Idea Drop. Review the public GitHub preview and leave out personal details. If you receive a prefilled draft, post it on GitHub to finish.
+2. Use `/idea <your idea>` (try `/idea Add a window seat by the fire`) or visit Idea Drop. Review the public GitHub preview and leave out personal details. If you receive a prefilled draft, post it on GitHub to finish.
 3. Follow selected projects with `/factory`. Use `/factory mine` for submissions bookmarked in this browser. Keep your issue link, especially if you posted a draft yourself.
 
 The Tavern Factory screens suggestions before adding suitable ones to the roadmap. Not every idea becomes a build. Selected changes go through CI and review before merge and deployment.

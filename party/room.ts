@@ -12,30 +12,51 @@ import {
   type WSMessage,
 } from "partyserver";
 import { resolveMentions } from "./mentions";
-import { isStickerId } from "./stickers";
+import { atCooler } from "./water-cooler";
+import {
+  heartbeat,
+  withinFrameLimit,
+  type RoomConnection,
+  type RoomState,
+} from "./dispatch";
+import {
+  KEY_RE,
+  KNOWN_ROOMS,
+  MAX_CHAT_HISTORY,
+  MAX_STATE_BYTES,
+  NAMESPACE_RE,
+  STATE_NAMESPACES,
+  jsonByteLength,
+  loadChatHistory,
+  loadHearth,
+  loadRoomState,
+  namespaceUsage,
+  overQuota,
+  persistRoomStateKey,
+  sanitizeMessageBody,
+  saveChatHistory,
+  saveHearth,
+} from "./storage";
+import { WorldServer } from "./world-server";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
+  DISCO_COOLDOWN_MS,
+  DISCO_LEAD_MS,
   isConsoleCommand,
+  musicBoxIds,
   PROP_COOLDOWN_MS,
-  ROOM_JOIN_TIMEOUT_MS,
   ROOM_SWITCH_CODE,
-  TAP_COOLDOWN_MS,
 } from "./protocol";
 import type {
   Activity,
   ClientMessage,
   HeadLook,
-  MessageBody,
   Order,
   PlayerState,
   ServerMessage,
   SpatialChatMessage,
   Vec3,
-  WorldEvent,
-  WorldGuest,
-  WorldRequest,
-  WorldTicket,
 } from "./protocol";
 import { guestName, headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
@@ -43,42 +64,20 @@ import { courtAction, leaveCourt, finishPlay, plushieShot, plushieName, serverId
 import { EMOTE_CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteChatActions, isEmote } from "./protocol";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
-import { initialHearth, stoke, type Hearth } from "./hearth";
-import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "../src/generated-slugs";
+import { initialHearth, stoke } from "./hearth";
 
-const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
-const KEY_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+export { WorldServer };
+
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-const MAX_CHAT_LENGTH = 180;
-const MAX_CHAT_HISTORY = 30;
 const CHAT_COOLDOWN_MS = 600;
-const FOLLOW_COOLDOWN_MS = 500;
-const DM_INBOX_INTERVAL_MS = 250;
-const DM_INBOX_BURST = 4;
 const MAX_EVENTS_PER_SECOND = 20;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
 const MAX_EVENT_BYTES = 4096;
 const MAX_ROOM_FRAME_BYTES = 16 * 1024;
-
-function withinFrameLimit(raw: WSMessage, limit: number): raw is string {
-  return typeof raw === "string" && raw.length <= limit && new TextEncoder().encode(raw).length <= limit;
-}
-const MAX_STATE_BYTES = 8192;
-const MAX_KEYS_PER_NAMESPACE = 32;
-const MAX_NAMESPACE_BYTES = 64 * 1024;
-
-// Only registered rooms get a Durable Object, and only registered content
-// gets live-state storage, so each module's quota is its own.
-const KNOWN_ROOMS = new Set(ROOM_SLUGS);
-const STATE_NAMESPACES = new Set([...ROOM_SLUGS, ...INTERACTABLE_SLUGS]);
 const WORLD_BOUND = 200;
-
-const STORAGE_CHAT_KEY = "chat_history";
-const STORAGE_HEARTH_KEY = "tavern_hearth";
-const STORAGE_STATE_PREFIX = "state:";
 const BARISTA_KEY = "bartender";
 const MAX_DEPARTED = 64;
 
@@ -138,363 +137,15 @@ function sanitizeOrder(order: Order | null): Order | null {
   return { id: order.id, source: order.source, item, phase: order.phase, direct, stationId };
 }
 
-function sanitizeMessageBody(raw: { text?: unknown; stickerId?: unknown }): MessageBody | null {
-  if (raw.stickerId !== undefined) {
-    return raw.text === undefined && isStickerId(raw.stickerId) ? { stickerId: raw.stickerId } : null;
-  }
-  if (typeof raw.text !== "string") return null;
-  const text = raw.text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
-  return text ? { text } : null;
-}
-
-function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
-  if (!entry || typeof entry !== "object") return null;
-  const raw = entry as Record<string, unknown>;
-  if (typeof raw.id !== "string" || raw.id.length === 0 || raw.id.length > 64) {
-    return null;
-  }
-  if (
-    typeof raw.senderId !== "string" ||
-    raw.senderId.length === 0 ||
-    raw.senderId.length > 128
-  ) {
-    return null;
-  }
-  const body = sanitizeMessageBody(raw);
-  if (!body) return null;
-  if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) {
-    return null;
-  }
-  return {
-    id: raw.id,
-    senderId: raw.senderId,
-    senderName: sanitizeName(raw.senderName),
-    ...body,
-    position: sanitizeVec3(raw.position),
-    timestamp: raw.timestamp,
-    mentions: body.text && Array.isArray(raw.mentions) ? raw.mentions : undefined,
-  };
-}
-
-function namespaceUsage(
-  bucket: Record<string, unknown>,
-  ...except: (string | undefined)[]
-): { keys: number; bytes: number } {
-  let keys = 0;
-  let bytes = 0;
-  for (const [key, value] of Object.entries(bucket)) {
-    if (except.includes(key)) continue;
-    keys++;
-    bytes += jsonByteLength(value);
-  }
-  return { keys, bytes };
-}
-
-// The usage passed in excludes the key being written.
-function overQuota(usage: { keys: number; bytes: number }, size: number): boolean {
-  return usage.keys >= MAX_KEYS_PER_NAMESPACE || usage.bytes + size > MAX_NAMESPACE_BYTES;
-}
-
-function jsonByteLength(value: unknown): number {
-  try {
-    const serialized = JSON.stringify(value);
-    if (serialized === undefined) return 0;
-    return new TextEncoder().encode(serialized).length;
-  } catch {
-    return Number.POSITIVE_INFINITY;
-  }
-}
-
 export interface Env {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
   WorldServer: DurableObjectNamespace<WorldServer>;
   CONNECTION_TIMEOUT_MS?: string;
 }
 
-interface WorldState {
-  id: string;
-  revision: number;
-  nextSync: number;
-  token?: string;
-  checking?: string;
-  pending?: WorldTicket;
-  guest?: WorldGuest;
-  following?: string;
-  closeAt?: number;
-}
-type WorldConnection = Connection<WorldState>;
 interface Inventory {
   settings: ReturnType<typeof initialSettings>;
   departed: Map<string, { item: string; portionsLeft?: number }>;
-}
-
-interface RoomState {
-  token?: string;
-  player?: PlayerState;
-  carried?: boolean;
-  seen: number;
-  readyAt?: number;
-  returnAt?: number;
-}
-type RoomConnection = Connection<RoomState>;
-
-const heartbeat = () => new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}');
-
-export class WorldServer extends Server<Env> {
-  static options = { hibernate: true };
-
-  async onStart() {
-    this.ctx.setWebSocketAutoResponse(heartbeat());
-    this.alarmAt = await this.ctx.storage.getAlarm() ?? undefined;
-    for (const socket of this.getConnections<WorldState>()) {
-      const state = socket.state;
-      // Unverified and in-flight tickets never become directory entries.
-      if (!state?.token || !state.guest) continue;
-      this.guests.set(state.id, state.guest);
-      this.sockets.set(state.id, socket);
-      this.dmLimits.set(state.id, { sendAt: 0, inboxAt: 0 });
-      if (state.following) this.following.set(state.id, state.following);
-    }
-    return this.expireSwitches();
-  }
-
-  private guests = new Map<string, WorldGuest>();
-  private sockets = new Map<string, WorldConnection>();
-  private nextTapAt = new Map<string, number>();
-  private dmLimits = new Map<string, { sendAt: number; inboxAt: number }>();
-  private following = new Map<string, string>();
-  private nextFollowAt = new Map<string, number>();
-
-  private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
-    const data = JSON.stringify(event);
-    for (const socket of this.sockets.values()) {
-      if (socket.readyState === WebSocket.OPEN) socket.send(data);
-    }
-  }
-
-  onClose(socket: WorldConnection) {
-    const deadline = socket.state?.closeAt;
-    this.removeGuest(socket);
-    if (deadline) return this.expireSwitches();
-  }
-
-  private removeGuest(socket: WorldConnection) {
-    const id = socket.state?.id;
-    if (!id) return;
-    // The hibernating iterator omits the closing socket on a cold close.
-    const state = socket.state;
-    if (!this.sockets.delete(id) && !state?.guest) return;
-    socket.setState(null);
-    this.dmLimits.delete(id);
-    this.nextFollowAt.delete(id);
-    this.nextTapAt.delete("send:" + id);
-    this.nextTapAt.delete("receive:" + id);
-    const departing = state?.guest;
-    const followed = state?.following;
-    this.following.delete(id);
-    if (followed) {
-      const target = this.sockets.get(followed);
-      if (target?.readyState === WebSocket.OPEN) {
-        target.send(JSON.stringify({
-          type: "follower", followerId: id, followerName: departing?.name ?? "", active: false,
-        } satisfies WorldEvent));
-      }
-    }
-    for (const [followerId, targetId] of this.following) {
-      if (targetId !== id) continue;
-      this.following.delete(followerId);
-      const follower = this.sockets.get(followerId);
-      if (follower?.state) follower.setState({ ...follower.state, following: undefined });
-    }
-    this.guests.delete(id);
-    this.publish({ type: "left", id });
-  }
-
-  onError(socket: WorldConnection) {
-    this.onClose(socket);
-  }
-
-  private alarmAt?: number;
-
-  private expireSwitches() {
-    let next = Infinity;
-    for (const socket of this.sockets.values()) {
-      const deadline = socket.state?.closeAt;
-      if (!deadline) continue;
-      if (deadline <= Date.now()) {
-        this.removeGuest(socket);
-        socket.close(4003, "Room connection ended");
-      } else next = Math.min(next, deadline);
-    }
-    if (next === (this.alarmAt ?? Infinity)) return;
-    this.alarmAt = Number.isFinite(next) ? next : undefined;
-    return this.alarmAt ? this.ctx.storage.setAlarm(this.alarmAt) : this.ctx.storage.deleteAlarm();
-  }
-
-  onAlarm() {
-    this.alarmAt = undefined;
-    return this.expireSwitches();
-  }
-
-  roomClosed(token: string, switching: boolean) {
-    for (const socket of this.getConnections<WorldState>()) {
-      const state = socket.state;
-      if (state?.token === token) {
-        // A verified destination replaces the token and cancels this deadline.
-        socket.setState({ ...state, closeAt: Date.now() + (switching ? ROOM_JOIN_TIMEOUT_MS : 0) });
-      } else if (state?.checking === token) {
-        socket.setState({ ...state, revision: state.revision + 1, checking: undefined });
-      }
-    }
-    return this.expireSwitches();
-  }
-
-  private async syncProfile(socket: WorldConnection, ticket: WorldTicket) {
-    const { roomSlug, playerId, token } = ticket;
-    if (typeof roomSlug !== "string" || !KNOWN_ROOMS.has(roomSlug) ||
-        typeof playerId !== "string" || !KEY_RE.test(playerId) || typeof token !== "string" || token.length !== 36) return;
-    // Coalesce rapid appearance changes without dropping the final edit.
-    const now = Date.now();
-    const state = socket.state;
-    if (state && now < state.nextSync) {
-      if (!state.pending) {
-        setTimeout(() => {
-          if (socket.state?.pending && socket.readyState === WebSocket.OPEN) {
-            void this.syncProfile(socket, socket.state.pending);
-          }
-        }, state.nextSync - now);
-      }
-      socket.setState({ ...state, pending: { type: "presence", playerId, roomSlug, token } });
-      return;
-    }
-    // Only the room can vouch for a player. A later room switch or close
-    // supersedes a lookup that's still in flight.
-    const id = state?.id ?? crypto.randomUUID();
-    const revision = (state?.revision ?? 0) + 1;
-    socket.setState({ ...state, id, revision, nextSync: now + 300, pending: undefined, checking: token });
-    const room = await getServerByName(this.env.CozyRoomServer, roomSlug);
-    const profile = await room.worldProfile(playerId, token);
-    if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
-    // Claim the verified room connection atomically after the RPC. Two
-    // concurrent registrations must never get separate IDs for one visit.
-    for (const peer of this.sockets.values()) {
-      if (peer !== socket && peer.state?.token === token) {
-        socket.close(4001, "Room connection already listed");
-        return;
-      }
-    }
-    const guest: WorldGuest = { id, roomSlug, playerId, ...profile };
-    const current = socket.state;
-    socket.setState({ ...current, token, guest, checking: undefined,
-      closeAt: current.token === token ? current.closeAt : undefined });
-    if (current.closeAt && current.token !== token) void this.expireSwitches();
-    const existing = this.guests.get(id);
-    if (existing && JSON.stringify(existing) === JSON.stringify(guest)) return;
-    this.guests.set(id, guest);
-    this.publish({ type: "present", guest });
-    if (!this.sockets.has(id)) {
-      this.sockets.set(id, socket);
-      this.dmLimits.set(id, { sendAt: 0, inboxAt: 0 });
-      socket.send(JSON.stringify({
-        type: "directory", selfId: id, guests: [...this.guests.values()],
-      } satisfies WorldEvent));
-    }
-  }
-
-  private tap(senderId: string, recipientId: string) {
-    const sender = this.guests.get(senderId);
-    const target = this.guests.get(recipientId);
-    if (!sender || !target?.away || senderId === recipientId) return;
-    const now = Date.now();
-    // Limit both ends, even if several guests tap the same person at once.
-    const outbox = "send:" + senderId;
-    const inbox = "receive:" + recipientId;
-    if (now < (this.nextTapAt.get(outbox) ?? 0) || now < (this.nextTapAt.get(inbox) ?? 0)) return;
-    this.nextTapAt.set(outbox, now + TAP_COOLDOWN_MS);
-    this.nextTapAt.set(inbox, now + TAP_COOLDOWN_MS);
-
-    // The sender sees the acknowledgement even when tapping across rooms.
-    const data = JSON.stringify({
-      type: "shoulder_tap", senderId, senderName: sender.name, recipientId,
-    } satisfies WorldEvent);
-    for (const [id, peer] of this.sockets) {
-      if (id !== senderId && this.guests.get(id)?.roomSlug !== target.roomSlug) continue;
-      if (peer.readyState === WebSocket.OPEN) peer.send(data);
-    }
-  }
-
-  private setFollow(senderId: string, targetId: string | null) {
-    const sender = this.guests.get(senderId);
-    if (!sender) return;
-    if (targetId !== null && (typeof targetId !== "string" || targetId === senderId || !this.guests.has(targetId))) return;
-    const previous = this.following.get(senderId) ?? null;
-    if (previous === targetId) return;
-    if (targetId !== null) {
-      const now = Date.now();
-      if (now < (this.nextFollowAt.get(senderId) ?? 0)) return;
-      this.nextFollowAt.set(senderId, now + FOLLOW_COOLDOWN_MS);
-    }
-    const socket = this.sockets.get(senderId);
-    if (socket?.state) socket.setState({ ...socket.state, following: targetId ?? undefined });
-    if (previous) {
-      const oldTarget = this.sockets.get(previous);
-      if (oldTarget?.readyState === WebSocket.OPEN) {
-        oldTarget.send(JSON.stringify({
-          type: "follower", followerId: senderId, followerName: sender.name, active: false,
-        } satisfies WorldEvent));
-      }
-    }
-    if (targetId) {
-      this.following.set(senderId, targetId);
-      const target = this.sockets.get(targetId);
-      if (target?.readyState === WebSocket.OPEN) {
-        target.send(JSON.stringify({
-          type: "follower", followerId: senderId, followerName: sender.name, active: true,
-        } satisfies WorldEvent));
-      }
-    } else {
-      this.following.delete(senderId);
-    }
-  }
-
-  onMessage(socket: WorldConnection, raw: WSMessage) {
-    if (!withinFrameLimit(raw, 4096)) return;
-    let request: WorldRequest;
-    try {
-      request = JSON.parse(raw);
-    } catch {
-      return;
-    }
-    if (request?.type === "presence") return this.syncProfile(socket, request);
-
-    const senderId = socket.state?.id;
-    if (!senderId || this.sockets.get(senderId) !== socket) return;
-    if (request?.type === "shoulder_tap") return this.tap(senderId, request.recipientId);
-    if (request?.type === "follow") return this.setFollow(senderId, request.targetId);
-    if (request?.type !== "dm") return;
-    const { recipientId } = request;
-    if (typeof recipientId !== "string" || recipientId === senderId) return;
-    const body = sanitizeMessageBody(request);
-    if (!body) return;
-    const recipient = this.sockets.get(recipientId);
-    const now = Date.now();
-    const outbox = this.dmLimits.get(senderId);
-    const inbox = this.dmLimits.get(recipientId);
-    const available = recipient?.readyState === WebSocket.OPEN && inbox;
-    if (!available || !outbox || now < outbox.sendAt ||
-        inbox.inboxAt > now + (DM_INBOX_BURST - 1) * DM_INBOX_INTERVAL_MS) {
-      const reason = available ? "Wait a moment and try again." : "This guest has left.";
-      socket.send(JSON.stringify({ type: "dm_failed", recipientId, reason } satisfies WorldEvent));
-      return;
-    }
-    outbox.sendAt = now + CHAT_COOLDOWN_MS;
-    inbox.inboxAt = Math.max(now, inbox.inboxAt) + DM_INBOX_INTERVAL_MS;
-    const data = JSON.stringify({
-      type: "dm", message: { id: crypto.randomUUID(), senderId, recipientId, ...body },
-    } satisfies WorldEvent);
-    recipient.send(data);
-    socket.send(data);
-  }
 }
 
 export class CozyRoomServer extends Server<Env> {
@@ -576,29 +227,16 @@ export class CozyRoomServer extends Server<Env> {
     this.broadcast(JSON.stringify(msg), exclude);
   }
 
-  private async persistChatHistory(): Promise<void> {
-    try {
-      await this.ctx.storage.put(STORAGE_CHAT_KEY, this.recentChat);
-    } catch {
-      // Keep live room running if storage write fails
-    }
+  private persistChatHistory(): Promise<void> {
+    return saveChatHistory(this.ctx.storage, this.recentChat);
   }
 
-  private async persistRoomStateKey(
+  private persistRoomStateKey(
     namespace: string,
     key: string,
     value: unknown,
   ): Promise<void> {
-    const storageKey = `${STORAGE_STATE_PREFIX}${namespace}:${key}`;
-    try {
-      if (value === undefined) {
-        await this.ctx.storage.delete(storageKey);
-      } else {
-        await this.ctx.storage.put(storageKey, value);
-      }
-    } catch {
-      // Keep live room running if storage write fails
-    }
+    return persistRoomStateKey(this.ctx.storage, namespace, key, value);
   }
 
   async onStart(): Promise<void> {
@@ -616,72 +254,10 @@ export class CozyRoomServer extends Server<Env> {
     for (const conn of this.getConnections<RoomState>()) this.restore(conn);
     this.finishDueActions();
     if (this.name === "tavern") {
-      try {
-        const saved = await this.ctx.storage.get<Hearth>(STORAGE_HEARTH_KEY);
-        if (saved) this.hearth = saved;
-        else await this.ctx.storage.put(STORAGE_HEARTH_KEY, this.hearth);
-      } catch {
-        // Keep the initial fire if storage is temporarily unavailable.
-      }
+      this.hearth = await loadHearth(this.ctx.storage, this.hearth);
     }
-    try {
-      const storedChat = await this.ctx.storage.get(STORAGE_CHAT_KEY);
-      if (Array.isArray(storedChat)) {
-        const hydratedChat: SpatialChatMessage[] = [];
-        for (const item of storedChat) {
-          const sanitized = sanitizeChatEntry(item);
-          if (sanitized) hydratedChat.push(sanitized);
-        }
-        this.recentChat = hydratedChat.slice(-MAX_CHAT_HISTORY);
-      }
-    } catch {
-      this.recentChat = [];
-    }
-
-    try {
-      const entries = await this.ctx.storage.list({
-        prefix: STORAGE_STATE_PREFIX,
-      });
-      this.roomState.clear();
-      const stale: string[] = [];
-      for (const [storageKey, value] of entries) {
-        if (!storageKey.startsWith(STORAGE_STATE_PREFIX)) continue;
-        const remainder = storageKey.slice(STORAGE_STATE_PREFIX.length);
-        const parts = remainder.split(":");
-        const [namespace, key] = parts;
-        const size = jsonByteLength(value);
-        let bucket = parts.length === 2 ? this.roomState.get(namespace) : undefined;
-        // Garbage-collect anything a registered module could not have saved,
-        // including state left behind by removed modules.
-        if (
-          parts.length !== 2 || !STATE_NAMESPACES.has(namespace) || !KEY_RE.test(key) ||
-          value === undefined || size > MAX_STATE_BYTES ||
-          (namespace === this.name && key === "overheadLightsOn"
-            ? typeof value !== "boolean"
-            : bucket && overQuota(
-                namespaceUsage(bucket, namespace === this.name ? "overheadLightsOn" : undefined),
-                size,
-              ))
-        ) {
-          stale.push(storageKey);
-          continue;
-        }
-        if (!bucket) {
-          bucket = Object.create(null) as Record<string, unknown>;
-          this.roomState.set(namespace, bucket);
-        }
-        bucket[key] = value;
-      }
-      try {
-        for (let i = 0; i < stale.length; i += 128) {
-          await this.ctx.storage.delete(stale.slice(i, i + 128));
-        }
-      } catch {
-        // Stale keys stay out of memory; the next start retries the cleanup.
-      }
-    } catch {
-      this.roomState.clear();
-    }
+    this.recentChat = await loadChatHistory(this.ctx.storage);
+    this.roomState = await loadRoomState(this.ctx.storage, this.name);
 
     // Older rooms persisted the barista claim. The room now owns it.
     const counter = this.roomState.get(sharedCounter);
@@ -1083,6 +659,7 @@ export class CozyRoomServer extends Server<Env> {
     this.cooldowns.delete("away:" + id);
     this.cooldowns.delete("join:" + id);
     this.cooldowns.delete("court-join:" + id);
+    this.cooldowns.delete("pour:" + id);
     const limits = this.eventWindow.get(id);
     if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
     if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
@@ -1150,11 +727,7 @@ export class CozyRoomServer extends Server<Env> {
         this.hearth = next;
         this.broadcastMessage({ type: "hearth_stoked", hearth: next }, [sender.id]);
         this.send(sender, { type: "hearth_stoked", hearth: next, byYou: true });
-        try {
-          await this.ctx.storage.put(STORAGE_HEARTH_KEY, next);
-        } catch {
-          // The live room can still share this burn.
-        }
+        await saveHearth(this.ctx.storage, next);
         break;
       }
       case "join": {
@@ -1493,6 +1066,13 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
+        if (msg.namespace === "water-cooler" && msg.event === "pour") {
+          // Check the latest step here, before peers receive the coalesced player update.
+          const player = this.players.get(sender.id);
+          if (this.name !== "beach" || !player || !atCooler(player.position) ||
+              (msg.payload !== "Ice water" && msg.payload !== "Lemonade") ||
+              player.heldItem !== msg.payload || !this.takeCooldown("pour:" + sender.id, 3000)) return;
+        }
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.event === "order_served") {
           // Only the barista on duty can start a queued ticket.
           if (sender.id !== this.baristaId()) return;
@@ -1580,6 +1160,15 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
+        let serverTime: number | undefined;
+        if (msg.namespace === "arcade-disco") {
+          const pick = msg.value;
+          if (this.name !== "arcade" || msg.key !== "song" || !pick || typeof pick !== "object" || !("id" in pick)) return;
+          const id = musicBoxIds.find(track => track === pick.id);
+          if (!id || !this.takeCooldown("arcade-disco", DISCO_COOLDOWN_MS)) return;
+          serverTime = Date.now();
+          msg.value = { id, startedAt: serverTime + DISCO_LEAD_MS };
+        }
         const size = jsonByteLength(msg.value);
         if (size > MAX_STATE_BYTES) {
           this.send(sender, {
@@ -1639,6 +1228,7 @@ export class CozyRoomServer extends Server<Env> {
         bucket[msg.key] = msg.value;
         this.broadcastMessage({
           type: "ns_state_updated",
+          serverTime,
           namespace: msg.namespace,
           key: msg.key,
           value: msg.value,
