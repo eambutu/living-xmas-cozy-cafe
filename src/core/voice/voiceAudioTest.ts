@@ -4,6 +4,7 @@ const MAX_DEVICE_ID_LENGTH = 256;
 export interface AudioOutputDevice {
   deviceId: string;
   label: string;
+  hasLabel?: boolean;
 }
 
 type SinkCapableAudioContext = AudioContext & {
@@ -99,7 +100,7 @@ export async function listAudioOutputDevices(): Promise<AudioOutputDevice[]> {
         : id === "" || id === "default"
           ? "System default speaker"
           : `Speaker ${unnamedIndex++}`;
-      outputs.push({ deviceId: id, label });
+      outputs.push({ deviceId: id, label, hasLabel: Boolean(rawLabel) });
     }
     return outputs;
   } catch {

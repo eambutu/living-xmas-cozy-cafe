@@ -37,9 +37,8 @@ export function VoiceControl() {
 
   const micPercent = Math.round(Math.max(0, Math.min(1, voice.micLevel)) * 100);
   const hasExplicitDefault = voice.outputDevices.some((d) => d.deviceId === "" || d.deviceId === "default");
-  const selectedOutputValue = voice.outputDevices.some((d) => d.deviceId === voice.outputDeviceId)
-    ? voice.outputDeviceId
-    : "";
+  const hasSavedOutputInList = !voice.outputDeviceId || voice.outputDevices.some((d) => d.deviceId === voice.outputDeviceId);
+  const selectedOutputValue = voice.outputDeviceId;
 
   const volumePercent = Math.round(voice.volume * 100);
 
@@ -144,6 +143,9 @@ export function VoiceControl() {
             className="w-full rounded-lg border border-[#38271b33] bg-[#fffaf0] px-2.5 py-1.5 text-xs font-medium text-[#2c1e14] outline-none focus:border-[#2f6f5e]"
           >
             {!hasExplicitDefault && <option value="">System default speaker</option>}
+            {!hasSavedOutputInList && (
+              <option value={voice.outputDeviceId}>Saved speaker (reconnect or pick another)</option>
+            )}
             {voice.outputDevices.map((device) => (
               <option key={device.deviceId || "default"} value={device.deviceId}>
                 {device.label}

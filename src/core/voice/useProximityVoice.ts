@@ -265,10 +265,12 @@ export function useProximityVoice({
     if (!mountedRef.current) return;
     setOutputDevices(devices);
     const currentId = outputDeviceIdRef.current;
-    // Before microphone permission, browsers may only expose an empty/default placeholder;
-    // only treat a saved speaker as unplugged once concrete output device IDs are enumerated.
-    const hasConcreteOutputs = devices.some((d) => d.deviceId !== "" && d.deviceId !== "default");
-    if (currentId && hasConcreteOutputs && !devices.some((d) => d.deviceId === currentId)) {
+    // Before microphone permission, browsers may only expose an unlabeled default placeholder;
+    // once labels or concrete output IDs are enumerated, treat missing saved speakers as unplugged.
+    const hasEnumeratedOutputs = devices.some(
+      (d) => d.hasLabel || (d.deviceId !== "" && d.deviceId !== "default"),
+    );
+    if (currentId && hasEnumeratedOutputs && !devices.some((d) => d.deviceId === currentId)) {
       outputDeviceIdRef.current = "";
       setOutputDeviceIdState("");
       savePreferredOutputDeviceId("");
