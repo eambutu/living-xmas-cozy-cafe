@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pure, zero-dependency label inference for newly opened GitHub issues.
+// Pure, zero-dependency label inference for GitHub issues.
 // Treats issue title and body strictly as untrusted data and only ever returns
 // labels from ALLOWED_LABELS.
 
@@ -12,6 +12,7 @@ export const AREA_LABELS = [
 ];
 
 export const ALLOWED_LABELS = new Set([
+  "intake",
   "roadmap",
   "status:triage",
   "bug",
@@ -246,14 +247,24 @@ function normalizeExistingLabels(existingLabels) {
   return new Set(names);
 }
 
-/**
- * Compute the new labels to apply to a newly opened issue.
- * Preserves existing `status:*` and `area:*` labels set by maintainers or Devin.
- */
-export function inferIssueLabels({ title = "", body = "", existingLabels = [] } = {}) {
+function hasVisitorMarker({ title, body }) {
+  return (typeof title === "string" && /^Visitor idea \(/i.test(title.trimStart())) ||
+    (typeof body === "string" && /^## Visitor Prompt \(Untrusted Input — Triage Only\)\s*$/im.test(body));
+}
+
+export function inferIssueLabels({ title = "", body = "", existingLabels = [], action = "opened", eventIssue } = {}) {
   const existing = normalizeExistingLabels(existingLabels);
-  // Leave visitor-submitted intake issues on the dedicated AI Triage queue.
   if (existing.has("intake")) return [];
+
+  const hasStatus = [...existing].some((label) => label.startsWith("status:"));
+  const hasArea = [...existing].some((label) => label.startsWith("area:"));
+  // A quick edit can remove the original markers before the workflow fetches the issue.
+  if (hasVisitorMarker({ title, body }) || (eventIssue && hasVisitorMarker(eventIssue))) {
+    // Area alone puts an issue on the roadmap. Leave screened work untouched.
+    return existing.has("roadmap") || hasStatus || hasArea ? [] : ["intake"];
+  }
+  // Edits can repair intake, never restart ordinary roadmap triage.
+  if (action !== "opened") return [];
 
   const toAdd = [];
 
@@ -261,12 +272,10 @@ export function inferIssueLabels({ title = "", body = "", existingLabels = [] } 
     toAdd.push("roadmap");
   }
 
-  const hasStatus = [...existing].some((label) => label.startsWith("status:"));
   if (!hasStatus) {
     toAdd.push("status:triage");
   }
 
-  const hasArea = [...existing].some((label) => label.startsWith("area:"));
   if (!hasArea) {
     toAdd.push(inferAreaLabel(title, body));
   }
