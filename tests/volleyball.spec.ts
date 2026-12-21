@@ -342,6 +342,11 @@ test.describe("phone", () => {
       await expect(court.getByRole("button", { name: "Join West" })).toHaveCount(0);
       await court.getByRole("button", { name: "Close" }).tap();
       await expect(court).toHaveCount(0);
+      await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
+      await expect(court).toContainText("Step inside the court lines");
+      await page.keyboard.down("ArrowDown");
+      await expect(court.getByRole("button", { name: "Join West" })).toBeVisible();
+      await page.keyboard.up("ArrowDown");
     } finally {
       await worker.stop();
     }
