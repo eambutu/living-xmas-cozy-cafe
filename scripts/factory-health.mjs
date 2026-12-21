@@ -660,7 +660,7 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
     }
   }
   await Promise.all(Array.from({ length: 4 }, prFilesWorker));
-  return { report: health({ now, runs: [...byId.values()], pulls, hotspotConfig: cfg }), next };
+  return { report: health({ now, runs: [...byId.values()], pulls, hotspotConfig: cfg }), next, pulls };
 }
 
 function mentionsFile(text, file) {
@@ -881,6 +881,95 @@ function hotspotConfigFromEnv() {
   };
 }
 
+export const DEFAULT_ORPHAN_IN_PROGRESS_HOURS = 2;
+
+function extractRepoIssueRefs(text, repo, re) {
+  const clean = (text || "").replace(/<!--[\s\S]*?-->/g, "");
+  const sameRepo = (repo || "").toLowerCase();
+  const refs = new Set();
+  for (const match of clean.matchAll(re)) {
+    const targetRepo = match[1];
+    if (targetRepo && sameRepo && targetRepo.toLowerCase() !== sameRepo) continue;
+    const num = Number(match[2]);
+    if (Number.isSafeInteger(num) && num > 0) refs.add(num);
+  }
+  return refs;
+}
+
+export async function sweepIssues(
+  api,
+  repo,
+  pulls = [],
+  now = Date.now(),
+  { staleHours = DEFAULT_ORPHAN_IN_PROGRESS_HOURS } = {},
+) {
+  const openIssues = (await list(api, "issues?state=open")).filter((i) => !i.pull_request);
+  const openIssueNumbers = new Set(openIssues.map((i) => i.number));
+
+  const closeRe = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+  const anyRefRe = /(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+  const dependsRe = /\bdepends\s+on\s+(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+
+  const mergedByIssue = new Map();
+  const openPrIssueRefs = new Set();
+  for (const pr of pulls) {
+    if (!pr || !Number.isSafeInteger(pr.number)) continue;
+    if (pr.state === "open") {
+      for (const n of extractRepoIssueRefs(`${pr.title || ""}\n${pr.body || ""}`, repo, anyRefRe)) {
+        if (n !== pr.number) openPrIssueRefs.add(n);
+      }
+      continue;
+    }
+    if (pr.merged_at && (!pr.base?.ref || pr.base.ref === "main")) {
+      for (const n of extractRepoIssueRefs(pr.body, repo, closeRe)) {
+        if (n !== pr.number && !mergedByIssue.has(n)) mergedByIssue.set(n, pr.number);
+      }
+    }
+  }
+
+  const staleMs = Math.max(1, staleHours) * 3600000;
+  const closed = [];
+  const requeued = [];
+
+  for (const issue of openIssues) {
+    if (!hasIssueLabel(issue, "roadmap") || hasIssueLabel(issue, label)) continue;
+
+    const mergedPr = mergedByIssue.get(issue.number);
+    if (mergedPr) {
+      await api(`issues/${issue.number}/comments`, "POST", {
+        body: `Closing automatically — resolved by merged PR #${mergedPr}.`,
+      });
+      await api(`issues/${issue.number}`, "PATCH", { state: "closed", state_reason: "completed" });
+      closed.push({ issue: issue.number, pr: mergedPr });
+      continue;
+    }
+
+    if (!hasIssueLabel(issue, "status:in-progress")) continue;
+    if (openPrIssueRefs.has(issue.number)) continue;
+
+    const deps = extractRepoIssueRefs(issue.body, repo, dependsRe);
+    if ([...deps].some((d) => d !== issue.number && openIssueNumbers.has(d))) continue;
+
+    const updatedMs = Date.parse(issue.updated_at || issue.created_at);
+    if (!Number.isFinite(updatedMs) || now - updatedMs < staleMs) continue;
+
+    try {
+      await api(`issues/${issue.number}/labels/${encodeURIComponent("status:in-progress")}`, "DELETE");
+    } catch (err) {
+      if (!String(err?.message || "").includes("404")) throw err;
+    }
+    if (!hasIssueLabel(issue, "status:ready")) {
+      await api(`issues/${issue.number}/labels`, "POST", { labels: ["status:ready"] });
+    }
+    await api(`issues/${issue.number}/comments`, "POST", {
+      body: `Returning to \`status:ready\` — marked \`status:in-progress\` with no open PR for over ${Math.max(1, staleHours)}h.`,
+    });
+    requeued.push(issue.number);
+  }
+
+  return { closed, requeued };
+}
+
 async function main() {
   const dry = process.argv.includes("--dry-run");
   const repo = process.env.GITHUB_REPOSITORY || "eambutu/living-xmas-cozy-cafe";
@@ -889,9 +978,18 @@ async function main() {
   const api = github(repo, token);
   const file = process.env.FACTORY_CACHE;
   const cache = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const { report, next } = await collect(api, Date.now(), cache, token ? 420 : 0, hotspotConfigFromEnv());
+  const now = Date.now();
+  const { report, next, pulls } = await collect(api, now, cache, token ? 420 : 0, hotspotConfigFromEnv());
   if (dry) return console.log(render(report));
   if (file) writeFileSync(file, JSON.stringify(next));
   await publish(api, repo, report);
+  const staleHours = Number.parseFloat(process.env.ISSUE_SWEEP_STALE_HOURS || "");
+  await sweepIssues(
+    api,
+    repo,
+    pulls,
+    now,
+    Number.isFinite(staleHours) && staleHours > 0 ? { staleHours } : undefined,
+  );
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

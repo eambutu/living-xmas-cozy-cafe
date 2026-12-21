@@ -12,6 +12,7 @@ import {
   publish,
   render,
   renderHotspotIssue,
+  sweepIssues,
   syncHotspotIssue,
 } from "./factory-health.mjs";
 
@@ -466,4 +467,40 @@ test("publish triggers hotspot issue filing when hotspots are flagged", async ()
   assert.equal(postedIssues.length, 1);
   assert.equal(postedIssues[0].title, HOTSPOT_ISSUE_TITLE);
   assert.deepEqual(postedIssues[0].labels, HOTSPOT_ISSUE_LABELS);
+});
+
+test("sweepIssues closes missed-close merged issues and requeues orphaned status:in-progress issues", async () => {
+  const openIssues = [
+    // 1. Should auto-close: merged PR #401 has "Closes #101"
+    { number: 101, title: "Shipped feature", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(1) },
+    // 2. Should NOT close: merged PR #402 only says "Part of #102", and it has an open PR #405
+    { number: 102, title: "Multi-PR epic", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(5) },
+    // 3. Should requeue: status:in-progress, no open PR, idle 3h
+    { number: 103, title: "Orphaned task", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(3) },
+    // 4. Should NOT requeue: active builder (updated 30m ago)
+    { number: 104, title: "Fresh task", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(0.5) },
+    // 5. Should NOT requeue: blocked by open Depends on #103
+    { number: 105, title: "Dependent task", body: "Depends on #103", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(4) },
+    // 6. Should NOT touch: factory:alert dashboard
+    { number: 242, title: "Factory health", body: "", labels: [{ name: "factory:alert" }, { name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(10) },
+  ];
+  const pulls = [
+    { number: 401, state: "closed", merged_at: hoursAgo(1), base: { ref: "main" }, body: "Closes #101\nCloses other/repo#103" },
+    { number: 402, state: "closed", merged_at: hoursAgo(1), base: { ref: "main" }, body: "Part of #102" },
+    { number: 405, state: "open", title: "Work on #102", body: "Continues #102" },
+  ];
+
+  const calls = [];
+  const api = async (path, method = "GET", body) => {
+    if (path.startsWith("issues?state=open")) return openIssues;
+    calls.push({ path, method, body });
+    return {};
+  };
+
+  const result = await sweepIssues(api, "eambutu/living-xmas-cozy-cafe", pulls, now);
+  assert.deepEqual(result.closed, [{ issue: 101, pr: 401 }]);
+  assert.deepEqual(result.requeued, [103]);
+  assert.equal(calls.some((c) => c.path === "issues/101" && c.method === "PATCH" && c.body.state === "closed"), true);
+  assert.equal(calls.some((c) => c.path === "issues/103/labels/status%3Ain-progress" && c.method === "DELETE"), true);
+  assert.equal(calls.some((c) => c.path === "issues/103/labels" && c.method === "POST" && c.body.labels[0] === "status:ready"), true);
 });
