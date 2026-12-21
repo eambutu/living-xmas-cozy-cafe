@@ -974,7 +974,7 @@ test("/triage posts only the edited idea and offers a fresh request after creati
   await expect(idea).toHaveValue("Fold paper cranes");
   await expect(idea).toBeFocused();
   await expect(dialog.getByRole("combobox")).toHaveCount(0);
-  await expect(dialog.getByRole("heading", { name: "Public on GitHub" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Public on GitHub & World Feed" })).toBeVisible();
   await expect(dialog).not.toContainText("Posts publicly on GitHub");
   const submit = button("Send request to factory");
   await expect(submit).toHaveAccessibleDescription(/publicly on GitHub.*draft.*your account.*No café name or ID.*Basement World Feed.*personal details/);

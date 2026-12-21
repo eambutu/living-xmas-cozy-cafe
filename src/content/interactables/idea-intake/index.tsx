@@ -108,7 +108,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
     <MenuSheet title="Prompt a Change" eyebrow="Factory idea drop" onClose={() => { if (!sending) onClose(); }}>
       {result ? <Confirmation result={result} onAnother={() => setResult(undefined)} /> : (
         <>
-          <MenuRule>Public on GitHub</MenuRule>
+          <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
             value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
