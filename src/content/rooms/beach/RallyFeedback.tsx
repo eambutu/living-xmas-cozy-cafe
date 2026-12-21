@@ -2,13 +2,20 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { GRAVITY, NET_X, paint, useCozySfx, usePainting, type BeachMatch } from "@sdk";
+import { GRAVITY, NET_X, paint, useCozySfx, usePainting, volleyContact, type BeachMatch } from "@sdk";
 import type { VolleyballState } from "./Volleyball";
 
 const STEPS = 14;
 const GRAINS = 16;
 export const CONTACT_COOLDOWN_MS = 250;
 const NO_PICK = () => {};
+
+interface ContactCues {
+  launch: number;
+  hit: boolean;
+  sand: boolean;
+  impact?: { at: number; rally: number; landing: THREE.Vector3; power: number };
+}
 
 function landingTexture() {
   return paint(256, 256, (ctx) => {
@@ -85,7 +92,7 @@ export function useRallyFeedback(
   const reduced = useRef(false);
   const flexed = useRef(false);
   const sounded = useRef({
-    recent: [] as { launch: number; hit: boolean; sand: boolean }[],
+    recent: [] as ContactCues[],
     nextHit: 0, nextSand: 0,
   });
   const scratch = useMemo(() => ({
@@ -101,6 +108,8 @@ export function useRallyFeedback(
   }, []);
 
   const { origin, velocity, flightDuration: duration, launchedAt, rally, hit = "bump" } = ball;
+  const contact = match?.ball && rally ? volleyContact(ball) : null;
+  const reachesSand = !contact || (contact.reason !== "net" && contact.time === duration);
   const [x, y, z] = origin;
   const [vx, vy, vz] = velocity;
   const speed = Math.hypot(vx, vy, vz);
@@ -132,9 +141,9 @@ export function useRallyFeedback(
     trail.material.opacity = (0.28 + 0.55 * power) * Math.min(1, (duration - elapsed) * 10);
   }
 
-  function drawBurst(age: number, sand: boolean) {
+  function drawBurst(age: number, sand: boolean, spot: THREE.Vector3) {
     const particles = burst.current!;
-    if (sand) particles.position.set(landing.x, 0.035, landing.z);
+    if (sand) particles.position.set(spot.x, 0.035, spot.z);
     else particles.position.set(x, y, z);
     particles.material.color.set(sand ? "#d18d49" : "#ffec9b");
     particles.material.opacity = 1 - age;
@@ -153,19 +162,27 @@ export function useRallyFeedback(
   function update(elapsed: number, camera: THREE.Camera, clockMatches: boolean) {
     if (!mesh.current || !ring.current || !ribbon.current || !burst.current) return;
     const active = launchedAt > 0 && duration > 0.01;
-    const flying = active && elapsed < duration;
+    const flying = active && elapsed < (contact?.time ?? duration);
     const sandAge = elapsed - duration;
     const impactAge = flying ? elapsed : sandAge;
     const animate = active && !reduced.current;
 
     // Another guest's hit can render between an optimistic return and its echo.
-    const liveMatch = match?.ball && flying && serverNow() < match.deadline;
-    if (active && clockMatches && (liveMatch || impactAge < 0.35)) {
-      const audio = sounded.current;
-      const { recent } = audio;
-      let cues = recent.find(item => item.launch === launchedAt);
+    const audio = sounded.current;
+    const { recent } = audio;
+    // Scoring swaps in a stationary serve, sometimes before the first sand frame.
+    const last = recent.at(-1);
+    const finish = match?.point && !active && match.point.reason !== "net" &&
+      match.point.rally === last?.impact?.rally ? last.impact : null;
+    const ageOnSand = finish ? (serverNow() - finish.at) / 1000 : sandAge;
+    const onSand = (active && reachesSand || !!finish) && ageOnSand >= 0;
+    if (clockMatches && ((flying && (contact || elapsed < 0.35)) || (onSand && ageOnSand < 0.35))) {
+      let cues = finish ? last : recent.find(item => item.launch === launchedAt);
       if (!cues) {
         cues = { launch: launchedAt, hit: false, sand: false };
+        if (contact && reachesSand) {
+          cues.impact = { at: launchedAt + duration * 1000, rally, landing, power };
+        }
         if (recent.length === 8) recent.shift();
         recent.push(cues);
       }
@@ -183,12 +200,12 @@ export function useRallyFeedback(
         const now = performance.now();
         if (now >= audio.nextSand) {
           audio.nextSand = now + CONTACT_COOLDOWN_MS;
-          playCourtSound("sand", 0.85 + power * 0.25);
+          playCourtSound("sand", 0.85 + (finish?.power ?? power) * 0.25);
         }
       }
     }
 
-    ring.current.visible = flying;
+    ring.current.visible = flying && reachesSand;
     if (flying) {
       const remaining = 1 - elapsed / duration;
       ring.current.scale.setScalar(animate ? 0.92 + remaining + 0.05 * Math.sin(remaining * 15) : 1.46);
@@ -196,15 +213,15 @@ export function useRallyFeedback(
 
     const spin = animate ? Math.min(elapsed, duration) * 1.55 : 0;
     mesh.current.rotation.set(vz * spin, (hit === "set" ? 2 : 0.6) * spin, -vx * spin);
-    const squash = animate && impactAge < 0.22
+    const squash = animate && (flying || onSand) && impactAge < 0.22
       ? 0.22 * Math.cos(impactAge * 25) * (1 - impactAge / 0.22) : 0;
     mesh.current.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
 
     ribbon.current.visible = animate && flying && (hit === "spike" || speed > 4);
     if (ribbon.current.visible) drawRibbon(elapsed, camera);
-    const fraction = impactAge / (flying ? 0.28 : 0.42);
-    burst.current.visible = animate && fraction < 1;
-    if (burst.current.visible) drawBurst(fraction, !flying);
+    const fraction = flying ? elapsed / 0.28 : ageOnSand / 0.42;
+    burst.current.visible = !reduced.current && (flying || onSand) && fraction < 1;
+    if (burst.current.visible) drawBurst(fraction, !flying, finish?.landing ?? landing);
 
     const age = elapsed - crossing;
     const moving = animate && nearNet && age >= 0 && age < 0.62;

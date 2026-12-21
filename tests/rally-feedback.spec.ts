@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { InstancedMesh, Mesh } from "three";
+import { bumpFlight, contact, finishPlay, type BeachMatch } from "../party/volleyball";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
@@ -74,7 +75,10 @@ async function court(page: Page, muted = false) {
     }));
     return { echo, bump };
   }
-  return { errors, writes, launch, frame };
+  const match = (value: BeachMatch) => room.send(JSON.stringify({
+    type: "ns_state_updated", namespace: "beach", key: "match", value,
+  }));
+  return { errors, writes, launch, frame, match };
 }
 
 test("shared flight predicts first contact, flexes the net and settles without a write", async ({ page }) => {
@@ -137,6 +141,40 @@ test("late live hits sound once and interleaved echoes cannot freeze the marker"
   const settled = await frame(2500);
   expect(settled.ring).toBeNull();
   expect(settled.notes).toHaveLength(6);
+  expect(errors).toEqual([]);
+});
+
+test("scored flights use the server's first contact, even across a serve reset", async ({ page }) => {
+  const { errors, writes, frame, match } = await court(page);
+  async function flight(x: number): Promise<BeachMatch> {
+    const now = await page.evaluate(() => Date.now());
+    const ball = bumpFlight([-3.2, 0.95, 0], x, 0, now - 500, 5);
+    return {
+      ball, teams: { west: ["w"], east: ["e"] }, serving: "west", size: 1,
+      score: { west: 0, east: 0 }, rotation: { west: 0, east: 0 },
+      point: null, winner: null, longest: 0,
+      deadline: ball.launchedAt + Math.ceil(contact(ball).time * 1000),
+    };
+  }
+  const legal = await flight(4);
+  match(legal);
+  await expect.poll(async () => (await frame(16)).ring).toEqual([expect.closeTo(4), 0.032, 0]);
+  expect((await frame(32)).notes).toHaveLength(4);
+  match(finishPlay(legal, legal.deadline)!);
+  await expect.poll(async () => (await frame(16)).ring).toBeNull();
+  const bounce = await frame(1100);
+  expect(bounce.grains).toBe(16);
+  expect(bounce.notes).toHaveLength(5);
+  await frame(600);
+  const fault = await flight(1.2);
+  expect(contact(fault.ball!).reason).toBe("net");
+  match(fault);
+  await expect.poll(async () => (await frame(16)).trail).toBe(true);
+  expect((await frame(32)).ring).toBeNull();
+  const afterNet = await frame(1100);
+  expect(afterNet.grains).toBe(0);
+  expect(afterNet.notes).toHaveLength(9);
+  expect(writes).toEqual([]);
   expect(errors).toEqual([]);
 });
 
