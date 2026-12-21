@@ -103,6 +103,9 @@ jobs:
                     mergeable
                     mergeStateStatus
                     reviewDecision
+                    latestOpinionatedReviews(first: 100) {
+                      nodes { author { login } state commit { oid } }
+                    }
                     changedFiles
                     labels(first: 100) {
                       nodes { name }
@@ -268,9 +271,13 @@ jobs:
                 continue;
               }
 
-              if (!isInRepo && pr.reviewDecision !== "APPROVED") {
+              const ownerApproved = pr.latestOpinionatedReviews?.nodes?.some(
+                (review) => review.author?.login?.toLowerCase() === owner.toLowerCase() &&
+                  review.state === "APPROVED" && review.commit?.oid === pr.headRefOid,
+              );
+              if (!isInRepo && (pr.reviewDecision !== "APPROVED" || !ownerApproved)) {
                 core.info(
-                  `Fork PR #${pr.number} reviewDecision=${pr.reviewDecision || "NONE"} — waiting for approval.`,
+                  `Fork PR #${pr.number} reviewDecision=${pr.reviewDecision || "NONE"} — waiting for current-head maintainer approval.`,
                 );
                 continue;
               }

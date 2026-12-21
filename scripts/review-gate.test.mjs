@@ -111,7 +111,15 @@ for (const workflow of ["merge-train", "auto-merge"]) {
     if (workflow === "merge-train") {
       assert.match(yaml, /workflows: .*"Roadmap Issue Guardrail"/);
       const fork = { headRepository: { nameWithOwner: "guest/cafe" } };
-      const approved = { ...fork, reviewDecision: "APPROVED" };
+      const aggregate = { ...fork, reviewDecision: "APPROVED" };
+      const approval = (login, oid) => ({
+        ...aggregate,
+        latestOpinionatedReviews: { nodes: [{ author: { login }, state: "APPROVED", commit: { oid } }] },
+      });
+      const approved = approval("example", "head");
+      assert.deepEqual(await merges([main, cozy], undefined, aggregate), []);
+      assert.deepEqual(await merges([main, cozy], undefined, approval("bot", "head")), []);
+      assert.deepEqual(await merges([main, cozy], undefined, approval("example", "old")), []);
       assert.deepEqual(await merges([main, cozy], undefined, fork), []);
       assert.deepEqual(await merges([skipped, cozy], undefined, approved), []);
       assert.deepEqual(await merges([main, cozy], undefined, approved), ["head"]);
