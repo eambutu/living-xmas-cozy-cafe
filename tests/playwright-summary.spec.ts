@@ -143,6 +143,7 @@ test("marks missing reports when fewer than --expected-reports are present", () 
         path.resolve("scripts/summarize-playwright-results.mjs"),
         "--allow-empty",
         "--expected-reports=3",
+        "--sha-range=abc..def",
         "--title=Missing All",
         tmpDir,
       ],
@@ -152,6 +153,7 @@ test("marks missing reports when fewer than --expected-reports are present", () 
       },
     );
     expect(emptyOut).toContain("Expected 3 Playwright report(s), found 0");
+    expect(emptyOut).toContain("Run range (incomplete)");
     expect(emptyOut).not.toContain("No failed or flaky tests.");
     expect(fs.readFileSync(summaryFile, "utf8")).toContain(
       "Expected 3 Playwright report(s), found 0",

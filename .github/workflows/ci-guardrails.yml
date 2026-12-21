@@ -110,7 +110,7 @@ jobs:
                 ? `${short(fromSha)}..${short(headSha)}`
                 : short(headSha);
             core.setOutput("sha_range", range);
-            core.info(`Covered main SHA range: ${range}`);
+            core.info(`Main run SHA range: ${range}`);
 
       - name: Detect pre-baked GHCR CI image
         id: ci-image
@@ -355,7 +355,7 @@ jobs:
               echo ""
               echo "- **Mode**: \`${{ needs.fast-checks.outputs.browser_mode }}\` (${EXPECTED} shard(s))"
               if [ -n "${{ needs.fast-checks.outputs.sha_range }}" ]; then
-                echo "- **Covered commits**: \`${{ needs.fast-checks.outputs.sha_range }}\`"
+                echo "- **Run range**: \`${{ needs.fast-checks.outputs.sha_range }}\`"
               fi
               echo ""
             } >> "$GITHUB_STEP_SUMMARY"

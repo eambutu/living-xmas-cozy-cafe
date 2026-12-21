@@ -164,7 +164,7 @@ export function formatMarkdownSummary(
   const lines = [`### ${title}`, ""];
 
   if (shaRange) {
-    lines.push(`**Covered commits:** \`${escapeCell(shaRange)}\``, "");
+    lines.push(`**${missingReports || !summary.reportCount ? "Run range (incomplete)" : "Covered commits"}:** \`${escapeCell(shaRange)}\``, "");
   }
 
   if (missingReports) {
