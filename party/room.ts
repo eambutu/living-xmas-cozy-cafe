@@ -16,7 +16,10 @@ import { isStickerId } from "./stickers";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
+  DISCO_COOLDOWN_MS,
+  DISCO_LEAD_MS,
   isConsoleCommand,
+  musicBoxIds,
   PROP_COOLDOWN_MS,
   ROOM_JOIN_TIMEOUT_MS,
   ROOM_SWITCH_CODE,
@@ -1579,6 +1582,13 @@ export class CozyRoomServer extends Server<Env> {
             message: "Namespace is not a registered room or interactable",
           });
           return;
+        }
+        if (msg.namespace === "arcade-disco" && msg.key === "song") {
+          const pick = msg.value;
+          if (this.name !== "arcade" || !pick || typeof pick !== "object" || !("id" in pick)) return;
+          const id = musicBoxIds.find(track => track === pick.id);
+          if (!id || !this.takeCooldown("arcade-disco", DISCO_COOLDOWN_MS)) return;
+          msg.value = { id, startedAt: Date.now() + DISCO_LEAD_MS };
         }
         const size = jsonByteLength(msg.value);
         if (size > MAX_STATE_BYTES) {

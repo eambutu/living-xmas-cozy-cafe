@@ -1,11 +1,15 @@
+import { once } from "node:events";
 import { expect, test } from "@playwright/test";
 import { unstable_dev } from "wrangler";
+import { musicBoxIds, type ServerMessage } from "../party/protocol";
+import { TRACKS } from "../src/sdk/vinyl/audio";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { discoBeat, discoSong, onDanceFloor } from "../src/sdk/vinyl/disco";
 import { connectToParty, observeWorld, waitForParty } from "./world";
 
 test("only catalog picks drive the shared loop, including for late listeners", () => {
+  expect(TRACKS.map(track => track.id)).toEqual(musicBoxIds);
   const now = 100_000;
   const song = discoSong({ id: "winter-hearth-waltz", startedAt: now }, now);
   expect(song.track.title).toBe("Winter Hearth Waltz");
@@ -35,6 +39,42 @@ test("the floor loop yields to emotes and fades on departure", () => {
   motion.update(3400, true);
   motion.update(3700, false);
   expect(motion.pose).toEqual(new EmoteMotion().pose);
+});
+
+test("the arcade timestamps requests and limits back-to-back switches across guests", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const guests = ["Maple", "Cedar"].map(() => new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/arcade`));
+  const picks: unknown[] = [];
+  guests[0].addEventListener("message", event => {
+    const msg: ServerMessage = JSON.parse(event.data);
+    if (msg.type === "ns_state_updated" && msg.namespace === "arcade-disco") picks.push(msg.value);
+  });
+  const pick = (guest: WebSocket, id: string) => guest.send(JSON.stringify({
+    type: "ns_state_set", namespace: "arcade-disco", key: "song", value: { id, startedAt: 1 },
+  }));
+  try {
+    await Promise.all(guests.map(async (guest, index) => {
+      await once(guest, "open");
+      guest.send(JSON.stringify({ type: "join", name: index ? "Cedar" : "Maple", position: [0, 0, 0] }));
+    }));
+    const now = Date.now();
+    pick(guests[0], "unknown");
+    pick(guests[0], "silent-night");
+    await expect.poll(() => picks.length).toBe(1);
+    expect(picks[0]).toMatchObject({ id: "silent-night" });
+    expect((picks[0] as { startedAt: number }).startedAt).toBeGreaterThanOrEqual(now);
+    pick(guests[1], "jingle-bells");
+    // A following write confirms the second guest's preceding request was processed.
+    guests[1].send(JSON.stringify({ type: "ns_state_set", namespace: "arcade-disco", key: "seen", value: true }));
+    await expect.poll(() => picks.at(-1)).toBe(true);
+    expect(picks).toHaveLength(2);
+  } finally {
+    guests.forEach(guest => guest.close());
+    await worker.stop();
+  }
 });
 
 test("two guests dance together and share songs but not listening or Tavern settings", async ({ page, browser, baseURL }) => {

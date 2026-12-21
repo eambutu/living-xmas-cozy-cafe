@@ -1,10 +1,8 @@
 "use client";
 
-export type TrackId =
-  | "silent-night"
-  | "jingle-bells"
-  | "we-wish-you"
-  | "winter-hearth-waltz";
+import type { musicBoxIds } from "../../../party/protocol";
+
+export type TrackId = typeof musicBoxIds[number];
 
 export type VoiceTimbre = "music-box" | "lofi-rhodes" | "celesta" | "cozy-chords";
 

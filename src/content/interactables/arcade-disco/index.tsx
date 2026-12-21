@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import type { Mesh } from "three";
 import {
   defineInteractable, DISCO_FLOOR, DISCO_PARTNERS, discoBeat, DiscoListeningControls, MenuRule, MenuSheet,
+  DISCO_COOLDOWN_MS, DISCO_LEAD_MS,
   MUSIC_BOX_TRACKS, paint, useDiscoSong, usePainting, useRoomLiveState, useWorld,
   type InteractableOverlayProps,
 } from "@sdk";
@@ -60,18 +61,20 @@ function Requests({ onClose }: InteractableOverlayProps) {
   const { serverNow } = useWorld();
   const [, request] = useRoomLiveState<unknown>("arcade-disco", "song", null);
   const song = useDiscoSong();
+  const remaining = Math.ceil(((song?.startedAt ?? 0) - DISCO_LEAD_MS + DISCO_COOLDOWN_MS - serverNow()) / 1000);
   return (
     <MenuSheet title="Arcade Disco" eyebrow="Backroom · Music box" onClose={onClose}>
       <p className="menu-aside">Stand on the glowing tiles to dance with the plushies.</p>
       <MenuRule>Pick a song for the arcade</MenuRule>
-      <p className="menu-note">Your pick plays for everyone listening here, not in the Tavern.</p>
+      <p className="menu-note">{remaining > 0 ? `Next request in ${remaining}s.` :
+        "Your pick plays for everyone listening here, not in the Tavern."}</p>
       <div aria-live="polite">
         {MUSIC_BOX_TRACKS.map(track => {
           const current = song?.track.id === track.id;
           return (
             <button key={track.id} type="button" className="menu-row cursor-pointer"
-              aria-pressed={current} disabled={current}
-              onClick={() => request({ id: track.id, startedAt: Math.round(serverNow()) + 350 })}>
+              aria-pressed={current} disabled={current || remaining > 0}
+              onClick={() => request({ id: track.id, startedAt: Math.round(serverNow()) + DISCO_LEAD_MS })}>
               <span aria-hidden className="size-5 shrink-0 rounded-full border-[6px] border-[#432b31]"
                 style={{ background: track.labelColor }} />
               <span className="flex-1">

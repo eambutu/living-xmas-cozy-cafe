@@ -46,6 +46,9 @@ export const SOCKET_BACKOFF = {
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const CONNECTION_TIMEOUT_MS = 150_000;
 export const PROP_COOLDOWN_MS = 800;
+export const DISCO_COOLDOWN_MS = 5000;
+export const DISCO_LEAD_MS = 350;
+export const musicBoxIds = ["silent-night", "jingle-bells", "we-wish-you", "winter-hearth-waltz"] as const;
 
 // Transient namespace events. Only the ID travels over the wire.
 export const EMOTE_NAMESPACE = "cafe-avatars";
