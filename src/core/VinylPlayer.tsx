@@ -101,7 +101,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   function changeMusicVolume(volume: number) {
     if (disco) setDiscoVolume(volume);
     else setMusicVolume(volume);
-    if (volume > volumeLevel && enabled && playback.isPlaying && !soundMuted && !listening) {
+    if (!disco && volume > volumeLevel && enabled && playback.isPlaying && !soundMuted && !listening) {
       updatePrefs({ muted: false });
     }
   }

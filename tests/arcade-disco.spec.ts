@@ -121,6 +121,7 @@ test("two guests dance together and share songs but not listening or Tavern sett
     const menu = page.getByRole("dialog", { name: "Arcade Disco" });
     await menu.getByRole("button", { name: /Winter Hearth Waltz/ }).click();
     await expect(other.getByRole("button", { name: "Open Arcade Disco · Winter Hearth Waltz" })).toBeVisible();
+    await menu.getByRole("slider").fill("86");
     await menu.getByRole("button", { name: "Listen", exact: true }).click();
     await menu.getByRole("slider").fill("48");
     await menu.getByRole("button", { name: "Close" }).click();
