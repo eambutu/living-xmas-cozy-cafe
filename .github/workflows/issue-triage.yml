@@ -89,8 +89,14 @@ jobs:
                     return isRoadmap && !labelNames.includes("duplicate");
                   })
                   .map((row) => ({ number: row.number, title: row.title ?? "", body: row.body ?? "" }));
+                const repoFullName = `${context.repo.owner}/${context.repo.repo}`;
                 activePrs = pulls
-                  .filter((pr) => pr.state === "open")
+                  .filter(
+                    (pr) =>
+                      pr.state === "open" &&
+                      !pr.draft &&
+                      pr.head?.repo?.full_name === repoFullName,
+                  )
                   .map((pr) => ({ number: pr.number, title: pr.title ?? "", body: pr.body ?? "" }));
                 mergedPrs = pulls
                   .filter((pr) => pr.state === "closed" && pr.merged_at)
