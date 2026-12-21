@@ -286,6 +286,10 @@ function windowStats(hours, now, runs, pulls, alerts) {
   };
 }
 
+function formatThresholdPct(threshold) {
+  return Number((threshold * 100).toPrecision(12)).toString();
+}
+
 export function health({ now, runs, pulls, hotspotConfig }) {
   const alerts = [];
   const pushes = runs
@@ -303,7 +307,7 @@ export function health({ now, runs, pulls, hotspotConfig }) {
   const windows = Object.fromEntries([2, 24].map((h) => [`${h}h`, windowStats(h, now, runs, pulls, alerts)]));
   const hotspots = detectHotspots({ now, pulls, config: hotspotConfig });
   if (hotspots.flagged.length) {
-    const pct = Math.round(hotspots.threshold * 100);
+    const pct = formatThresholdPct(hotspots.threshold);
     alerts.push(
       `${hotspots.flagged.length} file hotspot${hotspots.flagged.length === 1 ? "" : "s"} > ${pct}% PRs`,
     );
@@ -327,7 +331,7 @@ function formatHotspotSample(hotspots) {
 
 function renderHotspotsSection(hotspots) {
   if (!hotspots) return [];
-  const pct = Math.round(hotspots.threshold * 100);
+  const pct = formatThresholdPct(hotspots.threshold);
   if (!hotspots.sampleSufficient) {
     const missingNote =
       hotspots.missingPrFiles > 0 ? `, ${hotspots.missingPrFiles} missing file data` : "";
@@ -682,7 +686,7 @@ export function isOpenRefactorIssueForFile(issue, file) {
 
 export function renderHotspotIssue(report, repo = "eambutu/living-xmas-cozy-cafe", coveredBy = new Map()) {
   const { hotspots, generatedAt } = report;
-  const pct = Math.round(hotspots.threshold * 100);
+  const pct = formatThresholdPct(hotspots.threshold);
   const docUrl = `https://github.com/${repo}/blob/main/docs/architecture/scoping-refactor.md`;
   const fileMarkers = hotspots.flagged.map((h) => sanitizeInline(h.file)).join(", ");
   const tableRows = hotspots.flagged.map((h) => {

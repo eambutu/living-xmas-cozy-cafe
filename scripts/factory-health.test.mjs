@@ -159,6 +159,15 @@ test("renders hotspot table and JSON metrics in Factory health report and saniti
   assert.equal(partialReport.hotspots.missingPrFiles, 1);
   assert.match(render(partialReport), /10\/11 merged PRs \(1 missing file data\)/);
   assert.match(renderHotspotIssue(partialReport), /10\/11 merged PRs \(1 missing file data\)/);
+
+  // Non-integer thresholds (e.g. 29.9%) preserve precision instead of rounding to 30%
+  const fractionalPulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 3 ? ["src/core/HudOverlay.tsx"] : [`src/other-${i}.ts`]),
+  );
+  const fractionalReport = health({ now, runs: [], pulls: fractionalPulls, hotspotConfig: { threshold: 0.299 } });
+  assert.ok(fractionalReport.alerts.includes("1 file hotspot > 29.9% PRs"));
+  assert.match(render(fractionalReport), /File hotspot \(>29\.9% of last 10 merged PRs \/ 7d\)/);
+  assert.match(renderHotspotIssue(fractionalReport), /\*\*>29\.9%\*\*/);
 });
 
 test("collect fetches and caches merged PR file lists across runs", async () => {
@@ -221,7 +230,7 @@ test("collect paginates closed PRs through full hotspot window even when older P
     if (path.startsWith("pulls?state=open")) return [];
     if (path.startsWith("pulls?state=closed")) {
       closedPages++;
-      return path.includes("page=1") ? page1 : page2;
+      return path.endsWith("&page=1") ? page1 : page2;
     }
     if (/^pulls\/\d+\/files/.test(path)) {
       const num = Number(path.split("/")[1]);
