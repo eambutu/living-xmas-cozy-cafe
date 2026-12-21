@@ -199,9 +199,10 @@ test("matches cap touches per side at three: a fourth touch loses the rally whil
   expect(wonByFault.score).toEqual({ west: 7, east: 0 });
   expect(wonByFault.point?.reason).toBe("4 touches");
 
-  // A plushie teammate does not jog in to commit an unforced 4th-touch fault.
-  const withBear: BeachMatch = { ...thirdSameSide, teams: { ...thirdSameSide.teams, east: ["E1", "bear:east:1"] } };
-  expect(plushieTurn(withBear)).toBeNull();
+  // A plushie teammate covers a 3rd touch (sideTouches 2) but does not jog in to commit a 4th-touch fault.
+  const bearTeams = { ...thirdSameSide.teams, east: ["bear:east:1", "E1"] };
+  expect(plushieTurn({ ...second, teams: bearTeams })?.id).toBe("bear:east:1");
+  expect(plushieTurn({ ...thirdSameSide, teams: bearTeams })).toBeNull();
 
   // 3rd contact crossing over the net is legal and resets sideTouches to 0.
   const over = courtAction(second, { id: "E1", position: [2.2, 0, 0] }, { action: "bump", deadline: second.deadline, x: -2, z: 0 }, 5400)!;
