@@ -1,6 +1,14 @@
 export function plainText(value: string, limit: number) {
-  return value.replace(/[\p{Cc}\p{Bidi_Control}\u200b\ufeff]/gu, " ")
+  const text = value.replace(/[\p{Cc}\p{Bidi_Control}\u200b\ufeff]/gu, " ")
     .replace(/\s+/gu, " ").trim().slice(0, limit).replace(/\p{Cs}/gu, "").trimEnd();
+  return /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text) ? text : "";
+}
+
+export const stamps = ["Snowflake", "Fir", "Star"] as const;
+export type Stamp = typeof stamps[number];
+
+export function readStamp(value: unknown) {
+  return stamps.find(stamp => stamp === value);
 }
 
 export function drawBottle<T extends { authorId?: string }>(notes: T[], authorId: string): T | undefined {
