@@ -24,10 +24,21 @@ export function shelfOf(value: unknown): Shelf {
   return shelf;
 }
 
-export function collect(value: unknown, prize: Prize) {
+export type Win = { prize: Prize; id: string };
+
+// A dropped response can leave a successful write looking like a failure.
+// Remember a bounded window of delivery IDs so retrying won't count twice.
+export function collect(value: unknown, { prize, id }: Win) {
   const shelf = shelfOf(value);
-  shelf[prize] = Math.min(Number.MAX_SAFE_INTEGER, shelf[prize] + 1);
-  return shelf;
+  const previous = (value as { recent?: unknown } | null)?.recent;
+  const recent = Array.isArray(previous)
+    ? previous.filter(entry => typeof entry === "string" && /^\d{1,10}-\d{1,10}$/.test(entry)).slice(-64)
+    : [];
+  if (!recent.includes(id)) {
+    shelf[prize] = Math.min(Number.MAX_SAFE_INTEGER, shelf[prize] + 1);
+    recent.push(id);
+  }
+  return { ...shelf, recent: recent.slice(-64) };
 }
 
 // One press moves one notch. Empty half-steps between toys are real misses.
@@ -45,8 +56,8 @@ export const chute = { x: -2, z: 2 };
 export const stepX = 0.232;
 export const stepZ = 0.17;
 export const bed = 1.01;
-export const high = 1.87;
-const low = bed + 0.205;
+export const high = 1.845;
+const low = bed + 0.38;
 const duration = { lower: 700, grab: 350, lift: 800, carry: 1000, release: 550 };
 type Phase = "aim" | keyof typeof duration;
 
@@ -132,8 +143,8 @@ export class Crane {
   }
 
   get toyHeight() {
-    if (this.phase === "release") return bed + high - low - 1.15 * this.progress ** 2;
-    return this.phase === "lift" || this.phase === "carry" ? bed + this.height - low : bed;
+    if (this.phase === "release") return bed + (high - low) - 1.15 * this.progress ** 2;
+    return this.phase === "lift" || this.phase === "carry" ? bed + (this.height - low) : bed;
   }
 }
 

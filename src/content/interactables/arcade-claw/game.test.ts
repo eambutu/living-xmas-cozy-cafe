@@ -31,7 +31,10 @@ miss.steer(1, 0);
 check(miss.drop() && miss.advance(5000) === "bear", "Recover after a miss even on slow frames");
 
 const initial = { bear: 3, penguin: -1, mug: "two", fake: 12 };
-const saved = collect(initial, "bear");
+const win = { prize: "bear", id: "1-2" } as const;
+const saved = collect(initial, win);
+check(collect(saved, win).bear === 4, "Retry after lost response does not duplicate a win");
+check(collect(saved, { ...win, id: "3-4" }).bear === 5, "Distinct deliveries count independently");
 check(initial.bear === 3 && saved.bear === 4, "Pure conflict-replayable update");
 check(saved.penguin === 0 && saved.mug === 0 && !("fake" in saved), "Ignore malformed counts");
 check(shelfOf(JSON.parse(JSON.stringify(saved))).bear === 4, "Reload saved collection");

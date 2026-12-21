@@ -1,13 +1,13 @@
 "use client";
 
 import { Canvas } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   defineInteractable, MenuSheet, TouchPad, useCozySfx, useEmitRoomEvent, useGameInput,
   usePersistentState, useRoomEvent, useWorld, type InteractableOverlayProps,
 } from "@sdk";
 import { angle, Cabinet, PrizeBay } from "./Cabinet";
-import { collect, Crane, crane, emptyShelf, isPrize, names, shelfOf, type Prize } from "./game";
+import { collect, Crane, crane, emptyShelf, isPrize, names, shelfOf, type Prize, type Win } from "./game";
 import styles from "./play.module.css";
 
 const slug = "arcade-claw";
@@ -28,27 +28,40 @@ function status() {
 
 const visit = { ...emptyShelf };
 
+// A save can finish after the player closes the sheet.
+let retries: Win[] = [];
+const listeners = new Set<() => void>();
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => { listeners.delete(notify); };
+}
+function setRetries(next: Win[]) {
+  retries = next;
+  listeners.forEach(notify => notify());
+}
+
 function Play({ onClose }: InteractableOverlayProps) {
   const scope = useRef<HTMLDivElement>(null);
-  const repeat = useRef(0);
   const [message, setMessage] = useState(status);
   const [phase, setPhase] = useState(crane.phase);
+  const [showCamera, setShowCamera] = useState(false);
+  const [ready, setReady] = useState(false);
   const { playCoinBeep, playWoodTap } = useCozySfx();
   const { selfId } = useWorld();
   const emit = useEmitRoomEvent(slug);
   const shelf = usePersistentState(slug, "collection", emptyShelf);
   const counts = shelfOf(shelf.value);
-  const [unsaved, setUnsaved] = useState<Prize[]>([]);
-  const busy = phase !== "aim";
+  const unsaved = useSyncExternalStore(subscribe, () => retries);
+  const busy = !ready || phase !== "aim";
 
   useRoomEvent(slug, "collected", (prize, { senderId }) => {
     if (senderId !== selfId && isPrize(prize)) void shelf.refresh();
   });
 
-  async function save(prize: Prize) {
-    const saved = await shelf.save(value => collect(value, prize));
-    if (saved) emit("collected", prize);
-    else setUnsaved(previous => [...previous, prize]);
+  async function save(delivery: Win) {
+    const saved = await shelf.save(value => collect(value, delivery));
+    if (saved) emit("collected", delivery.prize);
+    else setRetries([...retries, delivery]);
   }
 
   const input = useGameInput({
@@ -58,7 +71,6 @@ function Play({ onClose }: InteractableOverlayProps) {
       const dx = direction === "left" ? -1 : direction === "right" ? 1 : 0;
       const dz = direction === "up" ? -1 : direction === "down" ? 1 : 0;
       crane.steer(dx, dz);
-      repeat.current = performance.now() + 360;
       setMessage(status());
     },
     onAction: () => {
@@ -73,22 +85,24 @@ function Play({ onClose }: InteractableOverlayProps) {
   useLayoutEffect(() => {
     win.current = prize => {
       visit[prize]++;
-      void save(prize);
+      void save({ prize, id: crypto.getRandomValues(new Uint32Array(2)).join("-") });
       emit("win", prize);
     };
   });
+
+  useEffect(() => {
+    // Let the main world paint before allocating a second WebGL context on deep links.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setShowCamera(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     scope.current?.focus({ preventScroll: true });
     let last = performance.now();
     let frame: number;
     function tick(now: number) {
-      const { x, y } = input.current;
-      if ((x || y) && now >= repeat.current) {
-        crane.steer(x, y);
-        repeat.current = now + 190;
-        setMessage(status());
-      }
       const before = crane.phase;
       const prize = crane.advance(Math.max(0, Math.min(200, now - last)));
       last = now;
@@ -105,26 +119,29 @@ function Play({ onClose }: InteractableOverlayProps) {
       cancelAnimationFrame(frame);
       Object.assign(crane, new Crane());
     };
-  }, [input, playWoodTap]);
+  }, [playWoodTap]);
 
   return (
     <MenuSheet title="Plush Post" eyebrow="Arcade · Claw machine" onClose={onClose} className={styles.sheet}>
       <div ref={scope} tabIndex={-1} className={styles.viewport} aria-label="Live claw camera">
-        <Canvas dpr={[1, 1.5]} camera={{ position: [0, 2.76, 2.48], fov: 33 }}
-          onCreated={({ camera }) => camera.lookAt(0, 1.47, 0)}>
+        {showCamera && <Canvas flat dpr={1} camera={{ position: [0, 2.76, 2.48], fov: 33 }}
+          onCreated={({ camera }) => {
+            camera.lookAt(0, 1.47, 0);
+            setReady(true);
+          }}>
           <hemisphereLight intensity={2.05} color="#fff6ed" groundColor="#ffdece" />
           <directionalLight position={[-2, 3, 3]} intensity={1.6} />
           <PrizeBay playing />
-        </Canvas>
+        </Canvas>}
       </div>
-      <p role="status" className={styles.status}>{message}</p>
+      <p role="status" className={styles.status}>{ready ? message : "Warming up the crane…"}</p>
       <TouchPad input={input} focusTargetRef={scope} directionsDisabled={busy}
         actions={[{ id: "primary", mode: "tap", label: "Drop", disabled: busy }]} />
-      <p className="menu-note text-center">Steer with WASD or arrows · Space to drop</p>
+      <p className="menu-note text-center">Tap WASD or arrows to steer · Space to drop</p>
       <details className={styles.shelf} onToggle={event => {
         if (event.currentTarget.open) void shelf.refresh();
       }}>
-        <summary>Collection · {Object.values(counts).filter(Boolean).length} / 4</summary>
+        <summary>Collection · {shelf.loading ? "…" : Object.values(counts).filter(Boolean).length} / 4</summary>
         <table>
           <thead><tr><th>Plushie</th><th>This visit</th><th>Arcade</th></tr></thead>
           <tbody>
@@ -141,8 +158,8 @@ function Play({ onClose }: InteractableOverlayProps) {
       {shelf.saving && <p className="menu-note">Saving to the arcade…</p>}
       {unsaved.length > 0 ? (
         <button type="button" className="menu-key" disabled={shelf.saving} onClick={() => {
-          setUnsaved([]);
-          unsaved.forEach(prize => void save(prize));
+          setRetries([]);
+          unsaved.forEach(delivery => void save(delivery));
         }}>Not saved · Retry {unsaved.length} {unsaved.length === 1 ? "win" : "wins"}</button>
       ) : shelf.error && <p className="menu-note">Arcade collection unavailable. Reopen it to retry.</p>}
     </MenuSheet>
