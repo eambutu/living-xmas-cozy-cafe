@@ -10,8 +10,8 @@ export function useSharedState<T>(slug: string, key: string, initial: T) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Treat room events only as invalidations. Coalesce bursts into one KV read.
-  useRoomEvent(slug, "changed", (_, { senderId }) => {
-    if (senderId === selfId || timer.current !== null) return;
+  useRoomEvent<{ closed?: boolean }>(slug, "changed", (event, { senderId }) => {
+    if ((senderId === selfId && !event?.closed) || timer.current !== null) return;
     timer.current = setTimeout(() => {
       timer.current = null;
       void refresh();
@@ -28,9 +28,9 @@ export function useSharedState<T>(slug: string, key: string, initial: T) {
 
   async function save(update: (current: T) => T) {
     const saved = await state.save(update);
-    if (!active.current) return false;
-    if (saved) emit("changed", {});
-    return saved;
+    // A write can outlive its sheet. Notify other readers, including a fast reopen.
+    if (saved) emit("changed", { closed: !active.current });
+    return saved && active.current;
   }
 
   return { ...state, busy: state.loading || state.saving, save };
