@@ -13,7 +13,7 @@ import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
-import { MAX_FRAME, MAX_STEP, MOVE_SPEED } from "./floor";
+import { canStand, doorwayApproach, MAX_FRAME, MAX_STEP, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
 
 const NAMEPLATE_HEIGHT = 2.68;
@@ -34,13 +34,14 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
   const start = useRef(player.position);
+  const walkEpoch = useRef(player.walkEpoch);
   const facing = useRef(player.rotationY);
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [motion] = useState<Motion>(() => ({
     phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
-    subscribeNamespaceEvent, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug,
+    subscribeNamespaceEvent, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
@@ -85,14 +86,27 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
     motion.emote.update(performance.now(), moved && !seat && !atOrigin);
     const transitioning = seat || motion.sit > 0.01;
-    // A change of station is a jump across the bar. Interpolating that jump
-    // would drag the guest through the counter, especially for other guests.
-    // The second stride can also include the unused part of the first frame.
+    // A second stride can include the unused part of the first frame.
     const strideTime = Math.min(delta, MAX_FRAME) + (MAX_FRAME - MAX_STEP);
-    const strideLimit = isSelf ? Math.max(2, MOVE_SPEED * strideTime + 0.001) : 2;
-    const changedStation = actor.position.distanceToSquared(target) > strideLimit * strideLimit;
+    const gap = actor.position.distanceTo(target);
+    // Keep the legacy cutoff when either peer lacks continuity metadata.
+    let changedStation = gap > (isSelf ? Math.max(2, MOVE_SPEED * strideTime + 0.001) : 2);
+    if (!isSelf && player.walkEpoch !== undefined && player.walking !== undefined) {
+      changedStation = !player.walking || walkEpoch.current !== player.walkEpoch ||
+        gap > MOVE_SPEED * 2 * MAX_FRAME;
+      if (moved && !changedStation) {
+        // Like a doorway approach, a remote lerp must fit the entire straight
+        // segment without sliding around a corner or clamping its destination.
+        const from = actor.position.toArray();
+        changedStation = !canStand(from, floor) || !canStand(player.position, floor) ||
+          !doorwayApproach(from, {
+            id: player.id, label: player.name, position: player.position, targetRoomSlug: roomSlug,
+          }, floor);
+      }
+    }
+    walkEpoch.current = player.walkEpoch;
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
-    const distance = actor.position.distanceTo(target) * follow;
+    const distance = gap * follow;
     actor.position.lerp(target, follow);
     const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));

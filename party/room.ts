@@ -988,6 +988,7 @@ export class CozyRoomServer extends Server<Env> {
           outfit: sanitizeOutfit(msg.outfit),
           hatColor: sanitizeColor(msg.hatColor, "#b91c1c"),
           position: previous?.position ?? sanitizeVec3(msg.position, [0, 0, 3]),
+          walkEpoch: previous ? (previous.walkEpoch ?? 0) + 1 : 0,
           rotationY:
             typeof msg.rotationY === "number" && Number.isFinite(msg.rotationY)
               ? msg.rotationY
@@ -1073,6 +1074,12 @@ export class CozyRoomServer extends Server<Env> {
         }
         // Match the local movement path. Seated glances use "look".
         existing.activity = null;
+        // A jump can be overwritten by a walk before the next relay. Keep
+        // the boundary on the player, not just on the outgoing frame.
+        existing.walking = typeof msg.walking === "boolean"
+          ? msg.walking && !existing.seatId && msg.seatId == null
+          : undefined;
+        if (!existing.walking) existing.walkEpoch = (existing.walkEpoch ?? 0) + 1;
         existing.seatId = msg.seatId ?? null;
         existing.position = this.walk(existing, sanitizeVec3(msg.position, existing.position));
         existing.rotationY = Number.isFinite(msg.rotationY)
