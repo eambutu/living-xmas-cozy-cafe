@@ -408,6 +408,10 @@ function requesterLine(body: unknown) {
   return rawRequester;
 }
 
+export function isTriage(item: Change) {
+  return item.labels.some(label => label.toLowerCase() === "status:triage");
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
@@ -415,7 +419,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
-  const triage = labels.includes("status:triage");
+  const triage = isTriage(item);
   if (triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];

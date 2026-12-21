@@ -183,6 +183,15 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...tasks.flatMap(parseIssue), ...parseIssue(issue)]);
 
+    const proposals = ideas.map(row => ({ ...row, labels: ["roadmap", "Status:Triage"] }));
+    globalThis.fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/pulls")) return Response.json([]);
+      return Response.json(url.searchParams.get("page") === "1" ? proposals : [issue]);
+    };
+    feedCache.until = 0;
+    expect((await (await GET(request)).json()).issues).toEqual([...proposals.flatMap(parseIssue), ...parseIssue(issue)]);
+
     expect(MAX_PER_IP_WINDOW).toBe(9);
     expect(MAX_PER_HOUR).toBe(45);
     delete process.env.GITHUB_TOKEN;
