@@ -6,6 +6,7 @@
     "tests/world.ts",
     "tests/fixtures/**",
     "playwright.config.ts",
+    ".github/workflows/ci-guardrails.yml",
     "scripts/run-smoke-shard.mjs",
     "scripts/generate-content-registry.mjs",
     "scripts/select-smoke-specs.mjs",

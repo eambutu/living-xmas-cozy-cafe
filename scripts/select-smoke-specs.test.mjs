@@ -139,6 +139,7 @@ test("shared engine, test infra, map change, unmapped path, and empty diff all f
     ["tests/deleted.spec.ts"],
     ["tests/fixtures/content-guardrails/lint/helper.js"],
     ["playwright.config.ts"],
+    [".github/workflows/ci-guardrails.yml"],
     ["scripts/run-smoke-shard.mjs"],
     ["scripts/generate-content-registry.mjs"],
     ["tests/spec-map.json"],
