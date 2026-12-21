@@ -103,6 +103,8 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
   const percent = Math.round(musicVolume * 100);
   const frame = useRef<HTMLIFrameElement>(null);
   const playerLevel = useRef<number | null>(null);
+  const stopYouTubeRef = useRef(stopYouTube);
+  stopYouTubeRef.current = stopYouTube;
   const [ready, setReady] = useState(false);
   const origin = new URL(url).origin;
 
@@ -139,11 +141,11 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
       send({ event: "listening" });
       if (++attempts === 30) {
         window.clearInterval(timer);
-        stopYouTube("failed");
+        stopYouTubeRef.current("failed");
       }
     }, 500);
     return () => window.clearInterval(timer);
-  }, [ready, send, stopYouTube]);
+  }, [ready, send]);
 
   useLayoutEffect(() => {
     if (!ready || playerLevel.current === percent) return;
