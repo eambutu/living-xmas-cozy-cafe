@@ -4,7 +4,7 @@ import {
   MAX_NAME_LENGTH, MenuAction, MenuRule, MenuSheet, sanitizeEntries, useCozySfx, useWorld,
   type GuestbookEntry, type InteractableOverlayProps,
 } from "@sdk";
-import { drawBottle, plainText, readStamp, stamps, type Stamp } from "./paper";
+import { drawBottle, plainText, readStamp, stamps, wishText, type Stamp } from "./paper";
 import { Quill } from "../guestbook/Ornaments";
 import { Branch, Seal } from "./Branch";
 import styles from "./tree.module.css";
@@ -31,7 +31,7 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
   // Use the Guestbook's tab identity even online: socket IDs change on reconnect.
   const [authorId] = useState(() => guestbookAuthorId("local-guest"));
   const name = plainText(selfPlayer.name, MAX_NAME_LENGTH) || "Guest";
-  const message = plainText(draft, MAX_MESSAGE_LENGTH);
+  const message = beach ? plainText(draft, MAX_MESSAGE_LENGTH) : wishText(draft, MAX_MESSAGE_LENGTH);
   const notes = readNotes(book.value);
   const index = Math.max(0, notes.findIndex(note => note.id === selected));
   const current = beach

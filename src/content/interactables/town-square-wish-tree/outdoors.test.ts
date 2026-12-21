@@ -1,5 +1,5 @@
 import { addServing, readServings } from "../cocoa-cart/counter";
-import { drawBottle, plainText, readStamp } from "./paper";
+import { drawBottle, plainText, readStamp, wishText } from "./paper";
 
 // Compile with tsc --module commonjs --target es2022 --skipLibCheck --outDir /tmp/outdoors,
 // then node --test /tmp/outdoors/town-square-wish-tree/outdoors.test.js.
@@ -8,8 +8,9 @@ function check(ok: boolean, reason: string) {
 }
 
 check(plainText(" \n\t\u202e\u200b", 160) === "", "Invisible-only wishes cannot be hung");
-check(plainText("\u200d \ufe0f\u2060", 160) === "", "A stamp cannot stand in for visible writing");
-check(plainText("☃️ and 👨‍👧", 160) === "☃️ and 👨‍👧", "Preserve variation selectors and joins in visible wishes");
+check(plainText("\u200d", 160) === "\u200d", "Keep previously accepted notes on a shared read or append");
+check(wishText("\u200d \ufe0f\u2060", 160) === "", "A stamp cannot stand in for visible writing");
+check(wishText("☃️ and 👨‍👧", 160) === "☃️ and 👨‍👧", "Preserve variation selectors and joins in visible wishes");
 check(plainText("  Good\n luck\u0000! ", 160) === "Good luck !", "Normalize control characters");
 check(plainText("a".repeat(159) + "❄冬", 160) === "a".repeat(159) + "❄", "Bound the note");
 check(plainText("a".repeat(31) + "🎄", 32) === "a".repeat(31), "Do not split a guest name's last glyph");
