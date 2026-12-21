@@ -190,7 +190,7 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
 
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
-    targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
+    roomSlug, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
@@ -319,6 +319,9 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
               onPointerMove={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
+                if (e.detail > 0 && roomSlug === "beach" && (id === "beach-practice" || id === "beach-volleyball")) {
+                  e.currentTarget.blur();
+                }
                 interact(target);
               }}
               className={`${styles.prompt} pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11`}

@@ -103,8 +103,10 @@ for (const touch of [false, true]) {
       const bear = () => page.evaluate(() => !!window.cafeScene.getObjectByName("practice-bear"));
       for (const active of [true, false, true]) {
         if (touch) await sign.tap();
+        else if (!active) await sign.click();
         else await page.keyboard.press("e");
         await expect.poll(bear).toBe(active);
+        await expect(sign).not.toBeFocused();
       }
       await page.screenshot({ path: "smoke-screenshots/practice-" + (touch ? "touch" : "keyboard") + ".png" });
       await pauseBeforeWalking(page);
