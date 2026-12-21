@@ -15,7 +15,7 @@ on:
   check_run:
     types: [completed]
   workflow_run:
-    workflows: ["CI Guardrails"]
+    workflows: ["CI Guardrails", "Roadmap Issue Guardrail"]
     types: [completed]
 
 permissions:
