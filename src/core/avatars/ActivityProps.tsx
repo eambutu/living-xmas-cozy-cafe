@@ -143,10 +143,10 @@ function fountainPen(m: Model) {
 export function ActivityProps({ pose }: { pose: ActivityPose }) {
   const prop = useRef<THREE.Group>(null);
   const detail = useRef<THREE.Group>(null);
-  const { activity, center } = pose;
+  const { activity } = pose;
   useFrame(() => {
     if (!prop.current || !detail.current) return;
-    prop.current.position.copy(center);
+    pose.placeProp(prop.current);
     prop.current.visible = pose.open > 0;
     prop.current.scale.setScalar(pose.open);
     if (activity === "laptop") {

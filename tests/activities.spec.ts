@@ -124,6 +124,30 @@ test("tabletop props stay on their exact serving spot throughout the scoot, with
   }
 });
 
+test("mid-sit travel and shoulder taps never lift or tilt a tabletop prop", () => {
+  const seat = seats.find(s => s.id === "east-left")!;
+  const spot = servingSpots[seat.id];
+  const actor = new THREE.Group();
+  const figure = new THREE.Group();
+  const prop = new THREE.Group();
+  actor.add(figure);
+  figure.add(prop);
+  const facing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seat.rotationY);
+  for (const activity of ["laptop", "journal"] as const) {
+    const pose = new ActivityPose(activity, seat, seat.height - 0.26, spot);
+    for (const progress of [0.25, 0.6, 1]) {
+      actor.position.set(seat.x + 1 - progress, 0, seat.z);
+      actor.rotation.y = seat.rotationY * progress;
+      figure.position.set(0, (seat.height - 0.26) * progress, pose.scootZ * progress);
+      figure.rotation.z = progress === 1 ? 0.12 : 0;
+      pose.update(progress, figure.position.z);
+      pose.placeProp(prop);
+      expect(prop.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...spot))).toBeLessThan(1e-6);
+      expect(prop.getWorldQuaternion(new THREE.Quaternion()).angleTo(facing)).toBeLessThan(1e-6);
+    }
+  }
+});
+
 test("lap laptops clear the boots and ignore distant or off-axis coasters", () => {
   const seat = seats.find((s) => s.id === "east-left")!;
   const floor = seat.height - 0.26;

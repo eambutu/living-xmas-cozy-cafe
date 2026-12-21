@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from "three";
+import { MathUtils, type Object3D, Quaternion, Vector3 } from "three";
 import type { Seat, Vec3 } from "@/sdk/types";
 import type { Activity } from "../../../party/protocol";
 import type { CoasterSlide } from "../coasterSlide";
@@ -20,7 +20,7 @@ function relativeTo(seat: Seat, floorY: number, [x, y, z]: Vec3) {
 export class ActivityPose {
   readonly center: Vector3;
   readonly scootZ: number = 0;
-  private readonly table?: Vector3;
+  private readonly table?: { spot: Vec3; rotation: Quaternion; z: number };
   readonly onLap: boolean = false;
   readonly left = new Vector3();
   readonly right = new Vector3();
@@ -43,12 +43,12 @@ export class ActivityPose {
       this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, 0.49);
     } else {
       const table = spot && relativeTo(seat, floorY, spot);
-      if (table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.21 &&
+      if (spot && table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.21 &&
           table.y >= 0.5 && table.y <= 0.65) {
         // Stay on the cushion and leave room for the sweater at the near edge.
-        this.table = table;
+        this.table = { spot, rotation: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), seat.rotationY), z: table.z };
         this.scootZ = MathUtils.clamp(Math.min(table.z - 0.59, (seat.tableEdge ?? table.z - 0.4) - 0.38), 0, 0.28);
-        this.center = table.clone();
+        this.center = table;
         this.center.z -= this.scootZ;
       } else {
         this.onLap = true;
@@ -63,6 +63,17 @@ export class ActivityPose {
       this.destination = relativeTo(seat, floorY, slide.destination);
       this.origin.y = this.destination.y;
     }
+  }
+
+  placeProp(prop: Object3D) {
+    if (!this.table || !prop.parent) {
+      prop.position.copy(this.center);
+      prop.quaternion.identity();
+      return;
+    }
+    // Cancel the entire moving seat frame, including sit-in and shoulder taps.
+    prop.parent.worldToLocal(prop.position.fromArray(this.table.spot));
+    prop.parent.getWorldQuaternion(prop.quaternion).invert().multiply(this.table.rotation);
   }
 
   update(time: number, scootZ = this.scootZ) {
