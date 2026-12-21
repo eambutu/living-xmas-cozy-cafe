@@ -196,6 +196,9 @@ export function Play({
   const lastCheerSfxRef = useRef(0);
   const lastCheerBySenderRef = useRef<Map<string, number>>(new Map());
   const lastBoardRefreshRef = useRef(0);
+  const boardRefreshTimerRef = useRef<number | null>(null);
+  const p2RematchRequestedRef = useRef(false);
+  p2RematchRequestedRef.current = p2RematchRequested;
   const prevMirrorRef = useRef<{ phase: string; score: number; lives?: number }>({
     phase: "ready",
     score: 0,
@@ -221,6 +224,10 @@ export function Play({
   useEffect(() => () => {
     for (const timer of cheerTimersRef.current) window.clearTimeout(timer);
     cheerTimersRef.current = [];
+    if (boardRefreshTimerRef.current !== null) {
+      window.clearTimeout(boardRefreshTimerRef.current);
+      boardRefreshTimerRef.current = null;
+    }
   }, []);
 
   const requestRematch = useCallback(() => {
@@ -356,17 +363,30 @@ export function Play({
     };
   });
 
-  // Receive live leaderboard refresh notifications from the cabinet host (throttled).
+  // Receive live leaderboard refresh notifications from the cabinet host (throttled with trailing refresh).
   useRoomEvent<{ at?: number }>(slug, "board-updated", (_payload, meta) => {
     if (meta.senderId === selfId) return;
     const hostId = lobbyRef.current.p1?.id;
     if (!hostId || meta.senderId !== hostId) return;
-    const now = performance.now();
-    if (now - lastBoardRefreshRef.current < 3_000) return;
-    lastBoardRefreshRef.current = now;
-    void board.refresh();
-    if (multiplayerMode === "versus") {
-      void winsBoard.refresh();
+    const runRefresh = () => {
+      lastBoardRefreshRef.current = performance.now();
+      void board.refresh();
+      if (multiplayerMode === "versus") {
+        void winsBoard.refresh();
+      }
+    };
+    const elapsed = performance.now() - lastBoardRefreshRef.current;
+    if (elapsed >= 3_000) {
+      if (boardRefreshTimerRef.current !== null) {
+        window.clearTimeout(boardRefreshTimerRef.current);
+        boardRefreshTimerRef.current = null;
+      }
+      runRefresh();
+    } else if (boardRefreshTimerRef.current === null) {
+      boardRefreshTimerRef.current = window.setTimeout(() => {
+        boardRefreshTimerRef.current = null;
+        runRefresh();
+      }, 3_000 - elapsed);
     }
   });
 
@@ -395,9 +415,13 @@ export function Play({
     const p2Id = lobbyRef.current.p2?.id ?? roundP2IdRef.current;
     if (!p2Id || meta.senderId !== p2Id) return;
     if (payload.action === "request" && phaseRef.current === "over") {
-      setP2RematchRequested(true);
-      feedback.current.sfx.playSoftChime();
+      if (!p2RematchRequestedRef.current) {
+        p2RematchRequestedRef.current = true;
+        setP2RematchRequested(true);
+        feedback.current.sfx.playSoftChime();
+      }
     } else if (payload.action === "cancel") {
+      p2RematchRequestedRef.current = false;
       setP2RematchRequested(false);
     }
   });
