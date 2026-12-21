@@ -317,7 +317,7 @@ export function BeachVolleyball({
         ? Math.max(0, (performance.now() - localLaunchRef.current.perfMs) / 1000)
         : 0;
     sampleBallPosition(ball, elapsed, livePos.current);
-    if (localLaunchRef.current.launchedAt === ball.launchedAt) feedback.update(elapsed, camera);
+    feedback.update(elapsed, camera, localLaunchRef.current.launchedAt === ball.launchedAt);
 
     const localX = livePos.current.x - anchorX;
     const localY = livePos.current.y;

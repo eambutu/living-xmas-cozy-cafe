@@ -146,7 +146,7 @@ export function useRallyFeedback(
     particles.instanceMatrix.needsUpdate = true;
   }
 
-  function update(elapsed: number, camera: THREE.Camera) {
+  function update(elapsed: number, camera: THREE.Camera, clockMatches: boolean) {
     if (!mesh.current || !ring.current || !ribbon.current || !burst.current) return;
     const active = launchedAt > 0 && duration > 0.01;
     const flying = active && elapsed < duration;
@@ -155,7 +155,7 @@ export function useRallyFeedback(
     const animate = active && !reduced.current;
 
     // Optimistic local state and the server echo describe the same contact.
-    if (active && sounded.current.launch !== launchedAt) {
+    if (active && clockMatches && sounded.current.launch !== launchedAt) {
       sounded.current.launch = launchedAt;
       sounded.current.landed = false;
       if (flying && elapsed < 0.35) {
@@ -163,7 +163,7 @@ export function useRallyFeedback(
         if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
       }
     }
-    if (active && !flying && !sounded.current.landed) {
+    if (active && clockMatches && !flying && !sounded.current.landed) {
       sounded.current.landed = true;
       if (sandAge < 0.35) playCourtSound("sand", 0.85 + power * 0.25);
     }
