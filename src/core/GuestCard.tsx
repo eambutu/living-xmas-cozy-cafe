@@ -5,13 +5,18 @@ import { MenuAction } from "@/sdk/Menu";
 import { Portrait } from "./avatars/CharacterPicker";
 import { resolveAvatar } from "./avatars/catalog";
 import { TapButton } from "./TapButton";
-import { useWorldContext } from "./WorldProvider";
+import { useRoomTransport } from "./transport/RoomTransportContext";
+import { useDirectoryStore } from "./features/directory/DirectoryProvider";
+import { useFollow } from "./features/follow/FollowProvider";
+import { useMovement } from "./features/movement/MovementProvider";
+import { usePresence } from "./features/presence/PresenceProvider";
 
 export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void }) {
-  const {
-    selectedGuestId, setSelectedGuestId, directory, players, roomSlug, rooms,
-    followingGuest, followGuest, stopFollowing, locateGuest,
-  } = useWorldContext();
+  const { selectedGuestId, setSelectedGuestId, directory } = useDirectoryStore();
+  const { players } = usePresence();
+  const { roomSlug, rooms } = useRoomTransport();
+  const { followingGuest, followGuest, stopFollowing } = useFollow();
+  const { locateGuest } = useMovement();
   const card = useRef<HTMLElement>(null);
 
   const online = !!directory.selfId;

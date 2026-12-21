@@ -2,7 +2,15 @@
 
 import { flushSync } from "react-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useWorldContext } from "./WorldProvider";
+import { useRoomTransport } from "./transport/RoomTransportContext";
+import { useChat } from "./features/chat/ChatProvider";
+import { useDirectoryStore } from "./features/directory/DirectoryProvider";
+import { useFollow } from "./features/follow/FollowProvider";
+import { useInteractions } from "./features/interactions/InteractionsProvider";
+import { useMovement } from "./features/movement/MovementProvider";
+import { useNotifications } from "./features/notifications/NotificationsProvider";
+import { usePresence } from "./features/presence/PresenceProvider";
+import { useServingsStore } from "./features/servings/ServingsProvider";
 import { MenuRule, MenuSheet } from "@/sdk/Menu";
 import { useSubmittedIssues } from "@/sdk/submitIdea";
 import { useWorldFeed } from "@/sdk/useWorldFeed";
@@ -26,7 +34,9 @@ import styles from "./HudOverlay.module.css";
 const menuSummary = "cursor-pointer py-3 font-serif text-base font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
 
 function RoomMenu({ spinning }: { spinning: boolean }) {
-  const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
+  const { activeRoom, rooms } = useRoomTransport();
+  const { switchRoom } = useMovement();
+  const { notifications } = useNotifications();
   const saved = useSubmittedIssues();
   const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
   const [open, setOpen] = useState(false);
@@ -161,7 +171,9 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
 }
 
 function NowPlaying() {
-  const { setActiveInteractableSlug, setActivePortalPrompt, selfId, roomState } = useWorldContext();
+  const { setActiveInteractableSlug, setActivePortalPrompt } = useInteractions();
+  const { selfId } = usePresence();
+  const { roomState } = useRoomTransport();
   const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco } = useVinyl();
   const awaitingSong = disco && selfId === "local-guest" && !roomState["arcade-disco"]?.song && !listening;
   const title = awaitingSong ? "Arcade Disco" : record.title;
@@ -229,7 +241,8 @@ function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
 }
 
 export function HudOverlay() {
-  const { selfPlayer, activeRoom } = useWorldContext();
+  const { selfPlayer } = usePresence();
+  const { activeRoom } = useRoomTransport();
   if (!selfPlayer.name) return <WelcomeCard />;
   return (
     <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(min-width:480px)_and_(max-height:500px)]:flex-row-reverse">
@@ -242,17 +255,11 @@ export function HudOverlay() {
 }
 
 function GuestHud() {
+  const { activeRoom, roomInteractables } = useRoomTransport();
+  const { recoveringServing, abandonServing } = useServingsStore();
   const {
-    activeRoom,
-    recoveringServing,
-    abandonServing,
-    roomInteractables,
     ideaIntake,
     worldFeed,
-    nowTick,
-    toast,
-    spatialChat,
-    hearingRadius,
     overlaySection,
     overlayStationId,
     panelOnLeft,
@@ -260,13 +267,12 @@ function GuestHud() {
     setActiveInteractableSlug,
     activePortalPrompt,
     setActivePortalPrompt,
-    reloadInPlace,
-    setWorking,
-    sendChat,
-    followingGuest,
-    stopFollowing,
-    setSelectedGuestId,
-  } = useWorldContext();
+  } = useInteractions();
+  const { nowTick, spatialChat, hearingRadius, sendChat } = useChat();
+  const { toast } = useNotifications();
+  const { reloadInPlace, setWorking } = usePresence();
+  const { followingGuest, stopFollowing } = useFollow();
+  const { setSelectedGuestId } = useDirectoryStore();
 
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const [dmThread, setDmThread] = useState<string>();

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { MAX_IDEA_LENGTH } from "@/sdk/intake";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
-import { useWorldContext } from "./WorldProvider";
+import { usePresence } from "./features/presence/PresenceProvider";
 import { Sticker } from "./Sticker";
 
 export function ChatText({ message: { text, mentions, stickerId }, stickerSize }: {
@@ -75,7 +75,7 @@ export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
   onFocus: () => void;
   onRunCommand: (command: string) => void;
 }) {
-  const { players, selfId } = useWorldContext();
+  const { players, selfId } = usePresence();
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [selected, setSelected] = useState(0);
