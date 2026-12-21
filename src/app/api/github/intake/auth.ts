@@ -146,8 +146,8 @@ export function resolvePulseSecret(env: NodeJS.ProcessEnv = process.env): string
 async function fetchInstallationToken(
   config: Extract<GitHubAppConfig, { status: "configured" }>,
 ): Promise<{ token: string; expiresAt: number } | null> {
-  const jwt = createAppJwt(config.appId, config.privateKey);
   try {
+    const jwt = createAppJwt(config.appId, config.privateKey);
     const response = await fetch(
       `https://api.github.com/app/installations/${config.installationId}/access_tokens`,
       {
