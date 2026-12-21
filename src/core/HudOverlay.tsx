@@ -134,7 +134,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
               <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
-              <dt>Double-click</dt><dd>Reset pan and zoom on empty scenery</dd>
+              <dt>Double-click</dt><dd>Walk to open floor, or reset the view on other scenery</dd>
               <dt>E / Q</dt><dd>Use primary / hovered target</dd>
               <dt>B</dt><dd>Open nearby object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>

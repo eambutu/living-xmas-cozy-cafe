@@ -267,9 +267,9 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
   await drag(page, x, y, 180, 0);
   await page.waitForFunction(() => window.cafeCamera.rotation.y > 0.13);
   await expect(stand).toBeHidden();
-  // The left edge sweeps over the reading nook as the pan settles.
-  const aisle = await project(page, [0, 0, 0]);
-  await page.mouse.dblclick(aisle.x, aisle.y);
+  // Open floor now walks; the back wall still recenters without moving.
+  const wall = await project(page, [-4, 3, -6.6]);
+  await page.mouse.dblclick(wall.x, wall.y);
   await page.waitForFunction(() => Math.abs(window.cafeCamera.rotation.y) < 0.001);
   await drag(page, x, y, 5, 0);
   await expect(stand).toBeVisible();

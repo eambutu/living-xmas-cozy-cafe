@@ -1,18 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PortalDefinition, Seat, Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldProvider";
 import {
-  doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute,
+  canStand, doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute,
   MAX_FRAME, MAX_STEP, MOVE_SPEED, type Floor,
 } from "./floor";
 import { advanceStride, isSkating } from "./stride";
 import { orderCameraTarget } from "./interactions";
 import { useLookAround } from "./useLookAround";
+import { hudParchment } from "./hudStyles";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
 
 const SEATED_PITCH = -0.46;
@@ -29,13 +31,15 @@ function seatFocus(seat: Seat): Vec3 {
 function paintDestinationMarker() {
   return paint(256, 256, (ctx) => {
     const glow = ctx.createRadialGradient(128, 128, 0, 128, 128, 124);
-    glow.addColorStop(0, "#fff5d6d9");
-    glow.addColorStop(0.11, "#ffdb80aa");
-    glow.addColorStop(0.16, "#ffb34c18");
-    glow.addColorStop(0.54, "#ffb34c22");
-    glow.addColorStop(0.64, "#ffdb80b8");
-    glow.addColorStop(0.7, "#fff2c6f0");
-    glow.addColorStop(0.75, "#ffdb80aa");
+    glow.addColorStop(0, "#fff5d6");
+    glow.addColorStop(0.15, "#ffdb80");
+    glow.addColorStop(0.19, "#65351599");
+    glow.addColorStop(0.56, "#65351555");
+    glow.addColorStop(0.62, "#653515cc");
+    glow.addColorStop(0.65, "#ffdb80");
+    glow.addColorStop(0.7, "#fff2c6");
+    glow.addColorStop(0.75, "#ffdb80");
+    glow.addColorStop(0.78, "#653515cc");
     glow.addColorStop(0.84, "#ffad3c33");
     glow.addColorStop(1, "#ffad3c00");
     ctx.fillStyle = glow;
@@ -62,7 +66,7 @@ function WalkDestinationMarker() {
     mesh.material.opacity = level;
     if (mesh.visible) {
       const pulse = dest && !reducedMotion.matches ? 1 + 0.055 * Math.sin(clock.elapsedTime * 5) : 1;
-      const scale = 0.78 * (0.85 + 0.15 * (level / 0.9)) * pulse;
+      const scale = 0.96 * (0.85 + 0.15 * (level / 0.9)) * pulse;
       mesh.scale.set(scale, scale, 1);
     }
   });
@@ -129,8 +133,22 @@ export function LocalPlayerController() {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
+  const [walkHint, setWalkHint] = useState<Vec3 | null>(null);
+  useEffect(() => {
+    if (!walkHint) return;
+    const dismiss = () => setWalkHint(null);
+    const timeout = window.setTimeout(dismiss, 2200);
+    window.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("keydown", dismiss, true);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("pointerdown", dismiss, true);
+      window.removeEventListener("keydown", dismiss, true);
+    };
+  }, [walkHint]);
   const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
-    onEmptyTap(event, deferred) {
+    floorSpot(event) {
+      if (localPlayer.current.seatId) return;
       const rect = gl.domElement.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       pointerNdc.set(
@@ -142,9 +160,10 @@ export function LocalPlayerController() {
       const hit = raycaster.intersectObjects(scene.children, true).find((item) => isSolidHit(item.object));
       if (!hit || Math.abs(hit.point.y - floorY) > 0.12) return;
       const spot: Vec3 = [hit.point.x, floorY, hit.point.z];
-      if (deferred) return () => { walkToFloor(spot); };
-      walkToFloor(spot);
+      if (canStand(spot, floor)) return spot;
     },
+    onHint: setWalkHint,
+    onWalk: walkToFloor,
     onRecenter() {
       if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;
     },
@@ -715,5 +734,17 @@ export function LocalPlayerController() {
     camera.rotation.set(pitch.current, viewAngle.current, 0, "YXZ");
   }, -1);
 
-  return <WalkDestinationMarker />;
+  return (
+    <>
+      <WalkDestinationMarker />
+      {walkHint && !paused && !seat && (
+        <Html position={walkHint} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
+          <div role="tooltip" className={`${hudParchment} relative -translate-y-7 rounded-full px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap shadow-md select-none`}>
+            Double-click to walk here
+            <span className="absolute -bottom-1 left-1/2 size-2 -translate-x-1/2 rotate-45 border-r border-b border-[#e5bd79] bg-[#fff6e4]" />
+          </div>
+        </Html>
+      )}
+    </>
+  );
 }
