@@ -118,10 +118,11 @@ test("a full page of PRs does not hide the public roadmap", async () => {
     return Response.json(mixed.slice((page - 1) * size, page * size));
   };
   try {
-    const feed: WorldFeed = await (await GET()).json();
+    const request = new Request("http://localhost/api/github/feed");
+    const feed: WorldFeed = await (await GET(request)).json();
     expect(feed.sampleIssues).toBe(false);
     expect(feed.issues).toEqual(parseIssue(issue));
-    await GET();
+    await GET(request);
     expect(sizes).toEqual(process.env.GITHUB_TOKEN ? [30, 30] : [90]);
   } finally {
     globalThis.fetch = originalFetch;

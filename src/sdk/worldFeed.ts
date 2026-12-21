@@ -1,6 +1,6 @@
 export const repository = "eambutu/living-xmas-cozy-cafe";
 export const repoUrl = "https://github.com/" + repository;
-export const areas = ["Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Other"] as const;
+export const areas = ["AI Triage", "Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Other"] as const;
 
 export interface Change {
   number: number;
@@ -16,7 +16,7 @@ export interface Change {
 
 export interface RoadmapItem extends Change {
   area: typeof areas[number];
-  status: "In Progress" | "Queued" | "Shipped";
+  status: "intake" | "In Progress" | "Queued" | "Shipped";
   dependsOn: number[];
 }
 

@@ -75,7 +75,7 @@ function FactoryPulse() {
   const metrics = [
     { label: "In progress", count: issues.filter(issue => issue.state === "open" && issue.status === "In Progress").length, sample: sampleIssues },
     { label: "Open PRs", count: pulls.filter(pr => pr.state === "open").length, sample: samplePulls },
-    { label: "Open roadmap", count: issues.filter(issue => issue.state === "open").length, sample: sampleIssues },
+    { label: "Open roadmap", count: issues.filter(issue => issue.state === "open" && issue.status !== "intake").length, sample: sampleIssues },
     { label: "Merged PRs", count: pulls.filter(pr => pr.merged).length, sample: samplePulls },
   ];
   return (

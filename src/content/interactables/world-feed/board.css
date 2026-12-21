@@ -28,6 +28,7 @@
 
 .factory-latest:hover, .factory-ticket a:hover { text-decoration: underline; }
 
+[data-overlay="world-feed"] [data-stage="Intake"] { --ink: #115b61; --wash: #c3ede6; }
 [data-overlay="world-feed"] [data-stage="Blocked"] { --ink: #933529; --wash: #f7d6bf; }
 [data-overlay="world-feed"] [data-stage="Queued"] { --ink: #835014; --wash: #ffe4a8; }
 [data-overlay="world-feed"] [data-stage="In Progress"] { --ink: #21587d; --wash: #d3e6ee; }
@@ -139,6 +140,7 @@
 }
 
 @container (width < 610px) {
+  .factory-stages { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   [data-overlay="world-feed"] .menu-masthead { grid-template-columns: 15% 1fr auto; gap: 8px; padding-left: 12px; }
   .factory-tools { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
   .factory-tools .menu-tabs { grid-column: 1 / -1; }

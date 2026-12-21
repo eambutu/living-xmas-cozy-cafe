@@ -101,14 +101,28 @@ const groups = new Map<string, RoadmapItem["area"]>([
   ["area:cozy-gameplay", "Cozy Gameplay"], ["area:infra-security", "Infra & Security"],
 ]);
 
+const advertising = /\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
+
+// Check the full visitor text before shortening it for the GitHub title.
+export function unsafeVisitorText(text: string) {
+  const folded = fold(text.replace(/\p{Cf}/gu, ""));
+  const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
+  const spelled = words.replace(/\b(\w) (?=\w\b)/g, "$1");
+  return [folded, words, spelled].some(value => unsafe(value) || advertising.test(value));
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
   if (!item) return [];
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
-  // A new proposal only joins the public roadmap once it has been triaged.
-  if (!area && !labels.includes("roadmap")) return [];
+  if (!area && !labels.includes("roadmap")) {
+    // Visitor text is never a source of dependencies or a shipped milestone.
+    if (!labels.includes("intake") || item.state !== "open") return [];
+    if (unsafeVisitorText(item.title)) return [];
+    return [{ ...item, area: "AI Triage", status: "intake", dependsOn: [] }];
+  }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();

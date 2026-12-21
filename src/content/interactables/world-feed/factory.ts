@@ -1,7 +1,7 @@
 import type { Change, RoadmapItem, useWorldFeed } from "@sdk";
 
 export type Feed = ReturnType<typeof useWorldFeed>;
-export const stages = ["Blocked", "Queued", "In Progress", "In Review", "Shipped"] as const;
+export const stages = ["Intake", "Blocked", "Queued", "In Progress", "In Review", "Shipped"] as const;
 export type Stage = typeof stages[number];
 
 export function feedSource(feed: Feed) {
@@ -13,7 +13,7 @@ export function feedSource(feed: Feed) {
 
 export function factory(feed: Feed) {
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
-    Blocked: [], Queued: [], "In Progress": [], "In Review": [], Shipped: [],
+    Intake: [], Blocked: [], Queued: [], "In Progress": [], "In Review": [], Shipped: [],
   };
   // A missing issue may be outside the SDK's recent window. Keep it distinct
   // from a confirmed open prerequisite and never match sample IDs to live PRs.
@@ -40,7 +40,8 @@ export function factory(feed: Feed) {
   for (const issue of feed.issues) {
     if (issue.state === "closed") continue;
     const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
-    if (blocked) lanes.Blocked.push(issue);
+    if (issue.status === "intake") lanes.Intake.push(issue);
+    else if (blocked) lanes.Blocked.push(issue);
     else if (issue.status === "In Progress") lanes["In Progress"].push(issue);
     else lanes.Queued.push(issue);
   }

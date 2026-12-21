@@ -26,6 +26,7 @@ function useTab() {
 }
 
 const descriptions: Record<Stage, string> = {
+  Intake: "Awaiting AI triage",
   Blocked: "Waiting on dependencies",
   Queued: "Ready for an agent",
   "In Progress": "Issues marked in progress",
@@ -34,8 +35,8 @@ const descriptions: Record<Stage, string> = {
 };
 
 function visibleStages(tab: typeof selected) {
-  if (tab === "Roadmap") return stages.slice(0, 3);
-  if (tab === "PRs") return stages.slice(3);
+  if (tab === "Roadmap") return stages.slice(0, 4);
+  if (tab === "PRs") return stages.slice(4);
   return stages;
 }
 
@@ -178,7 +179,10 @@ const tabWidth = 276;
 
 function display(feed: Feed, tab: typeof selected, page: number) {
   const { lanes, dependencies } = factory(feed);
-  const items = visibleStages(tab).flatMap(stage => lanes[stage].map(item => ({ stage, item })));
+  // Show one entry per active stage first. Guests with reduced motion
+  // stay on this first page, even when the intake lane has many items.
+  const items = visibleStages(tab).flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
+    .sort((a, b) => a.index - b.index);
   const start = page * 3 % Math.max(1, items.length);
   const texture = paint(width, height, c => {
     const bg = c.createLinearGradient(0, 0, width, height);
@@ -210,8 +214,8 @@ function display(feed: Feed, tab: typeof selected, page: number) {
     c.textAlign = "left";
     c.font = "bold 36px monospace";
     stages.forEach((stage, index) => {
-      c.fillStyle = ["#ffae9a", "#ffda83", "#84deff", "#c6acff", "#79ffe5"][index];
-      c.fillText(lanes[stage].length + " " + stage, 58 + index * 330, 189, 302);
+      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#c6acff", "#79ffe5"][index];
+      c.fillText(lanes[stage].length + " " + stage, 58 + index * 272, 189, 252);
     });
     if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);
     for (let i = 0; i < Math.min(3, items.length); i++) {
