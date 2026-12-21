@@ -75,6 +75,7 @@ test.describe("touch controls", () => {
   });
 
   test("floating analog joystick centers on thumb landing, respects dead zone, and scales speed", async ({ page, context }) => {
+    await page.clock.install();
     await visit(page, [0, 0, 0.65]);
     const stick = page.getByRole("group", { name: "Drag to walk" });
     const restBox = (await stick.boundingBox())!;
@@ -106,11 +107,13 @@ test.describe("touch controls", () => {
     expect(Math.hypot(afterDeadZone[0] - startPos[0], afterDeadZone[2] - startPos[2])).toBeLessThan(0.02);
     await expect(stick.locator("span")).toHaveCSS("transform", "none");
 
-    const waitFrames = (count: number) => page.evaluate((n) => new Promise<void>((resolve) => {
-      let left = n;
-      const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
-      requestAnimationFrame(step);
-    }), count);
+    // Ten real frames can take seconds on software WebGL and hit furniture.
+    // Give both deflections ten 40 ms frames in the open aisle instead.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    const sample = async () => {
+      for (let i = 0; i < 10; i++) await page.clock.fastForward(40);
+      return playerPosition(page);
+    };
 
     // Partial deflection moves slower than full deflection (analog speed).
     const beforeSlow = await playerPosition(page);
@@ -118,8 +121,7 @@ test.describe("touch controls", () => {
       type: "touchMove",
       touchPoints: [{ x: landing.x + 18, y: landing.y }],
     });
-    await waitFrames(10);
-    const afterSlow = await playerPosition(page);
+    const afterSlow = await sample();
     const slowDist = afterSlow[0] - beforeSlow[0];
     expect(slowDist).toBeGreaterThan(0.05);
 
@@ -128,8 +130,7 @@ test.describe("touch controls", () => {
       type: "touchMove",
       touchPoints: [{ x: landing.x + 42, y: landing.y }],
     });
-    await waitFrames(10);
-    const afterFast = await playerPosition(page);
+    const afterFast = await sample();
     const fastDist = afterFast[0] - beforeFast[0];
     expect(fastDist).toBeGreaterThan(slowDist * 1.3);
 
