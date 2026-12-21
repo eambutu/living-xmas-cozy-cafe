@@ -29,7 +29,7 @@ export function Screenshot({ image, uploaded, sending, preparing, setPreparing, 
     setError("");
     const blob = await (file ? prepareIntakeScreenshot(file) : captureCafeSnapshot()).catch(() => null);
     if (blob) onChange(blob);
-    else setError(file ? "Try a smaller PNG, JPEG or WebP (up to 16 MiB)." : "Couldn’t capture the café. Try attaching a file.");
+    else setError(file ? "Try a smaller PNG, JPEG or WebP (up to 16 MiB and 16 megapixels)." : "Couldn’t capture the café. Try attaching a file.");
     setPreparing(false);
   }, [onChange, setPreparing]);
 

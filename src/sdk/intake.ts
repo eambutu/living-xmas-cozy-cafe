@@ -1,5 +1,6 @@
 export const ideaCategories = ["room", "interactable", "cozy", "social"] as const;
 export const maxScreenshotBytes = 2 * 1024 * 1024;
+export const maxScreenshotPixels = 16_000_000;
 
 export function screenshotFormat(bytes: Uint8Array) {
   const starts = (...signature: number[]) => signature.every((value, i) => bytes[i] === value);
@@ -12,6 +13,44 @@ export function screenshotFormat(bytes: Uint8Array) {
     return "image/webp";
   }
   return null;
+}
+
+// Bound the bitmap allocation before browser decoding. The server still
+// independently enforces this limit with its image decoder.
+export function fitsScreenshotPixels(bytes: Uint8Array, format: ReturnType<typeof screenshotFormat>) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const fits = (w: number, h: number) => w > 0 && h > 0 && w * h <= maxScreenshotPixels;
+  if (format === "image/png" && bytes.length >= 24) return fits(view.getUint32(16), view.getUint32(20));
+  if (format === "image/webp") {
+    // VP8, VP8L and VP8X encode dimensions in different layouts.
+    if (bytes[15] === 32 && bytes.length >= 30) {
+      return fits(view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff);
+    }
+    if (bytes[15] === 76 && bytes.length >= 25) {
+      const bits = view.getUint32(21, true);
+      return fits((bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
+    }
+    if (bytes[15] === 88 && bytes.length >= 30) {
+      const size = (at: number) => 1 + view.getUint16(at, true) + (bytes[at + 2] << 16);
+      return fits(size(24), size(27));
+    }
+  }
+  if (format === "image/jpeg") {
+    // Skip Exif and other length-prefixed segments up to Start of Frame.
+    let at = 2;
+    while (at + 4 <= bytes.length && bytes[at] === 0xff) {
+      const marker = bytes[at + 1];
+      if (marker === 0xff) { at++; continue; }
+      if (marker === 0xda || marker === 0xd9) return false;
+      const length = view.getUint16(at + 2);
+      if (length < 2 || at + 2 + length > bytes.length) return false;
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return length >= 8 && fits(view.getUint16(at + 7), view.getUint16(at + 5));
+      }
+      at += 2 + length;
+    }
+  }
+  return false;
 }
 
 export interface Idea {

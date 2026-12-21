@@ -1,6 +1,6 @@
 import { getSharp } from "next/dist/server/image-optimizer";
 import { getSupabaseAdmin } from "@/core/supabase-server";
-import { maxScreenshotBytes, screenshotFormat } from "@/sdk/intake";
+import { maxScreenshotBytes, maxScreenshotPixels, screenshotFormat } from "@/sdk/intake";
 import { readBounded, retryAfter, screenshotStorage } from "../guard";
 
 // Count drafts and abandoned sends too. Never evict screenshots linked from older issues.
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   let image: Buffer;
   try {
     const sharp = getSharp(undefined);
-    const encode = (size: number) => sharp(bytes, { limitInputPixels: 16_000_000 })
+    const encode = (size: number) => sharp(bytes, { limitInputPixels: maxScreenshotPixels })
       .timeout({ seconds: 5 })
       .rotate()
       .resize(size, size, { fit: "inside", withoutEnlargement: true })

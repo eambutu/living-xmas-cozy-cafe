@@ -11,7 +11,7 @@ import {
 } from "../src/app/api/github/intake/auth";
 import { POST } from "../src/app/api/github/intake/route";
 import { GET as attachments, POST as upload } from "../src/app/api/github/intake/upload/route";
-import { maxScreenshotBytes, screenshotFormat } from "../src/sdk/intake";
+import { fitsScreenshotPixels, maxScreenshotBytes, screenshotFormat } from "../src/sdk/intake";
 import { readIdea } from "../src/app/api/github/intake/guard";
 import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
@@ -177,6 +177,24 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
       else process.env[key] = value;
     }
   }
+});
+
+test("screenshot headers bound pixel count before browser decoding", async () => {
+  const fits = (bytes: Buffer) => fitsScreenshotPixels(bytes, screenshotFormat(bytes));
+  const png = readFileSync("public/inn-192.png");
+  const sharp = getSharp(undefined);
+  for (const bytes of [
+    png, await sharp(png).jpeg({ progressive: true }).toBuffer(),
+    await sharp(png).removeAlpha().webp().toBuffer(),
+    await sharp(png).webp({ lossless: true }).toBuffer(),
+    await sharp(png).withMetadata().webp().toBuffer(),
+  ]) expect(fits(bytes)).toBe(true);
+  png.writeUInt32BE(4000, 16);
+  png.writeUInt32BE(4000, 20);
+  expect(fits(png)).toBe(true);
+  png.writeUInt32BE(4001, 16);
+  expect(fits(png)).toBe(false);
+  expect(fits(Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17]))).toBe(false);
 });
 
 test("screenshot uploads enforce size, signatures, origin and independent limits before embedding", async () => {

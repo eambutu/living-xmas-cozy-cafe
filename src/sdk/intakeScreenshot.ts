@@ -1,7 +1,7 @@
 "use client";
 
 import { addAfterEffect } from "@react-three/fiber";
-import { maxScreenshotBytes, screenshotFormat } from "./intake";
+import { fitsScreenshotPixels, maxScreenshotBytes, screenshotFormat } from "./intake";
 
 const endpoint = "/api/github/intake/upload";
 
@@ -37,8 +37,9 @@ function encode(source: ImageBitmap | HTMLCanvasElement) {
 
 export async function prepareIntakeScreenshot(file: File): Promise<Blob | null> {
   if (file.size > 16 * 1024 * 1024) return null;
-  const format = screenshotFormat(new Uint8Array(await file.arrayBuffer()));
-  if (!format || format !== file.type) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const format = screenshotFormat(bytes);
+  if (!format || format !== file.type || !fitsScreenshotPixels(bytes, format)) return null;
   const bitmap = await createImageBitmap(file);
   try {
     return encode(bitmap);
