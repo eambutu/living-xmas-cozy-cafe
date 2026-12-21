@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 import { useRoomLiveState } from "../useRoomLiveState";
 import { useWorldContext } from "@/core/WorldContext";
 import { MenuAction } from "../Menu";
-import { discoBeat, type DiscoSong } from "./disco";
+import { audioBeat, type DiscoSong } from "./disco";
 import { CozyVinylAudioEngine, getTrackById, type TrackId } from "./audio";
 import {
   INITIAL_PLAYBACK_STATE,
@@ -179,7 +179,7 @@ export function RecordPlayerAudio() {
   useLayoutEffect(() => {
     if (!musicBox) engine.dispose();
     else if (playing) engine.start(activeMusicBoxTrack, startedAt === undefined ? undefined :
-      () => discoBeat({ track: activeMusicBoxTrack, startedAt }, serverNow()) % activeMusicBoxTrack.loopBeats);
+      () => audioBeat({ track: activeMusicBoxTrack, startedAt }, serverNow()) % activeMusicBoxTrack.loopBeats);
     else engine.stop(); // Keep the unlocked context for a remote Spin.
   }, [engine, musicBox, playing, activeMusicBoxTrack, startedAt, serverNow]);
 

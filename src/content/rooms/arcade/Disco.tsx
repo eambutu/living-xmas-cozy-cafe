@@ -56,7 +56,7 @@ export function DiscoFloor() {
   useFrame(() => {
     const mesh = panels.current;
     if (!mesh || !song || !beams.current) return;
-    const beat = motion.matches ? 0 : Math.max(0, discoBeat(song, serverNow()));
+    const beat = motion.matches ? 0 : discoBeat(song, serverNow());
     // Soft waves of coloured glass, not a bank of dynamic lights.
     tiles.forEach(({ delay }, i) => {
       const phase = (delay + beat / 3) % palette.length;

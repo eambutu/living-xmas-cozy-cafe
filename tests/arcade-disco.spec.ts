@@ -5,7 +5,7 @@ import { musicBoxIds, type ServerMessage } from "../party/protocol";
 import { TRACKS } from "../src/sdk/vinyl/audio";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { discoBeat, discoSong, onDanceFloor } from "../src/sdk/vinyl/disco";
+import { audioBeat, discoBeat, discoSong, onDanceFloor } from "../src/sdk/vinyl/disco";
 import { connectToParty, observeWorld, waitForParty } from "./world";
 
 test("only catalog picks drive the shared loop, including for late listeners", () => {
@@ -13,6 +13,8 @@ test("only catalog picks drive the shared loop, including for late listeners", (
   const now = 100_000;
   const song = discoSong({ id: "winter-hearth-waltz", startedAt: now }, now);
   expect(song.track.title).toBe("Winter Hearth Waltz");
+  expect(discoBeat(song, now - 300)).toBe(0);
+  expect(audioBeat(song, now - 300)).toBeCloseTo(-0.42);
   expect(discoBeat(song, now + 60_000)).toBe(84);
   for (const invalid of [null, "silent-night", { id: "other", startedAt: 1 },
     { id: "silent-night", startedAt: now * 2 }, { id: "silent-night", startedAt: -1 }]) {

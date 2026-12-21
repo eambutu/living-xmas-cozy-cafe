@@ -23,6 +23,11 @@ export function discoSong(value: unknown, now: number): DiscoSong {
     ? { track, startedAt } : houseSong;
 }
 
-export function discoBeat({ track, startedAt }: DiscoSong, now: number) {
+// The scheduler needs the negative lead-in to place the first note in the future.
+export function audioBeat({ track, startedAt }: DiscoSong, now: number) {
   return (now - startedAt) * track.bpm / 60_000;
+}
+
+export function discoBeat(song: DiscoSong, now: number) {
+  return Math.max(0, audioBeat(song, now));
 }
