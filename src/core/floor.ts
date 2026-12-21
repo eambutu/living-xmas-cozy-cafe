@@ -28,8 +28,17 @@ export function toWorld([x, y, z]: Vec3, local: Vec3): Vec3 {
   return [x + local[0], y + local[1], z + local[2]];
 }
 
+export function interactablesFor(all: InteractableDefinition[], room: RoomDefinition, disabled: Set<string>) {
+  return all.filter(
+    (item) => item.roomSlug === room.slug && !disabled.has(item.slug),
+  );
+}
+
 export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]) {
   const obstacles = (room.colliders ?? room.obstacles ?? []).map(collider);
+  const fallbacks = Object.entries(room.interactableFallbacks ?? {})
+    .filter(([slug]) => !items.some(item => item.slug === slug));
+  for (const [, fallback] of fallbacks) obstacles.push(collider(fallback.collider));
   const seats: Seat[] = [...(room.seats ?? [])];
   for (const item of items) {
     const [x, y, z] = item.position;
@@ -48,7 +57,7 @@ export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]
       });
     }
   }
-  return { room, bounds: room.bounds, obstacles, seats };
+  return { room, bounds: room.bounds, obstacles, seats, fallbacks };
 }
 
 export type Floor = ReturnType<typeof buildFloor>;

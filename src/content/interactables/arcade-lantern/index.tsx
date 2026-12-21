@@ -1,7 +1,7 @@
 "use client";
 
 import { defineInteractable, type Model } from "@sdk";
-import { button, Cabinet, shell, sides } from "../../rooms/arcade/cabinet";
+import { button, Cabinet, joystick, shell, sides } from "../../rooms/arcade/cabinet";
 import { Play } from "../../rooms/arcade/play";
 import { attract, createGame, drawSnapshot, emblem } from "../../rooms/arcade/lantern";
 
@@ -29,9 +29,7 @@ function build(m: Model) {
       [radius, Math.abs(i) === 4 ? 0.06 : 0.009, radius]);
   }
   m.add("haze", "#ff648e", [0, 2.59, 0.21], [1.32, 1.32, 1]);
-  m.add("drum", walnut, [-0.18, 1.115, 0.43], [0.105, 0.053, 0.105]);
-  m.add("drum", "#e3af44", [-0.18, 1.2, 0.43], [0.023, 0.18, 0.023]);
-  m.add("ball", "#ffcb56", [-0.18, 1.31, 0.43], [0.085, 0.085, 0.085]);
+  joystick(m, -0.18, "#ffcb56");
   button(m, 0.19, "#ff799b");
 }
 

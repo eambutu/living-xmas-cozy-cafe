@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef } from "react";
-import { Html } from "@react-three/drei";
+import { Html, RoundedBox } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { LinearFilter, type MeshBasicMaterial } from "three";
 import {
@@ -14,32 +14,65 @@ const brass = "#eab763";
 const ink = "#241a28";
 export const sides = [-1, 1];
 
+function chestnut() {
+  return paint(128, 128, c => {
+    c.fillStyle = "#a75e36";
+    c.fillRect(0, 0, 128, 128);
+    for (let x = -4; x < 136; x += 3) {
+      c.strokeStyle = x % 2 ? "#ffc47766" : "#58261766";
+      c.lineWidth = x % 2 ? 1 : 2;
+      c.beginPath();
+      c.moveTo(x, 0);
+      c.bezierCurveTo(x - 10, 42, x + 14 * Math.cos(x / 9), 89, x, 128);
+      c.stroke();
+    }
+  });
+}
+
 export function button(m: Model, x: number, color: string) {
-  m.add("drum", brass, [x, 1.09, 0.43], [0.083, 0.05, 0.083]);
-  m.add("bulb", color, [x, 1.12, 0.43], [0.067, 0.035, 0.067]);
+  m.add("drum", ink, [x, 1.09, 0.43], [0.092, 0.05, 0.092]);
+  m.add("drum", brass, [x, 1.117, 0.43], [0.083, 0.016, 0.083]);
+  m.add("bulb", color, [x, 1.13, 0.43], [0.067, 0.035, 0.067]);
+  m.add("bulb", "#fff5cd", [x - 0.025, 1.16, 0.425], [0.018, 0.005, 0.011]);
+}
+
+export function joystick(m: Model, x: number, color: string) {
+  m.add("drum", ink, [x, 1.115, 0.43], [0.105, 0.053, 0.105]);
+  m.add("drum", brass, [x, 1.2, 0.43], [0.025, 0.18, 0.025]);
+  m.add("ball", color, [x, 1.31, 0.43], [0.093, 0.093, 0.093]);
+  m.add("bulb", "#fff4c4", [x - 0.035, 1.363, 0.495], [0.022, 0.017, 0.015]);
 }
 
 // Keep the footprint, coin door and sloped tube consistent across the row.
 // Scenery batches the trim and custom details with the shell by primitive.
 export function shell(m: Model, enamel: string, trim: string, light: string) {
-  m.shadow(0, 0, 1.85, 1.7);
+  m.shadow(0, 0, 1.85, 1.7, 0.022);
   m.add("box", ink, [0, 0.07, 0], [1.06, 0.14, 0.96]);
-  m.add("box", enamel, [0, 0.55, 0], [1, 0.94, 0.91]);
-  m.add("box", trim, [0, 0.17, 0], [1.04, 0.05, 0.95]);
-  m.add("box", ink, [0, 0.58, 0.46], [0.36, 0.42, 0.045]);
+  m.add("glow", "#ffbb61", [0, 0.082, 0.485], [0.97, 0.045, 0.015]);
+  m.add("haze", "#ff8d37", [0, 0.024, 0.51], [1.87, 1.32, 1], [-Math.PI / 2, 0, 0]);
+  m.add("cushion", enamel, [0, 0.55, 0], [0.9, 0.94, 0.91]);
+  m.add("box", brass, [0, 0.17, 0], [1.04, 0.05, 0.95]);
+  m.add("cushion", ink, [0, 0.58, 0.46], [0.39, 0.47, 0.045]);
   m.add("box", brass, [0, 0.68, 0.49], [0.22, 0.13, 0.035]);
   m.add("box", ink, [0, 0.69, 0.515], [0.13, 0.027, 0.02]);
-  m.add("glow", light, [0, 0.5, 0.49], [0.13, 0.065, 0.02]);
+  m.add("glow", light, [0, 0.54, 0.49], [0.13, 0.065, 0.02]);
+  m.add("box", brass, [0, 0.414, 0.5], [0.23, 0.088, 0.05]);
+  m.add("box", ink, [0, 0.424, 0.528], [0.18, 0.047, 0.016]);
   m.add("box", enamel, [0, 1.52, -0.14], [1.01, 1.09, 0.68]);
   m.add("box", ink, [0, 1.59, 0.265], [0.95, 0.91, 0.14], [-0.18, 0, 0]);
-  m.add("box", trim, [0, 1.02, 0.33], [1.06, 0.135, 0.53], [0.12, 0, 0]);
+  m.add("cushion", trim, [0, 1.02, 0.33], [1.06, 0.135, 0.53], [0.12, 0, 0]);
   m.add("glow", light, [0, 1.0, 0.603], [1.02, 0.035, 0.025]);
   m.add("box", enamel, [0, 2.15, -0.015], [1.08, 0.32, 0.92]);
   m.add("box", trim, [0, 2.32, 0], [1.12, 0.055, 0.96]);
   for (const side of sides) {
+    // A raised, slanted bezel leaves the whole live game texture visible.
+    m.add("cushion", ink, [side * 0.446, 1.59, 0.36], [0.04, 0.8, 0.056], [-0.18, 0, 0]);
+    m.add("cushion", ink, [0, 1.59 + side * 0.385, 0.36 - side * 0.07],
+      [0.89, 0.045, 0.056], [-0.18, 0, 0]);
+    m.add("glow", brass, [0, 2.15 + side * 0.143, 0.457], [1.08, 0.016, 0.023]);
     m.add("box", trim, [side * 0.49, 1.57, 0.22], [0.082, 0.98, 0.32], [-0.18, 0, 0]);
     m.add("glow", light, [side * 0.483, 1.54, 0.39], [0.022, 0.84, 0.014], [-0.18, 0, 0]);
-    m.add("box", trim, [side * 0.47, 0.55, 0.45], [0.055, 0.81, 0.045]);
+    m.add("box", brass, [side * 0.4, 0.55, 0.456], [0.023, 0.78, 0.012]);
     for (let i = 0; i < 3; i++) {
       m.add("box", ink, [side * 0.33, 0.36 + i * 0.068, 0.46], [0.14, 0.03, 0.02]);
     }
@@ -73,6 +106,7 @@ export function Cabinet({
     liveSnapRef.current = { snap, at: performance.now() };
   });
 
+  const wood = usePainting(chestnut);
   const sign = usePainting(useCallback(() => paint(512, 128, c => {
     c.fillStyle = color;
     c.fillRect(0, 0, 512, 128);
@@ -82,7 +116,10 @@ export function Cabinet({
     c.font = "900 64px sans-serif";
     c.textAlign = "center";
     c.fillStyle = "#fff4ce";
+    c.shadowColor = "#ff9944";
+    c.shadowBlur = 9;
     c.fillText(title.toUpperCase(), 256, 86, 352);
+    c.shadowBlur = 0;
     for (const x of [46, 466]) {
       c.save();
       c.translate(x, 64);
@@ -159,6 +196,13 @@ export function Cabinet({
   return (
     <>
       <Scenery build={build} />
+      {sides.map(side => (
+        <RoundedBox key={side} args={[0.94, 0.86, 0.12]} radius={0.034}
+          smoothness={1} bevelSegments={1} rotation-y={side * Math.PI / 2}
+          position={[side * 0.47, 0.55, 0]}>
+          <meshLambertMaterial map={wood} />
+        </RoundedBox>
+      ))}
       <mesh position={[0, 2.15, 0.45]}>
         <planeGeometry args={[1.04, 0.27]} />
         <meshBasicMaterial map={sign} toneMapped={false} />

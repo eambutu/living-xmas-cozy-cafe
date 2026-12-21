@@ -11,6 +11,10 @@ const MAX_STICK_LEGS = 64;
 const STICK_MAX_TRAVEL = 36;
 const STICK_KNOB_TRAVEL = 30;
 
+export function hudMenuOpen() {
+  return !!document.querySelector('button[aria-expanded="true"], [role="dialog"], [role="menu"], [role="listbox"]');
+}
+
 export function WalkStick() {
   const { walkInput, autoWalk, cancelTransition } = useWorldContext();
   const anchor = useRef<HTMLDivElement>(null);
@@ -300,7 +304,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
       const chatKey = key === "enter" || key === "/";
-      if ((chatKey || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"], [role="dialog"]')) return;
+      if ((chatKey || key === " " || key === "r") && hudMenuOpen()) return;
       if (chatKey) {
         if (
           e.defaultPrevented ||
