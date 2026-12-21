@@ -461,8 +461,12 @@ function scorePair(incoming, target) {
   }
 
   const baseScore = Math.max(conceptScore, slugScore, tokenScore);
+  const targetHasExplicitRoom = Boolean(target.candidate.roomSlug);
   const roomConflict =
-    incoming.rooms.size > 0 && target.rooms.size > 0 && sharedRooms.length === 0;
+    targetHasExplicitRoom &&
+    incoming.rooms.size === 1 &&
+    target.rooms.size > 0 &&
+    sharedRooms.length === 0;
   const roomAdjustment = roomConflict
     ? -0.35
     : sharedRooms.length > 0 && (sharedConcepts.length > 0 || sharedTokens.length >= 2)

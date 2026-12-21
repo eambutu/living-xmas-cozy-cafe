@@ -119,6 +119,26 @@ describe("duplicate-request-detector", () => {
     );
     assert.equal(result.isDuplicate, false);
   });
+
+  it("still detects duplicate cafe-wide requests when each mentions a different room as an example", () => {
+    const result = detectDuplicateRequest(
+      {
+        number: 711,
+        title: "Add a cozy fireplace sound toggle across the cafe",
+        body: "Let guests mute ambient sound effects, for example while relaxing in the lounge.",
+      },
+      {
+        openIssues: [
+          {
+            number: 710,
+            title: "Add a cozy fireplace sound toggle across the cafe",
+            body: "Let guests mute ambient sound effects, for example while hanging out in the arcade.",
+          },
+        ],
+      },
+    );
+    assert.equal(result.isDuplicate, true);
+  });
 });
 
 describe("triageIssueWithDuplicates", () => {
