@@ -1,11 +1,11 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { createGame as createBreakout } from "../src/content/rooms/arcade/breakout";
 import { createGame as createCocoa } from "../src/content/rooms/arcade/cocoa";
 import { createGame as createLantern } from "../src/content/rooms/arcade/lantern";
 import { createGame as createSleigh } from "../src/content/rooms/arcade/sleigh";
 import { isCheerKind, pruneLobby, safeDisplayName } from "../src/content/rooms/arcade/lobby";
-import { mergeWins, topFive } from "../src/content/rooms/arcade/play";
+import { mergeWins, topFive, type WinEntry } from "../src/content/rooms/arcade/play";
 import { connectToParty } from "./world";
 
 test.describe("arcade multiplayer engines and helpers", () => {
@@ -120,6 +120,17 @@ test.describe("arcade multiplayer engines and helpers", () => {
   });
 });
 
+async function readWins(
+  request: APIRequestContext,
+  baseURL: string,
+  slug: string,
+): Promise<WinEntry[]> {
+  const res = await request.get(`${baseURL}/api/state/${slug}/wins`);
+  expect(res.ok()).toBe(true);
+  const body = (await res.json()) as { value?: unknown };
+  return Array.isArray(body.value) ? (body.value as WinEntry[]) : [];
+}
+
 interface GuestSession {
   context: BrowserContext;
   page: Page;
@@ -178,11 +189,15 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
     test(`${cabinet.title}: two guests complete a synced match + rematch while a third spectates and cheers`, async ({
       browser,
       baseURL,
+      request,
     }) => {
       test.setTimeout(150_000);
       expect(worker).not.toBeNull();
       const port = worker!.port;
       const url = baseURL ?? "http://127.0.0.1:3000";
+      const beforeWins = cabinet.hasWinsTab
+        ? await readWins(request, url, cabinet.slug)
+        : [];
 
       const [p1, p2, spec] = await Promise.all([
         openGuest(browser, url, port, "Maple", cabinet.slug),
@@ -259,6 +274,37 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
         await expect(d2.getByRole("status")).toContainText("pts", { timeout: 15_000 });
         await expect(ds.getByRole("status")).toContainText("pts", { timeout: 15_000 });
 
+        // Verify shared leaderboard tabs render and show persisted 2P records
+        // relative to pre-match state so retries and repeated runs stay deterministic.
+        if (cabinet.hasWinsTab) {
+          const outcomeText = (await d1.getByRole("status").textContent()) ?? "";
+          const winnerName = outcomeText.includes("P1 wins!")
+            ? "Maple"
+            : outcomeText.includes("P2 wins!")
+              ? "Cedar"
+              : null;
+          const expectedWins = mergeWins(beforeWins, winnerName, ["Maple", "Cedar"])
+            .filter(row => row.wins > 0)
+            .slice(0, 5);
+          await ds.getByRole("button", { name: "2P Wins" }).click();
+          await expect(ds.getByRole("button", { name: "2P Wins" })).toHaveAttribute("aria-pressed", "true");
+          if (winnerName) {
+            const winnerRow = expectedWins.find(row => row.name === winnerName);
+            expect(winnerRow).toBeDefined();
+            await expect(ds).toContainText(
+              `${winnerRow!.wins}W / ${winnerRow!.matches}G`,
+              { timeout: 10_000 },
+            );
+          } else {
+            await expect.poll(async () => {
+              const afterWins = await readWins(request, url, cabinet.slug);
+              return afterWins.find(row => row.name === "Maple")?.matches ?? 0;
+            }, { timeout: 10_000 }).toBe(
+              (beforeWins.find(row => row.name === "Maple")?.matches ?? 0) + 1,
+            );
+          }
+        }
+
         // Verify instant rematch flow initiated by P2 and launched by P1.
         await p2Pad.getByRole("button", { name: "Rematch" }).click();
         await expect(p2Pad.getByRole("button", { name: "Rematch Ready" })).toBeVisible();
@@ -267,13 +313,6 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
         await p1Pad.getByRole("button", { name: "Rematch" }).click();
         await expect(p1Pad.getByRole("button", { name: "Pause" })).toBeVisible({ timeout: 10_000 });
         await expect(p2Pad.getByRole("button", { name: "Playing P2" })).toBeVisible({ timeout: 10_000 });
-
-        // Verify shared leaderboard tabs render and show persisted 2P records.
-        if (cabinet.hasWinsTab) {
-          await ds.getByRole("button", { name: "2P Wins" }).click();
-          await expect(ds.getByRole("button", { name: "2P Wins" })).toHaveAttribute("aria-pressed", "true");
-          await expect(ds).toContainText("1W / 1G", { timeout: 10_000 });
-        }
       } finally {
         await Promise.all([
           p1.context.close(),
@@ -308,20 +347,32 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
     }
     await expect(pad.getByRole("button", { name: "Pause" })).toBeVisible();
 
-    // Pause and verify mute suppresses audio while unmuted plays coin/chime tones.
+    // Pause and verify unmuted play emitted tones, then mute global Cafe sound
+    // and verify spectator cheers emit no further oscillator notes.
     await pad.getByRole("button", { name: "Pause" }).click();
     await expect(dialog.getByRole("status")).toContainText("Paused");
-    const muteButton = page.getByRole("button", { name: /Mute|Unmute/ }).first();
-    if (await muteButton.isVisible().catch(() => false)) {
-      const label = await muteButton.getAttribute("aria-label");
-      if (label?.includes("Mute")) {
-        await muteButton.click();
-      }
-      const beforeMuted = await page.evaluate(() => (window as Window & { arcadeNotes: number[] }).arcadeNotes.length);
-      await dialog.getByRole("button", { name: "Spectate" }).click();
-      await dialog.getByRole("button", { name: "Cheer Go!" }).click();
-      const afterMuted = await page.evaluate(() => (window as Window & { arcadeNotes: number[] }).arcadeNotes.length);
-      expect(afterMuted).toBe(beforeMuted);
-    }
+    const unmutedCount = await page.evaluate(
+      () => (window as Window & { arcadeNotes: number[] }).arcadeNotes.length,
+    );
+    expect(unmutedCount).toBeGreaterThan(0);
+
+    const characterPicker = page.getByRole("button", { name: /change character/ });
+    await characterPicker.click();
+    const cafeSound = page.getByRole("switch", { name: /Cafe sound/ });
+    await expect(cafeSound).toBeChecked();
+    await cafeSound.click();
+    await expect(cafeSound).not.toBeChecked();
+    await characterPicker.click();
+
+    const beforeMuted = await page.evaluate(
+      () => (window as Window & { arcadeNotes: number[] }).arcadeNotes.length,
+    );
+    await dialog.getByRole("button", { name: "Spectate" }).click();
+    await dialog.getByRole("button", { name: "Cheer Go!" }).click();
+    await expect(dialog.getByLabel("Spectator cheers feed")).toContainText("Go!");
+    const afterMuted = await page.evaluate(
+      () => (window as Window & { arcadeNotes: number[] }).arcadeNotes.length,
+    );
+    expect(afterMuted).toBe(beforeMuted);
   });
 });
