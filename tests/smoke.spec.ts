@@ -3,33 +3,27 @@ import { observeWorld, project } from "./world";
 import fs from "node:fs";
 import path from "node:path";
 
-test("cafe styles switch in place and keep the chat draft and URL", async ({ page }) => {
+test("style preview history preserves the chat draft and unrelated URL parameters", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/?style=1&visit=winter#cafe", { waitUntil: "domcontentloaded" });
 
   const world = page.getByRole("main");
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  const style = page.getByRole("combobox", { name: "Cafe style" });
   await expect(world).toHaveAttribute("data-cafe-style", "morning", { timeout: 20_000 });
   await expect(page.getByTestId("world-canvas").locator("canvas")).toBeVisible();
-  await expect(style).toBeHidden();
 
   const draft = page.getByRole("textbox", { name: "Spatial chat" });
   await draft.fill("A table by the window");
-  await menu.click();
-  await expect(style).toHaveValue("1");
-  await expect(style.locator("option:checked")).toHaveText("Sunlit Botanical Cafe");
-  await style.selectOption("2");
+  await page.evaluate(() => {
+    history.pushState(null, "", "?style=2&visit=winter#cafe");
+    history.pushState(null, "", "?style=0&visit=winter#cafe");
+  });
+  await page.goBack();
   await expect(world).toHaveAttribute("data-cafe-style", "holiday");
-  await expect(style.locator("option:checked")).toHaveText("Festive Hearth & Bakery");
   await expect(page).toHaveURL(/\?style=2&visit=winter#cafe$/);
-  await style.selectOption("0");
+  await page.goForward();
   await expect(world).toHaveAttribute("data-cafe-style", "evening");
-  await expect(style.locator("option:checked")).toHaveText("Lantern Kissaten");
   await expect(page).toHaveURL(/\?style=0&visit=winter#cafe$/);
-  await style.selectOption("auto");
-  await expect(page).toHaveURL(/\?visit=winter#cafe$/);
   await expect(draft).toHaveValue("A table by the window");
   expect(errors).toEqual([]);
 });

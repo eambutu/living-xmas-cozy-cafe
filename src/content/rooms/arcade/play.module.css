@@ -108,6 +108,69 @@
   font: bold 15px monospace;
 }
 
+.cheers {
+  position: absolute;
+  inset: auto 8px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.cheerPill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(32, 23, 39, 0.88);
+  border: 1px solid #ffda8d;
+  color: #fff6df;
+  font: bold 11px/1.2 monospace;
+  animation: cheerRise 0.22s ease-out;
+}
+
+.cheerPill b {
+  color: #ffda8d;
+}
+
+@keyframes cheerRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cheerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cheerPrompt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7d5c45;
+  margin-right: 2px;
+}
+
+.cheerBar button {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cheerPill {
+    animation: none;
+  }
+}
+
 .rank {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;

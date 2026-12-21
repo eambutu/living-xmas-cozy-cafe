@@ -1,20 +1,22 @@
 import type { EmoteId } from "../../../party/protocol";
 
-export const emotes: Record<EmoteId, { label: string; duration: number }> = {
-  wave: { label: "Wave", duration: 2100 },
-  cheer: { label: "Cheer", duration: 1800 },
-  dance: { label: "Dance", duration: 3400 },
-  spin: { label: "Spin", duration: 1500 },
-  yawn: { label: "Yawn", duration: 3200 },
-  heart: { label: "Heart", duration: 2600 },
-  party: { label: "Party", duration: 2300 },
-  laugh: { label: "Laugh", duration: 2400 },
-  clap: { label: "Clap", duration: 1800 },
+type Expression = "wink" | "sparkle" | "smile" | "sleepy" | "heart" | "squint";
+
+export const emotes: Record<EmoteId, { label: string; duration: number; expression: Expression }> = {
+  wave: { label: "Wave", duration: 2100, expression: "wink" },
+  cheer: { label: "Cheer", duration: 1800, expression: "sparkle" },
+  dance: { label: "Dance", duration: 3400, expression: "smile" },
+  spin: { label: "Spin", duration: 1500, expression: "sparkle" },
+  yawn: { label: "Yawn", duration: 3200, expression: "sleepy" },
+  heart: { label: "Heart", duration: 2600, expression: "heart" },
+  party: { label: "Party", duration: 2300, expression: "sparkle" },
+  laugh: { label: "Laugh", duration: 2400, expression: "squint" },
+  clap: { label: "Clap", duration: 1800, expression: "smile" },
 };
 
 const rest = {
   leftUp: 0, leftOut: 0, rightUp: 0, rightOut: 0, leftForward: 0, rightForward: 0,
-  tilt: 0, nod: 0, lean: 0, rock: 0, shrug: 0, tap: 0, hop: 0, spin: 0, spring: 0, smile: 0,
+  tilt: 0, nod: 0, lean: 0, rock: 0, shrug: 0, tap: 0, hop: 0, spin: 0, spring: 0, mouth: 0,
   weight: 0, stretch: 0, toast: 0, blush: 0,
 };
 type Pose = typeof rest;
@@ -45,7 +47,6 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.hop = 0.15 * bounce;
       pose.spring = wave * weight;
       pose.stretch = 0.055 * bounce;
-      pose.smile = bounce;
       break;
     }
     case "cheer": {
@@ -58,7 +59,7 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.toast = (0.56 + 0.44 * hop) * weight;
       pose.stretch = (0.16 * hop - 0.085) * weight;
       pose.spring = Math.sin(turn * 5 * t) * weight;
-      pose.smile = weight;
+      pose.mouth = (0.48 + 0.52 * hop) * weight;
       break;
     }
     case "dance": {
@@ -72,7 +73,6 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.spin = turn * ease((t - 0.46) / 0.36);
       pose.stretch = (beat * beat - 0.5) * 0.14 * weight;
       pose.hop = 0.18 * beat * beat * weight;
-      pose.smile = beat * beat * weight;
       pose.tap = beat * weight;
       pose.spring = beat * weight;
       break;
@@ -90,7 +90,7 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.lean = 0.12 * Math.sin(turn * whirl);
       pose.spring = Math.sin(turn * 3 * t) * weight;
       pose.stretch = (0.15 * jump - 0.065) * weight;
-      pose.smile = weight;
+      pose.mouth = (0.6 + 0.4 * jump) * weight;
       break;
     }
     case "yawn": {
@@ -102,7 +102,7 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.tilt = 0.35 * Math.sin(Math.PI * t) * weight;
       pose.lean = -0.13 * stretch;
       pose.stretch = 0.14 * stretch - 0.055 * weight;
-      pose.smile = weight;
+      pose.mouth = stretch;
       break;
     }
     case "heart": {
@@ -113,7 +113,7 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.tilt = 0.29 * Math.sin(turn * t) * weight;
       pose.hop = 0.21 * bloom;
       pose.stretch = 0.11 * bloom - 0.046 * weight;
-      pose.blush = pose.smile = weight;
+      pose.blush = weight;
       break;
     }
     case "laugh": {
@@ -130,7 +130,7 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.hop = 0.09 * pulse * weight;
       pose.stretch = (0.09 * pulse - 0.045) * weight;
       pose.spring = chuckle * weight;
-      pose.smile = weight;
+      pose.mouth = (0.35 + 0.65 * pulse) * weight;
       pose.blush = 0.85 * weight;
       break;
     }
@@ -142,7 +142,6 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
       pose.leftUp = pose.rightUp = 0.32 * weight + 0.05 * clap;
       pose.nod = 0.15 * clap;
       pose.stretch = 0.06 * weight - 0.11 * clap;
-      pose.smile = weight;
       break;
     }
   }
@@ -159,6 +158,12 @@ export class EmoteMotion {
 
   get active() {
     return this.id;
+  }
+
+  expression(preview = false, tasting = 0): Expression | "idle" {
+    if (preview) return "idle";
+    if (this.id) return this.pose.weight > 0.15 ? emotes[this.id].expression : "idle";
+    return tasting >= 0.24 ? "smile" : "idle";
   }
 
   play(id: EmoteId | null, now: number) {

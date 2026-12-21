@@ -29,7 +29,8 @@ const cushionTop = 0.54;
 export const loungers: Seat[] = shades.map(({ z }, i) => ({
   id: i === 0 ? "coral-lounger" : "lagoon-lounger",
   x: 8.9, z: z + 1.55, height: cushionTop, rotationY: -Math.PI / 2,
-  lookTarget: [3.6, 1.1, 0], viewAngle: 0.32,
+  // Keep the eye west of the net so the tape clears the north scoreboard.
+  lookTarget: [2.1, 1.1, 0], viewAngle: -0.23,
   Component: i === 0 ? CoralLounger : LagoonLounger,
 }));
 

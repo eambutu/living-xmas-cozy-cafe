@@ -23,7 +23,7 @@ import {
   solveArmIk,
   updateCurvedSleeveGeometry,
 } from "./armIk";
-import { createCharacter } from "./cast";
+import { createCharacter, disposeCharacter } from "./cast";
 
 export interface Motion {
   phase: number;
@@ -256,21 +256,13 @@ export const CharacterModel = memo(function CharacterModel({
     () => rigCharacter(createCharacter(resolveAvatar(avatarId), color, hatColor, { hat, top, accessory })),
     [avatarId, color, hatColor, hat, top, accessory],
   );
-  useEffect(() => () => {
-    model.body.dispose();
-    model.head.dispose();
-    model.eyes.dispose();
-    model.smile.dispose();
-    model.sleeve.dispose();
-    model.paw.dispose();
-    model.feet.dispose();
-  }, [model]);
+  useEffect(() => () => disposeCharacter(model), [model]);
 
   const body = useRef<THREE.Group>(null);
   const headMesh = useRef<THREE.Mesh>(null);
   const bodyMesh = useRef<THREE.Mesh>(null);
-  const eyes = useRef<THREE.Group>(null);
-  const smile = useRef<THREE.Group>(null);
+  const eyes = useRef<THREE.Mesh>(null);
+  const mouth = useRef<THREE.Mesh>(null);
   const head = useRef<THREE.Group>(null);
   const expression = useRef<THREE.Group>(null);
   const held = useRef<THREE.Group>(null);
@@ -289,7 +281,7 @@ export const CharacterModel = memo(function CharacterModel({
   }, [count, heldItem]);
 
   useFrame(({ clock }, delta) => {
-    if (!eyes.current || !head.current || !expression.current || !smile.current || !body.current) return;
+    if (!eyes.current || !head.current || !expression.current || !mouth.current || !body.current) return;
     motion.typing = activity ? 0 : THREE.MathUtils.damp(motion.typing, studying ? 1 : 0, 10, delta);
     if (motion.typing < 0.01 && !studying) motion.typing = 0;
     if (!!motion.typing !== kitVisible) setKitVisible(!!motion.typing);
@@ -321,13 +313,27 @@ export const CharacterModel = memo(function CharacterModel({
     if (headMesh.current?.morphTargetInfluences) headMesh.current.morphTargetInfluences[0] = lag + 0.2 * breath + pose.spring;
     if (bodyMesh.current?.morphTargetInfluences) bodyMesh.current.morphTargetInfluences[0] = 0.8 * sway + 0.24 * breath + pose.spring;
 
-    eyes.current.visible = happy < 0.24 && pose.smile < 0.3;
-    eyes.current.scale.y = 0.1 + 0.9 * THREE.MathUtils.smoothstep(Math.abs(time % 5.7 - 5.57), 0.04, 0.125);
-    smile.current.visible = !eyes.current.visible;
+    const face = motion.emote.expression(preview, happy);
+    eyes.current.geometry = model.eyes[face];
+    eyes.current.scale.y = face === "idle"
+      ? 0.1 + 0.9 * THREE.MathUtils.smoothstep(Math.abs(time % 5.7 - 5.57), 0.04, 0.125) : 1;
+    const open = face === "sleepy" || face === "squint" || face === "sparkle";
+    mouth.current.visible = open || !!model.lips;
+    if (open) {
+      const amount = Math.min(1, pose.mouth);
+      mouth.current.geometry = model.mouth;
+      mouth.current.position.set(0, model.mouthHeight, model.mouthDepth);
+      mouth.current.scale.set(face === "sleepy" ? 0.68 * Math.sqrt(amount) : 1, amount, 1);
+    } else if (model.lips) {
+      mouth.current.geometry = model.lips;
+      mouth.current.position.set(0, 0, 0);
+      mouth.current.scale.setScalar(1);
+    }
     if (headMesh.current) {
       const material = headMesh.current.material as THREE.MeshStandardMaterial;
-      material.emissive.setRGB(0.44 + pose.blush * 0.56, 0.8 - pose.blush * 0.72, 1 - pose.blush * 0.84);
-      material.emissiveIntensity = (activity?.glow ?? 0) * (0.13 - 0.09 * power.current) + 0.18 * pose.blush;
+      const blush = preview ? 0 : pose.blush;
+      material.emissive.setRGB(0.44 + blush * 0.56, 0.8 - blush * 0.72, 1 - blush * 0.84);
+      material.emissiveIntensity = (activity?.glow ?? 0) * (0.13 - 0.09 * power.current) + 0.04 * blush;
     }
     head.current.position.y = 1.389 - 0.021 * lag;
     // Keep the model's resting tilt, sip and emotes local to the gaze pivot.
@@ -379,12 +385,10 @@ export const CharacterModel = memo(function CharacterModel({
           <group ref={expression} rotation={[-0.285, 0, 0]}>
             {!activity && (studying || kitVisible) && <Headphones motion={motion} />}
             <Plush geometry={model.head} meshRef={headMesh} />
-            <group ref={eyes} position={[0, model.eyeHeight, 0]}>
-              <Plush geometry={model.eyes} />
+            <group position={[0, model.eyeHeight, 0]}>
+              <Plush geometry={model.eyes.idle} meshRef={eyes} />
             </group>
-            <group ref={smile} position={[0, model.eyeHeight, 0]} visible={false}>
-              <Plush geometry={model.smile} />
-            </group>
+            <Plush geometry={model.lips ?? model.mouth} meshRef={mouth} />
           </group>
         </group>
         {heldItem && (

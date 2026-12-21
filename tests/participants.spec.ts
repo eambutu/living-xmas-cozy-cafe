@@ -153,7 +153,7 @@ test("world guests, private delivery, unread badges and walks across and within 
     await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
     await checkArrival();
     await expect(pill(jun)).toHaveAccessibleName(/3 guests in world/);
-    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name: /change character/ }).click();
     await page.getByRole("switch", { name: "Notification chimes" }).click();
     await page.keyboard.press("Escape");
     const before = await notes();
