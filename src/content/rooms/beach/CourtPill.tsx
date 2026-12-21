@@ -9,8 +9,8 @@ import {
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
 
 const sides = { west: "West", east: "East" };
-const button = "cursor-pointer rounded-full px-2.5 py-2 hover:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
-const sheet = "mt-2 rounded-2xl border-2 border-[#cfad72] bg-[#fff3d7] p-3 text-[#432619] shadow-md";
+const button = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 hover:bg-white/15 aria-expanded:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
+const sheet = "overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#e5bd79] bg-[#fff6e4] p-3 text-[#432619] shadow-md";
 
 function Confetti() {
   return (
@@ -59,10 +59,18 @@ export function CourtPill({ match, rally, children }: {
     setPanel(null);
   };
   return (
-    <Html calculatePosition={(_, _camera, { width }) => [width / 2, width < 1300 ? 72 : 20]} zIndexRange={[9, 9]}>
+    <Html fullscreen calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
+      style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
+      {/* Phones stack the walk zone above chat. On wider screens it sits beside chat. */}
       <div
         role="region" aria-label="Beach volleyball" tabIndex={-1}
-        className="w-max max-w-[96vw] -translate-x-1/2 text-center text-xs font-bold tabular-nums"
+        className="pointer-events-auto absolute bottom-[calc(var(--clearance)+env(safe-area-inset-bottom))] left-1/2 flex
+          max-h-[calc(100%-var(--clearance)-5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))]
+          w-[min(25rem,96vw)] -translate-x-1/2 flex-col-reverse gap-2 text-center text-xs font-bold tabular-nums
+          [--clearance:15rem] sm:w-[min(25rem,100vw-20rem)] sm:[--clearance:5rem]
+          max-sm:[@media(max-height:500px)]:left-auto max-sm:[@media(max-height:500px)]:right-2
+          max-sm:[@media(max-height:500px)]:translate-x-0 max-sm:[@media(max-height:500px)]:w-[clamp(18rem,100vw-12rem,25rem)]
+          max-sm:[@media(max-height:500px)]:[--clearance:8rem]"
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
           if (!event.detail || !(event.target instanceof HTMLButtonElement)) return;
@@ -78,42 +86,44 @@ export function CourtPill({ match, rally, children }: {
           }
         }}
       >
-        <div className="flex items-center justify-center gap-1 rounded-3xl border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] py-1 pr-1 pl-3 text-[#fff4d9] shadow-md">
-          <div role="status" className="min-w-0">
-            <div className="font-serif text-sm">
-              {active ? `West ${match.score.west}  ·  ${match.score.east} East` : "Free play"} · Rally {rally}
-            </div>
-            {active && (
-              <div className="max-w-56 text-[#ffe0a7]">
-                {match.winner ? sides[match.winner] + " wins! · Rematch soon" :
-                  active.rally ? sides[active.lastSide] + " to return" :
-                  <>{point && `+1 ${point.reason} · `}{sides[match.serving]} serve: {serving === selfId ? "You" : serverName ?? "Guest"}</>}
+        <div className="relative shrink-0 rounded-[1.25rem] border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] p-1.5 text-[#fff4d9] shadow-md">
+          <div className="flex items-center justify-center gap-1">
+            <div role="status" className="min-w-0 flex-1 wrap-anywhere">
+              <div className="font-serif text-sm">
+                {active ? `West ${match.score.west}  ·  ${match.score.east} East` : "Free play"} · Rally {rally}
               </div>
+              {active && (
+                <div className="max-w-56 text-[#ffe0a7]">
+                  {match.winner ? sides[match.winner] + " wins! · Rematch soon" :
+                    active.rally ? sides[active.lastSide] + " to return" :
+                    <>{point && `+1 ${point.reason} · `}{sides[match.serving]} serve: {serving === selfId ? "You" : serverName ?? "Guest"}</>}
+                </div>
+              )}
+              {team && match && (!active || standing !== team) && (
+                <div>{sides[team]} · {active ? "Move to your side" : `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}`}</div>
+              )}
+            </div>
+            {team && !active && connected && (
+              <button className={button + " bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0]"}
+                disabled={!standing} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
             )}
-            {team && match && (!active || standing !== team) && (
-              <div>{sides[team]} · {active ? "Move to your side" : `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}`}</div>
+            {team ? (
+              <button className={button} onClick={() => emit("court", { action: "leave" })}>Leave</button>
+            ) : !active && connected && (
+              <button className={button} aria-expanded={panel === "join"} onClick={() => setPanel(panel === "join" ? null : "join")}>
+                {match ? `Join ${mode}v${mode}` : "Match"}
+              </button>
             )}
+            <button className={button} aria-expanded={panel === "records"} onClick={() => {
+              if (panel !== "records") void records.refresh();
+              setPanel(panel === "records" ? null : "records");
+            }}>Records</button>
           </div>
-          {team && !active && connected && (
-            <button className={button + " shrink-0 bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0]"}
-              disabled={!standing} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
-          )}
-          {team ? (
-            <button className={button} onClick={() => emit("court", { action: "leave" })}>Leave</button>
-          ) : !active && connected && (
-            <button className={button} aria-expanded={panel === "join"} onClick={() => setPanel(panel === "join" ? null : "join")}>
-              {match ? `Join ${mode}v${mode}` : "Match"}
-            </button>
-          )}
-          <button className={button} aria-expanded={panel === "records"} onClick={() => {
-            if (panel !== "records") void records.refresh();
-            setPanel(panel === "records" ? null : "records");
-          }}>Records</button>
+          {children}
+          {match?.winner && <Confetti />}
         </div>
-        {!active && !panel && children}
-        {match?.winner && <Confetti />}
         {panel === "join" && !team && !active && (
-          <div className={sheet}>
+          <div className={sheet} role="group" aria-label="Join match">
             <p className="font-serif text-base">First to 7 · Win by 2</p>
             <p className="font-normal">Bump from your side to serve or return.</p>
             <div className="my-2" role="group" aria-label="Team size">
@@ -131,7 +141,7 @@ export function CourtPill({ match, rally, children }: {
           </div>
         )}
         {panel === "records" && (
-          <div className={sheet + " grid max-h-[50vh] grid-cols-2 gap-4 overflow-auto"}>
+          <div className={sheet + " grid grid-cols-2 gap-4"} role="group" aria-label="Volleyball records">
             {(["wins", "rallies"] as const).map(key => (
               <div key={key}>
                 <h3 className="mb-1 font-serif text-sm">{key === "wins" ? "Match wins" : "Longest rallies"}</h3>

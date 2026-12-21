@@ -3,25 +3,34 @@
 import { useRef } from "react";
 import { TouchPad, useGameInput } from "@sdk";
 
-const keys = { " ": "jump", j: "set", k: "spike" };
-const actions = [
-  { id: "jump", label: "Jump · Space", ariaLabel: "Jump" },
-  { id: "set", label: "Set · J", ariaLabel: "Set" },
-  { id: "spike", label: "Spike · K", ariaLabel: "Spike" },
-];
+const matchKeys = { h: "bump" };
+const freePlayKeys = { ...matchKeys, " ": "jump", j: "set", k: "spike" };
 
-export function CourtControls({ enabled, onAction }: { enabled: boolean; onAction: (action: string) => void }) {
+export function CourtControls({ scored, canHit, onAction }: {
+  scored: boolean; canHit: boolean; onAction: (action: string) => void;
+}) {
   const scopeRef = useRef<HTMLDivElement>(null);
-  const input = useGameInput({ enabled, directions: "none", scopeRef, actionKeys: keys, onAction });
-  if (!enabled) return null;
+  // Scored rallies accept only a bump from the current server or receiving side.
+  const input = useGameInput({
+    enabled: canHit, directions: "none", scopeRef: scored ? undefined : scopeRef,
+    actionKeys: scored ? matchKeys : freePlayKeys, onAction,
+  });
   return (
     <div
       ref={scopeRef}
-      className="mx-auto mt-1 w-[min(19rem,94vw)] rounded-lg border border-[#90643d] bg-[#fff4d9]/95 px-1.5 pb-1 font-semibold text-[#503522] shadow-md [&_.touch-pad]:my-1! [&_button]:cursor-pointer [&_button]:px-1! [&_button:first-child]:grow-[1.4]!"
+      className="mt-1 rounded-xl bg-[#fff6e4] p-1.5 font-semibold text-[#503522]
+        [&_button]:min-w-11! [&_button]:cursor-pointer [&_button]:rounded-lg! [&_button]:px-0.5!
+        [&_button]:text-xs! [&_button]:whitespace-normal! [&_button:disabled]:cursor-default [&_button:disabled]:opacity-60
+        [&_button:first-child]:grow-[1.65]! [&_button:nth-child(2)]:grow-[1.45]!"
       onClick={(event) => event.stopPropagation()}
     >
-      <TouchPad label="Volleyball controls" input={input} layout="none" actions={actions} />
-      Set, jump by the net, then spike in midair
+      <TouchPad className="my-0!" label="Volleyball controls" input={input} layout="none" actions={[
+        { id: "bump", label: scored ? "Bump · H" : "Bump / dive · H", disabled: !canHit },
+        { id: "jump", label: "Jump · Space", ariaLabel: "Jump", disabled: scored },
+        { id: "set", label: "Set · J", ariaLabel: "Set", disabled: scored },
+        { id: "spike", label: "Spike · K", ariaLabel: "Spike", disabled: scored },
+      ]} />
+      {!scored && <p className="mt-1 [@media(max-height:500px)]:hidden">Set, jump by the net, then spike in midair</p>}
     </div>
   );
 }

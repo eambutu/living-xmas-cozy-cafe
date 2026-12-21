@@ -2,13 +2,10 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
   BUMP_REACH, NET_X, courtSide, serverId, returnAnchor, type BeachMatch,
   RoomPropTarget,
-  TouchPad,
-  useGameInput,
   useBeachCourt,
   useCozySfx,
   useEmitRoomEvent,
@@ -143,13 +140,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       pendingSpike.current = null;
       playWoodTap();
     }
-    if (action === "set" || action === "spike") hitBall(action);
+    if (action === "bump" || action === "set" || action === "spike") hitBall(action);
   }
-
-  const playing = canHit && !!selfPlayer.name && onCourt(selfPlayer);
-  const input = useGameInput({
-    enabled: playing, directions: "none", actionKeys: { h: "bump" }, onAction: () => hitBall("bump"),
-  });
 
   useFrame(({ camera }, delta) => {
     if (pendingSpike.current !== null) {
@@ -183,18 +175,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     <>
       <Scoreboard match={match} rally={rally} />
       <CourtPill match={match} rally={rally}>
-        <CourtControls enabled={court.enabled} onAction={handleAction} />
+        {court.enabled && <CourtControls scored={!!match?.ball} canHit={canHit} onAction={handleAction} />}
       </CourtPill>
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
-      {playing && (
-        <Html fullscreen calculatePosition={(_, __, size) => [size.width / 2, size.height / 2]}
-          style={{ pointerEvents: "none" }} zIndexRange={[6, 6]}>
-          <div className="pointer-events-auto absolute right-4 bottom-36">
-            <TouchPad input={input} layout="none" label="Volleyball" actions={[{ id: "bump", label: match?.ball ? "Bump · H" : "Bump / dive · H" }]} />
-          </div>
-        </Html>
-      )}
       <RoomPropTarget
         id="beach-volleyball"
         label={match?.ball && !ball.rally ? "Serve volleyball" : ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}

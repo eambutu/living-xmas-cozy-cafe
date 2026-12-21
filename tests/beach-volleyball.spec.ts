@@ -7,7 +7,7 @@ import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../sr
 import {
   BALL_RADIUS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
-import { connectToParty, observeWorld, pauseBeforeWalking, waitForParty } from "./world";
+import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty } from "./world";
 
 test("the hop is confined to standing guests on the chalk and hits share reach and cooldown", () => {
   expect(onBeachCourt({ position: [-4.6, 0, 3.2] })).toBe(true);
@@ -200,12 +200,28 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     }
     await Promise.all(guests.map(tab => tab.waitForFunction(() =>
       window.cafeScene.getObjectByName("players:beach")?.children.length === 2)));
-    const controls = page.getByRole("group", { name: "Volleyball controls" });
-    await expect(controls).toBeInViewport({ ratio: 1 });
+    const dock = page.getByRole("region", { name: "Beach volleyball" });
+    const controls = dock.getByRole("group", { name: "Volleyball controls" });
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    const box = (await dock.boundingBox())!;
+    expect((await project(page, [0, 0, 0.3])).y).toBeLessThan(box.y);
+    expect(box.x + box.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
+    expect(box.y + box.height).toBeLessThan((await page.locator("[data-walk-zone]").boundingBox())!.y);
+    await expect(controls.getByRole("button")).toHaveText(["Bump / dive · H", "Jump · Space", "Set · J", "Spike · K"]);
     expect(await controls.getByRole("button").evaluateAll(buttons =>
-      buttons.every(button => button.scrollWidth <= button.clientWidth),
+      buttons.every(button => button.scrollWidth <= button.clientWidth &&
+        button.getBoundingClientRect().top === buttons[0].getBoundingClientRect().top),
     )).toBe(true);
     await page.screenshot({ path: "smoke-screenshots/beach-volleyball.png" });
+    for (const [trigger, label] of [["Match", "Join match"], ["Records", "Volleyball records"]]) {
+      await dock.getByRole("button", { name: trigger }).tap();
+      const panel = dock.getByRole("group", { name: label });
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      const popover = (await panel.boundingBox())!;
+      expect(popover.y + popover.height).toBeLessThan(box.y);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+    }
 
     // Keep the stepped clock ahead of real HTTP Date updates throughout the rally.
     const start = Date.now() + 90_000;
