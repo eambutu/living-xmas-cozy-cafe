@@ -81,9 +81,10 @@ check(recentCiOnly.status === "Busy", "Running open PR checks still report Busy"
 
 const recentCiIdle = factoryHealth({
   ...base,
+  samplePulls: true,
   recentCi: { passed: 4, completed: 5 },
 }, now);
-check(recentCiIdle.ci === "80%" && recentCiIdle.status === "Healthy", "Recent CI runs populate status when no open PRs exist");
+check(recentCiIdle.ci === "80%" && recentCiIdle.status === "Healthy", "Recent CI runs populate status even when PRs fall back to sample");
 
 const runningNoRecent = factoryHealth({ ...base, pulls: [pull(31, "running")] }, now);
 check(runningNoRecent.ci === "—" && runningNoRecent.ciDetail === "Checks in progress", "Clear empty state while checks are running");

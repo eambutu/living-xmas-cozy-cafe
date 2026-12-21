@@ -38,7 +38,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const { health } = feed;
   const issues = feed.sampleIssues ? [] : feed.issues;
   const pulls = feed.samplePulls ? [] : feed.pulls;
-  const recentCi = feed.samplePulls ? undefined : feed.recentCi;
+  const { recentCi } = feed;
   const open = pulls.filter(pr => pr.state === "open");
   // Mergeability can be unknown even when the current CI run passed.
   const passed = open.filter(pr => pr.checks === "passed" || pr.checks === "merge-unconfirmed").length;

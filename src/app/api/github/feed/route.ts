@@ -110,7 +110,7 @@ async function pullWindow(token: string | null) {
   const active = open.filter(({ item }) => !item.draft);
   let recentCi: WorldFeed["recentCi"];
   // Keep the public quota for the two lists, including on token failures.
-  if (authenticated && parsed.length) {
+  if (authenticated) {
     const runsPromise = read("actions/workflows/ci-guardrails.yml/runs?event=pull_request&per_page=50");
     await Promise.all(active.map(async ({ item, row }, index) => {
       const detail = index < 12 ? await read("pulls/" + item.number) : null;
