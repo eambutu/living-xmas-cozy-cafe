@@ -5,6 +5,8 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
+  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, returnAnchor,
+  type BeachMatch, type VolleyBall,
   RoomPropTarget,
   TouchPad,
   useGameInput,
@@ -16,11 +18,11 @@ import {
   type Vec3,
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
-import { aimTarget, BUMP_REACH, bumpDuration, canDive, contactHeight, NET_X, onCourt, returnTarget } from "./aim";
+import { aimTarget, bumpDuration, canDive, contactHeight, onCourt, returnTarget } from "./aim";
 import { usePractice } from "./Practice";
+import { CourtPill } from "./CourtPill";
+import { Scoreboard } from "./Scoreboard";
 
-const BALL_RADIUS = 0.24;
-const GRAVITY = 8.4;
 const FLIGHT_DURATION = 1.55;
 const BUMP_COOLDOWN_MS = 500;
 const REMOTE_EVENT_COOLDOWN_MS = 250;
@@ -30,15 +32,7 @@ const SAND_MAX_X = 6.6 - BALL_RADIUS;
 const SAND_MIN_Z = -3.2 + BALL_RADIUS;
 const SAND_MAX_Z = 3.2 - BALL_RADIUS;
 
-export interface VolleyballState {
-  origin: Vec3;
-  target: Vec3;
-  velocity: Vec3;
-  flightDuration: number;
-  launchedAt: number;
-  rally: number;
-  lastSide: "west" | "east";
-}
+export type VolleyballState = VolleyBall;
 
 const INITIAL_BALL: VolleyballState = {
   origin: [-1.8, BALL_RADIUS, 0.3],
@@ -193,26 +187,28 @@ function sampleBallPosition(
   return { inAir: false, falling: false };
 }
 
-export function BeachVolleyball({
-  onRallyChange,
-}: {
-  onRallyChange?: (rally: number) => void;
-}) {
+export function BeachVolleyball() {
   const [rawBall, setBall] = useRoomLiveState<VolleyballState>(
     "beach",
     "volleyball",
     INITIAL_BALL,
   );
-  const ball = useMemo(() => sanitizeBallState(rawBall), [rawBall]);
+  const [snapshot] = useRoomLiveState<BeachMatch | null>("beach", "match", null);
+  const { selfId, selfPlayer, connected, serverNow } = useWorld();
+  const match = connected ? snapshot : null;
+  const freeBall = useMemo(() => sanitizeBallState(rawBall), [rawBall]);
+  const ball = match?.ball ?? freeBall;
+  const standing = courtSide(selfPlayer.position);
+  const canHit = !match?.ball || (!match.winner && standing === ball.lastSide &&
+    (ball.rally ? match.teams[standing].includes(selfId) : serverId(match) === selfId));
   const emitEvent = useEmitRoomEvent("beach");
-  const { selfId, selfPlayer } = useWorld();
   const { playWoodTap, playSoftChime } = useCozySfx();
 
   const texture = useMemo(() => createVolleyballTexture(), []);
   useEffect(() => () => texture.dispose(), [texture]);
 
-  // Anchor the RoomPropTarget at the ball's settled resting spot so keyboard reach & halo match where it stops
-  const [anchorX, anchorZ] = useMemo(() => computeRestPosition(ball), [ball]);
+  const rest = useMemo(() => computeRestPosition(ball), [ball]);
+  const [anchorX, anchorZ] = match?.ball ? returnAnchor(ball, selfPlayer.position) : rest;
 
   // Track local launch timestamp for zero-skew animation on live bump events
   const localLaunchRef = useRef<{ launchedAt: number; perfMs: number }>({
@@ -225,7 +221,7 @@ export function BeachVolleyball({
   const lastLocalBumpRef = useRef(-Infinity);
   const lastDive = useRef(-Infinity);
   const paws = useRef<THREE.Group>(null);
-  const practice = usePractice(anchorX, anchorZ);
+  const practice = usePractice(anchorX, anchorZ, !!match?.ball);
   const lastRemoteEventRef = useRef(0);
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
   const ballMesh = useRef<THREE.Mesh>(null);
@@ -233,7 +229,10 @@ export function BeachVolleyball({
   const popScale = useRef(1);
 
   useEffect(() => {
-    onRallyChange?.(ball.rally);
+    if (match?.ball && ball.launchedAt) {
+      popScale.current = 1.24;
+      playWoodTap();
+    }
     if (ball.launchedAt !== localLaunchRef.current.launchedAt) {
       const age = ball.launchedAt > 0 ? Math.min(8000, Math.max(0, Date.now() - ball.launchedAt)) : 0;
       localLaunchRef.current = {
@@ -241,9 +240,10 @@ export function BeachVolleyball({
         perfMs: performance.now() - age,
       };
     }
-  }, [ball.launchedAt, ball.rally, onRallyChange]);
+  }, [ball.launchedAt, match?.ball, playWoodTap]);
 
   useRoomEvent<unknown>("beach", "bump", (rawPayload, meta) => {
+    if (match?.ball) return;
     if (selfId && meta.senderId === selfId) return;
     const nowPerf = performance.now();
     if (nowPerf - lastRemoteEventRef.current < REMOTE_EVENT_COOLDOWN_MS) return;
@@ -263,18 +263,20 @@ export function BeachVolleyball({
   });
 
   const launch = useCallback((bot: boolean) => {
+    if (!canHit || (bot && match?.ball)) return false;
     const nowPerf = performance.now();
     const cur = livePos.current;
-    const t = (nowPerf - localLaunchRef.current.perfMs) / 1000;
+    const t = match?.ball ? (ball.rally ? (serverNow() - ball.launchedAt) / 1000 : 0) : (nowPerf - localLaunchRef.current.perfMs) / 1000;
     const { falling } = sampleBallPosition(ball, t, cur);
     const [px, , pz] = selfPlayer.position;
     const onWest = cur.x < NET_X;
+    if (match?.ball && onWest !== (standing === "west")) return false;
     let dive = false;
     if (!bot) {
       if (selfPlayer.seatId || nowPerf - lastLocalBumpRef.current < BUMP_COOLDOWN_MS) return false;
       const dist = Math.hypot(px - cur.x, pz - cur.z);
       if (dist > BUMP_REACH) {
-        if ((px < NET_X) !== onWest || !onCourt(selfPlayer) ||
+        if (match?.ball || (px < NET_X) !== onWest || !onCourt(selfPlayer) ||
           !canDive(dist, cur.y, falling, nowPerf - lastDive.current)) return false;
         dive = true;
         lastDive.current = nowPerf;
@@ -295,6 +297,10 @@ export function BeachVolleyball({
     const [targetX, targetZ] = bot
       ? returnTarget(onWest, selfPlayer.position)
       : aimTarget(onWest, selfPlayer);
+    if (match?.ball) {
+      emitEvent("court", { action: "bump", deadline: match.deadline, x: targetX, z: targetZ });
+      return;
+    }
     const duration = bumpDuration(startX, startY, targetX, dive ? 1.9 : FLIGHT_DURATION, BALL_RADIUS, GRAVITY);
     const vx = (targetX - startX) / duration;
     const vz = (targetZ - startZ) / duration;
@@ -323,16 +329,16 @@ export function BeachVolleyball({
     }
     setBall(next);
     emitEvent("bump", next);
-  }, [ball, emitEvent, playSoftChime, playWoodTap, selfPlayer, setBall]);
+  }, [ball, canHit, emitEvent, match, playSoftChime, playWoodTap, selfPlayer, setBall, standing, serverNow]);
 
   const handleBump = () => launch(false);
-  const playing = !!selfPlayer.name && onCourt(selfPlayer);
+  const playing = canHit && !!selfPlayer.name && onCourt(selfPlayer);
   const input = useGameInput({
     enabled: playing, directions: "none", actionKeys: { h: "bump" }, onAction: handleBump,
   });
 
   useFrame((_, delta) => {
-    const elapsed =
+    const elapsed = match?.ball && ball.launchedAt ? Math.max(0, (serverNow() - ball.launchedAt) / 1000) :
       ball.launchedAt > 0
         ? Math.max(0, (performance.now() - localLaunchRef.current.perfMs) / 1000)
         : 0;
@@ -367,8 +373,11 @@ export function BeachVolleyball({
     }
   });
 
+  const rally = match?.point?.rally ?? ball.rally;
   return (
     <>
+      <Scoreboard match={match} rally={rally} />
+      <CourtPill match={match} rally={rally} />
       {practice.models}
       <group ref={paws} visible={false}>
         {[-1, 1].map(side => (
@@ -382,15 +391,15 @@ export function BeachVolleyball({
         <Html fullscreen calculatePosition={(_, __, size) => [size.width / 2, size.height / 2]}
           style={{ pointerEvents: "none" }} zIndexRange={[6, 6]}>
           <div className="pointer-events-auto absolute right-4 bottom-36">
-            <TouchPad input={input} layout="none" label="Volleyball" actions={[{ id: "bump", label: "Bump / dive · H" }]} />
+            <TouchPad input={input} layout="none" label="Volleyball" actions={[{ id: "bump", label: match?.ball ? "Bump · H" : "Bump / dive · H" }]} />
           </div>
         </Html>
       )}
       <RoomPropTarget
         id="beach-volleyball"
-        label={ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}
+        label={match?.ball && !ball.rally ? "Serve volleyball" : ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}
         position={[anchorX, 0, anchorZ]}
-        interactionRadius={2.4}
+        interactionRadius={canHit ? (match?.ball ? BUMP_REACH : 2.4) : 0}
         cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
         onInteract={handleBump}
       >
