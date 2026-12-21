@@ -3,8 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   defineInteractable, MenuAction, MenuRule, MenuSheet, submitIdea, useCozySfx, useEmitRoomEvent, useWorld,
-  useSubmittedIssues, type Idea, type InteractableOverlayProps, type Receipt,
+  uploadIntakeScreenshot, useSubmittedIssues, type Idea, type InteractableOverlayProps, type Receipt,
 } from "@sdk";
+import { Screenshot } from "./Screenshot";
 import { position, Terminal } from "./Terminal";
 
 const categories = {
@@ -41,6 +42,9 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const [result, setResult] = useState<Receipt>();
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [image, setImage] = useState<Blob>();
+  const [screenshotUrl, setScreenshotUrl] = useState<string>();
   const emit = useEmitRoomEvent("idea-intake");
   const { roomSlug } = useWorld();
   const inBasement = useRef(false);
@@ -64,17 +68,26 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   }, [sending]);
 
   async function submit() {
-    if (sending || !validLength) return;
+    if (sending || preparing || !validLength) return;
     setSending(true);
     setError("");
+    let url = screenshotUrl;
     try {
-      const receipt = await submitIdea({ prompt: prompt.trim(), category });
+      if (image && !url) {
+        url = await uploadIntakeScreenshot(image);
+        setScreenshotUrl(url);
+      }
+      const receipt = await submitIdea({ prompt: prompt.trim(), category, screenshotUrl: url });
       setResult(receipt);
       if (!fromChat && inBasement.current && receipt.mode === "created" && receipt.queued) {
         emit("pulse", { pulse: receipt.pulse });
       }
       playSoftChime();
     } catch (reason) {
+      if (image && !url) {
+        setError("Screenshot upload failed. Retry later or remove it to send just the idea.");
+        return;
+      }
       const message = reason instanceof Error ? reason.message : "";
       // The SDK forwards the intake's validation and throttle messages, but transport errors are ambiguous.
       setError(/^(Use 12–280|Please submit from|The idea tube is full)/.test(message) ? message : uncertain);
@@ -98,13 +111,16 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
           <div className="mt-1 flex gap-2 text-sm">
             {feedback && <p role="alert" className="text-[#912f27]">{feedback}</p>}
-            <span id="idea-count" className="menu-note ml-auto tabular-nums">{prompt.length}/280</span>
+            <span id="idea-count" className="menu-note ml-auto shrink-0 whitespace-nowrap tabular-nums">{prompt.length}/280</span>
           </div>
+          <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
+            onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
           <p id="idea-notice" className="my-3 text-sm">
             Posts publicly on GitHub or gives you a draft to post from your account.
             No café name or ID. Snippets may appear on the Basement World Feed. Omit personal details.
           </p>
-          <MenuAction onClick={submit} disabled={sending || !validLength} aria-describedby="idea-notice" className="w-full">
+          <MenuAction onClick={submit} disabled={sending || preparing || !validLength} className="w-full"
+            aria-describedby={image ? "idea-notice image-notice" : "idea-notice"}>
             {sending ? "Sending…" : "Send idea"}
           </MenuAction>
         </>

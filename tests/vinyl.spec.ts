@@ -208,7 +208,8 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   expect(errors).toEqual([]);
 });
 
-test("YouTube can still be started manually without moveBefore", async ({ page }) => {
+test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.addInitScript(() => Object.defineProperty(Element.prototype, "moveBefore", { value: undefined }));
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
@@ -217,10 +218,86 @@ test("YouTube can still be started manually without moveBefore", async ({ page }
   await page.goto("/?interactable=record-player");
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
   await player.getByRole("button", { name: "Play & Listen" }).click();
-  await player.getByRole("button", { name: "Show YouTube controls" }).click();
-  const controls = page.getByRole("dialog", { name: "YouTube controls" });
-  await expect(controls.locator("iframe")).toBeVisible();
-  await controls.getByRole("button", { name: "Close" }).click();
+  const frame = page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]');
+  for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390], [480, 320]]) {
+    await page.setViewportSize({ width, height });
+    await expect(frame).toBeInViewport({ ratio: 1 });
+    const box = await frame.boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(200);
+    expect(box!.height).toBeGreaterThanOrEqual(200);
+    const sheet = await player.boundingBox();
+    expect(sheet!.y + sheet!.height <= box!.y || sheet!.x + sheet!.width <= box!.x).toBe(true);
+    await player.getByRole("button", { name: "Close" }).click({ trial: true });
+  }
+  await player.getByRole("button", { name: /Add track/ }).click();
+  await player.getByLabel("YouTube URL").click();
+  await page.getByRole("button", { name: /Participants/ }).click();
+  const people = page.getByRole("region", { name: "Participants" });
+  await expect(people).toBeInViewport({ ratio: 1 });
+  await people.getByRole("button", { name: "Close" }).click();
+  await page.setViewportSize({ width: 460, height: 360 });
+  await player.getByRole("button", { name: "Pause" }).click({ trial: true });
+  await player.getByRole("button", { name: "Cancel" }).click();
+  await expect(frame).toBeInViewport({ ratio: 1 });
   await player.getByRole("button", { name: "Close" }).click();
-  await expect(page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]')).toBeAttached();
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await expect(chat).toBeInViewport({ ratio: 1 });
+  const stickers = page.getByRole("button", { name: "Stickers", exact: true });
+  await stickers.click();
+  const firstSticker = page.getByRole("region", { name: "Choose a sticker" }).getByRole("button").first();
+  await expect(firstSticker).toBeInViewport({ ratio: 1 });
+  await firstSticker.click({ trial: true });
+  await stickers.click();
+  await expect(chat).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 480 });
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expect(chat).toBeInViewport({ ratio: 1 });
+  await chat.click();
+  await expect(chat).toBeFocused();
+});
+
+test("the compact crate supports keyboard queueing, transport and removal", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  const button = (name: string) => player.getByRole("button", { name, exact: true });
+  const crate = player.getByRole("list", { name: "Shared record crate" });
+  const first = crate.getByRole("button").first();
+  const add = button("+ Add track");
+  const url = player.getByLabel("YouTube URL");
+  await expect(url).toBeHidden();
+  await expect(player).not.toContainText(/Added by|Queued by|last updated by/);
+  for (const [width, height] of [[1280, 720], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    for (const control of [button("Play"), player.getByRole("slider"), add, first]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
+    await page.screenshot({ path: `smoke-screenshots/crate-${width}.png` });
+  }
+  await add.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(url).toBeFocused();
+  await url.fill("https://example.org/");
+  await button("Queue").click();
+  await expect(player.getByRole("alert")).toContainText("valid YouTube");
+  await url.fill("https://youtu.be/abcdefghijk");
+  await player.getByLabel("Optional track title").fill("Night Train");
+  await button("Queue").click();
+  await expect(url).toBeHidden();
+  await expect(add).toBeFocused();
+  await button("Night Train").click();
+  const title = player.getByRole("heading", { name: "Night Train" });
+  await expect(title).toBeVisible();
+  await button("Skip / Next").click();
+  await expect(first).toHaveAttribute("aria-current", "true");
+  await button("Prev").click();
+  await expect(title).toBeVisible();
+  await button("Pause").click();
+  await button("Play").click();
+  await expect(button("Listen Locally")).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await button("Remove Night Train").click();
+  await expect(title).toHaveCount(0);
+  await expect(first).toHaveAttribute("aria-current", "true");
 });

@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getTrackById } from "@/sdk/vinyl/audio";
 import { discoSong } from "@/sdk/vinyl/disco";
 import {
-  RecordPlayerAudio, VinylContext, useTurntable, type ListeningPrefs,
+  VinylContext, useTurntable, type ListeningPrefs,
 } from "@/sdk/vinyl/player";
 import { useWorldContext } from "./WorldProvider";
 
@@ -112,7 +112,6 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
       musicVolume: volumeLevel, changeMusicVolume,
       ...(disco && { source: "music-box", musicBoxTrackId: disco.track.id, muted: discoMuted }),
     }}>
-      {enabled && <RecordPlayerAudio key={disco ? "disco" : "vinyl"} />}
       {children}
     </VinylContext.Provider>
   );

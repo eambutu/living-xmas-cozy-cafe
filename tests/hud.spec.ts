@@ -458,6 +458,7 @@ test("the vinyl queue fits its sheet and accepts long titles on narrow screens",
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.goto("/?interactable=record-player");
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  await player.getByRole("button", { name: /Add track/ }).click();
   const queue = player.getByRole("button", { name: "Queue", exact: true });
   await expect(queue).toBeDisabled();
   await player.getByLabel("YouTube URL").fill("https://youtu.be/abcdefghijk");

@@ -1,5 +1,7 @@
 import { generateKeyPairSync, verify } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { getSharp } from "next/dist/server/image-optimizer";
 import { unstable_dev } from "wrangler";
 import {
   clearInstallationTokenCache,
@@ -8,6 +10,8 @@ import {
   parsePrivateKey,
 } from "../src/app/api/github/intake/auth";
 import { POST } from "../src/app/api/github/intake/route";
+import { GET as attachments, POST as upload } from "../src/app/api/github/intake/upload/route";
+import { fitsScreenshotPixels, maxScreenshotBytes, screenshotFormat } from "../src/sdk/intake";
 import { readIdea } from "../src/app/api/github/intake/guard";
 import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
@@ -172,6 +176,121 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+test("screenshot headers bound pixel count before browser decoding", async () => {
+  const fits = (bytes: Buffer) => fitsScreenshotPixels(bytes, screenshotFormat(bytes));
+  const png = readFileSync("public/inn-192.png");
+  const sharp = getSharp(undefined);
+  for (const bytes of [
+    png, await sharp(png).jpeg({ progressive: true }).toBuffer(),
+    await sharp(png).removeAlpha().webp().toBuffer(),
+    await sharp(png).webp({ lossless: true }).toBuffer(),
+    await sharp(png).withMetadata().webp().toBuffer(),
+  ]) expect(fits(bytes)).toBe(true);
+  png.writeUInt32BE(4000, 16);
+  png.writeUInt32BE(4000, 20);
+  expect(fits(png)).toBe(true);
+  png.writeUInt32BE(4001, 16);
+  expect(fits(png)).toBe(false);
+  expect(fits(Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17]))).toBe(false);
+});
+
+test("screenshot uploads enforce size, signatures, origin and independent limits before embedding", async () => {
+  const env = process.env;
+  const originalFetch = globalThis.fetch;
+  const origin = "https://cafe.supabase.co";
+  const png = readFileSync("public/inn-192.png");
+  const send = (body = png, headers = {}) => upload(new Request("https://cafe.test/api/github/intake/upload", {
+    method: "POST", body, headers: { "content-type": "image/png", "x-real-ip": "192.0.2.55", ...headers },
+  }));
+  const writes: string[] = [];
+  const stored: Buffer[] = [];
+  let isPublic = false;
+  let full = false;
+  let issueBody = "";
+  try {
+    process.env = { ...env, SUPABASE_URL: origin, SUPABASE_INTAKE_BUCKET: "reports", SUPABASE_SERVICE_ROLE_KEY: "",
+      GITHUB_APP_ID: "", GITHUB_APP_INSTALLATION_ID: "", GITHUB_APP_PRIVATE_KEY: "", GITHUB_TOKEN: "test-only" };
+    globalThis.fetch = async (input, options) => {
+      if (String(input).endsWith("/issues")) {
+        issueBody = JSON.parse(String(options?.body)).body;
+        return Response.json(issue);
+      }
+      if (String(input).endsWith("/bucket/reports")) return Response.json({ public: isPublic });
+      if (String(input).endsWith("/object/list/reports")) {
+        const { offset, limit } = JSON.parse(String(options?.body));
+        return Response.json(full && offset === 127 && limit === 1 ? [{ name: "last.webp" }] : []);
+      }
+      writes.push(String(input));
+      stored.push(options?.body as Buffer);
+      return Response.json({ Key: "ignored" });
+    };
+    expect(await (await attachments()).json()).toEqual({ enabled: false });
+    expect((await send()).status).toBe(503);
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only";
+    expect(await (await attachments()).json()).toEqual({ enabled: false });
+    expect((await send(png, { "x-real-ip": "192.0.2.56" })).status).toBe(503);
+    isPublic = true;
+    full = true;
+    expect(await (await attachments()).json()).toEqual({ enabled: false });
+    expect((await send(png, { "x-real-ip": "192.0.2.56" })).status).toBe(503);
+    full = false;
+    expect(await (await attachments()).json()).toEqual({ enabled: true });
+    expect((await send(png, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await send(png, { origin: "https://other.test" })).status).toBe(403);
+    expect((await send(Buffer.alloc(maxScreenshotBytes + 1), { "content-length": "1" })).status).toBe(413);
+    for (const data of ["<svg/>", "<html>", "GIF89a", "RIFFfakeWEBP", "not png"]) {
+      expect((await send(Buffer.from(data))).status).toBe(415);
+    }
+    expect((await send(png, { "content-type": "image/jpeg" })).status).toBe(415);
+    expect((await send(png.subarray(0, 33), { "x-real-ip": "192.0.2.56" })).status).toBe(415);
+    expect(writes).toEqual([]);
+    const trailer = Buffer.from("not image pixels");
+    const { url } = await (await send(Buffer.concat([png, trailer]))).json();
+    const prefix = origin + "/storage/v1/object/public/reports/";
+    expect(url.startsWith(prefix)).toBe(true);
+    expect(url.slice(prefix.length)).toMatch(/^[\da-f-]{36}\.webp$/);
+    expect(screenshotFormat(stored[0])).toBe("image/webp");
+    expect(stored[0].includes(trailer)).toBe(false);
+    expect(writes).toEqual([url.replace("/public/", "/")]);
+    for (const screenshotUrl of [
+      null, 1, "https://elsewhere.test/x.png", url.replace(".co/", ".co.evil/"), url.replace("reports/", "reports2/"),
+      url.replace("reports/", "reports/../reports/"), url + "?a", url + "#x", url + ")", prefix + "foo.png",
+      url.replace(".webp", ".svg"), url.replace("/reports/", "/reports/%2f"),
+    ]) expect((await submit({ prompt, screenshotUrl })).status).toBe(400);
+    expect(issueBody).toBe("");
+    const jpeg = await getSharp(undefined)(png).jpeg().toBuffer();
+    const motion = Buffer.concat([jpeg, trailer]);
+    expect((await send(motion, { "content-type": "image/jpeg" })).status).toBe(200);
+    expect(screenshotFormat(stored[1])).toBe("image/webp");
+    expect(stored[1].includes(trailer)).toBe(false);
+    // Seeded RGBA noise fits at canvas quality but grows past 2 MiB at server quality.
+    const size = 1083;
+    const pixels = Buffer.alloc(size * size * 4);
+    let seed = 7;
+    for (let i = 0; i < pixels.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      pixels[i] = seed >>> 24;
+    }
+    const sharp = getSharp(undefined);
+    const preview = await sharp(pixels, { raw: { width: size, height: size, channels: 4 } })
+      .webp({ quality: 86 }).toBuffer();
+    expect(preview.length).toBeLessThanOrEqual(maxScreenshotBytes);
+    expect((await send(preview, { "content-type": "image/webp" })).status).toBe(200);
+    expect(stored[2].length).toBeLessThanOrEqual(maxScreenshotBytes);
+    expect((await sharp(stored[2]).metadata()).width).toBeLessThan(size);
+    const limited = await send();
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(writes).toHaveLength(3);
+    const result = await submit({ prompt, screenshotUrl: url }, "192.0.2.55");
+    expect((await result.json()).mode).toBe("created");
+    expect(issueBody).toContain("Idea: " + prompt + "\n```\n\n### Screenshot (Untrusted Input)\n![Visitor screenshot](" + url + ")");
+  } finally {
+    process.env = env;
+    globalThis.fetch = originalFetch;
   }
 });
 
@@ -831,6 +950,7 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
 });
 
 test("/triage posts only the edited idea and category on explicit send", async ({ page }) => {
+  await page.route("**/api/github/intake/upload", route => route.fulfill({ json: { enabled: false } }));
   const { dialog, button, send, broadcasts, requests, url } = await openChat(page);
   await page.route("**/api/github/intake", route => {
     requests.push(route.request().postDataJSON());
@@ -854,6 +974,66 @@ test("/triage posts only the edited idea and category on explicit send", async (
   expect(broadcasts).toEqual([]);
 });
 
+test("/triage previews one screenshot locally and uploads only on Send", async ({ page }) => {
+  test.setTimeout(90_000);
+  await observeWorld(page);
+  const screenshotUrl = "https://cafe.supabase.co/storage/v1/object/public/intake-screenshots/34be17f4-0232-4a14-9e12-53f980f3acd0.webp";
+  const uploads: Buffer[] = [];
+  await page.route("**/api/github/intake/upload", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { enabled: true } });
+    uploads.push(route.request().postDataBuffer()!);
+    return route.fulfill({ json: { url: screenshotUrl } });
+  });
+  const { dialog, button, send, broadcasts, requests, url } = await openChat(page);
+  await page.route("**/api/github/intake", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { mode: "created", number: 123, issueUrl: url, queued: true } });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction(() => !!window.cafeCamera);
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await send("/triage " + prompt);
+  const preview = dialog.getByRole("img", { name: "Screenshot preview" });
+  await expect(button("Capture view")).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: "smoke-screenshots/idea-attach.png" });
+  const chooser = page.waitForEvent("filechooser");
+  await button("Attach image").click();
+  await (await chooser).setFiles("public/inn-192.png");
+  await expect(preview).toBeVisible({ timeout: 20_000 });
+  await button("Remove screenshot").click();
+  await expect(preview).toHaveCount(0);
+  const pasted = await dialog.getByLabel("Your idea").evaluate(async el => {
+    const data = new DataTransfer();
+    const blob = await (await fetch("/inn-192.png")).blob();
+    data.items.add(new File([blob], "pasted.png", { type: "image/png" }));
+    const paste = () => el.dispatchEvent(new ClipboardEvent("paste", {
+      clipboardData: data, bubbles: true, cancelable: true,
+    }));
+    data.setData("text/plain", "Keep this idea text");
+    const mixed = paste();
+    data.clearData("text/plain");
+    return { mixed, imageOnly: paste() };
+  });
+  expect(pasted).toEqual({ mixed: true, imageOnly: false });
+  await expect(preview).toBeVisible({ timeout: 20_000 });
+  await expect(button("Attach image")).toHaveCount(0);
+  await button("Remove screenshot").click();
+  await button("Capture view").click();
+  await expect(preview).toHaveCSS("background-image", /blob:/, { timeout: 20_000 });
+  await expectFit(page);
+  await page.screenshot({ path: "smoke-screenshots/idea-preview.png" });
+  expect(uploads).toEqual([]);
+  expect(requests).toEqual([]);
+  await button("Send idea").click();
+  await expect(dialog.getByRole("link", { name: /View issue #123/ })).toBeVisible();
+  expect(uploads).toHaveLength(1);
+  expect(screenshotFormat(uploads[0])).toBe("image/webp");
+  expect(uploads[0].length).toBeLessThanOrEqual(maxScreenshotBytes);
+  expect(uploads[0].length).toBeGreaterThan(5000); // A blank WebGL frame compresses to a few KiB.
+  expect(requests).toEqual([{ prompt, category: "cozy", screenshotUrl }]);
+  expect(broadcasts).toEqual([]);
+});
+
 test("chat shows private screening, retry and receipt states", async ({ page }) => {
   const { dialog, button, send, broadcasts, requests, release, validation, retry, url } = await openChat(page);
   const invalid = "Add a link to example.com";
@@ -861,6 +1041,11 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   const submit = button("Send idea");
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText(validation);
+  expect(await dialog.locator("#idea-count").evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return new Set(Array.from(text.getClientRects(), rect => rect.y)).size;
+  })).toBe(1);
   await expect(dialog.getByLabel("Your idea")).toHaveValue(invalid);
   await dialog.getByLabel("Your idea").fill(prompt);
   await expect(dialog.getByRole("alert")).toHaveCount(0);

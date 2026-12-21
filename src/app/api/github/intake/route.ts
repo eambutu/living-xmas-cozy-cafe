@@ -36,6 +36,7 @@ export async function POST(request: Request) {
     "Visitor: " + author,
     "Idea: " + prompt,
     "```",
+    ...(idea.screenshotUrl ? ["", "### Screenshot (Untrusted Input)", "![Visitor screenshot](" + idea.screenshotUrl + ")"] : []),
   ].join("\n");
 
   function prefill() {
