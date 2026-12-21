@@ -1,15 +1,13 @@
 "use client";
 
-import { useRef } from "react";
 import { TouchPad, useGameInput } from "@sdk";
 
 const matchKeys = { h: "bump" };
 const freePlayKeys = { ...matchKeys, " ": "jump", j: "set", k: "spike" };
 
-export function CourtControls({ scored, canHit, onAction }: {
-  scored: boolean; canHit: boolean; onAction: (action: string) => void;
+export function CourtControls({ scopeRef, scored, canHit, onAction }: {
+  scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; canHit: boolean; onAction: (action: string) => void;
 }) {
-  const scopeRef = useRef<HTMLDivElement>(null);
   // Scored rallies accept only a bump from the current server or receiving side.
   const input = useGameInput({
     enabled: canHit, directions: "none", scopeRef: scored ? undefined : scopeRef,
@@ -17,7 +15,6 @@ export function CourtControls({ scored, canHit, onAction }: {
   });
   return (
     <div
-      ref={scopeRef}
       className="mt-1 rounded-xl bg-[#fff6e4] p-1.5 font-semibold text-[#503522]
         [&_button]:min-w-11! [&_button]:cursor-pointer [&_button]:rounded-lg! [&_button]:px-0.5!
         [&_button]:text-xs! [&_button]:whitespace-normal! [&_button:disabled]:cursor-default [&_button:disabled]:opacity-60

@@ -15,7 +15,6 @@ import {
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
 import { useRallyFeedback } from "./RallyFeedback";
-import { CourtControls } from "./CourtControls";
 import { CourtPill } from "./CourtPill";
 import { aimTarget, canDive, onCourt, returnTarget } from "./aim";
 import { CourtBears, usePractice } from "./Practice";
@@ -174,9 +173,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   return (
     <>
       <Scoreboard match={match} rally={rally} />
-      <CourtPill match={match} rally={rally}>
-        {court.enabled && <CourtControls scored={!!match?.ball} canHit={canHit} onAction={handleAction} />}
-      </CourtPill>
+      <CourtPill match={match} rally={rally} canHit={canHit} onAction={court.enabled ? handleAction : undefined} />
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
       <RoomPropTarget

@@ -1,12 +1,13 @@
 "use client";
 
 import { Html } from "@react-three/drei";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   courtSide, serverId, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
   plushieName, type BeachMatch, type CourtSide, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
+import { CourtControls } from "./CourtControls";
 
 const sides = { west: "West", east: "East" };
 const button = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 hover:bg-white/15 aria-expanded:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
@@ -27,9 +28,10 @@ function Confetti() {
   );
 }
 
-export function CourtPill({ match, rally, children }: {
-  match: BeachMatch | null; rally: number; children?: React.ReactNode;
+export function CourtPill({ match, rally, canHit, onAction }: {
+  match: BeachMatch | null; rally: number; canHit: boolean; onAction?: (action: string) => void;
 }) {
+  const scopeRef = useRef<HTMLDivElement>(null);
   const { players, selfId, selfPlayer, connected } = useWorld();
   const emit = useEmitRoomEvent("beach");
   const { playSoftChime } = useCozySfx();
@@ -63,7 +65,7 @@ export function CourtPill({ match, rally, children }: {
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
       {/* Phones stack the walk zone above chat. On wider screens it sits beside chat. */}
       <div
-        role="region" aria-label="Beach volleyball" tabIndex={-1}
+        ref={scopeRef} role="region" aria-label="Beach volleyball" tabIndex={-1}
         className="pointer-events-auto absolute bottom-[calc(var(--clearance)+env(safe-area-inset-bottom))] left-1/2 flex
           max-h-[calc(100%-var(--clearance)-5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))]
           w-[min(25rem,96vw)] -translate-x-1/2 flex-col-reverse gap-2 text-center text-xs font-bold tabular-nums
@@ -119,7 +121,7 @@ export function CourtPill({ match, rally, children }: {
               setPanel(panel === "records" ? null : "records");
             }}>Records</button>
           </div>
-          {children}
+          {onAction && <CourtControls scopeRef={scopeRef} scored={!!active} canHit={canHit} onAction={onAction} />}
           {match?.winner && <Confetti />}
         </div>
         {panel === "join" && !team && !active && (
