@@ -117,7 +117,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   function tryInterceptBlock(now: number, cur: THREE.Vector3) {
     const block = activeBlock.current;
     if (!block) return false;
-    if (now > block.until) {
+    if (now > block.until || !court.airborne()) {
       activeBlock.current = null;
       return false;
     }
@@ -142,7 +142,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     if (!player || Math.abs(player[0] - NET_X) > BLOCK_NET_DIST) return;
     const now = serverNow();
     if (now - lastBlock.current < BLOCK_COOLDOWN_MS) return;
-    if (!court.airborne()) court.jump();
+    if (!court.airborne() && !court.jump()) return;
     playWoodTap();
     lastBlock.current = now;
     activeBlock.current = { startedAt: now, until: now + BLOCK_WINDOW_MS, x: player[0], z: player[2] };
