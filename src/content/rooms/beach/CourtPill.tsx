@@ -11,8 +11,9 @@ import { CourtControls } from "./CourtControls";
 import { Scoreboard } from "./Scoreboard";
 
 const sides = { west: "West", east: "East" };
-const button = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 hover:bg-white/15 aria-expanded:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
-const primary = button + " bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0] aria-expanded:bg-[#ffeac0]";
+const buttonBase = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
+const button = buttonBase + " hover:bg-white/15 aria-expanded:bg-white/15";
+const primary = buttonBase + " bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0] aria-expanded:bg-[#ffeac0]";
 const sheet = "overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#e5bd79] bg-[#fff6e4] p-3 text-[#432619] shadow-md";
 
 // Let Escape reach the HUD after a world interaction without stealing focus from its buttons.
