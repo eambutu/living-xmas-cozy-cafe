@@ -344,7 +344,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
   }, []);
 
   const {
-    player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
+    player: selfPlayer, current: localPlayer, finishedItem, patchLocal, resetRoom, move: moveLocalPlayer,
     reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
@@ -628,6 +628,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           setWorldTicket(msg);
           break;
         case "welcome": {
+          finishedItem.current = null;
           const restoredHandoff = resetSettings(msg.settings, msg.selfId);
           const guests = { ...msg.players };
           const selfSnapshot = guests[msg.selfId];
@@ -712,7 +713,11 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
           if (msg.player.id === local.id) {
             // Reconcile server-owned order and held item without rewinding
             // predicted motion, seat transitions or in-flight bites.
+            // Ordered self echoes can predate the final sip. An empty hand acknowledges
+            // the clear; an explicit pickup (even the same recipe) starts a new serving.
+            if (msg.type === "player_joined" || !msg.player.heldItem) finishedItem.current = null;
             const patch = reconcileAuthoritativePlayer(local, msg.player, {
+              preserveHeldItem: !!finishedItem.current && msg.player.heldItem === finishedItem.current,
               snapshot: msg.type === "player_joined",
             }) ?? {};
             if (local.seatId && msg.player.seatId === local.seatId &&
@@ -825,7 +830,7 @@ export function WorldProvider({ children, fireplace }: { children: React.ReactNo
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [room, join, localPlayer, finishedItem, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (message: string | { stickerId: StickerId }) => {

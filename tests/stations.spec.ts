@@ -236,6 +236,41 @@ test("a full tray replenishes its next free spot with a departing guest's ticket
   expect(result.settings["tray-left"]?.id).toBe("tray-left");
 });
 
+test("late sip echoes cannot block a fresh pickup of the same drink", async ({ page }) => {
+  const settings = initialSettings();
+  const drink = { heldItem: "Hot Cocoa", portionsLeft: 1 };
+  await visit(page, [1.42, 0, 1.84], (socket) => {
+    let maple: PlayerState;
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "join") {
+        maple = {
+          ...message, ...drink, id: "maple", joinedAt: 0, role: null,
+          position: [1.42, 0, 1.84], rotationY: 0,
+        };
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: maple.id, players: { maple }, roomState: {}, recentChat: [], settings: {},
+        }));
+      } else if (message.type === "update_profile" && message.heldItem === null) {
+        // Reveal the next dish only after the delayed self updates have arrived.
+        for (const portionsLeft of [2, 1, 0]) {
+          socket.send(JSON.stringify({ type: "player_updated", player: { ...maple, portionsLeft } }));
+        }
+        socket.send(JSON.stringify({ type: "serving_changed", guestId: "jun", settings }));
+      } else if (message.type === "take_dish") {
+        settings[message.slot] = null;
+        socket.send(JSON.stringify({ type: "serving_changed", guestId: maple.id, settings, ...drink, portionsLeft: 2 }));
+      }
+    });
+  });
+  await page.getByRole("button", { name: "Sip Hot Cocoa, 1 sip left" }).click();
+  const pickup = page.getByRole("button", { name: "Pick up Hot Cocoa" });
+  await expect(pickup).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toHaveCount(0);
+  await pickup.click();
+  await expect(page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" })).toBeEnabled();
+});
+
 test("a pickup survives losing the connection before its confirmation", async ({ page }) => {
   const settings = initialSettings();
   let takes = 0;
