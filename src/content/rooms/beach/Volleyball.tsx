@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
-  BUMP_REACH, NET_X, courtSide, serverId, returnAnchor, type BeachMatch,
+  BUMP_REACH, NET_X, beachMoveStart, courtSide, serverId, returnAnchor, type BeachMatch,
   RoomPropTarget,
   TouchPad,
   useGameInput,
@@ -116,10 +116,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     if (!sender || sender.seatId || !onCourt(sender)) return;
     if (Math.abs(sender.position[0] - NET_X) > BLOCK_NET_DIST) return;
     const now = serverNow();
+    const at = beachMoveStart(payload.at, now);
+    if (at === null || now - at >= BLOCK_WINDOW_MS) return;
     const prev = remoteBlockBySender.current.get(senderId) ?? -Infinity;
-    if (now - prev < BLOCK_COOLDOWN_MS) return;
-    remoteBlockBySender.current.set(senderId, now);
-    remoteBlock.current = { x: sender.position[0], z: sender.position[2], at: now };
+    if (at - prev < BLOCK_COOLDOWN_MS) return;
+    remoteBlockBySender.current.set(senderId, at);
+    remoteBlock.current = { x: sender.position[0], z: sender.position[2], at };
   });
 
   function tryInterceptBlock(now: number, cur: THREE.Vector3) {
