@@ -315,7 +315,6 @@ export function Play({
           const team = teamLeaderboardName(p1Name, p2Name);
           if (round.score > 0) {
             tasks.push(submit([{ name: team, score: round.score }]));
-            tasks.push(submitWin(team, [team]));
           }
         } else if (activePlayers === 2 && multiplayerMode === "versus" && p2Name) {
           let winnerName: string | null = null;
@@ -323,14 +322,21 @@ export function Play({
             winnerName = p2Name;
           } else if (round.winner === "p1") {
             winnerName = p1Name;
-          } else {
+          } else if (round.winner !== "draw") {
             const p1s = round.p1Score ?? 0;
             const p2s = round.p2Score ?? 0;
             if (p2s > p1s) winnerName = p2Name;
             else if (p1s > p2s) winnerName = p1Name;
           }
-          if (round.score > 0) {
-            tasks.push(submit([{ name: winnerName ?? teamLeaderboardName(p1Name, p2Name), score: round.score }]));
+          const scoreEntries: ScoreEntry[] = [];
+          if (typeof round.p1Score === "number" || typeof round.p2Score === "number") {
+            if ((round.p1Score ?? 0) > 0) scoreEntries.push({ name: p1Name || "Guest", score: round.p1Score ?? 0 });
+            if ((round.p2Score ?? 0) > 0) scoreEntries.push({ name: p2Name || "Guest", score: round.p2Score ?? 0 });
+          } else if (round.score > 0) {
+            scoreEntries.push({ name: winnerName ?? teamLeaderboardName(p1Name, p2Name), score: round.score });
+          }
+          if (scoreEntries.length > 0) {
+            tasks.push(submit(scoreEntries));
           }
           tasks.push(submitWin(winnerName, [p1Name, p2Name]));
         } else if (round.score > 0) {
@@ -921,26 +927,28 @@ export function Play({
       </p>
 
       <MenuRule>Leaderboard</MenuRule>
-      <MenuTabs label="Cabinet leaderboard">
-        <button
-          type="button"
-          className="menu-tab"
-          aria-pressed={boardTab === "scores"}
-          onClick={() => setBoardTab("scores")}
-        >
-          Top 5
-        </button>
-        <button
-          type="button"
-          className="menu-tab"
-          aria-pressed={boardTab === "wins"}
-          onClick={() => setBoardTab("wins")}
-        >
-          {multiplayerMode === "coop" ? "Co-op Wins" : "2P Wins"}
-        </button>
-      </MenuTabs>
+      {multiplayerMode === "versus" && (
+        <MenuTabs label="Cabinet leaderboard">
+          <button
+            type="button"
+            className="menu-tab"
+            aria-pressed={boardTab === "scores"}
+            onClick={() => setBoardTab("scores")}
+          >
+            Top 5
+          </button>
+          <button
+            type="button"
+            className="menu-tab"
+            aria-pressed={boardTab === "wins"}
+            onClick={() => setBoardTab("wins")}
+          >
+            2P Wins
+          </button>
+        </MenuTabs>
+      )}
 
-      {boardTab === "scores" ? (
+      {multiplayerMode !== "versus" || boardTab === "scores" ? (
         <>
           {leaders.map(({ name, score }, i) => (
             <div key={i} className={styles.rank}>

@@ -151,10 +151,10 @@ async function openGuest(
 }
 
 const CABINETS = [
-  { slug: "arcade-lantern", title: "Lantern Trail", winTab: "2P Wins", fourWay: true },
-  { slug: "arcade-breakout", title: "Snowball Breakout", winTab: "2P Wins", fourWay: false },
-  { slug: "arcade-cocoa", title: "Cocoa Catch", winTab: "Co-op Wins", fourWay: false },
-  { slug: "arcade-sleigh", title: "Starlight Sleigh", winTab: "2P Wins", fourWay: false },
+  { slug: "arcade-lantern", title: "Lantern Trail", hasWinsTab: true, fourWay: true },
+  { slug: "arcade-breakout", title: "Snowball Breakout", hasWinsTab: true, fourWay: false },
+  { slug: "arcade-cocoa", title: "Cocoa Catch", hasWinsTab: false, fourWay: false },
+  { slug: "arcade-sleigh", title: "Starlight Sleigh", hasWinsTab: true, fourWay: false },
 ] as const;
 
 test.describe.serial("live 2-player matches, rematches, spectator cheers, and leaderboards", () => {
@@ -269,9 +269,9 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
         await expect(p2Pad.getByRole("button", { name: "Playing P2" })).toBeVisible({ timeout: 10_000 });
 
         // Verify shared leaderboard tabs render and show persisted 2P records.
-        await ds.getByRole("button", { name: cabinet.winTab }).click();
-        await expect(ds.getByRole("button", { name: cabinet.winTab })).toHaveAttribute("aria-pressed", "true");
-        if (cabinet.slug !== "arcade-cocoa") {
+        if (cabinet.hasWinsTab) {
+          await ds.getByRole("button", { name: "2P Wins" }).click();
+          await expect(ds.getByRole("button", { name: "2P Wins" })).toHaveAttribute("aria-pressed", "true");
           await expect(ds).toContainText("1W / 1G", { timeout: 10_000 });
         }
       } finally {
