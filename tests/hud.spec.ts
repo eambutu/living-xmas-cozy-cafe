@@ -65,13 +65,22 @@ test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu ac
 });
 
 test("Cafe menu leads with slash commands and never replaces an unsent draft", async ({ page }) => {
-  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    const jun = {
+      id: "jun", name: "Jun", color: "#123456", hatColor: "#654321",
+      position: [1, 0, -1], rotationY: 0, role: null, heldItem: null, joinedAt: 1,
+    };
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} }));
+  });
   await page.goto("/?style=1");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const panel = page.getByRole("region", { name: "Cafe menu" });
   const commands = panel.getByRole("region", { name: "Slash commands" });
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
-  await menu.click();
+  // Keyboard activation doesn't trigger the guest card's outside-pointer dismissal.
+  await page.getByRole("button", { name: "Jun", exact: true }).press("Enter");
+  await expect(page.getByTestId("guest-card")).toBeVisible();
+  await menu.press("Enter");
   await expect(panel.getByRole("heading").nth(1)).toHaveText("Slash commands");
   await expect(commands.locator("code")).toHaveText(["/", "/triage <idea>", "/factory"]);
   await expect(commands.getByText("Help shape the café")).toBeVisible();
@@ -79,6 +88,7 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
   await expect(panel.getByRole("navigation").getByRole("button")).toHaveCount(0);
   await commands.getByRole("button", { name: "Show slash commands" }).press("Enter");
   await expect(panel).toBeHidden();
+  await expect(page.getByTestId("guest-card")).toBeHidden();
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("/");
   await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();

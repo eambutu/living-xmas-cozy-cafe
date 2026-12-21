@@ -346,7 +346,10 @@ function GuestHud() {
         <RoomMenu
           spinning={spinning}
           hasDraft={!!chatInput && chatInput !== "/"}
-          onCommands={overlayOpen ? undefined : () => focusChat(true)}
+          onCommands={overlayOpen ? undefined : () => {
+            setSelectedGuestId(null);
+            focusChat(true);
+          }}
         />
         <Participants
           compact={spinning}
