@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 const key = "cozy-cafe:tutorial:v1";
 export const steps = ["move", "interact", "greet", "door", "idea"] as const;
@@ -7,6 +7,14 @@ type Progress = Step | "done";
 
 export function useTutorial() {
   const [step, setStep] = useState<Progress>("done");
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === key && event.newValue === "done") setStep("done");
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+
   const save = useCallback((next: Progress) => {
     setStep(next);
     try {
@@ -29,7 +37,13 @@ export function useTutorial() {
   }, [save]);
 
   const complete = useCallback((action: Step) => {
-    if (step === action) save(steps[steps.indexOf(action) + 1] ?? "done");
+    if (step !== action) return;
+    try {
+      if (localStorage.getItem(key) === "done") return setStep("done");
+    } catch {
+      // Continue in memory when browser storage is unavailable.
+    }
+    save(steps[steps.indexOf(action) + 1] ?? "done");
   }, [step, save]);
 
   return { step, complete, resume, replay: () => save("move"), skip: () => save("done") };

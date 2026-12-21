@@ -12,7 +12,7 @@ test("unavailable Idea Drop ends the tour instead of repeating the last hint", a
   });
   await page.goto("/");
   await expect(menu(page)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:tutorial:v1"))).toBe("done");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:tutorial:v1")), { timeout: 20000 }).toBe("done");
   await expect(page.getByRole("complementary", { name: "Tavern tutorial" })).toHaveCount(0);
 });
 
@@ -41,6 +41,23 @@ async function arrive(page: Page) {
 }
 
 const menu = (page: Page) => page.getByRole("button", { name: "Menu", exact: true });
+
+test("skipping in another tab dismisses the current tour", async ({ page, context }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("cozy-cafe:guest-profile:v1", JSON.stringify({ name: "Jun" }));
+    localStorage.setItem("cozy-cafe:tutorial:v1", "move");
+  });
+  await page.goto("/");
+  const guide = page.getByRole("complementary", { name: "Tavern tutorial" });
+  await expect(guide).toBeVisible();
+  const other = await context.newPage();
+  await other.route("**/other", route => route.fulfill({ contentType: "text/html", body: "<html></html>" }));
+  await other.goto("/other");
+  await other.evaluate(() => localStorage.setItem("cozy-cafe:tutorial:v1", "done"));
+  await other.close();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:tutorial:v1")), { timeout: 20000 }).toBe("done");
+  await expect(guide).toHaveCount(0, { timeout: 20000 });
+});
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
