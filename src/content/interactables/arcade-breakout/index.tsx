@@ -31,16 +31,17 @@ export default defineInteractable({
   slug: "arcade-breakout",
   roomSlug: "arcade",
   title: title,
-  promptLabel: "Play Snowball Breakout",
+  promptLabel: "Play Snowball Breakout (1–2P Versus)",
   position: [-4.2, 0, -5.7],
   interactionRadius: 1.9,
   cue: { anchor: [0, 3.03, 0.23], radii: [0.79, 0.86] },
   Component: props => (
-    <Cabinet {...props} build={build} title={title} color="#135856"
+    <Cabinet {...props} build={build} title={title} color="#135856" maxPlayers={2}
       attract={attract} drawSnapshot={drawSnapshot} emblem={emblem} />
   ),
   Overlay: props => (
-    <Play {...props} title={title} createGame={createGame} attract={attract} drawSnapshot={drawSnapshot}
-      hint="Bank shots off the paddle. Cracked ice takes another hit." />
+    <Play {...props} title={title} maxPlayers={2} multiplayerMode="versus"
+      createGame={createGame} attract={attract} drawSnapshot={drawSnapshot}
+      hint="Bank shots off your paddle. Outlast your rival or rack up the top score." />
   ),
 });
