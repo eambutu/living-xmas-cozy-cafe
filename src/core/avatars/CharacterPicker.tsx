@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { activities } from "../../../party/protocol";
+import { MAX_NAME_LENGTH } from "../../../party/protocol";
 import { Canvas } from "@react-three/fiber";
 import { MenuAction, MenuSheet } from "@/sdk/Menu";
 import type { PlayerState } from "@/sdk/types";
@@ -127,28 +127,12 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
               autoFocus={openedBy === "keyboard"}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              maxLength={24}
+              maxLength={MAX_NAME_LENGTH}
               aria-label="Display name"
               className="text-base"
             />
             <MenuAction type="submit">Save</MenuAction>
           </form>
-          <fieldset className="mt-3">
-            <legend className="menu-caption mb-1.5 text-[var(--berry)]">Seated activity</legend>
-            <div className="grid grid-cols-4 overflow-hidden rounded-xl border border-[var(--brass)]">
-              {activities.map((activity) => (
-                <button
-                  key={activity}
-                  type="button"
-                  aria-pressed={selfPlayer.preferredActivity === activity}
-                  onClick={() => updateProfile({ preferredActivity: activity })}
-                  className="min-h-10 text-xs font-semibold capitalize hover:bg-[#e8c58b55] aria-pressed:bg-[#294d40] aria-pressed:text-[#fff5df]"
-                >
-                  {activity}
-                </button>
-              ))}
-            </div>
-          </fieldset>
           <fieldset className="mt-3 grid min-w-0 grid-cols-[34%_minmax(0,1fr)] items-center gap-2">
             <legend className="sr-only">Outfit</legend>
             <OutfitPreview avatarId={selected} outfit={selfPlayer.outfit} color={selfPlayer.color} hatColor={selfPlayer.hatColor} />

@@ -61,7 +61,7 @@ function atWorkstation({ position: [x, , z] }: PlayerState) {
 }
 
 function BarCounterMesh() {
-  const { selfPlayer, selfId, updateProfile } = useWorld();
+  const { selfPlayer, selfId, updateProfile, connected } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
   const recipe = ticketFor(selfPlayer)?.recipe;
   const baristaId = barista?.id;
@@ -88,7 +88,9 @@ function BarCounterMesh() {
 
   // A change of shift must not restart a pour that is already underway.
   useEffect(() => {
-    if (order?.phase !== "preparing" || !recipe) return;
+    // Online direct orders arrive in the room's player update. Only offline
+    // guests need to equip the serving on the local animation timer.
+    if (order?.phase !== "preparing" || !recipe || (order.direct && connected)) return;
     let timer: number | undefined;
     let raf: number | undefined;
     const start = () => {
@@ -113,7 +115,7 @@ function BarCounterMesh() {
       if (raf !== undefined) window.cancelAnimationFrame(raf);
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [order, recipe, updateProfile]);
+  }, [connected, order, recipe, updateProfile]);
 
   return <CoffeeBar />;
 }
