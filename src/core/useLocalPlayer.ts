@@ -260,7 +260,7 @@ export function useLocalPlayer(
   }, [patchLocal, send]);
 
   const join = useCallback(() => {
-    const { name, avatarId, outfit, color, hatColor, position, rotationY, seatId, role, heldItem, portionsLeft, order } = current.current;
+    const { name, avatarId, outfit, color, hatColor, position, rotationY, seatId, activity, role, heldItem, portionsLeft, order } = current.current;
     // Send the remaining portions with the item. A later drop from a full
     // cup would appear to other guests as an extra sip on arrival.
     // The socket may open partway through the first stride. Introduce
@@ -271,7 +271,12 @@ export function useLocalPlayer(
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
     send({ type: "join", gait: current.current.gait, away: current.current.away, preferredActivity: current.current.preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
-    if (seatId || origin !== position) send({ type: "move", position, rotationY, seatId, walking: !!stepping && !seatId });
+    if (seatId || origin !== position) {
+      send({
+        type: "move", position, rotationY, seatId, walking: !!stepping && !seatId,
+        ...(seatId && activity && !heldItem ? { activity } : {}),
+      });
+    }
     const { headYaw = 0, headPitch = 0 } = current.current;
     if (headYaw || headPitch) send({ type: "look", headYaw, headPitch });
     if (order) send({ type: "update_profile", order });

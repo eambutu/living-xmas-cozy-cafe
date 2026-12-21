@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { PlayerState, ServerMessage, WorldEvent } from "../party/protocol";
+import { ALL_ROOMS } from "../src/generated-content";
 
 test.use({ viewport: { width: 640, height: 520 } });
 
@@ -70,6 +71,75 @@ test("a denied or unavailable API leaves a disabled switch with a reason", async
   await expect(toggle(page)).toContainText("Not supported");
 });
 
+test("a visible but unfocused window counts live chat until both visible and focused", async ({ page }) => {
+  await page.clock.install();
+  let room: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { room = socket; });
+  const send = (message: ServerMessage) => room.send(JSON.stringify(message));
+  await page.goto("/");
+  await expect.poll(() => !!room).toBe(true);
+  const title = await page.title();
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event("blur"));
+  });
+  const chat = {
+    id: "near", senderId: "jun", senderName: "Jun", text: "Cocoa?",
+    position: [2, 0, 0] as [number, number, number], timestamp: 1,
+  };
+  send({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} });
+  send({ type: "chat", message: { ...chat, id: "action", kind: "action" } });
+  send({ type: "chat", message: chat });
+  await expect(page).toHaveTitle(`(1) Chat from Jun — ${title}`);
+  await expect(page.getByRole("status")).not.toBeVisible();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
+  send({ type: "chat", message: chat });
+  const mention = { ...chat, id: "first", mentionedIds: ["me"] };
+  send({ type: "chat", message: mention });
+  send({ type: "chat", message: { ...mention, id: "second", senderName: "Pip" } });
+  const badge = `(3) @mention from Pip — ${title}`;
+  await expect(page).toHaveTitle(badge);
+  const toast = page.getByRole("status").filter({ hasText: "mentioned you" });
+  await expect(toast).toBeVisible();
+  // Time spent visible on a second monitor counts toward toast expiry.
+  await page.clock.fastForward(3000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page).toHaveTitle(badge);
+  await page.evaluate(() => {
+    document.hasFocus = () => true;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page).toHaveTitle(title);
+
+  // Another trip away for ordinary chat must not restart the mention toast.
+  await expect(toast).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+  });
+  send({ type: "chat", message: { ...chat, id: "again" } });
+  await expect(page).toHaveTitle(`(1) Chat from Jun — ${title}`);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page).toHaveTitle(`(1) Chat from Jun — ${title}`);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page).toHaveTitle(title);
+  await page.clock.fastForward(1600);
+  await expect(toast).not.toBeVisible();
+  await page.clock.resume();
+
+  // Closing every room unmounts the world without navigating or regaining focus.
+  await page.evaluate(() => { document.hasFocus = () => false; });
+  send({ type: "chat", message: { ...chat, id: "last" } });
+  await expect(page).toHaveTitle(`(1) Chat from Jun — ${title}`);
+  await page.route("**/api/kill-switch", route =>
+    route.fulfill({ json: { disabled: ALL_ROOMS.map(room => room.slug) } }));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByTestId("world-gate")).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveTitle(title);
+});
+
 test("only hidden, opted-in guests get grouped live room alerts and private pings", async ({ page }) => {
   test.setTimeout(90_000);
   await page.clock.install();
@@ -91,6 +161,7 @@ test("only hidden, opted-in guests get grouped live room alerts and private ping
   const dm = { id: "private", senderId: "peer", recipientId: "mine", text: "Secret" };
   const mention = { ...chat, senderId: "far", position: [20, 0, 20] as [number, number, number], mentionedIds: ["me"] };
   await page.goto("/");
+  const title = await page.title();
   await menu(page).click();
   await toggle(page).click();
   await expect.poll(() => !!room).toBe(true);
@@ -106,6 +177,7 @@ test("only hidden, opted-in guests get grouped live room alerts and private ping
   direct(tap);
   await expect(page.getByRole("button", { name: /Unread DM/ })).toBeVisible({ timeout: 15_000 });
   expect(await titles()).toEqual([]);
+  await expect(page).toHaveTitle(title);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { value: true });
@@ -121,8 +193,13 @@ test("only hidden, opted-in guests get grouped live room alerts and private ping
   send({ type: "chat", message: { ...mention, id: "mention" } });
   const arrival = "Pip arrived in The Hearth & Mug Tavern";
   await expect.poll(titles).toEqual([arrival, "Jun mentioned you"]);
+  await expect(page).toHaveTitle(`(2) @mention from Jun — ${title}`);
+  direct({ ...tap, recipientId: "other" });
   direct(tap);
+  await expect(page).toHaveTitle(`(3) Tap from Jun — ${title}`);
   direct({ type: "dm", message: { ...dm, id: "out", senderId: "mine", recipientId: "peer" } });
+  direct({ type: "dm", message: { ...dm, id: "in" } });
+  await expect(page).toHaveTitle(`(4) DM from Jun — ${title}`);
   direct({ type: "dm", message: { ...dm, id: "in" } });
   const expected = [arrival, "Jun mentioned you", "Jun tapped you on the shoulder", "DM from Jun"];
   await expect.poll(titles).toEqual(expected);
@@ -130,6 +207,7 @@ test("only hidden, opted-in guests get grouped live room alerts and private ping
   send({ type: "chat", message: { ...chat, id: "nearby" } });
   expected.push("Jun: Cocoa?");
   await expect.poll(titles).toEqual(expected);
+  await expect(page).toHaveTitle(`(5) Chat from Jun — ${title}`);
   const clicked = await page.evaluate(() => {
     const alerts = (window as Window & { alerts: (Notification & { closed: boolean; options: NotificationOptions })[] }).alerts;
     const last = alerts.at(-1)!;

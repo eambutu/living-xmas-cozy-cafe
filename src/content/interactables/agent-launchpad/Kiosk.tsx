@@ -23,9 +23,9 @@ function marquee() {
     c.shadowColor = "#1deacd";
     c.font = "900 112px sans-serif";
     c.fillStyle = "#defffb";
-    c.fillText("POINT YOUR", 400, 220, 730);
+    c.fillText("IDEA", 400, 220, 730);
     c.fillStyle = "#79ffdc";
-    c.fillText("AGENT HERE", 400, 349, 730);
+    c.fillText("LAUNCHPAD", 400, 349, 730);
   });
 }
 

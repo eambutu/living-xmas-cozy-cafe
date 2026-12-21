@@ -675,7 +675,9 @@ export function LocalPlayerController() {
     const front = look.y * (maxZ - minZ) * 0.36;
     const aimX = focusX + right * Math.cos(baseYaw) + front * Math.sin(baseYaw);
     const aimZ = focusZ - right * Math.sin(baseYaw) + front * Math.cos(baseYaw);
-    pitch.current = THREE.MathUtils.lerp(pitch.current, targetPitch - look.y * 0.085, ease);
+    const desiredPitch = targetPitch - look.y * 0.085;
+    const nextPitch = THREE.MathUtils.lerp(pitch.current, desiredPitch, ease);
+    pitch.current = Math.abs(nextPitch - desiredPitch) < 1e-4 ? desiredPitch : nextPitch;
     camTarget.set(
       THREE.MathUtils.clamp(aimX + pan * Math.cos(yaw), minX, maxX),
       py + height,
@@ -691,14 +693,18 @@ export function LocalPlayerController() {
     const forward = dxLook * sin + dzLook * cos;
     const turn = Math.atan2(lateral, Math.max(0.8, forward));
     lookAround(THREE.MathUtils.radToDeg(turn), (seat ? 8 : 0) + look.y * 30);
-    // Dampen the pivot and orbit radius separately from the yaw.
+    // Dampen the pivot and orbit radius separately from the yaw, snapping once sub-pixel.
     pivot.lerp(camTarget, ease);
-    radius.current = THREE.MathUtils.lerp(radius.current, distance, ease);
+    if (pivot.distanceToSquared(camTarget) < 4e-6) pivot.copy(camTarget);
+    const nextRadius = THREE.MathUtils.lerp(radius.current, distance, ease);
+    radius.current = Math.abs(nextRadius - distance) < 0.002 ? distance : nextRadius;
     // Constrain the eye as well as the focus, including every intermediate
     // pose of the orbit. Solve for yaw to keep the optical axis on the pivot.
     const minYaw = Math.asin(Math.max(-1, (minX - pivot.x) / radius.current));
     const maxYaw = Math.asin(Math.min(1, (maxX - pivot.x) / radius.current));
-    viewAngle.current = THREE.MathUtils.clamp(THREE.MathUtils.lerp(viewAngle.current, yaw, ease), minYaw, maxYaw);
+    const targetYaw = THREE.MathUtils.clamp(yaw, minYaw, maxYaw);
+    const nextYaw = THREE.MathUtils.clamp(THREE.MathUtils.lerp(viewAngle.current, yaw, ease), minYaw, maxYaw);
+    viewAngle.current = Math.abs(nextYaw - targetYaw) < 1e-4 ? targetYaw : nextYaw;
     camera.position.set(
       pivot.x + radius.current * Math.sin(viewAngle.current),
       pivot.y,

@@ -43,7 +43,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [burst, setBurst] = useState<EmoteId | null>(null);
   const [motion] = useState<Motion>(() => ({
-    phase: 0, typing: 0, walk: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
+    phase: 0, typing: 0, walk: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
@@ -85,7 +85,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   useFrame(({ clock }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
-    activityPose?.update(clock.elapsedTime);
+    // Local +Z follows the seat yaw without moving the network or walk target.
+    motion.scootZ = THREE.MathUtils.damp(motion.scootZ, activityPose?.scootZ ?? 0, 11, Math.min(delta, 0.08));
+    figure.current.position.z = motion.scootZ;
+    activityPose?.update(clock.elapsedTime, motion.scootZ);
     const actor = root.current;
     // The final step and a wave can arrive between frames. Ignore the
     // destination already known when the wave arrived, even if React

@@ -115,8 +115,9 @@ test("movement cannot outpace walking", () => {
 
 type Frame = ServerMessage;
 
-async function connect(port: number, join: Record<string, unknown>) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/parties/cozy-room-server/tavern`);
+async function connect(port: number, join: Record<string, unknown>, id?: string) {
+  const query = id ? `?_pk=${encodeURIComponent(id)}` : "";
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/parties/cozy-room-server/tavern${query}`);
   const frames: Frame[] = [];
   socket.addEventListener("message", (event) => frames.push(JSON.parse(event.data)));
   await once(socket, "open");
@@ -331,6 +332,129 @@ test("the room owns the barista claim", async () => {
     await expect.poll(() => late.frames.findLast((frame) => frame.type === "ns_state_updated")).toMatchObject({ value: null });
     jun.send(claim({ playerId: jun.id, playerName: "Jun" }));
     await expect.poll(() => latest(late.frames, jun.id)?.role).toBe("bartender");
+  } finally {
+    for (const socket of sockets) socket.close();
+    await worker.stop();
+  }
+});
+
+test("same-seat reconnect preserves activity atomically while keeping room authority", async () => {
+  test.setTimeout(60_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const sockets: WebSocket[] = [];
+  const eastLeft: [number, number, number] = [1.42, 0, 1.84];
+  const eastRight: [number, number, number] = [4.02, 0, 3.62];
+  try {
+    const observer = await connect(worker.port, { position: [0, 0, 3] });
+    sockets.push(observer.socket);
+
+    const pip = await connect(worker.port, { position: eastLeft });
+    sockets.push(pip.socket);
+    pip.send({ type: "move", position: eastLeft, rotationY: 0, seatId: "east-left" });
+    pip.send({ type: "set_activity", seatId: "east-left", activity: "laptop" });
+    await expect.poll(() => latest(observer.frames, pip.id)).toMatchObject({ seatId: "east-left", activity: "laptop" });
+
+    // A same-seat move preserves the activity, while changing seats or standing clears it.
+    pip.send({ type: "move", position: eastLeft, rotationY: 0.2, seatId: "east-left" });
+    await expect.poll(() => latest(observer.frames, pip.id)?.rotationY).toBeCloseTo(0.2);
+    expect(latest(observer.frames, pip.id)).toMatchObject({ seatId: "east-left", activity: "laptop" });
+
+    pip.send({ type: "move", position: eastRight, rotationY: 0, seatId: "east-right" });
+    await expect.poll(() => latest(observer.frames, pip.id)).toMatchObject({ seatId: "east-right", activity: null });
+    pip.send({ type: "set_activity", seatId: "east-right", activity: "journal" });
+    await expect.poll(() => latest(observer.frames, pip.id)).toMatchObject({ seatId: "east-right", activity: "journal" });
+    pip.send({ type: "move", position: [0, 0, 3], rotationY: 0, seatId: null });
+    await expect.poll(() => latest(observer.frames, pip.id)).toMatchObject({ seatId: null, activity: null });
+
+    // Disconnect and reconnect on the same seat with an atomic move(activity) followed
+    // by an update_profile echo: neither self nor observer sees an intermediate null activity.
+    const pipId = pip.id;
+    pip.socket.close();
+    await expect.poll(() => observer.frames.some((frame) => frame.type === "player_left" && frame.id === pipId)).toBe(true);
+    const observerBefore = observer.frames.length;
+
+    const reconnected = await connect(worker.port, { position: eastLeft, away: true }, pipId);
+    sockets.push(reconnected.socket);
+    reconnected.send({ type: "move", position: eastLeft, rotationY: 0, seatId: "east-left", activity: "laptop" });
+    reconnected.send({ type: "update_profile", order: { id: "t-reconnect", source: "bar-counter", item: "Espresso", phase: "queued" } });
+
+    await expect.poll(() => latest(reconnected.frames, pipId)).toMatchObject({
+      seatId: "east-left", activity: "laptop", order: { id: "t-reconnect", phase: "preparing" },
+    });
+    await expect.poll(() => latest(observer.frames, pipId)).toMatchObject({
+      seatId: "east-left", activity: "laptop", order: { id: "t-reconnect", phase: "preparing" },
+    });
+    const selfSeatUpdates = reconnected.frames.filter((frame) =>
+      frame.type === "player_updated" && frame.player.id === pipId && frame.player.seatId === "east-left");
+    const observerSeatUpdates = observer.frames.slice(observerBefore).filter((frame) =>
+      frame.type === "player_updated" && frame.player.id === pipId && frame.player.seatId === "east-left");
+    expect(selfSeatUpdates.length).toBeGreaterThan(0);
+    expect(observerSeatUpdates.length).toBeGreaterThan(0);
+    for (const frame of [...selfSeatUpdates, ...observerSeatUpdates]) {
+      expect(frame.type === "player_updated" && frame.player.activity).toBe("laptop");
+    }
+
+    // Moving beyond table reach clears workspace activity even if seatId stays the same,
+    // releasing the coaster reservation for other guests.
+    reconnected.send({ type: "move", position: [0, 0, 0], rotationY: 0, seatId: "east-left" });
+    await expect.poll(() => latest(reconnected.frames, pipId)).toMatchObject({
+      seatId: "east-left", activity: null,
+    });
+    await expect.poll(() => latest(observer.frames, pipId)).toMatchObject({
+      seatId: "east-left", activity: null,
+    });
+
+    // Room authority on reconnect: occupied seat is rejected.
+    reconnected.socket.close();
+    await expect.poll(() => observer.frames.filter((frame) => frame.type === "player_left" && frame.id === pipId).length).toBe(2);
+    const taker = await connect(worker.port, { position: eastLeft });
+    sockets.push(taker.socket);
+    taker.send({ type: "move", position: eastLeft, rotationY: 0, seatId: "east-left" });
+    await expect.poll(() => latest(observer.frames, taker.id)?.seatId).toBe("east-left");
+
+    const blockedBefore = observer.frames.length;
+    const blocked = await connect(worker.port, { position: eastLeft }, pipId);
+    sockets.push(blocked.socket);
+    blocked.send({ type: "move", position: eastLeft, rotationY: 0, seatId: "east-left", activity: "laptop" });
+    await expect.poll(() => blocked.frames.some((frame) => frame.type === "error" && frame.code === "SEAT_TAKEN")).toBe(true);
+    expect(latest(observer.frames.slice(blockedBefore), pipId)).toBeUndefined();
+    taker.socket.close();
+    await expect.poll(() => observer.frames.some((frame) => frame.type === "player_left" && frame.id === taker.id)).toBe(true);
+
+    // Room authority on reconnect: a held item prevents restoring an activity.
+    blocked.socket.close();
+    await expect.poll(() => observer.frames.filter((frame) => frame.type === "player_left" && frame.id === pipId).length).toBe(3);
+    const holding = await connect(worker.port, { position: eastLeft, heldItem: "Espresso" }, pipId);
+    sockets.push(holding.socket);
+    holding.send({ type: "move", position: eastLeft, rotationY: 0, seatId: "east-left", activity: "laptop" });
+    await expect.poll(() => latest(holding.frames, pipId)).toMatchObject({
+      seatId: "east-left", heldItem: "Espresso", activity: null,
+    });
+    holding.socket.close();
+    await expect.poll(() => observer.frames.filter((frame) => frame.type === "player_left" && frame.id === pipId).length).toBe(4);
+
+    // Room authority on reconnect: a full workspace rejects workspace activities (journal/laptop)
+    // while still allowing lap activities like book.
+    const teaRight: [number, number, number] = [4.8, 0, 9.15];
+    const helper = await connect(worker.port, { position: eastRight });
+    sockets.push(helper.socket);
+    // Pip's earlier journal at east-right slid the croissant onto east-back.
+    helper.send({ type: "take_dish", slot: "east-back", id: "croissant", transferId: "fill-1" });
+    await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBe("Butter Croissant");
+    helper.send({ type: "move", position: teaRight, rotationY: 0 });
+    await expect.poll(() => latest(observer.frames, helper.id)?.position).toEqual(teaRight);
+    helper.send({ type: "set_down", slot: "tea-gap", transferId: "fill-2" });
+    await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBeNull();
+
+    const fullTable = await connect(worker.port, { position: teaRight }, pipId);
+    sockets.push(fullTable.socket);
+    fullTable.send({ type: "move", position: teaRight, rotationY: 0, seatId: "tea-right", activity: "journal" });
+    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "tea-right", activity: null });
+    fullTable.send({ type: "move", position: teaRight, rotationY: 0, seatId: "tea-right", activity: "book" });
+    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "tea-right", activity: "book" });
   } finally {
     for (const socket of sockets) socket.close();
     await worker.stop();

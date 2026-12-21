@@ -45,6 +45,23 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
   expect(parsePull({ ...row, state: "closed", merged_at: row.updated_at })[0].merged).toBe(true);
 });
 
+test("launchpad leads with café commands and copies scoped issue prompts", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/?open=agent-launchpad");
+  const sheet = page.getByRole("dialog", { name: "Idea Launchpad" });
+  await expect(sheet).toContainText(/Close this menu.+\/triage .+Idea Drop.+screens ideas.+\/factory.+GitHub Issue/);
+  const starter = sheet.getByRole("combobox", { name: "Starter prompt" });
+  for (const [index, idea] of ["snow globe", "reading loft", "sleeping cat"].entries()) {
+    await starter.selectOption({ index });
+    await sheet.getByRole("button", { name: "Copy prompt" }).click();
+    const prompt = await page.evaluate(() => navigator.clipboard.readText());
+    expect(prompt).toContain(repoUrl);
+    expect(prompt).toContain(idea);
+    expect(prompt).toMatch(/DESIGN\.md.+file one scoped GitHub Issue.+acceptance criteria/);
+    expect(prompt).not.toMatch(/fork|open a PR|pull request/i);
+  }
+});
+
 test("pull parser keeps same-repo maintainer PRs, filters untrusted fork PRs, and extracts linked roadmap issues", () => {
   const base = {
     number: 88, state: "open", title: "Keep factory view current", updated_at: "2026-12-20T18:00:00Z",

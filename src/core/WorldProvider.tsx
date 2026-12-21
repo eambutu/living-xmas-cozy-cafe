@@ -627,7 +627,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
   const { notify, notifications } = useBrowserNotifications();
   const { ping, notice, toast } = usePings(sounds, notify);
-  const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notice, notify);
+  const directory = useDirectory(getPartyHost(), worldTicket, ping, notice);
   // A resolved room can render as a preview. Only named guests persist or join.
   // Keep the socket keyed on readiness so later renames stay on the same connection.
   const roomReady = room !== null && !!name;
@@ -859,9 +859,6 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
             joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
             ...(restoreActivity ? {} : { activity: null }),
           });
-          if (restoreActivity) {
-            sendSocket({ type: "set_activity", activity, seatId });
-          }
           setOthers(guests);
           present = new Map(Object.entries(guests));
           recentIds = new Set();
@@ -976,7 +973,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
             else if (audible) {
-              sounds.current?.play("chat");
+              ping("chat", message.senderName);
               const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
               const snippet = Array.from(content.replace(/\s+/g, " ").trim());
               const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");
@@ -1048,7 +1045,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [roomReady, room, join, localPlayer, finishedItem, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [roomReady, room, join, localPlayer, finishedItem, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (message: string | { stickerId: StickerId }) => {

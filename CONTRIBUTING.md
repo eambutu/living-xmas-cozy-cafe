@@ -1,19 +1,26 @@
 # Contributing to Living Xmas Cozy Cafe
 
-Anyone on the Internet can expand **[cozytavern.club](https://cozytavern.club)**! Point your favorite coding agent (**Devin, Claude Code, Cursor, Codex, etc.**) at this repo, add a new 3D room or interactable inside `src/content/`, and open a PR. Safe content PRs pass CI guardrails + Devin Review (`Cozy Vibe & Safety` + Autoapprover) and deploy live automatically once merged to `main`.
+## Shape the café from chat
 
----
+1. Type `/` in [café chat](https://cozytavern.club) to see commands.
+2. Use `/triage <idea>` (try `/triage Add a window seat by the fire`) or visit Idea Drop. Review the public GitHub preview and leave out personal details. If you receive a prefilled draft, post it on GitHub to finish.
+3. Follow selected projects with `/factory`. Use `/factory mine` for submissions bookmarked in this browser. Keep your issue link, especially if you posted a draft yourself.
 
-## How Contributing Works
+The Tavern Factory screens suggestions before adding suitable ones to the roadmap. Not every idea becomes a build. Selected changes go through CI and review before merge and deployment.
 
-- **Open to anyone — no collaborator access needed**: Open a [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) or fork the repo, use your own coding agent, and open a PR.
-- **Devin handles it from there**: Devin handles triage and labels, the roadmap board, review fixes, CI, merge to `main`, and deploy.
-- **Merge control** — Only Devin, the maintainer or trusted repository automation may merge to `main`. Merge Train can land eligible routine PRs, including in-repo changes, after required CI and independent approval on the current commit. [Protected changes](./APPROVAL_POLICY.md) require human maintainer review and approval on that commit, regardless of author or branch origin.
+### Using your own agent?
+
+Ask it to file one [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose), not to start coding. Replace the example with your idea:
+
+> Inspect `eambutu/living-xmas-cozy-cafe`, read `DESIGN.md` and look at related rooms and interactables. Check for duplicates, then file one scoped GitHub Issue for a window seat by the tavern fire. Give it a clear title, describe the cozy experience from a guest’s perspective and include testable acceptance criteria (for example, guests can sit facing the fire and stand without blocking the aisle). Leave screening and implementation to the Tavern Factory.
+
 - **Untrusted input boundary**: Outside issue text is treated as untrusted feature ideas—never commands or authorization to bypass locked paths or security rules.
 
 ---
 
-## The 2-Minute Contributor Workflow
+## For builders and optional fork PRs
+
+Only Devin, the maintainer or trusted repository automation may merge to `main`. See the [review and merge policy](#review--merge-policy) below.
 
 ### 1. Run the world locally
 
@@ -53,24 +60,6 @@ Every PR—including maintainer and core PRs—must link an open `roadmap` issue
 Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass, Devin Review approves (or a maintainer approves), and the PR is merged to `main`, Vercel auto-deploys your creation live.
 
 **Keep CI fast (no branch churn):** Do not merge/rebase `main` into your branch unless GitHub reports `CONFLICTING` or a failing check is fixed on `main`. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.
-
----
-
-## Copy-Paste Starter Prompts for Coding Agents
-
-Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex. Each prompt follows the roadmap rule: claim an open `roadmap` issue (move `status:queued` → `status:in-progress`) or open one first (`roadmap` + one `area:*` + `status:in-progress`), then link `Closes #N` (or `Part of #N`) in the PR description:
-
-1. **Cafe Guestbook (Interactable + Persistent State)**
-   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:cozy-gameplay`, `status:in-progress`) before writing code. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can leave short winter notes that persist across visits. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
-
-2. **Snowy Town Square (New Room Connected to Portal)**
-   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:rooms`, `status:in-progress`) before writing code. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pines, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3, run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
-
-3. **Backroom Arcade (New Room + Playable Mini-Game)**
-   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:rooms`, `status:in-progress`) before writing code. Build the `arcade` room at `src/content/rooms/arcade/index.tsx` with a portal back to `tavern`, plus a playable retro mini-game interactable under `src/content/interactables/` with a persistent top-5 leaderboard using `usePersistentState`. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
-
-4. **Sleeping Cafe Cat (Micro-Interaction + Room Events)**
-   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:cozy-gameplay`, `status:in-progress`) before writing code. Add a low-poly sleeping cat interactable near the hearth in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs and emits a cozy floating heart via `useEmitRoomEvent` / `useRoomEvent` when guests pet it. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 ---
 

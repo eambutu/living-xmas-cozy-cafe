@@ -149,8 +149,9 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
-function PromptButton({ autoFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
+function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
   autoFade: boolean;
+  deferFade: boolean;
   seatId?: string | null;
   label: string;
 }) {
@@ -158,6 +159,8 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
+  }, [autoFade, seatId, label]);
+  useEffect(() => {
     const button = ref.current;
     if (!button || !autoFade) return;
     // SceneLabels hides offscreen prompts and also translates visible ones.
@@ -168,7 +171,7 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
         window.clearTimeout(timer);
         timer = undefined;
         setIdle(false);
-      } else {
+      } else if (!deferFade) {
         timer ??= window.setTimeout(() => setIdle(true), 7000);
       }
     };
@@ -179,7 +182,7 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [autoFade, seatId, label]);
+  }, [autoFade, deferFade, seatId, label]);
 
   return (
     <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined}>
@@ -216,10 +219,18 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
 
   const lastView = useMemo(() => new Matrix4(), []);
   const lastProjection = useMemo(() => new Matrix4(), []);
+  const cameraMovingRef = useRef(false);
+  const [cameraMoving, setCameraMoving] = useState(false);
   useFrame(({ camera, events }) => {
     if (paused) return;
     camera.updateMatrixWorld();
-    if (lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix)) return;
+    const unchanged = lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix);
+    const moving = !unchanged;
+    if (moving !== cameraMovingRef.current) {
+      cameraMovingRef.current = moving;
+      setCameraMoving(moving);
+    }
+    if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
     if (canvas.matches(":hover")) events.update?.();
@@ -307,6 +318,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
             <PromptButton
               autoFade={settled && !promoted}
+              deferFade={cameraMoving}
               seatId={selfPlayer.seatId}
               label={target.label}
               type="button"

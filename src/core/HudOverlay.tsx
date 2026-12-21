@@ -3,7 +3,7 @@
 import { flushSync } from "react-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
-import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
+import { MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { WelcomeCard } from "./WelcomeCard";
 import { GuestGuide, ThingsToTry } from "./GuestGuide";
@@ -20,13 +20,9 @@ import { StickerPicker } from "./StickerPicker";
 import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
-const repo = "eambutu/living-xmas-cozy-cafe";
-const repoUrl = "https://github.com/" + repo;
-
 function RoomMenu({ spinning }: { spinning: boolean }) {
   const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
   const [open, setOpen] = useState(false);
-  const [copyLabel, setCopyLabel] = useState("Copy");
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -52,15 +48,6 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
     };
   }, [open]);
 
-  async function copyRepo() {
-    try {
-      await navigator.clipboard.writeText(repoUrl);
-      setCopyLabel("Copied");
-    } catch {
-      setCopyLabel("Select link to copy");
-    }
-  }
-
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
     <div ref={panel} className="contents">
@@ -73,10 +60,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
           title="Menu"
           aria-expanded={open}
           aria-controls="cafe-menu"
-          onClick={() => {
-            setOpen(!open);
-            setCopyLabel("Copy");
-          }}
+          onClick={() => setOpen(!open)}
           className={`${hudPill} ${hudPillAction} w-full text-left transition-[filter] hover:brightness-110 focus-visible:brightness-110 motion-reduce:transition-none`}
         >
           <svg aria-hidden="true" className="mx-2.5 shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -158,13 +142,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
             </dl>
           </div>
           <div className="menu-note mt-4 border-t-3 border-double border-[var(--brass)] pt-2">
-            <div className="flex items-center justify-between gap-2">
-              <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#295440] hover:underline">
-                Open-world repo on GitHub <span aria-hidden="true">↗</span>
-              </a>
-              <MenuAction onClick={copyRepo} aria-live="polite">{copyLabel}</MenuAction>
-            </div>
-            <p className="mt-1 leading-relaxed">Point your coding agent at <code className="block select-all wrap-anywhere">{repo}</code></p>
+            <p>Type <code>/</code> in chat for commands. Use <code>/triage &lt;idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
           </div>
         </MenuSheet>
       )}
@@ -431,7 +409,7 @@ function GuestHud() {
         </div>
       )}
 
-      {/* Center Interaction Modal (Interactable Overlay or Portal PR Prompt) */}
+      {/* Center Interaction Modal (Interactable Overlay or Portal Prompt) */}
       <div className={`row-start-3 my-2 flex min-h-0 items-center justify-center ${overlayOpen ? "pointer-coarse:mb-0" : ""}`}>
         {ActiveOverlay && activeInteractable && (
           <div data-overlay={activeInteractable.slug} data-section={activeInteractable === ideaIntake ? undefined : overlaySection} className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:overflow-visible has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:max-h-full [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] pointer-coarse:self-end pointer-coarse:has-[>.menu-sheet]:max-h-[min(100%,85dvh)] pointer-coarse:has-[>.menu-sheet]:rounded-t-2xl pointer-coarse:has-[>.menu-sheet]:rounded-b-lg sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center sm:pointer-coarse:self-end [@media(pointer:coarse)_and_(max-height:500px)]:has-[>.menu-sheet]:max-h-full ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
@@ -454,17 +432,7 @@ function GuestHud() {
             onClose={() => setActivePortalPrompt(null)}
             className="max-h-full w-full max-w-md pointer-coarse:self-end"
           >
-            <p>This doorway leads to</p>
-            <code className="my-2 block select-all text-[13px] text-[var(--pine)]">
-              src/content/rooms/{activePortalPrompt.targetRoomSlug}/index.tsx
-            </code>
-            <p>Open a PR with your favorite coding agent to build it and it will auto-deploy live!</p>
-            {activePortalPrompt.comingSoonPrompt && (
-              <>
-                <MenuRule>Starter Agent Prompt</MenuRule>
-                <p className="select-all">{activePortalPrompt.comingSoonPrompt}</p>
-              </>
-            )}
+            <p>What belongs behind this door? Close this prompt, then use <code>/triage &lt;idea&gt;</code> in chat. The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code>.</p>
           </MenuSheet>
         )}
 

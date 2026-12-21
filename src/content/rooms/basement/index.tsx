@@ -131,7 +131,7 @@ export default defineRoom({
   slug: "basement",
   title: "Devin Cloud Basement",
   hint: "Take a seat in a cloud pod at either desk.",
-  description: "Point your agent at the open factory, inspect the tavern hologram and read the world feed.",
+  description: "Explore the Idea Launchpad, inspect the tavern hologram and read the World Feed.",
   customLighting: true,
   skyColor: "#10182f",
   spawnPosition: [-1.85, 0, 3.15],

@@ -216,6 +216,7 @@ export type ClientMessage =
       /** True for a walking segment (including its final position), false for a relocation. */
       walking?: boolean;
       coasting?: boolean;
+      activity?: Activity;
     }
   | { type: "set_gait"; gait: Gait }
   | ({ type: "update_profile" } & ProfilePatch)

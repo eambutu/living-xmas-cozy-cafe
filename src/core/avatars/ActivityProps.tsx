@@ -143,9 +143,10 @@ function fountainPen(m: Model) {
 export function ActivityProps({ pose }: { pose: ActivityPose }) {
   const prop = useRef<THREE.Group>(null);
   const detail = useRef<THREE.Group>(null);
-  const { activity, center } = pose;
+  const { activity } = pose;
   useFrame(() => {
     if (!prop.current || !detail.current) return;
+    pose.placeProp(prop.current);
     prop.current.visible = pose.open > 0;
     prop.current.scale.setScalar(pose.open);
     if (activity === "laptop") {
@@ -162,7 +163,7 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
     }
   });
   return (
-    <group ref={prop} name={"activity:" + activity} position={center} visible={false}>
+    <group ref={prop} name={"activity:" + activity} visible={false}>
       {activity === "laptop" && (
         <group scale={pose.onLap ? 0.8 : 1}>
           <Scenery build={keyboard} />

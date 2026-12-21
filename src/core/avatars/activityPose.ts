@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from "three";
+import { MathUtils, type Object3D, Quaternion, Vector3 } from "three";
 import type { Seat, Vec3 } from "@/sdk/types";
 import type { Activity } from "../../../party/protocol";
 import type { CoasterSlide } from "../coasterSlide";
@@ -19,6 +19,8 @@ function relativeTo(seat: Seat, floorY: number, [x, y, z]: Vec3) {
 // One timeline keeps both paws, the moving detail and the eyes in step.
 export class ActivityPose {
   readonly center: Vector3;
+  readonly scootZ: number = 0;
+  private readonly table?: { spot: Vec3; rotation: Quaternion; z: number };
   readonly onLap: boolean = false;
   readonly left = new Vector3();
   readonly right = new Vector3();
@@ -37,24 +39,20 @@ export class ActivityPose {
   glow = 0;
 
   constructor(readonly activity: Activity, seat: Seat, floorY: number, spot?: Vec3, slide?: CoasterSlide) {
-    if (activity === "journal") {
-      // Rest the open notebook over the lap, clear of the boots and tabletop.
-      this.center = new Vector3(0, Math.max(0.56, spot ? spot[1] - floorY : 0.63), 0.59);
-    } else if (activity === "phone" || activity === "book") {
+    if (activity === "phone" || activity === "book") {
       this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, 0.49);
     } else {
       const table = spot && relativeTo(seat, floorY, spot);
-      // Pull the keyboard to the near edge of a bistro or communal table.
-      // A deeper or off-axis setting would leave the base unsupported.
-      if (table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.01 &&
+      if (spot && table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.21 &&
           table.y >= 0.5 && table.y <= 0.65) {
+        // Stay on the cushion and leave room for the sweater at the near edge.
+        this.table = { spot, rotation: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), seat.rotationY), z: table.z };
+        this.scootZ = MathUtils.clamp(Math.min(table.z - 0.59, (seat.tableEdge ?? table.z - 0.4) - 0.38), 0, 0.28);
         this.center = table;
-        this.center.z = Math.min(table.z, 0.59);
-        this.center.x *= 0.25;
+        this.center.z -= this.scootZ;
       } else {
-        // A compact laptop clears the window ledge (z=0.74) and boot kicks (y=0.54).
         this.onLap = true;
-        this.center = new Vector3(0, 0.55, 0.525);
+        this.center = activity === "journal" ? new Vector3(0, 0.63, 0.59) : new Vector3(0, 0.55, 0.525);
         return;
       }
     }
@@ -67,7 +65,19 @@ export class ActivityPose {
     }
   }
 
-  update(time: number) {
+  placeProp(prop: Object3D) {
+    if (!this.table || !prop.parent) {
+      prop.position.copy(this.center);
+      prop.quaternion.identity();
+      return;
+    }
+    // Cancel the entire moving seat frame, including sit-in and shoulder taps.
+    prop.parent.worldToLocal(prop.position.fromArray(this.table.spot));
+    prop.parent.getWorldQuaternion(prop.quaternion).invert().multiply(this.table.rotation);
+  }
+
+  update(time: number, scootZ = this.scootZ) {
+    if (this.table) this.center.z = this.table.z - scootZ;
     this.start ??= time;
     const elapsed = time - this.start;
     const slideTime = this.slide?.elapsed(time) ?? Infinity;
@@ -76,8 +86,10 @@ export class ActivityPose {
       const side = Math.sign(this.destination.x - this.origin.x);
       const push = side > 0 ? this.left : this.right;
       push.lerpVectors(this.origin, this.destination, this.slide.progress(time));
-      push.x -= side * 0.32;
+      // Meet the near rim of the saucer, not the middle of the cup.
+      push.x -= side * 0.26;
       push.y += 0.16;
+      push.z -= scootZ + 0.21;
       const free = side > 0 ? this.right : this.left;
       free.set(side * 0.44, 0.53, 0.1);
       this.pitch = 0.35 * smoothstep(elapsed, 0, 0.25);
@@ -94,8 +106,8 @@ export class ActivityPose {
         this.pitch = 0.35 + glance * 0.22;
         const typing = smoothstep(Math.cos(t * 1.8), -0.95, -0.55);
         const tap = Math.sin(t * 16) * typing * 0.028;
-        const row = this.onLap ? -0.15 : -0.22;
-        const spread = this.onLap ? 0.245 : 0.29;
+        const row = -0.15;
+        const spread = this.onLap ? 0.245 : 0.26;
         this.left.set(-spread + this.sway * 0.3, 0.165 + tap, row + this.sway * 0.2);
         this.right.set(spread + this.sway * 0.3, 0.165 - tap, row - this.sway * 0.2);
         break;

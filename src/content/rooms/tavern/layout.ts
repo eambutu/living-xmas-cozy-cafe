@@ -27,6 +27,7 @@ export const windowStools = surfaces.windowSeats.map((x, i) => ({
   Component: WindowStool,
   lookTarget: [x, 1.18, ledge.z] as Vec3,
   id: "window-" + i, x, z: -4.71, height: 0.8, rotationY: Math.PI, viewAngle: 0.36,
+  tableEdge: -4.71 - ledge.z - ledge.depth / 2,
 }));
 export const plants = [
   { x: -15.61, z: -5.86, scale: 1.16, color: "#fff0cb" },
@@ -86,6 +87,7 @@ const sharedChairs = [-1, 1].flatMap((side) =>
     spot(id, { x, z: communal.z + side * 0.51 }, 1.05);
     return {
       id, x, z: communal.z + side * 1.51,
+      tableEdge: 1.51 - communal.depth / 2,
       height: 0.8,
       rotationY: side < 0 ? 0 : Math.PI,
       Component: BistroChair,
@@ -99,6 +101,7 @@ const chairs = tables.flatMap((table) =>
   [-1, 1].map((side) => ({
     id: table.id + (side < 0 ? "-left" : "-right"),
     ...offset(table, side * chairOffset, 0),
+    tableEdge: chairOffset - 1.02,
     height: 0.8,
     rotationY: table.rotationY - side * 1.47,
     Component: BistroChair,
