@@ -18,15 +18,18 @@
       --chat-gap: 6px;
     }
 
-    & .chat :global(#emote-bar) {
-      left: auto;
-      right: 0;
-    }
-
     & .chat > div:first-child {
       max-height: var(--court-log-height);
       padding-block: 4px;
     }
+  }
+}
+
+/* Wider phones reserve the space to the picker's right for messages. */
+@media (width < 480px) {
+  :global(body:has([data-court-dock])) .chat :global(#emote-bar) {
+    left: auto;
+    right: 0;
   }
 }
 

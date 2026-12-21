@@ -149,7 +149,7 @@ async function enter(page: Page, x: number, z: number) {
 }
 
 test("short phones keep court actions clear of the walk zone", async ({ page }) => {
-  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
   await enter(page, -1.8, -2);
   const dock = page.getByRole("region", { name: "Beach volleyball" });
   const bump = dock.getByRole("button", { name: "Bump / dive · H" });
@@ -170,8 +170,16 @@ test("short phones keep court actions clear of the walk zone", async ({ page }) 
   await expect(page.locator("#chat-command-tip")).toBeInViewport({ ratio: 1 });
   await chat.blur();
   await page.setViewportSize({ width: 320, height: 640 });
+  await chat.fill("Great serve!");
+  await chat.press("Enter");
   await page.getByRole("button", { name: "Emotes", exact: true }).tap();
-  await expect(page.getByRole("group", { name: "Choose an emote" })).toBeInViewport({ ratio: 1 });
+  const picker = page.getByRole("group", { name: "Choose an emote" });
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 560, height: 640 });
+  const emotes = (await picker.boundingBox())!;
+  const log = page.getByRole("log", { name: "Nearby spatial chat" });
+  await expect(log).toBeVisible();
+  expect(emotes.x + emotes.width).toBeLessThan((await log.boundingBox())!.x);
 });
 
 test("a quick set, jump and spike connects once when the set cooldown ends", async ({ page }) => {
