@@ -1064,8 +1064,9 @@ export class CozyRoomServer extends Server<Env> {
     const now = Date.now();
     this.lastSeen.set(sender.id, now);
     this.sweep(now);
-    // Movement and appearance are checkpointed at the bounded relay rate.
-    if (msg.type !== "move" && msg.type !== "look" && msg.type !== "update_profile") {
+    // Keep activity-only writes bounded even for rejected frames. Player
+    // changes are checkpointed separately when their relays are flushed.
+    if (now - sender.state.seen >= Math.min(1000, this.connectionTimeoutMs / 4)) {
       this.checkpoint(sender.id);
     }
 
