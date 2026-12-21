@@ -374,9 +374,10 @@ function GuestHud(props: StyleControl) {
     const factory = chatInput.trim().toLowerCase() === "/factory";
     if (factory || draft !== undefined) {
       const target = factory ? worldFeed : ideaIntake;
-      if (overlayOpen || !target?.Overlay) {
+      const menuBusy = overlayOpen || (factory && !!document.querySelector('[role="dialog"]'));
+      if (menuBusy || !target?.Overlay) {
         const unavailable = factory ? "World Feed is unavailable." : "Idea Drop is unavailable.";
-        chatField.current?.setCustomValidity(overlayOpen ? "Close the current menu first." : unavailable);
+        chatField.current?.setCustomValidity(menuBusy ? "Close the current menu first." : unavailable);
         chatField.current?.reportValidity();
         chatField.current?.setCustomValidity("");
         return;
