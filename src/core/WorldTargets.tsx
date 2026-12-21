@@ -229,16 +229,18 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
 
   const lastView = useMemo(() => new Matrix4(), []);
   const lastProjection = useMemo(() => new Matrix4(), []);
+  const cameraMovingRef = useRef(false);
   const [cameraMoving, setCameraMoving] = useState(false);
   useFrame(({ camera, events }) => {
     if (paused) return;
     camera.updateMatrixWorld();
-    if (lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix)) {
-      setCameraMoving((moving) => moving ? false : moving);
-      return;
+    const unchanged = lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix);
+    const moving = !unchanged && cameraMoved(lastView, camera.matrixWorld, lastProjection, camera.projectionMatrix);
+    if (moving !== cameraMovingRef.current) {
+      cameraMovingRef.current = moving;
+      setCameraMoving(moving);
     }
-    const moving = cameraMoved(lastView, camera.matrixWorld, lastProjection, camera.projectionMatrix);
-    setCameraMoving((prev) => prev === moving ? prev : moving);
+    if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
     if (canvas.matches(":hover")) events.update?.();
