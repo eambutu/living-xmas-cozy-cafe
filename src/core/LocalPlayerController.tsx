@@ -6,13 +6,14 @@ import * as THREE from "three";
 import type { PortalDefinition, Seat, Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldProvider";
-import { doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute, walk, type Floor } from "./floor";
+import {
+  doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute, walk,
+  MAX_FRAME, MAX_STEP, MOVE_SPEED, type Floor,
+} from "./floor";
 import { orderCameraTarget } from "./interactions";
 import { useLookAround } from "./useLookAround";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
 
-const MOVE_SPEED = 4.6;
-const MAX_STEP = 0.075;
 const SEATED_PITCH = -0.46;
 const DIRECTIONS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
 
@@ -194,6 +195,7 @@ export function LocalPlayerController() {
       follow.current = null;
       stopFollowing();
       if (localPlayer.current.seatId) stand();
+      pendingStride.current = 0;
       keys.set(key, performance.now());
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -249,7 +251,7 @@ export function LocalPlayerController() {
     const steering = dx !== 0 || dz !== 0;
     // Routes already consume short, collision-checked segments. Bound catch-up
     // after a stall without slowing ordinary low-frame-rate walks.
-    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, 0.5);
+    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, MAX_FRAME);
     skipMovement.current = false;
     if (!dt) pendingStride.current = 0;
     let nextPosition = player.position;
@@ -504,8 +506,8 @@ export function LocalPlayerController() {
       const keyboardOnly = keys.size && !walkInput.current.x && !walkInput.current.z;
       const elapsed = keyboardOnly ? (performance.now() - Math.min(...keys.values())) / 1000 : dt;
       // Start with one short stride so a tap off a mat stays controllable.
-      // Recover the balance only if the key remains down on the next frame.
-      const budget = Math.min(dt + pendingStride.current, elapsed, 0.5);
+      // dt is already capped. The deferred time belongs to the previous frame.
+      const budget = Math.min(dt + pendingStride.current, elapsed);
       const duration = keyboardOnly && !velocity.lengthSq() ? Math.min(MAX_STEP, budget) : budget;
       pendingStride.current = budget - duration;
       const steps = Math.max(1, Math.ceil(duration / MAX_STEP));
