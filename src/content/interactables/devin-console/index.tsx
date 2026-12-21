@@ -29,7 +29,7 @@ const groups = {
   Fun: ["agents", "ship", "coffee", "cozy", "credits"],
 };
 const pipeline = [
-  ["Issue", "Propose a feature and resolve its dependencies."],
+  ["Issue", "The Tavern Factory screens ideas and selects projects."],
   ["Agent PR", "A cloud agent builds the change and opens a PR."],
   ["CI + Devin Review", "Guardrails check the build, content and WebGL. Devin reviews the code."],
   ["Auto-Merge", "Eligible content PRs merge when checks and approvals pass."],
@@ -195,8 +195,8 @@ function Terminal({ onClose }: InteractableOverlayProps) {
         </div>
       ))}
       <a className="menu-row mt-2 font-bold text-[#1b483b] hover:underline"
-        href={repoUrl} target="_blank" rel="noopener noreferrer">Point your agent at the repo →</a>
-      <p className="menu-note">Pick up a starter prompt at the left workstation.</p>
+        href={repoUrl + "/issues"} target="_blank" rel="noopener noreferrer">Browse GitHub Issues →</a>
+      <p className="menu-note">In chat, suggest ideas with /triage and follow projects with /factory.</p>
     </MenuSheet>
   );
 }

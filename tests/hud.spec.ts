@@ -64,9 +64,8 @@ test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu ac
   await expect(chat).toHaveValue("unsent draft");
 });
 
-test("menu, profile and chime preferences survive a fresh visit", async ({ page, context }) => {
+test("menu, profile and chime preferences survive a fresh visit", async ({ page }) => {
   test.setTimeout(90_000);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const readProfile = () => page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!));
@@ -89,10 +88,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   await page.getByRole("button", { name: "Save" }).click();
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
-  const repo = "https://github.com/eambutu/living-xmas-cozy-cafe";
-  await expect(panel.getByRole("link", { name: /GitHub/ })).toHaveAttribute("href", repo);
-  await panel.getByRole("button", { name: "Copy" }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(repo);
+  await expect(panel.locator("code")).toHaveText(["/", "/triage <idea>", "/factory"]);
   const rooms = panel.getByRole("navigation", { name: "Switch room" });
   await expect(rooms.getByRole("button", { name: "The Hearth & Mug Tavern" })).toHaveAttribute("aria-current", "location");
   await expect(rooms.getByRole("button", { name: "Backroom Arcade" })).toBeVisible();
