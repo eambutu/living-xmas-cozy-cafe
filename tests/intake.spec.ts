@@ -386,12 +386,24 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await expect(dialog).toBeVisible();
   release();
   await expect(dialog.getByRole("status")).toContainText("not queued");
+  await expect(dialog.getByRole("status")).toContainText("/factory mine");
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123]");
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await page.keyboard.press("Escape");
+  await page.evaluate(key => {
+    localStorage.removeItem(key);
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException("Storage full", "QuotaExceededError");
+      write.call(this, name, value);
+    };
+  }, bookmarks);
   await send("/triage " + prompt);
   await confirm.click();
   await expect(dialog.getByRole("status")).toContainText("Queued for AI triage");
+  await expect(dialog.getByRole("status")).toContainText("couldn’t save the bookmark");
+  await expect(dialog.getByRole("status")).not.toContainText("/factory mine");
+  await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await button("Close").click();
   await send("/triage " + prompt);
   await confirm.click();

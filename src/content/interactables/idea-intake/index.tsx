@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   defineInteractable, MenuAction, MenuRule, MenuSheet, submitIdea, useCozySfx, useEmitRoomEvent, useWorld,
-  type Idea, type InteractableOverlayProps, type Receipt,
+  useSubmittedIssues, type Idea, type InteractableOverlayProps, type Receipt,
 } from "@sdk";
 import { position, Terminal } from "./Terminal";
 
@@ -12,6 +12,7 @@ const categories = {
 };
 
 function Confirmation({ result }: { result: Receipt }) {
+  const saved = useSubmittedIssues();
   const draft = result.mode === "prefill";
   return (
     <div role="status">
@@ -20,7 +21,9 @@ function Confirmation({ result }: { result: Receipt }) {
         {draft && "Posting this draft uses your own GitHub account. "}
         {(draft || !result.queued) && "A maintainer may need to add the intake label. "}
         AI triage turns suitable ideas into roadmap tasks with clear steps for a café builder.
-        {!draft && " Check My Tasks with /factory mine in this browser."}
+        {!draft && (saved.includes(result.number)
+          ? " Check My Tasks with /factory mine in this browser."
+          : " This browser couldn’t save the bookmark. Keep the GitHub link below.")}
       </p>
       <a className="menu-action mt-4 block text-center" target="_blank" rel="noopener noreferrer"
         href={draft ? result.fallbackUrl : result.issueUrl}>
