@@ -300,9 +300,25 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
           continue;
         }
         try {
-          const { data, token: nextToken } = await github("issues/" + id, signal, undefined, activeToken);
-          activeToken = nextToken;
-          const item = parseIssue(data)[0] ?? null;
+          let result;
+          try {
+            result = await github("issues/" + id, signal, undefined, activeToken);
+          } catch (error) {
+            const status = (error as { status?: number } | null)?.status;
+            if (activeToken && status === 401) {
+              activeToken = null;
+              if (!consumeLookupBudget(false)) {
+                feedCache.issues.delete(id);
+                settle(null);
+                continue;
+              }
+              result = await github("issues/" + id, signal, undefined, null);
+            } else {
+              throw error;
+            }
+          }
+          activeToken = result.token;
+          const item = parseIssue(result.data)[0] ?? null;
           if (item?.state === "closed") {
             const entry = feedCache.issues.get(id);
             if (entry) entry.until = Date.now() + shippedIssueTtl;
