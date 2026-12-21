@@ -195,6 +195,39 @@ test("the room ignores spoofed dishes, tickets, roles and jumps", async () => {
   }
 });
 
+test("gait and coast reach peers and late joiners, and removing skates clears coast", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const observer = await connect(worker.port, {});
+    sockets.push(observer.socket);
+    const actor = await connect(worker.port, { gait: "fly" });
+    sockets.push(actor.socket);
+    const current = () => latest(observer.frames, actor.id);
+    const move = { type: "move", position: [0, 0, 3], rotationY: 0, walking: true, coasting: true };
+    actor.send(move);
+    await expect.poll(current).toMatchObject({ gait: "walk" });
+    expect(current()?.coasting).toBeUndefined();
+    actor.send({ type: "set_gait", gait: "skate" });
+    await expect.poll(current).toMatchObject({ gait: "skate" });
+    actor.send({ type: "set_gait", gait: "fly" });
+    actor.send(move);
+    await expect.poll(current).toMatchObject({ gait: "skate", coasting: true });
+    const late = await connect(worker.port, {});
+    sockets.push(late.socket);
+    expect(late.welcome.players[actor.id]).toMatchObject({ gait: "skate", coasting: true });
+    actor.send({ type: "set_gait", gait: "walk" });
+    await expect.poll(current).toMatchObject({ gait: "walk" });
+    expect(current()?.coasting).toBeUndefined();
+  } finally {
+    for (const socket of sockets) socket.close();
+    await worker.stop();
+  }
+});
+
 test("a coalesced jump and walk retain the server's continuity boundary", async () => {
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",

@@ -75,6 +75,12 @@ export function useWorld() {
   };
 }
 
+/** Room-local equipment. Walking resumes on room change or reload. */
+export function useGait() {
+  const { selfPlayer, setGait } = useWorldContext();
+  return [selfPlayer.gait ?? "walk", setGait] as const;
+}
+
 export function useSpatialChat(): {
   messages: SpatialChatEntry[];
   sendChat: (text: string) => void;

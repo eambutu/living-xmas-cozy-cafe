@@ -7,9 +7,10 @@ import type { PortalDefinition, Seat, Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldProvider";
 import {
-  doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute, walk,
+  doorwayApproach, followRoute, guestRoute, nearbySeats, portalRoute, seatRoute,
   MAX_FRAME, MAX_STEP, MOVE_SPEED, type Floor,
 } from "./floor";
+import { advanceStride, isSkating } from "./stride";
 import { orderCameraTarget } from "./interactions";
 import { useLookAround } from "./useLookAround";
 import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
@@ -521,21 +522,8 @@ export function LocalPlayerController() {
       const duration = keyboardOnly && !velocity.lengthSq() ? Math.min(MAX_STEP, budget) : budget;
       pendingStride.current = budget - duration;
 
-      const advance = (seconds: number, { x, z } = input) => {
-        const speed = MOVE_SPEED / Math.max(1, Math.hypot(x, z));
-        const moving = x !== 0 || z !== 0;
-        const response = moving ? 18 : 32;
-        const steps = Math.max(1, Math.ceil(seconds / MAX_STEP));
-        const step = seconds / steps;
-        for (let i = 0; i < steps; i++) {
-          velocity.x = THREE.MathUtils.damp(velocity.x, x * speed, response, step);
-          velocity.y = THREE.MathUtils.damp(velocity.y, z * speed, response, step);
-          if (!moving && velocity.lengthSq() < 0.001) {
-            velocity.set(0, 0);
-            break;
-          }
-          nextPosition = walk(nextPosition, velocity.x * step, velocity.y * step, floor);
-        }
+      const advance = (seconds: number, leg = input) => {
+        nextPosition = advanceStride(nextPosition, velocity, leg, seconds, player.gait, floor);
       };
 
       if (usingStick && stick.legs?.length) {
@@ -564,16 +552,19 @@ export function LocalPlayerController() {
       }
     }
 
+    const moved = nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2];
     if (velocity.lengthSq() > 0) {
-      const angle = steering ? Math.atan2(dx, dz) : player.rotationY;
-      const moved = nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2];
+      const skating = isSkating(player.gait, nextPosition, floor);
+      const angle = skating ? Math.atan2(velocity.x, velocity.y) : steering ? Math.atan2(dx, dz) : player.rotationY;
       if (steering && moved) tutorial.complete("move");
       if (moved || angle !== player.rotationY) {
-        moveLocalPlayer(nextPosition, angle);
+        moveLocalPlayer(nextPosition, angle, undefined, skating && !steering ? true : undefined);
         wasWalking.current = true;
       }
-    } else if (!trip && !followingActive && !crossing && wasWalking.current) {
-      if (!player.seatId) moveLocalPlayer(nextPosition, player.rotationY, null);
+    } else if (!trip && !followingActive && !crossing) {
+      // A long stick frame can start a glide and hit a board in one go.
+      pendingStride.current = 0;
+      if (!player.seatId && (moved || wasWalking.current)) moveLocalPlayer(nextPosition, player.rotationY, null);
       wasWalking.current = false;
     }
 

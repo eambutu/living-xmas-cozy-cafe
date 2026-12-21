@@ -18,6 +18,7 @@ import { HearthContext } from "@/sdk/style";
 import type {
   Activity,
   ClientMessage,
+  Gait,
   PlayerState,
   ProfilePatch,
   ServerMessage,
@@ -175,7 +176,8 @@ export interface WorldContextValue {
     startedAt?: number;
     legs?: { x: number; z: number; until: number }[];
   }>;
-  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
+  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => void;
+  setGait: (gait: Gait) => void;
   lookAround: (yaw: number, pitch: number) => void;
   targets: Target[];
   registerRoomProp: (prop: RoomProp) => () => void;
@@ -498,7 +500,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
 
   const {
     player: selfPlayer, current: localPlayer, finishedItem, patchLocal, resetRoom, move: moveLocalPlayer,
-    reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
+    reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround, setGait,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
   const players = useMemo(
@@ -1109,8 +1111,8 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         // A walk uses undefined until its final, unthrottled move sends
         // null. Flush any pending step first so observers see it in order.
         if (emote && localPlayer.current.seatId === undefined) {
-          const { position, rotationY } = localPlayer.current;
-          sendSocket({ type: "move", position, rotationY, walking: true });
+          const { position, rotationY, coasting } = localPlayer.current;
+          sendSocket({ type: "move", position, rotationY, walking: true, coasting });
         }
         sendSocket({ type: "ns_event", namespace, event, payload });
         if (!emote) return;
@@ -1426,6 +1428,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     walkInput,
     localPlayer,
     moveLocalPlayer,
+    setGait,
     lookAround,
     targets,
     registerRoomProp,

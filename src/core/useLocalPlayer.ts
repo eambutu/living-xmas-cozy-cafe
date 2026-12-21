@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientMessage, PlayerState, ProfilePatch, Vec3 } from "../../party/protocol";
+import type { ClientMessage, Gait, PlayerState, ProfilePatch, Vec3 } from "../../party/protocol";
 import { guestName, headLook, LOOK_INTERVAL_MS } from "../../party/protocol";
 import type { Consumable, InteractableDefinition, Seat } from "@/sdk/types";
 import { canStand, restorePosition, type Floor } from "./floor";
@@ -27,6 +27,7 @@ export function useLocalPlayer(
     color: SWEATERS[0],
     hatColor: HATS[0],
     position: spawn,
+    gait: "walk",
     rotationY: 0,
     heldItem: null,
     role: null,
@@ -70,6 +71,8 @@ export function useLocalPlayer(
     patchLocal({
       id: "local-guest",
       walking: false,
+      gait: "walk",
+      coasting: undefined,
       walkEpoch: (current.current.walkEpoch ?? 0) + 1,
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
@@ -103,21 +106,27 @@ export function useLocalPlayer(
     window.location.reload();
   }, []);
 
-  const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false) => {
+  const setGait = useCallback((gait: Gait) => {
+    if ((gait !== "walk" && gait !== "skate") || gait === current.current.gait) return;
+    patchLocal({ gait, coasting: undefined });
+    send({ type: "set_gait", gait });
+  }, [patchLocal, send]);
+
+  const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false, coasting?: boolean) => {
     if (!seatId) lastStanding.current = position;
     const epoch = current.current.walkEpoch ?? 0;
-    patchLocal({ position, rotationY, seatId, activity: null, walking, walkEpoch: walking ? epoch : epoch + 1 });
+    patchLocal({ position, rotationY, seatId, activity: null, walking, coasting, walkEpoch: walking ? epoch : epoch + 1 });
     const now = performance.now();
     // Never throttle a seat claim, release or the final step of a walk.
     if (seatId !== undefined || now - lastMoveSent.current >= 50) {
-      send({ type: "move", position, rotationY, seatId, walking });
+      send({ type: "move", position, rotationY, seatId, walking, coasting });
       lastMoveSent.current = now;
     }
   }, [patchLocal, send]);
 
   // Controller travel and its unthrottled final step share one continuous path.
-  const walk = useCallback((position: Vec3, rotationY: number, seatId?: null) => {
-    move(position, rotationY, seatId, true);
+  const walk = useCallback((position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => {
+    move(position, rotationY, seatId, true, coasting);
   }, [move]);
 
   // Poll from the render loop so the final pose (including a return to
@@ -261,12 +270,12 @@ export function useLocalPlayer(
     const stepping = mat && rotationY === mat.rotationY &&
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
-    send({ type: "join", away: current.current.away, preferredActivity: current.current.preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
+    send({ type: "join", gait: current.current.gait, away: current.current.away, preferredActivity: current.current.preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
     if (seatId || origin !== position) send({ type: "move", position, rotationY, seatId, walking: !!stepping && !seatId });
     const { headYaw = 0, headPitch = 0 } = current.current;
     if (headYaw || headPitch) send({ type: "look", headYaw, headPitch });
     if (order) send({ type: "update_profile", order });
   }, [send]);
 
-  return { player, current, finishedItem, patchLocal, resetRoom, reload, move: walk, lookAround, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
+  return { player, current, finishedItem, patchLocal, resetRoom, reload, move: walk, setGait, lookAround, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
 }

@@ -1155,6 +1155,7 @@ export class CozyRoomServer extends Server<Env> {
           hatColor: sanitizeColor(msg.hatColor, "#b91c1c"),
           position: previous?.position ?? sanitizeVec3(msg.position, [0, 0, 3]),
           walkEpoch: previous ? (previous.walkEpoch ?? 0) + 1 : 0,
+          gait: msg.gait === "skate" ? "skate" : "walk",
           rotationY:
             typeof msg.rotationY === "number" && Number.isFinite(msg.rotationY)
               ? msg.rotationY
@@ -1219,6 +1220,15 @@ export class CozyRoomServer extends Server<Env> {
         break;
       }
 
+      case "set_gait": {
+        const player = this.players.get(sender.id);
+        if (!player || (msg.gait !== "walk" && msg.gait !== "skate") || player.gait === msg.gait) return;
+        player.gait = msg.gait;
+        player.coasting = undefined;
+        this.relayPlayer(sender.id, false);
+        break;
+      }
+
       case "move": {
         const existing = this.players.get(sender.id);
         if (!existing) return;
@@ -1246,6 +1256,7 @@ export class CozyRoomServer extends Server<Env> {
           ? msg.walking && !existing.seatId && msg.seatId == null
           : undefined;
         if (!existing.walking) existing.walkEpoch = (existing.walkEpoch ?? 0) + 1;
+        existing.coasting = existing.walking && existing.gait === "skate" && msg.coasting === true ? true : undefined;
         existing.seatId = msg.seatId ?? null;
         existing.position = this.walk(existing, sanitizeVec3(msg.position, existing.position));
         existing.rotationY = Number.isFinite(msg.rotationY)
