@@ -121,7 +121,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
               event.preventDefault();
               if (name.trim() && name.trim() !== selfPlayer.name) updateProfile({ name: name.trim() });
               setOpenedBy(null);
-              trigger.current?.focus();
+              if (event.currentTarget.querySelector(":focus-visible")) trigger.current?.focus();
             }}
           >
             <input

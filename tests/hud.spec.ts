@@ -64,6 +64,25 @@ test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu ac
   await expect(chat).toHaveValue("unsent draft");
 });
 
+test("pointer dismissal releases Participants focus without stealing Enter while open", async ({ page }) => {
+  await page.goto("/");
+  const guests = page.getByRole("button", { name: /^Participants/ });
+  const panel = page.getByRole("region", { name: "Participants" });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await guests.click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeHidden();
+  await expect(guests).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(guests).not.toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(panel).toBeHidden();
+});
+
 test("menu, profile and chime preferences survive a fresh visit", async ({ page, context }) => {
   test.setTimeout(90_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -90,6 +109,8 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
   await chimes.click();
   await expect(chimes).not.toBeChecked();
   await page.getByRole("button", { name: "Save" }).click();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeFocused();
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   const repo = "https://github.com/eambutu/living-xmas-cozy-cafe";

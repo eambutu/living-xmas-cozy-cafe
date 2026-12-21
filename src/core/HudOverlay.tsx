@@ -17,7 +17,7 @@ import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
-import { PlayerActions, WalkStick } from "./PlayerActions";
+import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
 const repo = "eambutu/living-xmas-cozy-cafe";
@@ -63,14 +63,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
 
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
-    <div
-      ref={panel}
-      className="contents"
-      onClick={(event) => {
-        // Close and room selection restore trigger focus. Keep it only for keyboard activation.
-        if (open && event.detail > 0) trigger.current?.blur();
-      }}
-    >
+    <div ref={panel} className="contents">
       <h1 aria-labelledby="room-title" className={`min-w-11 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
         <button
           ref={trigger}
@@ -234,6 +227,17 @@ function NowPlaying() {
   );
 }
 
+function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
+  if (!event.detail || !(event.target instanceof Element)) return;
+  const focused = document.activeElement;
+  if (!event.target.closest("button") || !(focused instanceof HTMLButtonElement) || !event.currentTarget.contains(focused)) return;
+
+  // Let React commit the menu state before releasing the clicked button or restored trigger.
+  queueMicrotask(() => {
+    if (document.activeElement === focused && !hudMenuOpen()) focused.blur();
+  });
+}
+
 export function HudOverlay() {
   const { selfPlayer } = useWorldContext();
   return selfPlayer.name ? <GuestHud /> : <WelcomeCard />;
@@ -321,7 +325,7 @@ function GuestHud() {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
-      <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
+      <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
         <RoomMenu spinning={spinning} />
         <Participants
           compact={spinning}
@@ -476,50 +480,57 @@ function GuestHud() {
         )}
       </div>
 
-      <div data-hud-controls className={`${styles.controls} row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3`}>
+      <div data-hud-controls onClick={releasePointerFocus} className={`${styles.controls} row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3`}>
         <PlayerActions focusChat={focusChat} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
         <div className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
-          {spatialChat.length > 0 && (
-            <div
-              ref={chatLog}
-              role="log"
-              tabIndex={0}
-              onKeyDown={(event) => {
-                if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
-              }}
-              aria-label="Nearby spatial chat"
-              // Let messages sit beside the 280px picker when there is room,
-              // so they clear the top bar on short landscape phones.
-              className={`chat-focus absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : ""}`}
-            >
-              <span className="hidden font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:block">Nearby · {hearingRadius}m</span>
-              {spatialChat.slice(-12).map((m, i, messages) => {
-                const age = nowTick - m.timestamp;
-                const recent = i >= messages.length - 2 && age < 9000;
-                const action = m.kind === "action";
-                return (
-                  <div
-                    key={m.id}
-                    data-chat-kind={action ? "action" : "chat"}
-                    style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                    className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
-                  >
-                    {action ? (
-                      <>
-                        <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
-                        <ChatText message={m} />
-                      </>
-                    )}
-                  </div>
-                );
-              })}
+          <div
+            // Let messages sit beside the 280px picker when there is room,
+            // so they clear the top bar on short landscape phones.
+            className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
+          >
+            <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:flex">
+              <span>Nearby · {hearingRadius}m</span>
+              <span id="chat-command-tip" className="font-normal text-[#866a52] group-has-[input[aria-controls]]:hidden">Type / for commands</span>
             </div>
-          )}
+            {spatialChat.length > 0 && (
+              <div
+                ref={chatLog}
+                role="log"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
+                }}
+                aria-label="Nearby spatial chat"
+                className="chat-focus flex flex-col gap-1 overflow-hidden group-has-[.chat-focus:focus-within]:overflow-y-auto"
+              >
+                {spatialChat.slice(-12).map((m, i, messages) => {
+                  const age = nowTick - m.timestamp;
+                  const recent = i >= messages.length - 2 && age < 9000;
+                  const action = m.kind === "action";
+                  return (
+                    <div
+                      key={m.id}
+                      data-chat-kind={action ? "action" : "chat"}
+                      style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
+                      className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                    >
+                      {action ? (
+                        <>
+                          <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
+                          <ChatText message={m} />
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           <form
             onSubmit={handleChatSubmit}
             title={`Spatial Chat (within ${hearingRadius}m)`}
@@ -535,18 +546,7 @@ function GuestHud() {
                 Chat
               </span>
             )}
-            {!chatInput ? (
-              <button
-                type="button"
-                key="commands"
-                aria-label="Show chat commands"
-                title="Press / for chat commands"
-                className="chat-focus grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-[#f4dfb6] font-mono font-bold text-[#325545] hover:bg-[#e4c992]"
-                onClick={() => focusChat(true)}
-              >
-                /
-              </button>
-            ) : (
+            {chatInput && (
               <button
                 type="submit"
                 aria-label="Send"

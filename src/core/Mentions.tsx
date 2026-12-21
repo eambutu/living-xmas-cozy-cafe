@@ -155,6 +155,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
         ref={field}
         type="text"
         aria-label="Spatial chat"
+        aria-describedby={active ? undefined : "chat-command-tip"}
         aria-keyshortcuts="Enter /"
         aria-haspopup="listbox"
         aria-autocomplete="list"

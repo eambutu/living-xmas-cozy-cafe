@@ -8,6 +8,31 @@ export const HEARTBEAT_MS = 3_500;
 export const SNAP_INTERVAL_MS = 85;
 export const WAIT_FOR_P2_MS = 4_000;
 export const HOST_TIMEOUT_MS = 4_000;
+export const CHEER_COOLDOWN_MS = 1_000;
+
+export const CHEER_KINDS = ["go", "nice", "whoa", "gg"] as const;
+export type CheerKind = typeof CHEER_KINDS[number];
+
+export const CHEER_LABELS: Record<CheerKind, string> = {
+  go: "Go!",
+  nice: "Nice!",
+  whoa: "Whoa!",
+  gg: "GG!",
+};
+
+export function isCheerKind(value: unknown): value is CheerKind {
+  return typeof value === "string" && (CHEER_KINDS as readonly string[]).includes(value);
+}
+
+export interface CheerEvent {
+  kind: CheerKind;
+  name: string;
+}
+
+export interface RematchEvent {
+  action: "request" | "cancel";
+  name: string;
+}
 
 export type LobbyRole = "p1" | "p2" | "spectator";
 export type LobbyPhase = "idle" | "waiting" | "playing" | "paused" | "over";
@@ -219,7 +244,6 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
 
   const selfName = selfPlayer?.name?.trim() || "Guest";
   const desiredRoleRef = useRef<LobbyRole>("spectator");
-  const lobbyRef = useRef<CabinetLobby>(EMPTY_LOBBY);
   const selfInfoRef = useRef({ id: selfId, name: selfName, connectedIds: undefined as Set<string> | undefined });
   const emitRef = useRef(emit);
   emitRef.current = emit;
@@ -234,7 +258,17 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
     [rawLobby, now, connectedIds, selfId],
   );
 
-  lobbyRef.current = lobby;
+  const lobbyRef = useRef<CabinetLobby>(lobby);
+  const lastRawRef = useRef<CabinetLobby>(rawLobby);
+
+  // Refresh lobbyRef whenever authoritative room state changes, without
+  // clobbering immediate slot events during local renders.
+  if (rawLobby !== lastRawRef.current) {
+    lastRawRef.current = rawLobby;
+    lobbyRef.current = lobby;
+  } else {
+    lobbyRef.current = pruneLobby(lobbyRef.current, now, connectedIds, selfId);
+  }
   selfInfoRef.current = { id: selfId, name: selfName, connectedIds };
 
   const role: LobbyRole = lobby.p1?.id === selfId
@@ -405,7 +439,8 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
   }, [commit]);
 
   const rosterLocked = lobby.phase === "playing" || lobby.phase === "paused";
-  const canJoin = role === "spectator" && (!lobby.p1 || (maxPlayers === 2 && !rosterLocked && !lobby.p2));
+  const canJoin = (role === "spectator" && (!lobby.p1 || (maxPlayers === 2 && !rosterLocked && !lobby.p2))) ||
+    (role === "p2" && !lobby.p1);
 
   return {
     lobby,
