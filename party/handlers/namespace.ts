@@ -145,30 +145,6 @@ export function createNamespaceHandler(): NamespaceHandler {
     beforeValidation(ctx, sender, msg) {
       if (ctx.roomName !== "beach") return "continue";
       if (msg.event === "matchWon" || (msg.event === "bump" && match?.ball)) return "handled";
-      if (msg.event === "jump") {
-        const player = ctx.players.get(sender.id);
-        if (!player || player.seatId || !courtSide(player.position)) return "handled";
-        const now = Date.now();
-        const prev = beachJumps.get(sender.id) ?? -Infinity;
-        if (now - prev >= 750) {
-          beachJumps.set(sender.id, now);
-          beachSpikeWindups.delete(sender.id);
-        }
-      }
-      if (msg.event === "spikeWindup") {
-        if (match?.ball) return "handled";
-        const player = ctx.players.get(sender.id);
-        const now = Date.now();
-        if (!player || !canStartSpikeWindup(
-          player, beachJumps.get(sender.id), beachSpikeWindups.get(sender.id), now,
-        )) return "handled";
-        beachSpikeWindups.set(sender.id, now);
-      }
-      if (msg.event === "bump" && msg.payload && typeof msg.payload === "object" &&
-          (msg.payload as { hit?: unknown }).hit === "spike") {
-        const acceptedAt = beachLastSpikeAt.get(sender.id) ?? -Infinity;
-        if (Date.now() - acceptedAt > 250) return "handled";
-      }
       if (msg.event === "court") {
         const player = ctx.players.get(sender.id);
         if (!player) return "handled";
@@ -184,6 +160,36 @@ export function createNamespaceHandler(): NamespaceHandler {
         }
         updateCourt(ctx, next, sender.id);
         return "handled";
+      }
+      return "continue";
+    },
+    afterSizeCheck(ctx, sender, msg) {
+      if (ctx.roomName !== "beach") return "continue";
+      if (msg.event === "jump") {
+        const player = ctx.players.get(sender.id);
+        if (!player || player.seatId || !courtSide(player.position)) return "drop";
+        const now = Date.now();
+        const prev = beachJumps.get(sender.id) ?? -Infinity;
+        if (now - prev >= 750) {
+          beachJumps.set(sender.id, now);
+          beachSpikeWindups.delete(sender.id);
+        }
+      }
+      if (msg.event === "spikeWindup") {
+        if (match?.ball) return "drop";
+        const at = msg.payload && typeof msg.payload === "object" ? (msg.payload as { at?: unknown }).at : undefined;
+        if (typeof at !== "number" || !Number.isFinite(at)) return "drop";
+        const player = ctx.players.get(sender.id);
+        const now = Date.now();
+        if (!player || !canStartSpikeWindup(
+          player, beachJumps.get(sender.id), beachSpikeWindups.get(sender.id), now,
+        )) return "drop";
+        beachSpikeWindups.set(sender.id, now);
+      }
+      if (msg.event === "bump" && msg.payload && typeof msg.payload === "object" &&
+          (msg.payload as { hit?: unknown }).hit === "spike") {
+        const acceptedAt = beachLastSpikeAt.get(sender.id) ?? -Infinity;
+        if (Date.now() - acceptedAt > 250) return "drop";
       }
       return "continue";
     },
@@ -236,10 +242,12 @@ export function createNamespaceHandler(): NamespaceHandler {
 
   registerNamespaceStateHook({
     namespace: "beach",
-    beforeRateLimit(ctx, sender, msg) {
-      if (ctx.roomName !== "beach") return "continue";
-      if (msg.key === "match") return "handled";
+    beforeRateLimit(ctx, _sender, msg) {
+      return ctx.roomName === "beach" && msg.key === "match" ? "handled" : "continue";
+    },
+    beforePersist(ctx, sender, msg) {
       if (
+        ctx.roomName === "beach" &&
         msg.key === "volleyball" &&
         msg.value && typeof msg.value === "object" && (msg.value as { hit?: unknown }).hit === "spike"
       ) {
@@ -250,6 +258,7 @@ export function createNamespaceHandler(): NamespaceHandler {
         if (
           match?.ball ||
           !player ||
+          !isVolleyBall(msg.value) ||
           !validateServerSpike({
             player,
             prevBall,
@@ -267,12 +276,10 @@ export function createNamespaceHandler(): NamespaceHandler {
             value: existingBall,
             senderId: sender.id,
           });
-          return "handled";
+          return { allow: false };
         }
-        beachSpikeWindups.delete(sender.id);
-        beachLastSpikeAt.set(sender.id, now);
       }
-      return "continue";
+      return { allow: true };
     },
   });
 
@@ -473,7 +480,12 @@ export function createNamespaceHandler(): NamespaceHandler {
       }
       bucket[msg.key] = value;
       if (ctx.roomName === "beach" && msg.namespace === "beach" && msg.key === "volleyball") {
-        beachBallUpdatedAt = Date.now();
+        const now = Date.now();
+        beachBallUpdatedAt = now;
+        if (value && typeof value === "object" && (value as { hit?: unknown }).hit === "spike") {
+          beachSpikeWindups.delete(sender.id);
+          beachLastSpikeAt.set(sender.id, now);
+        }
       }
       ctx.broadcast({
         type: "ns_state_updated",
