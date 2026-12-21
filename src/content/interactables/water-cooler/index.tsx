@@ -16,6 +16,10 @@ const angle = 0.35;
 const position: Vec3 = [7.07, 0, -5.73];
 const interactionRadius = 1.65;
 
+function atCooler([x, y, z]: Vec3) {
+  return Math.hypot(x - position[0], y - position[1], z - position[2]) <= interactionRadius;
+}
+
 function drink(name: string, color: string, x: number) {
   const Component = memo(function Cup({ remaining }: { remaining: number }) {
     return (
@@ -66,9 +70,7 @@ function Pour({ slug, tap }: { slug: string; tap: typeof drinks[number] }) {
   useRoomEvent(slug, "pour", (name, { senderId }) => {
     if (name !== tap.name || start.current !== null) return;
     const from = players[senderId]?.position;
-    if (!from) return;
-    const distance = Math.hypot(from[0] - position[0], from[1] - position[1], from[2] - position[2]);
-    if (distance <= interactionRadius) start.current = performance.now();
+    if (from && atCooler(from)) start.current = performance.now();
   });
   useFrame(() => {
     if (start.current === null) return;
@@ -92,10 +94,11 @@ function Pour({ slug, tap }: { slug: string; tap: typeof drinks[number] }) {
 }
 
 function CoolerMenu({ slug, onClose }: InteractableOverlayProps) {
-  const { selfPlayer: { heldItem, order }, updateProfile } = useWorld();
+  const { selfPlayer: { heldItem, order, position }, updateProfile } = useWorld();
   const emit = useEmitRoomEvent(slug);
   const { playSoftChime } = useCozySfx();
-  const busy = order ? "Finish your order first." : heldItem ? "Free your paws first." : null;
+  const busy = !atCooler(position) ? "Walk up to the cooler beside the east bench." :
+    order ? "Finish your order first." : heldItem ? "Free your paws first." : null;
 
   function pour(name: string) {
     if (busy) return;

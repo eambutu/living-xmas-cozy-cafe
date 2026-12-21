@@ -18,6 +18,15 @@ async function visit(page: Page, name: string, x: number, z: number) {
   await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("interactable:water-cooler"));
 }
 
+test("a cooler preview cannot serve drinks from beach spawn", async ({ page }) => {
+  await page.routeWebSocket("**/parties/**", socket => socket.close());
+  await page.goto("/?open=water-cooler");
+  const menu = page.getByRole("dialog", { name: "Water Cooler" });
+  await expect(menu.getByRole("status")).toContainText("Walk up to the cooler");
+  await expect(menu.getByRole("button", { name: "Pour Ice water" })).toBeDisabled();
+  await expect(menu.getByRole("button", { name: "Pour Lemonade" })).toBeDisabled();
+});
+
 test("the cooler serves ice water offline without replacing a partly finished drink", async ({ page }) => {
   await page.routeWebSocket("**/parties/**", socket => socket.close());
   await visit(page, "Pip", 8.35, -4.77);
