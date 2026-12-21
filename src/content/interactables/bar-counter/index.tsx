@@ -60,12 +60,23 @@ function atWorkstation({ position: [x, , z] }: PlayerState) {
   return x > position[0] - 3 && z < position[2] - 0.75;
 }
 
+const pendingSelfServed = new Map<string, { item: string; direct: boolean }>();
+
 function BarCounterMesh() {
   const { selfPlayer, selfId, updateProfile, connected } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
+  const stats = usePersistentState(NAMESPACE, "stats", { totalServed: 0 });
   const recipe = ticketFor(selfPlayer)?.recipe;
   const baristaId = barista?.id;
   const order = selfPlayer.order;
+
+  useEffect(() => {
+    if (!connected || pendingSelfServed.size === 0) return;
+    if (order && (order.phase === "preparing" || order.phase === "ready") && pendingSelfServed.has(order.id)) {
+      pendingSelfServed.delete(order.id);
+      void stats.save(({ totalServed }) => ({ totalServed: totalServed + 1 }));
+    }
+  }, [connected, order, stats]);
 
   useEffect(() => {
     if (!onDuty && selfPlayer.role === "bartender") updateProfile({ role: null });
@@ -121,7 +132,7 @@ function BarCounterMesh() {
 }
 
 function BarCounterOverlay({ section, stationId, onClose, setWorking }: InteractableOverlayProps) {
-  const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder } = useWorld();
+  const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder, connected } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
   const station = section === "machine" ? "Espresso machine" : section === "cupboard" ? "Pastry cupboard" : null;
   const [showFood, setShowFood] = useState(section === "cupboard");
@@ -138,9 +149,18 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
   function placeOrder(item: Recipe) {
     if (order || heldItem) return;
     const queued = !station && barista && !onDuty;
+    const id = Date.now().toString(36) + "-" + selfId.slice(0, 8);
+    if (!queued) {
+      pendingSelfServed.clear();
+      if (connected) {
+        pendingSelfServed.set(id, { item: item.name, direct: !!station });
+      } else {
+        countServing();
+      }
+    }
     updateProfile({
       order: {
-        id: Date.now().toString(36) + "-" + selfId.slice(0, 8),
+        id,
         source: NAMESPACE,
         direct: !!station,
         stationId,
@@ -148,7 +168,6 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
         phase: queued ? "queued" : "preparing",
       },
     });
-    if (!queued) countServing();
     onClose();
   }
 

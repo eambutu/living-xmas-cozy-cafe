@@ -1,4 +1,5 @@
 import type { Connection, WSMessage } from "partyserver";
+import type { KillSwitchEnv } from "./kill-switch";
 import type { ClientMessage, ServerMessage } from "./protocol";
 import { PLAYER_RELAY_INTERVAL_MS, PROP_COOLDOWN_MS } from "./protocol/common";
 import type { PlayerState } from "./protocol/presence";
@@ -41,6 +42,7 @@ export interface RoomContext {
   syncAlarms: () => void;
   scheduleAlarm: (atMs: number) => Promise<void>;
   storage: DurableObjectStorage;
+  killSwitch?: KillSwitchEnv;
   notifyWorldClosed: (token: string, switching: boolean) => void;
 }
 

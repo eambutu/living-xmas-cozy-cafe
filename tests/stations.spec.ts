@@ -1,6 +1,17 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ClientMessage, Order, PlayerState, Vec3 } from "../party/protocol";
-import { beginHandoff, initialSettings, leaveOrder, prepTime, transfer, traySlots } from "../party/servings";
+import {
+  COUNTER_CLOSED_CODE,
+  COUNTER_CLOSED_KEY,
+  COUNTER_CLOSED_MESSAGE,
+  beginHandoff,
+  initialSettings,
+  leaveOrder,
+  prepTime,
+  sharedCounter,
+  transfer,
+  traySlots,
+} from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, haloOpacity, observeWorld, project, watchRender, openRooms } from "./world";
 
@@ -22,6 +33,7 @@ function recordMoves(moves: Move[], orders?: Order[]) {
       if (message.type !== "update_profile" || !message.order) return;
       const { order } = message;
       orders?.push(order);
+      socket.send(JSON.stringify({ type: "player_updated", player: { ...player, order } }));
       if (order.direct) {
         setTimeout(() => socket.send(JSON.stringify({
           type: "player_updated", player: { ...player, heldItem: order.item, order: null },
@@ -546,5 +558,56 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toHaveCount(0);
+});
+
+test("ordering from a stale menu when the room closed the counter shows closed instead of preparing", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  const maple: PlayerState = {
+    id: "maple", name: "Maple", color: "#387779", hatColor: "#97435a",
+    position: [3.43, 0, -4.99], rotationY: 0, heldItem: null, role: null, joinedAt: 0,
+  };
+  await page.route("**/api/kill-switch", (route) => route.fulfill({ json: { disabled: [] } }));
+  await visit(page, maple.position, (socket) => {
+    socket.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as ClientMessage;
+      if (message.type === "join") {
+        socket.send(JSON.stringify({
+          type: "welcome",
+          selfId: maple.id,
+          players: { maple },
+          roomState: { [sharedCounter]: { bartender: null, [COUNTER_CLOSED_KEY]: false } },
+          recentChat: [],
+          settings: initialSettings(),
+        }));
+      } else if (message.type === "update_profile" && message.order) {
+        socket.send(JSON.stringify({
+          type: "ns_state_updated",
+          namespace: sharedCounter,
+          key: COUNTER_CLOSED_KEY,
+          value: true,
+          senderId: "server",
+        }));
+        socket.send(JSON.stringify({
+          type: "error",
+          code: COUNTER_CLOSED_CODE,
+          message: COUNTER_CLOSED_MESSAGE,
+        }));
+        socket.send(JSON.stringify({
+          type: "player_updated",
+          player: maple,
+        }));
+      }
+    });
+  });
+
+  const menu = page.getByRole("dialog", { name: "Winter menu" });
+  await page.keyboard.press("b");
+  await menu.getByRole("button", { name: "Hot Cocoa" }).click();
+
+  await expect(page.getByRole("status")).toContainText(COUNTER_CLOSED_MESSAGE);
+  await page.keyboard.press("b");
+  await expect(menu).not.toContainText("Preparing…");
+  await expect(menu).not.toContainText("With the barista");
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toHaveCount(0);
 });

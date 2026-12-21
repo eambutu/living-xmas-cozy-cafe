@@ -15,6 +15,7 @@ import {
   type WelcomeDraft,
 } from "./dispatch";
 import { createRoomDispatcher } from "./handlers";
+import type { KillSwitchEnv } from "./kill-switch";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
@@ -28,7 +29,7 @@ export { WorldServer };
 
 const MAX_ROOM_FRAME_BYTES = 16 * 1024;
 
-export interface Env {
+export interface Env extends KillSwitchEnv {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
   WorldServer: DurableObjectNamespace<WorldServer>;
   CONNECTION_TIMEOUT_MS?: string;
@@ -77,6 +78,7 @@ export class CozyRoomServer extends Server<Env> {
         syncAlarms: () => this.syncAlarms(),
         scheduleAlarm: (atMs) => this.ctx.storage.setAlarm(atMs),
         storage: this.ctx.storage,
+        killSwitch: this.env,
         notifyWorldClosed: (token, switching) => {
           void getServerByName(this.env.WorldServer, "lobby").then((world) =>
             world.roomClosed(token, switching),
