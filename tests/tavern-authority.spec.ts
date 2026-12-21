@@ -493,7 +493,7 @@ test("a closed counter rejects new orders across the room until it reopens, whil
     port: 0,
     persist: false,
     logLevel: "error",
-    vars: { KILL_SWITCH_URL: killSwitchUrl, KILL_SWITCH_TTL_MS: "0" },
+    vars: { KILL_SWITCH_URL: killSwitchUrl },
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
   const sockets: WebSocket[] = [];

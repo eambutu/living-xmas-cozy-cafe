@@ -206,7 +206,7 @@ export function createPresenceHandler(deps: {
             const sanitized = sanitizeOrder(msg.order);
             const placingBarOrder = !existing.order && sanitized?.source === sharedCounter;
             const counterClosed = placingBarOrder
-              ? await servings.syncCounterClosed(ctx)
+              ? await servings.syncCounterClosed(ctx, true)
               : servings.isCounterClosed();
             const current = ctx.players.get(sender.id);
             if (!current) return;
