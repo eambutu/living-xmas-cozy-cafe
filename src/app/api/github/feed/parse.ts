@@ -152,6 +152,7 @@ const groups = new Map<string, RoadmapItem["area"]>([
 ]);
 
 const advertising = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
+const requesterSpam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
 
 // Check the full visitor text before shortening it for the GitHub title.
 export function unsafeVisitorText(text: string) {
@@ -164,16 +165,18 @@ export function unsafeVisitorText(text: string) {
 // Issue bodies are editable. Only display the bounded, plain-text fields from the intake block.
 function requesterLine(body: unknown) {
   if (typeof body !== "string" || !body.startsWith("## Visitor Prompt (Untrusted Input — Triage Only)")) return;
-  const visible = body.replace(/<!--[\s\S]*?-->/g, "");
-  const match = visible.match(/^\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: ([^\r\n]{1,150})\r?\nVisitor: ([^\r\n]{1,24})\r?\nIdea: /m);
+  const match = body.match(
+    /^## Visitor Prompt \(Untrusted Input — Triage Only\)\r?\n(?:[^\r\n]+\r?\n){0,3}\r?\n\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: ([^\r\n]{1,150})\r?\nVisitor: ([^\r\n]{1,24})\r?\nIdea: /
+  );
   if (!match) return;
   const fields = match[1].split(" · ");
   const id = fields.pop();
   const [name, room, contact] = fields;
+  const folded = fold(match[1].replace(/\p{Cf}/gu, "")).replace(/[^\p{L}\p{N}]+/gu, " ");
   if (!id || !/^[a-f0-9]{8}$/.test(id) || fields.length > 3 || name !== match[2] ||
       !/^[\p{L}\p{M}\p{N} .’'-]+$/u.test(name) || !room || !publicRoom.test(room) ||
       (contact !== undefined && (!contact.startsWith("GitHub ") || !publicHandle.test(contact.slice(7)))) ||
-      unsafeVisitorText(match[1])) return;
+      unsafeVisitorText(match[1]) || requesterSpam.test(folded)) return;
   return match[1];
 }
 
