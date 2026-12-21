@@ -297,6 +297,7 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z: z.writestr('visual-satisfactio
           { ...run, id: 10, created_at: ago(30) },
           { ...run, id: 11, created_at: ago(150) },
           { ...run, id: 12, created_at: ago(20) },
+          { ...run, id: 13, created_at: ago(10), repository: { id: 1 }, head_repository: { id: 2 } },
         ],
       };
     }
@@ -306,6 +307,7 @@ with zipfile.ZipFile(sys.stdout.buffer,'w') as z: z.writestr('visual-satisfactio
           { name: "visual-satisfaction-report", id: 101, workflow_run: { id: 10 }, size_in_bytes: 512 },
           { name: "visual-satisfaction-report", id: 102, workflow_run: { id: 11 }, size_in_bytes: 512 },
           { name: "visual-satisfaction-report", id: 103, workflow_run: { id: 12 }, size_in_bytes: 512 },
+          { name: "visual-satisfaction-report", id: 104, workflow_run: { id: 13 }, size_in_bytes: 512 },
         ],
       };
     }

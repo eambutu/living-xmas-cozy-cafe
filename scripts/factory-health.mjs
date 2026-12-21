@@ -12,6 +12,8 @@ const age = (end, start) => (Date.parse(end) - Date.parse(start)) / 60000;
 const gate = (run) => run.jobs?.find((job) => job.name === "build-and-smoke");
 const green = (run) => (gate(run)?.conclusion ?? run.conclusion) === "success";
 const mainPush = (run) => run.event === "push" && run.head_branch === "main";
+const isForkRun = (run) =>
+  Boolean(run.head_repository?.id && run.repository?.id && run.head_repository.id !== run.repository.id);
 const oldOpen = (pr, now) => pr.state === "open" && now - Date.parse(pr.created_at) > hour;
 
 function greenForPull(pr, pulls) {
@@ -354,7 +356,8 @@ export async function collect(api, now, cache, budget) {
           if (!artifacts.has(id)) artifacts.set(id, new Map());
           artifacts.get(id).set(a.id, a);
         } else if (a.name === "visual-satisfaction-report") {
-          if (!visualArtifacts.has(id)) visualArtifacts.set(id, a);
+          const run = byId.get(id);
+          if (run && !isForkRun(run) && !visualArtifacts.has(id)) visualArtifacts.set(id, a);
         }
       }
       if (page.some((a) => Date.parse(a.created_at) < cutoff)) break;
