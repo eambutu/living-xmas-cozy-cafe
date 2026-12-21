@@ -252,6 +252,7 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await expect(dialog).toContainText(long);
   await expect(dialog).toContainText("Visitor: Guest · Category: cozy");
   await expect(dialog).toContainText("Public GitHub");
+  await expect(dialog).toContainText("Basement World Feed");
   await button("Cancel").click();
   expect(requests).toEqual([]);
   await send("/triageLater");
@@ -343,6 +344,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await expect(preview).toContainText("Visitor: Guest · Category: cozy");
     await expect(preview).toContainText(prompt);
     await expect(preview).toContainText("Public GitHub");
+    await expect(preview).toContainText("Basement World Feed");
     await expect(preview).not.toContainText("Yuzu");
     await preview.getByRole("button", { name: "Cancel" }).click();
     await expect(preview).toBeHidden();

@@ -83,8 +83,9 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
               <MenuRule>Public GitHub preview</MenuRule>
               <p>Visitor: Guest · Category: {category}</p>
               <blockquote className="my-3 rounded bg-[#fffaf0] p-3 wrap-anywhere">{preview}</blockquote>
-              <p>GitHub will show a snippet in the title and your full idea below it, without your café name or ID.
-                Leave out personal details. Posting a prefilled draft uses your GitHub account.</p>
+              <p>GitHub shows your full idea without your café name or ID. The title includes a snippet
+                that may appear on the Basement World Feed. Leave out personal details.
+                Posting a prefilled draft uses your GitHub account.</p>
               {error && <p role="alert" className="mt-2 text-[#912f27]">{error}</p>}
               <MenuAction onClick={submit} disabled={sending} className="mt-3 w-full">
                 {sending ? "Sending…" : "Confirm and send"}
