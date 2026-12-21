@@ -36,7 +36,9 @@ export function Screenshot({ image, uploaded, sending, preparing, setPreparing, 
   useEffect(() => {
     if (!enabled || sending || preparing || image) return;
     function paste(event: ClipboardEvent) {
-      const file = event.clipboardData?.files[0];
+      const data = event.clipboardData;
+      if (!data || data.getData("text/plain")) return;
+      const file = Array.from(data.files).find(file => ["image/png", "image/jpeg", "image/webp"].includes(file.type));
       if (!file) return;
       event.preventDefault();
       void attach(file);

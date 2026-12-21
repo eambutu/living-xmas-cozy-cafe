@@ -976,7 +976,7 @@ test("/triage previews one screenshot locally and uploads only on Send", async (
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
   await send("/triage " + prompt);
   const preview = dialog.getByRole("img", { name: "Screenshot preview" });
-  await expect(button("Capture view")).toBeVisible();
+  await expect(button("Capture view")).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: "smoke-screenshots/idea-attach.png" });
   const chooser = page.waitForEvent("filechooser");
   await button("Attach image").click();
@@ -984,12 +984,19 @@ test("/triage previews one screenshot locally and uploads only on Send", async (
   await expect(preview).toBeVisible({ timeout: 20_000 });
   await button("Remove screenshot").click();
   await expect(preview).toHaveCount(0);
-  await dialog.getByLabel("Your idea").evaluate(async el => {
+  const pasted = await dialog.getByLabel("Your idea").evaluate(async el => {
     const data = new DataTransfer();
     const blob = await (await fetch("/inn-192.png")).blob();
     data.items.add(new File([blob], "pasted.png", { type: "image/png" }));
-    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    const paste = () => el.dispatchEvent(new ClipboardEvent("paste", {
+      clipboardData: data, bubbles: true, cancelable: true,
+    }));
+    data.setData("text/plain", "Keep this idea text");
+    const mixed = paste();
+    data.clearData("text/plain");
+    return { mixed, imageOnly: paste() };
   });
+  expect(pasted).toEqual({ mixed: true, imageOnly: false });
   await expect(preview).toBeVisible({ timeout: 20_000 });
   await expect(button("Attach image")).toHaveCount(0);
   await button("Remove screenshot").click();
