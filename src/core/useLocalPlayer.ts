@@ -65,35 +65,36 @@ export function useLocalPlayer(
     lastLookSent.current = 0;
     approach.current = null;
     const seat = snapshot?.seatId && saved?.floor.seats.find(({ id }) => id === snapshot.seatId);
+    const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
     patchLocal({
       id: "local-guest",
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
       seatId: seat ? seat.id : null,
-      activity: null,
+      activity: seat && !heldItem ? snapshot?.activity ?? null : null,
       headYaw: 0,
       headPitch: 0,
       role: snapshot?.role ?? null,
       order: null,
     });
     if (snapshot) {
-      const { name, color, hatColor, heldItem, portionsLeft } = snapshot;
+      const { name, color, hatColor, portionsLeft } = snapshot;
       patchLocal({
         name, color, hatColor,
         avatarId: snapshot.avatarId ?? current.current.avatarId,
         outfit: snapshot.outfit ?? current.current.outfit,
-        heldItem: portionsLeft === 0 ? null : heldItem,
+        heldItem: heldItem ?? null,
         portionsLeft: portionsLeft || undefined,
       });
     }
   }, [patchLocal]);
 
   const reload = useCallback((roomSlug: string) => {
-    const { name, avatarId, outfit, color, hatColor, rotationY, seatId, heldItem, portionsLeft, role } = current.current;
+    const { name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role } = current.current;
     // Reclaim the cushion on join, with the approach as a safe fallback if
     // it disappeared or somebody else took it during the reload.
     saveReloadSnapshot({
-      roomSlug, name, avatarId, outfit, color, hatColor, rotationY, seatId, heldItem, portionsLeft, role,
+      roomSlug, name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role,
       position: lastStanding.current,
     });
     window.location.reload();

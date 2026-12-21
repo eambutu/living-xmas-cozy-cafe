@@ -1,6 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import { resolveMentions } from "../party/mentions";
+import {
+  CONNECTION_TIMEOUT_CODE,
+  HEARTBEAT_INTERVAL_MS,
+  type ClientMessage,
+  type ServerMessage,
+  type WorldEvent,
+  type WorldTicket,
+} from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
@@ -51,10 +60,16 @@ test("autocomplete preserves handles and exact names with overlapping suggestion
   await chat.fill("@Jun @Map");
   await page.getByRole("option", { name: "@Maple", exact: true }).click();
   await expect(chat).toHaveValue("@Jun  @Maple ");
+  await chat.fill("@Map");
+  await expect(page.getByRole("option")).toHaveText("@Maple");
+  await chat.press("Enter");
+  await expect(chat).toHaveValue("@Maple ");
+  await expect(chat).toBeFocused();
   await chat.fill("@jUn");
   await expect(page.getByRole("option").first()).toHaveText("@Jun");
   await chat.press("Enter");
   await expect(chat).toHaveValue("");
+  await expect(chat).not.toBeFocused();
 });
 
 async function visit(page: Page, port: number, name: string, avatarId: string, seatId: string) {
@@ -177,4 +192,183 @@ test("a seated guest goes away, receives a tap and mention, then returns", async
     await jun.close();
     await worker.stop();
   }
+});
+
+test("server evicts silent ghost sockets via alarm while keeping away guests who send heartbeats", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    vars: { CONNECTION_TIMEOUT_MS: "1200" },
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const base = `ws://127.0.0.1:${worker.port}`;
+  const openSockets: WebSocket[] = [];
+  const timers: ReturnType<typeof setInterval>[] = [];
+
+  async function joinGuest(name: string, away: boolean, keepAlive: boolean) {
+    const room = new WebSocket(`${base}/parties/cozy-room-server/tavern`);
+    const world = new WebSocket(`${base}/parties/world-server/lobby`);
+    openSockets.push(room, world);
+    const roomMessages: ServerMessage[] = [];
+    const worldEvents: WorldEvent[] = [];
+    let selfId = "";
+    let worldId = "";
+    let closeCode: number | null = null;
+    room.addEventListener("close", (event) => {
+      closeCode = event.code;
+    });
+    const ready = new Promise<void>((resolve) => {
+      let ticket: WorldTicket | null = null;
+      let worldOpen = false;
+      const sendTicket = () => {
+        if (ticket && worldOpen) world.send(JSON.stringify(ticket));
+      };
+      world.addEventListener("open", () => {
+        worldOpen = true;
+        sendTicket();
+      });
+      world.addEventListener("message", (event) => {
+        const msg = JSON.parse(String(event.data)) as WorldEvent;
+        worldEvents.push(msg);
+        if (msg.type === "directory") {
+          worldId = msg.selfId;
+          resolve();
+        }
+      });
+      room.addEventListener("message", (event) => {
+        const msg = JSON.parse(String(event.data)) as ServerMessage;
+        roomMessages.push(msg);
+        if (msg.type === "welcome") selfId = msg.selfId;
+        if (msg.type === "presence") {
+          ticket = msg;
+          sendTicket();
+        }
+      });
+    });
+    await once(room, "open");
+    room.send(JSON.stringify({
+      type: "join", name, color: "#387779", hatColor: "#97435a", avatarId: "honey-bear", away,
+    } satisfies ClientMessage));
+    await ready;
+    if (keepAlive) {
+      timers.push(setInterval(() => {
+        if (room.readyState === WebSocket.OPEN) {
+          room.send(JSON.stringify({ type: "ping" } satisfies ClientMessage));
+        }
+      }, 400));
+    }
+    return {
+      room, world, roomMessages, worldEvents,
+      selfId, worldId,
+      get closeCode() { return closeCode; },
+    };
+  }
+
+  try {
+    const observer = await joinGuest("Observer", false, true);
+    const awayGuest = await joinGuest("Away Bear", true, true);
+    const ghost = await joinGuest("Ghost Bear", false, false);
+
+    // Silent ghost is evicted after CONNECTION_TIMEOUT_MS, closing its socket
+    // and removing it from both the room and the global WorldServer directory.
+    await expect.poll(
+      () => observer.roomMessages.some((m) => m.type === "player_left" && m.id === ghost.selfId),
+      { timeout: 10_000 },
+    ).toBe(true);
+    await expect.poll(() => ghost.closeCode, { timeout: 5_000 }).toBe(CONNECTION_TIMEOUT_CODE);
+    await expect.poll(
+      () => observer.worldEvents.some((e) => e.type === "left" && e.id === ghost.worldId),
+      { timeout: 5_000 },
+    ).toBe(true);
+
+    // Wait past another full timeout cycle: the away guest sending heartbeats stays present and away.
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(awayGuest.room.readyState).toBe(WebSocket.OPEN);
+    expect(observer.roomMessages.some((m) => m.type === "player_left" && m.id === awayGuest.selfId)).toBe(false);
+
+    // A fresh arrival confirms the room snapshot has only live guests and preserves away state.
+    const newcomer = new WebSocket(`${base}/parties/cozy-room-server/tavern`);
+    openSockets.push(newcomer);
+    const welcome = await new Promise<Extract<ServerMessage, { type: "welcome" }>>((resolve) => {
+      newcomer.addEventListener("message", (event) => {
+        const msg = JSON.parse(String(event.data)) as ServerMessage;
+        if (msg.type === "welcome") resolve(msg);
+      });
+    });
+    expect(welcome.players[ghost.selfId]).toBeUndefined();
+    expect(welcome.players[awayGuest.selfId]?.away).toBe(true);
+    expect(welcome.players[observer.selfId]).toBeDefined();
+  } finally {
+    for (const timer of timers) clearInterval(timer);
+    for (const sock of openSockets) sock.close();
+    await worker.stop();
+  }
+});
+
+test("client sends periodic heartbeats, closes sockets on pagehide, and reconnects on bfcache pageshow", async ({ page }) => {
+  await page.clock.install();
+  await observeWorld(page);
+  const roomSent: ClientMessage[] = [];
+  const roomClosed: number[] = [];
+  const worldClosed: number[] = [];
+  let roomConnections = 0;
+
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    roomConnections += 1;
+    const id = `me-${roomConnections}`;
+    socket.send(JSON.stringify({
+      type: "welcome", selfId: id, players: {}, recentChat: [], roomState: {},
+    } satisfies ServerMessage));
+    socket.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as ClientMessage;
+      roomSent.push(msg);
+      if (msg.type === "join") {
+        socket.send(JSON.stringify({
+          type: "presence", roomSlug: "tavern", playerId: id,
+          token: "00000000-0000-4000-8000-00000000000" + roomConnections,
+        } satisfies ServerMessage));
+      }
+    });
+    socket.onClose((code) => {
+      roomClosed.push(code);
+    });
+  });
+
+  await page.routeWebSocket("**/parties/world-server/**", (socket) => {
+    socket.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === "presence") {
+        socket.send(JSON.stringify({ type: "directory", selfId: "w-1", guests: [] } satisfies WorldEvent));
+      }
+    });
+    socket.onClose((code) => {
+      worldClosed.push(code);
+    });
+  });
+
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect.poll(() => roomSent.some((m) => m.type === "join")).toBe(true);
+  await page.waitForFunction(() => !!window.cafeScene);
+  // The scene observer sees submitted draws. Read one pixel to wait for
+  // SwiftShader to finish them before timing the socket lifecycle.
+  await page.getByTestId("world-canvas").locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const gl = canvas.getContext("webgl2");
+    if (!gl || gl.isContextLost()) throw new Error("World WebGL context unavailable");
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  });
+
+  const pingsBefore = roomSent.filter((m) => m.type === "ping").length;
+  await page.clock.fastForward(HEARTBEAT_INTERVAL_MS);
+  await expect.poll(() => roomSent.filter((m) => m.type === "ping").length).toBeGreaterThan(pingsBefore);
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  });
+  await expect.poll(() => roomClosed).toEqual([1000]);
+  await expect.poll(() => worldClosed).toEqual([1000]);
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await expect.poll(() => roomConnections).toBe(2);
+  await expect.poll(() => roomSent.filter((m) => m.type === "join").length).toBe(2);
 });

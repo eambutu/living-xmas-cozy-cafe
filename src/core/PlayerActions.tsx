@@ -3,14 +3,26 @@
 import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import { useWorldContext } from "./WorldProvider";
 
+const STICK_DEAD_ZONE = 8;
+const STICK_MAX_TRAVEL = 36;
+const STICK_KNOB_TRAVEL = 30;
+
 export function WalkStick() {
   const { walkInput, autoWalk, cancelTransition } = useWorldContext();
+  const anchor = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
+  const origin = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const reset = () => {
+      origin.current = null;
       walkInput.current = { x: 0, z: 0 };
       if (knob.current) knob.current.style.transform = "";
+      if (ring.current) {
+        ring.current.style.transform = "";
+        delete ring.current.dataset.active;
+      }
     };
     window.addEventListener("blur", reset);
     return () => {
@@ -20,44 +32,68 @@ export function WalkStick() {
   }, [walkInput]);
 
   function drag(e: PointerEvent<HTMLDivElement>) {
-    const pad = e.currentTarget;
-    if (!pad.hasPointerCapture(e.pointerId) || !knob.current) return;
-    const box = pad.getBoundingClientRect();
-    const dx = e.clientX - box.left - box.width / 2;
-    const dz = e.clientY - box.top - box.height / 2;
+    const zone = e.currentTarget;
+    if (!zone.hasPointerCapture(e.pointerId) || !knob.current || !origin.current) return;
+    const dx = e.clientX - origin.current.x;
+    const dz = e.clientY - origin.current.y;
     const length = Math.hypot(dx, dz);
-    const scale = length > 4 ? 1 / Math.max(length, 23) : 0;
-    const x = dx * scale;
-    const z = dz * scale;
-    if (scale) {
+    const magnitude = length <= STICK_DEAD_ZONE
+      ? 0
+      : Math.min(1, (length - STICK_DEAD_ZONE) / (STICK_MAX_TRAVEL - STICK_DEAD_ZONE));
+    const x = magnitude ? (dx / length) * magnitude : 0;
+    const z = magnitude ? (dz / length) * magnitude : 0;
+    if (magnitude) {
       cancelTransition(true);
       autoWalk.current = null;
     }
     walkInput.current = { x, z };
-    knob.current.style.transform = `translate(${x * 20}px, ${z * 20}px)`;
+    knob.current.style.transform = magnitude
+      ? `translate(${x * STICK_KNOB_TRAVEL}px, ${z * STICK_KNOB_TRAVEL}px)`
+      : "";
   }
 
   return (
     <div
-      aria-label="Drag to walk"
-      role="group"
-      className="pointer-events-auto col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 grid size-[70px] touch-none place-items-center rounded-full border border-[#fff3db]/55 bg-[#39201a]/45 shadow-md select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:grid"
-      onPointerDown={(e) => {
-        if (!e.isPrimary) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag(e);
-      }}
-      onPointerMove={drag}
-      onLostPointerCapture={() => {
-        walkInput.current = { x: 0, z: 0 };
-        if (knob.current) knob.current.style.transform = "";
-      }}
+      ref={anchor}
+      className="pointer-events-none relative col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 size-[104px] select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:block"
     >
-      <span ref={knob} className="grid size-9 place-items-center rounded-full bg-[#fff3d9]/90 shadow-sm">
-        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#594237" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m9 5 3-3 3 3m0 14-3 3-3-3M5 9l-3 3 3 3m14 0 3-3-3-3" />
-        </svg>
-      </span>
+      <div
+        data-walk-zone
+        className="pointer-events-auto absolute -top-10 -bottom-3 -left-4 touch-none max-sm:-right-12 sm:-right-3"
+        onPointerDown={(e) => {
+          if (!e.isPrimary || !anchor.current || !ring.current) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const box = anchor.current.getBoundingClientRect();
+          const offsetX = e.clientX - (box.left + box.width / 2);
+          const offsetY = e.clientY - (box.top + box.height / 2);
+          origin.current = { x: e.clientX, y: e.clientY };
+          ring.current.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+          ring.current.dataset.active = "true";
+          drag(e);
+        }}
+        onPointerMove={drag}
+        onLostPointerCapture={() => {
+          origin.current = null;
+          walkInput.current = { x: 0, z: 0 };
+          if (knob.current) knob.current.style.transform = "";
+          if (ring.current) {
+            ring.current.style.transform = "";
+            delete ring.current.dataset.active;
+          }
+        }}
+      />
+      <div
+        ref={ring}
+        aria-label="Drag to walk"
+        role="group"
+        className="pointer-events-none grid size-[104px] place-items-center rounded-full border border-[#fff3db]/50 bg-[#39201a]/40 shadow-md transition-colors data-[active=true]:border-[#fff3db]/80 data-[active=true]:bg-[#39201a]/55"
+      >
+        <span ref={knob} className="grid size-11 place-items-center rounded-full bg-[#fff3d9]/90 shadow-sm">
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#594237" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m9 5 3-3 3 3m0 14-3 3-3-3M5 9l-3 3 3 3m14 0 3-3-3-3" />
+          </svg>
+        </span>
+      </div>
     </div>
   );
 }
@@ -96,9 +132,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.repeat || e.metaKey) return;
-      const altGrSlash = e.key === "/" && e.getModifierState("AltGraph");
-      if ((e.ctrlKey || e.altKey) && !altGrSlash) return;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") {
         autoWalk.current = null;
         setActiveInteractableSlug(null);
@@ -109,9 +143,15 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      if ((key === "/" || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"]')) return;
-      if (key === "/") {
-        if (e.defaultPrevented || e.isComposing || e.target instanceof HTMLInputElement) return;
+      if ((key === "enter" || key === " " || key === "r") && document.querySelector('button[aria-expanded="true"], [role="dialog"]')) return;
+      if (key === "enter") {
+        if (
+          e.defaultPrevented ||
+          e.isComposing ||
+          e.shiftKey ||
+          (e.target instanceof HTMLElement &&
+            e.target.closest('button, a[href], summary, input, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]'))
+        ) return;
         e.preventDefault();
         chatField.current?.focus();
         return;

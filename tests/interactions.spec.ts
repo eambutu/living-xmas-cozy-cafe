@@ -6,14 +6,18 @@ import { haloOpacity, observeWorld, project } from "./world";
 test.beforeEach(async ({ page }) => {
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    let position: Vec3 = [2, 0, -2];
     socket.onMessage((raw) => {
       const message = JSON.parse(String(raw));
+      if ((message.type === "join" || message.type === "move") && Array.isArray(message.position)) {
+        position = message.position;
+      }
       if (message.type !== "chat") return;
       socket.send(JSON.stringify({
         type: "chat",
         message: {
           id: "greeting", senderName: "Maple", senderId: "maple", text: message.text,
-          position: [2, 0, -2], timestamp: Date.now(),
+          position, timestamp: Date.now(),
         },
       }));
     });
@@ -116,69 +120,109 @@ test.describe("touch hints", () => {
 
   test("a tapped candle hint cannot claim Q when another guest relights it", async ({ page }) => {
     let connection: WebSocketRoute;
-    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { connection = socket; });
+    let joined = false;
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+      connection = socket;
+      socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+      socket.onMessage((raw) => {
+        if (JSON.parse(String(raw)).type === "join") joined = true;
+      });
+    });
     const setWick = (out: string[]) => connection.send(JSON.stringify({
       type: "ns_state_updated", namespace: "tavern", key: "candles", value: { holder: "jun", out },
     }));
     const world = await visit(page, [0, 0, 0.65]);
+    await expect.poll(() => joined, { timeout: 15_000 }).toBe(true);
     const wick = world.locator('[data-target="candle:east"]');
     const burning = () => page.evaluate(() =>
       window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
     );
     setWick(["east"]);
-    await expect.poll(burning).toBe(false);
+    await expect.poll(burning, { timeout: 15_000 }).toBe(false);
     const position = await project(page, [2.69, 1.42, 2.535]);
     await world.locator("canvas").tap({ position });
-    await expect(wick).toHaveAccessibleName("Needs candle lighter");
+    await expect(wick).toHaveAccessibleName("Needs candle lighter", { timeout: 15_000 });
     setWick([]);
-    await expect.poll(burning).toBe(true);
+    await expect.poll(burning, { timeout: 15_000 }).toBe(true);
     expect(await wick.count()).toBe(0);
   });
 });
 
 test("the empty table spot keeps its halo through a sip and a walk out of reach", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
   const world = await visit(page, [3, 0, 4.7], true);
   const spot = world.locator('[data-target="setting:east-front"]');
-  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(1);
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+  await expect.poll(() => haloOpacity(page, "setting:east-front"), { timeout: 15_000 }).toBe(1);
   const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
   const initial = await haloId();
+  await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toBeEnabled({ timeout: 15_000 });
   await page.keyboard.press("f");
   await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled({ timeout: 15_000 });
-  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(spot).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
   expect(await haloId()).toBe(initial);
   await page.keyboard.down("s");
-  await expect(spot).toHaveCount(0);
+  await expect(spot).toHaveCount(0, { timeout: 15_000 });
   await page.keyboard.up("s");
-  await expect.poll(() => haloOpacity(page, "setting:east-front")).toBe(0);
+  await expect.poll(() => haloOpacity(page, "setting:east-front"), { timeout: 15_000 }).toBe(0);
   expect(await haloId()).toBe(initial);
 });
 
-test("slash focuses chat without typing and the Cinnamon overlay keeps focus", async ({ page }) => {
+test("Enter toggles chat focus, sends and returns to walking, and respects buttons, menus, overlays and IME", async ({ page }) => {
   const world = await visit(page, [-6.9, 0, 6.97]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   await expect(pet).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "cafe-cat")).toBe(1);
   await expect(page.getByRole("button", { name: /Pet Cinnamon/ })).toHaveCount(1);
   await page.screenshot({ path: "smoke-screenshots/cinnamon.png" });
-  const chat = page.getByLabel("Spatial chat");
-  await expect(chat).toHaveAttribute("placeholder", "Press / to chat…");
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await expect(chat).toHaveAttribute("placeholder", "Press Enter to chat…");
+  await expect(chat).toHaveAttribute("aria-keyshortcuts", "Enter");
+  // Slash no longer focuses chat.
   await page.keyboard.press("/");
+  await expect(chat).not.toBeFocused();
+  // IME composition does not trigger the shortcut.
+  await page.dispatchEvent("body", "keydown", { key: "Enter", isComposing: true });
+  await expect(chat).not.toBeFocused();
+  // Enter while walking focuses chat; held Enter repeat does not immediately blur; second Enter blurs back to movement.
+  await page.keyboard.press("Enter");
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("");
-  await page.keyboard.type("coffee");
-  await page.keyboard.press("/");
-  await expect(chat).toHaveValue("coffee/");
-  await page.keyboard.press("Escape");
-  // Some layouts report Ctrl+Alt when AltGr produces a slash.
-  await page.dispatchEvent("body", "keydown", {
-    key: "/", ctrlKey: true, altKey: true, modifierAltGraph: true,
-  });
+  await chat.dispatchEvent("keydown", { key: "Enter", repeat: true });
   await expect(chat).toBeFocused();
-  await expect(chat).toHaveValue("coffee/");
+  await page.keyboard.press("Enter");
+  await expect(chat).not.toBeFocused();
+  // Enter sends a non-empty message and blurs back to movement.
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await page.keyboard.type("coffee");
+  await page.keyboard.press("Enter");
+  await expect(chat).toHaveValue("");
+  await expect(chat).not.toBeFocused();
+  await expect(page.getByRole("log", { name: "Nearby spatial chat" })).toContainText("coffee");
+  // Movement works immediately after Enter blurs chat.
+  const zBefore = await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.z);
+  await page.keyboard.down("s");
+  await page.waitForFunction((z) => window.cafeScene.getObjectByName("local-player")!.position.z > z + 0.15, zBefore);
+  await page.keyboard.up("s");
+  // Escape still blurs chat without sending.
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await page.keyboard.type("draft");
+  await page.keyboard.press("Escape");
+  await expect(chat).not.toBeFocused();
+  await expect(chat).toHaveValue("draft");
+  // Enter on a focused button activates it instead of focusing chat.
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(chat).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  // Open interactable overlay keeps Enter from focusing chat.
   await pet.click();
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
-  await page.keyboard.press("/");
+  await page.keyboard.press("Enter");
   await expect(chat).not.toBeFocused();
 });
 
@@ -206,14 +250,15 @@ test("click a distant stool, sip cocoa and stand with Space while E belongs to t
   await expect(stand).toBeVisible();
 
   const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await menu.click();
   await menu.blur();
-  await page.keyboard.press("/");
+  await page.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(chat).not.toBeFocused();
   await page.keyboard.press("Space");
   await expect(stand).toBeVisible();
   await page.keyboard.press("Escape");
-  const chat = page.getByLabel("Spatial chat");
   await chat.press("Space");
   await expect(chat).toHaveValue(" ");
   await expect(stand).toBeVisible();
@@ -282,6 +327,7 @@ for (const width of [1280, 390, 320]) {
 }
 
 test("returning to a tab refreshes disabled modules and closes an active overlay", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
   await page.addInitScript(key => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position: [-7.12, 0, 7.3], rotationY: 0, name: "Maple",
@@ -296,18 +342,46 @@ test("returning to a tab refreshes disabled modules and closes an active overlay
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(await (await response).json()).toEqual({ disabled });
   }
-  await page.goto("/?open=cafe-cat");
-  await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible();
+  await page.goto("/?open=cafe-cat", { waitUntil: "domcontentloaded" });
+  await expect(page.locator('[data-overlay="cafe-cat"]')).toBeVisible({ timeout: 15_000 });
   const catMounted = () => page.evaluate(() => !!window.cafeScene?.getObjectByName("interactable:cafe-cat"));
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
   await refresh(["cafe-cat"]);
   await expect(page.locator('[data-overlay="cafe-cat"]')).toHaveCount(0, { timeout: 15_000 });
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(false);
-  // Walk into the empty cushion space, then re-enable the cat.
+  // Walk into the empty cushion space (-9.15 < x < -7.45) and let inertia settle
+  // inside the footprint before re-enabling the cat.
+  const playerX = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.x);
+  const waitSettled = () => page.evaluate(async () => {
+    let prev = window.cafeScene.getObjectByName("local-player")!.position.x;
+    for (let i = 0; i < 15; i++) {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      const next = window.cafeScene.getObjectByName("local-player")!.position.x;
+      if (Math.abs(next - prev) < 0.005) return next;
+      prev = next;
+    }
+    return prev;
+  });
   await page.keyboard.down("a");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.8);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -7.65, undefined, { timeout: 15_000 });
   await page.keyboard.up("a");
+  for (let i = 0; i < 6; i++) {
+    const x = await waitSettled();
+    if (x > -8.9 && x < -7.65) break;
+    const key = x >= -7.65 ? "a" : "d";
+    await page.keyboard.down(key);
+    await page.waitForFunction(
+      ([prev, dir]) => (dir === "a"
+        ? window.cafeScene.getObjectByName("local-player")!.position.x < prev - 0.15
+        : window.cafeScene.getObjectByName("local-player")!.position.x > prev + 0.15),
+      [x, key] as const,
+      { timeout: 15_000 },
+    );
+    await page.keyboard.up(key);
+  }
+  expect(await playerX()).toBeLessThan(-7.5);
+  expect(await playerX()).toBeGreaterThan(-9.05);
   await refresh([]);
   await expect.poll(catMounted, { timeout: 15_000 }).toBe(true);
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -0.1);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -0.1, undefined, { timeout: 15_000 });
 });

@@ -1,0 +1,189 @@
+import { once } from "node:events";
+import { expect, test } from "@playwright/test";
+import { unstable_dev } from "wrangler";
+import { changeBarista } from "../party/barista";
+import { MAX_STRIDE, newStride, stride } from "../party/movement";
+import type { PlayerState, ServerMessage } from "../party/protocol";
+import { initialSettings, requestOrder, traySlots } from "../party/servings";
+
+const behindCounter = [3.43, 0, -4.99] as const;
+
+function guest(id: string, position: PlayerState["position"] = [...behindCounter]): PlayerState {
+  return {
+    id, heldItem: null, role: null, position, rotationY: 0,
+    name: id, color: "#333333", hatColor: "#333333", joinedAt: 0,
+  };
+}
+
+test("the barista claim behaves like the lighter: free claims, holder-only release", () => {
+  const players = new Map(["pip", "jun"].map((id) => [id, guest(id)]));
+  const pip = changeBarista(null, "pip", true, players);
+  expect(pip).toBe("pip");
+  expect(changeBarista(pip, "jun", true, players)).toBe("pip");
+  expect(changeBarista(pip, "jun", false, players)).toBe("pip");
+  expect(changeBarista(pip, "pip", false, players)).toBeNull();
+  // Unknown or prototype IDs and guests out front cannot hold the counter.
+  expect(changeBarista(null, "constructor", true, players)).toBeNull();
+  players.set("june", guest("june", [5.4, 0, -1.9]));
+  expect(changeBarista(null, "june", true, players)).toBeNull();
+  // A holder who stepped away or left frees it for the next guest.
+  players.get("pip")!.away = true;
+  expect(changeBarista(pip, "jun", true, players)).toBe("jun");
+  expect(changeBarista("gone", "jun", true, players)).toBe("jun");
+});
+
+test("orders only advance through the room", () => {
+  const ticket = { id: "t1", source: "bar-counter", item: "Espresso", phase: "ready" } as const;
+  const pip = guest("pip");
+  expect(requestOrder(pip, ticket)).toEqual({ ...ticket, phase: "preparing" });
+  expect(requestOrder(pip, ticket, "jun")).toEqual({ ...ticket, phase: "queued" });
+  expect(requestOrder(pip, { ...ticket, item: "Old souvenir" })).toBeUndefined();
+  expect(requestOrder({ ...pip, heldItem: "Espresso" }, ticket)).toBeUndefined();
+  const queued = { ...pip, order: { ...ticket, phase: "queued" as const } };
+  expect(requestOrder(queued, { ...ticket, phase: "preparing" }, "jun")).toBeUndefined();
+  expect(requestOrder(queued, { ...ticket, phase: "preparing" })).toEqual({ ...ticket, phase: "preparing" });
+  expect(requestOrder(queued, null)).toBeNull();
+  const preparing = { ...pip, order: { ...ticket, phase: "preparing" as const } };
+  expect(requestOrder(preparing, ticket)).toBeUndefined();
+  expect(requestOrder(preparing, null)).toBeUndefined();
+});
+
+test("movement cannot outpace walking", () => {
+  const state = newStride(0);
+  expect(stride([0, 0, 0], [3, 0, 4], state, 0)).toEqual({ position: [3, 0, 4], waitMs: 0 });
+  const jump = stride([3, 0, 4], [3, 0, 104], state, 50);
+  expect(jump.position[2]).toBeLessThan(4 + MAX_STRIDE);
+  expect(jump.waitMs).toBeGreaterThan(10_000);
+  // Steady walking at 4.6 m/s in 50 ms steps is never held back.
+  const walk = newStride(0);
+  let z = 0;
+  for (let t = 50; t <= 5000; t += 50) {
+    const next = stride([0, 0, z], [0, 0, z + 0.23], walk, t);
+    expect(next.waitMs).toBe(0);
+    z += 0.23;
+  }
+});
+
+type Frame = ServerMessage;
+
+async function connect(port: number, join: Record<string, unknown>) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/parties/cozy-room-server/tavern`);
+  const frames: Frame[] = [];
+  socket.addEventListener("message", (event) => frames.push(JSON.parse(event.data)));
+  await once(socket, "open");
+  const send = (msg: Record<string, unknown>) => socket.send(JSON.stringify(msg));
+  send({ type: "join", name: "Guest", color: "#333333", hatColor: "#333333", ...join });
+  await expect.poll(() => frames.some((frame) => frame.type === "welcome")).toBe(true);
+  const welcome = frames.find((frame) => frame.type === "welcome") as Extract<Frame, { type: "welcome" }>;
+  return { socket, frames, send, id: welcome.selfId, welcome };
+}
+
+function latest(frames: Frame[], id: string) {
+  return frames.findLast((frame): frame is Extract<Frame, { type: "player_updated" }> =>
+    frame.type === "player_updated" && frame.player.id === id)?.player;
+}
+
+test("the room ignores spoofed dishes, tickets, roles and jumps", async () => {
+  test.setTimeout(60_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const observer = await connect(worker.port, { position: [0, 0, 3] });
+    sockets.push(observer.socket);
+    const denied = (frames: Frame[]) => frames.filter((frame) => frame.type === "serving_denied").length;
+
+    // A real pickup can be put down, a recipe typed into the profile cannot.
+    const pip = await connect(worker.port, { position: [1.42, 0, 1.84] });
+    sockets.push(pip.socket);
+    pip.send({ type: "take_dish", slot: "east-left", id: "cocoa", transferId: "take-1" });
+    pip.send({ type: "set_down", slot: "east-front", transferId: "put-1" });
+    await expect.poll(() => observer.frames.filter((frame) => frame.type === "serving_changed").length).toBe(2);
+    pip.send({ type: "update_profile", heldItem: "Espresso", role: "bartender" });
+    pip.send({ type: "set_down", slot: "east-left", transferId: "put-2" });
+    await expect.poll(() => denied(pip.frames)).toBe(1);
+    expect(latest(observer.frames, pip.id)).toMatchObject({ heldItem: null, role: null });
+
+    // Carrying a recipe in from elsewhere does not mint one in this room.
+    const carried = await connect(worker.port, { position: [1.42, 0, 1.84], heldItem: "Espresso", role: "bartender" });
+    sockets.push(carried.socket);
+    await expect.poll(() => observer.frames.find((frame) => frame.type === "player_joined" && frame.player.id === carried.id))
+      .toMatchObject({ player: { heldItem: "Espresso", role: null } });
+    carried.send({ type: "set_down", slot: "east-left", transferId: "put-3" });
+    await expect.poll(() => denied(carried.frames)).toBe(1);
+
+    // A ticket sent as ready is only being prepared, so leaving drops it.
+    const june = await connect(worker.port, { position: [0, 0, 3] });
+    june.send({ type: "update_profile", order: { id: "t1", source: "bar-counter", item: "Espresso", phase: "ready" } });
+    await expect.poll(() => latest(observer.frames, june.id)?.order?.phase).toBe("preparing");
+    june.socket.close();
+    await expect.poll(() => observer.frames.some((frame) => frame.type === "player_left" && frame.id === june.id)).toBe(true);
+    expect(observer.frames.filter((frame) => frame.type === "serving_changed")).toHaveLength(2);
+    const late = await connect(worker.port, { position: [0, 0, 3] });
+    sockets.push(late.socket);
+    for (const slot of traySlots) expect(late.welcome.settings?.[slot]).toEqual(initialSettings()[slot]);
+
+    // A teleport is capped at a few steps.
+    pip.send({ type: "move", position: [150, 0, 150], rotationY: 0 });
+    await expect.poll(() => latest(observer.frames, pip.id)?.position[0]).toBeDefined();
+    const [x, , z] = latest(observer.frames, pip.id)!.position;
+    expect(Math.hypot(x - 1.42, z - 1.84)).toBeLessThanOrEqual(MAX_STRIDE + 0.01);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await worker.stop();
+  }
+});
+
+test("the room owns the barista claim", async () => {
+  test.setTimeout(60_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const sockets: WebSocket[] = [];
+  const claim = (value: unknown) => ({ type: "ns_state_set", namespace: "bar-counter", key: "bartender", value });
+  const order = (id: string) => ({ type: "update_profile", order: { id, source: "bar-counter", item: "Espresso", phase: "queued" } });
+  try {
+    const front = await connect(worker.port, { position: [5.4, 0, -1.9] });
+    sockets.push(front.socket);
+    // A forged claim naming a prototype key neither sticks nor queues orders.
+    front.send(claim({ playerId: "constructor", playerName: "Ghost" }));
+    front.send(order("t1"));
+    await expect.poll(() => latest(front.frames, front.id)?.order?.phase).toBe("preparing");
+    const late = await connect(worker.port, { position: [0, 0, 3] });
+    sockets.push(late.socket);
+    expect(late.welcome.roomState["bar-counter"]?.bartender).toBeNull();
+
+    const pip = await connect(worker.port, { position: [...behindCounter] });
+    const jun = await connect(worker.port, { position: [...behindCounter] });
+    sockets.push(jun.socket);
+    pip.send(claim({ playerId: pip.id, playerName: "Pip" }));
+    await expect.poll(() => latest(late.frames, pip.id)?.role).toBe("bartender");
+    jun.send(claim({ playerId: jun.id, playerName: "Jun" }));
+    jun.send(claim(null));
+    await expect.poll(() => jun.frames.filter((frame) => frame.type === "ns_state_updated").length).toBeGreaterThanOrEqual(3);
+    expect(latest(late.frames, jun.id)?.role ?? null).toBeNull();
+
+    // Queued tickets wait for the barista, and only the barista starts them.
+    late.send(order("t2"));
+    await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("queued");
+    late.send({ type: "update_profile", order: { id: "t2", source: "bar-counter", item: "Espresso", phase: "preparing" } });
+    jun.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
+    pip.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
+    await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("preparing");
+    const updates = front.frames.filter((frame) => frame.type === "player_updated" && frame.player.id === late.id);
+    const phases = updates.map((frame) => frame.type === "player_updated" && frame.player.order?.phase);
+    expect(phases.filter((phase, i) => phase !== phases[i - 1])).toEqual(["queued", "preparing"]);
+
+    // Leaving frees the counter for the next guest.
+    pip.socket.close();
+    await expect.poll(() => late.frames.findLast((frame) => frame.type === "ns_state_updated")).toMatchObject({ value: null });
+    jun.send(claim({ playerId: jun.id, playerName: "Jun" }));
+    await expect.poll(() => latest(late.frames, jun.id)?.role).toBe("bartender");
+  } finally {
+    for (const socket of sockets) socket.close();
+    await worker.stop();
+  }
+});

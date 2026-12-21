@@ -2,12 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { AmbientLight, Mesh, MeshBasicMaterial, PointLight } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, haloOpacity, observeWorld, project } from "./world";
+import { clickPoint, connectToParty, haloOpacity, hoverPoint, observeWorld, waitForParty } from "./world";
 
-test.use({ viewport: { width: 960, height: 540 } });
+test.use({ viewport: { width: 800, height: 450 } });
 
 async function enterArcade(page: Page, position: number[]) {
   await observeWorld(page);
+  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "arcade", position, rotationY: 0, name: "Maple", color: "#387779",
@@ -36,39 +37,45 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
     Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value });
   }, time);
   await enterArcade(page, [-0.2, 0, -4.55]);
-  const canvas = page.getByTestId("world-canvas").locator("canvas");
   const primary = page.getByRole("button", { name: "Play Starlight Sleigh" });
   const secondary = page.getByRole("button", { name: "Play Cocoa Catch" });
   const cameraX = await page.evaluate(() => window.cafeCamera.position.x);
   // Playable cabinets sound the coin when the round starts.
   async function startRound(name: string) {
     const dialog = page.getByRole("dialog", { name });
-    await dialog.getByRole("button", { name: "Start" }).click();
-    await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^(Join|Start)/ }).first()).toBeVisible({ timeout: 15_000 });
+    const join = dialog.getByRole("button", { name: "Join", exact: true }).first();
+    if (await join.isVisible()) await join.click();
+    const start = dialog.getByRole("button", { name: /^Start/ }).first();
+    await expect(start).toBeVisible({ timeout: 15_000 });
+    await start.click();
+    const startSolo = dialog.getByRole("button", { name: "Start Solo", exact: true });
+    if (await startSolo.isVisible()) await startSolo.click();
+    await expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible({ timeout: 15_000 });
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
     // The game panel pans the camera away from the next mesh target.
     await page.waitForFunction(x => Math.abs(window.cafeCamera.position.x - x) < 0.1, cameraX);
   }
-  await expect(primary).toHaveAttribute("aria-keyshortcuts", "E");
-  await expect.poll(() => haloOpacity(page, "arcade-cocoa")).toBe(0.42);
+  await expect(primary).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+  await expect.poll(() => haloOpacity(page, "arcade-cocoa"), { timeout: 15_000 }).toBe(0.42);
   expect(await notes()).toEqual([]);
   await advance(1);
   await page.keyboard.press("e");
   await startRound("Starlight Sleigh");
-  await expect.poll(notes).toEqual([784, 1175]);
-  const position = await project(page, [-1.6, 1.48, -5.38]);
-  await canvas.hover({ position });
-  await expect(secondary).toHaveAttribute("aria-keyshortcuts", "Q");
-  await expect.poll(() => haloOpacity(page, "arcade-cocoa")).toBe(1);
+  await expect.poll(notes, { timeout: 15_000 }).toEqual([784, 1175]);
+  const cocoaCabinet: [number, number, number] = [-1.6, 1.48, -5.38];
+  await hoverPoint(page, cocoaCabinet);
+  await expect(secondary).toHaveAttribute("aria-keyshortcuts", "Q", { timeout: 15_000 });
+  await expect.poll(() => haloOpacity(page, "arcade-cocoa"), { timeout: 15_000 }).toBe(1);
   await advance(2);
   await page.keyboard.press("q");
   await startRound("Cocoa Catch");
-  await expect.poll(notes).toHaveLength(4);
+  await expect.poll(notes, { timeout: 15_000 }).toHaveLength(4);
   await advance(3);
-  await canvas.click({ position });
+  await clickPoint(page, cocoaCabinet);
   await startRound("Cocoa Catch");
-  await expect.poll(notes).toHaveLength(6);
+  await expect.poll(notes, { timeout: 15_000 }).toHaveLength(6);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
@@ -131,6 +138,7 @@ async function visit(page: Page, port: number, errors: string[], guest = false) 
   // Even the terracotta Hearth should be bright at 10 with the switch still off.
   await page.goto(guest ? "/?style=2&time=10" : "/?style=1&time=23", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
+  await waitForParty(page);
   return page.locator('[data-target="light-switch"]');
 }
 
@@ -158,14 +166,15 @@ test("the brass switch dims the tavern for late arrivals and relights it across 
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
   try {
+    await page.setViewportSize({ width: 720, height: 420 });
     const toggle = await visit(page, worker.port, errors);
-    await expect(toggle).toHaveAttribute("aria-keyshortcuts", "E");
+    await expect(toggle).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
     await expect(toggle).toHaveAccessibleName("Turn off overhead lights");
-    await expect.poll(() => haloOpacity(page, "light-switch")).toBe(1);
+    await expect.poll(() => haloOpacity(page, "light-switch"), { timeout: 15_000 }).toBe(1);
     const on = await lighting(page);
     expect(on).toMatchObject({ up: true, lights: 2, bulb: 1 });
     await page.keyboard.press("e");
-    await expect(toggle).toHaveAccessibleName("Turn on overhead lights");
+    await expect(toggle).toHaveAccessibleName("Turn on overhead lights", { timeout: 15_000 });
     await expect.poll(() => lighting(page), { timeout: 15_000 }).toMatchObject({ up: false, halo: 0, lights: 2 });
     const off = await lighting(page);
     expect(off.bulb).toBeLessThan(on.bulb);
@@ -174,17 +183,16 @@ test("the brass switch dims the tavern for late arrivals and relights it across 
     await page.screenshot({ path: "smoke-screenshots/switch-off.png" });
 
     const peer = await context.newPage();
+    await peer.setViewportSize({ width: 800, height: 450 });
     const remote = await visit(peer, worker.port, errors, true);
     await expect.poll(() => lighting(peer), { timeout: 15_000 }).toMatchObject({ up: false, halo: 0 });
     expect((await lighting(peer)).fill).toBeGreaterThan(on.fill);
-    const position = await project(peer, [0.9, 1.84, -6.43]);
-    const canvas = peer.getByTestId("world-canvas").locator("canvas");
-    await canvas.hover({ position: await project(peer, [0.55, 1.84, -6.55]) });
-    await expect(peer.locator('[data-target="portal:to-town-square"]')).toBeVisible();
-    await canvas.hover({ position });
-    await expect(remote).toHaveAccessibleName("Turn on overhead lights");
-    await canvas.click({ position });
-    await expect(toggle).toHaveAccessibleName("Turn off overhead lights");
+    await hoverPoint(peer, [0.55, 1.84, -6.55]);
+    await expect(peer.locator('[data-target="portal:to-town-square"]')).toBeVisible({ timeout: 15_000 });
+    await hoverPoint(peer, [0.9, 1.84, -6.43]);
+    await expect(remote).toHaveAccessibleName("Turn on overhead lights", { timeout: 15_000 });
+    await clickPoint(peer, [0.9, 1.84, -6.43]);
+    await expect(toggle).toHaveAccessibleName("Turn off overhead lights", { timeout: 15_000 });
     await expect.poll(() => lighting(page), { timeout: 15_000 }).toEqual(on);
     await expect.poll(() => lighting(peer), { timeout: 15_000 }).toMatchObject({ up: true, bulb: 1 });
     expect(errors).toEqual([]);

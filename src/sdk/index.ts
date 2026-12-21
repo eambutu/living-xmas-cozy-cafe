@@ -10,7 +10,7 @@ import type {
 
 export * from "./types";
 export * from "./guestbook";
-export { CYCLE_MS, worldHour, worldPhase, useWorldClock } from "./worldClock";
+export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
 export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
 export { paint, usePainting } from "./painting";
@@ -22,13 +22,26 @@ export {
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
-export { useWorldFeed } from "./useWorldFeed";
+export { useWorldFeed, confirmIntake } from "./useWorldFeed";
+export { submitIdea, type Idea, type Receipt } from "./intake";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
+export {
+  useGameInput,
+  createGameInputController,
+  DEFAULT_ACTION_KEYS,
+  type GameDirection,
+  type GameDirectionMode,
+  type GameInput,
+  type GameInputState,
+  type GameInputControllerOptions,
+  type UseGameInputOptions,
+} from "./gameInput";
+export { TouchPad, type TouchPadAction, type TouchPadProps } from "./TouchPad";
 
 export function defineRoom(def: RoomDefinition): RoomDefinition {
   return def;

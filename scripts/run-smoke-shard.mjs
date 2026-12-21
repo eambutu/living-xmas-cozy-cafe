@@ -3,24 +3,56 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-// Relative CI duration weights (seconds) for LPT bin-packing across shards.
-// Any newly added tests/*.spec.ts file is auto-discovered and given DEFAULT_WEIGHT.
+// Relative CI duration weights (seconds, measured at workers: 1 on ubuntu-latest)
+// for LPT bin-packing across shards. Newly added tests/*.spec.ts files are
+// auto-discovered and given DEFAULT_WEIGHT.
 const SPEC_WEIGHTS = {
-  "hud.spec.ts": 100,
-  "smoke.spec.ts": 59,
-  "room-switch.spec.ts": 37,
-  "serving.spec.ts": 35,
-  "live-update.spec.ts": 33,
+  "interactions.spec.ts": 278,
+  "camera.spec.ts": 267,
+  "stations.spec.ts": 240,
+  "hud.spec.ts": 200,
+  "soundscape.spec.ts": 153,
+  "follow.spec.ts": 120,
+  "lighting.spec.ts": 118,
+  "room-switch.spec.ts": 117,
+  "candles.spec.ts": 108,
+  "participants.spec.ts": 102,
+  "vinyl.spec.ts": 100,
+  "content-slugs.spec.ts": 97,
+  "activities.spec.ts": 96,
+  "basement.spec.ts": 88,
+  "world-clock.spec.ts": 81,
+  "state.spec.ts": 80,
+  "presence.spec.ts": 54,
+  "serving.spec.ts": 51,
+  "smoke.spec.ts": 46,
+  "notifications.spec.ts": 43,
+  "avatars.spec.ts": 34,
+  "emotes.spec.ts": 31,
+  "live-update.spec.ts": 30,
+  "outfits.spec.ts": 29,
   "trot.spec.ts": 25,
-  "avatars.spec.ts": 24,
+  "room-state.spec.ts": 15,
   "chimes.spec.ts": 14,
-  "floor.spec.ts": 1,
+  "rate-limits.spec.ts": 10,
+  "floor.spec.ts": 2,
 };
-const DEFAULT_WEIGHT = 25;
+const DEFAULT_WEIGHT = 60;
 
 // Targeted smoke subset for content-only PRs (src/content/**):
 // verifies boot, style switching, room/interactable rendering, and collision/floor integrity.
 const CONTENT_SUBSET_SPECS = ["smoke.spec.ts", "floor.spec.ts", "content-slugs.spec.ts"];
+
+// Fast, deterministic PR & main-push gate (~75s on a single runner):
+// verifies WebGL boot/render, floor/collision math, room-state/rate-limits, and summary tooling
+// without blocking PRs on slow 2-tab SwiftShader specs (which run in full-regression.yml).
+const FAST_SUBSET_SPECS = [
+  "smoke.spec.ts",
+  "floor.spec.ts",
+  "room-state.spec.ts",
+  "rate-limits.spec.ts",
+  "playwright-summary.spec.ts",
+];
 
 function parseArgs(argv) {
   let shardIndex = 1;
@@ -37,8 +69,8 @@ function parseArgs(argv) {
     }
     if (arg.startsWith("--subset=")) {
       subset = arg.slice("--subset=".length);
-      if (subset !== "full" && subset !== "content") {
-        console.error(`Invalid --subset value: ${arg} (expected full or content)`);
+      if (subset !== "full" && subset !== "content" && subset !== "fast") {
+        console.error(`Invalid --subset value: ${arg} (expected full, content, or fast)`);
         process.exit(2);
       }
       continue;
@@ -118,16 +150,22 @@ const { shardIndex, shardTotal, subset, dryRun, passthrough } = parseArgs(
 
 const testsDir = path.join(process.cwd(), "tests");
 const discoveredSpecs = discoverSpecFiles(testsDir);
-const specFiles =
+const subsetSpecs =
   subset === "content"
-    ? CONTENT_SUBSET_SPECS.filter((name) => {
-        if (!discoveredSpecs.includes(name)) {
-          console.error(`Missing required content subset spec: tests/${name}`);
-          process.exit(2);
-        }
-        return true;
-      })
-    : discoveredSpecs;
+    ? CONTENT_SUBSET_SPECS
+    : subset === "fast"
+      ? FAST_SUBSET_SPECS
+      : null;
+
+const specFiles = subsetSpecs
+  ? subsetSpecs.filter((name) => {
+      if (!discoveredSpecs.includes(name)) {
+        console.error(`Missing required ${subset} subset spec: tests/${name}`);
+        process.exit(2);
+      }
+      return true;
+    })
+  : discoveredSpecs;
 
 const buckets = assignShards(specFiles, shardTotal);
 const assigned = buckets[shardIndex - 1].files.map((name) =>
@@ -135,7 +173,7 @@ const assigned = buckets[shardIndex - 1].files.map((name) =>
 );
 
 console.log(
-  `[smoke-shard] Subset=${subset} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}): ${assigned.join(", ") || "(none)"}`,
+  `[smoke-shard] Subset=${subset} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}s): ${assigned.join(", ")}`,
 );
 
 if (dryRun || assigned.length === 0) {
