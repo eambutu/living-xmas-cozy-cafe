@@ -2,10 +2,10 @@ import { MenuRule } from "@sdk";
 import type { Feed } from "./factory";
 import { factoryHealth, type Health } from "./health";
 
-function Throughput({ buckets, peak }: Health) {
+function Throughput({ buckets, peak, hasMergeTimes }: Health) {
   return (
     <svg viewBox="0 0 360 146" className="factory-chart" role="img"
-      aria-label={"Merged PR updates per 20 minutes, oldest first: " + buckets.join(", ")}>
+      aria-label={(hasMergeTimes ? "Merged PRs" : "Merged PR updates") + " per 20 minutes, oldest first: " + buckets.join(", ")}>
       {[36, 76, 116].map(y => <path key={y} d={`M0 ${y}h360`} stroke="var(--hairline)" />)}
       {buckets.map((count, i) => {
         const h = count / peak * 88;

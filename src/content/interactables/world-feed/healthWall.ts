@@ -56,7 +56,7 @@ export function dashboard(c: CanvasRenderingContext2D, h: Health) {
     bars(c, h, false);
     c.fillStyle = blue;
     c.font = "26px sans-serif";
-    c.fillText("Merged PR updates · last 2h", 72, 446);
+    c.fillText((h.hasMergeTimes ? "Merged PRs" : "Merged PR updates") + " · last 2h", 72, 446);
   }
   [h.reportAge && h.red !== "—" ? "Main red · " + h.reportAge : "Main red", "Factory share"].forEach((label, i) => {
     const x = 52 + i * 242;
