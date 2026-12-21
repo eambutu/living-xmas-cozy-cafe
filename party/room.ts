@@ -53,6 +53,7 @@ const CHAT_COOLDOWN_MS = 600;
 const FOLLOW_COOLDOWN_MS = 500;
 const DM_INBOX_INTERVAL_MS = 250;
 const DM_INBOX_BURST = 4;
+const MAX_EVENTS_PER_SECOND = 20;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
@@ -582,7 +583,7 @@ export class CozyRoomServer extends Server<Env> {
       entry.wicks = 0;
       entry.resetAt = now + 1000;
     }
-    if (entry.count >= 20) return false;
+    if (entry.count >= MAX_EVENTS_PER_SECOND) return false;
     if (wick) {
       if (entry.wicks >= MAX_WICK_ACTIONS_PER_SECOND) return false;
       entry.wicks += 1;
@@ -1111,17 +1112,23 @@ export class CozyRoomServer extends Server<Env> {
       case "take_order":
       case "take_dish": {
         const player = this.players.get(sender.id);
-        if (!player || this.name !== "tavern" || !this.checkEventRateLimit(sender.id) ||
-            typeof msg.transferId !== "string" || !KEY_RE.test(msg.transferId)) {
-          this.send(sender, { type: "serving_denied" });
-          return;
-        }
+        const withinLimit = player && this.name === "tavern" && this.checkEventRateLimit(sender.id);
+        const allowed = withinLimit &&
+          typeof msg.transferId === "string" && KEY_RE.test(msg.transferId);
         const owner = msg.type === "take_order" ? this.players.get(msg.owner) : undefined;
-        const result = msg.type === "set_down" && this.carried.has(sender.id)
+        const result = !allowed || (msg.type === "set_down" && this.carried.has(sender.id))
           ? undefined
           : transfer(msg, this.settings, player, owner, this.players.values());
-        if (!result) {
+        if (!player || !result) {
           this.send(sender, { type: "serving_denied" });
+          if (player && this.name === "tavern") {
+            // Allow one correction on overflow, not a full snapshot per denied request.
+            const window = this.windowFor(sender.id);
+            if (withinLimit || window.count === MAX_EVENTS_PER_SECOND) {
+              if (!withinLimit) window.count++;
+              this.send(sender, { type: "player_updated", player });
+            }
+          }
           return;
         }
         this.settings = result.settings;

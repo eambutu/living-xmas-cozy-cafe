@@ -34,6 +34,7 @@ export function useLocalPlayer(
   }));
   // Frame input and socket callbacks can run between React commits.
   const current = useRef(player);
+  const finishedItem = useRef<string | null>(null);
   // The kill switch can remove a prop after the socket has opened. Keep the
   // socket callbacks stable while they consult the latest collision layout.
   const currentFloor = useRef(floor);
@@ -43,6 +44,7 @@ export function useLocalPlayer(
   const lastMoveSent = useRef(0);
   const lastLookSent = useRef(0);
   const patchLocal = useCallback((patch: Partial<PlayerState>) => {
+    if (patch.heldItem) finishedItem.current = null;
     current.current = { ...current.current, ...patch };
     setPlayer(current.current);
   }, []);
@@ -203,7 +205,10 @@ export function useLocalPlayer(
     // Keep the last portion in the paw until the animation has played.
     updateProfile({ portionsLeft });
     tasteTimer.current = window.setTimeout(() => {
-      if (!portionsLeft && current.current.heldItem === item.name) updateProfile({ heldItem: null });
+      if (!portionsLeft && current.current.heldItem === item.name) {
+        finishedItem.current = item.name;
+        updateProfile({ heldItem: null });
+      }
       tasteTimer.current = null;
       setTasting(false);
     }, TASTE_MS);
@@ -255,5 +260,5 @@ export function useLocalPlayer(
     if (order) send({ type: "update_profile", order });
   }, [send]);
 
-  return { player, current, patchLocal, resetRoom, reload, move, lookAround, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
+  return { player, current, finishedItem, patchLocal, resetRoom, reload, move, lookAround, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
 }
