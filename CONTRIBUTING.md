@@ -48,6 +48,8 @@ pnpm screenshot:content --changed   # Capture PNGs of your new rooms/interactabl
 
 ### 4. Open a Pull Request
 
+Every PR—including maintainer and core PRs—must link an open `roadmap` issue with `Closes #N` (or `Part of #N` for a slice of a larger issue); only bot dependency PRs are exempt and CI enforces this. Before writing code, either move an existing `roadmap` issue from `status:queued` to `status:in-progress`, or open a new one with a title, a one-paragraph goal, and labels `roadmap` + one `area:*` + `status:in-progress`.
+
 Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass, Devin Review approves (or a maintainer approves), and the PR is merged to `main`, Vercel auto-deploys your creation live.
 
 **Keep CI fast (no branch churn):** Do not merge/rebase `main` into your branch unless GitHub reports `CONFLICTING` or a failing check is fixed on `main`. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.
@@ -56,19 +58,19 @@ Describe what your room or interactable adds, where it appears, and how to try i
 
 ## Copy-Paste Starter Prompts for Coding Agents
 
-Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex:
+Clone the repo and paste any of these into Devin, Claude Code, Cursor, or Codex. Each prompt follows the roadmap rule: claim an open `roadmap` issue (move `status:queued` → `status:in-progress`) or open one first (`roadmap` + one `area:*` + `status:in-progress`), then link `Closes #N` (or `Part of #N`) in the PR description:
 
 1. **Cafe Guestbook (Interactable + Persistent State)**
-   > Read `AGENTS.md`. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can leave short winter notes that persist across visits. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:cozy-gameplay`, `status:in-progress`) before writing code. Add a cozy wooden guestbook stand interactable at `src/content/interactables/guestbook/index.tsx` in the `tavern` room (`roomSlug: "tavern"`). Use `usePersistentState("guestbook", "entries", [])` so guests can leave short winter notes that persist across visits. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 2. **Snowy Town Square (New Room Connected to Portal)**
-   > Read `AGENTS.md`. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pines, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3 and run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:rooms`, `status:in-progress`) before writing code. Build the `town-square` 3D room at `src/content/rooms/town-square/index.tsx` using `defineRoom()` with snow-covered pines, warm streetlamps, a frozen pond, a snowman, and a portal back to `tavern`. Keep dynamic `pointLight`s under 3, run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 3. **Backroom Arcade (New Room + Playable Mini-Game)**
-   > Read `AGENTS.md`. Build the `arcade` room at `src/content/rooms/arcade/index.tsx` with a portal back to `tavern`, plus a playable retro mini-game interactable under `src/content/interactables/` with a persistent top-5 leaderboard using `usePersistentState`. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:rooms`, `status:in-progress`) before writing code. Build the `arcade` room at `src/content/rooms/arcade/index.tsx` with a portal back to `tavern`, plus a playable retro mini-game interactable under `src/content/interactables/` with a persistent top-5 leaderboard using `usePersistentState`. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 4. **Sleeping Cafe Cat (Micro-Interaction + Room Events)**
-   > Read `AGENTS.md`. Add a low-poly sleeping cat interactable near the hearth in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs and emits a cozy floating heart via `useEmitRoomEvent` / `useRoomEvent` when guests pet it. Run `pnpm typecheck`, `pnpm lint`, and `pnpm build` to verify.
+   > Read `AGENTS.md`. Claim or open a `roadmap` issue (`roadmap`, `area:cozy-gameplay`, `status:in-progress`) before writing code. Add a low-poly sleeping cat interactable near the hearth in `tavern` at `src/content/interactables/tavern-cat/index.tsx` that purrs and emits a cozy floating heart via `useEmitRoomEvent` / `useRoomEvent` when guests pet it. Run `pnpm verify` and `pnpm build`, and include `Closes #N` in the PR description.
 
 ---
 

@@ -123,7 +123,7 @@ async function captureTarget(page, baseUrl, query, outPath, label) {
   page.on("pageerror", onPageError);
 
   try {
-    await page.goto(`${baseUrl}/${query}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${baseUrl}/${query}&name=Maple`, { waitUntil: "domcontentloaded" });
     await page
       .locator('[data-testid="world-canvas"] canvas')
       .waitFor({ state: "visible", timeout: 15_000 });

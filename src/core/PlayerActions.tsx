@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import { activities, type Activity } from "../../party/protocol";
-import { needsWorkspace } from "../../party/servings";
+import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { useWorldContext } from "./WorldProvider";
 
 const STICK_DEAD_ZONE = 8;
@@ -166,14 +166,21 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   const {
     selfPlayer, setActivity, workspaceFull, primary, targets, interact, stand, autoWalk, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
-    consumables, taste, tasting, canCollect, collectOrder,
+    heldConsumable: item, taste, tasting, canCollect, collectOrder, disabledSlugs,
+    canServeClosedBar, players, emitNamespaceEvent,
   } = useWorldContext();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
   const quickActivity = selfPlayer.activity ? null : selfPlayer.preferredActivity ?? "laptop";
   const blocked = workspaceFull && needsWorkspace(quickActivity);
-  const item = heldItem ? consumables.get(heldItem) : undefined;
+  const closedBar = disabledSlugs.has(sharedCounter);
+  const pickup = closedBar && canCollect && selfPlayer.order?.source === sharedCounter;
+  // Offer one accepted ticket at a time without mounting the disabled menu.
+  const guest = canServeClosedBar ? Object.values(players).find(({ order }) =>
+    order?.source === sharedCounter && order.phase === "queued" && !order.direct
+  ) : undefined;
+  const ticket = guest?.order;
   const remaining = item ? selfPlayer.portionsLeft ?? item.portions : 0;
   const sip = item?.kind === "drink";
   const portion = sip ? "sip" : "bite";
@@ -232,7 +239,7 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket) return null;
   return (
     <div
       data-activities={canUseActivity || undefined}
@@ -255,6 +262,22 @@ export function PlayerActions({ chatField }: { chatField: RefObject<HTMLInputEle
       {lighter && (
         <button type="button" className={actionStyle} onClick={() => interact(lighter)}>
           Put down lighter
+        </button>
+      )}
+      {guest && ticket && (
+        <button
+          type="button"
+          className={actionStyle}
+          onClick={() => emitNamespaceEvent(sharedCounter, "order_served", {
+            guestId: guest.id, orderId: ticket.id, item: ticket.item,
+          })}
+        >
+          Serve {ticket.item} for {guest.name}
+        </button>
+      )}
+      {pickup && (
+        <button type="button" className={actionStyle} onClick={collectOrder} aria-keyshortcuts="F">
+          <Key>F</Key> Pick up {selfPlayer.order?.item}
         </button>
       )}
       {item && (

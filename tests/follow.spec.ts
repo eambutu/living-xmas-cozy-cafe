@@ -102,8 +102,11 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
   try {
     const timeline = await watchSeatedSwitch(phillip).catch(() => ["observer unavailable"]);
     await page.setViewportSize({ width: 800, height: 600 });
-    await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
-    await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
+    // Let both tabs join before either scene monopolizes software rendering.
+    await Promise.all([
+      visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]),
+      visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]),
+    ]);
     for (const guest of [page, phillip]) {
       await expect(participantsPill(guest)).toHaveAccessibleName(/2 guests in world/, { timeout: 15_000 });
     }

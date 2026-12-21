@@ -199,7 +199,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   const settled = useSettled(selfPlayer.seatId === undefined);
   const [hover, setHover] = useState<{ id: string; hintOnly: boolean } | null>(null);
   const timer = useRef<number>(undefined);
-  const paused = !!(activeInteractableSlug || activePortalPrompt);
+  const paused = !selfPlayer.name || !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some((target) =>
     target.id === hover.id && available(target) && (!hover.hintOnly || isHint(target))
   );

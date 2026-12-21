@@ -18,7 +18,6 @@ export function initialAvatar(snapshotId?: string): AvatarId {
   } catch {
     // Private browsing may block storage.
   }
-  const { id } = avatars[Math.floor(Math.random() * avatars.length)];
-  saveAvatar(id);
-  return id;
+  // The guest profile persists the initial choice once the visitor enters.
+  return avatars[Math.floor(Math.random() * avatars.length)].id;
 }

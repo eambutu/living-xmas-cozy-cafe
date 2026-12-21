@@ -37,6 +37,15 @@ export default defineConfig({
     : "list",
   use: {
     baseURL,
+    // Most specs exercise guests already inside. Seed once per context so
+    // renames and subsequent navigations use the real profile persistence.
+    storageState: {
+      cookies: [],
+      origins: [{
+        origin: new URL(baseURL).origin,
+        localStorage: [{ name: "cozy-cafe:guest-profile:v1", value: JSON.stringify({ name: "Guest-123" }) }],
+      }],
+    },
     headless: true,
     viewport: { width: 1280, height: 720 },
     launchOptions: {

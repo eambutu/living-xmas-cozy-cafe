@@ -12,7 +12,7 @@ export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
 import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
-import { HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
+import { guestName, HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
 import type {
@@ -47,6 +47,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { reconcileAuthoritativePlayer } from "./reconcilePlayer";
 import { usePings } from "./usePings";
 import { useBrowserNotifications } from "./useBrowserNotifications";
 import { useDirectory } from "./useDirectory";
@@ -86,7 +87,8 @@ function readGuestProfile(fallbackId?: string) {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const hex = /^#[0-9a-f]{6}$/i;
   const appearance: Partial<PlayerState> = { outfit: sanitizeOutfit(stored.outfit) };
-  if (typeof name === "string" && name.trim()) appearance.name = name.trim().slice(0, 24);
+  const savedName = guestName(name);
+  if (savedName) appearance.name = savedName;
   if (isActivity(stored.preferredActivity)) appearance.preferredActivity = stored.preferredActivity;
   if (isAvatarId(avatarId)) appearance.avatarId = avatarId;
   if (typeof color === "string" && hex.test(color)) appearance.color = color;
@@ -187,10 +189,13 @@ export interface WorldContextValue {
   slides: ReturnType<typeof useServings>["slides"];
   setWorking: (item: InteractableDefinition, working: boolean) => void;
   consumables: Map<string, Consumable>;
+  heldConsumable: Consumable | undefined;
   taste: (item: Consumable) => void;
   tasting: boolean;
   canCollect: boolean;
+  canServeClosedBar: boolean;
   collectOrder: () => void;
+  introduce: (name: string) => void;
   updateProfile: (patch: ProfilePatch) => void;
   sendChat: (message: string | { stickerId: StickerId }) => void;
   setNamespaceState: (namespace: string, key: string, value: unknown) => void;
@@ -477,11 +482,14 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, []);
 
   const {
-    player: selfPlayer, current: localPlayer, patchLocal, resetRoom, move: moveLocalPlayer,
+    player: selfPlayer, current: localPlayer, finishedItem, patchLocal, resetRoom, move: moveLocalPlayer,
     reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
-  const players = useMemo(() => ({ ...others, [selfId]: selfPlayer }), [others, selfId, selfPlayer]);
+  const players = useMemo(
+    () => selfPlayer.name ? { ...others, [selfId]: selfPlayer } : others,
+    [others, selfId, selfPlayer],
+  );
 
   const {
     settings, slides, applySlide, resetSettings, disconnectServings, receiveServing, moveServing, pending,
@@ -497,7 +505,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
 
   const profile = useRef<ReturnType<typeof readGuestProfile> | null>(null);
   const updateProfile = useCallback((patch: ProfilePatch) => {
-    if (patch.order && !localPlayer.current.order && pending.current) return;
+    // Room models run during the preview. SDK patches can't introduce a guest.
+    if (!localPlayer.current.name) return;
+    if (patch.order && !localPlayer.current.order &&
+        (pending.current || disabledSlugs.has(patch.order.source))) return;
     if (patch.outfit === undefined) return applyProfile(patch);
     // Merge the edited slot with the latest guest preferences before the
     // preview, room and storage receive the complete outfit.
@@ -506,7 +517,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     const avatar = resolveAvatar(patch.avatarId ?? player.avatarId);
     const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
     applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
-  }, [applyProfile, localPlayer, pending]);
+  }, [applyProfile, disabledSlugs, localPlayer, pending]);
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [hearth, setHearth] = useState(initialHearth);
@@ -584,7 +595,9 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   const { notify, notifications } = useBrowserNotifications();
   const { ping, notice, toast } = usePings(sounds, notify);
   const directory = useDirectory(getPartyHost(), worldTicket, sounds, ping, notice, notify);
-  const roomReady = room !== null;
+  // A resolved room can render as a preview. Only named guests persist or join.
+  // Keep the socket keyed on readiness so later renames stay on the same connection.
+  const roomReady = room !== null && !!name;
   useEffect(() => {
     const previous = profile.current;
     if (!roomReady || !previous) return;
@@ -699,14 +712,30 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       const { name, avatarId, outfit, color, hatColor, preferredActivity } = localPlayer.current;
       profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     }
+    const queryName = guestName(params.get("name"));
+    if (queryName && !localPlayer.current.name) patchLocal({ name: queryName });
     if (target?.Overlay && target.roomSlug === destination.slug && !disabledSlugs.has(target.slug)) {
       const station = target.stations?.find(candidate => candidate.id === params.get("station"));
       setActiveInteractableSlug(target.slug, station);
     }
-  }, [room, rooms, allInteractables, defaultRoom, disabledSlugs, enterRoom, localPlayer, setActiveInteractableSlug]);
+  }, [room, rooms, allInteractables, defaultRoom, disabledSlugs, enterRoom, localPlayer, patchLocal, setActiveInteractableSlug]);
+
+  // Keep the socket open across kill-switch refreshes.
+  const disabledAtJoin = useRef(disabledSlugs);
+  disabledAtJoin.current = disabledSlugs;
 
   useEffect(() => {
-    if (!room) return;
+    if (!roomReady) return;
+    // A name link is a one-time introduction. Don't undo a later rename on reload.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("name")) {
+      url.searchParams.delete("name");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [roomReady]);
+
+  useEffect(() => {
+    if (!roomReady) return;
     const sock = new PartySocket({
       host: getPartyHost(),
       party: PARTY_NAME,
@@ -714,6 +743,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     });
     socketRef.current = sock;
     let welcomed = false;
+    let confirmedDirectId: string | undefined;
     let hearthOffset: number | undefined;
     let joinSentAt = 0;
     let joinStarted = 0;
@@ -725,6 +755,10 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       setConnected(true);
       joinSentAt = Date.now();
       joinStarted = performance.now();
+      // A local ticket may never have reached the room. For closed counters
+      // only the room snapshot can restore it, before any queue advancement.
+      const ticket = localPlayer.current.order;
+      if (ticket && disabledAtJoin.current.has(ticket.source)) patchLocal({ order: null });
       join();
     });
 
@@ -767,14 +801,27 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           setWorldTicket(msg);
           break;
         case "welcome": {
-          resetSettings(msg.settings);
+          confirmedDirectId = undefined;
+          finishedItem.current = null;
+          const restoredHandoff = resetSettings(msg.settings, msg.selfId);
           const guests = { ...msg.players };
+          const selfSnapshot = guests[msg.selfId];
           delete guests[msg.selfId];
-          const { seatId, activity, heldItem } = localPlayer.current;
+          const reconciled = selfSnapshot
+            ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
+                snapshot: true,
+                preserveHeldItem: restoredHandoff,
+              })
+            : null;
+          const heldItem = reconciled && "heldItem" in reconciled
+            ? reconciled.heldItem
+            : localPlayer.current.heldItem;
+          const { seatId, activity } = localPlayer.current;
           const restoreActivity = !!seatId && !!activity && !heldItem;
           patchLocal({
+            ...(reconciled ?? {}),
             id: msg.selfId,
-            joinedAt: msg.players[msg.selfId]?.joinedAt ?? Date.now(),
+            joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
             ...(restoreActivity ? {} : { activity: null }),
           });
           if (restoreActivity) {
@@ -837,13 +884,28 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           }
           const local = localPlayer.current;
           if (msg.type === "player_updated" && msg.slide) slideCoaster(msg.slide, msg.player.id !== local.id);
-          if (msg.player.id === local.id && local.seatId && msg.player.seatId === local.seatId &&
-              msg.player.activity !== local.activity) {
-            patchLocal({ activity: msg.player.activity });
-          }
-          // The local client predicts motion and gestures. A delayed profile
-          // echo must never rewind a walk, seat transition or bite.
-          if (msg.player.id !== localPlayer.current.id) {
+          if (msg.player.id === local.id) {
+            // Reconcile server-owned order and held item without rewinding
+            // predicted motion, seat transitions or in-flight bites.
+            const ticket = msg.player.order;
+            if (msg.type === "player_updated" && ticket?.direct && ticket.phase === "preparing" &&
+                ticket.id === confirmedDirectId) break;
+            if (local.order?.direct && !ticket && msg.player.heldItem === local.order.item) {
+              confirmedDirectId = local.order.id;
+            }
+            // Ordered self echoes can predate the final sip. An empty hand acknowledges
+            // the clear; an explicit pickup (even the same recipe) starts a new serving.
+            if (msg.type === "player_joined" || !msg.player.heldItem) finishedItem.current = null;
+            const patch = reconcileAuthoritativePlayer(local, msg.player, {
+              preserveHeldItem: !!finishedItem.current && msg.player.heldItem === finishedItem.current,
+              snapshot: msg.type === "player_joined",
+            }) ?? {};
+            if (local.seatId && msg.player.seatId === local.seatId &&
+                msg.player.activity !== local.activity && patch.activity === undefined) {
+              patch.activity = msg.player.activity;
+            }
+            if (Object.keys(patch).length > 0) patchLocal(patch);
+          } else {
             if (welcomed && msg.type === "player_joined" && !present.has(msg.player.id)) {
               sounds.current?.play("arrival");
               notify("room", `${msg.player.name} arrived in ${room.title}`);
@@ -948,7 +1010,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [room, join, localPlayer, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [roomReady, room, join, localPlayer, finishedItem, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (message: string | { stickerId: StickerId }) => {
@@ -1151,13 +1213,34 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [spatialChat, nowTick]);
 
   const order = selfPlayer.order;
-  const counter = roomInteractables.find((item) => item.slug === order?.source);
+  // A closed counter loses its mesh and ordering UI, but accepted tickets
+  // still use the same collection radius and server-side transfer checks.
+  const barDisabled = disabledSlugs.has(sharedCounter);
+  const closedMenu = barDisabled ? allInteractables.find(item => item.slug === sharedCounter) : undefined;
+  // Only use already-loaded recipe metadata for the action. Disabled models stay unmounted.
+  const heldConsumable = selfPlayer.heldItem ? consumables.get(selfPlayer.heldItem) ??
+    closedMenu?.consumables?.find(recipe => recipe.name === selfPlayer.heldItem) : undefined;
+  const closedBar = order?.source === sharedCounter && barDisabled;
+  const counter = closedBar && closedMenu?.roomSlug === activeRoom.slug
+    ? closedMenu
+    : roomInteractables.find(item => item.slug === order?.source);
+  const claim = roomState[sharedCounter]?.bartender as { playerId: string } | null | undefined;
+  const bartender = claim && players[claim.playerId];
+  const staffed = !!bartender && !bartender.away;
+  const canServeClosedBar = connected && barDisabled && activeRoom.slug === "tavern" &&
+    staffed && bartender.id === selfId;
   useEffect(() => {
-    if (order && disabledSlugs.has(order.source)) updateProfile({ order: null });
-  }, [disabledSlugs, order, updateProfile]);
+    if (!order || !disabledSlugs.has(order.source)) return;
+    if (!closedBar) {
+      updateProfile({ order: null });
+    } else if (connected && order.phase === "queued" && !staffed) {
+      // The unmounted counter normally starts the queue when the barista leaves.
+      updateProfile({ order: { ...order, phase: "preparing" } });
+    }
+  }, [closedBar, connected, disabledSlugs, order, staffed, updateProfile]);
 
   const canCollect = !!(
-    counter && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
+    counter && (!closedBar || connected) && order?.phase === "ready" && !order.direct && !selfPlayer.heldItem &&
     counter.consumables?.some(recipe => recipe.name === order.item) &&
     distance3D(selfPlayer.position, counter.position) <= (counter.interactionRadius ?? 2.8)
   );
@@ -1337,10 +1420,13 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     slides,
     setWorking,
     consumables,
+    heldConsumable,
     taste,
     tasting,
     canCollect,
+    canServeClosedBar,
     collectOrder,
+    introduce: name => patchLocal({ name: guestName(name) }),
     updateProfile,
     sendChat,
     setNamespaceState,

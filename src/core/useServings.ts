@@ -39,9 +39,10 @@ export function useServings(
     pending.current = null;
   }, [send]);
 
-  const resetSettings = useCallback((snapshot?: Settings) => {
-    const handoff = snapshot?.[handoffSlot(player.current.id)];
-    if (handoff && handoff.id === pending.current) {
+  const resetSettings = useCallback((snapshot?: Settings, selfId = player.current.id) => {
+    const handoff = snapshot?.[handoffSlot(selfId)];
+    const restored = !!handoff && handoff.id === pending.current;
+    if (restored) {
       // The server committed before we lost the reply. Correct the paw
       // sent by join, including any remaining bites, without taking twice.
       updateProfile({ heldItem: handoff.item || null, portionsLeft: handoff.portionsLeft });
@@ -51,6 +52,7 @@ export function useServings(
     pending.current = null;
     setSettings(snapshot ?? initialSettings());
     setSlides({});
+    return restored;
   }, [confirm, player, updateProfile]);
 
   const disconnectServings = useCallback(() => {
@@ -78,7 +80,11 @@ export function useServings(
     if (msg.collected?.owner === id && order?.id === msg.collected.id) patchLocal({ order: null });
     if (msg.guestId === id && msg.heldItem !== undefined) {
       confirm();
-      patchLocal({ heldItem: msg.heldItem, portionsLeft: msg.portionsLeft });
+      patchLocal({
+        heldItem: msg.heldItem,
+        portionsLeft: msg.heldItem ? msg.portionsLeft : undefined,
+        ...(msg.heldItem ? { activity: null } : {}),
+      });
     }
   }, [confirm, patchLocal, player]);
 

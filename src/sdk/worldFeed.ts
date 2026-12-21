@@ -11,6 +11,7 @@ export interface Change {
   updatedAt: string;
   url: string;
   labels: string[];
+  linkedIssues?: number[];
 }
 
 export interface RoadmapItem extends Change {
