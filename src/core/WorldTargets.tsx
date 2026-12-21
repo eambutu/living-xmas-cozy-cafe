@@ -161,7 +161,7 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
   }, [autoFade, seatId, label]);
   useEffect(() => {
     const button = ref.current;
-    if (!button || !autoFade || deferFade) return;
+    if (!button || !autoFade) return;
     // SceneLabels hides offscreen prompts and also translates visible ones.
     // Only a change in visibility should restart the idle countdown.
     let timer: number | undefined;
@@ -170,7 +170,7 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
         window.clearTimeout(timer);
         timer = undefined;
         setIdle(false);
-      } else {
+      } else if (!deferFade) {
         timer ??= window.setTimeout(() => setIdle(true), 7000);
       }
     };
