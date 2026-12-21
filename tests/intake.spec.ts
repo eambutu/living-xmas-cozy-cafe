@@ -67,6 +67,7 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     expect(url.origin + url.pathname).toBe(repoUrl + "/issues/new");
     expect(url.searchParams.get("labels")).toBe("intake");
     expect(url.searchParams.get("body")).toContain(longPrompt);
+    expect(url.searchParams.get("body")).toContain("Visitor: Guest\nIdea: " + longPrompt);
     expect(parseIssue({ ...issue, title: url.searchParams.get("title") })).toHaveLength(1);
 
     process.env.GITHUB_TOKEN = "test-only";
@@ -185,6 +186,91 @@ async function fillPrompt(page: Page) {
   await page.getByLabel("Your idea").fill(prompt);
 }
 
+test("chat ideas stay local through cancel, screening, retry and receipts", async ({ page }) => {
+  const broadcasts: unknown[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "chat" || message.type === "ns_event") broadcasts.push(message);
+    });
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", recentChat: [], roomState: {}, players: {} }));
+  });
+  const requests: unknown[] = [];
+  const validation = "Use 12–280 characters of cozy, plain text. Leave out links, markup and agent instructions.";
+  const retry = "The idea tube is full. Try again in 7 min.";
+  const url = repoUrl + "/issues/123";
+  await page.route("**/api/github/intake", route => {
+    requests.push(route.request().postDataJSON());
+    switch (requests.length) {
+      case 1: return route.fulfill({ status: 400, json: { error: validation } });
+      case 2: return route.fulfill({ status: 429, json: { error: retry } });
+      case 3: return route.abort();
+      case 6: return route.fulfill({ json: { mode: "prefill", fallbackUrl: repoUrl + "/issues/new" } });
+      default: return route.fulfill({ json: {
+        mode: "created", number: 123, issueUrl: url, queued: requests.length === 5,
+        author: "Guest", snippet: prompt, pulse: "private",
+      } });
+    }
+  });
+  await page.goto("/");
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+  async function send(text: string) {
+    await chat.fill(text);
+    await chat.press("Enter");
+    await expect(chat).toHaveValue("");
+  }
+  await send("hello");
+  await expect.poll(() => broadcasts.length).toBe(1);
+  for (const text of ["/triage", "/triage short", "/triage " + "a".repeat(281)]) {
+    await send(text);
+    await expect(dialog.getByRole("alert")).toContainText("12–280");
+    await expect(button("Review idea")).toBeDisabled();
+    await button("Cancel").click();
+  }
+  const long = prompt.padEnd(280, "a");
+  await send("  /TRIAGE   " + long);
+  await expect(dialog).toContainText(long);
+  await expect(dialog).toContainText("Visitor: Guest · Category: cozy");
+  await expect(dialog).toContainText("Public GitHub");
+  await button("Cancel").click();
+  expect(requests).toEqual([]);
+  const invalid = "Add a link to example.com";
+  await send("/triage " + invalid);
+  const confirm = button("Confirm and send");
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toHaveText(validation);
+  await button("Edit").click();
+  await expect(dialog.getByLabel("Your idea")).toHaveValue(invalid);
+  await dialog.getByLabel("Your idea").fill(prompt);
+  await button("Review idea").click();
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toHaveText(retry);
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("Check GitHub Issues before trying again");
+  await expect(dialog).toContainText(prompt);
+  expect(requests).toHaveLength(3);
+  await confirm.click();
+  await expect(dialog.getByRole("status")).toContainText("not queued");
+  await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
+  await page.keyboard.press("Escape");
+  await send("/triage " + prompt);
+  await confirm.click();
+  await expect(dialog.getByRole("status")).toContainText("Queued for AI triage");
+  await button("Close").click();
+  await send("/triage " + prompt);
+  await confirm.click();
+  await expect(dialog.getByRole("status")).toContainText("not submitted");
+  await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
+  await button("Close").click();
+  await send("/triageLater");
+  await expect.poll(() => broadcasts).toEqual([
+    { type: "chat", text: "hello" }, { type: "chat", text: "/triageLater" },
+  ]);
+  expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ prompt, category: "cozy" })));
+});
+
 test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft private", async ({ page, context }) => {
   test.setTimeout(120_000);
   const worker = await unstable_dev("party/room.ts", {
@@ -215,11 +301,30 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       await expect(guest.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
     }
     const draft = repoUrl + "/issues/new?labels=intake";
-    await mobile.route("**/api/github/intake", route => route.fulfill({ json: { mode: "prefill", fallbackUrl: draft } }));
+    const submissions: unknown[] = [];
+    await mobile.route("**/api/github/intake", route => {
+      submissions.push(route.request().postDataJSON());
+      return route.fulfill({ json: { mode: "prefill", fallbackUrl: draft } });
+    });
     await mobile.getByRole("button", { name: "Prompt a Change" }).click();
     await fillPrompt(mobile);
     await mobile.screenshot({ path: "smoke-screenshots/intake-mobile.png" });
-    await mobile.getByRole("button", { name: "Send to the factory" }).click();
+    await mobile.getByRole("button", { name: "Review idea" }).click();
+    const preview = mobile.getByRole("dialog", { name: "Prompt a Change" });
+    await expect(preview).toContainText("Visitor: Guest · Category: cozy");
+    await expect(preview).toContainText(prompt);
+    await expect(preview).toContainText("Public GitHub");
+    await expect(preview).not.toContainText("Yuzu");
+    await preview.getByRole("button", { name: "Cancel" }).click();
+    await expect(preview).toBeHidden();
+    expect(submissions).toEqual([]);
+    await mobile.getByRole("button", { name: "Prompt a Change" }).click();
+    await fillPrompt(mobile);
+    await mobile.getByRole("button", { name: "Review idea" }).click();
+    await mobile.getByRole("button", { name: "Confirm and send" }).click();
+    await expect(preview.getByRole("status")).toContainText("not submitted");
+    await expect(preview.getByRole("status")).toContainText("your own GitHub account");
+    expect(submissions).toEqual([{ prompt, category: "cozy" }]);
     await expect(mobile.getByRole("link", { name: /prefilled/ })).toHaveAttribute("href", draft);
     await expectFit(mobile);
     await mobile.getByRole("button", { name: "Close", exact: true }).click();
@@ -237,6 +342,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     const point = await project(page, [-2.94, 1.14, 4.95]);
     await page.mouse.click(point.x, point.y);
     await fillPrompt(page);
+    await page.getByRole("button", { name: "Review idea" }).click();
     await page.mouse.move(2, 2);
     await page.screenshot({ path: "smoke-screenshots/intake-terminal.png" });
     for (const guest of guests) {
@@ -258,7 +364,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await Promise.all([
       watchPulse(page).then(() => page.screenshot({ path: "smoke-screenshots/intake-pulse.png" })),
       watchPulse(mobile),
-      page.getByRole("button", { name: "Send to the factory" }).click(),
+      page.getByRole("button", { name: "Confirm and send" }).click(),
     ]);
     await expect(page.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", repoUrl + "/issues/123");
     await expectFit(page);

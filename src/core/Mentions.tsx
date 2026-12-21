@@ -25,6 +25,8 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
   return <>{parts}{text.slice(cursor)}</>;
 }
 
+export const triageCommand = /^\s*\/triage(?:\s+|$)/i;
+
 export function ChatField({ field, value, onChange, onFocus }: {
   field: RefObject<HTMLInputElement | null>;
   value: string;
@@ -41,7 +43,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const exact = guests.some((guest) => foldName(guest.name) === query);
   const suffix = value.slice(caret).trimStart();
   const matches = [];
-  if (at >= 0) {
+  if (at >= 0 && !triageCommand.test(value)) {
     for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
       if (guest.id === selfId || !foldName(guest.name).startsWith(query)) continue;
       const token = "@" + guest.name;
@@ -107,7 +109,8 @@ export function ChatField({ field, value, onChange, onFocus }: {
         onBlur={() => setCaret(0)}
         value={value}
         onChange={(event) => {
-          onChange(event.target.value);
+          const next = event.target.value;
+          onChange(triageCommand.test(next) ? next : next.slice(0, 180));
           setCaret(event.target.selectionStart ?? 0);
           setSelected(0);
         }}
@@ -131,7 +134,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
             complete(active.prefix);
           }
         }}
-        maxLength={180}
+        maxLength={512}
         placeholder="Press Enter to chat…"
         className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
       />
