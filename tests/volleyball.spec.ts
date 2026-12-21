@@ -299,6 +299,10 @@ test("free play counts sets and same-side bumps toward the three-touch cap and b
   const spike = launchBall("spike", set, new Vector3(-0.5, 2.8, 0), player, true, 6200, 5600)!;
   expect(spike.rally).toBe(3);
   expect(spike.sideTouches).toBe(0);
+  // A cross-net shot cannot be touched again on the hitter's side before crossing (or after a net rebound).
+  expect(launchBall("bump", spike, new Vector3(-0.2, 2.0, 0), player, false, 6800, 6200, {
+    target: [3, 0], dive: false, bot: false,
+  })).toBeNull();
 
   // Blocks do not count toward the three-touch limit.
   const blocked = blockBall(spike, new Vector3(1.1, 2.5, 0), [1.4, 0, 0], 6400, 0)!;

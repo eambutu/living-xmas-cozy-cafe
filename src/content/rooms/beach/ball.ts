@@ -103,6 +103,8 @@ export function launchBall(
 
   const elapsed = ball.launchedAt > 0 ? Math.max(0, (now - ball.launchedAt) / 1000) : Infinity;
   const inRally = !hasHitGround(ball, elapsed);
+  const curSide = cur.x < NET_X ? "west" : "east";
+  if (!bump?.bot && inRally && curSide !== ball.lastSide) return null;
   const prevTouches = inRally ? (ball.sideTouches ?? 0) : 0;
   if (!bump?.bot && prevTouches >= MAX_SIDE_TOUCHES) return null;
 
