@@ -69,6 +69,8 @@ export function useLocalPlayer(
     const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
     patchLocal({
       id: "local-guest",
+      walking: false,
+      walkEpoch: (current.current.walkEpoch ?? 0) + 1,
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
       seatId: seat ? seat.id : null,
@@ -103,7 +105,8 @@ export function useLocalPlayer(
 
   const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false) => {
     if (!seatId) lastStanding.current = position;
-    patchLocal({ position, rotationY, seatId, activity: null });
+    const epoch = current.current.walkEpoch ?? 0;
+    patchLocal({ position, rotationY, seatId, activity: null, walking, walkEpoch: walking ? epoch : epoch + 1 });
     const now = performance.now();
     // Never throttle a seat claim, release or the final step of a walk.
     if (seatId !== undefined || now - lastMoveSent.current >= 50) {

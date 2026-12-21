@@ -16,7 +16,7 @@ import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
-import { canStand, doorwayApproach, MAX_FRAME, MAX_STEP, MOVE_SPEED } from "./floor";
+import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
 
 const NAMEPLATE_HEIGHT = 2.68;
@@ -100,15 +100,13 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     motion.emote.update(performance.now(), interrupted);
     if (burst && !motion.emote.active) setBurst(null);
     const transitioning = seat || motion.sit > 0.01;
-    // A second stride can include the unused part of the first frame.
-    const strideTime = Math.min(delta, MAX_FRAME) + (MAX_FRAME - MAX_STEP);
     const gap = actor.position.distanceTo(target);
     // Keep the legacy cutoff when either peer lacks continuity metadata.
-    let changedStation = gap > (isSelf ? Math.max(2, MOVE_SPEED * strideTime + 0.001) : 2);
-    if (!isSelf && !transitioning && player.walkEpoch !== undefined && player.walking !== undefined) {
-      changedStation = !player.walking || walkEpoch.current !== player.walkEpoch ||
+    let changedStation = gap > 2;
+    if (!transitioning && poseSource.walkEpoch !== undefined && poseSource.walking !== undefined) {
+      changedStation = !poseSource.walking || walkEpoch.current !== poseSource.walkEpoch ||
         gap > MOVE_SPEED * 2 * MAX_FRAME;
-      if (moved && !changedStation) {
+      if (!isSelf && moved && !changedStation) {
         // Like a doorway approach, a remote lerp must fit the entire straight
         // segment without sliding around a corner or clamping its destination.
         const from = actor.position.toArray();
@@ -118,7 +116,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           }, floor);
       }
     }
-    walkEpoch.current = player.walkEpoch;
+    walkEpoch.current = poseSource.walkEpoch;
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
     const distance = gap * follow;
     actor.position.lerp(target, follow);

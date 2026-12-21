@@ -28,9 +28,28 @@ async function startInAisle(page: Page, x: number, guests?: Record<string, Playe
 }
 
 test("taking and leaving the counter mark both aisle jumps without extra moves", async ({ page }) => {
+  await page.clock.install();
+  await observeWorld(page);
   const { moves } = await startInAisle(page, 5.72);
   await page.goto("/?open=bar-counter&style=2", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Work the counter" }).click();
+  const work = page.getByRole("button", { name: "Work the counter" });
+  await expect(work).toBeVisible();
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("local-player"));
+  await pauseBeforeWalking(page);
+  await work.click();
+  await page.clock.fastForward(200);
+  const pose = await page.evaluate(() => {
+    const actor = window.cafeScene.getObjectByName("local-player")!;
+    return {
+      x: actor.position.x,
+      lift: actor.getObjectByName("left-boot")!.position.y - actor.getObjectByName("right-boot")!.position.y,
+      puff: actor.parent!.getObjectByName("heel-puffs")!.children.some(puff => puff.visible),
+    };
+  });
+  expect(pose.x).toBeCloseTo(3.43);
+  expect(pose.lift).toBeCloseTo(0);
+  expect(pose.puff).toBe(false);
+  await page.clock.resume();
   await page.getByRole("button", { name: "0 orders", exact: true }).click();
   await page.getByRole("button", { name: "Step down" }).click();
   await expect.poll(() => moves.length).toBe(2);
