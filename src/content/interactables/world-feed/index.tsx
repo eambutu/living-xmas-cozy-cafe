@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { BackSide } from "three";
 import {
   areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuRule, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
-  useGitHubAuth, usePainting, useWorldFeed, useCozySfx,
+  useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed, useCozySfx,
   useFactoryNotifications, useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
@@ -255,9 +255,15 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const githubAuth = useGitHubAuth();
   const saved = useSubmittedIssues();
   const { unreadCount } = useFactoryNotifications();
+  const { resolved, resolving } = useBookmarkedIssues(feed, saved);
   const [mine, setMine] = useState(section === "mine");
   const tab = useTab();
-  const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(feed, mine ? "My Tasks" : tab === "Health" ? "All" : tab, saved);
+  const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
+    feed,
+    mine ? "My Tasks" : tab === "Health" ? "All" : tab,
+    saved,
+    resolved,
+  );
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const [query, setQuery] = useState("");
@@ -361,7 +367,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           )}
           {mine && !focus && !!filteredMissing.length && (
             <>
-              <MenuRule>Status unknown · not in the current feed</MenuRule>
+              <MenuRule>{resolving ? "Checking status…" : "Status unknown · not in the current feed"}</MenuRule>
               <div className="factory-cards">
                 {filteredMissing.map(id => (
                   <article key={id} className="factory-ticket">
