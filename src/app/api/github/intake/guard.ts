@@ -126,24 +126,39 @@ export async function readBounded(request: Request, limit: number) {
   }
 }
 
-export async function readIdea(request: Request): Promise<Idea | null> {
+export type ReadIdeaResult =
+  | { ok: true; idea: Idea }
+  | { ok: false; field: "prompt" | "requester" };
+
+export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> {
   // JSON can encode each UTF-16 unit as a six-byte escape. Allow metadata too.
   const bytes = await readBounded(request, 6 * MAX_IDEA_LENGTH + 512);
-  if (!bytes) return null;
+  if (!bytes) return { ok: false, field: "prompt" };
   try {
     const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
     const prompt = plain(body?.prompt, 12, MAX_IDEA_LENGTH);
+    if (!prompt) return { ok: false, field: "prompt" };
+    const category = body?.category;
+    if (category !== undefined && !ideaCategories.includes(category)) return { ok: false, field: "prompt" };
+    const screenshotUrl = body.screenshotUrl;
+    if (screenshotUrl !== undefined && !validScreenshot(screenshotUrl)) return { ok: false, field: "prompt" };
     const authorName = body?.authorName === undefined ? "Guest" : plain(body.authorName, 1, 24);
     const roomSlug = body?.roomSlug;
-    if (roomSlug !== undefined && (typeof roomSlug !== "string" || !publicRoom.test(roomSlug) || !plain(roomSlug, 2, 48))) return null;
+    if (roomSlug !== undefined && (typeof roomSlug !== "string" || !publicRoom.test(roomSlug) || !plain(roomSlug, 2, 48))) {
+      return { ok: false, field: "requester" };
+    }
     const handle = body?.handle;
-    if (handle !== undefined && (typeof handle !== "string" || !publicHandle.test(handle) || !plain(handle, 1, 39))) return null;
-    const category = body?.category;
-    if (!prompt || !authorName || (category !== undefined && !ideaCategories.includes(category))) return null;
-    const screenshotUrl = body.screenshotUrl;
-    if (screenshotUrl !== undefined && !validScreenshot(screenshotUrl)) return null;
-    return { prompt, authorName, roomSlug, handle, category, screenshotUrl };
+    if (handle !== undefined && (typeof handle !== "string" || !publicHandle.test(handle) || !plain(handle, 1, 39))) {
+      return { ok: false, field: "requester" };
+    }
+    if (!authorName) return { ok: false, field: "requester" };
+    return { ok: true, idea: { prompt, authorName, roomSlug, handle, category, screenshotUrl } };
   } catch {
-    return null;
+    return { ok: false, field: "prompt" };
   }
+}
+
+export async function readIdea(request: Request): Promise<Idea | null> {
+  const result = await readIdeaResult(request);
+  return result.ok ? result.idea : null;
 }

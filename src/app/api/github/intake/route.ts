@@ -2,7 +2,7 @@ import { repository, repoUrl } from "@/sdk/worldFeed";
 import { ideaValidationMessage, type Receipt } from "@/sdk/intake";
 import { feedCache } from "../feed/cache";
 import { invalidateInstallationToken, resolveIntakeAuth } from "./auth";
-import { readIdea, retryAfter } from "./guard";
+import { readIdeaResult, retryAfter } from "./guard";
 import { signPulse } from "./pulse";
 
 function error(status: number, message: string, headers?: HeadersInit) {
@@ -14,8 +14,16 @@ export async function POST(request: Request) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return error(400, "Please send a JSON prompt.");
   }
-  const idea = await readIdea(request);
-  if (!idea) return error(400, ideaValidationMessage);
+  const parsed = await readIdeaResult(request);
+  if (!parsed.ok) {
+    return error(
+      400,
+      parsed.field === "requester"
+        ? "Your display name or GitHub handle could not be accepted. Edit it or select Use Guest to submit."
+        : ideaValidationMessage,
+    );
+  }
+  const idea = parsed.idea;
   const wait = retryAfter(request.headers);
   if (wait) return error(429, "The idea tube is full. Try again in " + Math.ceil(wait / 60) + " min.", {
     "Retry-After": String(wait),
