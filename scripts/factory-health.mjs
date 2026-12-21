@@ -495,18 +495,16 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
   const cfg = normalizeHotspotConfig(hotspotConfig);
   const cutoff = now - 24 * hour;
   const hotspotCutoff = now - cfg.windowDays * day;
+  const closedCutoff = Math.min(cutoff, hotspotCutoff);
   const pulls = await list(api, "pulls?state=open");
-  let mergedInWindow = 0;
-  for await (const page of pages(api, "pulls?state=closed&sort=updated&direction=desc")) {
-    pulls.push(...page);
-    for (const p of page) {
-      const mergedMs = Date.parse(p.merged_at);
-      if (mergedMs >= hotspotCutoff && mergedMs <= now) mergedInWindow++;
-    }
-    const past24h = page.some((p) => Date.parse(p.updated_at) < cutoff);
-    const pastHotspot = page.some((p) => Date.parse(p.updated_at) < hotspotCutoff);
-    if (pastHotspot || (past24h && mergedInWindow >= cfg.maxMergedPrs)) break;
-  }
+  pulls.push(
+    ...(await list(
+      api,
+      "pulls?state=closed&sort=updated&direction=desc",
+      null,
+      (p) => Date.parse(p.updated_at) < closedCutoff,
+    )),
+  );
   const runs = await list(api, workflow, "workflow_runs", (r) => Date.parse(r.created_at) < cutoff);
   const recent = runs.filter((r) => Date.parse(r.created_at) >= cutoff);
   const byId = new Map(recent.map((r) => [r.id, r]));

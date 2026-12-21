@@ -189,6 +189,49 @@ test("collect fetches and caches merged PR file lists across runs", async () => 
   assert.deepEqual(second.report.hotspots, report.hotspots);
 });
 
+test("collect paginates closed PRs through full hotspot window even when older PRs were updated recently", async () => {
+  // Page 1 has 100 closed PRs updated within 48h (older merges commented on recently);
+  // Page 2 has newer merges that were updated 30h ago (past 24h cutoff but within 7d window).
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    number: 1000 + i,
+    state: "closed",
+    created_at: daysAgo(6),
+    updated_at: hoursAgo(25),
+    merged_at: daysAgo(5),
+  }));
+  const page2 = Array.from({ length: 10 }, (_, i) => ({
+    number: 2000 + i,
+    state: "closed",
+    created_at: hoursAgo(32),
+    updated_at: hoursAgo(30),
+    merged_at: hoursAgo(30 - i * 0.1),
+  }));
+  let closedPages = 0;
+  const api = async (path) => {
+    if (path.startsWith("pulls?state=open")) return [];
+    if (path.startsWith("pulls?state=closed")) {
+      closedPages++;
+      return path.includes("page=1") ? page1 : page2;
+    }
+    if (/^pulls\/\d+\/files/.test(path)) {
+      const num = Number(path.split("/")[1]);
+      return num >= 2000 && num < 2005
+        ? [{ filename: "src/core/WorldCanvas.tsx" }]
+        : [{ filename: `src/other-${num}.ts` }];
+    }
+    if (path.startsWith("actions/workflows")) return { workflow_runs: [] };
+    if (path.startsWith("actions/artifacts")) return { artifacts: [] };
+    return [];
+  };
+
+  const { report } = await collect(api, now, {}, 50, { maxMergedPrs: 10, minMergedPrs: 10 });
+  assert.equal(closedPages, 2);
+  assert.deepEqual(
+    report.hotspots.flagged.map((h) => h.file),
+    ["src/core/WorldCanvas.tsx"],
+  );
+});
+
 test("syncHotspotIssue creates a single deduplicated issue, then updates it on repeat runs", async () => {
   const pulls = Array.from({ length: 10 }, (_, i) =>
     mergedPr(
