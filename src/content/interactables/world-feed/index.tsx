@@ -65,7 +65,7 @@ function Card({ item, dependencies, linkedPulls, feed }: {
         <a href={item.url} target="_blank" rel="noopener noreferrer">{heading}</a>
       )}
       {issue && !sample && item.state === "open" && !prs.length && (
-        <p className="menu-note mt-2">{feed.samplePulls ? "Live PRs unavailable" : "No linked PR in this feed"}</p>
+        <p className="menu-note mt-2">{feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</p>
       )}
       {issue && (!!item.dependsOn.length || !!prs.length) && (
         <div className="mt-2 flex flex-wrap gap-1">
