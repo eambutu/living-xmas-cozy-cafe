@@ -169,10 +169,17 @@ test("world guests, private delivery, unread badges and walks across and within 
     await page.keyboard.up("a");
     await expect.poll(() => moves.at(-1)?.seatId).toBeNull();
     moves.length = 0;
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
+    await chat.fill("/triage Add a cozy chair beside the arcade.");
+    await chat.press("Enter");
+    const idea = page.getByRole("dialog", { name: "Prompt a Change" });
+    await expect(idea).toBeVisible();
     await pill(page).click();
     await locate();
     await checkArrival();
-    for (const text of [invite, reply, "Welcome to the arcade!"]) {
+    await expect(idea).toBeVisible();
+    await idea.getByRole("button", { name: "Cancel" }).click();
+    for (const text of ["Add a cozy chair beside the arcade.", invite, reply, "Welcome to the arcade!"]) {
       expect(publicFrames.some((frame) => frame.includes(text))).toBe(false);
     }
     await jun.close();

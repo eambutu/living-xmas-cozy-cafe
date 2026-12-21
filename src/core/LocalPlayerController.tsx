@@ -120,6 +120,7 @@ export function LocalPlayerController() {
   const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
+  const pauseGuestTravel = paused && (activeInteractableSlug !== "idea-intake" || !!activePortalPrompt);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
@@ -147,12 +148,12 @@ export function LocalPlayerController() {
 
   useEffect(() => {
     if (!paused && !selfPlayer.seatId) return;
-    autoWalk.current = null;
+    if (selfPlayer.seatId || pauseGuestTravel || !autoWalk.current || !("playerId" in autoWalk.current)) autoWalk.current = null;
     keys.clear();
     velocity.set(0, 0);
     walkInput.current.x = 0;
     walkInput.current.z = 0;
-  }, [paused, selfPlayer.seatId, autoWalk, keys, velocity, walkInput]);
+  }, [paused, pauseGuestTravel, selfPlayer.seatId, autoWalk, keys, velocity, walkInput]);
 
   useEffect(() => {
     const stop = () => {
@@ -223,7 +224,7 @@ export function LocalPlayerController() {
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
     const dt = Math.min(delta, 0.075);
-    if (steering || paused) {
+    if (steering || pauseGuestTravel || (paused && autoWalk.current && !("playerId" in autoWalk.current))) {
       // A held key may predate the Locate click and have no new keydown.
       if (autoWalk.current && "playerId" in autoWalk.current) cancelTransition();
       autoWalk.current = null;
@@ -237,9 +238,9 @@ export function LocalPlayerController() {
       follow.current = null;
       stopFollowing();
     }
-    const followingActive = !!(followingGuest && !paused && !trip);
+    const followingActive = !!(followingGuest && !pauseGuestTravel && !trip);
     if (!followingActive) follow.current = null;
-    const crossing = driveTransition(steering || paused);
+    const crossing = driveTransition(steering || pauseGuestTravel);
     if (crossing) {
       velocity.set(0, 0);
       wasWalking.current = true;
