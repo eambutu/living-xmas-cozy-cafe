@@ -1,10 +1,12 @@
 import { once } from "node:events";
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import type { Scene } from "three";
+import type { BufferGeometry, Scene } from "three";
 import type { ClientMessage, PlayerState, ServerMessage, SpatialChatMessage } from "../party/protocol";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds } from "../party/protocol";
 import { EmoteMotion, emotes } from "../src/core/avatars/emotes";
+import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
+import { avatars } from "../src/core/avatars/catalog";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
@@ -37,9 +39,71 @@ test("cheer hops twice, dance alternates feet and spin exits by the short arc", 
   expect(pose.nod).toBeLessThan(-0.25);
   expect(pose.rock).toBeLessThan(-0.05);
   expect(pose.shrug).toBeGreaterThan(0.05);
-  expect(pose.smile).toBeCloseTo(1);
+  expect(motion.expression()).toBe("squint");
+  expect(pose.mouth).toBeCloseTo(1);
+  expect(pose.blush).toBeGreaterThan(0);
   motion.update(7000 + emotes.laugh.duration * 0.6, false);
   expect(pose.shrug).toBeLessThan(0.01);
+  expect(pose.mouth).toBeLessThan(0.5);
+});
+
+const expressions = {
+  wave: "wink", cheer: "sparkle", dance: "smile", spin: "sparkle", yawn: "sleepy",
+  heart: "heart", party: "sparkle", laugh: "squint", clap: "smile",
+};
+
+test("each gesture holds its expression between beats without changing portraits", () => {
+  const motion = new EmoteMotion();
+  expect(motion.expression(false, 1)).toBe("smile");
+  for (const id of emoteIds) {
+    motion.play(id, 0);
+    for (const fraction of [0.25, 0.5, 0.75]) {
+      motion.update(emotes[id].duration * fraction, false);
+      expect(motion.expression(), id).toBe(expressions[id]);
+      expect(motion.expression(true, 1)).toBe("idle");
+      expect(motion.pose.mouth > 0).toBe(["sleepy", "squint", "sparkle"].includes(expressions[id]));
+      expect(motion.pose.blush > 0).toBe(id === "heart" || id === "laugh");
+    }
+    motion.update(emotes[id].duration, false);
+    expect(motion.expression()).toBe("idle");
+    expect(motion.pose.mouth).toBe(0);
+    expect(motion.pose.blush).toBe(0);
+  }
+});
+
+test("a yawn overrides tasting smiles and opens and closes with the stretch", () => {
+  const motion = new EmoteMotion();
+  motion.play("yawn", 0);
+  const openings = [0, 0.2, 0.5, 0.85, 0.99].map((fraction) => {
+    motion.update(emotes.yawn.duration * fraction, false);
+    expect(motion.expression(false, 1)).not.toBe("smile");
+    return motion.pose.mouth;
+  });
+  expect(openings[0]).toBe(0);
+  expect(openings[1]).toBeGreaterThan(0);
+  expect(openings[1]).toBeLessThan(openings[2]);
+  expect(openings[2]).toBe(1);
+  expect(openings[3]).toBeLessThan(openings[2]);
+  expect(openings[4]).toBeLessThan(openings[3]);
+});
+
+test("the entire cast builds distinct eye meshes and releases every rig geometry", () => {
+  for (const avatar of avatars) {
+    const model = createCharacter(avatar.id, "#387779", "#b33732");
+    const parts = Object.values(model).filter((part): part is BufferGeometry =>
+      typeof part === "object" && "isBufferGeometry" in part);
+    const eyes = Object.values(model.eyes);
+    expect(new Set(eyes).size).toBe(new Set(Object.values(expressions)).size + 1);
+    const disposed: BufferGeometry[] = [];
+    for (const part of [...parts, ...eyes]) {
+      part.computeBoundingSphere();
+      expect(part.boundingSphere!.radius, avatar.id).toBeGreaterThan(0);
+      part.addEventListener("dispose", () => disposed.push(part));
+    }
+    disposeCharacter(model);
+    expect(disposed.length).toBe(parts.length + eyes.length);
+    expect(new Set(disposed).size).toBe(disposed.length);
+  }
 });
 
 declare global {

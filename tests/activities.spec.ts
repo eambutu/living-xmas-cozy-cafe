@@ -19,7 +19,7 @@ import {
   solveArmIk,
   updateCurvedSleeveGeometry,
 } from "../src/core/avatars/armIk";
-import { createCharacter } from "../src/core/avatars/cast";
+import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -297,13 +297,7 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
         }
       }
     }
-    model.body.dispose();
-    model.head.dispose();
-    model.eyes.dispose();
-    model.smile.dispose();
-    model.sleeve.dispose();
-    model.paw.dispose();
-    model.feet.dispose();
+    disposeCharacter(model);
   }
 });
 
