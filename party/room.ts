@@ -920,6 +920,7 @@ export class CozyRoomServer extends Server<Env> {
     this.lastChatAt.delete(id);
     this.cooldowns.delete("away:" + id);
     this.cooldowns.delete("join:" + id);
+    this.cooldowns.delete("court-join:" + id);
     const limits = this.eventWindow.get(id);
     if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
     if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
@@ -1261,7 +1262,12 @@ export class CozyRoomServer extends Server<Env> {
           if (msg.event === "matchWon") return;
           if (msg.event === "court") {
             const player = this.players.get(sender.id);
-            if (player) this.updateCourt(courtAction(this.match, player, msg.payload, Date.now()), sender.id);
+            if (!player) return;
+            const next = courtAction(this.match, player, msg.payload, Date.now());
+            // Limit successful joins without delaying leaves, hits or other players.
+            if (next !== this.match && next && (msg.payload as { action: string }).action === "join" &&
+                !this.takeCooldown("court-join:" + sender.id, 2000)) return;
+            this.updateCourt(next, sender.id);
             return;
           }
         }
