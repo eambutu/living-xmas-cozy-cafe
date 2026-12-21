@@ -574,12 +574,18 @@ export function useProximityVoice({
         }
         return;
       } catch {
-        // Fall through to direct HTMLAudioElement playback below.
+        // Clear any stale Web Audio nodes before falling back to direct HTMLAudioElement playback.
+        try { entry.source?.disconnect(); } catch { /* ignore */ }
+        try { entry.gain?.disconnect(); } catch { /* ignore */ }
+        entry.source = undefined;
+        entry.gain = undefined;
       }
     }
 
     if (entry.audioEl) {
       const audioEl = entry.audioEl;
+      entry.source = undefined;
+      entry.gain = undefined;
       entry.fallbackAudio = true;
       audioEl.volume = initialGain;
       if (outputDeviceIdRef.current) {
