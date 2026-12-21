@@ -46,6 +46,6 @@ iframe + .hudViewport {
   overflow: auto;
 }
 
-iframe + .hudViewport > div {
+iframe + .hudViewport > div:has(:global(.menu-sheet)) {
   min-height: 280px;
 }

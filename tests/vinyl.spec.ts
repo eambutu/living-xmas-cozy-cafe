@@ -240,9 +240,10 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   await player.getByRole("button", { name: "Cancel" }).click();
   await expect(frame).toBeInViewport({ ratio: 1 });
   await player.getByRole("button", { name: "Close" }).click();
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await expect(chat).toBeInViewport({ ratio: 1 });
   await page.setViewportSize({ width: 320, height: 480 });
   await expect(frame).toBeInViewport({ ratio: 1 });
-  const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await expect(chat).toBeInViewport({ ratio: 1 });
   await chat.click();
   await expect(chat).toBeFocused();
