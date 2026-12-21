@@ -142,7 +142,7 @@ const groups = new Map<string, RoadmapItem["area"]>([
   ["area:cozy-gameplay", "Cozy Gameplay"], ["area:infra-security", "Infra & Security"],
 ]);
 
-const advertising = /\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
+const advertising = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
 
 // Check the full visitor text before shortening it for the GitHub title.
 export function unsafeVisitorText(text: string) {

@@ -58,10 +58,12 @@ test("intake rejects invalid prompts and metadata before writing", async ({ requ
   });
   expect(await readIdea(escaped)).toMatchObject({ prompt: full });
   expect(parseIssue({ ...issue, title: sale })).toHaveLength(1);
-  const ad = "Shop our holiday sale for fifty percent off all coats.";
-  expect(parseIssue({ ...issue, title: ad })).toEqual([]);
+  for (const ad of ["Shop our holiday sale for fifty percent off all coats.", "Get 50% off all coats this weekend"]) {
+    expect(parseIssue({ ...issue, title: ad })).toEqual([]);
+    expect((await submit({ prompt: ad })).status).toBe(400);
+  }
   for (const invalid of [
-    null, { prompt: 42 }, { prompt: ad }, { prompt, category: "infra" }, { prompt, authorName: "@everyone" },
+    null, { prompt: 42 }, { prompt, category: "infra" }, { prompt, authorName: "@everyone" },
     { prompt, authorName: "Visit example.com" }, { prompt: "a".repeat(1501) }, { prompt, extra: "a".repeat(9600) },
     { prompt: "a".repeat(1499) + "ﬃ" }, { prompt: "a".repeat(1400) + " Visit example.com" },
     ...["Join https://example.com", "Try //example/path", "Visit spam.xyz today", "Free bitcoin for guests", "Add ＮＳＦＷ posters",
