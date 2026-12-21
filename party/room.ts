@@ -60,7 +60,10 @@ import type {
 } from "./protocol";
 import { guestName, headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
-import { courtAction, leaveCourt, finishPlay, plushieShot, plushieName, serverId, type BeachMatch, type VolleyResult } from "./volleyball";
+import {
+  canStartSpikeWindup, courtAction, courtSide, finishPlay, isVolleyBall, leaveCourt, plushieName, plushieShot, serverId,
+  validateServerSpike, type BeachMatch, type VolleyResult,
+} from "./volleyball";
 import { EMOTE_CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteChatActions, isEmote } from "./protocol";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
@@ -172,6 +175,10 @@ export class CozyRoomServer extends Server<Env> {
   private roomState = new Map<string, Record<string, unknown>>();
   private match: BeachMatch | null = null;
   private courtTimer?: ReturnType<typeof setTimeout>;
+  private beachJumps = new Map<string, number>();
+  private beachSpikeWindups = new Map<string, number>();
+  private beachLastSpikeAt = new Map<string, number>();
+  private beachBallUpdatedAt = 0;
   private nextEmoteAt = new Map<string, number>();
   private nextEmoteChatAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
@@ -659,6 +666,9 @@ export class CozyRoomServer extends Server<Env> {
     this.cooldowns.delete("away:" + id);
     this.cooldowns.delete("join:" + id);
     this.cooldowns.delete("court-join:" + id);
+    this.beachJumps.delete(id);
+    this.beachSpikeWindups.delete(id);
+    this.beachLastSpikeAt.delete(id);
     this.cooldowns.delete("pour:" + id);
     const limits = this.eventWindow.get(id);
     if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
@@ -1016,6 +1026,30 @@ export class CozyRoomServer extends Server<Env> {
         if (!this.checkEventRateLimit(sender.id)) return;
         if (this.name === "beach" && msg.namespace === "beach") {
           if (msg.event === "matchWon" || (msg.event === "bump" && this.match?.ball)) return;
+          if (msg.event === "jump") {
+            const player = this.players.get(sender.id);
+            if (!player || player.seatId || !courtSide(player.position)) return;
+            const now = Date.now();
+            const prev = this.beachJumps.get(sender.id) ?? -Infinity;
+            if (now - prev >= 750) {
+              this.beachJumps.set(sender.id, now);
+              this.beachSpikeWindups.delete(sender.id);
+            }
+          }
+          if (msg.event === "spikeWindup") {
+            if (this.match?.ball) return;
+            const player = this.players.get(sender.id);
+            const now = Date.now();
+            if (!player || !canStartSpikeWindup(
+              player, this.beachJumps.get(sender.id), this.beachSpikeWindups.get(sender.id), now,
+            )) return;
+            this.beachSpikeWindups.set(sender.id, now);
+          }
+          if (msg.event === "bump" && msg.payload && typeof msg.payload === "object" &&
+              (msg.payload as { hit?: unknown }).hit === "spike") {
+            const acceptedAt = this.beachLastSpikeAt.get(sender.id) ?? -Infinity;
+            if (Date.now() - acceptedAt > 250) return;
+          }
           if (msg.event === "court") {
             const player = this.players.get(sender.id);
             if (!player) return;
@@ -1127,6 +1161,39 @@ export class CozyRoomServer extends Server<Env> {
       case "ns_state_set": {
         if (!this.players.has(sender.id)) return;
         if (this.name === "beach" && msg.namespace === "beach" && msg.key === "match") return;
+        if (
+          this.name === "beach" && msg.namespace === "beach" && msg.key === "volleyball" &&
+          msg.value && typeof msg.value === "object" && (msg.value as { hit?: unknown }).hit === "spike"
+        ) {
+          const player = this.players.get(sender.id);
+          const now = Date.now();
+          const existingBall = this.roomState.get("beach")?.volleyball;
+          const prevBall = isVolleyBall(existingBall) ? existingBall : null;
+          if (
+            this.match?.ball ||
+            !player ||
+            !validateServerSpike({
+              player,
+              prevBall,
+              prevBallUpdatedAt: this.beachBallUpdatedAt,
+              jumpedAt: this.beachJumps.get(sender.id),
+              windupAt: this.beachSpikeWindups.get(sender.id),
+              lastSpikeAt: this.beachLastSpikeAt.get(sender.id),
+              now,
+            })
+          ) {
+            this.send(sender, {
+              type: "ns_state_updated",
+              namespace: "beach",
+              key: "volleyball",
+              value: existingBall,
+              senderId: sender.id,
+            });
+            return;
+          }
+          this.beachSpikeWindups.delete(sender.id);
+          this.beachLastSpikeAt.set(sender.id, now);
+        }
         if (this.name === "tavern" && msg.namespace === "tavern" && msg.key === "candles") return;
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.key === BARISTA_KEY) {
           // Treat the write as a claim or release. Refusals restore the
@@ -1226,6 +1293,9 @@ export class CozyRoomServer extends Server<Env> {
           if (msg.value === on || !this.takeCooldown("light-switch")) return;
         }
         bucket[msg.key] = msg.value;
+        if (this.name === "beach" && msg.namespace === "beach" && msg.key === "volleyball") {
+          this.beachBallUpdatedAt = Date.now();
+        }
         this.broadcastMessage({
           type: "ns_state_updated",
           serverTime,

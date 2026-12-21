@@ -1,11 +1,12 @@
 import { MathUtils, Vector3 } from "three";
 import {
   BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, BUMP_REACH,
-  GRAVITY, NET_X, beachMoveStart, blockFlight, type Vec3, type VolleyBall, type VolleyHit,
+  GRAVITY, NET_X, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_WINDUP_MS,
+  beachMoveStart, blockFlight, canSpikeBall, type Vec3, type VolleyBall, type VolleyHit,
 } from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
-export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS, BLOCK_NET_DIST };
+export { BALL_RADIUS, BEACH_HIT_COOLDOWN_MS as HIT_COOLDOWN_MS, BLOCK_NET_DIST, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_WINDUP_MS };
 
 const { clamp } = MathUtils;
 export const BLOCK_WINDOW_MS = 650;
@@ -70,7 +71,7 @@ export function launchBall(
   let targetZ: number;
   let duration: number;
   if (hit === "spike") {
-    if (!airborne || Math.abs(player[0] - NET_X) > 1.25) return null;
+    if (!canSpikeBall([cur.x, cur.y, cur.z], player, airborne)) return null;
     // Strike overhead towards the far baseline, clearing the tape even at full reach.
     x = player[0];
     y = Math.max(3.35, cur.y);
