@@ -395,7 +395,7 @@ function GuestHud(props: StyleControl) {
       setActiveInteractableSlug(target.slug, command.draft);
       setChatInput("");
     } else if (chatInput.trim()) {
-      sendChat(chatInput);
+      if (chatInput.trim() !== "/") sendChat(chatInput);
       setChatInput("");
     }
     chatField.current?.blur();

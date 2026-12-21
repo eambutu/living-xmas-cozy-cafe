@@ -274,6 +274,13 @@ test("command keycap and pointer selection preserve focus and ordinary drafts", 
   const { chat, broadcasts } = await openChat(page);
   await page.getByRole("button", { name: "Show chat commands" }).click();
   await expect(chat).toHaveValue("/");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chat).toHaveValue("");
+  await chat.fill("/");
+  await chat.press("Escape");
+  await chat.press("Enter");
+  await expect(chat).toHaveValue("");
+  await chat.fill("/");
   await page.getByRole("option", { name: /\/triage/ }).click();
   await expect(chat).toHaveValue("/triage ");
   await expect(chat).toBeFocused();
