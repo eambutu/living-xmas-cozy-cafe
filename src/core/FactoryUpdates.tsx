@@ -249,7 +249,7 @@ export function FactoryToastBanner() {
             {worldFeed?.Overlay && (
               <button
                 type="button"
-                onClick={() => openFactory(current.issue ? "mine" : undefined)}
+                onClick={() => openFactory(undefined)}
                 className="cursor-pointer rounded-full border border-[#d4b078] bg-[#fffaf0] px-2.5 py-1 text-xs font-medium text-[#325545] transition hover:bg-[#f6e8cc]"
               >
                 Open Factory
