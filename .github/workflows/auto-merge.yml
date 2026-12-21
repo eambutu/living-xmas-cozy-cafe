@@ -131,7 +131,8 @@ jobs:
               );
 
               // Retire workflow-owned native requests: they can outlive the reviewed head.
-              if (hadContentLabel && pr.auto_merge) {
+              if (hadContentLabel && pr.auto_merge &&
+                  (!isContentOnly || pr.draft || pr.auto_merge.enabled_by?.type === "Bot")) {
                 await github.graphql(
                   `mutation($id: ID!) {
                     disablePullRequestAutoMerge(input: { pullRequestId: $id }) {
