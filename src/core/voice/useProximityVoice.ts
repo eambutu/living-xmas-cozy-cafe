@@ -236,11 +236,21 @@ export function useProximityVoice({
           void outputAudioElRef.current.play().catch(() => {});
         } else {
           routingFailed = true;
+          await applyAudioContextSinkId(ctx, "");
           try { masterGain.disconnect(); } catch { /* ignore */ }
           masterGain.connect(ctx.destination);
+          if (outputAudioElRef.current) {
+            outputAudioElRef.current.pause();
+            outputAudioElRef.current.srcObject = null;
+            outputAudioElRef.current = null;
+          }
+          outputStreamDestRef.current = null;
         }
       } else if (cleanId) {
         routingFailed = true;
+        await applyAudioContextSinkId(ctx, "");
+        try { masterGain.disconnect(); } catch { /* ignore */ }
+        masterGain.connect(ctx.destination);
       }
     }
 
@@ -249,6 +259,7 @@ export function useProximityVoice({
         const applied = await applyAudioElementSinkId(entry.audioEl, cleanId);
         if (cleanId && !applied) {
           routingFailed = true;
+          await applyAudioElementSinkId(entry.audioEl, "");
         }
       }
     }
