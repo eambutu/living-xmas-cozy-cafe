@@ -319,6 +319,7 @@ test("holdout-scenarios workflow enforces least privilege, fork guard, and scrip
   );
   assert.match(yaml, /contents:\s*read/);
   assert.doesNotMatch(yaml, /contents:\s*write|pull-requests:\s*write/);
+  assert.match(yaml, /ref:\s*refs\/heads\/main/);
   assert.match(yaml, /head\.repo\.full_name\s*==\s*github\.repository/);
   assert.match(yaml, /draft\s*!=\s*true/);
   assert.match(yaml, /secrets\.HOLDOUT_REPO/);

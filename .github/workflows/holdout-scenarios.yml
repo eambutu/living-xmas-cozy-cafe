@@ -26,9 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout holdout dispatcher
+      - name: Load holdout dispatcher from trusted main, never the PR head
         uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: /scripts/holdout-scenarios.mjs
@@ -40,10 +41,16 @@ jobs:
       - name: Dispatch external holdout scenarios (optional)
         env:
           HOLDOUT_REPO: ${{ secrets.HOLDOUT_REPO }}
+          # Fine-grained PAT with contents:write on HOLDOUT_REPO (never a static 1h GitHub App installation token).
           HOLDOUT_APP_TOKEN: ${{ secrets.HOLDOUT_APP_TOKEN }}
           HOLDOUT_EVENT_TYPE: ${{ vars.HOLDOUT_EVENT_TYPE }}
           HOLDOUT_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           HOLDOUT_HEAD_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
           HOLDOUT_BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || 'main' }}
           HOLDOUT_PR_NUMBER: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr_number }}
-        run: node scripts/holdout-scenarios.mjs
+        run: |
+          if [ ! -f scripts/holdout-scenarios.mjs ]; then
+            echo "::notice::Holdout scenarios skipped: scripts/holdout-scenarios.mjs is not yet on main."
+            exit 0
+          fi
+          node scripts/holdout-scenarios.mjs
