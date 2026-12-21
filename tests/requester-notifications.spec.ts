@@ -469,6 +469,30 @@ test("parseRegressionAlert validates trusted alerts, ignores forged or stale mar
       headSha,
     ),
   ).toBeUndefined();
+
+  // Commit-only contributions (no PR or issue, only affectedContributors) are preserved,
+  // and screened filenames are stripped from both files and fallback summaries.
+  const commitOnlyAlert = parseRegressionAlert(
+    [
+      {
+        author_association: "NONE",
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: `<!-- pr-regression-alert:v1 ${JSON.stringify({
+          headSha,
+          affectedPrs: [],
+          affectedIssues: [],
+          affectedContributors: ["ForisKuang"],
+          files: ["src/core/evil.com/index.ts"],
+          summary: "May revert changes in src/core/evil.com/index.ts",
+        })} -->`,
+        updated_at: "2026-12-21T10:00:00Z",
+      },
+    ],
+    headSha,
+  );
+  expect(commitOnlyAlert?.affectedContributors).toEqual(["ForisKuang"]);
+  expect(commitOnlyAlert?.files).toEqual([]);
+  expect(commitOnlyAlert?.summary).not.toContain("evil.com");
 });
 
 test("detectFactoryNotifications notifies affected contributors by bookmarked issue or GitHub handle", () => {

@@ -187,7 +187,6 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
 
   const affectedPrs = uniquePositiveInts(latest.payload.affectedPrs, 10);
   const affectedIssues = uniquePositiveInts(latest.payload.affectedIssues, 10);
-  if (!affectedPrs.length && !affectedIssues.length) return undefined;
 
   const affectedContributors: string[] = [];
   const seenContributors = new Set<string>();
@@ -202,13 +201,14 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
       }
     }
   }
+  if (!affectedPrs.length && !affectedIssues.length && !affectedContributors.length) return undefined;
 
   const files: string[] = [];
   const seenFiles = new Set<string>();
   if (Array.isArray(latest.payload.files)) {
     for (const item of latest.payload.files) {
       const file = clean(item, 140);
-      if (file && safeRepoPath.test(file) && !file.includes("..") && !file.startsWith("/") && !seenFiles.has(file)) {
+      if (file && safeRepoPath.test(file) && !file.includes("..") && !file.startsWith("/") && !unsafe(file) && !seenFiles.has(file)) {
         seenFiles.add(file);
         files.push(file);
         if (files.length >= 8) break;
@@ -238,7 +238,10 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
     files.length ? `in ${files.slice(0, 2).join(", ")}` : "",
     "— comment before it merges.",
   ].filter(Boolean).join(" ");
-  const summary = sanitizeQuestionSnippet(latest.payload.summary, 160) || truncateSnippet(fallbackSummary, 160);
+  const summary =
+    sanitizeQuestionSnippet(latest.payload.summary, 160) ||
+    sanitizeQuestionSnippet(fallbackSummary, 160) ||
+    "May revert recently merged changes — comment before it merges.";
   const rawUrl = typeof latest.row.html_url === "string" ? latest.row.html_url : "";
   const url = rawUrl.startsWith(repoUrl + "/pull/") || rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
 
