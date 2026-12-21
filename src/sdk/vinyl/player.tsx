@@ -222,6 +222,13 @@ function NativeAmbientAudio() {
     setActiveAmbientTrackId(overrideTrackId);
   }, [overrideTrackId, setActiveAmbientTrackId]);
 
+  // Rejoin the shared playlist whenever it advances to a track that has not failed locally.
+  useEffect(() => {
+    if (overrideTrackId && !failedIdsRef.current.has(syncedTrack.id)) {
+      setOverrideTrackId(null);
+    }
+  }, [syncedTrack.id, overrideTrackId]);
+
   const isLocalFallback = Boolean(
     overrideTrackId && overrideTrackId !== syncedTrack.id,
   );
@@ -350,10 +357,13 @@ function NativeAmbientAudio() {
   );
 
   // Sync guest-specific volume to the single native audio element.
+  // Setting muted at 0% also silences playback on iOS Safari where audio.volume is read-only.
   useLayoutEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.volume = Math.max(0, Math.min(1, musicVolume));
+    const clamped = Math.max(0, Math.min(1, musicVolume));
+    audio.volume = clamped;
+    audio.muted = clamped === 0;
   }, [musicVolume]);
 
   // Load, seek, and play/pause the native audio element when state changes.
@@ -510,6 +520,15 @@ function NativeAmbientAudio() {
     const key =
       audio.dataset.failureKey ??
       `${effectiveTrack.id}:${retryToken}:${attemptNonce}`;
+    const syncedNow = resolveSyncedPlayback(tracks, playback, serverNow());
+    if (overrideTrackId && !failedIdsRef.current.has(syncedNow.track.id)) {
+      setOverrideTrackId(null);
+      if (syncedNow.track.id === effectiveTrack.id) {
+        seekIfDrifted(audio, true);
+        startPlayback(audio, effectiveTrack.id, key, true);
+      }
+      return;
+    }
     if (tracks.length <= 1) {
       audio.currentTime = 0;
       startPlayback(audio, effectiveTrack.id, key, false);
