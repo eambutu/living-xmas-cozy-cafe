@@ -179,6 +179,7 @@ export function useProximityVoice({
   const micTestSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const micTestAnalyserRef = useRef<AnalyserNode | null>(null);
   const micTestTimerRef = useRef<number | null>(null);
+  const speakerTestAbortRef = useRef<AbortController | null>(null);
 
   const persistSettings = useCallback((patch?: {
     mode?: VoiceInputMode;
@@ -506,6 +507,8 @@ export function useProximityVoice({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      speakerTestAbortRef.current?.abort();
+      speakerTestAbortRef.current = null;
       stopMicTest();
       joinSeqRef.current += 1;
       announcedKeyRef.current = null;
@@ -832,17 +835,29 @@ export function useProximityVoice({
     if (testingSpeaker || globalMutedRef.current) return;
     setTestingSpeaker(true);
     setOutputRoutingWarning(null);
+    const controller = new AbortController();
+    speakerTestAbortRef.current = controller;
     try {
-      const result = await playSpeakerTestTone(outputDeviceIdRef.current);
-      if (!result.routed && mountedRef.current) {
+      const result = await playSpeakerTestTone(outputDeviceIdRef.current, controller.signal);
+      if (!controller.signal.aborted && !result.routed && mountedRef.current) {
         setOutputRoutingWarning("Could not route to selected speaker; switch to System default.");
       }
     } finally {
+      if (speakerTestAbortRef.current === controller) {
+        speakerTestAbortRef.current = null;
+      }
       if (mountedRef.current) {
         setTestingSpeaker(false);
       }
     }
   }, [testingSpeaker]);
+
+  // Immediately stop any in-flight speaker test chime if global cafe sound is muted.
+  useEffect(() => {
+    if (globalSoundMuted) {
+      speakerTestAbortRef.current?.abort();
+    }
+  }, [globalSoundMuted]);
 
   // Re-announce opt-in to the active room server whenever welcomed into a room.
   useEffect(() => {

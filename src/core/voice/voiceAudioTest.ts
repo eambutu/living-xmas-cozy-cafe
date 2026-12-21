@@ -135,8 +135,11 @@ export async function applyAudioElementSinkId(el: HTMLAudioElement, deviceId: st
  * Returns `{ routed: false }` without playing if a non-default speaker was requested
  * but neither AudioContext.setSinkId nor HTMLAudioElement.setSinkId could select it.
  */
-export async function playSpeakerTestTone(outputDeviceId = ""): Promise<{ routed: boolean }> {
-  if (typeof window === "undefined") return { routed: true };
+export async function playSpeakerTestTone(
+  outputDeviceId = "",
+  signal?: AbortSignal,
+): Promise<{ routed: boolean }> {
+  if (typeof window === "undefined" || signal?.aborted) return { routed: true };
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return { routed: true };
 
@@ -146,11 +149,13 @@ export async function playSpeakerTestTone(outputDeviceId = ""): Promise<{ routed
     if (ctx.state === "suspended") {
       await ctx.resume().catch(() => {});
     }
+    if (signal?.aborted) return { routed: true };
     const cleanId = sanitizeOutputDeviceId(outputDeviceId);
     let destination: AudioNode = ctx.destination;
 
     if (cleanId) {
       const appliedOnCtx = await applyAudioContextSinkId(ctx, cleanId);
+      if (signal?.aborted) return { routed: true };
       if (!appliedOnCtx) {
         let appliedOnEl = false;
         if (typeof document !== "undefined" && typeof ctx.createMediaStreamDestination === "function") {
@@ -160,6 +165,10 @@ export async function playSpeakerTestTone(outputDeviceId = ""): Promise<{ routed
           el.autoplay = true;
           el.setAttribute("playsinline", "");
           appliedOnEl = await applyAudioElementSinkId(el, cleanId);
+          if (signal?.aborted) {
+            el.srcObject = null;
+            return { routed: true };
+          }
           if (appliedOnEl) {
             await el.play().catch(() => {});
             tempEl = el;
@@ -174,6 +183,7 @@ export async function playSpeakerTestTone(outputDeviceId = ""): Promise<{ routed
       }
     }
 
+    if (signal?.aborted) return { routed: true };
     const now = ctx.currentTime;
     const notes: readonly [number, number][] = [
       [523.25, 0],     // C5
@@ -194,7 +204,19 @@ export async function playSpeakerTestTone(outputDeviceId = ""): Promise<{ routed
     }
 
     await new Promise<void>((resolve) => {
-      window.setTimeout(resolve, 480);
+      if (signal?.aborted) {
+        resolve();
+        return;
+      }
+      const onAbort = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      }, 480);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
     return { routed: true };
   } finally {
