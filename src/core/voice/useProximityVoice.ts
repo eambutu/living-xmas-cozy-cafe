@@ -84,6 +84,7 @@ const ICE_SERVERS: RTCIceServer[] = [
 ];
 
 const SPEAKING_THRESHOLD = 0.025;
+const MAX_PEER_RETRIES = 3;
 
 interface UseProximityVoiceOptions {
   roomSlug: string;
@@ -157,7 +158,9 @@ export function useProximityVoice({
   const joinSeqRef = useRef(0);
   const micTestSeqRef = useRef(0);
   const mountedRef = useRef(true);
-  const retryTimerRef = useRef<number | null>(null);
+  const peerRetryCountRef = useRef<Map<string, number>>(new Map());
+  const peerRetryTimersRef = useRef<Map<string, number>>(new Map());
+  const retryOfferPeersRef = useRef<Set<string>>(new Set());
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -383,6 +386,12 @@ export function useProximityVoice({
   }, []);
 
   const closeAllPeers = useCallback(() => {
+    for (const timer of peerRetryTimersRef.current.values()) {
+      window.clearTimeout(timer);
+    }
+    peerRetryTimersRef.current.clear();
+    peerRetryCountRef.current.clear();
+    retryOfferPeersRef.current.clear();
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
     }
@@ -453,10 +462,6 @@ export function useProximityVoice({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (retryTimerRef.current !== null) {
-        window.clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
       stopMicTest();
       joinSeqRef.current += 1;
       announcedKeyRef.current = null;
@@ -589,16 +594,28 @@ export function useProximityVoice({
     };
 
     pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        peerRetryCountRef.current.delete(peerId);
+        retryOfferPeersRef.current.delete(peerId);
+        return;
+      }
       if (pc.connectionState === "failed" || pc.connectionState === "closed") {
         const shouldRetry = pc.connectionState === "failed" && enabledRef.current && mountedRef.current;
         closePeer(peerId);
-        if (shouldRetry && retryTimerRef.current === null) {
-          retryTimerRef.current = window.setTimeout(() => {
-            retryTimerRef.current = null;
-            if (mountedRef.current && enabledRef.current) {
-              setReconnectTick((n) => n + 1);
-            }
-          }, 500);
+        if (shouldRetry && !peerRetryTimersRef.current.has(peerId)) {
+          const attempts = peerRetryCountRef.current.get(peerId) ?? 0;
+          if (attempts < MAX_PEER_RETRIES) {
+            peerRetryCountRef.current.set(peerId, attempts + 1);
+            const delayMs = 500 * Math.pow(2, attempts);
+            const timer = window.setTimeout(() => {
+              peerRetryTimersRef.current.delete(peerId);
+              if (mountedRef.current && enabledRef.current) {
+                retryOfferPeersRef.current.add(peerId);
+                setReconnectTick((n) => n + 1);
+              }
+            }, delayMs);
+            peerRetryTimersRef.current.set(peerId, timer);
+          }
         }
       }
     };
@@ -824,7 +841,9 @@ export function useProximityVoice({
     for (const [id, peer] of Object.entries(players)) {
       if (id === selfId || !peer.voiceEnabled) continue;
       optedInIds.add(id);
-      if (!peersRef.current.has(id) && selfId < id) {
+      const shouldOffer = selfId < id || retryOfferPeersRef.current.has(id);
+      if (!peersRef.current.has(id) && shouldOffer) {
+        retryOfferPeersRef.current.delete(id);
         const entry = getOrCreatePeer(id);
         if (entry) {
           void entry.pc
@@ -846,7 +865,16 @@ export function useProximityVoice({
       }
     }
     for (const peerId of Array.from(peersRef.current.keys())) {
-      if (!optedInIds.has(peerId)) closePeer(peerId);
+      if (!optedInIds.has(peerId)) {
+        closePeer(peerId);
+        peerRetryCountRef.current.delete(peerId);
+        retryOfferPeersRef.current.delete(peerId);
+        const timer = peerRetryTimersRef.current.get(peerId);
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+          peerRetryTimersRef.current.delete(peerId);
+        }
+      }
     }
   }, [closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, selfId, sendMessage]);
 
@@ -854,9 +882,13 @@ export function useProximityVoice({
   useEffect(() => {
     return subscribeSignal((from, signal) => {
       if (!enabledRef.current || from === selfId) return;
-      const entry = getOrCreatePeer(from);
-      if (!entry) return;
       if (signal.type === "offer" && signal.sdp) {
+        // Reset any stale peer connection so a recovery offer from either side negotiates cleanly.
+        if (peersRef.current.has(from)) {
+          closePeer(from);
+        }
+        const entry = getOrCreatePeer(from);
+        if (!entry) return;
         void entry.pc
           .setRemoteDescription({ type: "offer", sdp: signal.sdp })
           .then(() => {
@@ -874,7 +906,11 @@ export function useProximityVoice({
             }
           })
           .catch(() => closePeer(from));
-      } else if (signal.type === "answer" && signal.sdp) {
+        return;
+      }
+      const entry = getOrCreatePeer(from);
+      if (!entry) return;
+      if (signal.type === "answer" && signal.sdp) {
         void entry.pc
           .setRemoteDescription({ type: "answer", sdp: signal.sdp })
           .then(() => {
