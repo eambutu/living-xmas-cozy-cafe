@@ -261,11 +261,13 @@ export function createServingsHandler(): ServingsHandler {
       return {
         namespace: sharedCounter,
         beforeRateLimit(ctx, sender, msg) {
-          if (ctx.roomName !== "tavern") return "continue";
           if (msg.key === COUNTER_CLOSED_KEY) {
-            if (ctx.players.has(sender.id)) sendCounterClosed(ctx, sender.id, sender);
+            if (ctx.roomName === "tavern" && ctx.players.has(sender.id)) {
+              sendCounterClosed(ctx, "server", sender);
+            }
             return "handled";
           }
+          if (ctx.roomName !== "tavern") return "continue";
           if (msg.key !== BARISTA_KEY) return "continue";
           // Treat the write as a claim or release. Refusals restore the
           // sender's optimistic copy.

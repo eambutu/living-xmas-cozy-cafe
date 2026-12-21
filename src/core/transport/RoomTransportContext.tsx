@@ -526,7 +526,10 @@ function RoomTransportSession({
             syncServerTime(msg.serverTime);
           }
           setRoomState(msg.roomState);
-          if (msg.roomState[sharedCounter]?.[COUNTER_CLOSED_KEY] === true) {
+          if (
+            room.slug === "tavern" &&
+            msg.roomState[sharedCounter]?.[COUNTER_CLOSED_KEY] === true
+          ) {
             refreshKillSwitch.current?.();
           }
           break;
@@ -562,16 +565,25 @@ function RoomTransportSession({
                 );
             }
           }
-          setRoomState((prev) => ({
-            ...prev,
-            [msg.namespace]: {
-              ...(prev[msg.namespace] ?? {}),
-              [msg.key]: msg.value,
-            },
-          }));
-          if (msg.namespace === sharedCounter && msg.key === COUNTER_CLOSED_KEY) {
-            refreshKillSwitch.current?.();
-          }
+          setRoomState((prev) => {
+            if (
+              room.slug === "tavern" &&
+              msg.senderId === "server" &&
+              msg.namespace === sharedCounter &&
+              msg.key === COUNTER_CLOSED_KEY &&
+              typeof msg.value === "boolean" &&
+              prev[sharedCounter]?.[COUNTER_CLOSED_KEY] !== msg.value
+            ) {
+              refreshKillSwitch.current?.();
+            }
+            return {
+              ...prev,
+              [msg.namespace]: {
+                ...(prev[msg.namespace] ?? {}),
+                [msg.key]: msg.value,
+              },
+            };
+          });
           break;
         case "error":
           if (msg.code === COUNTER_CLOSED_CODE) {
