@@ -33,6 +33,7 @@ export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
+export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
   NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight, returnAnchor, contact as volleyContact,
   type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall,
@@ -75,6 +76,12 @@ export function useWorld() {
     canCollect: ctx.canCollect,
     collectOrder: ctx.collectOrder,
   };
+}
+
+/** Room-local equipment. Walking resumes on room change or reload. */
+export function useGait() {
+  const { selfPlayer, setGait } = useWorldContext();
+  return [selfPlayer.gait ?? "walk", setGait] as const;
 }
 
 /** Court actions use the same clock as the avatar pose, never the device wall clock. */

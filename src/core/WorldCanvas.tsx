@@ -274,10 +274,16 @@ function WorldClock({ time, vignette }: {
 }
 
 export function WorldCanvas({ time }: { time: number | null }) {
-  const { selfPlayer } = useWorldContext();
+  const { selfPlayer, activeRoom, connected } = useWorldContext();
   const vignette = React.useRef<HTMLDivElement>(null);
   return (
-    <div className="h-full w-full" data-testid="world-canvas" inert={!selfPlayer.name}>
+    <div
+      className="h-full w-full"
+      data-testid="world-canvas"
+      data-room-slug={activeRoom.slug}
+      data-party-connected={connected ? "true" : "false"}
+      inert={!selfPlayer.name}
+    >
       {/* Offscreen 3D labels must never scroll the canvas out of view on focus. */}
       <Canvas
         onCreated={({ gl }) => {

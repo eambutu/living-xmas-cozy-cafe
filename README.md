@@ -74,12 +74,17 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 | `defineRoom(config)` | Registers a 3D room (`slug`, `title`, `description`, `spawnPosition`, `bounds`, `portals`, `Component`). |
 | `defineInteractable(config)` | Registers a 3D prop + optional 2D UI modal (`slug`, `roomSlug`, `title`, `promptLabel`, `position`, `interactionRadius`, `Component`, `Overlay`). |
 | `useWorld()` | Access `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`. |
+| `useGait()` | `const [gait, setGait] = useGait()`. Call `setGait("skate")` at skate hire and `setGait("walk")` on return. Other guests see the skates; changing rooms or reloading resets them. |
 | `useSpatialChat()` | Access proximity-attenuated chat `{ messages, sendChat, hearingRadius }`. |
 | `useRoomLiveState<T>(ns, key, init)` | Real-time room state via PartyServer. Ordinary keys persist in per-room Durable Object SQLite with best-effort restoration. |
 | `useRoomEvent<T>(ns, event, fn)` / `useEmitRoomEvent(ns)` | Broadcast and subscribe to real-time PartyServer room events (e.g., reactions, chimes, serving drinks). |
 | `usePersistentState<T>(ns, key, init)` | Durable Supabase-backed JSON KV state via `/api/state/[namespace]/[key]` (automatic in-memory fallback in local dev). Writes need an installed module namespace; each namespace holds up to 128 keys. |
 
 ---
+
+## Ice surfaces
+
+Add `surfaces: [{ id: "rink", kind: "ice", area: { x: 0, z: 1, width: 6, depth: 4, rotationY: 0 } }]` to a room. The area is a room-local `Footprint` (or use `{ x, z, radius }`). It changes movement only for guests wearing skates whose center is inside it. Draw the ice in the room component and use separate colliders for boards. Keyboard and thumbstick input build speed gradually; releasing them lets the skater coast.
 
 ## Local Development Commands
 

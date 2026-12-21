@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode, RefObject } from "react";
 import type { Order, PlayerState, SpatialChatMessage, Vec3 } from "../../party/protocol";
 
 export type { Order, PlayerState, SpatialChatMessage, Vec3 };
+export type { Gait } from "../../party/protocol";
 
 export interface RoomBounds {
   minX: number;
@@ -16,6 +17,12 @@ export type Footprint = { x: number; z: number } & (
   | { radius: number }
   | { width: number; depth: number; rotationY?: number }
 );
+
+export interface RoomSurface {
+  id: string;
+  kind: "ice";
+  area: Footprint;
+}
 
 export interface Seat {
   id: string;
@@ -88,6 +95,8 @@ export interface RoomDefinition extends Furnishings {
   spawnPosition: Vec3;
   /** Limits for the guest's center on the X/Z plane. */
   bounds: RoomBounds;
+  /** Non-solid areas under the guest's center, in room coordinates. */
+  surfaces?: readonly RoomSurface[];
   /** Local footprints for active plugins that don't declare their own. */
   interactableObstacles?: Record<string, readonly Footprint[]>;
   /** Inactive plugin slug → decorative replacement, positioned and turned by its room-space collider. */

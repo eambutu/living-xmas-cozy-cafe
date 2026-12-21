@@ -196,6 +196,39 @@ test("the room ignores spoofed dishes, tickets, roles and jumps", async () => {
   }
 });
 
+test("gait and coast reach peers and late joiners, and removing skates clears coast", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const observer = await connect(worker.port, {});
+    sockets.push(observer.socket);
+    const actor = await connect(worker.port, { gait: "fly" });
+    sockets.push(actor.socket);
+    const current = () => latest(observer.frames, actor.id);
+    const move = { type: "move", position: [0, 0, 3], rotationY: 0, walking: true, coasting: true };
+    actor.send(move);
+    await expect.poll(current).toMatchObject({ gait: "walk" });
+    expect(current()?.coasting).toBeUndefined();
+    actor.send({ type: "set_gait", gait: "skate" });
+    await expect.poll(current).toMatchObject({ gait: "skate" });
+    actor.send({ type: "set_gait", gait: "fly" });
+    actor.send(move);
+    await expect.poll(current).toMatchObject({ gait: "skate", coasting: true });
+    const late = await connect(worker.port, {});
+    sockets.push(late.socket);
+    expect(late.welcome.players[actor.id]).toMatchObject({ gait: "skate", coasting: true });
+    actor.send({ type: "set_gait", gait: "walk" });
+    await expect.poll(current).toMatchObject({ gait: "walk" });
+    expect(current()?.coasting).toBeUndefined();
+  } finally {
+    for (const socket of sockets) socket.close();
+    await worker.stop();
+  }
+});
+
 test("a coalesced jump and walk retain the server's continuity boundary", async () => {
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
@@ -405,23 +438,21 @@ test("same-seat reconnect preserves activity atomically while keeping room autho
 
     // Room authority on reconnect: a full workspace rejects workspace activities (journal/laptop)
     // while still allowing lap activities like book.
-    const teaRight: [number, number, number] = [4.8, 0, 9.15];
-    const helper = await connect(worker.port, { position: eastRight });
+    // The tea sofa uses lap journals. The first window stool has just one side coaster.
+    const windowSeat: [number, number, number] = [-10, 0, -4.71];
+    const helper = await connect(worker.port, { position: windowSeat });
     sockets.push(helper.socket);
-    // Pip's earlier journal at east-right slid the croissant onto east-back.
-    helper.send({ type: "take_dish", slot: "east-back", id: "croissant", transferId: "fill-1" });
-    await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBe("Butter Croissant");
-    helper.send({ type: "move", position: teaRight, rotationY: 0 });
-    await expect.poll(() => latest(observer.frames, helper.id)?.position).toEqual(teaRight);
-    helper.send({ type: "set_down", slot: "tea-gap", transferId: "fill-2" });
+    helper.send({ type: "take_dish", slot: "window-1", id: "cider", transferId: "fill-1" });
+    await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBe("Mulled Cider");
+    helper.send({ type: "set_down", slot: "window-gap-0", transferId: "fill-2" });
     await expect.poll(() => latest(helper.frames, helper.id)?.heldItem).toBeNull();
 
-    const fullTable = await connect(worker.port, { position: teaRight }, pipId);
+    const fullTable = await connect(worker.port, { position: windowSeat, gait: "skate" }, pipId);
     sockets.push(fullTable.socket);
-    fullTable.send({ type: "move", position: teaRight, rotationY: 0, seatId: "tea-right", activity: "journal" });
-    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "tea-right", activity: null });
-    fullTable.send({ type: "move", position: teaRight, rotationY: 0, seatId: "tea-right", activity: "book" });
-    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "tea-right", activity: "book" });
+    fullTable.send({ type: "move", position: windowSeat, rotationY: 0, seatId: "window-0", activity: "journal" });
+    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "window-0", activity: null, gait: "skate" });
+    fullTable.send({ type: "move", position: windowSeat, rotationY: 0, seatId: "window-0", activity: "book" });
+    await expect.poll(() => latest(fullTable.frames, pipId)).toMatchObject({ seatId: "window-0", activity: "book", gait: "skate" });
   } finally {
     for (const socket of sockets) socket.close();
     await worker.stop();

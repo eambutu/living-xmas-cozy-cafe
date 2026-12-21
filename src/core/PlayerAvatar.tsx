@@ -19,6 +19,7 @@ import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
+import { isSkating } from "./stride";
 import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
@@ -44,7 +45,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [burst, setBurst] = useState<EmoteId | null>(null);
   const [motion] = useState<Motion>(() => ({
-    phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
+    phase: 0, typing: 0, walk: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
@@ -154,6 +155,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
+    if (poseSource.gait === "skate") figure.current.position.y += 0.1 * (1 - pose);
     if (roomSlug === "beach") {
       const onCourt = onBeachCourt(poseSource);
       const time = serverNow();
@@ -174,9 +176,13 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const gazeDelta = Math.min(delta, 0.12);
     motion.headYaw = THREE.MathUtils.damp(motion.headYaw, THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
     motion.headPitch = THREE.MathUtils.damp(motion.headPitch, THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
-    motion.phase += travel * Math.PI / 0.96;
-    motion.walk = THREE.MathUtils.damp(motion.walk, THREE.MathUtils.smoothstep(speed, 0.1, 3.5), 16, delta);
-    motion.bank = THREE.MathUtils.damp(motion.bank, THREE.MathUtils.clamp(turn, -1, 1) * motion.walk, 12, delta);
+    const skating = isSkating(poseSource.gait, actor.position, floor);
+    const glide = skating ? THREE.MathUtils.smoothstep(speed, 0.05, 1.6) : 0;
+    motion.phase += travel * Math.PI / (skating ? 2.2 : 0.96);
+    motion.walk = THREE.MathUtils.damp(motion.walk, skating ? 0 : THREE.MathUtils.smoothstep(speed, 0.1, 3.5), 16, delta);
+    motion.skate = THREE.MathUtils.damp(motion.skate, glide, 16, delta);
+    motion.push = THREE.MathUtils.damp(motion.push, poseSource.coasting ? 0 : glide, 16, delta);
+    motion.bank = THREE.MathUtils.damp(motion.bank, THREE.MathUtils.clamp(turn, -1, 1) * (motion.walk + motion.skate), 12, delta);
 
     // Leave the snow in room space as the guest turns away from it.
     const landed = Math.floor(motion.phase / Math.PI);
@@ -243,6 +249,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
+            gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}
             lighter={Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}

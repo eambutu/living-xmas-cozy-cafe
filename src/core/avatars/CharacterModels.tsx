@@ -31,6 +31,8 @@ export interface Motion {
   phase: number;
   typing: number;
   walk: number;
+  skate: number;
+  push: number;
   bank: number;
   sit: number;
   scootZ: number;
@@ -86,26 +88,50 @@ function Plush({ geometry, meshRef }: {
   );
 }
 
-function Boot({ side, geometry, motion }: { side: number; geometry: THREE.BufferGeometry; motion: Motion }) {
+function SkateBlade() {
+  return (
+    <group name="skate-blade" position={[0, -0.454, 0.05]}>
+      <mesh>
+        <boxGeometry args={[0.042, 0.052, 0.43]} />
+        <meshStandardMaterial color="#d5efff" metalness={0.25} roughness={0.28} />
+      </mesh>
+      <mesh position={[0, 0.024, 0.23]} rotation-x={-0.65}>
+        <boxGeometry args={[0.042, 0.05, 0.08]} />
+        <meshStandardMaterial color="#d5efff" metalness={0.25} roughness={0.28} />
+      </mesh>
+      {[-0.1, 0.1].map(z => (
+        <mesh key={z} position={[0, 0.065, z]}>
+          <boxGeometry args={[0.068, 0.105, 0.065]} />
+          <meshStandardMaterial color="#536580" />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function Boot({ side, geometry, motion, skates }: { side: number; geometry: THREE.BufferGeometry; motion: Motion; skates: boolean }) {
   const hip = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
     if (!hip.current) return;
     const { phase, walk, sit } = motion;
     const swing = side * Math.cos(phase) * walk;
     const lift = Math.max(0, -side * Math.sin(phase)) * walk;
+    const push = Math.max(0, side * Math.sin(phase)) * motion.push;
     const tap = Math.max(0, side * motion.emote.pose.tap) * (1 - sit);
     const kick = Math.sin(clock.elapsedTime * 2.7) * sit * 0.085 * side;
     hip.current.position.set(
-      side * 0.16,
-      0.38 + sit * 0.058 + lift * 0.15 + tap * 0.11,
+      side * (0.16 + push * 0.23),
+      0.38 + sit * 0.058 + lift * 0.15 + tap * 0.11 + push * 0.065,
       // Leave the boots at the chair as the guest leans over their knees.
-      sit * 0.108 + swing * 0.15 + tap * 0.14 - motion.scootZ,
+      sit * 0.108 + swing * 0.15 + tap * 0.14 - push * 0.17 - motion.scootZ,
     );
+    hip.current.rotation.y = side * push * 0.55;
     hip.current.rotation.x = sit * SEAT_BOOT_ROTATION_X + kick - swing * 0.42 + lift * 0.22 - tap * 0.28;
   });
   return (
     <group ref={hip} name={side < 0 ? "left-boot" : "right-boot"}>
       <Plush geometry={geometry} />
+      {skates && <SkateBlade />}
     </group>
   );
 }
@@ -172,6 +198,10 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
       0.517 + 0.19 * hold + 0.4 * t + swing * swing * 0.12,
       0.083 + (0.34 - 0.08 * motion.sit) * hold + 0.18 * t + swing * 0.29,
     );
+    const balance = motion.skate * (1 - hold);
+    reach.x += side * 0.29 * balance;
+    reach.y += 0.24 * balance;
+    reach.z += side * Math.sin(motion.phase) * motion.push * 0.13 * (1 - hold);
     const pose = motion.emote.pose;
     if (activity) reach.lerp(side < 0 ? activity.left : activity.right, 1 - pose.weight);
     if (lighter !== undefined) reach.set(-0.56, 0.84, 0.44);
@@ -244,7 +274,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
   );
 }
 
-type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft"> & {
+type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait"> & {
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
@@ -255,7 +285,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, activity, studying, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighter,
+  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighter,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -304,20 +334,22 @@ export const CharacterModel = memo(function CharacterModel({
     const pose = motion.emote.pose;
     // An on-demand portrait should never freeze in the middle of a blink.
     const time = preview ? 0 : clock.elapsedTime + blinkOffset;
-    const idle = (1 - walk) * (1 - lift.current);
+    const idle = (1 - walk - motion.skate) * (1 - lift.current);
     const breath = Math.sin(time * 2.3) * idle;
     const glance = Math.sin(time * 0.85) * THREE.MathUtils.smoothstep(Math.sin(time * 1.36), 0, 0.85) * idle;
     const sway = Math.sin(phase) * walk;
+    const shift = Math.sin(phase) * motion.push;
     // Two hops per cycle. Compress at contact and relax at the apex.
     const bounce = -Math.cos(phase * 2) * walk;
     const squash = 0.024 * bounce + 0.009 * breath + pose.stretch;
     handheld.current?.scale.setScalar(1 - pose.weight);
     body.current.scale.set(1 - squash * 0.5, 1 + squash, 1 - squash * 0.5);
+    body.current.position.x = -0.065 * shift;
     body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce) + sit * 0.17 * pose.hop;
     body.current.rotation.set(
-      0.085 * walk + pose.rock + (motion.court?.rock ?? 0),
+      0.085 * walk + 0.21 * motion.skate + pose.rock + (motion.court?.rock ?? 0),
       Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09) + sit * Math.sin(pose.spin) * 0.54,
-      -0.053 * sway - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
+      -0.053 * sway + 0.09 * shift - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
     );
     const lag = Math.cos(phase * 2 - 1.1) * walk;
     if (headMesh.current?.morphTargetInfluences) headMesh.current.morphTargetInfluences[0] = lag + 0.2 * breath + pose.spring;
@@ -379,8 +411,8 @@ export const CharacterModel = memo(function CharacterModel({
 
   return (
     <>
-      <Boot side={-1} geometry={model.feet} motion={motion} />
-      <Boot side={1} geometry={model.feet} motion={motion} />
+      <Boot side={-1} geometry={model.feet} motion={motion} skates={gait === "skate"} />
+      <Boot side={1} geometry={model.feet} motion={motion} skates={gait === "skate"} />
       {activity && (
         <group key={activity.activity} ref={activity.activity === "book" || activity.activity === "phone" ? handheld : undefined}>
           <ActivityProps pose={activity} />

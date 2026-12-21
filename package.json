@@ -16,6 +16,7 @@
     "test:guardrails": "node scripts/test-content-guardrails.mjs",
     "test:worker-imports": "node scripts/check-worker-imports.mjs",
     "test:deploy-check": "node --test scripts/check-partykit-deploy-needed.test.mjs",
+    "test:holdout-scenarios": "node --test scripts/holdout-scenarios.test.mjs",
     "test:issue-triage": "node scripts/test-issue-triage.mjs",
     "verify": "node scripts/verify.mjs",
     "test:smoke": "playwright test",

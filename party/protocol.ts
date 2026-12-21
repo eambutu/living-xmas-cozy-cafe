@@ -104,6 +104,8 @@ export interface ProfilePatch {
   order?: Order | null;
 }
 
+export type Gait = "walk" | "skate";
+
 export interface PlayerState extends Partial<HeadLook> {
   id: string;
   name: string;
@@ -121,6 +123,9 @@ export interface PlayerState extends Partial<HeadLook> {
   /** Server-owned continuity boundary, retained across coalesced updates. */
   walkEpoch?: number;
   walking?: boolean;
+  gait?: Gait;
+  /** Gliding without pushing, not a break in movement continuity. */
+  coasting?: boolean;
   preferredActivity?: Activity;
   activity?: Activity | null;
   portionsLeft?: number;
@@ -189,6 +194,7 @@ export type ClientMessage =
   | { type: "confirm_serving"; transferId: string }
   | {
       type: "join";
+      gait?: Gait;
       preferredActivity?: Activity;
       away?: boolean;
       name: string;
@@ -209,8 +215,10 @@ export type ClientMessage =
       seatId?: string | null;
       /** True for a walking segment (including its final position), false for a relocation. */
       walking?: boolean;
+      coasting?: boolean;
       activity?: Activity;
     }
+  | { type: "set_gait"; gait: Gait }
   | ({ type: "update_profile" } & ProfilePatch)
   | ({ type: "chat" } & MessageBody)
   | {
