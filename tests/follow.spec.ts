@@ -75,7 +75,7 @@ async function visit(
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await waitForParty(page, roomSlug);
+  await waitForParty(page, roomSlug, 30_000);
   await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -98,11 +98,12 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-  const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
+  const viewport = { width: 480, height: 420 };
+  const phillip = await browser.newPage({ viewport });
 
   try {
     const timeline = await watchSeatedSwitch(phillip).catch(() => ["observer unavailable"]);
-    await page.setViewportSize({ width: 640, height: 400 });
+    await page.setViewportSize(viewport);
     // Let both tabs join before either scene monopolizes software rendering.
     await Promise.all([
       visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]),
@@ -195,12 +196,14 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await phillip.getByRole("button", { name: "Menu", exact: true }).click();
     try {
       await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
+      // Both guests render during the transition. Wait for the arcade welcome
+      // and first frame before checking the HUD, as we do for Kip below.
+      await waitForParty(phillip, "arcade", 30_000);
       await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
     } catch (error) {
       console.error("Seated Arcade switch:", timeline.join(" | ") || "no samples received");
       throw error;
     }
-    await waitForParty(phillip, "arcade");
     // Kip must walk from the west stools to the east portal before joining.
     // Bound stalls per leg rather than charging the walk to the join budget.
     for (const x of [0, 4]) {

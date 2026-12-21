@@ -66,6 +66,9 @@ test("only continuous remote walks animate along a clear path", async ({ page })
   expect(moves[1].position[0]).toBeCloseTo(5.72);
   expect(moves[2].position[0]).toBeCloseTo(destination[0]);
   expect(moves[2].walking).toBe(true);
+  // Emotes flush the pending pose without interrupting remote walk interpolation.
+  await page.keyboard.press("3");
+  await expect.poll(() => moves[3]).toMatchObject({ position: moves[2].position, walking: true });
   const sample = () => page.evaluate((ids) => ids.map((id) => {
     const actor = window.cafeScene.getObjectByName(id)!;
     const left = actor.getObjectByName("left-boot")!.position;

@@ -37,7 +37,7 @@ import type {
 } from "./protocol";
 import { guestName, headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
-import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../src/core/avatars/emotes";
+import { EMOTE_CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteChatActions, isEmote } from "./protocol";
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
 import { initialHearth, stoke, type Hearth } from "./hearth";
@@ -445,6 +445,7 @@ export class CozyRoomServer extends Server<Env> {
   private recentChat: SpatialChatMessage[] = [];
   private roomState = new Map<string, Record<string, unknown>>();
   private nextEmoteAt = new Map<string, number>();
+  private nextEmoteChatAt = new Map<string, number>();
   private lastChatAt = new Map<string, number>();
   private eventWindow = new Map<string, {
     count: number;
@@ -883,6 +884,7 @@ export class CozyRoomServer extends Server<Env> {
       this.broadcastMessage({ type: "player_left", id });
     }
     this.nextEmoteAt.delete(id);
+    this.nextEmoteChatAt.delete(id);
     this.lastChatAt.delete(id);
     this.cooldowns.delete("away:" + id);
     this.cooldowns.delete("join:" + id);
@@ -1236,8 +1238,10 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
+        let emoteAction: { player: PlayerState; text: string; now: number } | undefined;
         if (msg.namespace === EMOTE_NAMESPACE && msg.event === EMOTE_EVENT) {
-          if (!this.players.has(sender.id) || !isEmote(msg.payload)) return;
+          const player = this.players.get(sender.id);
+          if (!player || !isEmote(msg.payload)) return;
           const now = Date.now();
           // Allow a packet to arrive early but charge it against the next
           // interval, preserving the sustained client rate.
@@ -1246,6 +1250,11 @@ export class CozyRoomServer extends Server<Env> {
           this.nextEmoteAt.set(sender.id, Math.max(next, now) + EMOTE_COOLDOWN_MS);
           // Deliver a coalesced final step before the gesture it precedes.
           if (this.eventWindow.get(sender.id)?.pendingRelay) this.flushPlayer(sender.id);
+          const actionText = emoteChatActions[msg.payload];
+          if (actionText && now >= (this.nextEmoteChatAt.get(sender.id) ?? 0)) {
+            this.nextEmoteChatAt.set(sender.id, now + EMOTE_CHAT_COOLDOWN_MS);
+            emoteAction = { player, text: actionText, now };
+          }
         }
         if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
           this.send(sender, {
@@ -1283,6 +1292,18 @@ export class CozyRoomServer extends Server<Env> {
           }
         }
         this.broadcastMessage(event);
+        if (emoteAction) {
+          const actionMsg: SpatialChatMessage = {
+            id: crypto.randomUUID(),
+            senderId: sender.id,
+            senderName: emoteAction.player.name,
+            text: emoteAction.text,
+            position: [...emoteAction.player.position] as Vec3,
+            timestamp: emoteAction.now,
+            kind: "action",
+          };
+          this.broadcastMessage({ type: "chat", message: actionMsg });
+        }
         break;
       }
 

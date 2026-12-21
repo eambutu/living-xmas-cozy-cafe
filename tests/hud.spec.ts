@@ -114,9 +114,9 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page,
 });
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page, context }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   // Limit software WebGL work while both tabs render and avoid live socket churn.
-  const viewport = { width: 640, height: 360 };
+  const viewport = { width: 390, height: 568 };
   await context.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await context.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
   await page.setViewportSize(viewport);
@@ -125,12 +125,14 @@ test("changing rooms and editing one preference preserve another tab's changes",
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect.poll(readProfile, { timeout: 15_000 }).toMatchObject({ soundMuted: false });
   const original = await readProfile();
+  // Let the tavern paint before starting the second WebGL context.
+  await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 30_000 });
   const other = await context.newPage();
   await other.setViewportSize(viewport);
   // Profile edits are shared across rooms. Use the smaller Arcade scene
   // in the second tab so the two renderers don't stall the profile form.
   await other.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
-  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 30_000 });
   const otherPicker = other.getByRole("button", { name: /change character/ });
   await expect(otherPicker).toBeVisible({ timeout: 15_000 });
   await otherPicker.click();

@@ -272,6 +272,10 @@ export function WorldCanvas({ time }: { time: number | null }) {
     <div className="h-full w-full" data-testid="world-canvas" inert={!selfPlayer.name}>
       {/* Offscreen 3D labels must never scroll the canvas out of view on focus. */}
       <Canvas
+        onCreated={({ gl }) => {
+          // Shader log queries synchronously drain queued draws on a busy GPU.
+          gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+        }}
         eventPrefix="client"
         style={{ overflow: "clip", touchAction: "pinch-zoom" }}
         shadows="soft"

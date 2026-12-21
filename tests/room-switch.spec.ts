@@ -15,6 +15,7 @@ interface Frame {
   yaw: number;
   pitch: number;
   veil: number;
+  shaderDiagnostics: boolean;
 }
 
 declare global {
@@ -41,11 +42,12 @@ test.beforeEach(async ({ page }) => {
     observer.addEventListener("observe", (event) => {
       const scene = (event as CustomEvent<Scene>).detail;
       if (!scene.isScene) return;
-      scene.onAfterRender = (_renderer, _scene, camera) => {
+      scene.onAfterRender = (renderer, _scene, camera) => {
         const players = scene.children.find((child) => child.name.startsWith("players:"));
         const bear = players?.getObjectByName("local-player");
         if (!players || !bear) return;
         window.roomFrames.push({
+          shaderDiagnostics: renderer.debug.checkShaderErrors,
           room: players.name.slice("players:".length),
           guests: players.children.length,
           position: bear.position.toArray(),
@@ -61,7 +63,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("a deep link uses spawn and menu switches from a corner or seat land on the paired mat", async ({ page }) => {
+test("a deep link uses spawn and menu switches from a corner or seat land on the paired mat", async ({ page }, testInfo) => {
   // Travel to both far walls of the expanded tavern on software WebGL.
   test.setTimeout(180_000);
   // Populate the first tavern visit, then withhold welcome in both rooms.
@@ -165,6 +167,15 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   await expect(page.getByRole("button", { name: /Stand/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: tavern.title })).toBeVisible();
   await switchTo(arcade);
+  // Check the rendered destination, not just the title committed before its first draw.
+  await page.waitForFunction(() => {
+    const frame = window.roomFrames.at(-1);
+    return frame?.room === "arcade" && frame.veil === 0;
+  }, undefined, { timeout: 15_000 });
+  const command = testInfo.config.webServer?.command;
+  // External deployments are production unless explicitly run with SMOKE_MODE=dev.
+  const development = command ? command.includes("next dev") : process.env.SMOKE_MODE?.toLowerCase() === "dev";
+  expect(await page.evaluate(() => window.roomFrames.at(-1)?.shaderDiagnostics)).toBe(development);
   await checkSpawn(arcade, arcadeMat);
   await expect.poll(() => joins).toEqual([arcade.spawnPosition, tavernMat, arcadeMat, tavernMat, arcadeMat]);
 });

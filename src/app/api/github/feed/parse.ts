@@ -1,4 +1,4 @@
-import { repoUrl, repository, type Change, type RoadmapItem } from "@/sdk/worldFeed";
+import { repoUrl, repository, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -142,4 +142,26 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     }
   }
   return [{ ...item, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+}
+
+export function parseHealth(row: unknown): WorldFeed["health"] {
+  if (!record(row) || row.title !== "Factory health" || row.state !== "open" || "pull_request" in row ||
+      !record(row.user) || row.user.login !== "github-actions[bot]" || typeof row.body !== "string") return;
+  const json = row.body.match(/<!-- factory-health:start -->\s*```json\s+([\s\S]*?)```\s*<!-- factory-health:end -->/)?.[1];
+  if (!json) return;
+  const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 1e7;
+  try {
+    const data = JSON.parse(json);
+    const age = Date.now() - Date.parse(data.generatedAt);
+    if (!(age >= 0 && age <= 3_600_000)) return;
+    const short = data.windows["2h"];
+    const queueMinutes = short.queueMinutes.p50;
+    const mergesPerHour = short.mergesPerHour;
+    const redMinutes = data.main.redMinutes;
+    if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
+      return { queueMinutes, mergesPerHour, redMinutes };
+    }
+  } catch {
+    return;
+  }
 }

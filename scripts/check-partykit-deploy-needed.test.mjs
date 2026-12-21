@@ -37,6 +37,10 @@ test("isRelevantPartykitPath matches only PartyServer deploy paths", () => {
     "",
     "README.md",
     "src/core/world.tsx",
+    "src/core/avatars/CharacterPicker.tsx",
+    "src/core/avatars/portraits.webp",
+    "package.json.example",
+    "pnpm-lock.yaml.bak",
     "src/sdk/index.ts",
     "party-notes/readme.md",
     "src/content-archive/room.tsx",
@@ -48,6 +52,24 @@ test("isRelevantPartykitPath matches only PartyServer deploy paths", () => {
     assert.equal(isRelevantPartykitPath(p), false, `expected irrelevant: ${p}`);
   }
 });
+
+for (const path of [
+  "src/core/avatars/catalog.ts",
+  "src/core/avatars/emotes.ts",
+  "src/core/avatars/outfits.ts",
+  "package.json",
+  "pnpm-lock.yaml",
+]) {
+  test(`a change to ${path} alone triggers Worker deployment`, () => {
+    const result = evaluateDeployNeeded({
+      headSha: "def",
+      lastDeployedSha: "abc",
+      changedFiles: [path],
+    });
+    assert.equal(result.shouldDeploy, true);
+    assert.deepEqual(result.matchedFiles, [path]);
+  });
+}
 
 test("evaluateDeployNeeded handles all deploy decision branches", () => {
   assert.equal(

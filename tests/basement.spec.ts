@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
-import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { parseHealth, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
@@ -102,6 +102,21 @@ test("feed parser only publishes merged, collaborator or triaged PRs and screens
     expect(parsePull({ ...trusted, title }), title).toHaveLength(1);
   }
 });
+
+test("factory pulse accepts only fresh bot metrics and drops free text", () => {
+  const row = (p50: unknown, generatedAt = new Date().toISOString()) => ({
+    title: "Factory health", state: "open", user: { login: "github-actions[bot]" },
+    body: ["<!-- factory-health:start -->", "```json", JSON.stringify({
+      generatedAt, main: { redMinutes: 0 }, alerts: ["untrusted"],
+      windows: { "2h": { queueMinutes: { p50 }, mergesPerHour: 3 } },
+    }), "```", "<!-- factory-health:end -->"].join("\n"),
+  });
+  expect(parseHealth(row(2))).toEqual({ queueMinutes: 2, mergesPerHour: 3, redMinutes: 0 });
+  expect(parseHealth(row("untrusted"))).toBeUndefined();
+  expect(parseHealth(row(2, "2000-01-01"))).toBeUndefined();
+  expect(parseHealth({ ...row(2), user: { login: "visitor" } })).toBeUndefined();
+});
+
 test("a full page of PRs does not hide the public roadmap", async () => {
   const issue = {
     number: 50, state: "open", title: "Basement", updated_at: "2026-12-20T04:51:38Z",

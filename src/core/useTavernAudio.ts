@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Order, PlayerState, Vec3 } from "../../party/protocol";
+import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../../party/protocol";
+import type { WorldContextValue } from "./WorldProvider";
 import type { Hearth } from "../../party/hearth";
 import type { Consumable, Seat } from "@/sdk/types";
 import { sharedCounter } from "../../party/servings";
@@ -10,6 +12,7 @@ export function guestDistance([x, , z]: Vec3, [gx, , gz]: Vec3) {
 }
 
 interface AudioScene {
+  subscribeNamespaceEvent: WorldContextValue["subscribeNamespaceEvent"];
   roomSlug?: string;
   fireplace?: Vec3;
   seats: Seat[];
@@ -23,7 +26,7 @@ interface AudioScene {
 }
 
 export function useTavernAudio({
-  roomSlug, seats, fireplace, counter, hearth, soundMuted, selfPlayer, others, tasting, consumables,
+  roomSlug, seats, fireplace, counter, hearth, soundMuted, selfPlayer, others, tasting, consumables, subscribeNamespaceEvent,
 }: AudioScene) {
   const sounds = useRef<ReturnType<typeof createSoundEffects> | null>(null);
   useLayoutEffect(() => {
@@ -51,6 +54,14 @@ export function useTavernAudio({
   useLayoutEffect(() => {
     nearby.current = { selfPlayer, others };
   }, [selfPlayer, others]);
+  useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (id, { senderId, position }) => {
+    if (!isEmote(id)) return;
+    const listener = nearby.current.selfPlayer;
+    sounds.current?.stopEmote(senderId);
+    if (senderId === listener.id) sounds.current?.play(id, 0, 1, senderId);
+    else if (position) sounds.current?.playGuest(id, guestDistance(listener.position, position), senderId);
+  }), [subscribeNamespaceEvent]);
+
   useEffect(() => {
     if (!roomSlug || !seats.length || soundMuted) return;
     const due = new Map<string, { activity: string; time: number }>();

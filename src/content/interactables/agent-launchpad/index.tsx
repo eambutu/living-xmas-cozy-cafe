@@ -71,7 +71,7 @@ function CopyAction({ label, value }: { label: string; value: string }) {
 }
 
 function FactoryPulse() {
-  const { pulls, issues, samplePulls, sampleIssues } = useWorldFeed();
+  const { pulls, issues, samplePulls, sampleIssues, health } = useWorldFeed();
   const metrics = [
     { label: "In progress", count: issues.filter(issue => issue.state === "open" && issue.status === "In Progress").length, sample: sampleIssues },
     { label: "Open PRs", count: pulls.filter(pr => pr.state === "open").length, sample: samplePulls },
@@ -90,6 +90,13 @@ function FactoryPulse() {
         ))}
       </dl>
       <p className="menu-note mt-1">Counts from the most recent World Feed entries.</p>
+      {health && (
+        <p className="menu-note mt-1">
+          Last 2h · {health.mergesPerHour.toFixed(1)} merges/h
+          {health.queueMinutes !== null && ` · Median queue ${health.queueMinutes.toFixed(1)} min`}
+          {health.redMinutes !== null && (health.redMinutes > 0 ? ` · Main red ${Math.ceil(health.redMinutes)} min` : " · Main green")}
+        </p>
+      )}
     </>
   );
 }

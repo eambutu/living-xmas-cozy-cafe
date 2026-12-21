@@ -233,7 +233,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
               <dt>R</dt><dd>Start or put away your seated activity</dd>
               <dt>Space</dt><dd>Stand up</dd>
               <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
-              <dt>1 – 5</dt><dd>Wave, cheer, dance, spin or yawn</dd>
+              <dt>1 – 9</dt><dd>Play an emote from the smile menu</dd>
               <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
             </dl>
             <dl className="hidden grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px] leading-5 pointer-coarse:grid [&_dt]:font-mono [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-[var(--pine)]">
@@ -543,20 +543,30 @@ function GuestHud(props: StyleControl) {
               aria-label="Nearby spatial chat"
               // Let messages sit beside the 280px picker when there is room,
               // so they clear the top bar on short landscape phones.
-              className={`chat-focus absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+5.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : ""}`}
+              className={`chat-focus absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] flex max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:overflow-y-auto group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${overlayOpen ? "hidden" : ""}`}
             >
               <span className="hidden font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:block">Nearby · {hearingRadius}m</span>
               {spatialChat.slice(-12).map((m, i, messages) => {
                 const age = nowTick - m.timestamp;
                 const recent = i >= messages.length - 2 && age < 9000;
+                const action = m.kind === "action";
                 return (
                   <div
                     key={m.id}
+                    data-chat-kind={action ? "action" : "chat"}
                     style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                    className={`w-fit rounded-2xl bg-[#fff5e2]/95 px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                    className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                   >
-                    <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
-                    <ChatText message={m} />
+                    {action ? (
+                      <>
+                        <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
+                        <ChatText message={m} />
+                      </>
+                    )}
                   </div>
                 );
               })}
