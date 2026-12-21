@@ -233,6 +233,37 @@ async function openChat(page: Page) {
   return { chat, dialog, button, send, broadcasts, requests, release, validation, retry, url };
 }
 
+test("Tavern /factory opens the Basement pipeline privately and respects an active menu", async ({ page }) => {
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  const { chat, dialog, send, broadcasts } = await openChat(page);
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await send("/FaCtOrY   ");
+  const pipeline = board.getByRole("group", { name: "Factory pipeline" });
+  for (const [stage, items] of Object.entries(factory(sampleFeed).lanes)) {
+    await expect(pipeline.getByRole("button", { name: items.length + " " + stage, exact: true })).toBeVisible();
+  }
+  await expect(board.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(board).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await send("/factory");
+  await board.getByRole("button", { name: "Close" }).click();
+  await expect(board).toBeHidden();
+  await expect(chat).not.toBeFocused();
+
+  await send("/triage " + prompt);
+  await expect(dialog).toBeVisible();
+  await chat.fill("/factory");
+  await chat.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect(board).toBeHidden();
+  await expect(chat).toHaveValue("/factory");
+  await page.keyboard.press("Escape");
+  await send("/factoryLater");
+  await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/factoryLater" }]);
+});
+
 test("chat keeps invalid and cancelled ideas local without changing ordinary messages", async ({ page }) => {
   const { chat, dialog, button, send, broadcasts, requests } = await openChat(page);
   const full = "a".repeat(176) + "tail";
