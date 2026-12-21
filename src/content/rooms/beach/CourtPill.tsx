@@ -62,9 +62,15 @@ export function CourtPill({ match, rally, children }: {
         className="w-max max-w-[96vw] -translate-x-1/2 text-center text-xs font-bold tabular-nums"
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
-          if (event.detail > 0 && event.target instanceof HTMLButtonElement) event.target.blur();
+          if (event.detail > 0 && event.target instanceof HTMLButtonElement &&
+            event.target.getAttribute("aria-expanded") === "true") event.target.blur();
         }}
-        onKeyDown={event => { if (event.key === "Escape") setPanel(null); }}
+        onKeyDown={event => {
+          if (event.key === "Escape" && panel) {
+            setPanel(null);
+            if (event.target instanceof HTMLButtonElement) event.target.blur();
+          }
+        }}
       >
         <div className="flex items-center justify-center gap-1 rounded-3xl border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] py-1 pr-1 pl-3 text-[#fff4d9] shadow-md">
           <div role="status" className="min-w-0">
