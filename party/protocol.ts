@@ -47,6 +47,16 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const CONNECTION_TIMEOUT_MS = 150_000;
 export const PROP_COOLDOWN_MS = 800;
 
+export const waterCooler = {
+  position: [7.07, 0, -5.73] as Vec3,
+  interactionRadius: 1.65,
+};
+
+export function atCooler([x, y, z]: Vec3) {
+  const { position, interactionRadius } = waterCooler;
+  return Math.hypot(x - position[0], y - position[1], z - position[2]) <= interactionRadius;
+}
+
 // Transient namespace events. Only the ID travels over the wire.
 export const EMOTE_NAMESPACE = "cafe-avatars";
 export const EMOTE_EVENT = "emote";

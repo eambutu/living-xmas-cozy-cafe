@@ -16,6 +16,7 @@ import { isStickerId } from "./stickers";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
+  atCooler,
   isConsoleCommand,
   PROP_COOLDOWN_MS,
   ROOM_JOIN_TIMEOUT_MS,
@@ -1492,6 +1493,12 @@ export class CozyRoomServer extends Server<Env> {
             message: "Event payload exceeds 4KB limit",
           });
           return;
+        }
+        if (msg.namespace === "water-cooler" && msg.event === "pour") {
+          // Check the latest step here, before peers receive the coalesced player update.
+          const player = this.players.get(sender.id);
+          if (this.name !== "beach" || !player || !atCooler(player.position) ||
+              !player.heldItem || player.heldItem !== msg.payload) return;
         }
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.event === "order_served") {
           // Only the barista on duty can start a queued ticket.

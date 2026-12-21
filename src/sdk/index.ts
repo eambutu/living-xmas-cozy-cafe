@@ -23,7 +23,7 @@ export {
   MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
   pickPaletteForIndex, type QueueTrack,
 } from "./vinyl/playlist";
-export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
+export { atCooler, waterCooler, isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
 export type { Idea, Receipt } from "./intake";
