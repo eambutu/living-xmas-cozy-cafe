@@ -33,6 +33,9 @@ const busy = factoryHealth({ ...base, pulls: [...merges, ...active] }, now);
 check(busy.buckets.join() === "1,0,1,0,1,2" && busy.rate === "≈2.5", "Six oldest-first 20m intervals; exclude future and stale updates");
 check(busy.ci === "67%" && busy.checked === 3 && busy.open === 5, "Only completed CI outcomes on open PRs");
 check(busy.status === "Needs Attention", "Failures take precedence over pending checks");
+const cancelled = pull(12, "cancelled");
+check(factoryHealth({ ...base, pulls: [pull(11, "passed"), cancelled] }).ci === "50%", "Cancellations are completed runs");
+check(factoryHealth({ ...base, pulls: [cancelled] }).status !== "Healthy", "Cancellation alone is not a green result");
 
 const issue: RoadmapItem = { ...pull(6), area: "Factory", status: "Queued", dependsOn: [], updatedAt: merges[2].updatedAt };
 const mixed = { ...base, issues: [issue], pulls: [

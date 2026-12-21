@@ -13,7 +13,7 @@ function factoryLabel(item: Change) {
   return item.labels.some(label => /^area:(factory|ci)$/i.test(label));
 }
 
-function condition(health: Feed["health"], open: Change[], checked: number) {
+function condition(health: Feed["health"], open: Change[], passed: number) {
   if (health?.redMinutes) return { status: "Needs Attention", reason: "Main is red" };
   if (open.some(pr => pr.conflicts || pr.checks === "failed")) {
     return { status: "Needs Attention", reason: "Failed checks or merge conflicts" };
@@ -22,7 +22,7 @@ function condition(health: Feed["health"], open: Change[], checked: number) {
   if (open.some(pr => pr.checks === "pending" || pr.checks === "running")) {
     return { status: "Busy", reason: "Checks in progress" };
   }
-  if (health?.redMinutes === 0 || checked) return { status: "Healthy", reason: "No reported failures" };
+  if (health?.redMinutes === 0 || passed) return { status: "Healthy", reason: "No reported failures" };
   return { status: "Unavailable", reason: "Waiting for main or CI results" };
 }
 
@@ -33,7 +33,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const open = pulls.filter(pr => pr.state === "open");
   // Mergeability can be unknown even when the current CI run passed.
   const passed = open.filter(pr => pr.checks === "passed" || pr.checks === "merge-unconfirmed").length;
-  const checked = passed + open.filter(pr => pr.checks === "failed").length;
+  const checked = passed + open.filter(pr => pr.checks === "failed" || pr.checks === "cancelled").length;
 
   // The feed exposes update times, not merge times. Keep this estimate
   // separate from the bot's measured two-hour rate.
@@ -55,7 +55,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const { lanes } = factory({ ...feed, issues, pulls });
   const pipeline = stages.map(stage => ({ stage, count: lanes[stage].length }));
   return {
-    ...condition(health, open, checked),
+    ...condition(health, open, passed),
     rate, buckets, peak: Math.max(1, ...buckets),
     queue: minutes(health?.queueMinutes), red: minutes(health?.redMinutes),
     passed, checked, ci: percent(passed, checked), open: open.length,
