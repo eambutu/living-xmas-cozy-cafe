@@ -325,7 +325,7 @@ export function HudOverlay(props: StyleControl) {
   const { selfPlayer } = useWorldContext();
   if (!selfPlayer.name) return <WelcomeCard />;
   return (
-    <div className="pointer-events-none absolute inset-0 z-50 flex flex-col lg:flex-row [@media(min-width:540px)_and_(max-height:500px)]:flex-row">
+    <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(max-height:500px)]:flex-row-reverse">
       <RecordPlayerAudio />
       <div className="relative min-h-0 min-w-0 flex-1">
         <GuestHud {...props} />

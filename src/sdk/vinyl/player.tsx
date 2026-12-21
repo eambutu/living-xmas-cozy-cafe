@@ -132,7 +132,7 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
       src={src}
       onLoad={() => send({ event: "listening" })}
       title={title}
-      className="pointer-events-auto h-[200px] w-[min(100%,356px)] min-w-[200px] shrink-0 self-center bg-black shadow-lg lg:w-[min(26vw,356px)] [@media(min-width:540px)_and_(max-height:500px)]:w-[25vw]"
+      className="pointer-events-auto h-[200px] w-[min(100%,356px)] min-w-[200px] shrink-0 self-center bg-black shadow-lg lg:w-[min(26vw,356px)] [@media(max-height:500px)]:w-[25vw]"
       allow="autoplay; encrypted-media; picture-in-picture"
       referrerPolicy="strict-origin-when-cross-origin"
       allowFullScreen

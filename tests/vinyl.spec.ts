@@ -218,16 +218,22 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
   await player.getByRole("button", { name: "Play & Listen" }).click();
   const frame = page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]');
-  for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390]]) {
+  for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390], [480, 320]]) {
     await page.setViewportSize({ width, height });
     await expect(frame).toBeInViewport({ ratio: 1 });
     const box = await frame.boundingBox();
     expect(box!.width).toBeGreaterThanOrEqual(200);
     expect(box!.height).toBeGreaterThanOrEqual(200);
     const sheet = await player.boundingBox();
-    expect(box!.y + box!.height <= sheet!.y || box!.x + box!.width <= sheet!.x).toBe(true);
+    expect(sheet!.y + sheet!.height <= box!.y || sheet!.x + sheet!.width <= box!.x).toBe(true);
     await player.getByRole("button", { name: "Close" }).click({ trial: true });
   }
+  await player.getByRole("button", { name: /Add track/ }).click();
+  await player.getByLabel("YouTube URL").click();
+  await page.getByRole("button", { name: /Participants/ }).click();
+  const people = page.getByRole("region", { name: "Participants" });
+  await expect(people).toBeInViewport({ ratio: 1 });
+  await people.getByRole("button", { name: "Close" }).click();
   await player.getByRole("button", { name: "Close" }).click();
   await expect(frame).toBeInViewport({ ratio: 1 });
 });
