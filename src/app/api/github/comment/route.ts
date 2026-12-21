@@ -5,7 +5,7 @@ import {
   isSameOriginRequest,
   resolveValidUserSession,
 } from "@/app/api/auth/github/session";
-import { readBounded, retryAfter, screenVisitorText } from "../intake/guard";
+import { readBounded, retryAfter, screenCommentText } from "../intake/guard";
 
 const MIN_COMMENT_LENGTH = 2;
 const MAX_COMMENT_LENGTH = 1000;
@@ -36,7 +36,7 @@ async function readCommentPayload(
     };
     const number = parsed?.number;
     if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
-    const screened = screenVisitorText(parsed?.body, MIN_COMMENT_LENGTH, MAX_COMMENT_LENGTH);
+    const screened = screenCommentText(parsed?.body, MIN_COMMENT_LENGTH, MAX_COMMENT_LENGTH);
     if (!screened.ok) return null;
     if (mergeCommand.test(screened.text)) return null;
     return { number, body: screened.text };
