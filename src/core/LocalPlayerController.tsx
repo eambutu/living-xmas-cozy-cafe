@@ -99,6 +99,7 @@ export function LocalPlayerController() {
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
   const keys = useMemo(() => new Set<string>(), []);
+  const skipMovement = useRef(false);
   const velocity = useMemo(() => new THREE.Vector2(), []);
   const wasWalking = useRef(false);
   const follow = useRef<{
@@ -163,6 +164,11 @@ export function LocalPlayerController() {
       walkInput.current.z = 0;
     };
 
+    const onVisibilityChange = () => {
+      skipMovement.current = true;
+      if (document.hidden) stop();
+    };
+
     const onEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         autoWalk.current = null;
@@ -191,12 +197,14 @@ export function LocalPlayerController() {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) stop();
     };
 
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("keydown", onEscape, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", stop);
     window.addEventListener("focusin", onFocus);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
@@ -222,7 +230,11 @@ export function LocalPlayerController() {
 
     const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
-    const dt = Math.min(delta, 0.075);
+    // Routes already consume short, collision-checked segments. Bound catch-up
+    // after a stall without slowing ordinary low-frame-rate walks.
+    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, 0.5);
+    skipMovement.current = false;
+    let nextPosition = player.position;
     if (steering || paused) {
       // A held key may predate the Locate click and have no new keydown.
       if (autoWalk.current && "playerId" in autoWalk.current) cancelTransition();
@@ -470,20 +482,27 @@ export function LocalPlayerController() {
     } else {
       const speed = MOVE_SPEED / Math.max(1, Math.hypot(dx, dz));
       const response = steering ? 18 : 32;
-      velocity.x = THREE.MathUtils.damp(velocity.x, dx * speed, response, dt);
-      velocity.y = THREE.MathUtils.damp(velocity.y, dz * speed, response, dt);
-      if (!steering && velocity.lengthSq() < 0.001) velocity.set(0, 0);
+      const steps = Math.max(1, Math.ceil(dt / 0.075));
+      const step = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        velocity.x = THREE.MathUtils.damp(velocity.x, dx * speed, response, step);
+        velocity.y = THREE.MathUtils.damp(velocity.y, dz * speed, response, step);
+        if (!steering && velocity.lengthSq() < 0.001) {
+          velocity.set(0, 0);
+          break;
+        }
+        nextPosition = walk(nextPosition, velocity.x * step, velocity.y * step, floor);
+      }
     }
 
     if (velocity.lengthSq() > 0) {
-      const next = walk(player.position, velocity.x * dt, velocity.y * dt, floor);
       const angle = steering ? Math.atan2(dx, dz) : player.rotationY;
-      if (next[0] !== player.position[0] || next[2] !== player.position[2] || angle !== player.rotationY) {
-        moveLocalPlayer(next, angle);
+      if (nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2] || angle !== player.rotationY) {
+        moveLocalPlayer(nextPosition, angle);
         wasWalking.current = true;
       }
     } else if (!trip && !followingActive && !crossing && wasWalking.current) {
-      if (!player.seatId) moveLocalPlayer(player.position, player.rotationY, null);
+      if (!player.seatId) moveLocalPlayer(nextPosition, player.rotationY, null);
       wasWalking.current = false;
     }
 
@@ -505,7 +524,7 @@ export function LocalPlayerController() {
     // the extremes. Temporarily yield the lens to menus and preparation.
     const targetZoom = canZoom && !paused ? manualZoom.current : 1;
     if (camera.zoom !== targetZoom) {
-      const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, dt);
+      const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, Math.min(delta, 0.075));
       camera.zoom = Math.abs(nextZoom - targetZoom) < 0.001 ? targetZoom : nextZoom;
       camera.updateProjectionMatrix();
     }

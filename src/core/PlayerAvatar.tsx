@@ -39,7 +39,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
-    subscribeNamespaceEvent, activeRoom, slides, directory, selfPlayer, roomSlug,
+    subscribeNamespaceEvent, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug,
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
@@ -76,8 +76,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     // The final step and a wave can arrive between frames. Ignore the
     // destination already known when the wave arrived, even if React
     // commits that position one frame later.
-    const moved = target.x !== player.position[0] || target.z !== player.position[2];
-    target.fromArray(player.position);
+    // The controller advances before this frame, but React commits its props later.
+    const poseSource = isSelf ? localPlayer.current : player;
+    const moved = target.x !== poseSource.position[0] || target.z !== poseSource.position[2];
+    target.fromArray(poseSource.position);
     const origin = motion.emoteOrigin;
     const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
     motion.emote.update(performance.now(), moved && !seat && !atOrigin);
@@ -88,7 +90,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
     const distance = actor.position.distanceTo(target) * follow;
     actor.position.lerp(target, follow);
-    const angle = player.rotationY - actor.rotation.y;
+    const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
     actor.rotation.y += turn * (1 - Math.exp(-delta * 16));
     if (seat) height.current = seat.height;
