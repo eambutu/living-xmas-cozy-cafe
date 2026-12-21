@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
-  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, bumpFlight, courtSide, serverId,
+  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, bumpFlight, courtSide, serverId, returnAnchor,
   type BeachMatch, type VolleyBall,
   RoomPropTarget,
   useCozySfx,
@@ -197,9 +197,8 @@ export function BeachVolleyball() {
   const texture = useMemo(() => createVolleyballTexture(), []);
   useEffect(() => () => texture.dispose(), [texture]);
 
-  // Anchor the RoomPropTarget at the ball's settled resting spot so keyboard reach & halo match where it stops
-  const [anchorX, anchorZ] = useMemo(() => match?.ball
-    ? [ball.target[0], ball.target[2]] : computeRestPosition(ball), [ball, match]);
+  const rest = useMemo(() => computeRestPosition(ball), [ball]);
+  const [anchorX, anchorZ] = match?.ball ? returnAnchor(ball, selfPlayer.position) : rest;
 
   // Track local launch timestamp for zero-skew animation on live bump events
   const localLaunchRef = useRef<{ launchedAt: number; perfMs: number }>({

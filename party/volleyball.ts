@@ -49,6 +49,17 @@ export function serverId(match: BeachMatch) {
   return match.teams[match.serving][match.rotation[match.serving]];
 }
 
+// The E prompt covers the nearest point along the receiving half of the flight.
+// Both the input handler and the room still check reach at the instant of contact.
+export function returnAnchor({ origin, target }: VolleyBall, [x, , z]: Vec3): [number, number] {
+  const dx = target[0] - origin[0];
+  const dz = target[2] - origin[2];
+  if (!dx) return [target[0], target[2]];
+  const projection = ((x - origin[0]) * dx + (z - origin[2]) * dz) / (dx * dx + dz * dz);
+  const t = Math.min(1, Math.max((NET_X - origin[0]) / dx, projection));
+  return [origin[0] + t * dx, origin[2] + t * dz];
+}
+
 export function bumpFlight(origin: Vec3, x: number, z: number, now: number, rally: number): VolleyBall {
   const t = FLIGHT_DURATION;
   return {

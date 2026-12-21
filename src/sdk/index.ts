@@ -31,7 +31,7 @@ export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
 export {
-  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight,
+  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight, returnAnchor,
   type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall,
 } from "../../party/volleyball";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";

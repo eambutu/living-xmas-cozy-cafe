@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
-  courtAction, finishPlay, serverId, leaveCourt, type BeachMatch, type Side,
+  courtAction, finishPlay, serverId, leaveCourt, returnAnchor, type BeachMatch, type Side,
 } from "../party/volleyball";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -54,6 +54,8 @@ test("points resolve once at the first net, out or sand contact; a legal return 
   const flight = hit(match, "W", 4, 3.2, 2000);
   expect(finishPlay(flight, flight.deadline)?.point?.side).toBe("west");
   const inbound = hit(match, "W", 4, 0, 2000);
+  const wide = hit(match, "W", 5, 0, 2000);
+  expect(returnAnchor(wide.ball!, [1.5, 0, 0])[0]).toBeCloseTo(1.5);
   expect(hit(inbound, "E", -2, 0, 2200)).toBe(inbound);
   expect(hit(inbound, "E", -2, 0, inbound.deadline)).toBe(inbound);
   const returned = hit(inbound, "E", -2, 0, 3300);
