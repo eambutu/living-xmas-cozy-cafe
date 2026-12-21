@@ -70,9 +70,9 @@ export function CourtPill({ match, rally, canHit, onAction }: {
           max-h-[calc(100%-var(--clearance)-5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))]
           w-[min(25rem,96vw)] -translate-x-1/2 flex-col-reverse gap-2 text-center text-xs font-bold tabular-nums
           [--clearance:15rem] sm:w-[min(25rem,100vw-20rem)] sm:[--clearance:5rem]
-          max-sm:[@media(max-height:500px)]:left-auto max-sm:[@media(max-height:500px)]:right-2
-          max-sm:[@media(max-height:500px)]:translate-x-0 max-sm:[@media(max-height:500px)]:w-[clamp(18rem,100vw-12rem,25rem)]
-          max-sm:[@media(max-height:500px)]:[--clearance:8rem]"
+          min-[480px]:max-sm:[@media(max-height:500px)]:left-auto min-[480px]:max-sm:[@media(max-height:500px)]:right-2
+          min-[480px]:max-sm:[@media(max-height:500px)]:translate-x-0 min-[480px]:max-sm:[@media(max-height:500px)]:w-[min(100vw-12rem,25rem)]
+          min-[480px]:max-sm:[@media(max-height:500px)]:[--clearance:8rem]"
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
           if (!event.detail || !(event.target instanceof HTMLButtonElement)) return;

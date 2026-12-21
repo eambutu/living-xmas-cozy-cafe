@@ -148,6 +148,23 @@ async function enter(page: Page, x: number, z: number) {
   await page.waitForFunction(() => !!window.cafeScene);
 }
 
+test("short phones keep court actions clear of the walk zone", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await enter(page, 0, 0.3);
+  const dock = page.getByRole("region", { name: "Beach volleyball" });
+  const bump = dock.getByRole("button", { name: "Bump / dive · H" });
+  for (const [width, height] of [[480, 320], [390, 520], [320, 480]]) {
+    await page.setViewportSize({ width, height });
+    await expect(bump).toBeInViewport({ ratio: 1 });
+    const box = (await dock.boundingBox())!;
+    const zone = (await page.locator("[data-walk-zone]").boundingBox())!;
+    expect(box.y + box.height < zone.y || box.x > zone.x + zone.width).toBe(true);
+    await bump.tap({ trial: true });
+  }
+  await bump.tap();
+  await expect(dock).toContainText("Rally 1");
+});
+
 test("a quick set, jump and spike connects once when the set cooldown ends", async ({ page }) => {
   await page.clock.install();
   const hits: string[] = [];
