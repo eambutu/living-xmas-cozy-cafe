@@ -33,6 +33,7 @@ Import everything from `@sdk` (never import from `@/core/*`):
 * `<WallLightSwitch position={[0, 1.84, -5]} />` and `useRoomLighting()` — room components only. The room owns its synced overhead switch, cooldown and shared dimmer for custom lights.
 * `useCozySfx()` — `playSwitchClick`, `playSoftChime`, `playWoodTap`, `playCoinBeep` respect the global mute setting and gesture unlock.
 * `MenuSheet`, `MenuRule`, `MenuTabs`, `MenuAction` — start every interactable overlay with the [Kissaten menu template](./DESIGN.md#kissaten-menus). Pass the provided `onClose` to the sheet.
+* `useGameInput({ scopeRef, directions, actionKeys, onDirection, onAction, onBlur })` and `<TouchPad input={input} layout="horizontal" | "four-way" | "none" actions={[...]} />` — unify keyboard (`WASD`, arrows, and configurable action keys) with multi-touch, pointer-captured D-pad and action buttons into one zero-rerender state (`input.current.x`, `input.current.y`, `input.current.actions`). See [Kissaten game controls](./DESIGN.md#kissaten-game-controls).
 * `useWorld()` — `{ roomSlug, selfId, selfPlayer, players, connected, switchRoom, updateProfile }`
 * `useSpatialChat()` — `{ messages, sendChat, hearingRadius }`
 * `useRoomLiveState<T>(namespace, key, initialValue)` — real-time per-room snapshots. PartyServer persists ordinary keys in Durable Object SQLite and restores them on startup on a best-effort basis. Only joined guests can write, the namespace must be a registered room or interactable slug, and each namespace holds up to 32 keys and 64 KiB

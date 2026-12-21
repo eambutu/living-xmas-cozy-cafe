@@ -11,6 +11,7 @@ import { WorldContext } from "./WorldContext";
 export { useWorldContext } from "./WorldContext";
 import PartySocket from "partysocket";
 import { prepareActivity, sharedCounter } from "../../party/servings";
+import { isStickerId, stickerLabels, type StickerId } from "../../party/stickers";
 import { HEARTBEAT_INTERVAL_MS, isActivity, PROP_COOLDOWN_MS, ROOM_JOIN_TIMEOUT_MS, ROOM_SWITCH_CODE } from "../../party/protocol";
 import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../party/hearth";
 import { HearthContext } from "@/sdk/style";
@@ -182,7 +183,7 @@ export interface WorldContextValue {
   canCollect: boolean;
   collectOrder: () => void;
   updateProfile: (patch: ProfilePatch) => void;
-  sendChat: (text: string) => void;
+  sendChat: (message: string | { stickerId: StickerId }) => void;
   setNamespaceState: (namespace: string, key: string, value: unknown) => void;
   emitNamespaceEvent: (
     namespace: string,
@@ -861,7 +862,8 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
             if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
             else if (chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD) {
               sounds.current?.play("chat");
-              const snippet = Array.from(message.text.replace(/\s+/g, " ").trim());
+              const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
+              const snippet = Array.from(content.replace(/\s+/g, " ").trim());
               const preview = snippet.length > 64 ? snippet.slice(0, 63).join("") + "…" : snippet.join("");
               notify("room", `${message.senderName}: ${preview}`);
             }
@@ -934,18 +936,20 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
   }, [room, join, localPlayer, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
-    (text: string) => {
-      const cleaned = text.trim().slice(0, 180);
-      if (!cleaned) return;
+    (message: string | { stickerId: StickerId }) => {
+      const body = typeof message === "string"
+        ? { text: message.trim().slice(0, 180) }
+        : { stickerId: message.stickerId };
+      if (!body.text && !isStickerId(body.stickerId)) return;
       if (socketRef.current?.readyState === WebSocket.OPEN) {
-        sendSocket({ type: "chat", text: cleaned });
+        sendSocket({ type: "chat", ...body });
       } else {
         // Offline / solo fallback so spatial chat works locally even without PartyKit
         const localMsg: SpatialChatMessage = {
           id: `local-${Date.now()}`,
           senderId: selfId,
           senderName: selfPlayer.name,
-          text: cleaned,
+          ...body,
           position: [...selfPlayer.position] as Vec3,
           timestamp: Date.now(),
         };
