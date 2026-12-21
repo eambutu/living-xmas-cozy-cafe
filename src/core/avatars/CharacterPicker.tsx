@@ -108,7 +108,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
           title="Your character"
           eyebrow="Dressing room"
           role="region"
-          className="absolute top-2 right-0 z-10 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(380px,calc(100vw-24px))] sm:max-w-[48vw]"
+          className="absolute top-2 right-0 z-10 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(380px,100%)] sm:max-w-[48vw]"
           onClose={() => {
             setOpenedBy(null);
             trigger.current?.focus();
