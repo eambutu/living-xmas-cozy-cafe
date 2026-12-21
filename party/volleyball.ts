@@ -182,19 +182,31 @@ function positionAt({ origin, velocity }: VolleyBall, t: number): Vec3 {
   ];
 }
 
+const clampNum = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+
 export function freeBallPositionAt(ball: VolleyBall, elapsedSec: number): Vec3 {
-  if (ball.flightDuration <= 0.01) {
-    return [ball.origin[0], BALL_RADIUS, ball.origin[2]];
+  const duration = clampNum(ball.flightDuration, 0, 4);
+  const ox = clampNum(ball.origin[0], -4.6 + BALL_RADIUS, 6.6 - BALL_RADIUS);
+  const oy = clampNum(ball.origin[1], BALL_RADIUS, 8);
+  const oz = clampNum(ball.origin[2], -3.2 + BALL_RADIUS, 3.2 - BALL_RADIUS);
+  if (duration <= 0.01) {
+    return [ox, BALL_RADIUS, oz];
   }
-  if (elapsedSec >= ball.flightDuration) {
-    return [ball.target[0], BALL_RADIUS, ball.target[2]];
+  if (elapsedSec >= duration) {
+    return [
+      clampNum(ball.target[0], -4.6 + BALL_RADIUS, 6.6 - BALL_RADIUS),
+      BALL_RADIUS,
+      clampNum(ball.target[2], -3.2 + BALL_RADIUS, 3.2 - BALL_RADIUS),
+    ];
   }
   const t = Math.max(0, elapsedSec);
-  const [rawX, rawY, rawZ] = positionAt(ball, t);
+  const vx = clampNum(ball.velocity[0], -18, 18);
+  const vy = clampNum(ball.velocity[1], -18, 18);
+  const vz = clampNum(ball.velocity[2], -18, 18);
   return [
-    Math.max(-4.6 + BALL_RADIUS, Math.min(6.6 - BALL_RADIUS, rawX)),
-    Math.max(BALL_RADIUS, Math.min(8, rawY)),
-    Math.max(-3.2 + BALL_RADIUS, Math.min(3.2 - BALL_RADIUS, rawZ)),
+    clampNum(ox + vx * t, -4.6 + BALL_RADIUS, 6.6 - BALL_RADIUS),
+    clampNum(oy + vy * t - 0.5 * GRAVITY * t * t, BALL_RADIUS, 8),
+    clampNum(oz + vz * t, -3.2 + BALL_RADIUS, 3.2 - BALL_RADIUS),
   ];
 }
 
@@ -224,7 +236,13 @@ export function canStartSpikeWindup(
   if (jumpedAt === undefined) return false;
   const hopAge = now - jumpedAt;
   if (hopAge < 0 || hopAge > SPIKE_HOP_MS + SERVER_SPIKE_TIMING_TOLERANCE_MS) return false;
-  if (windupAt !== undefined && windupAt >= jumpedAt) return false;
+  if (
+    windupAt !== undefined &&
+    windupAt >= jumpedAt &&
+    now - windupAt < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS
+  ) {
+    return false;
+  }
   return true;
 }
 
