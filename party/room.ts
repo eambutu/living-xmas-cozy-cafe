@@ -13,10 +13,10 @@ import {
 } from "partyserver";
 import { resolveMentions } from "./mentions";
 import { isStickerId } from "./stickers";
+import { atCooler } from "./water-cooler";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
-  atCooler,
   isConsoleCommand,
   PROP_COOLDOWN_MS,
   ROOM_JOIN_TIMEOUT_MS,
@@ -1444,7 +1444,7 @@ export class CozyRoomServer extends Server<Env> {
       case "ns_event": {
         if (!this.checkEventRateLimit(sender.id)) return;
         if (this.name === "beach" && msg.namespace === "beach") {
-          if (msg.event === "matchWon") return;
+          if (msg.event === "matchWon" || (msg.event === "bump" && this.match?.ball)) return;
           if (msg.event === "court") {
             const player = this.players.get(sender.id);
             if (!player) return;

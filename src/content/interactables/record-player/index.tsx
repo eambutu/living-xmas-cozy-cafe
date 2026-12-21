@@ -19,7 +19,7 @@ import {
   pickPaletteForIndex,
   type QueueTrack,
 } from "@sdk";
-import { MusicVolumeSlider, useVinyl, YouTubeControls } from "@sdk/vinyl/player";
+import { MusicVolumeSlider, useVinyl } from "@sdk/vinyl/player";
 import "./player.css";
 
 const CUBBY_SLEEVE_COLORS = [
@@ -452,6 +452,8 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
     listening, soundMuted, source, activeMusicBoxTrack, record, updatePrefs,
   } = useVinyl();
 
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [adding, setAdding] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [titleInput, setTitleInput] = useState("");
   const [queueError, setQueueError] = useState<string | null>(null);
@@ -553,6 +555,8 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
     setRoomTracks(nextTracks);
     setUrlInput("");
     setTitleInput("");
+    setAdding(false);
+    addButton.current?.focus();
   };
 
   const handleToggleListen = () => {
@@ -572,17 +576,17 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   return (
-    <MenuSheet title="Vinyl Record Player" eyebrow="Listening bar" onClose={onClose}>
+    <MenuSheet className="listening-bar" title="Vinyl Record Player" eyebrow="Listening bar" onClose={onClose}>
       <MenuTabs label="Music source">
         <button type="button" aria-pressed={source === "youtube"} onClick={() => updatePrefs({ source: "youtube" })}>
-          YouTube Jukebox<span className="@max-[330px]:sr-only"> ({tracks.length})</span>
+          YouTube Jukebox
         </button>
         <button type="button" aria-pressed={source === "music-box"} onClick={() => updatePrefs({ source: "music-box" })}>
           Cozy Music Box<span className="sr-only"> (Built-in)</span>
         </button>
       </MenuTabs>
 
-      <div className="flex items-center gap-3 py-4">
+      <div className="flex items-center gap-3 py-2">
         <div className="platter" aria-hidden="true" data-playing={playback.isPlaying}>
           <div className="platter-record">
             <span style={{ backgroundColor: record.labelColor }} />
@@ -598,16 +602,11 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
         </div>
         <div className="min-w-0" aria-live="polite">
           <p className="menu-caption text-[var(--berry)]">{playback.isPlaying ? "Now spinning" : "On the platter"}</p>
-          <h3 className="my-1 font-serif text-xl leading-[1.12] font-semibold tracking-tight text-balance">{record.title}</h3>
-          <p className="menu-aside">
-            {source === "music-box"
-              ? activeMusicBoxTrack.subtitle
-              : `Added by ${currentTrack.addedBy}${playback.updatedBy ? ` · last updated by ${playback.updatedBy}` : ""}`}
-          </p>
+          <h3 className="font-serif text-lg leading-[1.12] font-semibold tracking-tight text-balance">{record.title}</h3>
         </div>
       </div>
 
-      <div className="transport">
+      <div className="transport" role="group" aria-label="Playback controls">
         <MenuAction onClick={handleToggleListen} aria-pressed={listening} disabled={soundMuted}>
           {listening ? "Mute Local Audio" : playback.isPlaying ? "Listen Locally" : "Play & Listen"}
         </MenuAction>
@@ -616,11 +615,11 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h2v12H2zm12 0L5 8l9 6z" /></svg>
           </button>
         )}
-        <button type="button" onClick={handleTogglePlay} className="menu-key gap-1.5">
+        <button type="button" onClick={handleTogglePlay} title={playback.isPlaying ? "Pause for the room" : "Play for the room"} className="menu-key gap-1.5">
           <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
             <path d={playback.isPlaying ? "M1 1h4v10H1zm6 0h4v10H7z" : "M1 0v12l10-6z"} />
           </svg>
-          {playback.isPlaying ? "Pause" : "Spin"}
+          {playback.isPlaying ? "Pause" : "Play"}
         </button>
         {source === "youtube" && (
           <button type="button" aria-label="Skip / Next" title="Skip / Next" onClick={() => handleStepTrack(1)} disabled={tracks.length <= 1} className="menu-key">
@@ -631,45 +630,49 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
 
       <MusicVolumeSlider />
       {soundMuted && <p className="menu-note mt-2">Enable Cafe sound in Your character to listen.</p>}
+      {source === "youtube" && !listening && !soundMuted && (
+        <p className="menu-note">Listening loads YouTube on this device.</p>
+      )}
       {source === "youtube" ? (
         <>
-          {listening && playback.isPlaying ? (
-            <YouTubeControls />
-          ) : !soundMuted && (
-            <p className="menu-note mt-2">
-              {listening
-                ? "Paused. Spin or choose a record to resume."
-                : "Muted here. Listening loads YouTube on your device."}
-            </p>
-          )}
-
-          <MenuRule>Queue a YouTube record</MenuRule>
-          <form onSubmit={handleAddYouTube} className="menu-bar queue-bar">
-            <input
-              type="url"
-              value={urlInput}
-              onChange={(e) => {
-                setUrlInput(e.target.value);
-                if (queueError) setQueueError(null);
-              }}
-              placeholder="YouTube URL"
-              aria-label="YouTube URL"
-            />
-            <input
-              type="text"
-              value={titleInput}
-              onChange={(e) => setTitleInput(e.target.value)}
-              maxLength={MAX_TITLE_LENGTH}
-              placeholder="Optional title"
-              aria-label="Optional track title"
-            />
-            <MenuAction type="submit" disabled={!urlInput.trim() || tracks.length >= MAX_QUEUE_LENGTH}>Queue</MenuAction>
-          </form>
-          {queueError && <p role="alert" className="mt-2 text-xs text-[var(--berry)]">{queueError}</p>}
-
-          <MenuRule>Shared record crate ({tracks.length}/{MAX_QUEUE_LENGTH})</MenuRule>
-          <p className="menu-note mb-1">Choose a record to spin it for the room.</p>
-          <ol>
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)]">
+            <h3 className="menu-caption text-[var(--pine)]">Shared crate · {tracks.length}/{MAX_QUEUE_LENGTH}</h3>
+            <button
+              ref={addButton}
+              type="button"
+              aria-expanded={adding}
+              aria-controls="queue-track"
+              className="min-h-10 font-bold text-[var(--berry)]"
+              onClick={() => setAdding(!adding)}
+            >
+              {adding ? "Cancel" : "+ Add track"}
+            </button>
+          </div>
+          <div id="queue-track" hidden={!adding}>
+            <form onSubmit={handleAddYouTube} className="menu-bar queue-bar">
+              <input
+                type="url"
+                value={urlInput}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  if (queueError) setQueueError(null);
+                }}
+                placeholder="YouTube URL"
+                aria-label="YouTube URL"
+              />
+              <input
+                type="text"
+                value={titleInput}
+                onChange={(e) => setTitleInput(e.target.value)}
+                maxLength={MAX_TITLE_LENGTH}
+                placeholder="Optional title"
+                aria-label="Optional track title"
+              />
+              <MenuAction type="submit" disabled={!urlInput.trim() || tracks.length >= MAX_QUEUE_LENGTH}>Queue</MenuAction>
+            </form>
+            {queueError && <p role="alert" className="mt-2 text-xs text-[var(--berry)]">{queueError}</p>}
+          </div>
+          <ol aria-label="Shared record crate">
             {tracks.map((track, idx) => (
               <li key={track.id} className="menu-row">
                 <button
@@ -680,10 +683,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
                 >
                   <span aria-hidden="true" className="shrink-0 font-mono text-sm">{String(idx + 1).padStart(2, "0")}</span>
                   <span className="size-3.5 shrink-0 rounded-full border-[3px] border-[#29221e]" style={{ backgroundColor: track.labelColor }} aria-hidden="true" />
-                  <span>
-                    <strong className="block leading-tight">{idx === currentIndex && playback.isPlaying ? "♪ " : ""}{track.title}</strong>
-                    <span className="menu-note block">Queued by {track.addedBy}</span>
-                  </span>
+                  <strong className="min-w-0 leading-tight">{idx === currentIndex && playback.isPlaying ? "♪ " : ""}{track.title}</strong>
                 </button>
                 {tracks.length > 1 && (
                   <button
@@ -705,11 +705,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       ) : (
         <>
           <MenuRule>Built-in Winter Music Box</MenuRule>
-          <p className="menu-note mb-2">
-            {listening
-              ? "The music box keeps playing as you stroll around the cafe."
-              : "Play gentle winter melodies offline on your device."}
-          </p>
           {MUSIC_BOX_TRACKS.map((track) => (
             <button
               key={track.id}
@@ -722,7 +717,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               <span>
                 <strong className="block font-serif text-base">{track.title}</strong>
                 <span className="block text-xs font-semibold">{track.subtitle}</span>
-                <span className="menu-note">{track.description}</span>
               </span>
             </button>
           ))}

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, observeWorld, waitForParty } from "./world";
+import { connectToParty, observeWorld, waitForParty, openRooms } from "./world";
 
 const participantsPill = (page: Page) => page.getByRole("button", { name: /^Participants/ });
 const participantsPanel = (page: Page) => page.getByRole("region", { name: "Participants" });
@@ -191,7 +191,7 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 20_000 });
 
     // 5. Phillip switches rooms to Backroom Arcade; Kip follows across the room change.
-    await phillip.getByRole("button", { name: "Menu", exact: true }).click();
+    await openRooms(phillip);
     try {
       await phillip.getByRole("button", { name: "Backroom Arcade" }).click();
       await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });

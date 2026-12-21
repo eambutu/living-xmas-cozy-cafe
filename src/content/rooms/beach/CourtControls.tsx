@@ -21,7 +21,7 @@ export function CourtControls({ enabled, onAction }: { enabled: boolean; onActio
       onClick={(event) => event.stopPropagation()}
     >
       <TouchPad label="Volleyball controls" input={input} layout="none" actions={actions} />
-      Set high, then jump near the net to spike
+      Set, jump by the net, then spike in midair
     </div>
   );
 }

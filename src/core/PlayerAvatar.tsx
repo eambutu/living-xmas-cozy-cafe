@@ -6,6 +6,7 @@ import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
 import { ActivityPose } from "./avatars/activityPose";
+import { CourtPose } from "./avatars/courtPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
@@ -85,7 +86,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const jumpedAt = useRef(-Infinity);
   useEffect(() => {
     if (roomSlug !== "beach") return;
-    return subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
+    const court = new CourtPose();
+    motion.court = court;
+    const stopHit = subscribeNamespaceEvent("beach", "bump", (payload, { senderId }) => {
+      if (senderId === player.id) court.play(payload, serverNow(), jumpedAt.current);
+    });
+    const stopJump = subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
       if (senderId !== player.id) return;
       const now = serverNow();
       const start = beachMoveStart(payload, now);
@@ -93,7 +99,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
         jumpedAt.current = start;
       }
     });
-  }, [roomSlug, player.id, serverNow, subscribeNamespaceEvent]);
+    return () => {
+      stopJump();
+      stopHit();
+      motion.court = undefined;
+    };
+  }, [roomSlug, player.id, serverNow, subscribeNamespaceEvent, motion]);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
   useFrame(({ clock }, delta) => {
@@ -145,12 +156,16 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     if (poseSource.gait === "skate") figure.current.position.y += 0.1 * (1 - pose);
-    if (roomSlug === "beach" && onBeachCourt(poseSource)) {
-      figure.current.position.y += beachHopHeight(serverNow() - jumpedAt.current);
+    if (roomSlug === "beach") {
+      const onCourt = onBeachCourt(poseSource);
+      const time = serverNow();
+      if (onCourt) figure.current.position.y += beachHopHeight(time - jumpedAt.current);
+      motion.court?.update(time, onCourt && !transitioning && !poseSource.heldItem && lighterSpark === undefined);
     }
     // Keep boots and tabletop activities anchored to a seat. The torso
     // carries the swivel and stretch instead of turning through the chair.
     figure.current.rotation.y = seat ? 0 : motion.emote.pose.spin;
+    if (motion.court) figure.current.rotation.y += motion.court.turn(actor.rotation.y + figure.current.rotation.y);
     const tapAge = (Date.now() - tappedAt) / 800;
     figure.current.rotation.z = tapAge >= 0 && tapAge < 1 ? 0.12 * Math.sin(tapAge * Math.PI * 5) * (1 - tapAge) : 0;
     // Drive both local and interpolated guests from actual floor travel.

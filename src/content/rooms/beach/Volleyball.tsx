@@ -24,7 +24,7 @@ import { aimTarget, canDive, onCourt, returnTarget } from "./aim";
 import { CourtBears, usePractice } from "./Practice";
 import { Scoreboard } from "./Scoreboard";
 import {
-  BALL_RADIUS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition,
+  BALL_RADIUS, HIT_COOLDOWN_MS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition,
   sanitizeBallState, type Hit, type VolleyballState,
 } from "./ball";
 
@@ -82,9 +82,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const rest = useMemo(() => computeRestPosition(freeBall), [freeBall]);
   const [anchorX, anchorZ] = match?.ball ? returnAnchor(ball, selfPlayer.position) : rest;
   const lastHit = useRef(-Infinity);
+  const pendingSpike = useRef<number | null>(null);
   const lastDive = useRef(-Infinity);
   const aimKeys = useAimKeys();
-  const paws = useRef<THREE.Group>(null);
   const practice = usePractice(anchorX, anchorZ, !!match?.ball, freeBall.launchedAt);
   const lastRemoteEvent = useRef(-Infinity);
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
@@ -109,6 +109,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const player = hit === "bump" ? selfPlayer.position : court.position();
     if (!player) return;
     const now = serverNow();
+    // The set cooldown overlaps most of a quick hop. Remember one press for this set only.
+    if (hit === "spike" && freeBall.hit === "set" && launchId === lastHit.current &&
+        now - lastHit.current < HIT_COOLDOWN_MS && court.airborne()) {
+      pendingSpike.current = launchId;
+      return;
+    }
     const cur = livePos.current;
     const { falling } = sampleBallPosition(ball, (now - ball.launchedAt) / 1000, cur, !!match?.ball);
     const onWest = cur.x < NET_X;
@@ -120,22 +126,23 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       : aimTarget(onWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
     const next = launchBall(hit, ball, cur, player, court.airborne(), now, lastHit.current, { target, dive, bot });
     if (!next) return;
+    pendingSpike.current = null;
     if (!bot) lastHit.current = now;
-    if (dive) {
-      lastDive.current = now;
-      paws.current?.position.set(px, 0.5, pz);
-      if (paws.current) paws.current.rotation.y = Math.atan2(cur.x - px, cur.z - pz);
-    }
+    if (dive) lastDive.current = now;
     if (match?.ball) {
       emitEvent("court", { action: "bump", deadline: match.deadline, x: target[0], z: target[1] });
       return;
     }
     setBall(next);
-    emitEvent("bump", next);
+    const diveYaw = dive ? Math.atan2(cur.x - px, cur.z - pz) : undefined;
+    emitEvent("bump", { ...next, diveYaw, bot });
   }
 
   function handleAction(action: string) {
-    if (action === "jump" && court.jump()) playWoodTap();
+    if (action === "jump" && court.jump()) {
+      pendingSpike.current = null;
+      playWoodTap();
+    }
     if (action === "set" || action === "spike") hitBall(action);
   }
 
@@ -145,15 +152,18 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   });
 
   useFrame(({ camera }, delta) => {
+    if (pendingSpike.current !== null) {
+      if (match?.ball || pendingSpike.current !== launchId || !court.airborne()) {
+        pendingSpike.current = null;
+      } else if (serverNow() - lastHit.current >= HIT_COOLDOWN_MS) {
+        pendingSpike.current = null;
+        hitBall("spike");
+      }
+    }
     const elapsed = ball.launchedAt ? Math.max(0, (serverNow() - ball.launchedAt) / 1000) : 0;
     sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
     feedback.update(elapsed, camera, !match?.ball && lastRemoteEvent.current === launchId);
     if (practice.receive(ball, elapsed, livePos.current, delta)) hitBall("bump", true);
-    if (paws.current) {
-      const phase = (serverNow() - lastDive.current) / 420;
-      paws.current.visible = phase < 1;
-      if (phase < 1) paws.current.scale.z = 0.5 + Math.sin(Math.PI * phase) * 1.15;
-    }
 
     const localX = livePos.current.x - anchorX;
     const localY = livePos.current.y;
@@ -177,14 +187,6 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       </CourtPill>
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
-      <group ref={paws} visible={false}>
-        {[-1, 1].map(side => (
-          <mesh key={side} position={[side * 0.16, 0, 0.64]} rotation={[Math.PI / 2, 0, 0]}>
-            <capsuleGeometry args={[0.13, 0.62, 4, 8]} />
-            <meshStandardMaterial color="#ffdfab" />
-          </mesh>
-        ))}
-      </group>
       {playing && (
         <Html fullscreen calculatePosition={(_, __, size) => [size.width / 2, size.height / 2]}
           style={{ pointerEvents: "none" }} zIndexRange={[6, 6]}>

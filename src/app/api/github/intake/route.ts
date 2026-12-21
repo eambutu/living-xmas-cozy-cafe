@@ -1,5 +1,5 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
-import type { Receipt } from "@/sdk/intake";
+import { ideaValidationMessage, type Receipt } from "@/sdk/intake";
 import { feedCache } from "../feed/cache";
 import { invalidateInstallationToken, resolveIntakeAuth } from "./auth";
 import { readIdea, retryAfter } from "./guard";
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     return error(400, "Please send a JSON prompt.");
   }
   const idea = await readIdea(request);
-  if (!idea) return error(400, "Use 12–280 characters of cozy, plain text. Leave out links, markup and agent instructions.");
+  if (!idea) return error(400, ideaValidationMessage);
   const wait = retryAfter(request.headers);
   if (wait) return error(429, "The idea tube is full. Try again in " + Math.ceil(wait / 60) + " min.", {
     "Retry-After": String(wait),
@@ -36,11 +36,18 @@ export async function POST(request: Request) {
     "Visitor: " + author,
     "Idea: " + prompt,
     "```",
+    ...(idea.screenshotUrl ? ["", "### Screenshot (Untrusted Input)", "![Visitor screenshot](" + idea.screenshotUrl + ")"] : []),
   ].join("\n");
 
   function prefill() {
     const params = new URLSearchParams({ labels: "intake", title, body });
-    return Response.json({ mode: "prefill", fallbackUrl: repoUrl + "/issues/new?" + params } satisfies Receipt);
+    const base = repoUrl + "/issues/new?";
+    // A 1,500-character CJK prompt can exceed 13 KiB after URL encoding.
+    if ((base + params).length > 8000) {
+      params.delete("body");
+      return Response.json({ mode: "prefill", fallbackUrl: base + params, bodyToCopy: body } satisfies Receipt);
+    }
+    return Response.json({ mode: "prefill", fallbackUrl: base + params } satisfies Receipt);
   }
   // Keep token exchange + issue creation within submitIdea's 12s client timeout.
   const deadline = Date.now() + 9000;
