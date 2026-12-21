@@ -139,6 +139,52 @@ describe("duplicate-request-detector", () => {
     );
     assert.equal(result.isDuplicate, true);
   });
+
+  it("ignores GitHub Idea form headings and dropdown boilerplate between unrelated issues", () => {
+    const makeIdeaForm = (summary) =>
+      [
+        "### Area",
+        "",
+        "Cozy Gameplay (area:cozy-gameplay)",
+        "",
+        "### What and why",
+        "",
+        summary,
+        "",
+        "### Acceptance criteria",
+        "",
+        "_No response_",
+      ].join("\n");
+    const result = detectDuplicateRequest(
+      {
+        number: 721,
+        title: "[Idea]: Brass sundial",
+        body: makeIdeaForm("Place a brass sundial outside that casts a soft shadow."),
+      },
+      {
+        openIssues: [
+          {
+            number: 720,
+            title: "[Idea]: Glass snow globe",
+            body: makeIdeaForm("Add a tiny glass snow globe on the mantel."),
+          },
+        ],
+      },
+    );
+    assert.equal(result.isDuplicate, false);
+  });
+
+  it("applies room-conflict penalty when a multi-room proposal targets rooms different from a shipped interactable", () => {
+    const shippedFeatures = loadShippedContentCatalog();
+    const result = detectDuplicateRequest(
+      {
+        title: "Add a hot cocoa cart on the beach and in the arcade",
+        body: "Put cocoa carts in the beach and arcade.",
+      },
+      { shippedFeatures },
+    );
+    assert.equal(result.isDuplicate, false);
+  });
 });
 
 describe("triageIssueWithDuplicates", () => {

@@ -321,7 +321,9 @@ export function extractConcepts(raw) {
  */
 export function stripVisitorBoilerplate(text) {
   if (typeof text !== "string" || !text) return "";
-  let cleaned = text.replace(/^Visitor idea \([^)]*\)\s*[—–-]\s*/i, "");
+  let cleaned = text
+    .replace(/^Visitor idea \([^)]*\)\s*[—–-]\s*/i, "")
+    .replace(/^\[(?:Idea|Bug)\]\s*:\s*/i, "");
   if (/^##\s+Visitor Prompt \(Untrusted Input/im.test(cleaned)) {
     const ideaMatch = cleaned.match(/^Idea:\s*([\s\S]*?)(?:\r?\n```|\s*$)/m);
     if (ideaMatch) return ideaMatch[1].trim();
@@ -333,6 +335,13 @@ export function stripVisitorBoilerplate(text) {
       .replace(/^(?:Category|Visitor):[^\n]*\n?/gim, "")
       .replace(/```(?:text)?/g, "");
   }
+  cleaned = cleaned
+    .replace(/^###\s+Area\s*\r?\n+(?:[^\n]*\r?\n?)?/gim, "")
+    .replace(
+      /^###\s+(?:What and why|Acceptance criteria|Steps to reproduce|Expected behavior|Actual behavior|Environment)\s*$/gim,
+      "",
+    )
+    .replace(/^_No response_\s*$/gim, "");
   return cleaned.trim();
 }
 
@@ -464,7 +473,7 @@ function scorePair(incoming, target) {
   const targetHasExplicitRoom = Boolean(target.candidate.roomSlug);
   const roomConflict =
     targetHasExplicitRoom &&
-    incoming.rooms.size === 1 &&
+    incoming.rooms.size > 0 &&
     target.rooms.size > 0 &&
     sharedRooms.length === 0;
   const roomAdjustment = roomConflict
