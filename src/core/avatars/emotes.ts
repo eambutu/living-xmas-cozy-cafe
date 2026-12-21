@@ -131,9 +131,10 @@ function poseAt(pose: Pose, id: EmoteId, t: number) {
     }
     case "clap": {
       const clap = (0.5 - 0.5 * Math.cos(turn * 5 * t)) * weight;
-      pose.leftOut = pose.rightOut = 0.16 * weight - 0.54 * clap;
-      pose.leftForward = pose.rightForward = 0.52 * weight + 0.09 * clap;
-      pose.leftUp = pose.rightUp = 0.42 * weight + 0.12 * clap;
+      // Bring the paws together close to the chest, within the shorter seated reach.
+      pose.leftOut = pose.rightOut = 0.16 * weight - 0.55 * clap;
+      pose.leftForward = pose.rightForward = 0.24 * weight + 0.04 * clap;
+      pose.leftUp = pose.rightUp = 0.32 * weight + 0.05 * clap;
       pose.nod = 0.15 * clap;
       pose.stretch = 0.06 * weight - 0.11 * clap;
       pose.smile = weight;

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
+import { WelcomeCard } from "./WelcomeCard";
 import { ChatField, ChatText } from "./Mentions";
 import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
@@ -16,6 +17,7 @@ import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
 import { PlayerActions, WalkStick } from "./PlayerActions";
+import styles from "./HudOverlay.module.css";
 
 interface StyleControl {
   override: number | null;
@@ -122,7 +124,14 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
 
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
-    <div ref={panel} className="contents">
+    <div
+      ref={panel}
+      className="contents"
+      onClick={(event) => {
+        // Close and room selection restore trigger focus. Keep it only for keyboard activation.
+        if (open && event.detail > 0) trigger.current?.blur();
+      }}
+    >
       <h1 aria-labelledby="room-title" className={`min-w-11 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
         <button
           ref={trigger}
@@ -306,6 +315,11 @@ function NowPlaying() {
 }
 
 export function HudOverlay(props: StyleControl) {
+  const { selfPlayer } = useWorldContext();
+  return selfPlayer.name ? <GuestHud {...props} /> : <WelcomeCard />;
+}
+
+function GuestHud(props: StyleControl) {
   const {
     activeRoom,
     recoveringServing,
@@ -514,10 +528,10 @@ export function HudOverlay(props: StyleControl) {
         )}
       </div>
 
-      <div data-hud-controls className="row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3">
+      <div data-hud-controls className={`${styles.controls} row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3`}>
         <PlayerActions chatField={chatField} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
-        <div className={`group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
+        <div className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
           {spatialChat.length > 0 && (
             <div
               ref={chatLog}

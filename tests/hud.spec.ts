@@ -28,6 +28,34 @@ test("automatic style changes at 5pm CT while URL overrides stay fixed", async (
   }
 });
 
+test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu activation", async ({ page }) => {
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("unsent draft");
+
+  for (const dismiss of [menu, panel.getByRole("button", { name: "Close", exact: true })]) {
+    await menu.click();
+    await expect(panel).toBeVisible();
+    await dismiss.click();
+    await expect(panel).toBeHidden();
+    await page.keyboard.press("Enter");
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveValue("unsent draft");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+  }
+
+  await menu.focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await expect(chat).not.toBeFocused();
+});
+
 test("menu, profile and chime preferences survive a fresh visit", async ({ page, context }) => {
   test.setTimeout(90_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

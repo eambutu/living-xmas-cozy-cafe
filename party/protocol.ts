@@ -11,6 +11,16 @@ export const LOOK_INTERVAL_MS = 100;
 // Relay each guest's movement and profile edits at most this often.
 export const PLAYER_RELAY_INTERVAL_MS = 50;
 export const JOIN_COOLDOWN_MS = 1000;
+export const MAX_NAME_LENGTH = 24;
+
+export function guestName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const bounded = value.replace(/[\r\n\t]+/g, " ").trim().slice(0, MAX_NAME_LENGTH);
+  // maxLength counts UTF-16 units. Drop lone surrogates left by a cut pair.
+  const name = bounded.replace(/[\uD800-\uDFFF]/gu, "").trim();
+  // Require a visible base character without stripping joiners or accents from names.
+  return /[^\s\p{Cc}\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u.test(name) ? name : "";
+}
 
 // Whole degrees relative to the body's forward axis. Positive pitch looks down.
 export interface HeadLook {

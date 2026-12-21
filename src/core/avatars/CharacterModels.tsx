@@ -13,6 +13,16 @@ import type { EmoteMotion } from "./emotes";
 import { OverheadPower } from "@/sdk/style";
 import type { ActivityPose } from "./activityPose";
 import { ActivityProps } from "./ActivityProps";
+import {
+  ARM_SLEEVE_BASE_RADIUS,
+  createArmIkScratch,
+  createCurvedSleeveGeometry,
+  FLIPPER_SLEEVE_BASE_RADIUS,
+  pushOutsideFootKeepOut,
+  SEAT_BOOT_ROTATION_X,
+  solveArmIk,
+  updateCurvedSleeveGeometry,
+} from "./armIk";
 import { createCharacter } from "./cast";
 
 export interface Motion {
@@ -86,7 +96,7 @@ function Boot({ side, geometry, motion }: { side: number; geometry: THREE.Buffer
       0.38 + sit * 0.058 + lift * 0.15 + tap * 0.11,
       sit * 0.108 + swing * 0.15 + tap * 0.14,
     );
-    hip.current.rotation.x = -sit * 1.48 + kick - swing * 0.42 + lift * 0.22 - tap * 0.28;
+    hip.current.rotation.x = sit * SEAT_BOOT_ROTATION_X + kick - swing * 0.42 + lift * 0.22 - tap * 0.28;
   });
   return (
     <group ref={hip} name={side < 0 ? "left-boot" : "right-boot"}>
@@ -122,6 +132,9 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
 }
 
 const up = new THREE.Vector3(0, 1, 0);
+const elbowPoint = new THREE.Vector3();
+const segmentDir = new THREE.Vector3();
+const ikScratch = createArmIkScratch();
 
 function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: {
   activity?: ActivityPose;
@@ -133,21 +146,25 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
   drink?: boolean;
   motion: Motion;
 }) {
-  const sleeve = useRef<THREE.Group>(null);
+  const upperMarker = useRef<THREE.Group>(null);
+  const forearmMarker = useRef<THREE.Group>(null);
   const paw = useRef<THREE.Group>(null);
   const direction = useRef(new THREE.Vector3());
   const shoulder = useRef(new THREE.Vector3(side * 0.3, 0.78, 0));
+  const sleeveGeometry = useMemo(() => createCurvedSleeveGeometry(model.sleeve), [model.sleeve]);
+  useEffect(() => () => sleeveGeometry.dispose(), [sleeveGeometry]);
+
   useFrame(({ clock }, delta) => {
-    if (!sleeve.current || !paw.current) return;
+    if (!paw.current) return;
     const t = lift.current;
     const hold = carrying && side > 0 ? 1 : t;
     const swing = -side * Math.cos(motion.phase) * motion.walk * (1 - hold);
     const hand = paw.current.position;
     const reach = direction.current;
     reach.set(
-      side * (0.446 - 0.18 * t) + (side > 0 ? 0.08 * hold : 0),
+      side * (0.446 - 0.18 * t) + (side > 0 ? (0.08 - 0.04 * motion.sit) * hold : 0),
       0.517 + 0.19 * hold + 0.4 * t + swing * swing * 0.12,
-      0.083 + 0.34 * hold + 0.28 * t + swing * 0.29,
+      0.083 + (0.34 - 0.08 * motion.sit) * hold + 0.18 * t + swing * 0.29,
     );
     const pose = motion.emote.pose;
     if (activity) reach.lerp(side < 0 ? activity.left : activity.right, 1 - pose.weight);
@@ -158,9 +175,10 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
       reach.z += pose.leftForward * (1 - t);
     } else if (carrying) {
       const toast = drink ? pose.toast * (1 - t) : 0;
-      reach.x += 0.29 * toast;
-      reach.y += 0.73 * toast;
-      reach.z += 0.12 * toast;
+      // Draw the drink in as it rises so the paw stays within seated reach.
+      reach.x += 0.03 * toast;
+      reach.y += 0.34 * toast;
+      reach.z -= 0.13 * toast;
     } else {
       reach.x += pose.rightOut;
       reach.y += pose.rightUp;
@@ -171,20 +189,34 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
       const typing = motion.typing * (1 - pose.weight);
       reach.x = THREE.MathUtils.lerp(reach.x, side * 0.237, typing);
       reach.y = THREE.MathUtils.lerp(reach.y, 0.756 + stroke * 0.035, typing);
-      reach.z = THREE.MathUtils.lerp(reach.z, 0.606, typing);
+      reach.z = THREE.MathUtils.lerp(reach.z, 0.47, typing);
     }
+    const sleeveMargin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
+    pushOutsideFootKeepOut(reach, side, motion.sit, sleeveMargin);
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
-    sleeve.current.position.lerpVectors(shoulder.current, hand, 0.5);
-    reach.subVectors(hand, shoulder.current);
-    sleeve.current.scale.y = reach.length() / 2 + (model.flippers ? 0.16 : 0.07);
-    sleeve.current.quaternion.setFromUnitVectors(up, reach.normalize());
+    solveArmIk(shoulder.current, hand, side, elbowPoint, ikScratch, motion.sit, sleeveMargin);
+    updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, hand, model.flippers);
+
+    if (upperMarker.current) {
+      segmentDir.subVectors(elbowPoint, shoulder.current);
+      const len = segmentDir.length();
+      upperMarker.current.position.lerpVectors(shoulder.current, elbowPoint, 0.5);
+      if (len > 1e-4) upperMarker.current.quaternion.setFromUnitVectors(up, segmentDir.multiplyScalar(1 / len));
+    }
+    if (forearmMarker.current) {
+      segmentDir.subVectors(hand, elbowPoint);
+      const len = segmentDir.length();
+      forearmMarker.current.position.lerpVectors(elbowPoint, hand, 0.5);
+      if (len > 1e-4) forearmMarker.current.quaternion.setFromUnitVectors(up, segmentDir.multiplyScalar(1 / len));
+    }
   });
+  const prefix = side < 0 ? "left" : "right";
   return (
     <>
-      <group ref={sleeve}>
-        <Plush geometry={model.sleeve} />
-      </group>
-      <group ref={paw} name={side < 0 ? "left-paw" : "right-paw"} position={[side * 0.446, 0.517, 0.083]}>
+      <Plush geometry={sleeveGeometry} />
+      <group ref={upperMarker} name={`${prefix}-upper-arm`} />
+      <group ref={forearmMarker} name={`${prefix}-forearm`} />
+      <group ref={paw} name={`${prefix}-paw`} position={[side * 0.446, 0.517, 0.083]}>
         {!model.flippers && <Plush geometry={model.paw} />}
         {!model.flippers && side > 0 && activity?.activity === "phone" && (
           <group position={[-0.102, 0.035, -0.018]} scale={[0.63, 0.39, 0.41]}>
@@ -311,9 +343,9 @@ export const CharacterModel = memo(function CharacterModel({
     if (held.current) {
       const toast = sip ? pose.toast * (1 - lift.current) : 0;
       held.current.position.set(
-        0.325 - 0.27 * lift.current + 0.29 * toast,
-        0.77 + 0.45 * lift.current + 0.73 * toast,
-        0.52 + 0.25 * lift.current + 0.12 * toast,
+        0.325 - 0.27 * lift.current + 0.145 * toast,
+        0.77 + 0.45 * lift.current + 0.34 * toast,
+        0.52 - 0.08 * sit * (1 - lift.current) + 0.19 * lift.current - 0.085 * toast,
       );
       // Level the cup through the lean, then layer the tasting gesture on top.
       held.current.quaternion.copy(body.current.quaternion).invert();

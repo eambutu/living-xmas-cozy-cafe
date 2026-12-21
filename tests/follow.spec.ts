@@ -104,8 +104,11 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
   try {
     const timeline = await watchSeatedSwitch(phillip).catch(() => ["observer unavailable"]);
     await page.setViewportSize(viewport);
-    await visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]);
-    await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]);
+    // Let both tabs join before either scene monopolizes software rendering.
+    await Promise.all([
+      visit(page, worker.port, "Kip", "honey-bear", "tavern", [0, 0, 2.2]),
+      visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [0.8, 0, -1.6]),
+    ]);
     for (const guest of [page, phillip]) {
       await expect(participantsPill(guest)).toHaveAccessibleName(/2 guests in world/, { timeout: 15_000 });
     }
@@ -185,7 +188,7 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await phillip.keyboard.up("a");
     const sitPrompt = phillip.locator("button[data-target]").filter({ hasText: /Sit/ }).first();
     await expect(sitPrompt).toBeVisible({ timeout: 15_000 });
-    await sitPrompt.click();
+    await sitPrompt.press("Enter");
     await expect(phillip.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible({ timeout: 20_000 });
 

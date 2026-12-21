@@ -35,7 +35,7 @@ import type {
   WorldRequest,
   WorldTicket,
 } from "./protocol";
-import { headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
+import { guestName, headLook, isActivity, JOIN_COOLDOWN_MS, LOOK_INTERVAL_MS, PLAYER_RELAY_INTERVAL_MS } from "./protocol";
 import { changeCandles, initialCandles, type CandleAction } from "./candles";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "./protocol";
 import { resolveAvatar } from "../src/core/avatars/catalog";
@@ -53,6 +53,7 @@ const CHAT_COOLDOWN_MS = 600;
 const FOLLOW_COOLDOWN_MS = 500;
 const DM_INBOX_INTERVAL_MS = 250;
 const DM_INBOX_BURST = 4;
+const MAX_EVENTS_PER_SECOND = 20;
 const MAX_WICK_ACTIONS_PER_SECOND = 4;
 const LIGHTER_IDLE_MS = 120_000;
 const EMOTE_JITTER_MS = 200;
@@ -93,9 +94,7 @@ function sanitizeVec3(pos: unknown, fallback: Vec3 = [0, 0, 3]): Vec3 {
 }
 
 function sanitizeName(name: unknown): string {
-  if (typeof name !== "string") return "Guest";
-  const cleaned = name.replace(/[\r\n\t]+/g, " ").trim().slice(0, 24);
-  return cleaned.length > 0 ? cleaned : "Guest";
+  return guestName(name) || "Guest";
 }
 
 function sanitizeColor(color: unknown, fallback: string): string {
@@ -584,7 +583,7 @@ export class CozyRoomServer extends Server<Env> {
       entry.wicks = 0;
       entry.resetAt = now + 1000;
     }
-    if (entry.count >= 20) return false;
+    if (entry.count >= MAX_EVENTS_PER_SECOND) return false;
     if (wick) {
       if (entry.wicks >= MAX_WICK_ACTIONS_PER_SECOND) return false;
       entry.wicks += 1;
@@ -1095,6 +1094,7 @@ export class CozyRoomServer extends Server<Env> {
         }
         // Reserve the center in the same turn as moving the original dish.
         player.activity = msg.activity;
+        if (msg.activity) player.preferredActivity = msg.activity;
         this.settings = result.settings;
         this.broadcastMessage({
           type: "player_updated", player,
@@ -1112,17 +1112,23 @@ export class CozyRoomServer extends Server<Env> {
       case "take_order":
       case "take_dish": {
         const player = this.players.get(sender.id);
-        if (!player || this.name !== "tavern" || !this.checkEventRateLimit(sender.id) ||
-            typeof msg.transferId !== "string" || !KEY_RE.test(msg.transferId)) {
-          this.send(sender, { type: "serving_denied" });
-          return;
-        }
+        const withinLimit = player && this.name === "tavern" && this.checkEventRateLimit(sender.id);
+        const allowed = withinLimit &&
+          typeof msg.transferId === "string" && KEY_RE.test(msg.transferId);
         const owner = msg.type === "take_order" ? this.players.get(msg.owner) : undefined;
-        const result = msg.type === "set_down" && this.carried.has(sender.id)
+        const result = !allowed || (msg.type === "set_down" && this.carried.has(sender.id))
           ? undefined
           : transfer(msg, this.settings, player, owner, this.players.values());
-        if (!result) {
+        if (!player || !result) {
           this.send(sender, { type: "serving_denied" });
+          if (player && this.name === "tavern") {
+            // Allow one correction on overflow, not a full snapshot per denied request.
+            const window = this.windowFor(sender.id);
+            if (withinLimit || window.count === MAX_EVENTS_PER_SECOND) {
+              if (!withinLimit) window.count++;
+              this.send(sender, { type: "player_updated", player });
+            }
+          }
           return;
         }
         this.settings = result.settings;
