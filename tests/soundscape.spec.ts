@@ -273,16 +273,21 @@ test("my seated activities sound locally, except while scrolling or muted", asyn
   }, false);
   await prompt.click();
   await expect.poll(trace).toMatchObject({ tones: 1, bursts: 1 });
-  const choices = page.getByRole("group", { name: "Seated activity" });
+  const trigger = page.getByRole("button", { name: "Choose seated activity" });
+  const choices = page.getByRole("region", { name: "Activity choices" });
   for (const name of ["Laptop", "Journal", "Book"]) {
+    await trigger.click();
     await choices.getByRole("button", { name }).click();
     const before = await trace();
     await expect.poll(async () => (await trace()).bursts, { timeout: 15_000 }).toBeGreaterThan(before.bursts);
     if (name === "Laptop") expect((await trace()).tones).toBeGreaterThan(before.tones);
   }
 
+  await trigger.click();
   await choices.getByRole("button", { name: "Phone" }).click();
+  await trigger.click();
   await expect(choices.getByRole("button", { name: "Phone", pressed: true })).toBeVisible();
+  await trigger.click();
   const scrolling = await trace();
   await page.waitForTimeout(3600); // Beyond a typing interval plus two 300 ms ticks.
   expect((await trace()).bursts).toBe(scrolling.bursts);
@@ -290,7 +295,9 @@ test("my seated activities sound locally, except while scrolling or muted", asyn
   await toggle.click();
   await expect.poll(trace).toMatchObject({ active: 0 });
   await page.keyboard.press("Escape");
+  await trigger.click();
   await choices.getByRole("button", { name: "Laptop" }).click();
+  await trigger.click();
   await expect(choices.getByRole("button", { name: "Laptop", pressed: true })).toBeVisible();
   await page.waitForTimeout(3600);
   expect(await trace()).toMatchObject({ active: 0, bursts: scrolling.bursts, tones: scrolling.tones });
