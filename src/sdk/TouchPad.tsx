@@ -9,7 +9,7 @@ export interface TouchPadAction {
   /** Action ID matching `useGameInput` (e.g. `"primary"`, `"jump"`, `"toggle"`). */
   id: string;
   /** Visible button label (e.g. `"Start"`, `"Pause"`, `"Jump"`). */
-  label: string;
+  label: string | React.ReactElement;
   /** Optional accessible label if different from `label`. */
   ariaLabel?: string;
   /** Visual prominence: `"primary"` uses Kissaten pine `.menu-action`; `"secondary"` uses enamel `.menu-key`. */

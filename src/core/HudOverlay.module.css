@@ -80,18 +80,13 @@
 /* A short phone cannot stack messages, emotes and both rows at once.
    Give the picker the space used by the movement and action controls. */
 @media (width < 40rem) and (height < 26rem) {
-  .controls:has(:global(#emote-bar)) > :not(.chat) {
+  .controls:has(:global(#emote-bar)) > :not(.chat),
+  .controls:has([aria-label="Choose a sticker"]) > :not(.chat) {
     display: none;
   }
 
-  .controls:has(:global(#emote-bar)) .chat {
+  .controls:has(:global(#emote-bar)) .chat,
+  .controls:has([aria-label="Choose a sticker"]) .chat {
     --chat-gap: 8px;
   }
-}
-
-.hudViewport {
-  position: relative;
-  min-height: 0;
-  min-width: 0;
-  flex: 1;
 }

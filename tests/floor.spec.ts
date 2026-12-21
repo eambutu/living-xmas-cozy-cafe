@@ -71,6 +71,15 @@ test("the Arcade lounge leaves both door mats, every seat and all four game aisl
   }
 });
 
+test("guests can walk through both former plushie spots on the Arcade dance floor", () => {
+  const arcade = ALL_ROOMS.find(room => room.slug === "arcade")!;
+  const layout = buildFloor(arcade, interactablesFor(ALL_INTERACTABLES, arcade, new Set()));
+  for (const x of [-1.6, 2.1]) {
+    expect(canStand([x, 0, -2.6], layout)).toBe(true);
+    expect(walk([x, 0, 0], 0, -3, layout)[2]).toBeCloseTo(-3);
+  }
+});
+
 test("Seaside seating is solid and reachable without fencing off the court or Arcade mat", () => {
   const beach = ALL_ROOMS.find(room => room.slug === "beach")!;
   const layout = buildFloor(beach, ALL_INTERACTABLES.filter(item => item.roomSlug === beach.slug));

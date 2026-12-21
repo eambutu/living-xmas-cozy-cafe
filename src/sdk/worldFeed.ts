@@ -18,8 +18,16 @@ export interface Change {
   conflicts?: boolean;
 }
 
+export interface AttentionQuestion {
+  author: string;
+  snippet: string;
+  updatedAt: string;
+  url?: string;
+}
+
 export interface RoadmapItem extends Change {
   requester?: string;
+  attentionQuestion?: AttentionQuestion;
   area: typeof areas[number];
   status: "intake" | "In Progress" | "Queued" | "Shipped";
   dependsOn: number[];

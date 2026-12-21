@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "./parse";
+import { needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseTrustedQuestion, pullChecks } from "./parse";
 import { feedCache } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -49,6 +49,7 @@ async function roadmap(token: string | null) {
   // both the number of requests and their combined time per cache refresh.
   const signal = AbortSignal.timeout(5000);
   const items = new Map<number, RoadmapItem>();
+  const commentCounts = new Map<number, number>();
   let health: WorldFeed["health"];
   let curated = 0;
   let intake = 0;
@@ -69,7 +70,10 @@ async function roadmap(token: string | null) {
     activeToken = result.token;
     health ??= rows.map(row => parseHealth(row)).find(Boolean);
     // Keep chronological order with independent budgets for tasks and ideas.
-    for (const item of rows.flatMap(parseIssue)) {
+    for (const row of rows) {
+      const parsed = parseIssue(row);
+      if (!parsed.length) continue;
+      const item = parsed[0];
       if (items.has(item.number)) continue;
       if (item.status === "intake") {
         if (intake >= pageSize) continue;
@@ -79,6 +83,12 @@ async function roadmap(token: string | null) {
         curated++;
       }
       items.set(item.number, item);
+      if (item.state === "open" && row && typeof row === "object" && "comments" in row) {
+        const count = (row as { comments?: unknown }).comments;
+        if (typeof count === "number" && Number.isSafeInteger(count) && count > 0) {
+          commentCounts.set(item.number, count);
+        }
+      }
     }
     if (!authenticated || rows.length < pageSize) break;
     if (page === maxPages || (curated >= pageSize && intake >= pageSize)) {
@@ -94,6 +104,25 @@ async function roadmap(token: string | null) {
       activeToken,
     ).catch(() => null);
     health ??= fallback?.rows.map(row => parseHealth(row)).find(Boolean);
+  }
+  if (authenticated && commentCounts.size) {
+    const labeled: RoadmapItem[] = [];
+    const requesterOpen: RoadmapItem[] = [];
+    for (const item of items.values()) {
+      if (item.state !== "open" || !commentCounts.has(item.number)) continue;
+      if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
+      else if (item.requester || item.status === "intake") requesterOpen.push(item);
+    }
+    const candidates = [...labeled, ...requesterOpen].slice(0, 8);
+    await Promise.all(candidates.map(async item => {
+      const count = commentCounts.get(item.number) ?? 1;
+      const lastPage = Math.max(1, Math.ceil(count / 30));
+      const commentsPath = `issues/${item.number}/comments?per_page=30&page=${lastPage}`;
+      const comments = await github(commentsPath, signal, undefined, activeToken).then(res => res.data).catch(() => null);
+      const hasLabel = item.labels.some(label => needsAttentionLabel.test(label));
+      const question = parseTrustedQuestion(comments, !hasLabel);
+      if (question) item.attentionQuestion = question;
+    }));
   }
   return { health, issues: [...items.values()] };
 }

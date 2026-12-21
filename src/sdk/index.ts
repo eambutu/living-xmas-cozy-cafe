@@ -34,7 +34,12 @@ export { useWorldFeed, confirmIntake } from "./useWorldFeed";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues } from "./submitIdea";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
-export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
+export { areas, repoUrl, type AttentionQuestion, type Change, type RoadmapItem } from "./worldFeed";
+export {
+  useFactoryNotifications,
+  type FactoryNotification,
+  type FactoryNotificationKind,
+} from "./factoryNotifications";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
