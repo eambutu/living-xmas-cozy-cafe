@@ -280,7 +280,9 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[]) {
 
     for (const id of savedIds) {
       if (inFeed.has(id)) continue;
-      const item = snapshots.get(id) ?? lookupStore.items.get(id);
+      const lookedUp = lookupStore.items.get(id);
+      const snapshot = snapshots.get(id);
+      const item = snapshot && lookedUp?.status !== "Shipped" ? snapshot : (lookedUp ?? snapshot);
       if (item) resolved.push(item);
       else if (lookupStore.inFlight.has(id)) resolving = true;
     }
