@@ -256,7 +256,7 @@ function hasVisitorMarker({ title, body }) {
 
 export function inferIssueLabels({ title = "", body = "", existingLabels = [], action = "opened", eventIssue } = {}) {
   const existing = normalizeExistingLabels(existingLabels);
-  if (existing.has("intake")) return [];
+  if (existing.has("intake") || existing.has("duplicate")) return [];
 
   const hasStatus = [...existing].some((label) => label.startsWith("status:"));
   const hasArea = [...existing].some((label) => label.startsWith("area:"));
@@ -328,7 +328,19 @@ export function triageIssueWithDuplicates({
     };
   }
 
-  const duplicate = detectDuplicateRequest({ title, body, number }, catalog);
+  const bugReport = existing.has("bug") || isBugReport(title, body);
+  // Bug reports about an already-shipped feature must enter roadmap triage rather
+  // than matching the shipped feature itself; still check open issues and active PRs.
+  const effectiveCatalog = bugReport
+    ? {
+        shippedFeatures: [],
+        openIssues: catalog.openIssues ?? [],
+        activePrs: catalog.activePrs ?? [],
+        mergedPrs: [],
+      }
+    : catalog;
+
+  const duplicate = detectDuplicateRequest({ title, body, number }, effectiveCatalog);
   if (!duplicate.isDuplicate) {
     return { labels: baseLabels, duplicate, flaggedDuplicate: false };
   }
