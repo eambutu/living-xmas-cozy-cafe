@@ -588,9 +588,10 @@ export function LocalPlayerController() {
     // Zoom optically so the eye follows the same wall-safe orbit even at
     // the extremes. Temporarily yield the lens to menus and preparation.
     const court = activeRoom.slug === "beach" && onBeachCourt(player);
-    const stackedCourt = court && size.width < 640 && (size.width < 480 || size.height > 500);
-    // Leave headroom for high sets above the stacked phone controls.
-    const targetZoom = (canZoom && !paused ? manualZoom.current : 1) * (stackedCourt ? 0.75 : 1);
+    const phoneCourt = court && size.width < 640;
+    // Leave headroom for high sets above the phone controls.
+    const courtZoom = phoneCourt ? (size.height <= 420 ? 0.6 : 0.75) : 1;
+    const targetZoom = (canZoom && !paused ? manualZoom.current : 1) * courtZoom;
     if (camera.zoom !== targetZoom) {
       const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, Math.min(delta, 0.075));
       camera.zoom = Math.abs(nextZoom - targetZoom) < 0.001 ? targetZoom : nextZoom;
@@ -667,9 +668,11 @@ export function LocalPlayerController() {
     } else if (counter) {
       targetPitch = size.height <= 500 ? -0.44 : -0.46;
     } else if (court || size.width < 640 || size.height < 500) {
-      // Project the feet above the dock as well as the walk zone and chat.
-      const clearance = court ? (stackedCourt ? 380 : size.width < 640 ? 250 : 220) : (size.width < 640 ? 200 : 94);
-      const bottom = Math.max(court ? 0.23 : 0.58, 1 - clearance / size.height);
+      // Keep a reachable ball in front of the guest above the dock.
+      const courtClearance = phoneCourt ? (size.height <= 420 ? 120 : 160) : 80;
+      const clearance = court ? courtClearance + (size.height <= 500 ? 112 : 132) + size.height * 0.14
+        : size.width < 640 ? 200 : 94;
+      const bottom = Math.max(court ? 0.18 : 0.58, 1 - clearance / size.height);
       const angle = Math.atan((2 * bottom - 1) / camera.projectionMatrix.elements[5]);
       targetPitch = Math.min(targetPitch, angle - Math.atan2(height, distance));
     }
