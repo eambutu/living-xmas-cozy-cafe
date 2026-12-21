@@ -5,7 +5,7 @@ import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { CourtPose } from "../src/core/avatars/courtPose";
 import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../src/sdk/beachCourt";
 import {
-  BALL_RADIUS, INITIAL_BALL, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
+  BALL_RADIUS, INITIAL_BALL, blockBall, canBlockBall, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
 import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty } from "./world";
 
@@ -133,6 +133,43 @@ test("a pass lifts both paws then releases them to the current stride", () => {
   expect(hand(500).toArray()).toEqual([0.45, 0.6, -0.2]);
 });
 
+test("same-side bumps pop high on the hitter's court and net blocks stuff incoming attacks back", () => {
+  const cur = new Vector3(-2.4, 0.9, 0.2);
+  const pass = launchBall("bump", INITIAL_BALL, cur, [-2.2, 0, 0.2], false, 1000, 0, {
+    target: [-0.5, 0.4], dive: false, bot: false,
+  })!;
+  expect(pass.lastSide).toBe("west");
+  expect(pass.flightDuration).toBe(1.65);
+  const apex = new Vector3();
+  sampleBallPosition(pass, pass.flightDuration / 2, apex);
+  expect(apex.y).toBeGreaterThan(3.2);
+
+  for (const blockerWest of [true, false]) {
+    const oppSign = blockerWest ? 1 : -1;
+    const attackStart = 1 + oppSign * 1.1;
+    const attackPos = new Vector3(attackStart, 3.1, 0.5);
+    const spike = launchBall("spike", pass, attackPos, [attackStart, 0, 0.5], true, 2000, 1000)!;
+    const crossTime = (1 - spike.origin[0]) / spike.velocity[0];
+    const atNet = new Vector3();
+    sampleBallPosition(spike, crossTime, atNet);
+    const blocker: [number, number, number] = [1 - oppSign * 0.6, 0, 0.3];
+
+    expect(canBlockBall(spike, atNet, [1 - oppSign * 2.2, 0, 0.3], 2300, 0)).toBe(false);
+    expect(canBlockBall(spike, atNet, [1 + oppSign * 0.6, 0, 0.3], 2300, 0)).toBe(false);
+    expect(canBlockBall(spike, atNet, blocker, 2300, 2100)).toBe(false);
+
+    const stuffed = blockBall(spike, atNet, blocker, 2300, 1000)!;
+    expect(stuffed.hit).toBe("block");
+    expect(stuffed.sideTouches).toBe(0);
+    expect(stuffed.lastSide).toBe(blockerWest ? "east" : "west");
+    expect((stuffed.target[0] - 1) * oppSign).toBeGreaterThan(1.2);
+    expect(stuffed.flightDuration).toBeLessThan(0.75);
+    expect(sanitizeBallState(stuffed, 2300).hit).toBe("block");
+    const rest = computeRestPosition(stuffed);
+    expect(onBeachCourt({ position: [rest[0], 0, rest[1]] })).toBe(true);
+  }
+});
+
 test.use({ hasTouch: true, viewport: { width: 390, height: 640 } });
 
 async function enter(page: Page, x: number, z: number) {
@@ -241,7 +278,9 @@ test("two guests share the hop, set, spike, resting spot, bump and dive over Par
     expect((await project(page, [0, 0, -2.3])).y).toBeLessThan(box.y);
     expect(box.x + box.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
     expect(box.y + box.height).toBeLessThan((await page.locator("[data-walk-zone]").boundingBox())!.y);
-    await expect(controls.getByRole("button")).toHaveText(["Bump / dive · H", "Jump · Space", "Set · J", "Spike · K"]);
+    await expect(controls.getByRole("button")).toHaveText([
+      "Bump / dive · H", "Jump · Space", "Set · J", "Spike · K", "Send over · G", "Block · L",
+    ]);
     expect(await controls.getByRole("button").evaluateAll(buttons =>
       buttons.every(button => button.scrollWidth <= button.clientWidth &&
         button.getBoundingClientRect().top === buttons[0].getBoundingClientRect().top),
@@ -361,7 +400,7 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await enter(page, -1.8, 3.3);
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
-  expect(await page.evaluate(() => [" ", "j", "k"].every(key =>
+  expect(await page.evaluate(() => [" ", "j", "k", "l"].every(key =>
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true })),
   ))).toBe(true);
   await page.keyboard.down("w");

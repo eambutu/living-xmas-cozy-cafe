@@ -13,7 +13,7 @@ export interface Change {
   labels: string[];
   linkedIssues?: number[];
   draft?: boolean;
-  checks?: "running" | "failed" | "passed" | "unknown";
+  checks?: "pending" | "running" | "failed" | "passed" | "cancelled" | "stale" | "not-found" | "merge-unconfirmed" | "unknown";
   conflicts?: boolean;
 }
 

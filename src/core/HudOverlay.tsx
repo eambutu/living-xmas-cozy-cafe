@@ -134,7 +134,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
               <dt>WASD / arrows</dt><dd>Walk</dd>
               <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
               <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
-              <dt>Double-click</dt><dd>Reset pan and zoom on empty scenery</dd>
+              <dt>Double-click</dt><dd>Walk to open floor, or reset the view on other scenery</dd>
               <dt>E / Q</dt><dd>Use primary / hovered target</dd>
               <dt>B</dt><dd>Open nearby object</dd>
               <dt>F</dt><dd>Pick up, sip or eat</dd>
@@ -152,7 +152,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
               <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
               <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
             </dl>
-            <p className="menu-note mt-3">Type <code>/</code> in chat for commands. Use <code>/triage &lt;idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
+            <p className="menu-note mt-3">Type <code>/</code> in chat for commands. Use <code>/idea &lt;your idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
           </details>
         </MenuSheet>
       )}
@@ -161,12 +161,14 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
 }
 
 function NowPlaying() {
-  const { setActiveInteractableSlug, setActivePortalPrompt } = useWorldContext();
-  const { record, source, listening, soundMuted, musicVolume, updatePrefs } = useVinyl();
+  const { setActiveInteractableSlug, setActivePortalPrompt, selfId, roomState } = useWorldContext();
+  const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco } = useVinyl();
+  const awaitingSong = disco && selfId === "local-guest" && !roomState["arcade-disco"]?.song && !listening;
+  const title = awaitingSong ? "Arcade Disco" : record.title;
   const percent = Math.round(musicVolume * 100);
   // YouTube's native controls can pause the local video independently.
   const caption = source === "youtube" ? "Room platter" : "Now playing";
-  const action = listening ? "Mute record player" : "Unmute record player";
+  const action = (listening ? "Mute " : "Unmute ") + (disco ? "arcade music" : "record player");
   return (
     <div
       role="group"
@@ -175,11 +177,11 @@ function NowPlaying() {
     >
       <button
         type="button"
-        title={record.title}
-        aria-label={`Open Vinyl Record Player · ${record.title}`}
+        title={title}
+        aria-label={awaitingSong ? "Open Arcade Disco" : `Open ${disco ? "Arcade Disco" : "Vinyl Record Player"} · ${title}`}
         onClick={() => {
           setActivePortalPrompt(null);
-          setActiveInteractableSlug("record-player");
+          setActiveInteractableSlug(disco ? "arcade-disco" : "record-player");
         }}
         className="flex h-10 min-w-0 cursor-pointer items-center gap-2 rounded-full pr-2 pl-1 text-left hover:text-[#912f27] focus-visible:outline-[#912f27] sm:gap-2.5 sm:pr-3"
       >
@@ -193,7 +195,7 @@ function NowPlaying() {
           <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
             {listening ? caption : "Muted"} · {percent}%
           </span>
-          <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{record.title}</span>
+          <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{title}</span>
         </span>
       </button>
       <button
@@ -227,11 +229,11 @@ function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
 }
 
 export function HudOverlay() {
-  const { selfPlayer } = useWorldContext();
+  const { selfPlayer, activeRoom } = useWorldContext();
   if (!selfPlayer.name) return <WelcomeCard />;
   return (
     <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(min-width:480px)_and_(max-height:500px)]:flex-row-reverse">
-      <RecordPlayerAudio />
+      <RecordPlayerAudio key={activeRoom.slug} />
       <div className={styles.hudViewport}>
         <GuestHud />
       </div>
@@ -268,6 +270,7 @@ function GuestHud() {
 
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const [dmThread, setDmThread] = useState<string>();
+  const [overlayGeneration, setOverlayGeneration] = useState(0);
 
   const { updateNotice, dismissUpdate } = useLiveVersion();
   const { enabled, playback } = useVinyl();
@@ -301,14 +304,18 @@ function GuestHud() {
     if (command) {
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
-      const menuBusy = overlayOpen || (factory && !!document.querySelector('[role="dialog"]'));
-      if (menuBusy || !target?.Overlay) {
+      const submitting = !!document.querySelector('[data-overlay] [aria-busy="true"]');
+      if (submitting || !target?.Overlay) {
         const unavailable = factory ? "World Feed is unavailable." : "Idea Drop is unavailable.";
-        chatField.current?.setCustomValidity(menuBusy ? "Close the current menu first." : unavailable);
+        chatField.current?.setCustomValidity(submitting ? "Wait for the current submission to finish." : unavailable);
         chatField.current?.reportValidity();
         chatField.current?.setCustomValidity("");
         return;
       }
+      setActivePortalPrompt(null);
+      setSelectedGuestId(null);
+      setParticipantsOpen(false);
+      setOverlayGeneration((count) => count + 1);
       setActiveInteractableSlug(target.slug, command.section ?? command.draft);
       setChatInput("");
     } else if (text.trim()) {
@@ -433,6 +440,7 @@ function GuestHud() {
           <div data-overlay={activeInteractable.slug} data-section={activeInteractable === ideaIntake ? undefined : overlaySection} className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:overflow-visible has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:max-h-full [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] pointer-coarse:self-end pointer-coarse:has-[>.menu-sheet]:max-h-[min(100%,85dvh)] pointer-coarse:has-[>.menu-sheet]:rounded-t-2xl pointer-coarse:has-[>.menu-sheet]:rounded-b-lg sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center sm:pointer-coarse:self-end [@media(pointer:coarse)_and_(max-height:500px)]:has-[>.menu-sheet]:max-h-full ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
             <ModuleErrorBoundary moduleSlug={activeInteractable.slug} mode="ui">
               <ActiveOverlay
+                key={`${activeInteractable.slug}:${overlayGeneration}`}
                 slug={activeInteractable.slug}
                 section={overlaySection}
                 stationId={overlayStationId}
@@ -450,7 +458,7 @@ function GuestHud() {
             onClose={() => setActivePortalPrompt(null)}
             className="max-h-full w-full max-w-md pointer-coarse:self-end"
           >
-            <p>What belongs behind this door? Close this prompt, then use <code>/triage &lt;idea&gt;</code> in chat. The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code>.</p>
+            <p>What belongs behind this door? Close this prompt, then use <code>/idea &lt;your idea&gt;</code> in chat. The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code>.</p>
           </MenuSheet>
         )}
 

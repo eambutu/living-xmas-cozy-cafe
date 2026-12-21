@@ -62,8 +62,8 @@
 }
 
 [data-overlay="world-feed"] [data-stage="Intake"] { --ink: #115b61; --wash: #c3ede6; }
-[data-overlay="world-feed"] [data-stage="In CI"] { --ink: #17526d; --wash: #c5ebfa; }
-[data-overlay="world-feed"] [data-stage="Checks unknown"] { --ink: #604b3c; --wash: #eee0cd; }
+[data-overlay="world-feed"] [data-stage="Checks pending"] { --ink: #17526d; --wash: #c5ebfa; }
+[data-overlay="world-feed"] [data-stage="Open PR"] { --ink: #604b3c; --wash: #eee0cd; }
 [data-overlay="world-feed"] [data-stage="Needs Fix"],
 [data-overlay="world-feed"] [data-stage="Blocked"] { --ink: #933529; --wash: #f7d6bf; }
 [data-overlay="world-feed"] [data-stage="Queued"] { --ink: #835014; --wash: #ffe4a8; }
@@ -160,6 +160,11 @@
   color: #21587d;
   background-color: #d3e6ee;
   border-radius: 3px;
+}
+.factory-ticket [data-link="status"] {
+  color: var(--ink);
+  background-color: var(--wash);
+  font-family: var(--font-sans);
 }
 .factory-cards .menu-aside { text-align: center; padding: 18px 0; }
 

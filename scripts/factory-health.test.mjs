@@ -1,0 +1,469 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  HOTSPOT_ISSUE_LABELS,
+  HOTSPOT_ISSUE_MARKER,
+  HOTSPOT_ISSUE_TITLE,
+  collect,
+  detectHotspots,
+  health,
+  isIgnoredHotspotFile,
+  isOpenRefactorIssueForFile,
+  publish,
+  render,
+  renderHotspotIssue,
+  syncHotspotIssue,
+} from "./factory-health.mjs";
+
+const now = Date.parse("2026-01-15T12:00:00Z");
+const hoursAgo = (h) => new Date(now - h * 3600000).toISOString();
+const daysAgo = (d) => new Date(now - d * 24 * 3600000).toISOString();
+
+function mergedPr(number, files, mergedAt = hoursAgo(number)) {
+  return {
+    number,
+    state: "closed",
+    created_at: hoursAgo(number + 1),
+    updated_at: mergedAt,
+    merged_at: mergedAt,
+    files,
+  };
+}
+
+test("enforces minimum sample size guard (< 10 merged PRs never flags hotspots)", () => {
+  const pulls = Array.from({ length: 9 }, (_, i) =>
+    mergedPr(i + 1, ["src/core/HudOverlay.tsx", "src/core/WorldProvider.tsx"]),
+  );
+  const result = detectHotspots({ now, pulls });
+  assert.equal(result.totalPrs, 9);
+  assert.equal(result.sampleSufficient, false);
+  assert.deepEqual(result.flagged, []);
+  assert.equal(result.topFiles[0].file, "src/core/HudOverlay.tsx");
+  assert.equal(result.topFiles[0].touches, 9);
+
+  const report = health({ now, runs: [], pulls });
+  assert.equal(
+    report.alerts.some((a) => a.includes("hotspot")),
+    false,
+  );
+});
+
+test("flags files strictly above 30% threshold, ignores lockfiles/generated registries, and tracks co-edits", () => {
+  const pulls = Array.from({ length: 10 }, (_, i) => {
+    const files = [
+      "pnpm-lock.yaml",
+      "src/generated-content.ts",
+      "src/generated-content-loaders.ts",
+      "src/generated-slugs.ts",
+    ];
+    // Touched in 4/10 PRs (40% > 30%) -> flagged
+    if (i < 4) {
+      files.push("src/core/HudOverlay.tsx", "src/core/HudOverlay.tsx"); // duplicate entry in same PR
+      files.push("src/core/WorldProvider.tsx");
+    }
+    // Touched in 3/10 PRs (30% == threshold) -> NOT flagged
+    if (i >= 4 && i < 7) {
+      files.push("party/room.ts");
+    }
+    // Co-edited with HudOverlay in 2 of its 4 PRs
+    if (i < 2) {
+      files.push("src/core/PlayerActions.tsx");
+    }
+    files.push(`src/content/rooms/room-${i}/index.tsx`);
+    return mergedPr(i + 1, files);
+  });
+
+  const result = detectHotspots({ now, pulls });
+  assert.equal(result.totalPrs, 10);
+  assert.equal(result.sampleSufficient, true);
+  assert.deepEqual(
+    result.flagged.map((f) => f.file),
+    ["src/core/HudOverlay.tsx", "src/core/WorldProvider.tsx"],
+  );
+  assert.equal(result.flagged[0].touches, 4);
+  assert.equal(result.flagged[0].rate, 0.4);
+  assert.deepEqual(result.flagged[0].coEdited.slice(0, 2), [
+    { file: "src/core/WorldProvider.tsx", count: 4 },
+    { file: "src/core/PlayerActions.tsx", count: 2 },
+  ]);
+  assert.equal(
+    result.topFiles.some((f) => isIgnoredHotspotFile(f.file)),
+    false,
+  );
+});
+
+test("respects rolling windowDays and maxMergedPrs cap", () => {
+  // 10 recent PRs (within 7d) where HudOverlay is in 4/10 (40%)
+  const recent = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(100 + i, i < 4 ? ["src/core/HudOverlay.tsx"] : [`src/other-${i}.ts`], hoursAgo(i + 1)),
+  );
+  // 20 older PRs beyond 7d that should be excluded by windowDays
+  const expired = Array.from({ length: 20 }, (_, i) =>
+    mergedPr(10 + i, ["party/room.ts"], daysAgo(9 + i)),
+  );
+  const byDays = detectHotspots({ now, pulls: [...recent, ...expired] });
+  assert.equal(byDays.totalPrs, 10);
+  assert.deepEqual(
+    byDays.flagged.map((f) => f.file),
+    ["src/core/HudOverlay.tsx"],
+  );
+
+  // 35 PRs within 7d: newest 30 have 0 touches on legacy.ts, oldest 5 touch legacy.ts
+  const newest30 = Array.from({ length: 30 }, (_, i) =>
+    mergedPr(200 + i, [`src/feature-${i}.ts`], hoursAgo(i + 1)),
+  );
+  const older5 = Array.from({ length: 5 }, (_, i) =>
+    mergedPr(150 + i, ["src/legacy.ts"], hoursAgo(40 + i)),
+  );
+  const byCap = detectHotspots({ now, pulls: [...older5, ...newest30] });
+  assert.equal(byCap.totalPrs, 30);
+  assert.deepEqual(byCap.flagged, []);
+  assert.equal(
+    byCap.topFiles.some((f) => f.file === "src/legacy.ts"),
+    false,
+  );
+
+  // Bulk churn caps flagged list at maxReportedFiles so GitHub issue bodies never overflow 65,536 chars
+  const bulkFiles = Array.from({ length: 25 }, (_, i) => `src/bulk/file-${String(i).padStart(2, "0")}.ts`);
+  const bulkPulls = Array.from({ length: 10 }, (_, i) => mergedPr(300 + i, bulkFiles, hoursAgo(i + 1)));
+  const bulkReport = health({ now, runs: [], pulls: bulkPulls });
+  assert.equal(bulkReport.hotspots.flaggedTotal, 25);
+  assert.equal(bulkReport.hotspots.flagged.length, 10);
+  assert.ok(bulkReport.alerts.includes("25 file hotspots > 30% PRs"));
+  assert.ok(render(bulkReport).length < 65536);
+  assert.ok(renderHotspotIssue(bulkReport).length < 65536);
+  assert.match(renderHotspotIssue(bulkReport), /\*\*25\*\* files.*showing top 10/);
+});
+
+test("renders hotspot table and JSON metrics in Factory health report and sanitizes filenames", () => {
+  const pulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(
+      i + 1,
+      i < 4 ? ["src/core/HudOverlay.tsx", "weird/@team`file|.ts"] : [`src/other-${i}.ts`],
+    ),
+  );
+  const report = health({ now, runs: [], pulls });
+  assert.ok(report.alerts.includes("2 file hotspots > 30% PRs"));
+  const body = render(report);
+  assert.match(body, /\| File hotspot \(>30% of last 10 merged PRs \/ 7d\) \| PRs touched \| Touch rate \|/);
+  assert.match(body, /\| `src\/core\/HudOverlay\.tsx` \| 4 \/ 10 \| 40\.0% \|/);
+  assert.equal(body.includes("@team"), false);
+
+  const parsed = JSON.parse(body.split("```json\n")[1].split("```")[0]);
+  assert.deepEqual(parsed.hotspots, report.hotspots);
+
+  // Insufficient sample size renders concise status without table
+  const smallReport = health({ now, runs: [], pulls: pulls.slice(0, 3) });
+  assert.match(render(smallReport), /PR file hotspots \(3\/10 min merged PRs in last 7d, cap 30\): insufficient sample size\./);
+
+  // Sufficient sample with zero hotspots renders "none"
+  const cleanPulls = Array.from({ length: 10 }, (_, i) => mergedPr(i + 1, [`src/unique-${i}.ts`]));
+  const cleanReport = health({ now, runs: [], pulls: cleanPulls });
+  assert.match(render(cleanReport), /PR file hotspots \(last 10 merged PRs \/ 7d, threshold >30%\): none\./);
+
+  // Partial sample (some merged PRs missing file data) discloses omitted merges in report and issue body
+  const partialPulls = [
+    { number: 99, state: "closed", created_at: hoursAgo(1), updated_at: hoursAgo(0.5), merged_at: hoursAgo(0.5) },
+    ...pulls,
+  ];
+  const partialReport = health({ now, runs: [], pulls: partialPulls });
+  assert.equal(partialReport.hotspots.missingPrFiles, 1);
+  assert.match(render(partialReport), /10\/11 merged PRs \(1 missing file data\)/);
+  assert.match(renderHotspotIssue(partialReport), /10\/11 merged PRs \(1 missing file data\)/);
+
+  // Non-integer thresholds (e.g. 29.9%) preserve precision instead of rounding to 30%
+  const fractionalPulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 3 ? ["src/core/HudOverlay.tsx"] : [`src/other-${i}.ts`]),
+  );
+  const fractionalReport = health({ now, runs: [], pulls: fractionalPulls, hotspotConfig: { threshold: 0.299 } });
+  assert.ok(fractionalReport.alerts.includes("1 file hotspot > 29.9% PRs"));
+  assert.match(render(fractionalReport), /File hotspot \(>29\.9% of last 10 merged PRs \/ 7d\)/);
+  assert.match(renderHotspotIssue(fractionalReport), /\*\*>29\.9%\*\*/);
+});
+
+test("collect fetches and caches merged PR file lists across runs", async () => {
+  const closedPulls = Array.from({ length: 10 }, (_, i) => ({
+    number: i + 1,
+    state: "closed",
+    created_at: hoursAgo(i + 2),
+    updated_at: hoursAgo(i + 1),
+    merged_at: hoursAgo(i + 1),
+  }));
+  let fileFetches = 0;
+  const api = async (path) => {
+    if (path.startsWith("pulls?state=open")) return [];
+    if (path.startsWith("pulls?state=closed")) return closedPulls;
+    if (/^pulls\/\d+\/files/.test(path)) {
+      fileFetches++;
+      const num = Number(path.split("/")[1]);
+      return num <= 4
+        ? [{ filename: "src/core/HudOverlay.tsx" }, { filename: "pnpm-lock.yaml" }]
+        : [{ filename: `src/feature-${num}.ts` }];
+    }
+    if (path.startsWith("actions/workflows")) return { workflow_runs: [] };
+    if (path.startsWith("actions/artifacts")) return { artifacts: [] };
+    return [];
+  };
+
+  const { report, next } = await collect(api, now, {}, 50);
+  assert.equal(fileFetches, 10);
+  assert.equal(report.hotspots.totalPrs, 10);
+  assert.deepEqual(
+    report.hotspots.flagged.map((h) => h.file),
+    ["src/core/HudOverlay.tsx"],
+  );
+
+  // Second run reuses cached immutable PR files without refetching
+  const second = await collect(api, now, next, 50);
+  assert.equal(fileFetches, 10);
+  assert.deepEqual(second.report.hotspots, report.hotspots);
+});
+
+test("collect paginates closed PRs through full hotspot window even when older PRs were updated recently", async () => {
+  // Page 1 has 100 closed PRs updated within 48h (older merges commented on recently);
+  // Page 2 has newer merges that were updated 30h ago (past 24h cutoff but within 7d window).
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    number: 1000 + i,
+    state: "closed",
+    created_at: daysAgo(6),
+    updated_at: hoursAgo(25),
+    merged_at: daysAgo(5),
+  }));
+  const page2 = Array.from({ length: 10 }, (_, i) => ({
+    number: 2000 + i,
+    state: "closed",
+    created_at: hoursAgo(32),
+    updated_at: hoursAgo(30),
+    merged_at: hoursAgo(30 - i * 0.1),
+  }));
+  let closedPages = 0;
+  const api = async (path) => {
+    if (path.startsWith("pulls?state=open")) return [];
+    if (path.startsWith("pulls?state=closed")) {
+      closedPages++;
+      return path.endsWith("&page=1") ? page1 : page2;
+    }
+    if (/^pulls\/\d+\/files/.test(path)) {
+      const num = Number(path.split("/")[1]);
+      return num >= 2000 && num < 2005
+        ? [{ filename: "src/core/WorldCanvas.tsx" }]
+        : [{ filename: `src/other-${num}.ts` }];
+    }
+    if (path.startsWith("actions/workflows")) return { workflow_runs: [] };
+    if (path.startsWith("actions/artifacts")) return { artifacts: [] };
+    return [];
+  };
+
+  const { report } = await collect(api, now, {}, 50, { maxMergedPrs: 10, minMergedPrs: 10 });
+  assert.equal(closedPages, 2);
+  assert.deepEqual(
+    report.hotspots.flagged.map((h) => h.file),
+    ["src/core/WorldCanvas.tsx"],
+  );
+});
+
+test("syncHotspotIssue creates a single deduplicated issue, then updates it on repeat runs", async () => {
+  const pulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(
+      i + 1,
+      i < 5
+        ? ["src/core/WorldCanvas.tsx", "src/core/WorldProvider.tsx"]
+        : [`src/feature-${i}.ts`],
+    ),
+  );
+  const report = health({ now, runs: [], pulls });
+  const openIssues = [];
+  const closedIssues = [];
+  const calls = [];
+  const api = async (path, method = "GET", body) => {
+    calls.push({ path, method, body });
+    if (path.startsWith("issues?state=open")) return [...openIssues];
+    if (path.startsWith("issues?state=closed")) return [...closedIssues];
+    if (path === "issues" && method === "POST") {
+      const created = {
+        number: 401 + closedIssues.length,
+        title: body.title,
+        body: body.body,
+        labels: body.labels.map((name) => ({ name })),
+        user: { login: "github-actions[bot]" },
+      };
+      openIssues.push(created);
+      return created;
+    }
+    if (path === "issues/401" && method === "PATCH") {
+      openIssues[0].body = body.body;
+      return openIssues[0];
+    }
+    throw new Error(`Unexpected API call: ${method} ${path}`);
+  };
+
+  // First run creates one issue with required labels, marker, co-edits, and scoping-refactor doc link
+  const first = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", report);
+  assert.deepEqual(first, { action: "created", number: 401 });
+  assert.equal(openIssues.length, 1);
+  assert.equal(openIssues[0].title, HOTSPOT_ISSUE_TITLE);
+  assert.deepEqual(
+    openIssues[0].labels.map((l) => l.name),
+    HOTSPOT_ISSUE_LABELS,
+  );
+  assert.ok(openIssues[0].body.includes(HOTSPOT_ISSUE_MARKER));
+  assert.ok(openIssues[0].body.includes("docs/architecture/scoping-refactor.md"));
+  assert.ok(openIssues[0].body.includes("`src/core/WorldCanvas.tsx`"));
+  assert.ok(openIssues[0].body.includes("`src/core/WorldProvider.tsx` (5)"));
+
+  // Second run updates the existing issue in place without creating a duplicate
+  const second = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", report);
+  assert.deepEqual(second, { action: "updated", number: 401 });
+  assert.equal(openIssues.length, 1);
+  assert.equal(calls.filter((c) => c.method === "POST").length, 1);
+  assert.equal(calls.filter((c) => c.method === "PATCH").length, 1);
+
+  // Closing the tracker suppresses re-filing for the same hotspot files within the rolling window
+  closedIssues.push({ ...openIssues.pop(), state: "closed", closed_at: hoursAgo(1), updated_at: hoursAgo(1) });
+  const afterClose = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", report);
+  assert.deepEqual(afterClose, { action: "skipped", reason: "recently-closed", number: 401 });
+  assert.equal(openIssues.length, 0);
+
+  // Comma-containing hotspot paths also respect tracker cooldown via JSON marker encoding
+  const commaPulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 5 ? ["src/core/foo,bar.tsx"] : [`src/feature-${i}.ts`]),
+  );
+  const commaReport = health({ now, runs: [], pulls: commaPulls });
+  closedIssues.push({
+    number: 499,
+    state: "closed",
+    title: HOTSPOT_ISSUE_TITLE,
+    body: renderHotspotIssue(commaReport, "eambutu/living-xmas-cozy-cafe"),
+    closed_at: hoursAgo(1),
+    updated_at: hoursAgo(1),
+    user: { login: "github-actions[bot]" },
+  });
+  const afterCommaClose = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", commaReport);
+  assert.deepEqual(afterCommaClose, { action: "skipped", reason: "recently-closed", number: 499 });
+
+  // A new uncovered hotspot file still triggers a fresh issue even after closure
+  const newPulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 5 ? ["src/core/WorldCanvas.tsx", "party/room.ts"] : [`src/feature-${i}.ts`]),
+  );
+  const newReport = health({ now, runs: [], pulls: newPulls });
+  const afterNewHotspot = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", newReport);
+  assert.deepEqual(afterNewHotspot, { action: "created", number: 403 });
+  assert.equal(openIssues.length, 1);
+});
+
+test("respects already-open refactor issues and skips filing duplicates", async () => {
+  const pulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 4 ? ["src/core/HudOverlay.tsx"] : [`src/feature-${i}.ts`]),
+  );
+  const report = health({ now, runs: [], pulls });
+  const existingRefactor = {
+    number: 297,
+    state: "open",
+    title: "Scoping Refactor Phase 1: HUD Slot Registry (HudOverlay.tsx -> src/core/hud/)",
+    body: "Extract src/core/HudOverlay.tsx into slots.",
+    labels: [{ name: "roadmap" }, { name: "area:factory" }],
+    user: { login: "devin-ai-integration" },
+  };
+  const publicSubmission = {
+    number: 410,
+    state: "open",
+    title: "Refactor src/core/HudOverlay.tsx",
+    body: "Unlabeled public submission claiming src/core/HudOverlay.tsx",
+    labels: [],
+    user: { login: "random-external-user" },
+  };
+  const sameBasenameOtherDir = {
+    number: 411,
+    state: "open",
+    title: "Refactor beach Lighting.tsx",
+    body: "Extract src/content/rooms/beach/Lighting.tsx",
+    labels: [{ name: "roadmap" }, { name: "area:factory" }],
+    user: { login: "devin-ai-integration" },
+  };
+  const linkedAndPunctuated = {
+    number: 412,
+    state: "open",
+    title: "Refactor WorldCanvas",
+    body: "See https://github.com/eambutu/living-xmas-cozy-cafe/blob/main/src/core/WorldCanvas.tsx and src/core/WorldTargets.tsx.",
+    labels: [{ name: "roadmap" }, { name: "area:factory" }],
+    user: { login: "devin-ai-integration" },
+  };
+  assert.equal(isOpenRefactorIssueForFile(existingRefactor, "src/core/HudOverlay.tsx"), true);
+  assert.equal(isOpenRefactorIssueForFile(existingRefactor, "party/room.ts"), false);
+  assert.equal(isOpenRefactorIssueForFile(publicSubmission, "src/core/HudOverlay.tsx"), false);
+  assert.equal(
+    isOpenRefactorIssueForFile(sameBasenameOtherDir, "src/content/rooms/tavern/Lighting.tsx"),
+    false,
+  );
+  assert.equal(
+    isOpenRefactorIssueForFile(sameBasenameOtherDir, "src/content/rooms/beach/Lighting.tsx"),
+    true,
+  );
+  assert.equal(isOpenRefactorIssueForFile(linkedAndPunctuated, "src/core/WorldCanvas.tsx"), true);
+  assert.equal(isOpenRefactorIssueForFile(linkedAndPunctuated, "src/core/WorldTargets.tsx"), true);
+
+  let mutations = 0;
+  const api = async (path, method = "GET") => {
+    if (method !== "GET") mutations++;
+    if (path.startsWith("issues?state=open")) return [existingRefactor];
+    throw new Error(`Unexpected API call: ${method} ${path}`);
+  };
+
+  const result = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", report);
+  assert.equal(result.action, "skipped");
+  assert.equal(result.reason, "already-covered");
+  assert.deepEqual(result.coveredBy, { "src/core/HudOverlay.tsx": [297] });
+  assert.equal(mutations, 0);
+
+  // If another uncovered hotspot appears alongside HudOverlay.tsx, file one issue noting #297
+  const mixedPulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(
+      i + 1,
+      i < 4 ? ["src/core/HudOverlay.tsx", "src/core/WorldCanvas.tsx"] : [`src/feature-${i}.ts`],
+    ),
+  );
+  const mixedReport = health({ now, runs: [], pulls: mixedPulls });
+  const body = renderHotspotIssue(
+    mixedReport,
+    "eambutu/living-xmas-cozy-cafe",
+    new Map([["src/core/HudOverlay.tsx", [297]]]),
+  );
+  assert.match(body, /\| `src\/core\/HudOverlay\.tsx` \| 4 \/ 10 \| 40\.0% \| #297 \|/);
+  assert.match(body, /\| `src\/core\/WorldCanvas\.tsx` \| 4 \/ 10 \| 40\.0% \| — \|/);
+});
+
+test("publish triggers hotspot issue filing when hotspots are flagged", async () => {
+  const pulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 4 ? ["src/core/WorldCanvas.tsx"] : [`src/feature-${i}.ts`]),
+  );
+  const report = health({ now, runs: [], pulls });
+  const postedIssues = [];
+  const api = async (path, method = "GET", body) => {
+    if (path === "graphql") {
+      return {
+        data: {
+          repository: {
+            label: { id: "lbl" },
+            pinnedIssues: {
+              nodes: [{ issue: { number: 242, title: "Factory health", author: { login: "github-actions" } } }],
+            },
+          },
+        },
+      };
+    }
+    if (path === "issues/242" && method === "PATCH") {
+      return { number: 242, node_id: "n242", labels: [{ name: "factory:alert" }] };
+    }
+    if (path.startsWith("issues?state=open")) return [];
+    if (path === "issues" && method === "POST") {
+      postedIssues.push(body);
+      return { number: 500 };
+    }
+    return [];
+  };
+
+  await publish(api, "eambutu/living-xmas-cozy-cafe", report);
+  assert.equal(postedIssues.length, 1);
+  assert.equal(postedIssues[0].title, HOTSPOT_ISSUE_TITLE);
+  assert.deepEqual(postedIssues[0].labels, HOTSPOT_ISSUE_LABELS);
+});

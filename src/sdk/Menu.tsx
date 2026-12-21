@@ -33,12 +33,13 @@ interface MenuSheetProps {
   label?: string;
   id?: string;
   role?: "region" | "dialog";
+  busy?: boolean;
   className?: string;
 }
 
-export function MenuSheet({ title, eyebrow, onClose, children, label, id, role = "dialog", className = "" }: MenuSheetProps) {
+export function MenuSheet({ title, eyebrow, onClose, children, label, id, role = "dialog", busy, className = "" }: MenuSheetProps) {
   return (
-    <section id={id} role={role} aria-label={label ?? title} className={`menu-sheet ${className}`}>
+    <section id={id} role={role} aria-label={label ?? title} aria-busy={busy || undefined} className={`menu-sheet ${className}`}>
       <header className="menu-masthead">
         <HouseMark />
         <div>

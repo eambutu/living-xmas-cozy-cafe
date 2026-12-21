@@ -4,9 +4,150 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const hour = 3600000;
+const day = 24 * hour;
 const title = "Factory health";
 const label = "factory:alert";
 const workflow = "actions/workflows/ci-guardrails.yml/runs";
+
+export const HOTSPOT_ISSUE_MARKER = "<!-- factory-health:hotspot-refactor -->";
+export const HOTSPOT_ISSUE_TITLE = "Factory health: scoping refactor for PR file hotspots";
+export const HOTSPOT_ISSUE_LABELS = ["roadmap", "area:factory", "status:triage"];
+
+export const DEFAULT_HOTSPOT_CONFIG = {
+  maxMergedPrs: 30,
+  windowDays: 7,
+  threshold: 0.3,
+  minMergedPrs: 10,
+  maxCoEdited: 5,
+  maxReportedFiles: 10,
+};
+
+const DEFAULT_IGNORED_HOTSPOT_PATTERNS = [
+  /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$/,
+  /^src\/generated-[^/]+\.ts$/,
+];
+
+function sanitizeInline(text) {
+  return String(text)
+    .replace(/[\r\n`<>|]/g, " ")
+    .replace(/@/g, "@\u200b")
+    .trim();
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeHotspotConfig(config = {}) {
+  const positiveInt = (val, fallback) =>
+    Number.isInteger(val) && val > 0 ? val : fallback;
+  const threshold =
+    typeof config.threshold === "number" && Number.isFinite(config.threshold) && config.threshold > 0 && config.threshold < 1
+      ? config.threshold
+      : DEFAULT_HOTSPOT_CONFIG.threshold;
+  return {
+    maxMergedPrs: positiveInt(config.maxMergedPrs, DEFAULT_HOTSPOT_CONFIG.maxMergedPrs),
+    windowDays: positiveInt(config.windowDays, DEFAULT_HOTSPOT_CONFIG.windowDays),
+    threshold,
+    minMergedPrs: positiveInt(config.minMergedPrs, DEFAULT_HOTSPOT_CONFIG.minMergedPrs),
+    maxCoEdited: positiveInt(config.maxCoEdited, DEFAULT_HOTSPOT_CONFIG.maxCoEdited),
+    maxReportedFiles: positiveInt(config.maxReportedFiles, DEFAULT_HOTSPOT_CONFIG.maxReportedFiles),
+    ignoredPatterns: Array.isArray(config.ignoredPatterns)
+      ? config.ignoredPatterns
+      : DEFAULT_IGNORED_HOTSPOT_PATTERNS,
+  };
+}
+
+export function isIgnoredHotspotFile(filename, ignoredPatterns = DEFAULT_IGNORED_HOTSPOT_PATTERNS) {
+  if (typeof filename !== "string" || !filename) return true;
+  return ignoredPatterns.some((pattern) =>
+    pattern instanceof RegExp ? pattern.test(filename) : filename === pattern,
+  );
+}
+
+export function detectHotspots({ now, pulls = [], config } = {}) {
+  const cfg = normalizeHotspotConfig(config);
+  const windowStart = now - cfg.windowDays * day;
+  const seenPrs = new Set();
+  const windowPrs = pulls
+    .filter((pr) => {
+      if (!pr?.merged_at) return false;
+      const mergedMs = Date.parse(pr.merged_at);
+      if (!(mergedMs >= windowStart && mergedMs <= now)) return false;
+      if (pr.number != null) {
+        if (seenPrs.has(pr.number)) return false;
+        seenPrs.add(pr.number);
+      }
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at) || (b.number ?? 0) - (a.number ?? 0))
+    .slice(0, cfg.maxMergedPrs);
+
+  const inspectedPrs = windowPrs.filter((pr) => Array.isArray(pr.files));
+  const totalPrs = inspectedPrs.length;
+  const missingPrFiles = windowPrs.length - totalPrs;
+  const touchCounts = new Map();
+  const coEditCounts = new Map();
+
+  for (const pr of inspectedPrs) {
+    const uniqueFiles = [
+      ...new Set(
+        pr.files
+          .map((f) => (typeof f === "string" ? f : f?.filename))
+          .filter((f) => typeof f === "string" && f.length > 0 && !isIgnoredHotspotFile(f, cfg.ignoredPatterns)),
+      ),
+    ];
+    for (const file of uniqueFiles) {
+      touchCounts.set(file, (touchCounts.get(file) ?? 0) + 1);
+    }
+    for (let i = 0; i < uniqueFiles.length; i++) {
+      for (let j = i + 1; j < uniqueFiles.length; j++) {
+        const a = uniqueFiles[i];
+        const b = uniqueFiles[j];
+        if (!coEditCounts.has(a)) coEditCounts.set(a, new Map());
+        if (!coEditCounts.has(b)) coEditCounts.set(b, new Map());
+        coEditCounts.get(a).set(b, (coEditCounts.get(a).get(b) ?? 0) + 1);
+        coEditCounts.get(b).set(a, (coEditCounts.get(b).get(a) ?? 0) + 1);
+      }
+    }
+  }
+
+  const ranked = [...touchCounts.entries()]
+    .map(([file, touches]) => {
+      const rate = totalPrs ? touches / totalPrs : 0;
+      const coMap = coEditCounts.get(file);
+      const coEdited = coMap
+        ? [...coMap.entries()]
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+            .slice(0, cfg.maxCoEdited)
+            .map(([coFile, count]) => ({ file: coFile, count }))
+        : [];
+      return { file, touches, rate, coEdited };
+    })
+    .sort((a, b) => b.touches - a.touches || a.file.localeCompare(b.file));
+
+  const sampleSufficient = totalPrs >= cfg.minMergedPrs;
+  const allFlagged = sampleSufficient ? ranked.filter((entry) => entry.rate > cfg.threshold) : [];
+  const flagged = allFlagged.slice(0, cfg.maxReportedFiles);
+
+  return {
+    windowDays: cfg.windowDays,
+    maxMergedPrs: cfg.maxMergedPrs,
+    minMergedPrs: cfg.minMergedPrs,
+    threshold: cfg.threshold,
+    totalPrs,
+    windowPrs: windowPrs.length,
+    missingPrFiles,
+    sampleSufficient,
+    flaggedTotal: allFlagged.length,
+    flagged,
+    topFiles: ranked.slice(0, cfg.maxReportedFiles).map(({ file, touches, rate }) => ({
+      file,
+      touches,
+      rate,
+    })),
+  };
+}
 const iso = (ms) => new Date(ms).toISOString();
 const age = (end, start) => (Date.parse(end) - Date.parse(start)) / 60000;
 const gate = (run) => run.jobs?.find((job) => job.name === "build-and-smoke");
@@ -147,7 +288,11 @@ function windowStats(hours, now, runs, pulls, alerts) {
   };
 }
 
-export function health({ now, runs, pulls }) {
+function formatThresholdPct(threshold) {
+  return Number((threshold * 100).toPrecision(12)).toString();
+}
+
+export function health({ now, runs, pulls, hotspotConfig }) {
   const alerts = [];
   const pushes = runs
     .filter((r) => mainPush(r) && ["success", "failure", "timed_out"].includes(r.conclusion))
@@ -161,13 +306,58 @@ export function health({ now, runs, pulls }) {
       ? 0
       : Math.max(0, age(iso(now), lastGreenAt ?? firstBad.created_at));
   if (redMinutes > 20) alerts.push("main red > 20m");
+  const windows = Object.fromEntries([2, 24].map((h) => [`${h}h`, windowStats(h, now, runs, pulls, alerts)]));
+  const hotspots = detectHotspots({ now, pulls, config: hotspotConfig });
+  if (hotspots.flagged.length) {
+    const count = hotspots.flaggedTotal ?? hotspots.flagged.length;
+    const pct = formatThresholdPct(hotspots.threshold);
+    alerts.push(
+      `${count} file hotspot${count === 1 ? "" : "s"} > ${pct}% PRs`,
+    );
+  }
   return {
     generatedAt: iso(now),
     alerts,
     main: { redMinutes, lastGreenAt, firstBadSha: firstBad?.head_sha },
     stuckPrs: pulls.filter((p) => oldOpen(p, now) && !runs.some(greenForPull(p, pulls))).map((p) => p.number),
-    windows: Object.fromEntries([2, 24].map((h) => [`${h}h`, windowStats(h, now, runs, pulls, alerts)])),
+    windows,
+    hotspots,
   };
+}
+
+function formatHotspotSample(hotspots) {
+  if (hotspots.missingPrFiles > 0) {
+    return `${hotspots.totalPrs}/${hotspots.windowPrs} merged PRs (${hotspots.missingPrFiles} missing file data)`;
+  }
+  return `last ${hotspots.totalPrs} merged PRs`;
+}
+
+function renderHotspotsSection(hotspots) {
+  if (!hotspots) return [];
+  const pct = formatThresholdPct(hotspots.threshold);
+  if (!hotspots.sampleSufficient) {
+    const missingNote =
+      hotspots.missingPrFiles > 0 ? `, ${hotspots.missingPrFiles} missing file data` : "";
+    return [
+      "",
+      `PR file hotspots (${hotspots.totalPrs}/${hotspots.minMergedPrs} min merged PRs in last ${hotspots.windowDays}d, cap ${hotspots.maxMergedPrs}${missingNote}): insufficient sample size.`,
+    ];
+  }
+  const sample = formatHotspotSample(hotspots);
+  if (!hotspots.flagged.length) {
+    return [
+      "",
+      `PR file hotspots (${sample} / ${hotspots.windowDays}d, threshold >${pct}%): none.`,
+    ];
+  }
+  return [
+    "",
+    `| File hotspot (>${pct}% of ${sample} / ${hotspots.windowDays}d) | PRs touched | Touch rate |`,
+    "|---|---:|---:|",
+    ...hotspots.flagged.map(
+      (h) => `| \`${sanitizeInline(h.file)}\` | ${h.touches} / ${hotspots.totalPrs} | ${(h.rate * 100).toFixed(1)}% |`,
+    ),
+  ];
 }
 
 export function render(report) {
@@ -199,6 +389,7 @@ export function render(report) {
     row("Visual score p50 / p90", (w) => pair(w.visualSatisfaction)),
     row("Reports / missing", (w) => `${w.reports} / ${w.missingReports}`),
     row("Runs missing jobs", (w) => w.missingJobs),
+    ...renderHotspotsSection(report.hotspots),
     "",
     "Windows use run creation and PR merge times. Main and stuck PRs are current snapshots. Flakes below prioritize alerts.",
     "",
@@ -317,15 +508,18 @@ async function list(api, path, key, stop) {
   return rows;
 }
 
-export async function collect(api, now, cache, budget) {
+export async function collect(api, now, cache, budget, hotspotConfig) {
+  const cfg = normalizeHotspotConfig(hotspotConfig);
   const cutoff = now - 24 * hour;
+  const hotspotCutoff = now - cfg.windowDays * day;
+  const closedCutoff = Math.min(cutoff, hotspotCutoff);
   const pulls = await list(api, "pulls?state=open");
   pulls.push(
     ...(await list(
       api,
       "pulls?state=closed&sort=updated&direction=desc",
       null,
-      (p) => Date.parse(p.updated_at) < cutoff,
+      (p) => Date.parse(p.updated_at) < closedCutoff,
     )),
   );
   const runs = await list(api, workflow, "workflow_runs", (r) => Date.parse(r.created_at) < cutoff);
@@ -364,7 +558,7 @@ export async function collect(api, now, cache, budget) {
       if (page.some((a) => Date.parse(a.created_at) < cutoff)) break;
     }
   }
-  const next = { jobs: {}, reports: {}, visualReports: {} };
+  const next = { jobs: {}, reports: {}, visualReports: {}, prFiles: {} };
   // Leave headroom under GITHUB_TOKEN's 1,000 requests/hour. Backfill newest first.
   const queue = [...recent];
   async function worker() {
@@ -433,7 +627,198 @@ export async function collect(api, now, cache, budget) {
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker));
-  return { report: health({ now, runs: [...byId.values()], pulls }), next };
+  const seenHotspotPrs = new Set();
+  const hotspotQueue = pulls
+    .filter((pr) => {
+      if (!pr?.merged_at || pr.number == null) return false;
+      const mergedMs = Date.parse(pr.merged_at);
+      if (!(mergedMs >= hotspotCutoff && mergedMs <= now)) return false;
+      if (seenHotspotPrs.has(pr.number)) return false;
+      seenHotspotPrs.add(pr.number);
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at) || b.number - a.number)
+    .slice(0, cfg.maxMergedPrs);
+  async function prFilesWorker() {
+    while (hotspotQueue.length) {
+      const pr = hotspotQueue.shift();
+      let files = Array.isArray(pr.files) ? pr.files : cache.prFiles?.[pr.number];
+      if (!files && budget > 0) {
+        budget--;
+        try {
+          files = (await list(api, `pulls/${pr.number}/files`))
+            .map((f) => f?.filename)
+            .filter((f) => typeof f === "string" && f.length > 0);
+        } catch {
+          console.warn(`Unavailable PR files for #${pr.number}`);
+        }
+      }
+      if (files) {
+        pr.files = files;
+        next.prFiles[pr.number] = files;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, prFilesWorker));
+  return { report: health({ now, runs: [...byId.values()], pulls, hotspotConfig: cfg }), next };
+}
+
+function mentionsFile(text, file) {
+  if (!text || !file) return false;
+  const re = new RegExp(
+    `(?:^|[^A-Za-z0-9_./-]|(?:^|\\/)(?:blob|tree)\\/[^/\\s]+\\/|\\.\\/)${escapeRegExp(file)}(?:$|\\.(?![A-Za-z0-9_/-])|[^A-Za-z0-9_./-])`,
+  );
+  return re.test(text);
+}
+
+function hasIssueLabel(issue, name) {
+  return Array.isArray(issue?.labels) && issue.labels.some((l) => (typeof l === "string" ? l : l?.name) === name);
+}
+
+export function isOpenRefactorIssueForFile(issue, file) {
+  if (!issue || issue.pull_request || issue.state === "closed") return false;
+  // Require maintainer-applied roadmap + area:factory labels (and not raw intake)
+  // so untrusted public issue submissions cannot suppress hotspot refactor filing.
+  if (!hasIssueLabel(issue, "roadmap") || !hasIssueLabel(issue, "area:factory") || hasIssueLabel(issue, "intake")) {
+    return false;
+  }
+  const issueTitle = issue.title ?? "";
+  if (issueTitle === title || issueTitle === HOTSPOT_ISSUE_TITLE) return false;
+  if (!/\b(?:scoping\s+refactor|refactor)\b/i.test(issueTitle)) return false;
+  if (/\bhotspot\/?churn\b|\bchurn detector\b/i.test(issueTitle)) return false;
+  return mentionsFile(issueTitle, file) || mentionsFile(issue.body ?? "", file);
+}
+
+export function renderHotspotIssue(report, repo = "eambutu/living-xmas-cozy-cafe", coveredBy = new Map()) {
+  const { hotspots, generatedAt } = report;
+  const pct = formatThresholdPct(hotspots.threshold);
+  const docUrl = `https://github.com/${repo}/blob/main/docs/architecture/scoping-refactor.md`;
+  const fileMarkers = JSON.stringify(hotspots.flagged.map((h) => sanitizeInline(h.file))).replace(
+    /-->/g,
+    "--\\u003e",
+  );
+  const tableRows = hotspots.flagged.map((h) => {
+    const existing = coveredBy.get(h.file);
+    const coveredCell = existing?.length ? existing.map((n) => `#${n}`).join(", ") : "—";
+    return `| \`${sanitizeInline(h.file)}\` | ${h.touches} / ${hotspots.totalPrs} | ${(h.rate * 100).toFixed(1)}% | ${coveredCell} |`;
+  });
+  const coEditLines = hotspots.flagged.map((h) => {
+    const partners = h.coEdited?.length
+      ? h.coEdited.map((c) => `\`${sanitizeInline(c.file)}\` (${c.count})`).join(", ")
+      : "none";
+    return `- \`${sanitizeInline(h.file)}\`: ${partners}`;
+  });
+  const totalFlagged = hotspots.flaggedTotal ?? hotspots.flagged.length;
+  const capNote =
+    totalFlagged > hotspots.flagged.length ? ` (showing top ${hotspots.flagged.length})` : "";
+  return [
+    HOTSPOT_ISSUE_MARKER,
+    `<!-- factory-health:hotspot-files: ${fileMarkers} -->`,
+    "",
+    "## Rolling PR File Churn Alert",
+    "",
+    `Factory health detected **${totalFlagged}** file${totalFlagged === 1 ? "" : "s"} touched in **>${pct}%** of merged PRs${capNote}.`,
+    "",
+    `- **Updated**: ${generatedAt}`,
+    `- **Rolling window**: ${formatHotspotSample(hotspots)} within ${hotspots.windowDays} days (cap ${hotspots.maxMergedPrs}, minimum sample ${hotspots.minMergedPrs})`,
+    `- **Threshold**: >${pct}%`,
+    "",
+    "| Hotspot file | PRs touched | Touch rate | Existing refactor issue |",
+    "|---|---:|---:|---|",
+    ...tableRows,
+    "",
+    "## Top Co-Edited Files",
+    "",
+    ...coEditLines,
+    "",
+    "## Next Steps",
+    "",
+    `Review the scoping refactor architecture and decomposition plan in [docs/architecture/scoping-refactor.md](${docUrl}) and scope focused extraction PRs to break up these merge-conflict hotspots.`,
+  ].join("\n");
+}
+
+function parseHotspotFilesMarker(body) {
+  const match = body?.match(/<!-- factory-health:hotspot-files:\s*([\s\S]*?)\s*-->/);
+  if (!match) return new Set();
+  const raw = match[1].trim();
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return new Set(parsed.filter((s) => typeof s === "string" && s.length > 0));
+      }
+    } catch {
+      // Fall through to legacy comma-separated parsing.
+    }
+  }
+  return new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+}
+
+export async function syncHotspotIssue(api, repo, report) {
+  const hotspots = report?.hotspots;
+  if (!hotspots?.sampleSufficient || !hotspots.flagged?.length) {
+    return { action: "none" };
+  }
+  const openIssues = (await list(api, "issues?state=open")).filter((i) => !i.pull_request);
+  const existing = openIssues.find(
+    (i) =>
+      ["github-actions", "github-actions[bot]"].includes(i.user?.login) &&
+      (i.body?.includes(HOTSPOT_ISSUE_MARKER) || i.title === HOTSPOT_ISSUE_TITLE),
+  );
+  const coveredBy = new Map();
+  for (const h of hotspots.flagged) {
+    const matches = openIssues.filter(
+      (i) => i.number !== existing?.number && isOpenRefactorIssueForFile(i, h.file),
+    );
+    if (matches.length) coveredBy.set(h.file, matches.map((m) => m.number));
+  }
+  const uncovered = hotspots.flagged.filter((h) => !coveredBy.has(h.file));
+  if (!existing && !uncovered.length) {
+    return {
+      action: "skipped",
+      reason: "already-covered",
+      coveredBy: Object.fromEntries(coveredBy),
+    };
+  }
+  if (!existing) {
+    const reportMs = Date.parse(report.generatedAt) || Date.now();
+    const closedCutoff = reportMs - hotspots.windowDays * day;
+    const closedBotIssues = (
+      await list(
+        api,
+        "issues?state=closed&creator=github-actions%5Bbot%5D&sort=updated",
+        null,
+        (i) => Date.parse(i.updated_at) < closedCutoff,
+      )
+    ).filter((i) => !i.pull_request);
+    const recentlyClosed = closedBotIssues.find((i) => {
+      if (!["github-actions", "github-actions[bot]"].includes(i.user?.login)) return false;
+      if (!i.body?.includes(HOTSPOT_ISSUE_MARKER) && i.title !== HOTSPOT_ISSUE_TITLE) return false;
+      const closedMs = Date.parse(i.closed_at || i.updated_at);
+      if (!(closedMs >= closedCutoff)) return false;
+      const prevFiles = parseHotspotFilesMarker(i.body);
+      return uncovered.every((h) => prevFiles.has(sanitizeInline(h.file)));
+    });
+    if (recentlyClosed) {
+      return { action: "skipped", reason: "recently-closed", number: recentlyClosed.number };
+    }
+  }
+  const body = renderHotspotIssue(report, repo, coveredBy);
+  if (existing) {
+    const updated = await api(`issues/${existing.number}`, "PATCH", { body });
+    return { action: "updated", number: updated.number ?? existing.number };
+  }
+  const created = await api("issues", "POST", {
+    title: HOTSPOT_ISSUE_TITLE,
+    body,
+    labels: HOTSPOT_ISSUE_LABELS,
+  });
+  return { action: "created", number: created.number };
 }
 
 export async function publish(api, repo, report) {
@@ -472,6 +857,28 @@ export async function publish(api, repo, report) {
       query: "mutation($id:ID!) { pinIssue(input:{issueId:$id}) { issue { id } } }",
       variables: { id: saved.node_id },
     });
+  await syncHotspotIssue(api, repo, report);
+}
+
+function hotspotConfigFromEnv() {
+  const parseIntEnv = (name) => {
+    const raw = process.env[name];
+    if (!raw) return undefined;
+    const val = Number.parseInt(raw, 10);
+    return Number.isInteger(val) && val > 0 ? val : undefined;
+  };
+  const parseFloatEnv = (name) => {
+    const raw = process.env[name];
+    if (!raw) return undefined;
+    const val = Number.parseFloat(raw);
+    return Number.isFinite(val) ? val : undefined;
+  };
+  return {
+    maxMergedPrs: parseIntEnv("HOTSPOT_MAX_PRS"),
+    windowDays: parseIntEnv("HOTSPOT_WINDOW_DAYS"),
+    minMergedPrs: parseIntEnv("HOTSPOT_MIN_PRS"),
+    threshold: parseFloatEnv("HOTSPOT_THRESHOLD"),
+  };
 }
 
 async function main() {
@@ -482,7 +889,7 @@ async function main() {
   const api = github(repo, token);
   const file = process.env.FACTORY_CACHE;
   const cache = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const { report, next } = await collect(api, Date.now(), cache, token ? 420 : 0);
+  const { report, next } = await collect(api, Date.now(), cache, token ? 420 : 0, hotspotConfigFromEnv());
   if (dry) return console.log(render(report));
   if (file) writeFileSync(file, JSON.stringify(next));
   await publish(api, repo, report);

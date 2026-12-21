@@ -68,6 +68,43 @@ test("points resolve once at the first net, out or sand contact; a legal return 
   expect(end.longest).toBe(2);
 });
 
+test("2v2 match supports 3-hit same-side passes and net blocks that preserve the 3-hit count", () => {
+  const match = join(join(join(join(null, "west", "W1", 2), "west", "W2", 2), "east", "E1", 2), "east", "E2", 2);
+  // Serve cannot stay on the server's own side.
+  expect(courtAction(match, guest("W1", "west"), { action: "bump", deadline: match.deadline, x: -0.5, z: 0 }, 2000)).toBe(match);
+  const served = hit(match, "W1", 4, 0, 2000);
+  expect(served.ball?.sideTouches).toBe(0);
+
+  // Receiving team: 1st and 2nd contacts can stay on East near the net; 3rd same-side pass is rejected.
+  const first = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.5, z: 0.5 }, 3200)!;
+  expect(first.ball?.lastSide).toBe("east");
+  expect(first.ball?.sideTouches).toBe(1);
+  const second = courtAction(first, { id: "E2", position: [2.5, 0, 0.5] }, { action: "bump", deadline: first.deadline, x: 2.2, z: 0 }, 4400)!;
+  expect(second.ball?.lastSide).toBe("east");
+  expect(second.ball?.sideTouches).toBe(2);
+  expect(courtAction(second, { id: "E1", position: [2.2, 0, 0] }, { action: "bump", deadline: second.deadline, x: 2.4, z: 0 }, 5400)).toBe(second);
+
+  // 3rd contact crosses over the net and resets sideTouches to 0.
+  const over = courtAction(second, { id: "E1", position: [2.2, 0, 0] }, { action: "bump", deadline: second.deadline, x: -2, z: 0 }, 5400)!;
+  expect(over.ball?.lastSide).toBe("west");
+  expect(over.ball?.sideTouches).toBe(0);
+
+  // West net blocker stuffs the incoming East shot back onto East's court as it crosses NET_X.
+  const crossMs = Math.round(((1 - over.ball!.origin[0]) / over.ball!.velocity[0]) * 1000);
+  const blocked = courtAction(over, { id: "W2", position: [0.4, 0, 0] }, { action: "block", deadline: over.deadline }, 5400 + crossMs)!;
+  expect(blocked.ball?.hit).toBe("block");
+  expect(blocked.ball?.lastSide).toBe("east");
+  expect(blocked.ball?.sideTouches).toBe(0);
+
+  // A soft block staying on the blocker's own side does not burn their 3-hit count.
+  const soft = courtAction(over, { id: "W2", position: [0.4, 0, 0] }, { action: "block", deadline: over.deadline, x: -0.5, z: 0.2 }, 5400 + crossMs)!;
+  expect(soft.ball?.hit).toBe("block");
+  expect(soft.ball?.lastSide).toBe("west");
+  expect(soft.ball?.sideTouches).toBe(0);
+  const afterSoft = courtAction(soft, { id: "W1", position: [-0.5, 0, 0.2] }, { action: "bump", deadline: soft.deadline, x: -0.4, z: 0 }, 5400 + crossMs + 900)!;
+  expect(afterSoft.ball?.sideTouches).toBe(1);
+});
+
 test("deuce requires a two-point lead, then resets for a rematch with the other team serving", () => {
   let match = join(join(null, "east", "E"), "west", "W");
   for (let i = 0; i < 12; i++) match = score(match, true);
@@ -238,8 +275,10 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     await east.getByRole("button", { name: /Join East/ }).click();
     await expect(west).toContainText("West serve: You");
     const controls = west.getByRole("group", { name: "Volleyball controls" });
-    await expect(controls.getByRole("button", { name: "Bump · H" })).toBeEnabled();
-    await expect(east.getByRole("button", { name: "Bump · H" })).toBeDisabled();
+    for (const name of ["Bump · H", "Send over · G", "Block"]) {
+      await expect(controls.getByRole("button", { name })).toBeEnabled();
+      await expect(east.getByRole("button", { name })).toBeDisabled();
+    }
     for (const name of ["Jump", "Set", "Spike"]) {
       await expect(controls.getByRole("button", { name })).toBeDisabled();
     }

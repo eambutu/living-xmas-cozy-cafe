@@ -20,6 +20,8 @@ import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
 import { isSkating } from "./stride";
+import { discoBeat, onDanceFloor } from "@/sdk/vinyl/disco";
+import { useDiscoSong } from "@/sdk/vinyl/player";
 import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
@@ -44,6 +46,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const facing = useRef(player.rotationY);
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [burst, setBurst] = useState<EmoteId | null>(null);
+  const song = useDiscoSong();
   const [motion] = useState<Motion>(() => ({
     phase: 0, typing: 0, walk: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
@@ -125,8 +128,6 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const atOrigin = origin && target.x === origin[0] && target.z === origin[2];
     const interrupted = moved && !seat && !atOrigin;
     if (interrupted && motion.emote.active) stopEmoteSound(player.id);
-    motion.emote.update(performance.now(), interrupted);
-    if (burst && !motion.emote.active) setBurst(null);
     const transitioning = seat || motion.sit > 0.01;
     const gap = actor.position.distanceTo(target);
     // Keep the legacy cutoff when either peer lacks continuity metadata.
@@ -148,6 +149,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
     const distance = gap * follow;
     actor.position.lerp(target, follow);
+    const dancing = song && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
+    motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined);
+    if (burst && !motion.emote.active) setBurst(null);
     const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
     actor.rotation.y += turn * (1 - Math.exp(-delta * 16));

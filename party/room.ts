@@ -13,10 +13,14 @@ import {
 } from "partyserver";
 import { resolveMentions } from "./mentions";
 import { isStickerId } from "./stickers";
+import { atCooler } from "./water-cooler";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
+  DISCO_COOLDOWN_MS,
+  DISCO_LEAD_MS,
   isConsoleCommand,
+  musicBoxIds,
   PROP_COOLDOWN_MS,
   ROOM_JOIN_TIMEOUT_MS,
   ROOM_SWITCH_CODE,
@@ -655,6 +659,7 @@ export class CozyRoomServer extends Server<Env> {
         // including state left behind by removed modules.
         if (
           parts.length !== 2 || !STATE_NAMESPACES.has(namespace) || !KEY_RE.test(key) ||
+          (namespace === "arcade-disco" && (this.name !== "arcade" || key !== "song")) ||
           value === undefined || size > MAX_STATE_BYTES ||
           (namespace === this.name && key === "overheadLightsOn"
             ? typeof value !== "boolean"
@@ -1083,6 +1088,7 @@ export class CozyRoomServer extends Server<Env> {
     this.cooldowns.delete("away:" + id);
     this.cooldowns.delete("join:" + id);
     this.cooldowns.delete("court-join:" + id);
+    this.cooldowns.delete("pour:" + id);
     const limits = this.eventWindow.get(id);
     if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
     if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
@@ -1493,6 +1499,13 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
+        if (msg.namespace === "water-cooler" && msg.event === "pour") {
+          // Check the latest step here, before peers receive the coalesced player update.
+          const player = this.players.get(sender.id);
+          if (this.name !== "beach" || !player || !atCooler(player.position) ||
+              (msg.payload !== "Ice water" && msg.payload !== "Lemonade") ||
+              player.heldItem !== msg.payload || !this.takeCooldown("pour:" + sender.id, 3000)) return;
+        }
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.event === "order_served") {
           // Only the barista on duty can start a queued ticket.
           if (sender.id !== this.baristaId()) return;
@@ -1580,6 +1593,15 @@ export class CozyRoomServer extends Server<Env> {
           });
           return;
         }
+        let serverTime: number | undefined;
+        if (msg.namespace === "arcade-disco") {
+          const pick = msg.value;
+          if (this.name !== "arcade" || msg.key !== "song" || !pick || typeof pick !== "object" || !("id" in pick)) return;
+          const id = musicBoxIds.find(track => track === pick.id);
+          if (!id || !this.takeCooldown("arcade-disco", DISCO_COOLDOWN_MS)) return;
+          serverTime = Date.now();
+          msg.value = { id, startedAt: serverTime + DISCO_LEAD_MS };
+        }
         const size = jsonByteLength(msg.value);
         if (size > MAX_STATE_BYTES) {
           this.send(sender, {
@@ -1639,6 +1661,7 @@ export class CozyRoomServer extends Server<Env> {
         bucket[msg.key] = msg.value;
         this.broadcastMessage({
           type: "ns_state_updated",
+          serverTime,
           namespace: msg.namespace,
           key: msg.key,
           value: msg.value,
