@@ -42,7 +42,7 @@ async function arrive(page: Page) {
 
 const menu = (page: Page) => page.getByRole("button", { name: "Menu", exact: true });
 
-test("skipping in another tab dismisses the current tour", async ({ page, context }) => {
+test("active tours follow progress and skip in another tab", async ({ page, context }) => {
   await page.addInitScript(() => {
     localStorage.setItem("cozy-cafe:guest-profile:v1", JSON.stringify({ name: "Jun" }));
     localStorage.setItem("cozy-cafe:tutorial:v1", "move");
@@ -53,6 +53,8 @@ test("skipping in another tab dismisses the current tour", async ({ page, contex
   const other = await context.newPage();
   await other.route("**/other", route => route.fulfill({ contentType: "text/html", body: "<html></html>" }));
   await other.goto("/other");
+  await other.evaluate(() => localStorage.setItem("cozy-cafe:tutorial:v1", "greet"));
+  await expect(guide).toContainText("Say hello", { timeout: 20000 });
   await other.evaluate(() => localStorage.setItem("cozy-cafe:tutorial:v1", "done"));
   await other.close();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:tutorial:v1")), { timeout: 20000 }).toBe("done");

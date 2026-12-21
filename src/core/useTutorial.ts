@@ -5,11 +5,22 @@ export const steps = ["move", "interact", "greet", "door", "idea"] as const;
 type Step = typeof steps[number];
 type Progress = Step | "done";
 
+function readProgress(): Progress | undefined {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved === "done" ? saved : steps.find(value => value === saved);
+  } catch {
+    return undefined;
+  }
+}
+
 export function useTutorial() {
   const [step, setStep] = useState<Progress>("done");
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === key && event.newValue === "done") setStep("done");
+      if (event.key !== key) return;
+      const saved = readProgress();
+      if (saved) setStep(current => current === "done" ? current : saved);
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
@@ -25,24 +36,15 @@ export function useTutorial() {
   }, []);
 
   const resume = useCallback((firstVisit: boolean) => {
-    let saved: string | null = null;
-    try {
-      saved = localStorage.getItem(key);
-    } catch {
-      // Same fallback as a missing profile.
-    }
-    const current = steps.find(value => value === saved);
-    if (current) setStep(current);
-    else if (firstVisit && saved !== "done") save("move");
+    const saved = readProgress();
+    if (saved) setStep(saved);
+    else if (firstVisit) save("move");
   }, [save]);
 
   const complete = useCallback((action: Step) => {
     if (step !== action) return;
-    try {
-      if (localStorage.getItem(key) === "done") return setStep("done");
-    } catch {
-      // Continue in memory when browser storage is unavailable.
-    }
+    const saved = readProgress();
+    if (saved && saved !== step) return setStep(saved);
     save(steps[steps.indexOf(action) + 1] ?? "done");
   }, [step, save]);
 
