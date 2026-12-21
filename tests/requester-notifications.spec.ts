@@ -44,6 +44,9 @@ test("trusted-actor comment filtering rejects untrusted users, boilerplate, and 
   );
   expect(sanitizeQuestionSnippet("Check https://evil.example/phish for details?")).toBe("");
   expect(sanitizeQuestionSnippet("Subscribe now for crypto trading tips?")).toBe("");
+  expect(sanitizeQuestionSnippet("> Could we add a fireplace?\nYes, queued for next week!")).toBe(
+    "Yes, queued for next week!",
+  );
 
   const question = parseTrustedQuestion(
     [

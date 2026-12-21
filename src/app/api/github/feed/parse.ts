@@ -73,7 +73,8 @@ function stripQuestionMarkdown(body: string): string {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/<[^>]+>/g, " ")
-    .replace(/^\s*(?:>+|#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/^\s*>.*$/gm, " ")
+    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
     .replace(/[*_`~]/g, "");
 }
 
