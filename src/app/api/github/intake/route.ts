@@ -1,6 +1,7 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
 import type { Receipt } from "@/sdk/intake";
 import { feedCache } from "../feed/cache";
+import { invalidateInstallationToken, resolveIntakeAuth } from "./auth";
 import { readIdea, retryAfter } from "./guard";
 import { signPulse } from "./pulse";
 
@@ -37,12 +38,16 @@ export async function POST(request: Request) {
     "```",
   ].join("\n");
 
-  const token = process.env.GITHUB_TOKEN?.trim();
   function prefill() {
     const params = new URLSearchParams({ labels: "intake", title, body });
     return Response.json({ mode: "prefill", fallbackUrl: repoUrl + "/issues/new?" + params } satisfies Receipt);
   }
-  if (!token) return prefill();
+  // Keep token exchange + issue creation within submitIdea's 12s client timeout.
+  const deadline = Date.now() + 9000;
+  const auth = await resolveIntakeAuth();
+  if (!auth) return prefill();
+  const remaining = Math.min(8000, deadline - Date.now());
+  if (remaining <= 0) return prefill();
 
   try {
     const response = await fetch("https://api.github.com/repos/" + repository + "/issues", {
@@ -50,14 +55,18 @@ export async function POST(request: Request) {
       headers: {
         Accept: "application/vnd.github+json",
         "Content-Type": "application/json",
-        Authorization: "Bearer " + token,
+        Authorization: "Bearer " + auth.token,
         "User-Agent": "living-xmas-cozy-cafe",
+        "X-GitHub-Api-Version": "2022-11-28",
       },
       body: JSON.stringify({ title, body, labels: ["intake"] }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(remaining),
       redirect: "error",
     });
-    if ([401, 403, 404].includes(response.status)) return prefill();
+    if ([401, 403, 404].includes(response.status)) {
+      if (auth.source === "app" && response.status === 401) invalidateInstallationToken(auth.token);
+      return prefill();
+    }
     if (response.ok) {
       const issue = await response.json();
       if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
@@ -68,7 +77,7 @@ export async function POST(request: Request) {
         if (queued) feedCache.until = 0;
         return Response.json({
           mode: "created", number: issue.number, issueUrl: repoUrl + "/issues/" + issue.number,
-          queued, author, snippet, pulse: queued ? signPulse(issue.number, Date.now(), token) : undefined,
+          queued, author, snippet, pulse: queued ? signPulse(issue.number, Date.now(), auth.pulseSecret) : undefined,
         } satisfies Receipt);
       }
     }

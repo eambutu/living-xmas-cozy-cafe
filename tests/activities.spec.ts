@@ -19,7 +19,7 @@ import {
   solveArmIk,
   updateCurvedSleeveGeometry,
 } from "../src/core/avatars/armIk";
-import { createCharacter } from "../src/core/avatars/cast";
+import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -297,13 +297,7 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
         }
       }
     }
-    model.body.dispose();
-    model.head.dispose();
-    model.eyes.dispose();
-    model.smile.dispose();
-    model.sleeve.dispose();
-    model.paw.dispose();
-    model.feet.dispose();
+    disposeCharacter(model);
   }
 });
 
@@ -381,9 +375,10 @@ test("two guests see the drink slide before the laptop opens, every activity and
     const slides = await Promise.all([watchSlide(page, "laptop"), watchSlide(peer, "laptop")]);
     let previous = "";
     for (const activity of ["phone", "laptop", "book", "journal"]) {
-      const choice = choices.getByRole("button", { name: new RegExp(activity, "i") });
+      await choices.getByRole("button", { name: "Choose seated activity" }).click();
+      const choice = choices.getByRole("button", { name: new RegExp(`^${activity}$`, "i") });
       await choice.click();
-      await expect(choice).toHaveAttribute("aria-pressed", "true");
+      await expect(choice).toBeHidden();
       await expect.poll(() => page.evaluate(() =>
         JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).preferredActivity)).toBe(activity);
       for (const guest of [page, peer]) {
@@ -427,6 +422,43 @@ test("two guests see the drink slide before the laptop opens, every activity and
   }
 });
 
+test("a full workspace leaves handheld activities available to the keyboard", async ({ page }) => {
+  let room: WebSocketRoute;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => { room = socket; });
+  await visit(page, true);
+  const settings = initialSettings();
+  settings["east-front"] = settings["east-left"];
+  settings["east-back"] = settings["east-right"];
+  room!.send(JSON.stringify({ type: "serving_changed", settings }));
+  await expect(page.getByRole("button", { name: "Clear a side spot" })).toBeDisabled();
+  const trigger = page.getByRole("button", { name: "Choose seated activity" });
+  await trigger.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const panel = page.getByRole("region", { name: "Activity choices" });
+  await expect(panel.getByRole("button", { name: "Laptop" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "Journal" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(panel).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(panel).toBeHidden();
+  await trigger.click();
+  await expect(panel.getByRole("button", { name: "Phone" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(panel.getByRole("button", { name: "Book" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole("button", { name: "Read Book" })).toBeEnabled();
+  await trigger.press("Space");
+  await expect(panel).toBeVisible();
+  await page.getByRole("button", { name: "Stand up" }).click();
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeHidden();
+});
+
 test("Enter chats after clicking a seated action, but activates a tabbed action", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, true);
@@ -451,6 +483,7 @@ test("standing before the server replies keeps the new choice", async ({ page })
   // Hold the room response so no prop has appeared when we stand.
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, true);
+  await page.getByRole("button", { name: "Choose seated activity" }).click();
   await page.getByRole("button", { name: "Book", exact: true }).click();
   await expect(page.getByRole("button", { name: "Put Away" })).toBeHidden();
   await page.getByRole("button", { name: "Stand up" }).click();
@@ -465,6 +498,7 @@ test("the latest seated choice across tabs wins even with delayed room replies",
   await visit(page, true);
   const key = "cozy-cafe:guest-profile:v1";
   const readProfile = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
+  await page.getByRole("button", { name: "Choose seated activity" }).click();
   await page.getByRole("button", { name: "Book", exact: true }).click();
   await expect.poll(readProfile).toMatchObject({ preferredActivity: "book" });
 
@@ -504,11 +538,10 @@ test("short landscape phones keep recent chat above the open emote picker", asyn
 
 async function checkHud(page: Page) {
   const switcher = page.getByRole("group", { name: "Seated activity" });
-  await expect(switcher.getByRole("button")).toHaveCount(4);
+  await expect(switcher.getByRole("button")).toHaveCount(2);
   const controls = [
     ...await switcher.getByRole("button").all(),
     page.getByRole("button", { name: "Stand up" }),
-    page.locator('button[aria-keyshortcuts="R"]'),
     page.locator("form").filter({ has: page.getByLabel("Spatial chat") }),
     ...await page.getByRole("group", { name: "Drag to walk" }).all(),
     ...await page.getByRole("group", { name: "Choose an emote" }).all(),
@@ -541,26 +574,50 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
       await visit(page, true);
       const choices = page.getByRole("group", { name: "Seated activity" });
       await expect(choices).toBeVisible();
-      await page.getByRole("button", { name: /change character/ }).click();
+      const profile = page.getByRole("button", { name: /change character/ });
+      for (const control of [profile, choices, page.getByRole("button", { name: "Stand up" })]) {
+        await expect(control).toHaveCSS("background-image", /linear-gradient.*54, 98, 77.*25, 62, 52/);
+        await expect(control).toHaveCSS("border-top-color", "rgb(229, 189, 121)");
+      }
+      await profile.click();
       const character = page.getByRole("region", { name: "Your character" });
       await expect(character).toBeVisible();
       await expect(character.getByRole("group", { name: "Seated activity" })).toHaveCount(0);
       await checkHud(page);
       await page.keyboard.press("Escape");
 
-      const book = choices.getByRole("button", { name: "Book" });
+      const trigger = choices.getByRole("button", { name: "Choose seated activity" });
+      const panel = choices.getByRole("region", { name: "Activity choices" });
+      await trigger.click();
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      await expect(panel).toHaveCSS("background-color", "rgb(255, 246, 228)");
+      await expect(panel.getByRole("button")).toHaveCount(4);
+      await expect(panel.getByRole("button", { name: "Laptop", pressed: true })).toBeFocused();
+      const book = panel.getByRole("button", { name: "Book" });
       if (mobile) await book.tap();
-      else await book.click();
+      else {
+        await page.keyboard.press("ArrowUp");
+        await page.keyboard.press("ArrowUp");
+        await expect(book).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
+      await expect(panel).toBeHidden();
       await waitForProp(page, "book");
       const slide = await watchSlide(page, "journal");
-      const journal = choices.getByRole("button", { name: "Journal" });
+      await trigger.click();
+      await expect(book).toHaveAttribute("aria-pressed", "true");
+      const journal = panel.getByRole("button", { name: "Journal" });
       if (mobile) await journal.tap();
       else await journal.click();
       await waitForProp(page, "journal");
       expectSlide(await slide.jsonValue());
+      await expect(panel).toBeHidden();
+      await trigger.click();
+      await expect(journal).toBeInViewport({ ratio: 1 });
       await expect(journal).toHaveAttribute("aria-pressed", "true");
       await page.screenshot({ path: `smoke-screenshots/seated-${viewport.width}.png` });
       await page.getByRole("button", { name: "Emotes" }).click();
+      await expect(panel).toBeHidden();
       await expect(page.getByRole("group", { name: "Choose an emote" })).toBeVisible();
       await checkHud(page);
       await page.keyboard.press("Escape");

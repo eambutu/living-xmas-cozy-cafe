@@ -5,6 +5,27 @@ import type { Vec3 } from "@/sdk/types";
 // Paint the unit surface before shaping it, so markings follow the fur.
 type Paint = string | ((x: number, y: number, z: number) => string);
 
+export function heart() {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.45);
+  shape.bezierCurveTo(-1, 0.17, -0.33, 0.69, 0, 0.29);
+  shape.bezierCurveTo(0.33, 0.69, 1, 0.17, 0, -0.45);
+  shape.closePath();
+  return shape;
+}
+
+export function star(points: number, waist: number) {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < points * 2; i++) {
+    const angle = i * Math.PI / points;
+    const radius = i % 2 ? waist : 0.5;
+    if (i === 0) shape.moveTo(0, radius);
+    else shape.lineTo(Math.sin(angle) * radius, Math.cos(angle) * radius);
+  }
+  shape.closePath();
+  return shape;
+}
+
 // Batch the little stitched details into one draw per moving part.
 export class Shapes {
   private pieces: THREE.BufferGeometry[] = [];
@@ -45,6 +66,12 @@ export class Shapes {
 
   bead(color: string, at: Vec3, radius: number) {
     this.oval(color, at, [radius, radius, radius]);
+  }
+
+  patch(color: string, outline: THREE.Shape, at: Vec3, size: number, yaw: number) {
+    const shape = new THREE.ShapeGeometry(outline, 8);
+    this.add(shape, color);
+    shape.scale(size, size, size).rotateY(yaw).translate(...at);
   }
 
   // Rounded triangle, broad at the root with a soft point.

@@ -31,16 +31,17 @@ export default defineInteractable({
   slug: "arcade-sleigh",
   roomSlug: "arcade",
   title: title,
-  promptLabel: "Play Starlight Sleigh",
+  promptLabel: "Play Starlight Sleigh (1–2P Versus)",
   position: [1, 0, -5.7],
   interactionRadius: 1.9,
   cue: { anchor: [0, 3.03, 0.23], radii: [0.79, 0.86] },
   Component: props => (
-    <Cabinet {...props} build={build} title={title} color="#303878"
+    <Cabinet {...props} build={build} title={title} color="#303878" maxPlayers={2}
       attract={attract} drawSnapshot={drawSnapshot} emblem={emblem} />
   ),
   Overlay: props => (
-    <Play {...props} title={title} createGame={createGame} attract={attract} drawSnapshot={drawSnapshot}
-      hint="Gather stars in a row. Steer clear of pines and snowdrifts." />
+    <Play {...props} title={title} maxPlayers={2} multiplayerMode="versus"
+      createGame={createGame} attract={attract} drawSnapshot={drawSnapshot}
+      hint="Race for stars and dodge pines and drifts. Last sleigh flying wins." />
   ),
 });

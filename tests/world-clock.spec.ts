@@ -77,7 +77,7 @@ function lighting(page: Page) {
   });
 }
 
-test("the live HUD and lighting follow server UTC in Chicago time despite device skew", async ({ page }) => {
+test("live lighting follows server UTC in Chicago time despite device skew", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 540 });
   // 10:59 CST (UTC-6)
   const serverTime = Date.parse("2026-01-15T16:59:00Z");
@@ -97,11 +97,8 @@ test("the live HUD and lighting follow server UTC in Chicago time despite device
     socket.send(welcome);
   });
   await page.goto("/?style=0");
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  const hud = page.getByTestId("world-time");
-  await expect(hud).toHaveText(/^Morning · 10:59 CT$/, { timeout: 15_000 });
   await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("winter-sky"));
-  await expect.poll(() => lighting(page)).toMatchObject({ stars: 0, rays: 0.36 });
+  await expect.poll(() => lighting(page), { timeout: 15_000 }).toMatchObject({ stars: 0, rays: 0.36 });
   // Correct the wall clock mid-visit. Only the elapsed minute should advance the world.
   await page.clock.setSystemTime(serverTime);
   await page.clock.fastForward(60_000);
@@ -110,7 +107,6 @@ test("the live HUD and lighting follow server UTC in Chicago time despite device
     type: "player_joined", player: { id: "guest", joinedAt: serverTime },
   }));
   await page.clock.fastForward(2_000);
-  await expect(hud).toHaveText(/^Morning · 11:\d{2} CT$/, { timeout: 15_000 });
   await expect.poll(() => lighting(page)).toMatchObject({ stars: 0, rays: 0.36 });
 
   // Resume with the same socket after a sleep that paused the browser timer (23:00 CST).
@@ -121,11 +117,10 @@ test("the live HUD and lighting follow server UTC in Chicago time despite device
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await (await refreshed).finished();
   await page.clock.fastForward(2_000);
-  await expect(hud).toHaveText(/^Starry Night · 23:\d{2} CT$/, { timeout: 15_000 });
+  await expect.poll(() => lighting(page), { timeout: 15_000 }).toMatchObject({ stars: 1, rays: 0 });
   // A pre-sleep timestamp arriving after the refresh cannot rewind the sky.
   connection!.send(welcome);
   await page.clock.fastForward(2_000);
-  await expect(hud).toHaveText(/^Starry Night · 23:\d{2} CT$/);
   await expect.poll(() => lighting(page), { timeout: 15_000 }).toMatchObject({ stars: 1, rays: 0 });
 });
 
@@ -139,18 +134,14 @@ test("world time drives the sky and shafts independently of decor on desktop and
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  const control = page.getByRole("combobox", { name: "World time" });
   const panel = page.getByRole("region", { name: "Cafe menu" });
-  const labels = ["Morning · 10:00 CT", "Golden Hour · 17:30 CT", "Starry Night · 23:00 CT"];
   const readings = [];
-  for (const [index, hour] of [10, 17.5, 23].entries()) {
+  for (const hour of [10, 17.5, 23]) {
     await page.setViewportSize({ width: 1024, height: 648 });
     await page.goto(`/?time=${hour}&style=2`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("winter-sky"));
     readings.push(await lighting(page));
     await menu.click();
-    await expect(control).toHaveValue(String(hour));
-    await expect(panel.getByTestId("world-time")).toHaveText(labels[index]);
     for (const width of [1024, 320]) {
       await page.setViewportSize({ width, height: 720 });
       await expect(panel).toBeInViewport({ ratio: 1 });
@@ -166,10 +157,8 @@ test("world time drives the sky and shafts independently of decor on desktop and
   expect(sunset.rays).toBeGreaterThan(morning.rays);
   expect(night.rays).toBe(0);
   expect(readings.map(reading => reading.stars)).toEqual([0, 0, 1]);
-  await control.selectOption("10");
-  await expect.poll(() => lighting(page)).toEqual(morning);
-  await control.selectOption("live");
-  await expect(page).toHaveURL(/\?style=2$/);
-  await expect(control).toHaveValue("live");
+  await page.goBack();
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("winter-sky"));
+  await expect.poll(() => lighting(page)).toEqual(sunset);
   expect(errors).toEqual([]);
 });

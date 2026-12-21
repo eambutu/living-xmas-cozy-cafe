@@ -1,5 +1,6 @@
 "use client";
 
+import { hudParchment } from "./hudStyles";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds, type EmoteId } from "../../party/protocol";
@@ -84,7 +85,7 @@ export function EmoteBar() {
           id="emote-bar"
           role="group"
           aria-label="Choose an emote"
-          className="absolute bottom-full left-0 mb-[var(--chat-gap,0.5rem)] grid w-[min(280px,calc(100vw-26px))] grid-cols-3 rounded-2xl border border-[#e4bd83] bg-[#fff6e4]/98 p-1 shadow-lg"
+          className={`absolute bottom-full left-0 mb-[var(--chat-gap,0.5rem)] grid w-[min(280px,calc(100vw-26px))] grid-cols-3 rounded-2xl ${hudParchment} p-1 shadow-lg`}
         >
           {emoteIds.map((id, i) => (
             <button

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type PointerEvent } from "react";
+import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
@@ -139,7 +140,7 @@ function Key({ children }: { children: string }) {
   );
 }
 
-const actionStyle = "pointer-events-auto flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#ffe3b2]/70 bg-[#294d40]/95 px-3 text-[13px] font-semibold text-[#fff5df] shadow-lg backdrop-blur transition hover:bg-[#39644c] active:scale-95 disabled:cursor-default disabled:bg-[#48583d] max-[360px]:gap-1.5 max-[360px]:px-2.5";
+const actionStyle = `${hudEnamel} ${hudPillAction} pointer-events-auto flex min-h-11 items-center justify-center gap-2 px-3 text-[13px] font-semibold hover:brightness-110 disabled:cursor-default disabled:saturate-50 max-[360px]:gap-1.5 max-[360px]:px-2.5`;
 
 const activityOptions = {
   laptop: {
@@ -160,35 +161,109 @@ const activityOptions = {
   },
 } satisfies Record<Activity, { label: string; action: string; icon: string }>;
 
-function ActivitySwitcher() {
+function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | null; blocked: boolean }) {
   const { selfPlayer, setActivity, workspaceFull } = useWorldContext();
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const selected = selfPlayer.activity ?? quickActivity;
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const current = panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled');
+    (current ?? panel.current?.querySelector<HTMLButtonElement>("button:enabled"))?.focus();
+    function dismiss(event: Event) {
+      const target = event.target as Node;
+      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      close();
+    }
+    document.addEventListener("keydown", escape, true);
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("keydown", escape, true);
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open]);
+
   return (
-    <div
-      role="group"
-      aria-label="Seated activity"
-      className="pointer-events-auto col-span-2 grid grid-cols-4 rounded-full border border-[#ffe3b2]/70 bg-[#203e35]/95 p-0.5 shadow-lg backdrop-blur"
-    >
-      {activities.map((activity) => {
-        const { label, action, icon } = activityOptions[activity];
-        const blocked = workspaceFull && needsWorkspace(activity, selfPlayer.seatId);
-        const active = selfPlayer.activity === activity;
-        return (
-          <button
-            key={activity}
-            type="button"
-            aria-pressed={active}
-            title={blocked ? "Clear a side spot" : active ? "Put Away" : action}
-            disabled={blocked}
-            onClick={() => setActivity(active ? null : activity)}
-            className="flex min-h-11 min-w-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full text-[11px] leading-tight font-semibold text-[#ffe3b2] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-50 aria-pressed:bg-[#ffe3b2] aria-pressed:text-[#203e35] motion-reduce:transition-none min-[1152px]:flex-row min-[1152px]:gap-1.5 min-[1152px]:px-3 min-[1152px]:text-[13px]"
-          >
-            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d={icon} />
-            </svg>
-            {label}
-          </button>
-        );
-      })}
+    <div role="group" aria-label="Seated activity" className={`${hudEnamel} pointer-events-auto relative flex min-w-0 max-[25rem]:order-first text-[13px] font-semibold`}>
+      <button
+        type="button"
+        aria-keyshortcuts="R"
+        disabled={blocked}
+        onClick={() => setActivity(quickActivity)}
+        className={`${hudPillAction} flex min-h-11 min-w-11 flex-1 items-center justify-center gap-2 rounded-l-full border-r border-[#e5bd79]/70 px-2 leading-tight hover:bg-white/10 disabled:cursor-default disabled:bg-[#48583d] lg:min-w-36`}
+      >
+        <Key>R</Key>
+        {blocked ? "Clear a side spot" : quickActivity ? activityOptions[quickActivity].action : "Put Away"}
+      </button>
+      <button
+        ref={trigger}
+        type="button"
+        aria-label="Choose seated activity"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen(!open)}
+        className={`${hudPillAction} grid min-h-11 w-11 shrink-0 place-items-center rounded-r-full text-[#e5bd79] hover:bg-white/10 aria-expanded:bg-white/15`}
+      >
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" className={open ? "rotate-180" : ""}>
+          <path d="m4 11 5-5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          ref={panel}
+          id={panelId}
+          role="region"
+          aria-label="Activity choices"
+          className={`absolute right-0 bottom-full mb-2 max-h-[calc(100dvh-150px)] w-40 min-w-full overflow-y-auto rounded-2xl ${hudParchment} p-1 shadow-lg`}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            event.stopPropagation();
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+            const index = buttons.indexOf(event.target as HTMLButtonElement);
+            buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+          }}
+        >
+          {activities.map((activity) => {
+            const { label, action, icon } = activityOptions[activity];
+            const unavailable = workspaceFull && needsWorkspace(activity, selfPlayer.seatId);
+            return (
+              <button
+                key={activity}
+                type="button"
+                aria-pressed={selected === activity}
+                title={unavailable ? "Clear a side spot" : action}
+                disabled={unavailable}
+                onClick={() => {
+                  setActivity(activity);
+                  close();
+                }}
+                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl px-3 enabled:hover:bg-[#f4e4ca] focus-visible:outline-2 focus-visible:outline-[#912f27] focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-50 aria-pressed:bg-[#f4dfb6] aria-pressed:text-[#203e35]"
+              >
+                <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={icon} />
+                </svg>
+                {label}
+                {selected === activity && <span aria-hidden="true" className="ml-auto">✓</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -275,22 +350,14 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   return (
     <div
       data-activities={canUseActivity || undefined}
-      className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 max-lg:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
+      className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 grid-cols-1 min-[25rem]:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up
         </button>
       )}
-      {canUseActivity && (
-        <>
-          <button type="button" className={`${actionStyle} lg:min-w-40`} onClick={() => setActivity(quickActivity)} disabled={blocked} aria-keyshortcuts="R">
-            <Key>R</Key>
-            {blocked ? "Clear a side spot" : quickActivity ? activityOptions[quickActivity].action : "Put Away"}
-          </button>
-          <ActivitySwitcher />
-        </>
-      )}
+      {canUseActivity && <ActivityPicker quickActivity={quickActivity} blocked={blocked} />}
       {lighter && (
         <button type="button" className={actionStyle} onClick={() => interact(lighter)}>
           Put down lighter

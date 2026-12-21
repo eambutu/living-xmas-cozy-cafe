@@ -1,5 +1,6 @@
 "use client";
 
+import { hudParchment } from "./hudStyles";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -324,7 +325,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
                 }
                 interact(target);
               }}
-              className={`${styles.prompt} pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11`}
+              className={`${styles.prompt} pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full ${hudParchment} px-3 text-[13px] font-semibold whitespace-nowrap shadow-[0_3px_12px_#39180559] backdrop-blur-sm select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11`}
             >
               {shortcut && (
                 <kbd

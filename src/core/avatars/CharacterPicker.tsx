@@ -3,7 +3,9 @@ import { MAX_NAME_LENGTH } from "../../../party/protocol";
 import { Canvas } from "@react-three/fiber";
 import { MenuAction, MenuSheet } from "@/sdk/Menu";
 import type { PlayerState } from "@/sdk/types";
+import { MenuSwitch } from "../MenuSwitch";
 import { useWorldContext } from "../WorldProvider";
+import { hudPill, hudPillAction } from "../hudStyles";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
 import { CharacterModel } from "./CharacterModels";
 import { EmoteMotion } from "./emotes";
@@ -52,7 +54,7 @@ const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avat
 });
 
 export function CharacterPicker({ compact }: { compact: boolean }) {
-  const { selfPlayer, updateProfile } = useWorldContext();
+  const { selfPlayer, updateProfile, soundMuted, setSoundMuted } = useWorldContext();
   const selected = resolveAvatar(selfPlayer.avatarId);
   const outfit = resolveOutfit(selected, selfPlayer.outfit);
   const [openedBy, setOpenedBy] = useState<"keyboard" | "pointer" | null>(null);
@@ -95,7 +97,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
           setName(selfPlayer.name);
           setOpenedBy(open ? null : event.detail === 0 ? "keyboard" : "pointer");
         }}
-        className={`pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-white/60 bg-[#fff6e4]/95 py-1.5 pr-3.5 pl-1.5 font-semibold shadow-lg backdrop-blur hover:bg-[#ffefd0] ${compact ? "max-sm:pr-1.5 max-sm:[&>svg:last-child]:hidden" : "max-[360px]:pr-1.5 max-[360px]:[&>svg:last-child]:hidden"}`}
+        className={`${hudPill} ${hudPillAction} gap-1.5 pr-3.5 pl-1.5 font-semibold hover:brightness-110 ${compact ? "max-sm:pr-1.5 max-sm:[&>svg:last-child]:hidden" : "max-[360px]:pr-1.5 max-[360px]:[&>svg:last-child]:hidden"}`}
       >
         <Portrait id={selected} small />
         <span className={`hidden truncate ${compact ? "max-w-[min(14vw,11rem)] md:inline" : "max-w-44 sm:inline"}`}>{selfPlayer.name}</span>
@@ -173,6 +175,13 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
               ))}
             </div>
           </fieldset>
+          <MenuSwitch
+            label="Cafe sound"
+            note="Notification chimes, effects and vinyl"
+            checked={!soundMuted}
+            title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
+            toggle={() => setSoundMuted(!soundMuted)}
+          />
         </MenuSheet>
       )}
     </div>

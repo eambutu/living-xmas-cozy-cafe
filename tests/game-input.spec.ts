@@ -156,6 +156,10 @@ test.describe("mobile touch Backroom Arcade controls", () => {
 
     // Start via tap and wait for the first playing frame to replace the attract screen
     await start.tap();
+    const startSolo = pad.getByRole("button", { name: "Start Solo" });
+    if (await startSolo.isVisible().catch(() => false)) {
+      await startSolo.tap();
+    }
     const pause = pad.getByRole("button", { name: "Pause" });
     await expect(pause).toBeVisible();
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

@@ -99,11 +99,18 @@ Favor **warm matte surfaces** (`MeshLambertMaterial`, or `MeshStandardMaterial` 
 
 ## 3. UI, HUD & 3D Labels
 
+### Surface Policy (Pine Chrome, Parchment Content)
+
+* **Floating controls use pine enamel.** Use `hudPill` and `hudPillAction` for Room, Profile and Participants. Stand up and the split R action share the same enamel: pine `#36624d` → `#193e34`, brass rim `#e5bd79`, cream lettering `#fff4d9`.
+* **Reading and input use warm parchment.** Chat, slash commands, mentions, emote and sticker trays, world prompts and the R drop-up use `#fff6e4` with a brass or walnut edge and walnut or pine ink. The trigger stays pine when its list opens.
+* **Full menus and interactable overlays must use `MenuSheet`.** Keep the pine masthead, parchment body and pine primary `MenuAction`. A themed display inside the sheet (arcade canvas or Devin Console terminal) may use a dark inset.
+* **In-world labels are distinct.** Keep 3D nameplates warm espresso (`#432619`) and chat bubbles cream (`#fff7df`).
+
 ### Calm, Canvas-First HUD & Overlays
 
 The 3D cafe is the hero; UI should stay quiet and out of the way.
 
-* **Keep chrome minimal**: Core HUD anchors a single compact room pill top-left, profile picker top-right, and a fading spatial chat pill bottom-left. Secondary settings (room list, chimes switch, cafe style, controls) live tucked inside the Menu popover—follow the same pattern in interactable overlays instead of cluttering the canvas.
+* **Keep chrome minimal**: Core HUD anchors a single compact room pill top-left, profile picker top-right, and a fading spatial chat pill bottom-left. Secondary settings (room list, browser notifications, controls) live tucked inside the Menu popover—follow the same pattern in interactable overlays instead of cluttering the canvas.
 
 ### Winter Kissaten typography
 
@@ -191,5 +198,5 @@ World labels follow a strict visual hierarchy so real guests always stand out ov
 ### Sound
 
 * **Soft, procedural Web Audio**: Core notification chimes (`src/core/soundEffects.ts`) unlock only after a user gesture (`pointerdown` / `keydown` / `touchend`), synthesize gentle sine-wave notes with tiny gains (`0.003–0.017`), `8 ms` attack, exponential decay, and burst coalescing so overlapping events never blare.
-* **Room effects** — Call `playSoftChime()`, `playCoinBeep()`, `playWoodTap()` or `playSwitchClick(on)` from `useCozySfx()` on guest input. The engine owns the audio context, gesture unlock, overlap limits and **Notification chimes** mute preference. `WallLightSwitch` already plays its own click.
+* **Room effects** — Call `playSoftChime()`, `playCoinBeep()`, `playWoodTap()` or `playSwitchClick(on)` from `useCozySfx()` on guest input. The engine owns the audio context, gesture unlock, overlap limits and **Cafe sound** preference under Your character. `WallLightSwitch` already plays its own click.
 * **Music** — Start silent until the guest explicitly opts in, default to a gentle volume, expose an obvious mute/stop control, and dispose of playback resources on unmount.

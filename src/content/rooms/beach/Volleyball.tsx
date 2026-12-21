@@ -17,6 +17,7 @@ import {
   useWorld,
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
+import { useRallyFeedback } from "./RallyFeedback";
 import { CourtControls } from "./CourtControls";
 import { CourtPill } from "./CourtPill";
 import { aimTarget, canDive, onCourt, returnTarget } from "./aim";
@@ -57,7 +58,7 @@ function useAimKeys() {
   return held;
 }
 
-export function BeachVolleyball() {
+export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeometry | null> }) {
   const [rawBall, setBall] = useRoomLiveState<VolleyballState>("beach", "volleyball", INITIAL_BALL);
   const [snapshot] = useRoomLiveState<BeachMatch | null>("beach", "match", null);
   const court = useBeachCourt();
@@ -70,7 +71,7 @@ export function BeachVolleyball() {
   const canHit = !match?.ball || (!match.winner && standing === ball.lastSide &&
     (ball.rally ? match.teams[standing].includes(selfId) : serverId(match) === selfId));
   const emitEvent = useEmitRoomEvent("beach");
-  const { playWoodTap, playSoftChime } = useCozySfx();
+  const { playWoodTap } = useCozySfx();
 
   const texture = useMemo(() => createVolleyballTexture(), []);
   useEffect(() => () => texture.dispose(), [texture]);
@@ -86,29 +87,18 @@ export function BeachVolleyball() {
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
   const ballMesh = useRef<THREE.Mesh>(null);
   const shadowMesh = useRef<THREE.Mesh>(null);
-  const popScale = useRef(1);
+  const landing = useMemo(() => {
+    if (match?.ball) return new THREE.Vector3(...match.ball.target);
+    const position = new THREE.Vector3();
+    sampleBallPosition(ball, ball.flightDuration, position);
+    return position;
+  }, [ball, match?.ball]);
+  const feedback = useRallyFeedback(ball, landing, ballMesh, net, match, serverNow);
 
-  useEffect(() => {
-    if (match?.ball?.launchedAt) {
-      popScale.current = 1.24;
-      playWoodTap();
-    }
-  }, [match?.ball?.launchedAt, playWoodTap]);
-
-  function feedback(state: VolleyballState) {
-    popScale.current = 1.24;
-    if (state.hit === "set" || state.rally % 5 === 0) playSoftChime();
-    else playWoodTap();
-  }
-
-  // Events cue feedback only. Delayed or reordered events must never restart a flight.
+  // A delayed live event can cue audio, but never restart the displayed flight.
   useRoomEvent<unknown>("beach", "bump", (payload, { senderId }) => {
-    const now = serverNow();
-    if (match?.ball || senderId === selfId || now - lastRemoteEvent.current < 250) return;
-    const hit = sanitizeBallState(payload, now);
-    if (!hit.launchedAt || now - hit.launchedAt > 1000) return;
-    lastRemoteEvent.current = now;
-    feedback(hit);
+    if (match?.ball || senderId === selfId) return;
+    lastRemoteEvent.current = sanitizeBallState(payload, serverNow()).launchedAt;
   });
 
   function hitBall(hit: Hit, bot = false) {
@@ -137,7 +127,6 @@ export function BeachVolleyball() {
       emitEvent("court", { action: "bump", deadline: match.deadline, x: target[0], z: target[1] });
       return;
     }
-    feedback(next);
     setBall(next);
     emitEvent("bump", next);
   }
@@ -152,9 +141,10 @@ export function BeachVolleyball() {
     enabled: playing, directions: "none", actionKeys: { h: "bump" }, onAction: () => hitBall("bump"),
   });
 
-  useFrame((_, delta) => {
-    const elapsed = (serverNow() - ball.launchedAt) / 1000;
-    const { inAir } = sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
+  useFrame(({ camera }, delta) => {
+    const elapsed = ball.launchedAt ? Math.max(0, (serverNow() - ball.launchedAt) / 1000) : 0;
+    sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
+    feedback.update(elapsed, camera, !match?.ball && lastRemoteEvent.current === ball.launchedAt);
     if (practice.receive(ball, elapsed, livePos.current, delta)) hitBall("bump", true);
     if (paws.current) {
       const phase = (serverNow() - lastDive.current) / 420;
@@ -162,21 +152,11 @@ export function BeachVolleyball() {
       if (phase < 1) paws.current.scale.z = 0.5 + Math.sin(Math.PI * phase) * 1.15;
     }
 
-    popScale.current = THREE.MathUtils.damp(popScale.current, 1, 14, delta);
-
     const localX = livePos.current.x - anchorX;
     const localY = livePos.current.y;
     const localZ = livePos.current.z - anchorZ;
 
-    if (ballMesh.current) {
-      ballMesh.current.position.set(localX, localY, localZ);
-      const s = popScale.current;
-      ballMesh.current.scale.set(s, 2 - s, s);
-      if (inAir) {
-        ballMesh.current.rotation.z -= ball.velocity[0] * delta * 0.85;
-        ballMesh.current.rotation.x += ball.velocity[2] * delta * 0.85;
-      }
-    }
+    ballMesh.current?.position.set(localX, localY, localZ);
 
     if (shadowMesh.current) {
       shadowMesh.current.position.set(localX, 0.025, localZ);
@@ -226,6 +206,7 @@ export function BeachVolleyball() {
           <meshBasicMaterial color="#4a311e" transparent opacity={0.34} depthWrite={false} />
         </mesh>
       </RoomPropTarget>
+      {feedback.effects}
     </>
   );
 }

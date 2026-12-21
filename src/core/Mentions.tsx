@@ -1,3 +1,4 @@
+import { hudParchment } from "./hudStyles";
 import { useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { SpatialChatEntry } from "@/sdk/types";
@@ -54,11 +55,12 @@ function commandDraft(value: string, name: string) {
   if (!text || /^[\s\p{Cf}]/u.test(text)) return text.replace(/\p{Cf}/gu, "").trim();
 }
 
-export function ChatField({ field, value, onChange, onFocus }: {
+export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
   field: RefObject<HTMLInputElement | null>;
   value: string;
   onChange: (value: string) => void;
   onFocus: () => void;
+  onRunCommand: (command: string) => void;
 }) {
   const { players, selfId } = useWorldContext();
   const [caret, setCaret] = useState(0);
@@ -125,6 +127,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const kind = isCommand ? "command" : "mention";
   const index = Math.min(selected, matches.length - 1);
   const active = dismissed ? undefined : matches[index];
+  const selectOption = isCommand ? onRunCommand : complete;
 
   function complete(prefix: string) {
     // Position the caret before another keystroke can edit the completed text.
@@ -139,13 +142,13 @@ export function ChatField({ field, value, onChange, onFocus }: {
     <>
       {active && (
         <ul id={`${kind}-options`} role="listbox" aria-label={isCommand ? "Chat commands" : "Mention a guest"}
-          className="absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl border border-[#d2ac70] bg-[#fff5e2] p-1.5 text-sm shadow-lg">
+          className={`absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl ${hudParchment} p-1.5 text-sm shadow-lg`}>
           {matches.map(({ id, prefix, label }, i) => (
             <li key={id} role="option" id={`${kind}-${i}`} aria-selected={i === index}
               className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 font-bold text-[#325545] aria-selected:bg-[#f4dfb6]"
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setSelected(i)}
-              onClick={() => complete(prefix)}>
+              onClick={() => selectOption(prefix)}>
               {label}
             </li>
           ))}
@@ -219,9 +222,12 @@ export function ChatField({ field, value, onChange, onFocus }: {
             const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
             setSelected(next);
             document.getElementById(`${kind}-${next}`)?.scrollIntoView({ block: "nearest" });
-          } else if ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !exact)) {
+          } else if (event.key === "Tab" && !event.shiftKey) {
             event.preventDefault();
             complete(active.prefix);
+          } else if (event.key === "Enter" && !exact) {
+            event.preventDefault();
+            selectOption(active.prefix);
           }
         }}
         maxLength={512}

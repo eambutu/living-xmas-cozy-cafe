@@ -12,86 +12,23 @@ import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
-import { cafeStyles, useCafeStyle } from "@/sdk/style";
-import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
-import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
+import { MenuSwitch } from "./MenuSwitch";
+import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
 import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
-interface StyleControl {
-  override: number | null;
-  time: number | null;
-  select: (key: "style" | "time", value: number | null) => void;
-}
-
 const repo = "eambutu/living-xmas-cozy-cafe";
 const repoUrl = "https://github.com/" + repo;
 
-const presets = [6.5, 10, 13, 17.5, 19, 23];
-
-function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
-  // WorldProvider already refreshes the HUD every second.
-  const { serverNow } = useWorldContext();
-
-  return (
-    <div className="menu-row flex-wrap justify-between">
-      <div>
-        <label htmlFor="world-time">World time</label>
-        <span className="menu-note block tabular-nums" data-testid="world-time">{worldTimeLabel(time ?? worldHour(serverNow()))}</span>
-      </div>
-      <select
-        id="world-time"
-        className="text-xs"
-        value={time ?? "live"}
-        onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
-      >
-        <option value="live">Live (Chicago CT)</option>
-        {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
-        {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
-      </select>
-    </div>
-  );
-}
-
-function MenuSwitch({ label, note, checked, disabled, title, toggle }: {
-  label: string;
-  note: string;
-  checked: boolean;
-  disabled?: boolean;
-  title?: string;
-  toggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      title={title}
-      disabled={disabled}
-      onClick={toggle}
-      className="menu-row group justify-between"
-    >
-      <span className="text-left">
-        {label}
-        <span className="menu-note block">{note}</span>
-      </span>
-      <span className="w-12 shrink-0 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)] group-disabled:opacity-50">
-        <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
-      </span>
-    </button>
-  );
-}
-
-function RoomMenu({ override, time, select, spinning }: StyleControl & { spinning: boolean }) {
-  const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted, notifications } = useWorldContext();
+function RoomMenu({ spinning }: { spinning: boolean }) {
+  const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
   const [open, setOpen] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy");
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const style = useCafeStyle();
 
   useEffect(() => {
     if (!open) return;
@@ -192,32 +129,8 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
             trigger.current?.focus();
           }} />
           <div>
-            <MenuRule>Ambience</MenuRule>
-            <WorldTime time={time} select={select} />
-            <MenuSwitch
-              label="Cafe sound"
-              note="Notification chimes, effects and vinyl"
-              checked={!soundMuted}
-              title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
-              toggle={() => setSoundMuted(!soundMuted)}
-            />
-            <MusicVolumeSlider />
+            <MenuRule>Notifications</MenuRule>
             <MenuSwitch label="Browser Notifications" {...notifications} />
-            {activeRoom.slug === "tavern" && (
-              <label className="menu-row flex-wrap justify-between">
-                Cafe style
-                <select
-                  value={override ?? "auto"}
-                  onChange={(event) => select("style", event.target.value === "auto" ? null : Number(event.target.value))}
-                  className="flex-[1_1_210px] text-xs"
-                >
-                  <option value="auto">Auto (CT){override === null && " · " + cafeStyles.find((s) => s.id === style)?.label}</option>
-                  {cafeStyles.map(({ id, name }, i) => (
-                    <option key={id} value={i}>{name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
           </div>
           <div>
             <MenuRule>Controls</MenuRule>
@@ -270,7 +183,7 @@ function NowPlaying() {
     <div
       role="group"
       aria-label="Now playing in the room"
-      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
+      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
     >
       <button
         type="button"
@@ -298,7 +211,7 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={`${soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action} · ${percent}%`}
+        title={`${soundMuted ? "Enable Cafe sound in Your character to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
@@ -325,12 +238,12 @@ function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
   });
 }
 
-export function HudOverlay(props: StyleControl) {
+export function HudOverlay() {
   const { selfPlayer } = useWorldContext();
-  return selfPlayer.name ? <GuestHud {...props} /> : <WelcomeCard />;
+  return selfPlayer.name ? <GuestHud /> : <WelcomeCard />;
 }
 
-function GuestHud(props: StyleControl) {
+function GuestHud() {
   const {
     activeRoom,
     recoveringServing,
@@ -387,9 +300,8 @@ function GuestHud(props: StyleControl) {
   const ActiveOverlay = activeInteractable?.Overlay;
   const overlayOpen = !!(ActiveOverlay || activePortalPrompt);
 
-  const handleChatSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const command = chatCommand(chatInput);
+  const submitChat = (text: string) => {
+    const command = chatCommand(text);
     if (command) {
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
@@ -403,8 +315,8 @@ function GuestHud(props: StyleControl) {
       }
       setActiveInteractableSlug(target.slug, command.section ?? command.draft);
       setChatInput("");
-    } else if (chatInput.trim()) {
-      if (chatInput.trim() !== "/") sendChat(chatInput);
+    } else if (text.trim()) {
+      if (text.trim() !== "/") sendChat(text);
       setChatInput("");
     }
     chatField.current?.blur();
@@ -413,7 +325,7 @@ function GuestHud(props: StyleControl) {
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
-        <RoomMenu {...props} spinning={spinning} />
+        <RoomMenu spinning={spinning} />
         <Participants
           compact={spinning}
           open={participantsOpen}
@@ -574,7 +486,7 @@ function GuestHud(props: StyleControl) {
           <div
             // Let messages sit beside the 280px picker when there is room,
             // so they clear the top bar on short landscape phones.
-            className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
+            className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff6e4]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
           >
             <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:flex">
               <span>Nearby · {hearingRadius}m</span>
@@ -619,15 +531,19 @@ function GuestHud(props: StyleControl) {
             )}
           </div>
           <form
-            onSubmit={handleChatSubmit}
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitChat(chatInput);
+            }}
             title={`Spatial Chat (within ${hearingRadius}m)`}
-            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
+            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
             <div key={activeRoom.slug} className="flex shrink-0 items-center">
               <EmoteBar />
               <StickerPicker onSend={(stickerId) => sendChat({ stickerId })} />
             </div>
-            <ChatField field={chatField} value={chatInput} onChange={setChatInput} onFocus={showLatest} />
+            <ChatField field={chatField} value={chatInput} onChange={setChatInput}
+              onFocus={showLatest} onRunCommand={submitChat} />
             {!chatInput && (
               <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
                 Chat

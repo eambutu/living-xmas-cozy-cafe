@@ -158,6 +158,24 @@ test("shared counters only advance by one from the stored count", async ({ reque
   }
 });
 
+test("narrow guestbook keeps a draft across pages and closes from the masthead", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.routeWebSocket("**/parties/**", () => {});
+  await page.goto("/?open=guestbook");
+  const book = page.getByRole("dialog", { name: "Tavern Guestbook" });
+  await expect(book.getByRole("heading", { name: "Guestbook" })).toBeVisible();
+  const write = book.getByRole("button", { name: "Sign & Draw" });
+  await write.click();
+  const note = book.getByLabel("Your note");
+  await note.fill("A snowy evening");
+  await book.getByRole("button", { name: "‹ Guestbook" }).click();
+  await write.click();
+  await expect(note).toHaveValue("A snowy evening");
+  await expect.poll(() => book.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await book.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(book).toBeHidden();
+});
+
 async function openBook(page: Page, url: string, note: string, failFirst = false) {
   await page.routeWebSocket("**/parties/**", () => {});
   await page.route("**/api/state/guestbook/entries", async route => {
