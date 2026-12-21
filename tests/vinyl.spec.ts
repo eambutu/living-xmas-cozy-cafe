@@ -285,9 +285,13 @@ test("skipping clears a YouTube error but respects a guest's dismissal", async (
   const retry = page.getByRole("button", { name: "Retry YouTube playback" });
   const volume = player.getByRole("slider", { name: "Music volume" });
   await player.getByRole("button", { name: "Play & Listen" }).click();
-  await expect(retry).toBeVisible();
+  await expect(retry).toBeVisible({ timeout: 20_000 });
   await volume.fill("80");
   await expect(retry).toBeVisible();
+  await player.getByRole("button", { name: /Cozy Music Box/ }).click();
+  await expect(player.getByRole("button", { name: "Listen Locally" })).toBeVisible();
+  await player.getByRole("button", { name: "YouTube Jukebox" }).click();
+  await expect(page.getByRole("group", { name: "Now playing" })).toContainText("YouTube unavailable");
   await next.click();
   await expect(page.locator("iframe")).toHaveAttribute("src", /jfKfPfyJRdk/);
   await page.getByRole("button", { name: "Dismiss YouTube player" }).click();

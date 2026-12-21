@@ -49,12 +49,21 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState(readPreferences);
   const [musicVolume, setMusicVolume] = useState(readMusicVolume);
   const [unlocked, setUnlocked] = useState(false);
-  const [youtubeStop, stopYouTube] = useState<YouTubeStop | null>(null);
+  const [stopped, setStopped] = useState<"dismissed" | { id: string; videoId: string } | null>(null);
+  const { id, videoId } = turntable.currentTrack;
+  const youtubeStop = stopped && (stopped === "dismissed" ? "dismissed" : "failed");
+
+  function stopYouTube(reason: YouTubeStop) {
+    setStopped(reason === "failed" ? { id, videoId } : "dismissed");
+  }
 
   // An error belongs to one record; a guest's dismissal survives a skip.
   useEffect(() => {
-    stopYouTube(reason => reason === "failed" ? null : reason);
-  }, [turntable.currentTrack.id, turntable.currentTrack.videoId]);
+    if (!stopped || stopped === "dismissed") return;
+    if (stopped.id === id && stopped.videoId === videoId) return;
+    // A room skip shouldn't start the local music box.
+    setStopped(prefs.source === "youtube" ? null : "dismissed");
+  }, [id, videoId, prefs.source, stopped]);
 
   // A new visit starts silently, even before the room sends its song.
   const inDisco = !!disco;
@@ -98,9 +107,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     }
     const next = { ...prefs, ...patch };
     setPrefs(next);
-    if (patch.muted !== undefined) stopYouTube(null);
-    // Changing tabs isn't consent to resume audio, even on the next record.
-    else if (youtubeStop && patch.source === "music-box") stopYouTube("dismissed");
+    if (patch.muted !== undefined) setStopped(null);
     if (patch.muted === false) setUnlocked(true);
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));
