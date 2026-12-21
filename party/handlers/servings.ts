@@ -111,7 +111,7 @@ export function createServingsHandler(): ServingsHandler {
       return counterClosed;
     }
     if (!killSwitchRefresh) {
-      killSwitchRefresh = fetchSlugDisabled(sharedCounter, env, counterClosed)
+      killSwitchRefresh = fetchSlugDisabled(sharedCounter, env)
         .then((next) => {
           lastKillSwitchCheckAt = Date.now();
           setCounterClosed(ctx, next);

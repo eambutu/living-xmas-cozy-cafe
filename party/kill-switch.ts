@@ -30,7 +30,6 @@ export function hasRemoteKillSwitch(env?: KillSwitchEnv): boolean {
 export async function fetchSlugDisabled(
   slug: string,
   env?: KillSwitchEnv,
-  previous = false,
 ): Promise<boolean> {
   if (parseDisabledSlugs(env?.DISABLED_CONTENT_SLUGS).has(slug)) return true;
 
@@ -52,9 +51,9 @@ export async function fetchSlugDisabled(
         if (response.ok && !data.partial) return false;
       }
     } catch {
-      // Keep the last recorded state on transient failure.
+      // Fail closed when remote closure status cannot be confirmed.
     }
-    return previous;
+    return true;
   }
 
   if (env?.SUPABASE_URL && env?.SUPABASE_SERVICE_ROLE_KEY) {
@@ -74,9 +73,9 @@ export async function fetchSlugDisabled(
         if (Array.isArray(rows)) return rows.length > 0;
       }
     } catch {
-      // Keep the last recorded state on transient failure.
+      // Fail closed when remote closure status cannot be confirmed.
     }
-    return previous;
+    return true;
   }
 
   return false;
