@@ -741,6 +741,13 @@ test("Factory updates stay unread below the fold and only new versions return af
   await menu.click();
   await expect(links).toHaveCount(1);
   await expect(links.first()).toHaveAccessibleName(/Shipped.*#41.*Paper stars/);
+  // Jump past the update so it intersects the menu but is covered by its sticky header.
+  await links.first().evaluate(link => {
+    const menu = link.closest("#cafe-menu")!;
+    menu.scrollTop += link.getBoundingClientRect().top - menu.querySelector("header")!.getBoundingClientRect().top;
+  });
+  await expect(links.first()).toBeInViewport({ ratio: 1 });
+  await expect(menu).toHaveAccessibleDescription(/1 Factory update$/);
   await links.first().focus();
   await expect(menu).not.toHaveAccessibleDescription(/Factory/);
 });

@@ -71,20 +71,26 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (key: stri
   useEffect(() => {
     const node = link.current;
     if (!node || !onView || !window.IntersectionObserver) return;
-    const observer = new IntersectionObserver(entries => {
-      if (!document.hidden && entries.some(entry => entry.intersectionRatio >= 0.5)) {
-        onView(key);
-        observer.disconnect();
-      }
-    }, { threshold: 0.5 });
+    const root = node.closest(".menu-sheet");
+    const header = root?.querySelector(".menu-masthead");
+    let observer: IntersectionObserver | undefined;
     const watch = () => {
-      observer.disconnect();
-      if (!document.hidden) observer.observe(node);
+      observer?.disconnect();
+      if (document.hidden) return;
+      // The sticky masthead covers the top of the menu's scroll area.
+      const inset = header?.getBoundingClientRect().height ?? 0;
+      observer = new IntersectionObserver(entries => {
+        if (!document.hidden && entries.some(entry => entry.intersectionRatio >= 0.5)) onView(key);
+      }, { root, rootMargin: `-${inset}px 0px 0px`, threshold: 0.5 });
+      observer.observe(node);
     };
-    watch();
+    const resize = new ResizeObserver(watch);
+    if (header) resize.observe(header);
+    else watch();
     document.addEventListener("visibilitychange", watch);
     return () => {
-      observer.disconnect();
+      resize.disconnect();
+      observer?.disconnect();
       document.removeEventListener("visibilitychange", watch);
     };
   }, [key, onView]);
