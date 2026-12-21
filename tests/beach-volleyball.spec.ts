@@ -160,7 +160,12 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await records.click();
   await page.keyboard.press("Escape");
   await expect(records).toHaveAttribute("aria-expanded", "false");
-  await records.click();
+  await records.focus();
+  await page.keyboard.press("Enter");
+  await expect(records).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(records).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(records).toHaveAttribute("aria-expanded", "true");
   await records.click();
   await expect(records).not.toBeFocused();

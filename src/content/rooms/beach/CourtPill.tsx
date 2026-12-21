@@ -58,17 +58,19 @@ export function CourtPill({ match, rally, children }: {
   return (
     <Html calculatePosition={(_, _camera, { width }) => [width / 2, width < 1300 ? 72 : 20]} zIndexRange={[9, 9]}>
       <div
-        role="region" aria-label="Beach volleyball"
+        role="region" aria-label="Beach volleyball" tabIndex={-1}
         className="w-max max-w-[96vw] -translate-x-1/2 text-center text-xs font-bold tabular-nums"
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
-          if (event.detail > 0 && event.target instanceof HTMLButtonElement &&
-            event.target.getAttribute("aria-expanded") === "true") event.target.blur();
+          if (!event.detail || !(event.target instanceof HTMLButtonElement)) return;
+          // Pointer-opened panels receive Escape without occupying a keyboard shortcut.
+          if (event.target.getAttribute("aria-expanded") === "false") event.currentTarget.focus();
+          else if (event.target.hasAttribute("aria-expanded")) event.target.blur();
         }}
         onKeyDown={event => {
           if (event.key === "Escape" && panel) {
             setPanel(null);
-            if (event.target instanceof HTMLButtonElement) event.target.blur();
+            if (event.target === event.currentTarget) event.currentTarget.blur();
           }
         }}
       >
