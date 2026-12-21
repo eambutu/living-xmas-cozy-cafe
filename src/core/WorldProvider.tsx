@@ -472,6 +472,7 @@ function WorldSession({ children, fireplace }: {
   const autoWalk = useRef<AutoWalk | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
   const followingIdRef = useRef<string | null>(null);
+  const followingWorldRef = useRef(false);
   const followCrossingRef = useRef(false);
   const cancelCrossingRef = useRef<(arrivalOnly?: boolean) => void>(() => {});
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
@@ -483,6 +484,7 @@ function WorldSession({ children, fireplace }: {
       cancelCrossingRef.current(false);
     }
     if (!followingIdRef.current) return;
+    followingWorldRef.current = false;
     followingIdRef.current = null;
     setFollowingId(null);
     setDirectoryFollowing(null);
@@ -490,22 +492,39 @@ function WorldSession({ children, fireplace }: {
 
   const followingGuest: WorldGuest | null = useMemo(() => {
     if (!followingId) return null;
-    if (directory.selfId) return directory.guests.find((g) => g.id === followingId) ?? null;
+    if (directory.selfId) {
+      return directory.guests.find((g) => g.id === followingId)
+        ?? (!followingWorldRef.current && room
+          ? directory.guests.find((g) => g.roomSlug === room.slug && g.playerId === followingId) ?? null
+          : null);
+    }
     const peer = players[followingId];
     return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
   }, [followingId, directory.selfId, directory.guests, players, room]);
 
   useEffect(() => {
+    if (followingId && directory.selfId && followingGuest) {
+      if (followingGuest.id !== followingId) {
+        followingWorldRef.current = true;
+        followingIdRef.current = followingGuest.id;
+        setFollowingId(followingGuest.id);
+      }
+      setDirectoryFollowing(followingGuest.id);
+      return;
+    }
     if (followingId && !followingGuest) {
+      // Keep world follow across transient world-directory reconnects.
+      if (followingWorldRef.current && !directory.selfId) return;
       if (followCrossingRef.current) {
         followCrossingRef.current = false;
         cancelCrossingRef.current(false);
       }
+      followingWorldRef.current = false;
       followingIdRef.current = null;
       setFollowingId(null);
       setDirectoryFollowing(null);
     }
-  }, [followingId, followingGuest, setDirectoryFollowing]);
+  }, [followingId, followingGuest, directory.selfId, setDirectoryFollowing]);
 
   const standGuest = useCallback(() => {
     stopFollowing();
@@ -907,6 +926,7 @@ function WorldSession({ children, fireplace }: {
     closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
+    followingWorldRef.current = !!directory.selfId;
     followingIdRef.current = guest.id;
     setFollowingId(guest.id);
     setDirectoryFollowing(guest.id);
@@ -1007,6 +1027,12 @@ function WorldSession({ children, fireplace }: {
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
+    if (target.kind === "portal" && target.built && followingGuest && target.portal.targetRoomSlug === followingGuest.roomSlug) {
+      cancelTransition(true);
+      autoWalk.current = null;
+      followRoom(target.portal.targetRoomSlug, target.portal);
+      return;
+    }
     stopFollowing();
     cancelTransition(true);
     autoWalk.current = null;
@@ -1067,7 +1093,7 @@ function WorldSession({ children, fireplace }: {
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
-    sit, stand, switchRoom, candles, selfId, sendSocket, setRoomState, candleEffect, moveLocalPlayer,
+    sit, stand, switchRoom, followRoom, followingGuest, candles, selfId, sendSocket, setRoomState, candleEffect, moveLocalPlayer,
     departing, cancelTransition, collectOrder, order, stopFollowing, complete,
   ]);
 
