@@ -320,7 +320,13 @@ async function dragCamera(page, deltaX, deltaY) {
 async function captureSession(page, baseUrl, session) {
   const pageErrors = [];
   const onPageError = (err) => pageErrors.push(err.message);
+  const onConsole = (msg) => {
+    if (msg.type() === "error" && /^\[content:[^\]]+\] crashed:/.test(msg.text())) {
+      pageErrors.push(msg.text());
+    }
+  };
   page.on("pageerror", onPageError);
+  page.on("console", onConsole);
 
   try {
     await page.goto(`${baseUrl}/${session.query}`, {
@@ -345,6 +351,10 @@ async function captureSession(page, baseUrl, session) {
         currentDragY = angle.dragY;
       }
 
+      const fallbackCount = await page.locator("[data-content-fallback]").count();
+      if (fallbackCount > 0) {
+        pageErrors.push("ModuleErrorBoundary fallback rendered");
+      }
       if (pageErrors.length > 0) {
         throw new Error(
           `Uncaught page error(s) while capturing ${shot.label}: ${pageErrors.join("; ")}`,
@@ -363,6 +373,7 @@ async function captureSession(page, baseUrl, session) {
     }
   } finally {
     page.off("pageerror", onPageError);
+    page.off("console", onConsole);
   }
 }
 

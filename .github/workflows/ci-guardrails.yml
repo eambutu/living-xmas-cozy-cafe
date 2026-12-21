@@ -419,22 +419,19 @@ jobs:
           VISUAL_JUDGE_PROVIDER: ${{ vars.VISUAL_JUDGE_PROVIDER }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          POST_FLAG=""
-          if [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; then
-            POST_FLAG="--post-pr-comment"
-          fi
-          SKIP_ARGS=()
-          if [ "${{ steps.capture.outcome }}" != "success" ]; then
-            SKIP_ARGS=(--skip-reason="Screenshot capture failed for this commit; visual scoring skipped.")
-          fi
-          node scripts/score-visual-satisfaction.mjs \
+          set -- \
             --dir=visual-screenshots \
             --out=visual-report/visual-satisfaction.json \
             --pr="${{ github.event.pull_request.number }}" \
             --sha="${{ github.event.pull_request.head.sha }}" \
-            --soft-fail \
-            "${SKIP_ARGS[@]}" \
-            $POST_FLAG
+            --soft-fail
+          if [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; then
+            set -- "$@" --post-pr-comment
+          fi
+          if [ "${{ steps.capture.outcome }}" != "success" ]; then
+            set -- "$@" --skip-reason="Screenshot capture failed for this commit; visual scoring skipped."
+          fi
+          node scripts/score-visual-satisfaction.mjs "$@"
 
       - name: Upload visual satisfaction report
         if: steps.capture.outcome == 'success'

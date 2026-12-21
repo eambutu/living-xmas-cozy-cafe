@@ -649,6 +649,7 @@ async function main() {
   let report;
 
   if (opts.skipReason) {
+    const images = discoverImages(opts.dir);
     report = {
       schemaVersion: 1,
       generatedAt: new Date().toISOString(),
@@ -659,7 +660,7 @@ async function main() {
       prNumber: opts.prNumber,
       headSha: opts.headSha,
       ref: opts.ref,
-      imagesDiscovered: 0,
+      imagesDiscovered: images.length,
       overallScore: null,
       criteriaAverages: null,
       results: [],
