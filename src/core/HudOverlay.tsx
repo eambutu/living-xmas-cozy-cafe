@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
-import { ChatField, ChatText, triageCommand } from "./Mentions";
+import { ChatField, ChatText, triageDraft } from "./Mentions";
 import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
@@ -355,14 +355,15 @@ export function HudOverlay(props: StyleControl) {
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (triageCommand.test(chatInput)) {
+    const draft = triageDraft(chatInput);
+    if (draft !== undefined) {
       if (overlayOpen || !ideaIntake?.Overlay) {
         chatField.current?.setCustomValidity(overlayOpen ? "Close the current menu first." : "Idea Drop is unavailable.");
         chatField.current?.reportValidity();
         chatField.current?.setCustomValidity("");
         return;
       }
-      setActiveInteractableSlug(ideaIntake.slug, chatInput.replace(triageCommand, "").trim());
+      setActiveInteractableSlug(ideaIntake.slug, draft);
       setChatInput("");
     } else if (chatInput.trim()) {
       sendChat(chatInput);

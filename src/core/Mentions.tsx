@@ -25,7 +25,10 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
   return <>{parts}{text.slice(cursor)}</>;
 }
 
-export const triageCommand = /^\s*\/triage(?:\s+|$)/i;
+export function triageDraft(value: string) {
+  const text = value.replace(/\p{Cf}/gu, "").trim();
+  return /^\/triage(?:\s|$)/i.test(text) ? text.slice(7).trim() : undefined;
+}
 
 export function ChatField({ field, value, onChange, onFocus }: {
   field: RefObject<HTMLInputElement | null>;
@@ -43,7 +46,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
   const exact = guests.some((guest) => foldName(guest.name) === query);
   const suffix = value.slice(caret).trimStart();
   const matches = [];
-  if (at >= 0 && !triageCommand.test(value)) {
+  if (at >= 0 && triageDraft(value) === undefined) {
     for (const guest of guests.sort((a, b) => a.name.length - b.name.length)) {
       if (guest.id === selfId || !foldName(guest.name).startsWith(query)) continue;
       const token = "@" + guest.name;
@@ -112,7 +115,7 @@ export function ChatField({ field, value, onChange, onFocus }: {
           const next = event.target.value;
           const end = event.target.selectionStart ?? next.length;
           // Limit the insertion, not the existing text after the caret.
-          const overflow = triageCommand.test(next) ? 0 : Math.max(0, next.length - 180);
+          const overflow = triageDraft(next) === undefined ? Math.max(0, next.length - 180) : 0;
           const start = Math.max(0, end - overflow);
           if (overflow) {
             event.target.value = next.slice(0, start) + next.slice(end, end + 180 - start);

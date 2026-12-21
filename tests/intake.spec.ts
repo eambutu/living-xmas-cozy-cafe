@@ -235,7 +235,7 @@ test("chat ideas stay local through cancel, screening, retry and receipts", asyn
     await button("Cancel").click();
   }
   const long = prompt.padEnd(280, "a");
-  await send("  /TRIAGE   " + long);
+  await send("  /TRIAGE\u200b   " + long);
   await expect(dialog).toContainText(long);
   await expect(dialog).toContainText("Visitor: Guest · Category: cozy");
   await expect(dialog).toContainText("Public GitHub");
