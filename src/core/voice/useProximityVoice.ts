@@ -924,8 +924,9 @@ export function useProximityVoice({
     return subscribeSignal((from, signal) => {
       if (!enabledRef.current || from === selfId) return;
       if (signal.type === "offer" && signal.sdp) {
-        // Reset any stale peer connection so a recovery offer from either side negotiates cleanly.
-        if (peersRef.current.has(from)) {
+        // Reset only an already-negotiated stale peer connection so early-ICE buffers stay intact.
+        const existing = peersRef.current.get(from);
+        if (existing && (existing.pc.localDescription || existing.pc.remoteDescription)) {
           closePeer(from);
         }
         const entry = getOrCreatePeer(from);
