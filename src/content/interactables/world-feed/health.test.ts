@@ -20,6 +20,12 @@ function pull(number: number, checks?: Change["checks"]): Change {
 const quiet = factoryHealth({ ...base, health }, now);
 check(quiet.status === "Healthy" && quiet.rate === "4.5" && quiet.red === "0m", "Use measured rate and green main");
 check(quiet.ci === "—" && quiet.share === "—", "Empty denominators are unknown, not 0%");
+const full = { ...base, pulls: Array.from({ length: 30 }, (_, i) => pull(i + 1)) };
+const truncated = factoryHealth(full, now);
+check(!truncated.hasMergeData && truncated.rate === "—", "A window full of open PRs cannot estimate merge activity");
+check(!truncated.pipeline.some(lane => lane.stage === "Shipped"), "Do not report missing shipments as zero");
+const measured = factoryHealth({ ...full, health }, now);
+check(!measured.hasMergeData && measured.rate === "4.5", "A measured rate does not imply chart data");
 check(factoryHealth({ ...base, health: { ...health, queueMinutes: 11 } }).status === "Busy", "Queue pressure");
 check(factoryHealth({ ...base, health: { ...health, redMinutes: 1 } }).status === "Needs Attention", "Red main");
 check(factoryHealth({ ...base, pulls: [pull(2, "running")] }).status === "Busy", "Pending CI");

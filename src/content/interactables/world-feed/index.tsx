@@ -313,8 +313,8 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.fillText(name, x + tabWidth / 2 - 6, 94, tabWidth - 32);
     });
     c.textAlign = "left";
-    ribbon(c, health, feed.samplePulls);
-    if (tab === "Health") return dashboard(c, health, feed.samplePulls);
+    ribbon(c, health);
+    if (tab === "Health") return dashboard(c, health);
     const { lanes, dependencies } = factory(feed, tab);
     // Show one entry per active stage first. Guests with reduced motion
     // stay on this first page, even when the intake lane has many items.

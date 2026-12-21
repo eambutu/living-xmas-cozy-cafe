@@ -26,7 +26,7 @@ function Throughput({ buckets, peak }: Health) {
 export function HealthPanel({ feed }: { feed: Feed }) {
   const h = factoryHealth(feed);
   const metrics = [
-    ["Merges / hr", h.rate, feed.health ? "Last 2 hours" : feed.samplePulls ? "No live PRs" : "Estimated · last 2h"],
+    ["Merges / hr", h.rate, feed.health ? "Last 2 hours" : h.hasMergeData ? "Estimated · last 2h" : "No merge data"],
     ["CI pass rate", h.ci, h.checked ? h.passed + " of " + h.checked + " completed" : "No results reported"],
     ["Median queue", h.queue, "Last 2 hours"],
     ["Main red", h.red, "Current duration"],
@@ -51,7 +51,7 @@ export function HealthPanel({ feed }: { feed: Feed }) {
       <div className="factory-health-columns">
         <section>
           <MenuRule>Throughput · 20 min intervals</MenuRule>
-          {feed.samplePulls ? <p className="menu-aside">Waiting for live pull requests.</p> : (
+          {!h.hasMergeData ? <p className="menu-aside">No merge history in this feed.</p> : (
             <>
               <Throughput {...h} />
               <p className="menu-note">Estimated from the last update of each merged PR in this feed.</p>

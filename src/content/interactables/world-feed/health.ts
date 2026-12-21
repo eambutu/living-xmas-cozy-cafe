@@ -45,7 +45,9 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
     if (index >= 0 && index < buckets.length) buckets[index]++;
   }
   const recent = buckets.reduce((sum, count) => sum + count, 0);
-  const rate = health ? health.mergesPerHour.toFixed(1) : feed.samplePulls ? "—" : "≈" + (recent / 2).toFixed(1);
+  // Open PRs can fill the entire feed window and leave no merge history.
+  const hasMergeData = pulls.some(pr => pr.merged);
+  const rate = health ? health.mergesPerHour.toFixed(1) : hasMergeData ? "≈" + (recent / 2).toFixed(1) : "—";
 
   const tasks = issues.filter(issue => issue.area === "Factory" || factoryLabel(issue));
   const ids = new Set(tasks.map(task => task.number));
@@ -55,6 +57,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const { lanes } = factory({ ...feed, issues, pulls });
   // Building can represent either a draft PR or an in-progress issue.
   const pipeline = stages.filter(stage => {
+    if (stage === "Shipped") return hasMergeData;
     if (stage === "Building") return !feed.sampleIssues || !feed.samplePulls;
     if (stage === "Intake" || stage === "Blocked" || stage === "Queued") return !feed.sampleIssues;
     return !feed.samplePulls;
@@ -62,7 +65,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";
   return {
     ...condition(health, open, passed),
-    rate, buckets, peak: Math.max(1, ...buckets),
+    rate, hasMergeData, buckets, peak: Math.max(1, ...buckets),
     queue: minutes(health?.queueMinutes), red: minutes(health?.redMinutes),
     passed, checked, ci: percent(passed, checked), open: open.length,
     pipelineTitle, pipeline, busiest: Math.max(1, ...pipeline.map(lane => lane.count)),

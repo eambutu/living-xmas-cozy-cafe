@@ -25,7 +25,7 @@ function bars(c: CanvasRenderingContext2D, h: Health, small: boolean) {
   });
 }
 
-export function ribbon(c: CanvasRenderingContext2D, h: Health, samplePulls: boolean) {
+export function ribbon(c: CanvasRenderingContext2D, h: Health) {
   c.fillStyle = "#061428c0";
   c.fillRect(52, 140, 1624, 60);
   c.fillStyle = h.status === "Needs Attention" ? "#ffae9a" : h.status === "Healthy" ? mint : gold;
@@ -35,10 +35,10 @@ export function ribbon(c: CanvasRenderingContext2D, h: Health, samplePulls: bool
   c.fillText(h.rate + " merges/hr", 455, 183, 345);
   c.fillText("CI pass " + h.ci, 862, 183, 255);
   c.fillText("Queue " + h.queue, 1180, 183, 265);
-  if (!samplePulls) bars(c, h, true);
+  if (h.hasMergeData) bars(c, h, true);
 }
 
-export function dashboard(c: CanvasRenderingContext2D, h: Health, samplePulls: boolean) {
+export function dashboard(c: CanvasRenderingContext2D, h: Health) {
   c.fillStyle = "#102443";
   c.fillRect(52, 220, 470, 242);
   c.fillRect(544, 220, 516, 355);
@@ -49,8 +49,8 @@ export function dashboard(c: CanvasRenderingContext2D, h: Health, samplePulls: b
   c.fillText(h.pipelineTitle, 564, 262);
   c.fillText("Factory optimizations", 1102, 262);
   c.font = "bold 28px monospace";
-  if (samplePulls) {
-    c.fillText("No live PRs", 72, 360);
+  if (!h.hasMergeData) {
+    c.fillText("No merge history", 72, 360);
   } else {
     bars(c, h, false);
     c.fillStyle = blue;
