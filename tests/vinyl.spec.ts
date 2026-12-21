@@ -303,6 +303,10 @@ test("skipping clears a YouTube error but respects a guest's dismissal", async (
   await player.getByRole("button", { name: "YouTube Jukebox" }).click();
   await expect(retry).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
+  await player.getByRole("button", { name: "Keep music muted" }).click();
+  await expect(page.getByRole("button", { name: "Unmute record player" })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:vinyl:v1")!).muted)).toBe(true);
 });
 
 test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
