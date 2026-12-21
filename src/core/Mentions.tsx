@@ -26,8 +26,14 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
 }
 
 export function triageDraft(value: string) {
-  const text = value.replace(/\p{Cf}/gu, "").trim();
-  return /^\/triage(?:\s|$)/i.test(text) ? text.slice(7).trim() : undefined;
+  // Formatting can appear inside a pasted command or be its only separator.
+  let text = value.replace(/^[\s\p{Cf}]+/u, "");
+  for (const letter of "/triage") {
+    text = text.replace(/^\p{Cf}+/u, "");
+    if (text[0]?.toLowerCase() !== letter) return;
+    text = text.slice(1);
+  }
+  if (!text || /^[\s\p{Cf}]/u.test(text)) return text.replace(/^[\s\p{Cf}]+/u, "").trimEnd();
 }
 
 export function ChatField({ field, value, onChange, onFocus }: {

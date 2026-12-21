@@ -237,7 +237,7 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await expect(chat).toHaveValue(full);
   await send("hello");
   await expect.poll(() => broadcasts.length).toBe(1);
-  for (const text of ["/triage", "/triage short", "/triage " + "a".repeat(281)]) {
+  for (const text of ["/triage", "/triage short", "/triage\ufeffshort", "/triage " + "a".repeat(281)]) {
     await send(text);
     await expect(dialog.getByRole("alert")).toContainText("12–280");
     await expect(button("Review idea")).toBeDisabled();
