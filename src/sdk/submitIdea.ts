@@ -2,10 +2,12 @@
 
 import { useSyncExternalStore } from "react";
 import { clearCachedGitHubSession, trackGitHubAuthRequest } from "./githubAuth";
-import type { Idea, Receipt } from "./intake";
+import { publicHandle, type Idea, type Receipt } from "./intake";
 
 const bookmarkKey = "cozy-cafe:submitted-issues:v1";
+export const GITHUB_HANDLE_KEY = "cozy-cafe:github-handle:v1";
 const listeners = new Set<() => void>();
+const handleListeners = new Set<() => void>();
 
 function readBookmarks() {
   try {
@@ -44,6 +46,43 @@ export function getSubmittedIssues() {
   return issueNumbers(readBookmarks());
 }
 
+function readGithubHandleRaw(): string {
+  try {
+    const raw = (localStorage.getItem(GITHUB_HANDLE_KEY) ?? "").trim();
+    return raw && publicHandle.test(raw) ? raw : "";
+  } catch {
+    return "";
+  }
+}
+
+function subscribeHandle(notify: () => void) {
+  handleListeners.add(notify);
+  window.addEventListener("storage", notify);
+  return () => {
+    handleListeners.delete(notify);
+    window.removeEventListener("storage", notify);
+  };
+}
+
+export function useGithubHandle(): string {
+  return useSyncExternalStore(subscribeHandle, readGithubHandleRaw, () => "");
+}
+
+export function getGithubHandle(): string {
+  return readGithubHandleRaw();
+}
+
+export function saveGithubHandle(handle: string) {
+  const clean = handle.trim();
+  if (!clean || !publicHandle.test(clean)) return;
+  try {
+    localStorage.setItem(GITHUB_HANDLE_KEY, clean);
+  } catch {
+    return;
+  }
+  handleListeners.forEach(notify => notify());
+}
+
 async function bookmark(number: number) {
   if (!Number.isSafeInteger(number) || number <= 0) return;
   function save() {
@@ -75,6 +114,9 @@ export async function submitIdea(idea: Idea): Promise<Receipt> {
   }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
-  if (result.mode === "created") await bookmark(result.number);
+  if (result.mode === "created") {
+    await bookmark(result.number);
+    if (idea.handle) saveGithubHandle(idea.handle);
+  }
   return result;
 }

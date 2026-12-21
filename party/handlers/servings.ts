@@ -1,8 +1,15 @@
 import { atWorkstation, baristaOnDuty, changeBarista, type BaristaClaim } from "../barista";
 import type { RoomConnection, RoomContext, RoomFeatureHandler } from "../dispatch";
+import {
+  fetchSlugDisabled,
+  hasRemoteKillSwitch,
+  killSwitchTtlMs,
+  parseDisabledSlugs,
+} from "../kill-switch";
 import type { PlayerState } from "../protocol/presence";
 import type { Order } from "../protocol/servings";
 import {
+  COUNTER_CLOSED_KEY,
   beginHandoff,
   handoffSlot,
   initialSettings,
@@ -22,6 +29,7 @@ const MAX_DEPARTED = 64;
 interface Inventory {
   settings: ReturnType<typeof initialSettings>;
   departed: Map<string, { item: string; portionsLeft?: number }>;
+  counterClosed?: boolean;
 }
 
 function fewest(a?: number, b?: number) {
@@ -34,6 +42,8 @@ export interface ServingsHandler extends RoomFeatureHandler {
   setSettings: (ctx: RoomContext, next: ReturnType<typeof initialSettings>, persist?: boolean) => void;
   baristaId: (players: Map<string, PlayerState>) => string | undefined;
   isBarista: (id: string) => boolean;
+  isCounterClosed: () => boolean;
+  syncCounterClosed: (ctx: RoomContext, force?: boolean) => Promise<boolean>;
   hold: (player: PlayerState, item: string | null, portionsLeft?: number) => void;
   setOrder: (ctx: RoomContext, player: PlayerState, order: Order | null) => void;
   onPlayerMoved: (ctx: RoomContext, player: PlayerState) => void;
@@ -51,6 +61,11 @@ export interface ServingsHandler extends RoomFeatureHandler {
 export function createServingsHandler(): ServingsHandler {
   let settings = initialSettings();
   let barista: string | null = null;
+  let counterClosed = false;
+  let lastKillSwitchCheckAt = 0;
+  let killSwitchWindowStart = 0;
+  let killSwitchWindowCount = 0;
+  let killSwitchRefresh: Promise<boolean> | null = null;
   const prep = new Map<string, number>();
   // Recipes a guest brought from another room or an earlier page. They can
   // still be finished, but never set down into this room's shared pool.
@@ -60,7 +75,64 @@ export function createServingsHandler(): ServingsHandler {
 
   function saveInventory(ctx: RoomContext) {
     if (ctx.roomName !== "tavern") return;
-    return ctx.storage.put("inventory", { settings, departed });
+    return ctx.storage.put("inventory", { settings, departed, counterClosed });
+  }
+
+  function sendCounterClosed(ctx: RoomContext, senderId: string, conn?: RoomConnection) {
+    const msg = {
+      type: "ns_state_updated" as const,
+      namespace: sharedCounter,
+      key: COUNTER_CLOSED_KEY,
+      value: counterClosed,
+      senderId,
+    };
+    if (conn) ctx.send(conn, msg);
+    else ctx.broadcast(msg);
+  }
+
+  function setCounterClosed(ctx: RoomContext, next: boolean, broadcast = true) {
+    if (next === counterClosed) return;
+    counterClosed = next;
+    void saveInventory(ctx);
+    if (broadcast) sendCounterClosed(ctx, "server");
+  }
+
+  async function syncCounterClosed(ctx: RoomContext, force = false): Promise<boolean> {
+    if (ctx.roomName !== "tavern") return false;
+    const env = ctx.killSwitch;
+    if (parseDisabledSlugs(env?.DISABLED_CONTENT_SLUGS).has(sharedCounter)) {
+      setCounterClosed(ctx, true);
+      return true;
+    }
+    if (!hasRemoteKillSwitch(env)) {
+      setCounterClosed(ctx, false);
+      return false;
+    }
+    const ttl = killSwitchTtlMs(env);
+    if (!force && lastKillSwitchCheckAt > 0 && Date.now() - lastKillSwitchCheckAt < ttl) {
+      return counterClosed;
+    }
+    if (!killSwitchRefresh) {
+      const now = Date.now();
+      if (now - killSwitchWindowStart >= 60_000) {
+        killSwitchWindowStart = now;
+        killSwitchWindowCount = 0;
+      }
+      if (killSwitchWindowCount >= 20) {
+        return true;
+      }
+      killSwitchWindowCount += 1;
+      killSwitchRefresh = fetchSlugDisabled(sharedCounter, env)
+        .then((next) => {
+          lastKillSwitchCheckAt = Date.now();
+          setCounterClosed(ctx, next);
+          return counterClosed;
+        })
+        .finally(() => {
+          killSwitchRefresh = null;
+        });
+    }
+    return killSwitchRefresh;
   }
 
   function baristaId(players: Map<string, PlayerState>) {
@@ -143,6 +215,8 @@ export function createServingsHandler(): ServingsHandler {
     },
     baristaId,
     isBarista: (id) => barista === id,
+    isCounterClosed: () => counterClosed,
+    syncCounterClosed,
     hold,
     setOrder,
     onPlayerMoved(ctx, player) {
@@ -198,7 +272,18 @@ export function createServingsHandler(): ServingsHandler {
       return {
         namespace: sharedCounter,
         beforeRateLimit(ctx, sender, msg) {
-          if (ctx.roomName !== "tavern" || msg.key !== BARISTA_KEY) return "continue";
+          if (msg.key === COUNTER_CLOSED_KEY) {
+            if (
+              ctx.roomName === "tavern" &&
+              ctx.players.has(sender.id) &&
+              ctx.checkEventRateLimit(sender.id)
+            ) {
+              sendCounterClosed(ctx, "server", sender);
+            }
+            return "handled";
+          }
+          if (ctx.roomName !== "tavern") return "continue";
+          if (msg.key !== BARISTA_KEY) return "continue";
           // Treat the write as a claim or release. Refusals restore the
           // sender's optimistic copy.
           if (!ctx.players.has(sender.id)) return "handled";
@@ -215,13 +300,25 @@ export function createServingsHandler(): ServingsHandler {
         if (inventory) {
           settings = inventory.settings;
           departed = inventory.departed;
+          counterClosed = Boolean(inventory.counterClosed);
         }
-        // Older rooms persisted the barista claim. The room now owns it.
+        // Older rooms persisted server-owned counter keys. The room now owns them.
         const counter = ctx.roomState.get(sharedCounter);
-        if (counter && Object.hasOwn(counter, BARISTA_KEY)) {
-          delete counter[BARISTA_KEY];
+        if (counter) {
+          for (const ownedKey of [BARISTA_KEY, COUNTER_CLOSED_KEY]) {
+            if (Object.hasOwn(counter, ownedKey)) {
+              delete counter[ownedKey];
+              await persistRoomStateKey(ctx.storage, sharedCounter, ownedKey, undefined);
+            }
+          }
           if (Object.keys(counter).length === 0) ctx.roomState.delete(sharedCounter);
-          await persistRoomStateKey(ctx.storage, sharedCounter, BARISTA_KEY, undefined);
+        }
+        if (parseDisabledSlugs(ctx.killSwitch?.DISABLED_CONTENT_SLUGS).has(sharedCounter)) {
+          setCounterClosed(ctx, true, false);
+        } else if (!hasRemoteKillSwitch(ctx.killSwitch)) {
+          setCounterClosed(ctx, false, false);
+        } else {
+          void syncCounterClosed(ctx, true).catch(() => {});
         }
       }
     },
@@ -240,7 +337,9 @@ export function createServingsHandler(): ServingsHandler {
         welcome.roomState[sharedCounter] = {
           ...welcome.roomState[sharedCounter],
           [BARISTA_KEY]: baristaClaim(ctx.players),
+          [COUNTER_CLOSED_KEY]: counterClosed,
         };
+        void syncCounterClosed(ctx);
       }
     },
     onClose(ctx, connId) {

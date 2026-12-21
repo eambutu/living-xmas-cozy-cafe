@@ -55,7 +55,7 @@ pnpm screenshot:content --changed   # Capture PNGs of your new rooms/interactabl
 
 ### 4. Open a Pull Request
 
-Every PR—including maintainer and core PRs—must link an open `roadmap` issue with `Closes #N` (or `Part of #N` for a slice of a larger issue); only bot dependency PRs are exempt and CI enforces this. Before writing code, either move an existing `roadmap` issue from `status:queued` to `status:in-progress`, or open a new one with a title, a one-paragraph goal, and labels `roadmap` + one `area:*` + `status:in-progress`.
+Every PR—including maintainer and core PRs—must link an open `roadmap` issue with `Closes #N` (or `Part of #N` for a slice of a larger issue); only bot dependency PRs are exempt and CI enforces this. The intended issue lifecycle is `status:triage` → `status:ready` → `status:in-progress`: wait for Tavern Factory triage to move a new `roadmap` issue (`roadmap` + one `area:*` + `status:triage`) to `status:ready`, and only start implementation once approved (`status:in-progress`). GitHub `status:*` labels (including automated `status:in-progress` sync when a PR links an issue) are only a public projection of factory state and do not bypass triage or open holds—see [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md#issue-triage-holds--factory-state).
 
 Describe what your room or interactable adds, where it appears, and how to try it. Once CI Guardrails pass, Devin Review approves (or a maintainer approves), and the PR is merged to `main`, Vercel auto-deploys your creation live.
 

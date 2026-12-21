@@ -660,7 +660,7 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
     }
   }
   await Promise.all(Array.from({ length: 4 }, prFilesWorker));
-  return { report: health({ now, runs: [...byId.values()], pulls, hotspotConfig: cfg }), next };
+  return { report: health({ now, runs: [...byId.values()], pulls, hotspotConfig: cfg }), next, pulls };
 }
 
 function mentionsFile(text, file) {
@@ -881,6 +881,132 @@ function hotspotConfigFromEnv() {
   };
 }
 
+export const DEFAULT_ORPHAN_IN_PROGRESS_HOURS = 2;
+
+const TRUSTED_PR_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+function isTrustedPr(pr, repo, { allowTriagedFork = false } = {}) {
+  const sameRepo = (repo || "").toLowerCase();
+  if (TRUSTED_PR_ASSOCIATIONS.has(pr?.author_association || "")) return true;
+  if (sameRepo && (pr?.head?.repo?.full_name || "").toLowerCase() === sameRepo) return true;
+  if (allowTriagedFork) {
+    const labels = (pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name || "").toLowerCase());
+    if (labels.some((l) => l === "roadmap" || l.startsWith("area:"))) return true;
+  }
+  return false;
+}
+
+function stripNonProse(text) {
+  return (text || "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/`[^`\n]*`/g, "");
+}
+
+function extractRepoIssueRefs(text, repo, re, { includeUrls = false } = {}) {
+  const clean = stripNonProse(text);
+  const sameRepo = (repo || "").toLowerCase();
+  const refs = new Set();
+  for (const match of clean.matchAll(re)) {
+    const targetRepo = match[1];
+    if (targetRepo && sameRepo && targetRepo.toLowerCase() !== sameRepo) continue;
+    const num = Number(match[2]);
+    if (Number.isSafeInteger(num) && num > 0) refs.add(num);
+  }
+  if (includeUrls && sameRepo) {
+    const urlRe = new RegExp(`https?:\\/\\/github\\.com\\/${escapeRegExp(sameRepo)}\\/issues\\/(\\d+)\\b`, "gi");
+    for (const match of clean.matchAll(urlRe)) {
+      const num = Number(match[1]);
+      if (Number.isSafeInteger(num) && num > 0) refs.add(num);
+    }
+  }
+  return refs;
+}
+
+export async function sweepIssues(
+  api,
+  repo,
+  pulls = [],
+  now = Date.now(),
+  { staleHours = DEFAULT_ORPHAN_IN_PROGRESS_HOURS } = {},
+) {
+  const openIssues = (await list(api, "issues?state=open")).filter((i) => !i.pull_request);
+  const openIssueNumbers = new Set(openIssues.map((i) => i.number));
+
+  const closeRe = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\s*:?\s*(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+  const anyRefRe = /(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+  const dependsRe = /\bdepends\s+on\s+(?:([a-z0-9_.-]+\/[a-z0-9_.-]+))?#(\d+)\b/gi;
+
+  const mergedByIssue = new Map();
+  const openPrIssueRefs = new Set();
+  for (const pr of pulls) {
+    if (!pr || !Number.isSafeInteger(pr.number)) continue;
+    if (pr.state === "open") {
+      if (!isTrustedPr(pr, repo, { allowTriagedFork: true })) continue;
+      for (const n of extractRepoIssueRefs(`${pr.title || ""}\n${pr.body || ""}`, repo, anyRefRe, { includeUrls: true })) {
+        if (n !== pr.number) openPrIssueRefs.add(n);
+      }
+      continue;
+    }
+    if (pr.merged_at && (!pr.base?.ref || pr.base.ref === "main") && isTrustedPr(pr, repo)) {
+      const mergedMs = Date.parse(pr.merged_at);
+      for (const n of extractRepoIssueRefs(pr.body, repo, closeRe)) {
+        if (n === pr.number) continue;
+        const prev = mergedByIssue.get(n);
+        if (!prev || (Number.isFinite(mergedMs) && mergedMs > prev.mergedMs)) {
+          mergedByIssue.set(n, { number: pr.number, mergedMs });
+        }
+      }
+    }
+  }
+
+  const staleMs = Math.max(1, staleHours) * 3600000;
+  const closed = [];
+  const requeued = [];
+
+  for (const issue of openIssues) {
+    if (!hasIssueLabel(issue, "roadmap") || hasIssueLabel(issue, label)) continue;
+
+    const mergedPr = mergedByIssue.get(issue.number);
+    const updatedMs = Date.parse(issue.updated_at || issue.created_at);
+    if (
+      mergedPr &&
+      !openPrIssueRefs.has(issue.number) &&
+      (!Number.isFinite(mergedPr.mergedMs) || !Number.isFinite(updatedMs) || updatedMs <= mergedPr.mergedMs)
+    ) {
+      await api(`issues/${issue.number}/comments`, "POST", {
+        body: `Closing automatically — resolved by merged PR #${mergedPr.number}.`,
+      });
+      await api(`issues/${issue.number}`, "PATCH", { state: "closed", state_reason: "completed" });
+      closed.push({ issue: issue.number, pr: mergedPr.number });
+      continue;
+    }
+
+    if (!hasIssueLabel(issue, "status:in-progress")) continue;
+    if (openPrIssueRefs.has(issue.number)) continue;
+
+    const deps = extractRepoIssueRefs(issue.body, repo, dependsRe);
+    if ([...deps].some((d) => d !== issue.number && openIssueNumbers.has(d))) continue;
+
+    if (!Number.isFinite(updatedMs) || now - updatedMs < staleMs) continue;
+
+    try {
+      await api(`issues/${issue.number}/labels/${encodeURIComponent("status:in-progress")}`, "DELETE");
+    } catch (err) {
+      if (!String(err?.message || "").includes("404")) throw err;
+    }
+    if (!hasIssueLabel(issue, "status:ready")) {
+      await api(`issues/${issue.number}/labels`, "POST", { labels: ["status:ready"] });
+    }
+    await api(`issues/${issue.number}/comments`, "POST", {
+      body: `Returning to \`status:ready\` — marked \`status:in-progress\` with no open PR for over ${Math.max(1, staleHours)}h.`,
+    });
+    requeued.push(issue.number);
+  }
+
+  return { closed, requeued };
+}
+
 async function main() {
   const dry = process.argv.includes("--dry-run");
   const repo = process.env.GITHUB_REPOSITORY || "eambutu/living-xmas-cozy-cafe";
@@ -889,9 +1015,18 @@ async function main() {
   const api = github(repo, token);
   const file = process.env.FACTORY_CACHE;
   const cache = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const { report, next } = await collect(api, Date.now(), cache, token ? 420 : 0, hotspotConfigFromEnv());
+  const now = Date.now();
+  const { report, next, pulls } = await collect(api, now, cache, token ? 420 : 0, hotspotConfigFromEnv());
   if (dry) return console.log(render(report));
   if (file) writeFileSync(file, JSON.stringify(next));
   await publish(api, repo, report);
+  const staleHours = Number.parseFloat(process.env.ISSUE_SWEEP_STALE_HOURS || "");
+  await sweepIssues(
+    api,
+    repo,
+    pulls,
+    now,
+    Number.isFinite(staleHours) && staleHours > 0 ? { staleHours } : undefined,
+  );
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

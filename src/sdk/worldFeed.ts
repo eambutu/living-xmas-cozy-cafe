@@ -2,6 +2,17 @@ export const repository = "eambutu/living-xmas-cozy-cafe";
 export const repoUrl = "https://github.com/" + repository;
 export const areas = ["AI Triage", "Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Factory", "Other"] as const;
 
+export interface RegressionAlert {
+  headSha: string;
+  affectedPrs: number[];
+  affectedIssues: number[];
+  affectedContributors: string[];
+  files: string[];
+  summary: string;
+  updatedAt: string;
+  url?: string;
+}
+
 export interface Change {
   number: number;
   title: string;
@@ -16,6 +27,7 @@ export interface Change {
   draft?: boolean;
   checks?: "pending" | "running" | "failed" | "passed" | "cancelled" | "stale" | "not-found" | "merge-unconfirmed" | "unknown";
   conflicts?: boolean;
+  regressionAlert?: RegressionAlert;
 }
 
 export interface AttentionQuestion {

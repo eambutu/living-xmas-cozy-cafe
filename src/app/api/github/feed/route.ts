@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseTrustedQuestion, pullChecks } from "./parse";
+import { needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -141,9 +141,35 @@ async function pullWindow(token: string | null) {
   // Keep the public quota for the two lists, including on token failures.
   if (authenticated) {
     const runsPromise = read("actions/workflows/ci-guardrails.yml/runs?event=pull_request&per_page=50");
+    const commentTargets: { item: (typeof active)[number]["item"]; headSha: string; count: number; labeled: boolean }[] = [];
     await Promise.all(active.map(async ({ item, row }, index) => {
       const detail = index < 12 ? await read("pulls/" + item.number) : null;
       Object.assign(item, pullChecks(row, await runsPromise, detail, rows));
+      if (index < 12 && detail && typeof detail === "object" && "comments" in detail && row && typeof row === "object") {
+        const count = (detail as { comments?: unknown }).comments;
+        const head = (row as { head?: unknown }).head;
+        const headSha = head && typeof head === "object" && "sha" in head && typeof (head as { sha?: unknown }).sha === "string"
+          ? (head as { sha: string }).sha
+          : "";
+        if (typeof count === "number" && Number.isSafeInteger(count) && count > 0 && headSha) {
+          commentTargets.push({
+            item,
+            headSha,
+            count,
+            labeled: item.labels.some(label => regressionCheckLabel.test(label)),
+          });
+        }
+      }
+    }));
+    const regressionCandidates = [
+      ...commentTargets.filter(target => target.labeled),
+      ...commentTargets.filter(target => !target.labeled),
+    ].slice(0, 8);
+    await Promise.all(regressionCandidates.map(async ({ item, headSha, count }) => {
+      const lastPage = Math.max(1, Math.ceil(count / 100));
+      const comments = await read(`issues/${item.number}/comments?per_page=100&page=${lastPage}`);
+      const alert = parseRegressionAlert(comments, headSha);
+      if (alert) item.regressionAlert = alert;
     }));
     recentCi = parseRecentCi(await runsPromise);
   }

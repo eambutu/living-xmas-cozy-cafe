@@ -31,6 +31,9 @@ export const traySlots = ["tray", "tray-left", "tray-right"];
 
 // Only this counter participates in the room server's shared dish inventory.
 export const sharedCounter = "bar-counter";
+export const COUNTER_CLOSED_KEY = "closed";
+export const COUNTER_CLOSED_CODE = "COUNTER_CLOSED";
+export const COUNTER_CLOSED_MESSAGE = "The bar counter is closed right now.";
 
 // Keep abandoned servings on the tray in arrival order. Refill its front
 // three places from the same bounded room inventory as guests collect them.
@@ -96,7 +99,12 @@ export function readyOrder(order?: Order | null) {
 // Returns undefined when the request is refused. Only the server advances
 // the shared counter's tickets past preparing; the barista starts queued
 // ones, and guests start their own only while nobody is on duty.
-export function requestOrder(player: PlayerState, requested: Order | null, barista?: string): Order | null | undefined {
+export function requestOrder(
+  player: PlayerState,
+  requested: Order | null,
+  barista?: string,
+  options?: { counterClosed?: boolean },
+): Order | null | undefined {
   const current = player.order ?? null;
   if (!requested) {
     if (!current || (current.source === sharedCounter && current.phase === "preparing")) return;
@@ -111,6 +119,7 @@ export function requestOrder(player: PlayerState, requested: Order | null, baris
       current.phase === "queued" && requested.phase === "preparing" && (!barista || barista === player.id);
     return start ? { ...current, phase: "preparing" } : undefined;
   }
+  if (options?.counterClosed) return;
   if (player.heldItem || !menu.has(requested.item)) return;
   const queued = !requested.direct && !!barista && barista !== player.id;
   return { ...requested, phase: queued ? "queued" : "preparing" };

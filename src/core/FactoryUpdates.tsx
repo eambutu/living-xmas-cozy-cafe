@@ -5,9 +5,10 @@ import { MenuRule } from "@/sdk/Menu";
 import {
   cleanIdeaTitle,
   detectFactoryNotifications,
-  isIssueViewed,
+  isNotificationViewed,
   useFactoryNotifications,
   type FactoryNotification,
+  type RegressionFactoryNotification,
 } from "@/sdk/factoryNotifications";
 import { repoUrl, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { useDirectoryStore } from "./features/directory/DirectoryProvider";
@@ -18,16 +19,17 @@ import { useHudUi } from "./hud/HudUiContext";
 
 // Only an explicit request for information needs the guest, not a blocked build or a failed check.
 export function ideaUpdates(feed: WorldFeed, saved: number[]) {
-  return detectFactoryNotifications(feed, saved).map(item => item.issue);
+  return detectFactoryNotifications(feed, saved)
+    .filter((item): item is Extract<FactoryNotification, { issue: RoadmapItem }> => item.kind !== "pr_regression")
+    .map(item => item.issue);
 }
 
 export function useFactoryUpdates() {
-  const { updates, seen, markSeen, unreadCount } = useFactoryNotifications();
-  return { updates, seen, markSeen, unreadCount };
+  const { notifications, updates, seen, markSeen, markNotificationSeen, unreadCount } = useFactoryNotifications();
+  return { notifications, updates, seen, markSeen, markNotificationSeen, unreadCount };
 }
 
-function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: RoadmapItem) => void }) {
-  const shipped = issue.status === "Shipped";
+function useMenuRowVisible<T>(item: T, onView?: (item: T) => void) {
   const link = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
@@ -41,7 +43,7 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
       if (document.hidden || !entry.isIntersecting) return;
       const { intersectionRect: visible, boundingClientRect: row } = entry;
       const top = Math.max(visible.top, header?.getBoundingClientRect().bottom ?? 0);
-      if (row.height && (visible.bottom - top) * visible.width >= row.height * row.width / 2) onView(issue);
+      if (row.height && (visible.bottom - top) * visible.width >= row.height * row.width / 2) onView(item);
     }, { threshold: 0.5 });
 
     // Scrolling behind the sticky masthead need not change the intersection ratio.
@@ -61,7 +63,14 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
       document.removeEventListener("scroll", watch, true);
       document.removeEventListener("visibilitychange", watch);
     };
-  }, [issue, onView]);
+  }, [item, onView]);
+
+  return link;
+}
+
+function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: RoadmapItem) => void }) {
+  const shipped = issue.status === "Shipped";
+  const link = useMenuRowVisible(issue, onView);
 
   return (
     <a
@@ -91,25 +100,78 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
   );
 }
 
-export function FactoryUpdates({ updates: all, seen, markSeen }: ReturnType<typeof useFactoryUpdates>) {
+function RegressionUpdateLink({
+  notification,
+  onView,
+}: {
+  notification: RegressionFactoryNotification;
+  onView?: (notification: FactoryNotification) => void;
+}) {
+  const link = useMenuRowVisible(notification, onView);
+  const { pull, regressionAlert } = notification;
+
+  return (
+    <a
+      ref={link}
+      onClick={() => onView?.(notification)}
+      onFocus={() => onView?.(notification)}
+      href={repoUrl + "/pull/" + pull.number + "#new_comment_field"}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="menu-row justify-between hover:bg-[#bd8d361c]"
+    >
+      <span className="min-w-0">
+        <span className="font-bold text-[var(--berry)]">Possible regression</span>
+        <span className="menu-note ml-2">PR #{pull.number}</span>
+        <span className="line-clamp-2">{pull.title}</span>
+        <span className="menu-note mt-0.5 line-clamp-2 block">{regressionAlert.summary}</span>
+      </span>
+      <span aria-hidden="true" className="text-lg text-[var(--cocoa)]">↗</span>
+      <span className="sr-only">Comment on GitHub pull request in a new tab</span>
+    </a>
+  );
+}
+
+export function FactoryUpdates({
+  notifications: all,
+  seen,
+  markSeen,
+  markNotificationSeen,
+}: ReturnType<typeof useFactoryUpdates>) {
   // Keep links in place until the menu closes, including the one being read.
   const [seenOnOpen] = useState(seen);
-  const updates = all.filter(issue => !isIssueViewed(seenOnOpen, issue));
-  if (!updates.length) return null;
-  const updateLink = (issue: RoadmapItem) => (
-    <UpdateLink key={issue.number} issue={issue} onView={isIssueViewed(seen, issue) ? undefined : markSeen} />
-  );
+  const pending = all.filter(item => !isNotificationViewed(seenOnOpen, item));
+  if (!pending.length) return null;
+  const renderRow = (item: FactoryNotification) => {
+    const viewed = isNotificationViewed(seen, item);
+    if (item.kind === "pr_regression") {
+      return (
+        <RegressionUpdateLink
+          key={item.transitionKey}
+          notification={item}
+          onView={viewed ? undefined : markNotificationSeen}
+        />
+      );
+    }
+    return (
+      <UpdateLink
+        key={item.transitionKey}
+        issue={item.issue}
+        onView={viewed ? undefined : markSeen}
+      />
+    );
+  };
   return (
     <section aria-label="Factory updates" className="mb-2 border-b border-[var(--hairline)] pb-1">
       <MenuRule>Factory updates</MenuRule>
-      <p className="menu-note">Ideas saved in this browser · Opens GitHub</p>
-      {updates.slice(0, 2).map(updateLink)}
-      {updates.length > 2 && (
+      <p className="menu-note">Ideas & contributions in this browser · Opens GitHub</p>
+      {pending.slice(0, 2).map(renderRow)}
+      {pending.length > 2 && (
         <details>
           <summary className="cursor-pointer py-3 font-semibold text-[var(--pine)]">
-            {updates.length - 2} more
+            {pending.length - 2} more
           </summary>
-          {updates.slice(2).map(updateLink)}
+          {pending.slice(2).map(renderRow)}
         </details>
       )}
     </section>
@@ -138,21 +200,92 @@ export function FactoryToastBanner() {
 
   if (!visible || !current) return null;
 
-  const { issue, kind, mergedPull } = current;
-  const shipped = kind === "completed";
-  const githubHref = shipped
-    ? (mergedPull?.url ?? repoUrl + "/issues/" + issue.number)
-    : repoUrl + "/issues/" + issue.number + "#new_comment_field";
-
-  const openMyTasks = () => {
+  const openFactory = (section?: string) => {
     void acknowledgeNotification(current);
     if (!worldFeed?.Overlay) return;
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
     setParticipantsOpen(false);
     bumpOverlayGeneration();
-    setActiveInteractableSlug(worldFeed.slug, "mine");
+    setActiveInteractableSlug(worldFeed.slug, section);
   };
+
+  if (current.kind === "pr_regression") {
+    const { pull, regressionAlert } = current;
+    const commentHref = repoUrl + "/pull/" + pull.number + "#new_comment_field";
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="factory-toast"
+        data-notification-kind="pr_regression"
+        className="pointer-events-auto row-start-2 z-10 mt-2 flex max-w-[min(360px,calc(100vw-1.5rem))] items-start gap-2.5 justify-self-center rounded-2xl border border-[#e5bd79] bg-[#fff6e4]/95 px-3.5 py-2.5 text-xs text-[#452d21] shadow-lg backdrop-blur sm:justify-self-end"
+      >
+        <span aria-hidden="true" className="mt-1 size-2 shrink-0 rounded-full bg-[#912f27]" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="font-serif text-[13px] leading-snug font-bold text-[#452d21]">
+              PR #{pull.number} may regress your work
+            </p>
+            {pendingToasts.length > 1 && (
+              <span className="shrink-0 font-mono text-[11px] text-[#755d4d]">
+                1/{pendingToasts.length}
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-[#5c4333]">
+            {regressionAlert.summary}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <a
+              href={commentHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => void acknowledgeNotification(current)}
+              className="rounded-full bg-[#325545] px-2.5 py-1 text-xs font-medium text-[#fff4d9] transition hover:bg-[#416b55]"
+            >
+              Comment on PR #{pull.number} ↗
+            </a>
+            {worldFeed?.Overlay && (
+              <button
+                type="button"
+                onClick={() => openFactory(undefined)}
+                className="cursor-pointer rounded-full border border-[#d4b078] bg-[#fffaf0] px-2.5 py-1 text-xs font-medium text-[#325545] transition hover:bg-[#f6e8cc]"
+              >
+                Open Factory
+              </button>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void dismissToast(current)}
+          aria-label="Dismiss factory notification"
+          title="Dismiss"
+          className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-[#755d4d] transition hover:bg-[#ebdcc4] hover:text-[#452d21]"
+        >
+          <svg
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          >
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+    );
+  }
+
+  const { issue, kind, mergedPull } = current;
+  const shipped = kind === "completed";
+  const githubHref = shipped
+    ? (mergedPull?.url ?? repoUrl + "/issues/" + issue.number)
+    : repoUrl + "/issues/" + issue.number + "#new_comment_field";
 
   return (
     <div
@@ -195,7 +328,7 @@ export function FactoryToastBanner() {
               {worldFeed?.Overlay && (
                 <button
                   type="button"
-                  onClick={openMyTasks}
+                  onClick={() => openFactory("mine")}
                   className="cursor-pointer rounded-full bg-[#325545] px-2.5 py-1 text-xs font-medium text-[#fff4d9] transition hover:bg-[#416b55]"
                 >
                   Open My Tasks
@@ -225,7 +358,7 @@ export function FactoryToastBanner() {
               {worldFeed?.Overlay && (
                 <button
                   type="button"
-                  onClick={openMyTasks}
+                  onClick={() => openFactory("mine")}
                   className="cursor-pointer rounded-full border border-[#d4b078] bg-[#fffaf0] px-2.5 py-1 text-xs font-medium text-[#325545] transition hover:bg-[#f6e8cc]"
                 >
                   My Tasks

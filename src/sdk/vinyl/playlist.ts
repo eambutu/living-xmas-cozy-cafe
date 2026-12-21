@@ -2,6 +2,9 @@
 
 export const MAX_QUEUE_LENGTH = 20;
 export const MAX_TITLE_LENGTH = 64;
+export const MAX_ARTIST_LENGTH = 48;
+export const MAX_LICENSE_LENGTH = 48;
+export const MAX_ATTRIBUTION_LENGTH = 140;
 export const MAX_ADDED_BY_LENGTH = 32;
 /** Stay well below PartyKit's 8 KB room-state message limit even with multibyte UTF-8. */
 export const MAX_QUEUE_PAYLOAD_BYTES = 6 * 1024;
@@ -11,17 +14,7 @@ export function fitsQueuePayloadBudget(tracks: readonly QueueTrack[]): boolean {
   return bytes <= MAX_QUEUE_PAYLOAD_BYTES;
 }
 
-const YOUTUBE_VIDEO_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
-
-const ALLOWED_YOUTUBE_HOSTS = new Set([
-  "youtube.com",
-  "www.youtube.com",
-  "m.youtube.com",
-  "music.youtube.com",
-  "youtu.be",
-  "youtube-nocookie.com",
-  "www.youtube-nocookie.com",
-]);
+const AUDIO_PATH_REGEX = /^audio\/[a-z0-9/_-]+\.(mp3|ogg|m4a|wav)$/i;
 
 export interface VinylPalette {
   labelColor: string;
@@ -39,8 +32,14 @@ export const VINYL_PALETTES: readonly VinylPalette[] = [
 
 export interface QueueTrack {
   id: string;
-  videoId: string;
   title: string;
+  artist: string;
+  /** Relative asset path served from Cloudflare R2 / CDN or local /public. */
+  audioPath: string;
+  /** Exact track length in seconds for synchronized mid-track joins & continuous playlists. */
+  durationSec: number;
+  license: string;
+  attribution: string;
   addedBy: string;
   labelColor: string;
   sleeveColor: string;
@@ -50,125 +49,129 @@ export interface QueueTrack {
 export interface RecordPlaybackState {
   currentTrackId: string;
   isPlaying: boolean;
+  /** Server epoch ms when playback of currentTrackId started at 0s (adjusted for resume). */
+  startedAt: number | null;
+  /** Saved offset in seconds when paused. */
+  pausedAtSec: number;
   updatedBy: string | null;
+}
+
+export interface SyncedTrackPosition {
+  track: QueueTrack;
+  index: number;
+  positionSec: number;
 }
 
 export const DEFAULT_PLAYLIST: readonly QueueTrack[] = [
   {
     id: "curated-cafe-jazz",
-    videoId: "Dx5qFachd3A",
-    title: "Cozy Cafe Jazz Piano Radio",
+    title: "Cozy Cafe Jazz Piano",
+    artist: "Cozy Tavern House Ensemble",
+    audioPath: "audio/ambient/cafe-jazz-piano.mp3",
+    durationSec: 32,
+    license: "CC0 1.0",
+    attribution: "Original procedural recording for Cozy Tavern",
     addedBy: "House Crate",
     ...VINYL_PALETTES[0],
   },
   {
-    id: "curated-lofi-girl",
-    videoId: "S-4hwfyK-XQ",
-    title: "Lofi Girl — Winter Study Beats",
+    id: "curated-lofi-winter",
+    title: "Winter Study Lo-Fi",
+    artist: "Cozy Tavern House Ensemble",
+    audioPath: "audio/ambient/winter-lofi-beats.mp3",
+    durationSec: 32,
+    license: "CC0 1.0",
+    attribution: "Original procedural recording for Cozy Tavern",
     addedBy: "House Crate",
     ...VINYL_PALETTES[1],
   },
   {
     id: "curated-chillhop",
-    videoId: "5yx6BWlEVcY",
-    title: "Chillhop — Jazzy Lofi Beats",
+    title: "Fireside Chillhop Lounge",
+    artist: "Cozy Tavern House Ensemble",
+    audioPath: "audio/ambient/chillhop-hearth-lounge.mp3",
+    durationSec: 32,
+    license: "CC0 1.0",
+    attribution: "Original procedural recording for Cozy Tavern",
     addedBy: "House Crate",
     ...VINYL_PALETTES[2],
   },
   {
     id: "curated-hearth",
-    videoId: "L_LUpnjgPso",
-    title: "Crackling Winter Hearth Ambience",
+    title: "Crackling Winter Hearth",
+    artist: "Cozy Tavern House Ensemble",
+    audioPath: "audio/ambient/winter-hearth-ambience.mp3",
+    durationSec: 28,
+    license: "CC0 1.0",
+    attribution: "Original procedural recording for Cozy Tavern",
     addedBy: "House Crate",
     ...VINYL_PALETTES[3],
   },
 ];
+
+export const AMBIENT_CATALOG: readonly QueueTrack[] = DEFAULT_PLAYLIST;
 
 export const INITIAL_QUEUE_TRACKS: QueueTrack[] = [...DEFAULT_PLAYLIST];
 
 export const INITIAL_PLAYBACK_STATE: RecordPlaybackState = {
   currentTrackId: DEFAULT_PLAYLIST[0].id,
   isPlaying: false,
+  startedAt: null,
+  pausedAtSec: 0,
   updatedBy: null,
 };
 
-export function isValidYouTubeVideoId(value: unknown): value is string {
-  return typeof value === "string" && YOUTUBE_VIDEO_ID_REGEX.test(value);
+const CURATED_BY_ID = new Map<string, QueueTrack>(
+  DEFAULT_PLAYLIST.map((track) => [track.id, track]),
+);
+
+const CURATED_BY_PATH = new Map<string, QueueTrack>(
+  DEFAULT_PLAYLIST.map((track) => [track.audioPath, track]),
+);
+
+const LEGACY_TRACK_ID_MAP: Readonly<Record<string, string>> = {
+  "curated-lofi-girl": "curated-lofi-winter",
+};
+
+export function isValidAudioPath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    !value.includes("..") &&
+    AUDIO_PATH_REGEX.test(value)
+  );
 }
 
-/**
- * Strictly parses a YouTube URL (youtube.com/watch?v=..., youtu.be/...,
- * youtube.com/embed/..., youtube.com/shorts/..., youtube.com/live/...)
- * and returns its 11-character video ID, or null if invalid.
- */
-export function parseYouTubeVideoId(rawInput: string): string | null {
-  const trimmed = rawInput.trim();
-  if (!trimmed) return null;
-
-  let parsed: URL;
+export function resolveMusicCdnBaseUrl(raw?: string | null): string | null {
+  const candidate = (raw ?? process.env.NEXT_PUBLIC_MUSIC_CDN_URL ?? "").trim();
+  if (!candidate) return null;
   try {
-    parsed = new URL(trimmed);
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (parsed.search || parsed.hash) return null;
+    return parsed.toString().replace(/\/+$/, "");
   } catch {
     return null;
   }
-
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return null;
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (!ALLOWED_YOUTUBE_HOSTS.has(host)) {
-    return null;
-  }
-
-  let candidate: string | null = null;
-  const segments = parsed.pathname.split("/").filter(Boolean);
-
-  if (host === "youtu.be") {
-    candidate = segments[0] ?? null;
-  } else if (parsed.pathname === "/watch") {
-    candidate = parsed.searchParams.get("v");
-  } else if (
-    segments.length >= 2 &&
-    (segments[0] === "embed" ||
-      segments[0] === "shorts" ||
-      segments[0] === "live")
-  ) {
-    candidate = segments[1] ?? null;
-  }
-
-  return isValidYouTubeVideoId(candidate) ? candidate : null;
 }
 
-export function buildYouTubeEmbedUrl(
-  videoId: string,
-  autoplay: boolean,
+export function resolveTrackAudioUrl(
+  track: Pick<QueueTrack, "audioPath">,
+  cdnBaseUrl?: string | null,
 ): string | null {
-  if (!isValidYouTubeVideoId(videoId)) return null;
-  const params = autoplay
-    ? "rel=0&modestbranding=1&autoplay=1"
-    : "rel=0&modestbranding=1";
-  return `https://www.youtube-nocookie.com/embed/${videoId}?${params}`;
+  if (!isValidAudioPath(track.audioPath)) return null;
+  const base = resolveMusicCdnBaseUrl(cdnBaseUrl);
+  const cleanPath = track.audioPath.replace(/^\/+/, "");
+  return base ? `${base}/${cleanPath}` : `/${cleanPath}`;
 }
 
 export function pickPaletteForIndex(index: number): VinylPalette {
   return VINYL_PALETTES[Math.abs(index) % VINYL_PALETTES.length];
 }
 
-function isSafeHexColor(value: unknown): value is string {
-  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
-}
-
-const RETIRED_CURATED_VIDEOS: Readonly<
-  Record<string, { oldVideoId: string; videoId: string }>
-> = {
-  "curated-lofi-girl": { oldVideoId: "jfKfPfyJRdk", videoId: "S-4hwfyK-XQ" },
-};
-
 export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
   const rawTracks = Array.isArray(raw) ? raw : [];
   const validTracks: QueueTrack[] = [];
-  const seenVideoIds = new Set<string>();
+  const seenIds = new Set<string>();
 
   for (
     let i = 0;
@@ -178,45 +181,22 @@ export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
     const item = rawTracks[i];
     if (!item || typeof item !== "object") continue;
     const record = item as Record<string, unknown>;
-    if (!isValidYouTubeVideoId(record.videoId)) continue;
-
-    const fallbackPalette = pickPaletteForIndex(validTracks.length);
-    const title =
-      typeof record.title === "string" && record.title.trim().length > 0
-        ? record.title.trim().slice(0, MAX_TITLE_LENGTH)
-        : `YouTube Vinyl (${record.videoId})`;
-    const addedBy =
-      typeof record.addedBy === "string" && record.addedBy.trim().length > 0
-        ? record.addedBy.trim().slice(0, MAX_ADDED_BY_LENGTH)
-        : "Cafe Guest";
-    const id =
+    const rawId =
       typeof record.id === "string" && record.id.trim().length > 0
-        ? record.id.slice(0, 48)
-        : `yt-${record.videoId}-${i}`;
+        ? record.id.trim().slice(0, 48)
+        : "";
+    const mappedId = LEGACY_TRACK_ID_MAP[rawId] ?? rawId;
 
-    const retired = RETIRED_CURATED_VIDEOS[id];
-    const videoId =
-      retired && record.videoId === retired.oldVideoId
-        ? retired.videoId
-        : record.videoId;
-    if (seenVideoIds.has(videoId)) continue;
-    seenVideoIds.add(videoId);
-
-    validTracks.push({
-      id,
-      videoId,
-      title,
-      addedBy,
-      labelColor: isSafeHexColor(record.labelColor)
-        ? record.labelColor
-        : fallbackPalette.labelColor,
-      sleeveColor: isSafeHexColor(record.sleeveColor)
-        ? record.sleeveColor
-        : fallbackPalette.sleeveColor,
-      accentColor: isSafeHexColor(record.accentColor)
-        ? record.accentColor
-        : fallbackPalette.accentColor,
-    });
+    // Resolve strictly against the canonical house catalog so guest room-state
+    // writes can never spoof track titles, artist credits, licenses, or attribution.
+    const curated =
+      CURATED_BY_ID.get(mappedId) ??
+      (isValidAudioPath(record.audioPath)
+        ? CURATED_BY_PATH.get(record.audioPath)
+        : undefined);
+    if (!curated || seenIds.has(curated.id)) continue;
+    seenIds.add(curated.id);
+    validTracks.push({ ...curated });
   }
 
   return validTracks.length > 0 ? validTracks : [...DEFAULT_PLAYLIST];
@@ -233,16 +213,32 @@ export function sanitizePlaybackState(
   const candidate = raw as Record<string, unknown>;
   const rawTrackId =
     typeof candidate.currentTrackId === "string"
-      ? candidate.currentTrackId
+      ? (LEGACY_TRACK_ID_MAP[candidate.currentTrackId] ?? candidate.currentTrackId)
       : fallbackId;
   const currentTrackId = tracks.some((t) => t.id === rawTrackId)
     ? rawTrackId
     : fallbackId;
+  const isPlaying =
+    typeof candidate.isPlaying === "boolean" ? candidate.isPlaying : false;
+  const startedAt =
+    isPlaying &&
+    typeof candidate.startedAt === "number" &&
+    Number.isFinite(candidate.startedAt) &&
+    candidate.startedAt >= 0
+      ? candidate.startedAt
+      : null;
+  const pausedAtSec =
+    typeof candidate.pausedAtSec === "number" &&
+    Number.isFinite(candidate.pausedAtSec) &&
+    candidate.pausedAtSec >= 0
+      ? Math.min(candidate.pausedAtSec, 86400)
+      : 0;
 
   return {
     currentTrackId,
-    isPlaying:
-      typeof candidate.isPlaying === "boolean" ? candidate.isPlaying : false,
+    isPlaying,
+    startedAt,
+    pausedAtSec,
     updatedBy:
       typeof candidate.updatedBy === "string"
         ? candidate.updatedBy.slice(0, MAX_ADDED_BY_LENGTH)
@@ -251,10 +247,62 @@ export function sanitizePlaybackState(
 }
 
 export function resolveCurrentTrack(
-  tracks: QueueTrack[],
+  tracks: readonly QueueTrack[],
   currentTrackId: string,
 ): { track: QueueTrack; index: number } {
   const idx = tracks.findIndex((t) => t.id === currentTrackId);
   const safeIndex = idx >= 0 ? idx : 0;
   return { track: tracks[safeIndex] ?? DEFAULT_PLAYLIST[0], index: safeIndex };
+}
+
+/**
+ * Computes the synchronized track and playback position from the shared
+ * server-timestamped room state so guests joining mid-track, reconnecting,
+ * or listening through continuous playlists stay on the same song and timing.
+ */
+export function resolveSyncedPlayback(
+  tracks: readonly QueueTrack[],
+  playback: RecordPlaybackState,
+  nowMs: number,
+): SyncedTrackPosition {
+  const safeTracks = tracks.length > 0 ? tracks : DEFAULT_PLAYLIST;
+  const { track: baseTrack, index: baseIndex } = resolveCurrentTrack(
+    safeTracks,
+    playback.currentTrackId,
+  );
+
+  if (!playback.isPlaying) {
+    const maxOffset = Math.max(0, baseTrack.durationSec - 0.1);
+    return {
+      track: baseTrack,
+      index: baseIndex,
+      positionSec: Math.min(Math.max(0, playback.pausedAtSec), maxOffset),
+    };
+  }
+
+  const totalDuration = safeTracks.reduce(
+    (sum, item) => sum + Math.max(1, item.durationSec),
+    0,
+  );
+  // Legacy persisted playing states without startedAt anchor to epoch 0 so all
+  // listeners still share a deterministic position from serverNow().
+  const anchorMs = playback.startedAt ?? 0;
+  const elapsedSec = Math.max(0, (nowMs - anchorMs) / 1000);
+  let remaining = totalDuration > 0 ? elapsedSec % totalDuration : 0;
+
+  for (let offset = 0; offset < safeTracks.length; offset++) {
+    const idx = (baseIndex + offset) % safeTracks.length;
+    const item = safeTracks[idx];
+    const dur = Math.max(1, item.durationSec);
+    if (remaining < dur || offset === safeTracks.length - 1) {
+      return {
+        track: item,
+        index: idx,
+        positionSec: Math.min(remaining, Math.max(0, dur - 0.05)),
+      };
+    }
+    remaining -= dur;
+  }
+
+  return { track: baseTrack, index: baseIndex, positionSec: 0 };
 }
