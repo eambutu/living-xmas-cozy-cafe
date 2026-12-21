@@ -336,9 +336,12 @@ export function stripVisitorBoilerplate(text) {
       .replace(/```(?:text)?/g, "");
   }
   cleaned = cleaned
-    .replace(/^###\s+Area\s*\r?\n+(?:[^\n]*\r?\n?)?/gim, "")
     .replace(
-      /^###\s+(?:What and why|Acceptance criteria|Steps to reproduce|Expected behavior|Actual behavior|Environment)\s*$/gim,
+      /^###\s+Area\s*\r?\n+(?:[^\n]*\(area:[a-z-]+\)|Not sure yet)\s*(?:\r?\n|$)/gim,
+      "",
+    )
+    .replace(
+      /^###\s+(?:Area|What and why|Acceptance criteria|Steps to reproduce|Expected behavior|Actual behavior|Environment)\s*$/gim,
       "",
     )
     .replace(/^_No response_\s*$/gim, "");
