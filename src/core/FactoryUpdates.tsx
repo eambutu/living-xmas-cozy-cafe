@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MenuRule } from "@/sdk/Menu";
-import { useSubmittedIssues } from "@/sdk/submitIdea";
+import { getSubmittedIssues, useSubmittedIssues } from "@/sdk/submitIdea";
 import { useWorldFeed } from "@/sdk/useWorldFeed";
 import { repoUrl, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
@@ -21,19 +21,26 @@ export function ideaUpdates(feed: WorldFeed, saved: number[]) {
 }
 
 const seenKey = "cozy-cafe:factory-seen:v1";
+type Seen = Record<string, string>;
 
-function readSeen(): Set<string> {
+function readSeen(): Seen {
   try {
-    const keys: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "[]");
-    if (Array.isArray(keys)) return new Set(keys.filter(key => typeof key === "string"));
+    const data: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "{}");
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      return Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === "string"));
+    }
   } catch {
     // Ignore unavailable or malformed browser storage.
   }
-  return new Set();
+  return {};
 }
 
 function updateKey(issue: RoadmapItem) {
-  return `${issue.number}:${issue.state}:${issue.updatedAt}`;
+  return `${issue.number}:${issue.state}`;
+}
+
+function viewed(seen: Seen, issue: RoadmapItem) {
+  return seen[updateKey(issue)] >= issue.updatedAt;
 }
 
 export function useFactoryUpdates() {
@@ -49,24 +56,31 @@ export function useFactoryUpdates() {
     return () => window.removeEventListener("storage", sync);
   }, []);
 
-  const markSeen = useCallback((key: string) => {
-    setSeen(current => current.has(key) ? current : new Set(current).add(key));
+  const markSeen = useCallback((issue: RoadmapItem) => {
+    const key = updateKey(issue);
+    setSeen(current => viewed(current, issue) ? current : { ...current, [key]: issue.updatedAt });
     try {
-      const keys = readSeen().add(key);
-      localStorage.setItem(seenKey, JSON.stringify([...keys].slice(-200)));
+      const latest = readSeen();
+      if (viewed(latest, issue)) return;
+      // Keep one timestamp per notification kind for each of the 100 bookmarks.
+      const saved = new Set(getSubmittedIssues());
+      for (const id of Object.keys(latest)) {
+        if (!saved.has(Number(id.split(":")[0]))) delete latest[id];
+      }
+      latest[key] = issue.updatedAt;
+      localStorage.setItem(seenKey, JSON.stringify(latest));
     } catch {
       // The badge still clears for this visit.
     }
   }, []);
 
-  const unreadCount = updates.filter(issue => !seen.has(updateKey(issue))).length;
+  const unreadCount = updates.filter(issue => !viewed(seen, issue)).length;
   return { updates, seen, markSeen, unreadCount };
 }
 
-function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (key: string) => void }) {
+function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: RoadmapItem) => void }) {
   const shipped = issue.status === "Shipped";
   const link = useRef<HTMLAnchorElement>(null);
-  const key = updateKey(issue);
 
   useEffect(() => {
     const node = link.current;
@@ -80,7 +94,7 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (key: stri
       // The sticky masthead covers the top of the menu's scroll area.
       const inset = header?.getBoundingClientRect().height ?? 0;
       observer = new IntersectionObserver(entries => {
-        if (!document.hidden && entries.some(entry => entry.intersectionRatio >= 0.5)) onView(key);
+        if (!document.hidden && entries.some(entry => entry.intersectionRatio >= 0.5)) onView(issue);
       }, { root, rootMargin: `-${inset}px 0px 0px`, threshold: 0.5 });
       observer.observe(node);
     };
@@ -93,13 +107,13 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (key: stri
       observer?.disconnect();
       document.removeEventListener("visibilitychange", watch);
     };
-  }, [key, onView]);
+  }, [issue, onView]);
 
   return (
     <a
       ref={link}
-      onClick={() => onView?.(key)}
-      onFocus={() => onView?.(key)}
+      onClick={() => onView?.(issue)}
+      onFocus={() => onView?.(issue)}
       href={repoUrl + "/issues/" + issue.number}
       target="_blank"
       rel="noopener noreferrer"
@@ -121,10 +135,10 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (key: stri
 export function FactoryUpdates({ updates: all, seen, markSeen }: ReturnType<typeof useFactoryUpdates>) {
   // Keep links in place until the menu closes, including the one being read.
   const [seenOnOpen] = useState(seen);
-  const updates = all.filter(issue => !seenOnOpen.has(updateKey(issue)));
+  const updates = all.filter(issue => !viewed(seenOnOpen, issue));
   if (!updates.length) return null;
   const updateLink = (issue: RoadmapItem) => (
-    <UpdateLink key={issue.number} issue={issue} onView={seen.has(updateKey(issue)) ? undefined : markSeen} />
+    <UpdateLink key={issue.number} issue={issue} onView={viewed(seen, issue) ? undefined : markSeen} />
   );
   return (
     <section aria-label="Factory updates" className="mb-2 border-b border-[var(--hairline)] pb-1">
