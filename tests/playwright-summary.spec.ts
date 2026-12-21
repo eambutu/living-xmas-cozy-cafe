@@ -159,6 +159,14 @@ test("marks missing reports when fewer than --expected-reports are present", () 
       "Expected 3 Playwright report(s), found 0",
     );
 
+    fs.writeFileSync(path.join(tmpDir, "results.json"), JSON.stringify({ errors: [{ message: "setup failed" }] }));
+    const runnerError = execFileSync(process.execPath, [
+      path.resolve("scripts/summarize-playwright-results.mjs"),
+      "--expected-reports=1", "--sha-range=abc..def", tmpDir,
+    ], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+    expect(runnerError).toContain("Run range (incomplete)");
+    fs.unlinkSync(path.join(tmpDir, "results.json"));
+
     const shard1Dir = path.join(tmpDir, "playwright-results-shard-1");
     fs.mkdirSync(shard1Dir, { recursive: true });
     fs.writeFileSync(
