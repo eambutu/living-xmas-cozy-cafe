@@ -60,7 +60,7 @@ test("the arcade timestamps requests and limits back-to-back switches across gue
   const picks: Extract<ServerMessage, { type: "ns_state_updated" }>[] = [];
   guests[0].addEventListener("message", event => {
     const msg: ServerMessage = JSON.parse(event.data);
-    if (msg.type === "ns_state_updated" && msg.namespace === "arcade-disco") picks.push(msg);
+    if (msg.type === "ns_state_updated") picks.push(msg);
   });
   const pick = (guest: WebSocket, id: string) => guest.send(JSON.stringify({
     type: "ns_state_set", namespace: "arcade-disco", key: "song", value: { id, startedAt: 1 },
@@ -71,6 +71,7 @@ test("the arcade timestamps requests and limits back-to-back switches across gue
       guest.send(JSON.stringify({ type: "join", name: index ? "Cedar" : "Maple", position: [0, 0, 0] }));
     }));
     const now = Date.now();
+    guests[0].send(JSON.stringify({ type: "ns_state_set", namespace: "arcade-disco", key: "other", value: true }));
     pick(guests[0], "unknown");
     pick(guests[0], "silent-night");
     await expect.poll(() => picks.length).toBe(1);
@@ -78,7 +79,7 @@ test("the arcade timestamps requests and limits back-to-back switches across gue
     expect(picks[0].value).toEqual({ id: "silent-night", startedAt: picks[0].serverTime! + DISCO_LEAD_MS });
     pick(guests[1], "jingle-bells");
     // A following write confirms the second guest's preceding request was processed.
-    guests[1].send(JSON.stringify({ type: "ns_state_set", namespace: "arcade-disco", key: "seen", value: true }));
+    guests[1].send(JSON.stringify({ type: "ns_state_set", namespace: "arcade", key: "seen", value: true }));
     await expect.poll(() => picks.at(-1)?.value).toBe(true);
     expect(picks).toHaveLength(2);
     expect(picks[1].serverTime).toBeUndefined();

@@ -658,6 +658,7 @@ export class CozyRoomServer extends Server<Env> {
         // including state left behind by removed modules.
         if (
           parts.length !== 2 || !STATE_NAMESPACES.has(namespace) || !KEY_RE.test(key) ||
+          (namespace === "arcade-disco" && (this.name !== "arcade" || key !== "song")) ||
           value === undefined || size > MAX_STATE_BYTES ||
           (namespace === this.name && key === "overheadLightsOn"
             ? typeof value !== "boolean"
@@ -1584,9 +1585,9 @@ export class CozyRoomServer extends Server<Env> {
           return;
         }
         let serverTime: number | undefined;
-        if (msg.namespace === "arcade-disco" && msg.key === "song") {
+        if (msg.namespace === "arcade-disco") {
           const pick = msg.value;
-          if (this.name !== "arcade" || !pick || typeof pick !== "object" || !("id" in pick)) return;
+          if (this.name !== "arcade" || msg.key !== "song" || !pick || typeof pick !== "object" || !("id" in pick)) return;
           const id = musicBoxIds.find(track => track === pick.id);
           if (!id || !this.takeCooldown("arcade-disco", DISCO_COOLDOWN_MS)) return;
           serverTime = Date.now();
