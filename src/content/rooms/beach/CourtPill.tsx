@@ -78,6 +78,9 @@ export function CourtPill({ match, rally, canHit, onAction }: {
           else if (event.target.hasAttribute("aria-expanded")) event.target.blur();
         }}
         onKeyDown={event => {
+          if (panel && event.key.startsWith("Arrow") && !scopeRef.current?.contains(event.target as Node)) {
+            event.stopPropagation();
+          }
           if (event.key === "Escape" && panel) {
             event.stopPropagation();
             setPanel(null);

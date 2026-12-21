@@ -355,8 +355,8 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await records.click();
   const panel = page.getByRole("group", { name: "Volleyball records" });
   await panel.focus();
-  expect(await panel.evaluate(element => element.dispatchEvent(
-    new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }),
+  expect(await panel.evaluate(element => [" ", "ArrowUp", "ArrowDown"].every(key =>
+    element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
   ))).toBe(true);
   await page.keyboard.press("Escape");
   await expect(records).toHaveAttribute("aria-expanded", "false");
