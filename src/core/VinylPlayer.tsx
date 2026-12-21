@@ -76,10 +76,12 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   // Schedule a lightweight tick at each continuous playlist track boundary so
   // the HUD pill, platter, and audio element advance together.
   const { isPlaying, startedAt } = turntable.playback;
-  const boundaryDelayMs =
-    isPlaying && startedAt !== null
-      ? Math.max(250, Math.ceil((synced.track.durationSec - synced.positionSec) * 1000) + 60)
-      : null;
+  const boundaryDelayMs = isPlaying
+    ? Math.max(
+        250,
+        Math.ceil((synced.track.durationSec - synced.positionSec) * 1000) + 60,
+      )
+    : null;
 
   useEffect(() => {
     if (boundaryDelayMs === null || !enabled || disco) return;

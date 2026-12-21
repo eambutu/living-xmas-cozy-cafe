@@ -312,9 +312,31 @@ export function createNamespaceHandler(): NamespaceHandler {
     },
   });
 
+  const AMBIENT_TRACK_IDS = new Set([
+    "curated-cafe-jazz",
+    "curated-lofi-winter",
+    "curated-chillhop",
+    "curated-hearth",
+  ]);
+
   registerNamespaceStateHook({
     namespace: "record-player",
     beforePersist(ctx, _sender, msg) {
+      if (msg.key === "queue") {
+        if (!Array.isArray(msg.value) || msg.value.length === 0 || msg.value.length > 20) {
+          return { allow: false };
+        }
+        const seen = new Set<string>();
+        const canonicalIds: Array<{ id: string }> = [];
+        for (const item of msg.value) {
+          if (!item || typeof item !== "object" || !("id" in item)) return { allow: false };
+          const id = typeof item.id === "string" ? item.id.trim() : "";
+          if (!AMBIENT_TRACK_IDS.has(id) || seen.has(id)) return { allow: false };
+          seen.add(id);
+          canonicalIds.push({ id });
+        }
+        return { allow: true, value: canonicalIds };
+      }
       if (msg.key !== "playback") return { allow: true };
       const raw = msg.value;
       if (!raw || typeof raw !== "object") return { allow: false };

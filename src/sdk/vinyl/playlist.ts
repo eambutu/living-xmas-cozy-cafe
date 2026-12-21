@@ -125,6 +125,10 @@ const CURATED_BY_ID = new Map<string, QueueTrack>(
   DEFAULT_PLAYLIST.map((track) => [track.id, track]),
 );
 
+const CURATED_BY_PATH = new Map<string, QueueTrack>(
+  DEFAULT_PLAYLIST.map((track) => [track.audioPath, track]),
+);
+
 const LEGACY_TRACK_ID_MAP: Readonly<Record<string, string>> = {
   "curated-lofi-girl": "curated-lofi-winter",
 };
@@ -164,17 +168,6 @@ export function pickPaletteForIndex(index: number): VinylPalette {
   return VINYL_PALETTES[Math.abs(index) % VINYL_PALETTES.length];
 }
 
-function isSafeHexColor(value: unknown): value is string {
-  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
-}
-
-function sanitizeDurationSec(value: unknown, fallback = 32): number {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 3600) {
-    return value;
-  }
-  return fallback;
-}
-
 export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
   const rawTracks = Array.isArray(raw) ? raw : [];
   const validTracks: QueueTrack[] = [];
@@ -194,62 +187,16 @@ export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
         : "";
     const mappedId = LEGACY_TRACK_ID_MAP[rawId] ?? rawId;
 
-    // Migrate legacy persisted YouTube curated entries cleanly to the native ambient catalog.
-    const curated = CURATED_BY_ID.get(mappedId);
-    if (curated && !isValidAudioPath(record.audioPath)) {
-      if (seenIds.has(curated.id)) continue;
-      seenIds.add(curated.id);
-      validTracks.push({ ...curated });
-      continue;
-    }
-
-    if (!isValidAudioPath(record.audioPath)) continue;
-
-    const id = mappedId || `ambient-${i}`;
-    if (seenIds.has(id)) continue;
-    seenIds.add(id);
-
-    const fallbackPalette = pickPaletteForIndex(validTracks.length);
-    const title =
-      typeof record.title === "string" && record.title.trim().length > 0
-        ? record.title.trim().slice(0, MAX_TITLE_LENGTH)
-        : curated?.title ?? `Tavern Vinyl #${validTracks.length + 1}`;
-    const artist =
-      typeof record.artist === "string" && record.artist.trim().length > 0
-        ? record.artist.trim().slice(0, MAX_ARTIST_LENGTH)
-        : curated?.artist ?? "Cozy Tavern House Ensemble";
-    const license =
-      typeof record.license === "string" && record.license.trim().length > 0
-        ? record.license.trim().slice(0, MAX_LICENSE_LENGTH)
-        : curated?.license ?? "CC0 1.0";
-    const attribution =
-      typeof record.attribution === "string" && record.attribution.trim().length > 0
-        ? record.attribution.trim().slice(0, MAX_ATTRIBUTION_LENGTH)
-        : curated?.attribution ?? "Original procedural recording for Cozy Tavern";
-    const addedBy =
-      typeof record.addedBy === "string" && record.addedBy.trim().length > 0
-        ? record.addedBy.trim().slice(0, MAX_ADDED_BY_LENGTH)
-        : "House Crate";
-
-    validTracks.push({
-      id,
-      title,
-      artist,
-      audioPath: record.audioPath,
-      durationSec: sanitizeDurationSec(record.durationSec, curated?.durationSec ?? 32),
-      license,
-      attribution,
-      addedBy,
-      labelColor: isSafeHexColor(record.labelColor)
-        ? record.labelColor
-        : fallbackPalette.labelColor,
-      sleeveColor: isSafeHexColor(record.sleeveColor)
-        ? record.sleeveColor
-        : fallbackPalette.sleeveColor,
-      accentColor: isSafeHexColor(record.accentColor)
-        ? record.accentColor
-        : fallbackPalette.accentColor,
-    });
+    // Resolve strictly against the canonical house catalog so guest room-state
+    // writes can never spoof track titles, artist credits, licenses, or attribution.
+    const curated =
+      CURATED_BY_ID.get(mappedId) ??
+      (isValidAudioPath(record.audioPath)
+        ? CURATED_BY_PATH.get(record.audioPath)
+        : undefined);
+    if (!curated || seenIds.has(curated.id)) continue;
+    seenIds.add(curated.id);
+    validTracks.push({ ...curated });
   }
 
   return validTracks.length > 0 ? validTracks : [...DEFAULT_PLAYLIST];
@@ -324,7 +271,7 @@ export function resolveSyncedPlayback(
     playback.currentTrackId,
   );
 
-  if (!playback.isPlaying || playback.startedAt === null) {
+  if (!playback.isPlaying) {
     const maxOffset = Math.max(0, baseTrack.durationSec - 0.1);
     return {
       track: baseTrack,
@@ -337,7 +284,10 @@ export function resolveSyncedPlayback(
     (sum, item) => sum + Math.max(1, item.durationSec),
     0,
   );
-  const elapsedSec = Math.max(0, (nowMs - playback.startedAt) / 1000);
+  // Legacy persisted playing states without startedAt anchor to epoch 0 so all
+  // listeners still share a deterministic position from serverNow().
+  const anchorMs = playback.startedAt ?? 0;
+  const elapsedSec = Math.max(0, (nowMs - anchorMs) / 1000);
   let remaining = totalDuration > 0 ? elapsedSec % totalDuration : 0;
 
   for (let offset = 0; offset < safeTracks.length; offset++) {
