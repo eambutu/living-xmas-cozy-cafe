@@ -794,6 +794,7 @@ export default defineRoom({
     // Volleyball net poles
     { x: NET_X, z: -3.5, radius: 0.22 },
     { x: NET_X, z: 3.5, radius: 0.22 },
+    { x: -4, z: 3.85, width: 1.66, depth: 0.38 },
     // String-light corner posts
     ...LIGHT_POSTS.map(([x, z]) => ({ x, z, radius: 0.18 })),
     // Lifeguard chair & scoreboard

@@ -2,9 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
   RoomPropTarget,
+  TouchPad,
+  useGameInput,
   useCozySfx,
   useEmitRoomEvent,
   useRoomEvent,
@@ -13,19 +16,19 @@ import {
   type Vec3,
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
+import { aimTarget, BUMP_REACH, bumpDuration, canDive, NET_X, onCourt, returnTarget } from "./aim";
+import { usePractice } from "./Practice";
 
-const NET_X = 1.0;
 const BALL_RADIUS = 0.24;
 const GRAVITY = 8.4;
 const FLIGHT_DURATION = 1.55;
 const BUMP_COOLDOWN_MS = 500;
 const REMOTE_EVENT_COOLDOWN_MS = 250;
-const BUMP_REACH = 3.2;
 
-const SAND_MIN_X = -7.2;
-const SAND_MAX_X = 7.8;
-const SAND_MIN_Z = -4.4;
-const SAND_MAX_Z = 4.4;
+const SAND_MIN_X = -4.6 + BALL_RADIUS;
+const SAND_MAX_X = 6.6 - BALL_RADIUS;
+const SAND_MIN_Z = -3.2 + BALL_RADIUS;
+const SAND_MAX_Z = 3.2 - BALL_RADIUS;
 
 export interface VolleyballState {
   origin: Vec3;
@@ -145,7 +148,11 @@ function sampleBallPosition(
       BALL_RADIUS,
       origin[1] + velocity[1] * elapsed - 0.5 * GRAVITY * elapsed * elapsed,
     );
-    out.set(x, y, z);
+    out.set(
+      THREE.MathUtils.clamp(x, SAND_MIN_X, SAND_MAX_X),
+      y,
+      THREE.MathUtils.clamp(z, SAND_MIN_Z, SAND_MAX_Z),
+    );
     return { inAir: true, settled: false };
   }
 
@@ -215,7 +222,10 @@ export function BeachVolleyball({
         ? performance.now() - Math.min(8000, Math.max(0, Date.now() - ball.launchedAt))
         : performance.now(),
   });
-  const lastLocalBumpRef = useRef(0);
+  const lastLocalBumpRef = useRef(-Infinity);
+  const lastDive = useRef(-Infinity);
+  const paws = useRef<THREE.Group>(null);
+  const practice = usePractice();
   const lastRemoteEventRef = useRef(0);
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
   const ballMesh = useRef<THREE.Mesh>(null);
@@ -252,43 +262,45 @@ export function BeachVolleyball({
     }
   });
 
-  const handleBump = useCallback(() => {
+  const launch = useCallback((bot: boolean) => {
     const nowPerf = performance.now();
-    if (nowPerf - lastLocalBumpRef.current < BUMP_COOLDOWN_MS) return;
-
     const cur = livePos.current;
-    // Only allow bumps when the guest is actually within reach of the ball
-    if (selfPlayer) {
-      const dist = Math.hypot(selfPlayer.position[0] - cur.x, selfPlayer.position[2] - cur.z);
-      if (dist > BUMP_REACH) return;
+    const t = (nowPerf - localLaunchRef.current.perfMs) / 1000;
+    if (!bot) sampleBallPosition(ball, t, cur);
+    const [px, , pz] = selfPlayer.position;
+    const onWest = cur.x < NET_X;
+    let dive = false;
+    if (!bot) {
+      if (selfPlayer.seatId || nowPerf - lastLocalBumpRef.current < BUMP_COOLDOWN_MS) return false;
+      const dist = Math.hypot(px - cur.x, pz - cur.z);
+      if (dist > BUMP_REACH) {
+        const falling = t > 0 && t < ball.flightDuration && ball.velocity[1] < GRAVITY * t;
+        if ((px < NET_X) !== onWest || !onCourt(selfPlayer) ||
+          !canDive(dist, cur.y, falling, nowPerf - lastDive.current)) return false;
+        dive = true;
+        lastDive.current = nowPerf;
+        if (paws.current) {
+          paws.current.position.set(px, 0.5, pz);
+          paws.current.rotation.y = Math.atan2(cur.x - px, cur.z - pz);
+        }
+      }
+      lastLocalBumpRef.current = nowPerf;
     }
 
-    lastLocalBumpRef.current = nowPerf;
-
     const startX = cur.x;
-    const startY = Math.max(0.95, Math.min(2.1, cur.y + 0.6));
+    // Raise contact right at the tape, where hang time alone can't clear it.
+    const startY = Math.max(0.95, Math.min(2.1, cur.y + 0.6), 2.5 - Math.abs(startX - NET_X));
     const startZ = cur.z;
 
     // Send the ball cleanly over the net toward the opposite court side
-    const onWest = startX < NET_X;
     const nextSide: "west" | "east" = onWest ? "east" : "west";
-
-    const playerZ = selfPlayer?.position[2] ?? 0;
-    const zDrift = THREE.MathUtils.clamp((startZ - playerZ) * 0.75, -1.6, 1.6);
-    const jitterX = (Math.random() - 0.5) * 2.0;
-    const jitterZ = (Math.random() - 0.5) * 1.4;
-
-    const targetX = onWest
-      ? THREE.MathUtils.clamp(4.0 + jitterX, 2.5, 5.7)
-      : THREE.MathUtils.clamp(-2.0 + jitterX, -3.7, -0.5);
-    const targetZ = THREE.MathUtils.clamp(zDrift + jitterZ, -2.5, 2.5);
-
-    const vx = (targetX - startX) / FLIGHT_DURATION;
-    const vz = (targetZ - startZ) / FLIGHT_DURATION;
-    // Solve y(T) = BALL_RADIUS: peaks ~3.1 m, clearing the 2.23 m top net tape comfortably
-    const vy =
-      (BALL_RADIUS - startY + 0.5 * GRAVITY * FLIGHT_DURATION * FLIGHT_DURATION) /
-      FLIGHT_DURATION;
+    const [targetX, targetZ] = bot
+      ? returnTarget(onWest, selfPlayer.position)
+      : aimTarget(onWest, selfPlayer);
+    const duration = bumpDuration(startX, startY, targetX, dive ? 1.9 : FLIGHT_DURATION, BALL_RADIUS, GRAVITY);
+    const vx = (targetX - startX) / duration;
+    const vz = (targetZ - startZ) / duration;
+    const vy = (BALL_RADIUS - startY) / duration + 0.5 * GRAVITY * duration;
 
     const now = Date.now();
     const isOngoingRally = ball.launchedAt > 0 && now - ball.launchedAt < 5000;
@@ -298,7 +310,7 @@ export function BeachVolleyball({
       origin: [startX, startY, startZ],
       target: [targetX, BALL_RADIUS, targetZ],
       velocity: [vx, vy, vz],
-      flightDuration: FLIGHT_DURATION,
+      flightDuration: duration,
       launchedAt: now,
       rally,
       lastSide: nextSide,
@@ -313,7 +325,13 @@ export function BeachVolleyball({
     }
     setBall(next);
     emitEvent("bump", next);
-  }, [ball.launchedAt, ball.rally, emitEvent, playSoftChime, playWoodTap, selfPlayer, setBall]);
+  }, [ball, emitEvent, playSoftChime, playWoodTap, selfPlayer, setBall]);
+
+  const handleBump = () => launch(false);
+  const playing = !!selfPlayer.name && onCourt(selfPlayer);
+  const input = useGameInput({
+    enabled: playing, directions: "none", actionKeys: { h: "bump" }, onAction: handleBump,
+  });
 
   useFrame((_, delta) => {
     const elapsed =
@@ -321,6 +339,12 @@ export function BeachVolleyball({
         ? Math.max(0, (performance.now() - localLaunchRef.current.perfMs) / 1000)
         : 0;
     const { inAir } = sampleBallPosition(ball, elapsed, livePos.current);
+    if (practice.receive(ball, elapsed, livePos.current, delta)) launch(true);
+    if (paws.current) {
+      const phase = (performance.now() - lastDive.current) / 420;
+      paws.current.visible = phase < 1;
+      if (phase < 1) paws.current.scale.z = 0.5 + Math.sin(Math.PI * phase) * 1.15;
+    }
 
     popScale.current = THREE.MathUtils.damp(popScale.current, 1, 14, delta);
 
@@ -346,22 +370,41 @@ export function BeachVolleyball({
   });
 
   return (
-    <RoomPropTarget
-      id="beach-volleyball"
-      label={ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}
-      position={[anchorX, 0, anchorZ]}
-      interactionRadius={2.4}
-      cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
-      onInteract={handleBump}
-    >
-      <mesh ref={ballMesh} position={[0, BALL_RADIUS, 0]} castShadow>
-        <sphereGeometry args={[BALL_RADIUS, 18, 14]} />
-        <meshStandardMaterial map={texture} roughness={0.62} />
-      </mesh>
-      <mesh ref={shadowMesh} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.28, 16]} />
-        <meshBasicMaterial color="#4a311e" transparent opacity={0.34} depthWrite={false} />
-      </mesh>
-    </RoomPropTarget>
+    <>
+      {practice.models}
+      <group ref={paws} visible={false}>
+        {[-1, 1].map(side => (
+          <mesh key={side} position={[side * 0.16, 0, 0.64]} rotation={[Math.PI / 2, 0, 0]}>
+            <capsuleGeometry args={[0.13, 0.62, 4, 8]} />
+            <meshStandardMaterial color="#ffdfab" />
+          </mesh>
+        ))}
+      </group>
+      {playing && (
+        <Html fullscreen calculatePosition={(_, __, size) => [size.width / 2, size.height / 2]}
+          style={{ pointerEvents: "none" }} zIndexRange={[6, 6]}>
+          <div className="pointer-events-auto absolute right-4 bottom-36">
+            <TouchPad input={input} layout="none" label="Volleyball" actions={[{ id: "bump", label: "Bump / dive · H" }]} />
+          </div>
+        </Html>
+      )}
+      <RoomPropTarget
+        id="beach-volleyball"
+        label={ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}
+        position={[anchorX, 0, anchorZ]}
+        interactionRadius={2.4}
+        cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
+        onInteract={handleBump}
+      >
+        <mesh ref={ballMesh} position={[0, BALL_RADIUS, 0]} castShadow>
+          <sphereGeometry args={[BALL_RADIUS, 18, 14]} />
+          <meshStandardMaterial map={texture} roughness={0.62} />
+        </mesh>
+        <mesh ref={shadowMesh} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.28, 16]} />
+          <meshBasicMaterial color="#4a311e" transparent opacity={0.34} depthWrite={false} />
+        </mesh>
+      </RoomPropTarget>
+    </>
   );
 }
