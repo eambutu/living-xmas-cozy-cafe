@@ -92,8 +92,7 @@ export function useProximityVoice({
   muteAllRef.current = muteAll;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
-  const roomSlugRef = useRef(roomSlug);
-  roomSlugRef.current = roomSlug;
+  const joinSeqRef = useRef(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -121,6 +120,7 @@ export function useProximityVoice({
   }, []);
 
   const teardownAll = useCallback((notifyServer: boolean) => {
+    joinSeqRef.current += 1;
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
     }
@@ -258,7 +258,7 @@ export function useProximityVoice({
       setError("Microphone access is not available in this browser.");
       return;
     }
-    const startRoom = roomSlugRef.current;
+    const seq = ++joinSeqRef.current;
     setJoining(true);
     setError(null);
     try {
@@ -270,7 +270,7 @@ export function useProximityVoice({
         },
         video: false,
       });
-      if (!mountedRef.current || roomSlugRef.current !== startRoom) {
+      if (!mountedRef.current || joinSeqRef.current !== seq) {
         for (const track of stream.getTracks()) {
           track.stop();
         }
