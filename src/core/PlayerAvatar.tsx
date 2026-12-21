@@ -146,7 +146,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const gazeDelta = Math.min(delta, 0.12);
     motion.headYaw = THREE.MathUtils.damp(motion.headYaw, THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
     motion.headPitch = THREE.MathUtils.damp(motion.headPitch, THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
-    const skating = isSkating(poseSource.gait, poseSource.position, floor);
+    const skating = isSkating(poseSource.gait, actor.position, floor);
     const glide = skating ? THREE.MathUtils.smoothstep(speed, 0.05, 1.6) : 0;
     motion.phase += travel * Math.PI / (skating ? 2.2 : 0.96);
     motion.walk = THREE.MathUtils.damp(motion.walk, skating ? 0 : THREE.MathUtils.smoothstep(speed, 0.1, 3.5), 16, delta);

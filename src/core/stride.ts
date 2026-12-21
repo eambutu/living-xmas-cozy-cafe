@@ -2,8 +2,11 @@ import { MathUtils, type Vector2 } from "three";
 import type { Gait, Vec3 } from "@/sdk/types";
 import { MAX_STEP, MOVE_SPEED, walk, type Floor } from "./floor";
 
-export function isSkating(gait: Gait | undefined, [x, , z]: Vec3, floor: Floor) {
-  return gait === "skate" && !!floor.room.surfaces?.some(({ kind, area }) => {
+export function isSkating(gait: Gait | undefined, position: Vec3 | { x: number; z: number }, floor: Floor) {
+  if (gait !== "skate") return false;
+  const x = "x" in position ? position.x : position[0];
+  const z = "z" in position ? position.z : position[2];
+  return !!floor.room.surfaces?.some(({ kind, area }) => {
     if (kind !== "ice") return false;
     const dx = x - area.x;
     const dz = z - area.z;

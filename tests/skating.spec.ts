@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Vector2 } from "three";
+import { Vector2, Vector3 } from "three";
 import type { ClientMessage } from "../party/protocol";
 import { buildFloor, canStand, MAX_FRAME, MOVE_SPEED } from "../src/core/floor";
 import { advanceStride, isSkating } from "../src/core/stride";
@@ -38,6 +38,15 @@ test("only skaters inside room-local circles and rotated boxes glide", () => {
   advanceStride([0, 0, 0], skate, right, 0.1, "skate", layout);
   expect(offIce).toEqual(walk);
   expect(skate.x).toBeLessThan(walk.x / 2);
+});
+
+test("an interpolated skater switches pose at the visible ice edge", () => {
+  const actor = new Vector3(0, 0, -7.2);
+  const target = new Vector3(0, 0, -6.9);
+  actor.lerp(target, 0.2);
+  expect(isSkating("skate", actor, floor)).toBe(false);
+  actor.lerp(target, 0.8);
+  expect(isSkating("skate", actor, floor)).toBe(true);
 });
 
 test("a skater builds speed, turns gradually and coasts to rest after release", () => {
