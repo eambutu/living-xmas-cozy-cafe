@@ -116,6 +116,18 @@ test("tests/spec-map.json provides valid 1:1 coverage for all core feature folde
     expect(fs.existsSync(path.join(ROOT, "tests", spec)), `Missing spec: tests/${spec}`).toBe(true);
   }
 
+  // Every feature path pattern matches an existing file or directory on disk
+  for (const [feature, entry] of Object.entries(specMap.features)) {
+    for (const pattern of entry.paths) {
+      const target = pattern.endsWith("/**") ? pattern.slice(0, -3) : pattern;
+      if (target.includes("*")) continue;
+      expect(
+        fs.existsSync(path.join(ROOT, target)),
+        `Feature "${feature}" maps missing path: ${pattern}`,
+      ).toBe(true);
+    }
+  }
+
   // Every non-glob fallback path exists on disk
   for (const pattern of specMap.fallback) {
     if (pattern.includes("*")) continue;

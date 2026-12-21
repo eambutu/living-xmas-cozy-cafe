@@ -215,7 +215,7 @@
     },
     "world-clock": {
       "paths": [
-        "src/core/features/world-clock/**"
+        "src/sdk/worldClock.ts"
       ],
       "specs": [
         "world-clock.spec.ts",
