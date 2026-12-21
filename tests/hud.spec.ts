@@ -101,6 +101,27 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
   await expect(chat).toHaveValue("Save me a seat");
 });
 
+test("Cafe menu and slash picker only offer available commands", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  const disabled = ["idea-intake"];
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled } }));
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  await menu.click();
+  await expect(panel.locator("code")).toHaveText(["/", "/factory"]);
+  await panel.getByRole("button", { name: "Show slash commands" }).click();
+  const options = page.getByRole("listbox", { name: "Chat commands" }).getByRole("option");
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText("/factory");
+
+  disabled.push("world-feed");
+  await page.reload();
+  await menu.click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Slash commands" })).toHaveCount(0);
+});
+
 test("pointer dismissal releases Participants focus without stealing Enter while open", async ({ page }) => {
   await page.goto("/");
   const guests = page.getByRole("button", { name: /^Participants/ });

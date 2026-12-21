@@ -30,7 +30,7 @@ function RoomMenu({ spinning, hasDraft, onCommands }: {
   hasDraft: boolean;
   onCommands?: () => void;
 }) {
-  const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
+  const { activeRoom, rooms, switchRoom, notifications, ideaIntake, worldFeed } = useWorldContext();
   const saved = useSubmittedIssues();
   const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
   const [open, setOpen] = useState(false);
@@ -106,25 +106,31 @@ function RoomMenu({ spinning, hasDraft, onCommands }: {
           onClose={close}
           className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,100%)]"
         >
-          <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
-            <MenuRule>Slash commands</MenuRule>
-            <p className="font-serif text-xl font-semibold tracking-tight text-[var(--pine)]">Help shape the café</p>
-            <p className="mt-1">Want a reading nook or a new game? Type <code>/</code> in chat to get started.</p>
-            <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
-              <dt><code>/triage &lt;idea&gt;</code></dt><dd>Suggest a change</dd>
-              <dt><code>/factory</code></dt><dd>Follow selected projects</dd>
-            </dl>
-            {onCommands ? (
-              <MenuAction className="w-full" onClick={() => {
-                setOpen(false);
-                onCommands();
-              }}>
-                {hasDraft ? "Return to chat draft" : "Show slash commands"}
-              </MenuAction>
-            ) : (
-              <p className="menu-note">Close the other menu first to use commands.</p>
-            )}
-          </section>
+          {(ideaIntake?.Overlay || worldFeed?.Overlay) && (
+            <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
+              <MenuRule>Slash commands</MenuRule>
+              <p className="font-serif text-xl font-semibold tracking-tight text-[var(--pine)]">
+                {ideaIntake?.Overlay ? "Help shape the café" : "See what’s brewing"}
+              </p>
+              <p className="mt-1">
+                {ideaIntake?.Overlay && "Want a reading nook or a new game? "}Type <code>/</code> in chat to get started.
+              </p>
+              <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
+                {ideaIntake?.Overlay && <><dt><code>/triage &lt;idea&gt;</code></dt><dd>Suggest a change</dd></>}
+                {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
+              </dl>
+              {onCommands ? (
+                <MenuAction className="w-full" onClick={() => {
+                  setOpen(false);
+                  onCommands();
+                }}>
+                  {hasDraft ? "Return to chat draft" : "Show slash commands"}
+                </MenuAction>
+              ) : (
+                <p className="menu-note">Close the other menu first to use commands.</p>
+              )}
+            </section>
+          )}
           <FactoryUpdates updates={updates} />
           <MenuSwitch label="Browser Notifications" {...notifications} />
           <nav aria-label="Switch room">

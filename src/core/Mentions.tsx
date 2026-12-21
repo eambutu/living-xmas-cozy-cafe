@@ -62,7 +62,8 @@ export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
   onFocus: () => void;
   onRunCommand: (command: string) => void;
 }) {
-  const { players, selfId } = useWorldContext();
+  const world = useWorldContext();
+  const { players, selfId } = world;
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [selected, setSelected] = useState(0);
@@ -76,6 +77,7 @@ export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
   const matches: { id: string; prefix: string; label: ReactNode }[] = [];
   if (isCommand) {
     for (const command of commands) {
+      if (!world[command.target]?.Overlay) continue;
       const prefix = command.name + ("argument" in command ? " " : "");
       if (!prefix.startsWith(value.toLowerCase()) || prefix === value.toLowerCase()) continue;
       matches.push({
