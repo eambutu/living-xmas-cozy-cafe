@@ -160,6 +160,10 @@ export function createRoomTraffic(
       const limits = eventWindow.get(connId);
       if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
       eventWindow.delete(connId);
+      const prefix = `${connId}:`;
+      for (const key of Array.from(cooldowns.keys())) {
+        if (key === connId || key.startsWith(prefix)) cooldowns.delete(key);
+      }
     },
   };
 }
