@@ -714,7 +714,7 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await page.route("**/api/github/intake", route => route.fulfill({ json: {
     mode: "created", number: 123, issueUrl: url, queued: true, author: "Guest", snippet: prompt,
   } }));
-  await send("/triage " + prompt);
+  await send("/idea " + prompt);
   await button("Send request to factory").click();
   await expect(page.getByRole("status").filter({ hasText: "Queued for AI triage" })).toBeVisible();
   await button("Close").click();
@@ -766,11 +766,12 @@ test("Enter runs the highlighted command once and returns to chat after Escape",
   expect(broadcasts).toEqual([]);
 });
 
-test("clicking /triage opens a blank idea without posting or broadcasting", async ({ page }) => {
+test("clicking /idea opens a blank idea without posting or broadcasting", async ({ page }) => {
   const { chat, broadcasts, dialog, requests } = await openChat(page);
   await chat.fill("/");
+  await expect(page.getByRole("option", { name: /\/triage/ })).toHaveCount(0);
   await chat.press("ArrowDown");
-  await page.getByRole("option", { name: /\/triage/ }).click();
+  await page.getByRole("option", { name: /\/idea/ }).click();
   await expect(dialog.getByLabel("Your idea")).toHaveValue("");
   await expect(dialog.getByLabel("Your idea")).toBeFocused();
   await expect(dialog.getByRole("button", { name: "Send request to factory" })).toBeDisabled();
@@ -796,7 +797,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await expect(chat).toHaveAttribute("aria-activedescendant", (await factory.getAttribute("id"))!);
   await chat.press("ArrowUp");
   await chat.press("Tab");
-  await expect(chat).toHaveValue("/triage ");
+  await expect(chat).toHaveValue("/idea ");
   await expect(chat).toBeFocused();
   await expect(dialog).toBeHidden();
   await expect(list).toBeHidden();
@@ -852,7 +853,7 @@ test("empty chat shows a quiet command hint only on focus and preserves drafts",
   await expect(chat).toHaveValue("");
   await chat.fill("/");
   await chat.press("Tab");
-  await expect(chat).toHaveValue("/triage ");
+  await expect(chat).toHaveValue("/idea ");
   await expect(chat).toBeFocused();
   await chat.fill("tea");
   await chat.press("/");
@@ -906,7 +907,7 @@ test("Tavern /factory opens the Basement pipeline privately and respects an acti
   await expect(board).toBeHidden();
   await expect(chat).not.toBeFocused();
 
-  await send("/triage " + prompt);
+  await send("/idea " + prompt);
   await expect(dialog).toBeVisible();
   await chat.fill("/factory");
   await chat.press("Enter");
@@ -1000,12 +1001,44 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await expect(chat).toHaveValue(full.slice(1));
   await send("hello");
   await expect.poll(() => broadcasts.length).toBe(1);
-  for (const text of ["/triage", "/triage short", "/triage\ufeffshort", "/triage " + "a".repeat(1501)]) {
+  for (const text of ["/idea", "/idea short", "/idea\ufeffshort", "/idea " + "a".repeat(1501)]) {
     await send(text);
     await expect(dialog.getByRole("alert")).toContainText("12–1500");
     await expect(button("Send request to factory")).toBeDisabled();
     await button("Close").click();
   }
+  await chat.evaluate((input, idea) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "/idea\r\n" + idea);
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, prompt);
+  await expect(chat).toHaveValue("/idea " + prompt);
+  await chat.press("Enter");
+  await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
+  await button("Close").click();
+  const long = (prompt + " ").padEnd(1500, "a");
+  await send("  /IDEA\u200b   " + long.slice(0, 10) + "\u200b" + long.slice(10));
+  await expect(dialog.getByLabel("Your idea")).toHaveValue(long);
+  await expect(dialog).toContainText("1500/1500");
+  await expect(button("Send request to factory")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(requests).toEqual([]);
+  await send("/ideaLater");
+  await expect.poll(() => broadcasts).toEqual([
+    { type: "chat", text: "hello" }, { type: "chat", text: "/ideaLater" },
+  ]);
+});
+
+test("/triage stays hidden in the picker and works as an alias for /idea", async ({ page }) => {
+  const { chat, dialog, button, send, broadcasts, requests } = await openChat(page);
+  await chat.fill("/t");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await chat.fill("/triage");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await chat.press("Enter");
+  await expect(dialog.getByLabel("Your idea")).toHaveValue("");
+  await button("Close").click();
   await chat.evaluate((input, idea) => {
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/plain", "/triage\r\n" + idea);
@@ -1024,12 +1057,10 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await expect(dialog).toBeHidden();
   expect(requests).toEqual([]);
   await send("/triageLater");
-  await expect.poll(() => broadcasts).toEqual([
-    { type: "chat", text: "hello" }, { type: "chat", text: "/triageLater" },
-  ]);
+  await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/triageLater" }]);
 });
 
-test("/triage posts only the edited idea and offers a fresh request after creation", async ({ page }) => {
+test("/idea posts only the edited idea and offers a fresh request after creation", async ({ page }) => {
   await page.route("**/api/github/intake/upload", route => route.fulfill({ json: { enabled: false } }));
   const { dialog, button, send, broadcasts, requests, url } = await openChat(page);
   await page.route("**/api/github/intake", route => {
@@ -1038,7 +1069,7 @@ test("/triage posts only the edited idea and offers a fresh request after creati
       mode: "created", number: 123, issueUrl: url, queued: true, author: "Guest", snippet: prompt,
     } });
   });
-  await send("/triage Fold paper cranes");
+  await send("/idea Fold paper cranes");
   const idea = dialog.getByLabel("Your idea");
   await expect(idea).toHaveValue("Fold paper cranes");
   await expect(idea).toBeFocused();
@@ -1097,7 +1128,7 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
   expect(broadcasts).toEqual([]);
 });
 
-test("/triage previews one screenshot locally and uploads only on Send", async ({ page }) => {
+test("/idea previews one screenshot locally and uploads only on Send", async ({ page }) => {
   test.setTimeout(90_000);
   await observeWorld(page);
   const screenshotUrl = "https://cafe.supabase.co/storage/v1/object/public/intake-screenshots/34be17f4-0232-4a14-9e12-53f980f3acd0.webp";
@@ -1115,7 +1146,7 @@ test("/triage previews one screenshot locally and uploads only on Send", async (
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(() => !!window.cafeCamera);
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
-  await send("/triage " + prompt);
+  await send("/idea " + prompt);
   const preview = dialog.getByRole("img", { name: "Screenshot preview" });
   await expect(button("Capture view")).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: "smoke-screenshots/idea-attach.png" });
@@ -1169,7 +1200,7 @@ test("/triage previews one screenshot locally and uploads only on Send", async (
 test("chat shows private screening, retry and receipt states", async ({ page }) => {
   const { dialog, button, send, broadcasts, requests, release, validation, retry, url } = await openChat(page);
   const invalid = "Add a link to example.com";
-  await send("/triage " + invalid);
+  await send("/idea " + invalid);
   const submit = button("Send request to factory");
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText(validation);
@@ -1220,14 +1251,14 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
       write.call(this, name, value);
     };
   }, bookmarks);
-  await send("/triage " + prompt);
+  await send("/idea " + prompt);
   await submit.click();
   await expect(dialog.getByRole("status")).toContainText("Queued for AI triage");
   await expect(dialog.getByRole("status")).toContainText("bookmark failed");
   await expect(dialog.getByRole("status")).not.toContainText("/factory mine");
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await button("Close").click();
-  await send("/triage " + prompt);
+  await send("/idea " + prompt);
   await submit.click();
   await expect(dialog.getByRole("status")).toContainText("not submitted");
   await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
@@ -1259,7 +1290,7 @@ for (const entry of ["chat", "Basement"]) {
     if (entry === "chat") {
       await page.goto("/");
       const chat = page.getByRole("textbox", { name: "Spatial chat" });
-      await chat.fill("/triage " + prompt);
+      await chat.fill("/idea " + prompt);
       await chat.press("Enter");
     } else {
       await page.goto("/?open=idea-intake");

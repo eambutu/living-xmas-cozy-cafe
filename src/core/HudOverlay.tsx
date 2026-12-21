@@ -152,7 +152,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
               <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
               <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
             </dl>
-            <p className="menu-note mt-3">Type <code>/</code> in chat for commands. Use <code>/triage &lt;idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
+            <p className="menu-note mt-3">Type <code>/</code> in chat for commands. Use <code>/idea &lt;your idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
           </details>
         </MenuSheet>
       )}
@@ -450,7 +450,7 @@ function GuestHud() {
             onClose={() => setActivePortalPrompt(null)}
             className="max-h-full w-full max-w-md pointer-coarse:self-end"
           >
-            <p>What belongs behind this door? Close this prompt, then use <code>/triage &lt;idea&gt;</code> in chat. The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code>.</p>
+            <p>What belongs behind this door? Close this prompt, then use <code>/idea &lt;your idea&gt;</code> in chat. The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code>.</p>
           </MenuSheet>
         )}
 

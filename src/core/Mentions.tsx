@@ -27,20 +27,32 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
   return <>{parts}{text.slice(cursor)}</>;
 }
 
-const commands = [
-  { name: "/triage", argument: "idea", description: "Suggest a world change", target: "ideaIntake" },
+type Command =
+  | { name: string; aliases?: readonly string[]; argument: string; description: string; target: "ideaIntake" }
+  | { name: string; aliases?: readonly string[]; description: string; target: "worldFeed" };
+
+const commands: readonly Command[] = [
+  { name: "/idea", aliases: ["/triage"], argument: "your idea", description: "Suggest a world change", target: "ideaIntake" },
   { name: "/factory", description: "Open the Basement board", target: "worldFeed" },
-] as const;
+];
 
 export function chatCommand(value: string) {
   for (const command of commands) {
+    const names = [command.name, ...(command.aliases ?? [])];
     if ("argument" in command) {
-      const draft = commandDraft(value, command.name);
-      if (draft !== undefined) return { target: command.target, draft };
-    } else if (commandDraft(value, command.name)?.toLowerCase() === "mine") {
-      return { target: command.target, section: "mine", draft: undefined };
-    } else if (value.trim().toLowerCase() === command.name) {
-      return { target: command.target, draft: undefined };
+      for (const name of names) {
+        const draft = commandDraft(value, name);
+        if (draft !== undefined) return { target: command.target, draft };
+      }
+    } else {
+      for (const name of names) {
+        if (commandDraft(value, name)?.toLowerCase() === "mine") {
+          return { target: command.target, section: "mine", draft: undefined };
+        }
+        if (value.trim().toLowerCase() === name) {
+          return { target: command.target, draft: undefined };
+        }
+      }
     }
   }
 }
@@ -176,7 +188,7 @@ export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
         onBlur={() => setCaret(0)}
         value={value}
         onPaste={(event) => {
-          // A single-line input can discard the only separator after /triage.
+          // A single-line input can discard the only separator after /idea.
           const pasted = event.clipboardData.getData("text/plain");
           if (!/[\r\n]/.test(pasted)) return;
           const input = event.currentTarget;

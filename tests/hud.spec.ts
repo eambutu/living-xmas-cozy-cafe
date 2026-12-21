@@ -113,7 +113,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page 
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await panel.locator("summary").filter({ hasText: "Help & controls" }).click();
-  await expect(panel.locator("code")).toHaveText(["/", "/triage <idea>", "/factory"]);
+  await expect(panel.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory"]);
   const rooms = panel.getByRole("navigation", { name: "Switch room" });
   await rooms.locator("summary").click();
   await expect(rooms.getByRole("button", { name: "The Hearth & Mug Tavern" })).toHaveAttribute("aria-current", "location");

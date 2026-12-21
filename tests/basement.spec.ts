@@ -49,7 +49,7 @@ test("launchpad leads with café commands and copies scoped issue prompts", asyn
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/?open=agent-launchpad");
   const sheet = page.getByRole("dialog", { name: "Idea Launchpad" });
-  await expect(sheet).toContainText(/Close this menu.+\/triage .+Idea Drop.+screens ideas.+\/factory.+GitHub Issue/);
+  await expect(sheet).toContainText(/Close this menu.+\/idea .+Idea Drop.+screens ideas.+\/factory.+GitHub Issue/);
   const starter = sheet.getByRole("combobox", { name: "Starter prompt" });
   for (const [index, idea] of ["snow globe", "reading loft", "sleeping cat"].entries()) {
     await starter.selectOption({ index });
