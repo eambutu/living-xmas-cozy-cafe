@@ -2,12 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
 
 // Relative CI duration weights (seconds, measured at workers: 1 on ubuntu-latest)
 // for LPT bin-packing across shards. Newly added tests/*.spec.ts files are
 // auto-discovered and given DEFAULT_WEIGHT.
-export const SPEC_WEIGHTS = {
+const SPEC_WEIGHTS = {
   "interactions.spec.ts": 278,
   "camera.spec.ts": 267,
   "stations.spec.ts": 240,
@@ -38,18 +37,28 @@ export const SPEC_WEIGHTS = {
   "rate-limits.spec.ts": 10,
   "floor.spec.ts": 2,
 };
-export const DEFAULT_WEIGHT = 60;
+const DEFAULT_WEIGHT = 60;
 
 // Targeted smoke subset for content-only PRs (src/content/**):
 // verifies boot, style switching, room/interactable rendering, and collision/floor integrity.
 const CONTENT_SUBSET_SPECS = ["smoke.spec.ts", "floor.spec.ts", "content-slugs.spec.ts"];
+
+// Fast, deterministic PR & main-push gate (~75s on a single runner):
+// verifies WebGL boot/render, floor/collision math, room-state/rate-limits, and summary tooling
+// without blocking PRs on slow 2-tab SwiftShader specs (which run in full-regression.yml).
+const FAST_SUBSET_SPECS = [
+  "smoke.spec.ts",
+  "floor.spec.ts",
+  "room-state.spec.ts",
+  "rate-limits.spec.ts",
+  "playwright-summary.spec.ts",
+];
 
 function parseArgs(argv) {
   let shardIndex = 1;
   let shardTotal = 1;
   let subset = "full";
   let dryRun = false;
-  let explicitSpecs = null;
   const passthrough = [];
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -58,20 +67,10 @@ function parseArgs(argv) {
       dryRun = true;
       continue;
     }
-    if (arg.startsWith("--specs=")) {
-      const raw = arg.slice("--specs=".length).trim();
-      explicitSpecs = raw
-        ? raw
-            .split(",")
-            .map((s) => s.trim().replace(/^tests\//, ""))
-            .filter(Boolean)
-        : [];
-      continue;
-    }
     if (arg.startsWith("--subset=")) {
       subset = arg.slice("--subset=".length);
-      if (subset !== "full" && subset !== "content") {
-        console.error(`Invalid --subset value: ${arg} (expected full or content)`);
+      if (subset !== "full" && subset !== "content" && subset !== "fast") {
+        console.error(`Invalid --subset value: ${arg} (expected full, content, or fast)`);
         process.exit(2);
       }
       continue;
@@ -100,10 +99,10 @@ function parseArgs(argv) {
     process.exit(2);
   }
 
-  return { shardIndex, shardTotal, subset, dryRun, explicitSpecs, passthrough };
+  return { shardIndex, shardTotal, subset, dryRun, passthrough };
 }
 
-export function assignShards(specFiles, shardTotal) {
+function assignShards(specFiles, shardTotal) {
   const buckets = Array.from({ length: shardTotal }, () => ({
     weight: 0,
     files: [],
@@ -131,7 +130,7 @@ export function assignShards(specFiles, shardTotal) {
 
 const SPEC_FILE_RE = /\.(spec|test)\.(?:[cm]?[jt]sx?)$/;
 
-export function discoverSpecFiles(dir, prefix = "") {
+function discoverSpecFiles(dir, prefix = "") {
   const found = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const rel = prefix ? path.posix.join(prefix, entry.name) : entry.name;
@@ -145,66 +144,51 @@ export function discoverSpecFiles(dir, prefix = "") {
   return found.sort();
 }
 
-function main() {
-  const { shardIndex, shardTotal, subset, dryRun, explicitSpecs, passthrough } =
-    parseArgs(process.argv.slice(2));
+const { shardIndex, shardTotal, subset, dryRun, passthrough } = parseArgs(
+  process.argv.slice(2),
+);
 
-  const testsDir = path.join(process.cwd(), "tests");
-  const discoveredSpecs = discoverSpecFiles(testsDir);
-  let specFiles;
-  let label = subset;
-  if (explicitSpecs !== null) {
-    label = "selective";
-    specFiles = [...new Set(explicitSpecs)].filter((name) => {
+const testsDir = path.join(process.cwd(), "tests");
+const discoveredSpecs = discoverSpecFiles(testsDir);
+const subsetSpecs =
+  subset === "content"
+    ? CONTENT_SUBSET_SPECS
+    : subset === "fast"
+      ? FAST_SUBSET_SPECS
+      : null;
+
+const specFiles = subsetSpecs
+  ? subsetSpecs.filter((name) => {
       if (!discoveredSpecs.includes(name)) {
-        console.error(`Missing requested spec: tests/${name}`);
+        console.error(`Missing required ${subset} subset spec: tests/${name}`);
         process.exit(2);
       }
       return true;
-    });
-  } else if (subset === "content") {
-    specFiles = CONTENT_SUBSET_SPECS.filter((name) => {
-      if (!discoveredSpecs.includes(name)) {
-        console.error(`Missing required content subset spec: tests/${name}`);
-        process.exit(2);
-      }
-      return true;
-    });
-  } else {
-    specFiles = discoveredSpecs;
-  }
+    })
+  : discoveredSpecs;
 
-  const buckets = assignShards(specFiles, shardTotal);
-  const assigned = buckets[shardIndex - 1].files.map((name) =>
-    path.posix.join("tests", name),
-  );
+const buckets = assignShards(specFiles, shardTotal);
+const assigned = buckets[shardIndex - 1].files.map((name) =>
+  path.posix.join("tests", name),
+);
 
-  console.log(
-    `[smoke-shard] Subset=${label} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}s): ${assigned.join(", ")}`,
-  );
+console.log(
+  `[smoke-shard] Subset=${subset} Shard ${shardIndex}/${shardTotal} (est. weight ${buckets[shardIndex - 1].weight}s): ${assigned.join(", ")}`,
+);
 
-  if (assigned.length === 0) throw Error("Empty smoke shard");
-  if (dryRun) {
-    process.exit(0);
-  }
-
-  const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-  const result = spawnSync(
-    pnpmBin,
-    ["exec", "playwright", "test", ...assigned, ...passthrough],
-    {
-      stdio: "inherit",
-      shell: process.platform === "win32",
-      env: process.env,
-    },
-  );
-
-  process.exit(result.status ?? 1);
+if (dryRun || assigned.length === 0) {
+  process.exit(0);
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
-  main();
-}
+const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const result = spawnSync(
+  pnpmBin,
+  ["exec", "playwright", "test", ...assigned, ...passthrough],
+  {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+    env: process.env,
+  },
+);
+
+process.exit(result.status ?? 1);

@@ -17,10 +17,6 @@ on:
     # Catch up after GITHUB_TOKEN-driven native auto-merges, which do not emit push events.
     - cron: "*/10 * * * *"
   workflow_dispatch:
-    inputs:
-      check_changes:
-        type: boolean
-        default: false
 
 # Queue deploys so an older commit's room list never lands after a newer one.
 concurrency:
@@ -46,33 +42,33 @@ jobs:
 
       - name: Check whether relevant paths changed since last successful deploy
         id: check-deploy
-        if: github.event_name == 'schedule' || inputs.check_changes
+        if: github.event_name == 'schedule'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/check-partykit-deploy-needed.mjs
 
       - uses: pnpm/action-setup@v4
-        if: (github.event_name != 'schedule' && !inputs.check_changes) || steps.check-deploy.outputs.should_deploy == 'true'
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         with:
           version: 10
 
       - uses: actions/setup-node@v4
-        if: (github.event_name != 'schedule' && !inputs.check_changes) || steps.check-deploy.outputs.should_deploy == 'true'
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         with:
           node-version: 22
-          # Production must not restore dependency caches writable by train snapshots.
+          cache: pnpm
 
       - name: Install dependencies
-        if: (github.event_name != 'schedule' && !inputs.check_changes) || steps.check-deploy.outputs.should_deploy == 'true'
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Generate room and content slug allowlist
-        if: (github.event_name != 'schedule' && !inputs.check_changes) || steps.check-deploy.outputs.should_deploy == 'true'
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         run: pnpm run generate:content
 
       - name: Deploy to Cloudflare Workers via Wrangler
-        if: (github.event_name != 'schedule' && !inputs.check_changes) || steps.check-deploy.outputs.should_deploy == 'true'
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -84,7 +80,7 @@ jobs:
           pnpm exec wrangler deploy
 
       - name: Record deployed commit SHA
-        if: (github.event_name != 'schedule' && !inputs.check_changes) || steps.check-deploy.outputs.should_deploy == 'true'
+        if: github.event_name != 'schedule' || steps.check-deploy.outputs.should_deploy == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

@@ -1,0 +1,119 @@
+name: Full WebGL Regression
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: full-webgl-regression
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Next.js build
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
+
+      - name: Production Build
+        env:
+          CI_SKIP_NEXT_CHECKS: "1"
+        run: pnpm build:ci
+
+      - name: Upload Next.js build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-build-full
+          include-hidden-files: true
+          path: |
+            .next/
+            !.next/cache/
+            !.next/trace
+            src/generated-content.ts
+            src/generated-content-loaders.ts
+            src/generated-slugs.ts
+          retention-days: 1
+
+  regression:
+    needs: [build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build-full
+
+      - name: Read Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium Headless Shell
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright Chromium Headless Shell
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: Full WebGL Regression (shard ${{ matrix.shard }}/4)
+        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/4
+
+      - name: Summarize Playwright results (shard ${{ matrix.shard }})
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Full Regression (shard ${{ matrix.shard }})" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-regression-results-shard-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore

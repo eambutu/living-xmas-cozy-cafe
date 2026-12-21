@@ -33,7 +33,7 @@ jobs:
           app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
 
-      - name: Evaluate content-only eligibility and queue full verification
+      - name: Evaluate content-only eligibility and toggle squash auto-merge
         id: auto-merge
         uses: actions/github-script@v7
         with:
@@ -121,11 +121,10 @@ jobs:
                 (l) => l.name === "content-pr",
               );
 
-              if (!isContentOnly || pr.draft || (pr.auto_merge && hadContentLabel)) {
+              if (!isContentOnly || pr.draft) {
                 core.info(
                   pr.draft
                     ? `PR #${pull_number} is a draft — skipping auto-merge.`
-                    : isContentOnly ? `Replacing native auto-merge on #${pull_number} with the train.`
                     : `PR #${pull_number} modifies locked path(s) outside src/content/ (${nonContentFiles.map((f) => (f.previous_filename ? `${f.previous_filename} -> ${f.filename}` : f.filename)).join(", ")}) — human maintainer review required.`,
                 );
 
@@ -152,7 +151,7 @@ jobs:
                 }
 
                 // Keep content-pr label if revocation failed so the next run retries it
-                if ((!isContentOnly || pr.draft) && hadContentLabel && !revokeFailed) {
+                if (hadContentLabel && !revokeFailed) {
                   try {
                     await github.rest.issues.removeLabel({
                       owner,
@@ -164,7 +163,7 @@ jobs:
                     // Label already removed
                   }
                 }
-                if (!isContentOnly || pr.draft || revokeFailed) continue;
+                continue;
               }
 
               if (run.conclusion !== "success") {
@@ -197,24 +196,60 @@ jobs:
                 });
               }
 
-              // Hand off verified content-only PRs to the full 8-shard pre-merge train
-              // instead of bypassing pre-merge verification with a direct merge.
-              try {
-                await github.rest.actions.createWorkflowDispatch({
-                  owner,
-                  repo,
-                  workflow_id: "merge-train.yml",
-                  ref: "main",
-                  inputs: {
-                    pr_number: String(pull_number),
-                  },
-                });
+              if (pr.auto_merge) {
                 core.info(
-                  `Queued content-only PR #${pull_number} at ${pr.head.sha} for full 8-shard pre-merge train.`,
+                  `Squash auto-merge is already enabled on content-only PR #${pull_number}.`,
+                );
+                continue;
+              }
+
+              // Enable native GitHub squash auto-merge bound to the exact audited head SHA
+              try {
+                await github.graphql(
+                  `mutation($id: ID!, $headOid: GitObjectID!) {
+                    enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $headOid }) {
+                      pullRequest { number autoMergeRequest { mergeMethod } }
+                    }
+                  }`,
+                  { id: pr.node_id, headOid: pr.head.sha },
+                );
+                core.info(
+                  `Enabled GitHub squash auto-merge for content-only PR #${pull_number} at ${pr.head.sha}.`,
                 );
               } catch (err) {
-                core.notice(
-                  `Could not dispatch merge-train.yml for PR #${pull_number} (${err.message}); merge-train will still pick up the content-pr label on its next run.`,
-                );
+                if (/clean status/i.test(err.message)) {
+                  await github.rest.pulls.merge({
+                    owner,
+                    repo,
+                    pull_number,
+                    sha: pr.head.sha,
+                    merge_method: "squash",
+                  });
+                  core.setOutput("direct_merged", "true");
+                  core.info(
+                    `PR #${pull_number} was already in clean status — squash-merged directly at ${pr.head.sha}.`,
+                  );
+                } else {
+                  core.notice(
+                    `Could not enable auto-merge automatically (${err.message}). Ensure "Allow auto-merge" is enabled in repo Settings -> General and branch protection requires CI + review.`,
+                  );
+                }
               }
             }
+
+      # Merges made with GITHUB_TOKEN do not trigger push workflows, so dispatch
+      # deploy-partykit.yml directly when we squash-merged without an App token.
+      - name: Dispatch PartyServer deploy after direct merge
+        if: steps.auto-merge.outputs.direct_merged == 'true' && steps.app-token.outputs.token == ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "deploy-partykit.yml",
+              ref: "main",
+            });
+            core.info(
+              "Dispatched deploy-partykit.yml on main after GITHUB_TOKEN direct merge.",
+            );

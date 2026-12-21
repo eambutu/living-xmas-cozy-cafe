@@ -143,7 +143,6 @@ test("marks missing reports when fewer than --expected-reports are present", () 
         path.resolve("scripts/summarize-playwright-results.mjs"),
         "--allow-empty",
         "--expected-reports=3",
-        "--sha-range=abc..def",
         "--title=Missing All",
         tmpDir,
       ],
@@ -153,19 +152,10 @@ test("marks missing reports when fewer than --expected-reports are present", () 
       },
     );
     expect(emptyOut).toContain("Expected 3 Playwright report(s), found 0");
-    expect(emptyOut).toContain("Run range (incomplete)");
     expect(emptyOut).not.toContain("No failed or flaky tests.");
     expect(fs.readFileSync(summaryFile, "utf8")).toContain(
       "Expected 3 Playwright report(s), found 0",
     );
-
-    fs.writeFileSync(path.join(tmpDir, "results.json"), JSON.stringify({ errors: [{ message: "setup failed" }] }));
-    const runnerError = execFileSync(process.execPath, [
-      path.resolve("scripts/summarize-playwright-results.mjs"),
-      "--expected-reports=1", "--sha-range=abc..def", tmpDir,
-    ], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
-    expect(runnerError).toContain("Run range (incomplete)");
-    fs.unlinkSync(path.join(tmpDir, "results.json"));
 
     const shard1Dir = path.join(tmpDir, "playwright-results-shard-1");
     fs.mkdirSync(shard1Dir, { recursive: true });
@@ -203,62 +193,6 @@ test("marks missing reports when fewer than --expected-reports are present", () 
     );
     expect(partialOut).toContain("Expected 3 Playwright report(s), found 1");
     expect(partialOut).not.toContain("No failed or flaky tests.");
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test("includes --sha-range in summary, writes --metadata-out, and ignores run-metadata.json", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pw-summary-sha-"));
-  try {
-    const shard1Dir = path.join(tmpDir, "playwright-results-shard-1");
-    fs.mkdirSync(shard1Dir, { recursive: true });
-    fs.writeFileSync(
-      path.join(shard1Dir, "results.json"),
-      JSON.stringify({
-        suites: [
-          {
-            title: "smoke.spec.ts",
-            file: "smoke.spec.ts",
-            specs: [
-              {
-                title: "boots",
-                tests: [{ status: "expected", results: [{ status: "passed", duration: 400 }] }],
-              },
-            ],
-          },
-        ],
-        errors: [],
-      }),
-    );
-    fs.writeFileSync(
-      path.join(shard1Dir, "run-metadata.json"),
-      JSON.stringify({ shaRange: "old..new" }),
-    );
-
-    const metadataPath = path.join(tmpDir, "run-metadata.json");
-    const stdout = execFileSync(
-      process.execPath,
-      [
-        path.resolve("scripts/summarize-playwright-results.mjs"),
-        "--expected-reports=1",
-        "--sha-range=abc1234..def5678",
-        `--metadata-out=${metadataPath}`,
-        "--title=Main Push Summary",
-        tmpDir,
-      ],
-      {
-        encoding: "utf8",
-        env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
-      },
-    );
-
-    expect(stdout).toContain("**Covered commits:** `abc1234..def5678`");
-    expect(stdout).toContain("No failed or flaky tests.");
-    const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8"));
-    expect(metadata.shaRange).toBe("abc1234..def5678");
-    expect(metadata.reportCount).toBe(1);
-    expect(metadata.passed).toBe(1);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

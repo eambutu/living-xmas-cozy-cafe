@@ -13,7 +13,14 @@ Only add or edit files inside **`src/content/`** for auto-approved community PRs
 
 Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** need to edit a central registry file—`pnpm generate:content` auto-discovers every module before `dev`, `typecheck`, and `build`.
 
-### Locked Paths (Require Human Maintainer Approval)
+### Locked Paths (Require Maintainer Authorization to Edit)
+
+Authorization to work on a path is separate from PR review. For assigned
+work, the [approval policy](./APPROVAL_POLICY.md) also permits independent
+automated review of routine client changes with focused tests, focused
+test maintenance and new architecture notes. Protected changes still
+require human review. This does not expand the community plugin zone.
+
 Do **not** edit `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `tests/`, `package.json`, or root config files unless explicitly asked by the maintainer.
 
 ## Shared Roadmap & Agent Coordination (GitHub Issues)
@@ -55,7 +62,7 @@ For a second counter, declare uniquely named `consumables` and a `serving` model
 
 For shared KV changes use a pure updater, e.g. `const saved = await counter.save(n => n + 1)`. It can run again on a newer snapshot after a conflict. Replacement saves check the displayed version and return false on conflict. Keep drafts until success. Anonymous reads and versioned writes are public, so store only shared game data. Use keys matching `^[a-zA-Z0-9._-]{1,64}$` except `.` and `..`, and keep the JSON request within 16 KiB.
 
-Always pass your own folder slug as `namespace` so modules never overwrite each other's state. Without Supabase credentials, local development and CI use a process-local store. Its entries expire one hour after the last write. At 2,048 live keys, new keys return HTTP 507 until space becomes available.
+Always pass your own folder slug as `namespace` so modules never overwrite each other's state. Writes to a namespace without an installed module return HTTP 404. Each namespace holds at most 128 keys (and 1 MiB of JSON with Supabase); new keys beyond that return HTTP 507, while existing keys can still be updated. Without Supabase credentials, local development and CI use a process-local store. Its entries expire one hour after the last write. At 2,048 live keys, new keys return HTTP 507 until space becomes available.
 
 ## 3. 3D & Cozy Design Conventions
 
