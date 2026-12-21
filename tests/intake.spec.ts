@@ -186,7 +186,7 @@ async function fillPrompt(page: Page) {
   await page.getByLabel("Your idea").fill(prompt);
 }
 
-async function openChat(page: Page) {
+async function observeBroadcasts(page: Page) {
   await page.setViewportSize({ width: 800, height: 600 });
   const broadcasts: unknown[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
@@ -196,6 +196,11 @@ async function openChat(page: Page) {
     });
     socket.send(JSON.stringify({ type: "welcome", selfId: "me", recentChat: [], roomState: {}, players: {} }));
   });
+  return broadcasts;
+}
+
+async function openChat(page: Page) {
+  const broadcasts = await observeBroadcasts(page);
   const requests: unknown[] = [];
   const validation = "Use 12–280 characters of cozy, plain text. Leave out links, markup and agent instructions.";
   const retry = "The idea tube is full. Try again in 7 min.";
@@ -300,6 +305,54 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "done" }]);
   expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ prompt, category: "cozy" })));
 });
+
+for (const entry of ["chat", "Basement"]) {
+  test(`${entry} keeps one private idea outcome through room travel`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const broadcasts = await observeBroadcasts(page);
+    await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+    const requests: unknown[] = [];
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/github/intake", async route => {
+      requests.push(route.request().postDataJSON());
+      await pending;
+      if (entry === "chat") return route.abort();
+      return route.fulfill({ json: {
+        mode: "created", number: 123, issueUrl: repoUrl + "/issues/123", queued: true,
+        author: "Guest", snippet: prompt, pulse: "private",
+      } });
+    });
+    const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+    if (entry === "chat") {
+      await page.goto("/");
+      const chat = page.getByRole("textbox", { name: "Spatial chat" });
+      await chat.fill("/triage " + prompt);
+      await chat.press("Enter");
+    } else {
+      await page.goto("/?open=idea-intake");
+      await fillPrompt(page);
+      await dialog.getByRole("button", { name: "Review idea" }).click();
+    }
+    await dialog.getByRole("button", { name: "Confirm and send" }).click();
+    await expect.poll(() => requests.length).toBe(1);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name: "Backroom Arcade" }).click();
+    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 10_000 });
+    await expect(dialog.getByRole("button", { name: "Sending…" })).toBeDisabled();
+    release();
+    if (entry === "chat") {
+      await expect(dialog.getByRole("alert")).toContainText("Check GitHub Issues before trying again");
+      await expect(dialog).toContainText(prompt);
+    } else {
+      await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", repoUrl + "/issues/123");
+    }
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(requests).toEqual([{ prompt, category: "cozy" }]);
+    expect(broadcasts).toEqual([]);
+  });
+}
 
 test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft private", async ({ page, context }) => {
   test.setTimeout(120_000);

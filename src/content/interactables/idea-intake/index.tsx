@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  defineInteractable, MenuAction, MenuRule, MenuSheet, submitIdea, useCozySfx, useEmitRoomEvent,
+  defineInteractable, MenuAction, MenuRule, MenuSheet, submitIdea, useCozySfx, useEmitRoomEvent, useWorld,
   type Idea, type InteractableOverlayProps, type Receipt,
 } from "@sdk";
 import { position, Terminal } from "./Terminal";
@@ -39,6 +39,12 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const emit = useEmitRoomEvent("idea-intake");
+  const { roomSlug } = useWorld();
+  const inBasement = useRef(false);
+  useLayoutEffect(() => {
+    inBasement.current = roomSlug === "basement";
+    return () => { inBasement.current = false; };
+  }, [roomSlug]);
   const { playSoftChime } = useCozySfx();
   const preview = prompt.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
   const validLength = prompt.length <= 280 && preview.length >= 12 && preview.length <= 280;
@@ -61,7 +67,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
     try {
       const receipt = await submitIdea({ prompt: prompt.trim(), category });
       setResult(receipt);
-      if (!fromChat && receipt.mode === "created" && receipt.queued) {
+      if (!fromChat && inBasement.current && receipt.mode === "created" && receipt.queued) {
         emit("pulse", { pulse: receipt.pulse });
       }
       playSoftChime();
