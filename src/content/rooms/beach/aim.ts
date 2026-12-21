@@ -1,4 +1,4 @@
-import type { PlayerState } from "@sdk";
+import type { BeachMatch, PlayerState, VolleyBall } from "@sdk";
 
 export const NET_X = 1;
 export const BUMP_REACH = 3.2;
@@ -36,12 +36,8 @@ export function returnTarget(onWest: boolean, [x, , z]: PlayerState["position"])
   return target(onWest, Math.abs(x - NET_X), z);
 }
 
-// Both WASD and the walk stick set heading with atan2(x, z). The final
-// movement update has seatId=null; don't aim with stale facing at rest.
-export function aimTarget(
-  onWest: boolean,
+function aimVector(
   player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
-  matchServe = false,
   keys?: ReadonlySet<string>,
 ): [number, number] {
   const moving = player.walking && player.seatId === undefined;
@@ -51,9 +47,91 @@ export function aimTarget(
   const x = dx || dz ? dx : moving ? Math.sin(player.rotationY) : 0;
   const z = dx || dz ? dz : moving ? Math.cos(player.rotationY) : 0;
   const scale = Math.max(Math.abs(x), Math.abs(z)) || 1;
+  return [x / scale, z / scale];
+}
+
+// Both WASD and the walk stick set heading with atan2(x, z). The final
+// movement update has seatId=null; don't aim with stale facing at rest.
+export function aimTarget(
+  onWest: boolean,
+  player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
+  matchServe = false,
+  keys?: ReadonlySet<string>,
+): [number, number] {
+  const [ax, az] = aimVector(player, keys);
   // A scored serve starts 4.2m back and has a fixed 1.55s server arc.
-  const depth = 3 + (onWest ? 1.5 : -1.5) * x / scale;
-  return target(onWest, matchServe ? Math.max(2.4, depth) : depth, 2.35 * z / scale);
+  const depth = 3 + (onWest ? 1.5 : -1.5) * ax;
+  return target(onWest, matchServe ? Math.max(2.4, depth) : depth, 2.35 * az);
+}
+
+// Keep a rally bump on the hitter's own side near the net (~1.2–1.8m off NET_X)
+// so a teammate can step in with Set (J) -> Spike (K).
+export function sameSideBumpTarget(
+  onWest: boolean,
+  player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
+  teammate?: Pick<PlayerState, "position"> | null,
+  keys?: ReadonlySet<string>,
+): [number, number] {
+  const side = onWest ? -1 : 1;
+  const [ax, az] = aimVector(player, keys);
+  const aimed = ax !== 0 || az !== 0;
+  let depth = 1.5;
+  let z = 0;
+  if (aimed) {
+    depth = Math.max(1.2, Math.min(1.8, 1.5 + side * 0.3 * ax));
+    z = teammate ? teammate.position[2] * 0.35 + az * 1.65 : az * 2;
+  } else if (teammate) {
+    depth = Math.max(1.2, Math.min(1.8, Math.abs(teammate.position[0] - NET_X)));
+    z = teammate.position[2];
+  }
+  return [NET_X + side * depth, Math.max(-2.2, Math.min(2.2, z))];
+}
+
+export function findTeammate(
+  self: Pick<PlayerState, "id" | "position">,
+  players: Record<string, PlayerState>,
+  match?: BeachMatch | null,
+): PlayerState | null {
+  const selfWest = self.position[0] < NET_X;
+  if (match?.ball) {
+    const team = selfWest ? match.teams.west : match.teams.east;
+    for (const id of team) {
+      if (id === self.id) continue;
+      const mate = players[id];
+      if (mate && !mate.seatId && onCourt(mate)) return mate;
+    }
+    return null;
+  }
+  let best: PlayerState | null = null;
+  let bestDist = Infinity;
+  for (const p of Object.values(players)) {
+    if (p.id === self.id || p.seatId || !onCourt(p)) continue;
+    if ((p.position[0] < NET_X) !== selfWest) continue;
+    const dist = Math.hypot(p.position[0] - self.position[0], p.position[2] - self.position[2]);
+    if (dist < bestDist) {
+      best = p;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+export function shouldBumpSameSide({
+  ball, settled, now, sendOver = false, bot = false, soloPractice = false, inMatch = false,
+}: {
+  ball: Pick<VolleyBall, "rally" | "launchedAt" | "sideTouches">;
+  settled: boolean;
+  now: number;
+  sendOver?: boolean;
+  bot?: boolean;
+  soloPractice?: boolean;
+  inMatch?: boolean;
+}) {
+  if (sendOver || bot || soloPractice) return false;
+  if (!ball.rally) return false;
+  if (!inMatch && (!ball.launchedAt || settled || now - ball.launchedAt >= 5000)) return false;
+  if (inMatch && (ball.sideTouches ?? 0) >= 2) return false;
+  return true;
 }
 
 export function canDive(

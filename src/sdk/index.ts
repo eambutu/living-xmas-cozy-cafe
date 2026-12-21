@@ -36,8 +36,9 @@ export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
-  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight, returnAnchor, contact as volleyContact,
-  type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall,
+  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,
+  courtSide, serverId, bumpFlight, blockFlight, returnAnchor, contact as volleyContact,
+  type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall, type VolleyHit,
 } from "../../party/volleyball";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
 export {
