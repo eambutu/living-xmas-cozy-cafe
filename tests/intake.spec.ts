@@ -862,6 +862,8 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
     feedCache.until = 0;
     feedCache.result = undefined;
     feedCache.issues.clear();
+    feedCache.lookupWindowStart = 0;
+    feedCache.lookupCount = 0;
 
     for (const bad of ["", "abc", "0", "-5", "1.5", "01", "1,,2", Array.from({ length: 26 }, (_, i) => i + 1).join(",")]) {
       const res = await GET(new Request("http://localhost/api/github/feed?ids=" + encodeURIComponent(bad)));
@@ -912,6 +914,8 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
     feedCache.until = 0;
     feedCache.result = undefined;
     feedCache.issues.clear();
+    feedCache.lookupWindowStart = 0;
+    feedCache.lookupCount = 0;
     globalThis.fetch = originalFetch;
     if (savedToken === undefined) delete process.env.GITHUB_TOKEN;
     else process.env.GITHUB_TOKEN = savedToken;
@@ -949,10 +953,16 @@ test("parseBookmarkSnapshots and factory resolve older bookmarked issues only fo
   expect(myTasks.activeCount).toBe(1);
   expect(myTasks.missing).toEqual([999]);
 
-  // Main feed tabs stay scoped to the live feed window, while activeCount tracks open bookmarks.
-  const allTab = factory(liveFeed, "All", [260, 262, 999], [shipped, openOlder]);
+  // Main feed tabs stay scoped to the live feed window and never let bookmarks alter public dependencies.
+  const dependent = parseIssue({
+    number: 263, state: "open", title: "Needs fireplace poker", body: "Depends on #260",
+    labels: [{ name: "roadmap" }, { name: "area:rooms" }],
+    user: { login: "eambutu" }, updated_at: "2026-12-19T14:00:00Z",
+  })[0];
+  const allTab = factory({ ...liveFeed, issues: [dependent] }, "All", [260, 262, 999], [shipped, openOlder]);
   expect(allTab.lanes.Shipped).toEqual([]);
   expect(allTab.lanes.Queued).toEqual([]);
+  expect(allTab.lanes.Blocked).toEqual([dependent]);
   expect(allTab.activeCount).toBe(1);
 });
 

@@ -58,7 +58,7 @@ export function factory(
   for (const issue of feed.issues) {
     dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
   }
-  if (!feed.sampleIssues) {
+  if (mine && !feed.sampleIssues) {
     for (const issue of resolved) {
       if (!dependencies.has(issue.number)) {
         dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
