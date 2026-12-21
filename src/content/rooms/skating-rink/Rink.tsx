@@ -77,6 +77,10 @@ export function SkateHire({ laced, setLaced, skaters }: ReturnType<typeof useSka
       }}
     >
       <group name="skate-rack" position={[0, 0, -HIRE.d / 2 - 0.05]}>
+        <mesh position={[0, 1.0, 0]}>
+          <boxGeometry args={[HIRE.w, 2.0, HIRE.d]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
         {Array.from({ length: HIRE_RACK_PAIRS }, (_, i) => {
           if (i >= hanging) return null;
           const x = -HIRE.w / 2 + 0.14 + i * ((HIRE.w - 0.28) / (HIRE_RACK_PAIRS - 1));
