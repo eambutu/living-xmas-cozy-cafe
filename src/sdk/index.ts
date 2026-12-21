@@ -26,6 +26,7 @@ export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-l
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
 export type { Idea, Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues } from "./submitIdea";
+export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
