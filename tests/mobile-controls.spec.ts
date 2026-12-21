@@ -48,6 +48,7 @@ test.describe("touch controls", () => {
     const destScreen = await project(page, dest);
     await tap(destScreen.x, destScreen.y);
 
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await expect.poll(async () => (await markerState(page)).visible).toBe(true);
     await expect.poll(async () => {
       const [x, , z] = await playerPosition(page);
@@ -266,29 +267,62 @@ test.describe("touch controls", () => {
   });
 });
 
-test.describe("desktop mouse click-to-walk", () => {
+test.describe("desktop mouse double-click-to-walk", () => {
   test.use({ viewport: { width: 960, height: 540 } });
 
-  test("clicking open floor walks there while clicking a bare tabletop does not", async ({ page }) => {
-    await visit(page, [0, 0, 0.65]);
-    const dest: Vec3 = [1.8, 0, 0.65];
+  test("one click hints, a double-click walks to the marker, and tabletops block walks", async ({ page }) => {
+    await page.clock.install();
+    await visit(page);
+    await pauseBeforeWalking(page);
+    const start = await playerPosition(page);
+    const dest: Vec3 = [2.55, 0, -0.7];
     const destScreen = await project(page, dest);
+    const hint = page.getByRole("tooltip");
     await page.mouse.click(destScreen.x, destScreen.y);
+    await page.clock.fastForward(400);
+    await expect(hint).toHaveText("Double-click to walk here");
+    await expect(hint).toBeInViewport();
+    expect(await playerPosition(page)).toEqual(start);
+    expect((await markerState(page)).visible).toBe(false);
+    await page.screenshot({ path: "smoke-screenshots/desktop-walk-hint.png" });
 
-    await expect.poll(async () => (await markerState(page)).visible).toBe(true);
-    await expect.poll(async () => {
-      const [x, , z] = await playerPosition(page);
-      return Math.hypot(x - dest[0], z - dest[2]);
-    }, { timeout: 10000 }).toBeLessThan(0.15);
-    await expect.poll(async () => (await markerState(page)).visible).toBe(false);
+    await page.mouse.dblclick(destScreen.x, destScreen.y);
+    await page.clock.fastForward(120);
+    await expect(hint).toHaveCount(0);
+    expect((await markerState(page)).visible).toBe(true);
+    const marker = await page.evaluate(() => window.cafeScene.getObjectByName("walk-destination")!.position.toArray());
+    expect(Math.hypot(marker[0] - dest[0], marker[2] - dest[2])).toBeLessThan(0.1);
+    await page.screenshot({ path: "smoke-screenshots/desktop-walk-marker.png" });
+    // Allow the trip to finish, clear, then fade over separate frames.
+    for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(500);
+    const [x, , z] = await playerPosition(page);
+    expect(Math.hypot(x - dest[0], z - dest[2])).toBeLessThan(0.15);
+    expect((await markerState(page)).visible).toBe(false);
 
     // Clicking the bare east bistro tabletop (y ≈ 1.0m) must not walk behind the table.
     const beforeTable = await playerPosition(page);
     const tabletop = await project(page, [2.85, 1.02, 1.85]);
-    await page.mouse.click(tabletop.x, tabletop.y);
-    await page.waitForTimeout(200);
+    await page.mouse.dblclick(tabletop.x, tabletop.y);
+    await page.clock.fastForward(400);
     const afterTable = await playerPosition(page);
     expect(Math.hypot(afterTable[0] - beforeTable[0], afterTable[2] - beforeTable[2])).toBeLessThan(0.05);
+    expect((await markerState(page)).visible).toBe(false);
+  });
+
+  test("steering with the keyboard cancels a mouse destination", async ({ page }) => {
+    await page.clock.install();
+    await visit(page);
+    await pauseBeforeWalking(page);
+    const destination = await project(page, [1.8, 0, 0.65]);
+    await page.mouse.dblclick(destination.x, destination.y);
+    await page.clock.fastForward(100);
+    expect((await markerState(page)).visible).toBe(true);
+    const before = await playerPosition(page);
+    await page.keyboard.down("ArrowLeft");
+    await page.clock.fastForward(100);
+    await page.clock.fastForward(400);
+    await page.keyboard.up("ArrowLeft");
+    expect((await playerPosition(page))[0]).toBeLessThan(before[0]);
     expect((await markerState(page)).visible).toBe(false);
   });
 });

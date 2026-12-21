@@ -19,7 +19,7 @@ export const propPresses = new WeakSet<PointerEvent>();
 export function useLookAround(
   disabled: boolean,
   canZoom: boolean,
-  handlers?: { onEmptyTap?: (event: PointerEvent, deferred: boolean) => (() => void) | void; onRecenter?: () => void },
+  handlers: { onEmptyTap: (event: PointerEvent, action: "hint" | "walk") => boolean; onRecenter: () => void },
 ) {
   const canvas = useThree((state) => state.gl.domElement);
   const surface = useThree((state) => state.events.connected);
@@ -44,7 +44,7 @@ export function useLookAround(
     let press: { origin: PointerEvent; current: PointerEvent } | undefined;
     let pinch: { first: PointerEvent; second: PointerEvent; distance: number; zoom: number } | undefined;
     let consumeClick = false;
-    let empty = false;
+    let emptyTap: PointerEvent | undefined;
     let tapTimer: number | undefined;
     function clearTapTimer() {
       if (tapTimer !== undefined) {
@@ -93,6 +93,7 @@ export function useLookAround(
     }
     function cancel() {
       clearTapTimer();
+      emptyTap = undefined;
       if (press && canvas.hasPointerCapture(press.origin.pointerId)) canvas.releasePointerCapture(press.origin.pointerId);
       press = undefined;
       pinch = undefined;
@@ -104,6 +105,7 @@ export function useLookAround(
     }
     function down(event: PointerEvent) {
       clearTapTimer();
+      emptyTap = undefined;
       if (!event.isPrimary) {
         // Only pair two touches that began on the world. A finger steering
         // the walk stick or scrolling a panel never joins a pinch.
@@ -120,7 +122,6 @@ export function useLookAround(
         return;
       }
       if (!sceneTarget(event.target) || (event.button !== 0 && event.button !== 2)) return;
-      empty = false;
       // The menu dismisses on pointerdown, before Fiber sees the click.
       // Give that whole gesture to the menu, even if it ends back on a prop.
       consumeClick = menuOpen();
@@ -161,35 +162,31 @@ export function useLookAround(
       if (!press || event.pointerId !== press.origin.pointerId) return;
       move(event);
       const { origin } = press;
-      empty = origin.target === canvas && !propPresses.has(origin);
       press = undefined;
-      if (empty && !consumeClick && origin.button === 0 && !menuOpen()) {
-        if (origin.pointerType === "mouse" && pan.lengthSq() > 0) {
-          const run = handlersRef.current?.onEmptyTap?.(event, true);
-          if (run) {
-            clearTapTimer();
-            tapTimer = window.setTimeout(() => {
-              tapTimer = undefined;
-              if (!menuOpen()) run();
-            }, 260);
-          }
-        } else {
-          handlersRef.current?.onEmptyTap?.(event, false);
-        }
+      if (origin.target !== canvas || propPresses.has(origin) || consumeClick || origin.button !== 0 || menuOpen()) return;
+      emptyTap = event;
+      if (origin.pointerType === "mouse") {
+        // Delay only the hint. Let the browser decide what counts as a double-click.
+        tapTimer = window.setTimeout(() => {
+          tapTimer = undefined;
+          if (!menuOpen()) handlersRef.current.onEmptyTap(event, "hint");
+        }, 260);
+      } else {
+        handlersRef.current.onEmptyTap(event, "walk");
       }
     }
     function click(event: MouseEvent) {
       // A drag can end back on the original prop, with zero final delta.
       if (consumeClick && event.detail > 0 && sceneTarget(event.target)) event.stopPropagation();
     }
-    function recenter(event: MouseEvent) {
+    function doubleClick(event: MouseEvent) {
       clearTapTimer();
-      if (empty && !consumeClick && !menuOpen()) {
-        pan.set(0, 0);
-        zoom.current = 1;
-        handlersRef.current?.onRecenter?.();
-        event.preventDefault();
-      }
+      if (!emptyTap || consumeClick || menuOpen()) return;
+      event.preventDefault();
+      if (emptyTap.pointerType === "mouse" && handlersRef.current.onEmptyTap(emptyTap, "walk")) return;
+      pan.set(0, 0);
+      zoom.current = 1;
+      handlersRef.current.onRecenter();
     }
     function context(event: MouseEvent) {
       if (!menuOpen()) event.preventDefault();
@@ -210,7 +207,7 @@ export function useLookAround(
       surface.addEventListener("gesturechange", gesture, { passive: false });
     }
     window.addEventListener("click", click, true);
-    canvas.addEventListener("dblclick", recenter);
+    canvas.addEventListener("dblclick", doubleClick);
     canvas.addEventListener("contextmenu", context);
     window.addEventListener("blur", cancel);
     return () => {
@@ -227,7 +224,7 @@ export function useLookAround(
       surface.removeEventListener("gesturestart", gesture);
       surface.removeEventListener("gesturechange", gesture);
       window.removeEventListener("click", click, true);
-      canvas.removeEventListener("dblclick", recenter);
+      canvas.removeEventListener("dblclick", doubleClick);
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
