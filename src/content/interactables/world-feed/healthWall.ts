@@ -32,9 +32,10 @@ export function ribbon(c: CanvasRenderingContext2D, h: Health) {
   c.font = "bold 36px sans-serif";
   c.fillText("● " + h.status, 68, 183, 344);
   c.fillStyle = paper;
-  c.fillText(h.rate + " merges/hr", 455, 183, 345);
+  const ageSuffix = h.reportAge ? " · " + h.reportAge : "";
+  c.fillText(h.rate + " merges/hr" + (h.rate !== "—" ? ageSuffix : ""), 455, 183, 345);
   c.fillText("CI pass " + h.ci, 862, 183, 255);
-  c.fillText("Queue " + h.queue, 1180, 183, 265);
+  c.fillText("Queue " + h.queue + (h.queue !== "—" ? ageSuffix : ""), 1180, 183, 265);
   if (h.hasMergeData) bars(c, h, true);
 }
 
@@ -57,13 +58,13 @@ export function dashboard(c: CanvasRenderingContext2D, h: Health) {
     c.font = "26px sans-serif";
     c.fillText("Merged PR updates · last 2h", 72, 446);
   }
-  ["Main red", "Factory share"].forEach((label, i) => {
+  [h.reportAge && h.red !== "—" ? "Main red · " + h.reportAge : "Main red", "Factory share"].forEach((label, i) => {
     const x = 52 + i * 242;
     c.fillStyle = "#244261";
     c.fillRect(x, 476, 228, 99);
     c.fillStyle = blue;
     c.font = "bold 27px sans-serif";
-    c.fillText(label, x + 15, 510);
+    c.fillText(label, x + 15, 510, 198);
     c.fillStyle = paper;
     c.font = "bold 43px monospace";
     c.fillText(i ? h.share : h.red, x + 15, 558, 200);

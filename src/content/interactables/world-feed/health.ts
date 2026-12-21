@@ -98,7 +98,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";
   return {
     ...condition(health, open, passed, checked, recentCi),
-    rate, rateDetail, hasMergeData, hasMergeTimes, buckets, peak: Math.max(1, ...buckets),
+    reportAge, rate, rateDetail, hasMergeData, hasMergeTimes, buckets, peak: Math.max(1, ...buckets),
     queue: minutes(health?.queueMinutes), queueDetail,
     red: minutes(health?.redMinutes), redDetail,
     passed, checked, ci, ciDetail, open: open.length,
