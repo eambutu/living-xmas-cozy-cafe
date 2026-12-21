@@ -193,50 +193,6 @@ export function useProximityVoice({
     saveVoiceSettings(next);
   }, []);
 
-  const refreshOutputDevices = useCallback(async () => {
-    const devices = await listAudioOutputDevices();
-    if (!mountedRef.current) return;
-    setOutputDevices(devices);
-  }, []);
-
-  useEffect(() => {
-    setOutputSelectionSupported(isOutputDeviceSelectionSupported());
-    void refreshOutputDevices();
-    const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
-    if (!mediaDevices?.addEventListener) return;
-    const onDeviceChange = () => {
-      void refreshOutputDevices();
-    };
-    mediaDevices.addEventListener("devicechange", onDeviceChange);
-    return () => {
-      mediaDevices.removeEventListener("devicechange", onDeviceChange);
-    };
-  }, [refreshOutputDevices]);
-
-  const stopMicTest = useCallback(() => {
-    micTestSeqRef.current += 1;
-    if (micTestTimerRef.current !== null) {
-      window.clearInterval(micTestTimerRef.current);
-      micTestTimerRef.current = null;
-    }
-    try { micTestSourceRef.current?.disconnect(); } catch { /* ignore */ }
-    micTestSourceRef.current = null;
-    micTestAnalyserRef.current = null;
-    if (micTestStreamRef.current) {
-      for (const track of micTestStreamRef.current.getTracks()) {
-        track.stop();
-      }
-      micTestStreamRef.current = null;
-    }
-    if (micTestCtxRef.current) {
-      void micTestCtxRef.current.close().catch(() => {});
-      micTestCtxRef.current = null;
-    }
-    micTestActiveRef.current = false;
-    setMicTestActive(false);
-    setMicLevel(0);
-  }, []);
-
   const applyOutputRouting = useCallback(async (deviceId: string) => {
     const cleanId = sanitizeOutputDeviceId(deviceId);
     const ctx = audioCtxRef.current;
@@ -282,6 +238,57 @@ export function useProximityVoice({
         await applyAudioElementSinkId(entry.audioEl, cleanId);
       }
     }
+  }, []);
+
+  const refreshOutputDevices = useCallback(async () => {
+    const devices = await listAudioOutputDevices();
+    if (!mountedRef.current) return;
+    setOutputDevices(devices);
+    const currentId = outputDeviceIdRef.current;
+    if (currentId && devices.length > 0 && !devices.some((d) => d.deviceId === currentId)) {
+      outputDeviceIdRef.current = "";
+      setOutputDeviceIdState("");
+      savePreferredOutputDeviceId("");
+      void applyOutputRouting("");
+    }
+  }, [applyOutputRouting]);
+
+  useEffect(() => {
+    setOutputSelectionSupported(isOutputDeviceSelectionSupported());
+    void refreshOutputDevices();
+    const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
+    if (!mediaDevices?.addEventListener) return;
+    const onDeviceChange = () => {
+      void refreshOutputDevices();
+    };
+    mediaDevices.addEventListener("devicechange", onDeviceChange);
+    return () => {
+      mediaDevices.removeEventListener("devicechange", onDeviceChange);
+    };
+  }, [refreshOutputDevices]);
+
+  const stopMicTest = useCallback(() => {
+    micTestSeqRef.current += 1;
+    if (micTestTimerRef.current !== null) {
+      window.clearInterval(micTestTimerRef.current);
+      micTestTimerRef.current = null;
+    }
+    try { micTestSourceRef.current?.disconnect(); } catch { /* ignore */ }
+    micTestSourceRef.current = null;
+    micTestAnalyserRef.current = null;
+    if (micTestStreamRef.current) {
+      for (const track of micTestStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      micTestStreamRef.current = null;
+    }
+    if (micTestCtxRef.current) {
+      void micTestCtxRef.current.close().catch(() => {});
+      micTestCtxRef.current = null;
+    }
+    micTestActiveRef.current = false;
+    setMicTestActive(false);
+    setMicLevel(0);
   }, []);
 
   const ensureAudioContext = useCallback(() => {
