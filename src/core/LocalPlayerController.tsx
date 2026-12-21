@@ -98,7 +98,7 @@ export function LocalPlayerController() {
   const { camera, gl, scene, size } = useThree();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
-  const keys = useMemo(() => new Set<string>(), []);
+  const keys = useMemo(() => new Map<string, number>(), []);
   const skipMovement = useRef(false);
   const velocity = useMemo(() => new THREE.Vector2(), []);
   const wasWalking = useRef(false);
@@ -190,7 +190,7 @@ export function LocalPlayerController() {
       follow.current = null;
       stopFollowing();
       if (localPlayer.current.seatId) stand();
-      keys.add(key);
+      keys.set(key, performance.now());
     };
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
     const onFocus = (e: FocusEvent) => {
@@ -398,7 +398,7 @@ export function LocalPlayerController() {
                   standNearTarget = false;
                 } else {
                   state.seatCheckAt = now + 450;
-                  const occupied = new Set<string>();
+                  const occupied = new Map<string, number>();
                   for (const id in players) {
                     const taken = players[id]?.seatId;
                     if (taken) occupied.add(taken);
@@ -482,8 +482,12 @@ export function LocalPlayerController() {
     } else {
       const speed = MOVE_SPEED / Math.max(1, Math.hypot(dx, dz));
       const response = steering ? 18 : 32;
-      const steps = Math.max(1, Math.ceil(dt / 0.075));
-      const step = dt / steps;
+      // A key pressed late in a slow frame wasn't held for the whole frame.
+      const keyboardOnly = keys.size && !walkInput.current.x && !walkInput.current.z;
+      const elapsed = keyboardOnly ? (performance.now() - Math.min(...keys.values())) / 1000 : dt;
+      const duration = Math.min(dt, elapsed);
+      const steps = Math.max(1, Math.ceil(duration / 0.075));
+      const step = duration / steps;
       for (let i = 0; i < steps; i++) {
         velocity.x = THREE.MathUtils.damp(velocity.x, dx * speed, response, step);
         velocity.y = THREE.MathUtils.damp(velocity.y, dz * speed, response, step);
