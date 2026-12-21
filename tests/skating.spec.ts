@@ -97,6 +97,7 @@ test("skates survive socket reconnect, but neither a new room nor reload restore
   expect(local.current.current.gait).toBe("walk");
   local.setGait("skate");
   local.move([2, 0, 2], 0, null, true);
+  expect(sent.at(-1)).toMatchObject({ type: "move", seatId: null, walking: true, coasting: true });
   const snapshot = { ...local.current.current, roomSlug: room.slug, savedAt: Date.now() };
   local.resetRoom(room.spawnPosition, null, { floor, snapshot });
   expect(local.current.current.gait).toBe("walk");

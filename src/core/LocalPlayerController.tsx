@@ -553,18 +553,20 @@ export function LocalPlayerController() {
     }
 
     const moved = nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2];
+    // Peers may still be crossing ice on their way to a stop or an off-ice endpoint.
+    const coasting = player.gait === "skate" && !steering ? true : undefined;
     if (velocity.lengthSq() > 0) {
       const skating = isSkating(player.gait, nextPosition, floor);
       const angle = skating ? Math.atan2(velocity.x, velocity.y) : steering ? Math.atan2(dx, dz) : player.rotationY;
       if (steering && moved) tutorial.complete("move");
       if (moved || angle !== player.rotationY) {
-        moveLocalPlayer(nextPosition, angle, undefined, skating && !steering ? true : undefined);
+        moveLocalPlayer(nextPosition, angle, undefined, coasting);
         wasWalking.current = true;
       }
     } else if (!trip && !followingActive && !crossing) {
       // A long stick frame can start a glide and hit a board in one go.
       pendingStride.current = 0;
-      if (!player.seatId && (moved || wasWalking.current)) moveLocalPlayer(nextPosition, player.rotationY, null);
+      if (!player.seatId && (moved || wasWalking.current)) moveLocalPlayer(nextPosition, player.rotationY, null, coasting);
       wasWalking.current = false;
     }
 
