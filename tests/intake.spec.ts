@@ -758,6 +758,35 @@ test("Factory updates stay unread below the fold and only new versions return af
   await expect(menu).not.toHaveAccessibleDescription(/Factory/);
 });
 
+test("Factory updates clipped by the stacked video player stay unread until the HUD scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 460, height: 360 });
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
+    contentType: "text/html", body: "<body>Record</body>",
+  }));
+  await page.addInitScript(key => localStorage.setItem(key, "[41]"), bookmarks);
+  const issues = parseIssue({ ...issue, number: 41, title: "Paper stars", labels: ["roadmap", "question"] });
+  await page.route("**/api/github/feed", route => route.fulfill({ json: {
+    ...sampleFeed, sampleIssues: false, issues,
+  } }));
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  await player.getByRole("button", { name: "Play & Listen" }).click();
+  await expect(page.locator("[data-youtube-player]")).toBeInViewport();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  const link = page.getByRole("region", { name: "Factory updates" }).getByRole("link");
+  await link.evaluate(row => {
+    const menu = row.closest("#cafe-menu")!;
+    menu.scrollTop += row.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom + 5;
+  });
+  await expect(link).not.toBeInViewport({ ratio: 0.5 });
+  await expect(menu).toHaveAccessibleDescription(/1 Factory update$/);
+  await page.locator("[data-youtube-player] + div").evaluate(hud => { hud.scrollTop = hud.scrollHeight; });
+  await expect(link).toBeInViewport({ ratio: 0.5 });
+  await expect(menu).not.toHaveAccessibleDescription(/Factory/);
+});
+
 test("sample roadmap IDs never trigger Cafe menu updates", async ({ page }) => {
   await page.addInitScript(key => localStorage.setItem(key, "[9]"), bookmarks);
   await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));

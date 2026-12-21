@@ -91,24 +91,30 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
     if (!node || !onView || !window.IntersectionObserver) return;
     const root = node.closest(".menu-sheet");
     const header = root?.querySelector(".menu-masthead");
-    let observer: IntersectionObserver | undefined;
-    const watch = () => {
-      observer?.disconnect();
-      if (document.hidden) return;
-      // The sticky masthead covers the top of the menu's scroll area.
-      const inset = header?.getBoundingClientRect().height ?? 0;
-      observer = new IntersectionObserver(entries => {
-        if (!document.hidden && entries.some(entry => entry.intersectionRatio >= 0.5)) onView(issue);
-      }, { root, rootMargin: `-${inset}px 0px 0px`, threshold: 0.5 });
-      observer.observe(node);
+    // Use the viewport so the HUD can clip the menu on short, stacked screens.
+    const observer = new IntersectionObserver(entries => {
+      const entry = entries[entries.length - 1];
+      if (document.hidden || !entry.isIntersecting) return;
+      const { intersectionRect: visible, boundingClientRect: row } = entry;
+      const top = Math.max(visible.top, header?.getBoundingClientRect().bottom ?? 0);
+      if (row.height && (visible.bottom - top) * visible.width >= row.height * row.width / 2) onView(issue);
+    }, { threshold: 0.5 });
+
+    // Scrolling behind the sticky masthead need not change the intersection ratio.
+    const watch = (event?: Event) => {
+      if (event?.target instanceof Element && !event.target.contains(node)) return;
+      observer.disconnect();
+      if (!document.hidden) observer.observe(node);
     };
-    const resize = new ResizeObserver(watch);
+    const resize = new ResizeObserver(() => watch());
     if (header) resize.observe(header);
-    else watch();
+    watch();
+    document.addEventListener("scroll", watch, true);
     document.addEventListener("visibilitychange", watch);
     return () => {
       resize.disconnect();
-      observer?.disconnect();
+      observer.disconnect();
+      document.removeEventListener("scroll", watch, true);
       document.removeEventListener("visibilitychange", watch);
     };
   }, [issue, onView]);
