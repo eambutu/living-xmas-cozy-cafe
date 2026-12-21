@@ -1,7 +1,7 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
 import type { Receipt } from "@/sdk/intake";
 import { feedCache } from "../feed/cache";
-import { clearInstallationTokenCache, resolveIntakeAuth } from "./auth";
+import { invalidateInstallationToken, resolveIntakeAuth } from "./auth";
 import { readIdea, retryAfter } from "./guard";
 import { signPulse } from "./pulse";
 
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       redirect: "error",
     });
     if ([401, 403, 404].includes(response.status)) {
-      if (auth.source === "app" && response.status === 401) clearInstallationTokenCache();
+      if (auth.source === "app" && response.status === 401) invalidateInstallationToken(auth.token);
       return prefill();
     }
     if (response.ok) {

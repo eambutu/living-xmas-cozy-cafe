@@ -4,6 +4,7 @@ import { unstable_dev } from "wrangler";
 import {
   clearInstallationTokenCache,
   createAppJwt,
+  invalidateInstallationToken,
   parsePrivateKey,
 } from "../src/app/api/github/intake/auth";
 import { POST } from "../src/app/api/github/intake/route";
@@ -350,6 +351,12 @@ test("GitHub App auth signs RS256 JWTs, decodes PEM formats, caches/refreshes to
     expect((await revokedRes.json()).mode).toBe("prefill");
     const recoveredRes = await submit({ prompt }, "198.51.100.6");
     expect((await recoveredRes.json()).mode).toBe("created");
+    expect(tokenCalls).toBe(3);
+
+    // Late 401 for an older token does not discard the newer cached token
+    invalidateInstallationToken("ghs_token_1");
+    const stillCachedRes = await submit({ prompt }, "198.51.100.11");
+    expect((await stillCachedRes.json()).mode).toBe("created");
     expect(tokenCalls).toBe(3);
 
     // 5. Token exchange failure fails safely to prefill without attempting issue creation

@@ -36,6 +36,10 @@ export function clearInstallationTokenCache() {
   inflight = null;
 }
 
+export function invalidateInstallationToken(token: string) {
+  if (cachedToken?.token === token) cachedToken = null;
+}
+
 export function parsePrivateKey(raw: string): { key: KeyObject; canonicalPem: string } | null {
   let value = raw.trim();
   if (!value) return null;
