@@ -33,6 +33,7 @@ function recordMoves(moves: Move[], orders?: Order[]) {
       if (message.type !== "update_profile" || !message.order) return;
       const { order } = message;
       orders?.push(order);
+      socket.send(JSON.stringify({ type: "player_updated", player: { ...player, order } }));
       if (order.direct) {
         setTimeout(() => socket.send(JSON.stringify({
           type: "player_updated", player: { ...player, heldItem: order.item, order: null },

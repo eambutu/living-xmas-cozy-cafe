@@ -69,25 +69,14 @@ function BarCounterMesh() {
   const recipe = ticketFor(selfPlayer)?.recipe;
   const baristaId = barista?.id;
   const order = selfPlayer.order;
-  const heldItem = selfPlayer.heldItem;
 
   useEffect(() => {
     if (!connected || pendingSelfServed.size === 0) return;
-    if (order && order.phase === "ready" && pendingSelfServed.has(order.id)) {
+    if (order && (order.phase === "preparing" || order.phase === "ready") && pendingSelfServed.has(order.id)) {
       pendingSelfServed.delete(order.id);
       void stats.save(({ totalServed }) => ({ totalServed: totalServed + 1 }));
-      return;
     }
-    if (!order && heldItem) {
-      for (const [id, entry] of pendingSelfServed) {
-        if (entry.direct && entry.item === heldItem) {
-          pendingSelfServed.delete(id);
-          void stats.save(({ totalServed }) => ({ totalServed: totalServed + 1 }));
-          return;
-        }
-      }
-    }
-  }, [connected, heldItem, order, stats]);
+  }, [connected, order, stats]);
 
   useEffect(() => {
     if (!onDuty && selfPlayer.role === "bartender") updateProfile({ role: null });

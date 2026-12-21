@@ -20,7 +20,6 @@ import {
 } from "../../../../party/protocol";
 import {
   COUNTER_CLOSED_CODE,
-  COUNTER_CLOSED_KEY,
   COUNTER_CLOSED_MESSAGE,
   sharedCounter,
   type Settings,
@@ -97,7 +96,6 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     roomInteractables,
     disabledSlugs,
     connected,
-    roomState,
     send: sendSocket,
     subscribeMessage,
     subscribeOpen,
@@ -203,11 +201,9 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
         patch.order &&
         !localPlayer.current.order &&
         patch.order.source === sharedCounter &&
-        roomState[sharedCounter]?.[COUNTER_CLOSED_KEY] === true &&
         Object.keys(patch).length === 1
       ) {
-        // The room currently records the counter as closed. Ask the server
-        // without showing a local preparing ticket; if it reopened, the echo adopts it.
+        // Wait for the room to accept new counter orders before showing a local ticket.
         sendSocket({ type: "update_profile", order: patch.order });
         return;
       }
@@ -220,7 +216,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       const base = resolveOutfit(avatar, { ...player.outfit, ...saved });
       applyProfile({ ...patch, outfit: sanitizeOutfit(patch.outfit, base) });
     },
-    [applyProfile, connected, disabledSlugs, localPlayer, roomState, sendSocket],
+    [applyProfile, connected, disabledSlugs, localPlayer, sendSocket],
   );
 
   const introduce = useCallback(
