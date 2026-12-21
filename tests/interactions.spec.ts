@@ -137,8 +137,12 @@ test.describe("touch hints", () => {
     const burning = () => page.evaluate(() =>
       window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
     );
-    // The first camera sample can precede a long WebGL startup stall.
-    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    // A camera sample only means submission. Read one pixel to finish the initial WebGL work.
+    await world.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const gl = canvas.getContext("webgl2");
+      if (!gl) throw new Error("Missing world WebGL context");
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    });
     expect(await burning()).toBe(true);
     setWick(["east"]);
     await expect.poll(burning).toBe(false);
