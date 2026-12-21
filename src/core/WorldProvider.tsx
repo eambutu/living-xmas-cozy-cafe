@@ -42,6 +42,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { useCatClock } from "./useCafeCat";
 import { useTutorial } from "./useTutorial";
 import { reconcileAuthoritativePlayer } from "./reconcilePlayer";
 import { usePings } from "./usePings";
@@ -135,6 +136,7 @@ export interface WorldContextValue {
   players: Record<string, PlayerState>;
   connected: boolean;
   serverNow: () => number;
+  catClock: ReturnType<typeof useCatClock>;
   directory: ReturnType<typeof useDirectory>;
   toast?: string;
   recoveringServing: boolean;
@@ -313,6 +315,8 @@ function WorldSession({ children, fireplace }: {
     reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround, setGait,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
+  const catClock = useCatClock(roomInteractables.some(item => item.slug === "cafe-cat"), serverNow, selfId === "local-guest");
+  const catAway = catClock.start !== null;
   const players = useMemo(
     () => selfPlayer.name ? { ...others, [selfId]: selfPlayer } : others,
     [others, selfId, selfPlayer],
@@ -472,6 +476,7 @@ function WorldSession({ children, fireplace }: {
   const autoWalk = useRef<AutoWalk | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
   const followingIdRef = useRef<string | null>(null);
+  const followingWorldRef = useRef(false);
   const followCrossingRef = useRef(false);
   const cancelCrossingRef = useRef<(arrivalOnly?: boolean) => void>(() => {});
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
@@ -483,29 +488,57 @@ function WorldSession({ children, fireplace }: {
       cancelCrossingRef.current(false);
     }
     if (!followingIdRef.current) return;
+    followingWorldRef.current = false;
     followingIdRef.current = null;
     setFollowingId(null);
     setDirectoryFollowing(null);
   }, [setDirectoryFollowing]);
 
+  const directoryFollowingGuest = useMemo(() => {
+    if (!followingId || !directory.selfId) return null;
+    return directory.guests.find((g) => g.id === followingId)
+      ?? (!followingWorldRef.current && room
+        ? directory.guests.find((g) => g.roomSlug === room.slug && g.playerId === followingId) ?? null
+        : null);
+  }, [followingId, directory.selfId, directory.guests, room]);
+
   const followingGuest: WorldGuest | null = useMemo(() => {
     if (!followingId) return null;
-    if (directory.selfId) return directory.guests.find((g) => g.id === followingId) ?? null;
-    const peer = players[followingId];
-    return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
-  }, [followingId, directory.selfId, directory.guests, players, room]);
+    if (directoryFollowingGuest) return directoryFollowingGuest;
+    if (!directory.selfId || !followingWorldRef.current) {
+      const peer = players[followingId];
+      return peer && room ? { ...peer, roomSlug: room.slug, playerId: peer.id } : null;
+    }
+    return null;
+  }, [followingId, directoryFollowingGuest, directory.selfId, players, room]);
+
+  const directoryFollowingId = directoryFollowingGuest?.id ?? null;
+  const hasFollowingGuest = !!followingGuest;
 
   useEffect(() => {
-    if (followingId && !followingGuest) {
+    if (followingId && directory.selfId && directoryFollowingId) {
+      if (directoryFollowingId !== followingId) {
+        followingWorldRef.current = true;
+        followingIdRef.current = directoryFollowingId;
+        setFollowingId(directoryFollowingId);
+        return;
+      }
+      setDirectoryFollowing(directoryFollowingId);
+      return;
+    }
+    if (followingId && !hasFollowingGuest) {
+      // Keep world follow across transient world-directory reconnects.
+      if (followingWorldRef.current && !directory.selfId) return;
       if (followCrossingRef.current) {
         followCrossingRef.current = false;
         cancelCrossingRef.current(false);
       }
+      followingWorldRef.current = false;
       followingIdRef.current = null;
       setFollowingId(null);
       setDirectoryFollowing(null);
     }
-  }, [followingId, followingGuest, setDirectoryFollowing]);
+  }, [followingId, directoryFollowingId, hasFollowingGuest, directory.selfId, setDirectoryFollowing]);
 
   const standGuest = useCallback(() => {
     stopFollowing();
@@ -863,7 +896,7 @@ function WorldSession({ children, fireplace }: {
     cancel(!cancelAll);
   }, [cancel]);
 
-  const travelToRoom = useCallback((slug: string, portal?: PortalDefinition, keepFollow = false) => {
+  const travelToRoom = useCallback((slug: string, portal?: PortalDefinition, keepFollow = false, automatic = keepFollow) => {
     const destination = rooms.find((candidate) => candidate.slug === slug);
     if (!destination || destination === room || departing || pending.current) return false;
     if (!keepFollow) stopFollowing();
@@ -872,7 +905,7 @@ function WorldSession({ children, fireplace }: {
     // so Escape during the fade leaves the guest seated.
     const exit = portal && localPlayer.current.seatId ? standingPosition() : undefined;
     if (!start(destination, exit, portal)) return false;
-    followCrossingRef.current = keepFollow;
+    followCrossingRef.current = automatic;
     if (exit) stand();
     sounds.current?.play("door");
     return true;
@@ -907,10 +940,10 @@ function WorldSession({ children, fireplace }: {
     closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
+    followingWorldRef.current = !!directory.selfId;
     followingIdRef.current = guest.id;
     setFollowingId(guest.id);
-    setDirectoryFollowing(guest.id);
-  }, [directory.selfId, selfId, closeRoomOverlay, setDirectoryFollowing]);
+  }, [directory.selfId, selfId, closeRoomOverlay]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -1003,10 +1036,17 @@ function WorldSession({ children, fireplace }: {
     selfPlayer, others, floor, portals, roomInteractables, canCollect,
     settings, tasting, candles, fireplace,
     roomProps.filter((prop) => prop.roomSlug === activeRoom.slug),
-  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, roomProps]);
+    catAway,
+  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, roomProps, catAway]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
+    if (target.kind === "portal" && target.built && followingGuest && target.portal.targetRoomSlug === followingGuest.roomSlug) {
+      cancelTransition(true);
+      autoWalk.current = null;
+      travelToRoom(target.portal.targetRoomSlug, target.portal, true, false);
+      return;
+    }
     stopFollowing();
     cancelTransition(true);
     autoWalk.current = null;
@@ -1057,6 +1097,7 @@ function WorldSession({ children, fireplace }: {
         else setActivePortalPrompt(target.portal);
         break;
       case "object":
+        if (target.inactive) return;
         setActiveInteractableSlug(target.item.slug);
         break;
       case "serving":
@@ -1067,7 +1108,7 @@ function WorldSession({ children, fireplace }: {
     }
   }, [
     activeInteractableSlug, activePortalPrompt, addFirewood, moveServing, floor, localPlayer, setActiveInteractableSlug,
-    sit, stand, switchRoom, candles, selfId, sendSocket, setRoomState, candleEffect, moveLocalPlayer,
+    sit, stand, switchRoom, travelToRoom, followingGuest, candles, selfId, sendSocket, setRoomState, candleEffect, moveLocalPlayer,
     departing, cancelTransition, collectOrder, order, stopFollowing, complete,
   ]);
 
@@ -1096,6 +1137,7 @@ function WorldSession({ children, fireplace }: {
     selfId,
     selfPlayer,
     players,
+    catClock,
     connected,
     directory,
     toast,

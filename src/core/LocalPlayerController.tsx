@@ -379,7 +379,7 @@ export function LocalPlayerController() {
             if (dist <= 2.8 && doorwayApproach(player.position, portal, floor)) {
               state.route = undefined;
               state.portal = undefined;
-              followRoom(followingGuest.roomSlug, portal);
+              if (!followRoom(followingGuest.roomSlug, portal)) followRoom(followingGuest.roomSlug);
             } else {
               if (state.portal !== portal || state.floor !== floor || (!state.route?.length && now >= state.replanAt)) {
                 state.portal = portal;

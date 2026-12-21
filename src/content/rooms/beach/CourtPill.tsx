@@ -8,6 +8,7 @@ import {
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
 import { CourtControls } from "./CourtControls";
+import { Scoreboard } from "./Scoreboard";
 
 const sides = { west: "West", east: "East" };
 const callLabels: Record<MatchCallKind, string> = {
@@ -18,8 +19,15 @@ const callLabels: Record<MatchCallKind, string> = {
   net: "Net fault",
   "under-net": "Under net",
 };
-const button = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 hover:bg-white/15 aria-expanded:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
+const buttonBase = "shrink-0 cursor-pointer rounded-full px-2.5 py-2 max-[360px]:px-1.5 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
+const button = buttonBase + " hover:bg-white/15 aria-expanded:bg-white/15";
+const primary = buttonBase + " bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0] aria-expanded:bg-[#ffeac0]";
 const sheet = "overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#e5bd79] bg-[#fff6e4] p-3 text-[#432619] shadow-md";
+
+// Let Escape reach the HUD after a world interaction without stealing focus from its buttons.
+function focusFromBoard(panel: HTMLDivElement | null) {
+  if (panel && !panel.parentElement?.contains(document.activeElement)) panel.focus({ preventScroll: true });
+}
 
 function Confetti() {
   return (
@@ -46,7 +54,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
   const { playSoftChime } = useCozySfx();
   const records = usePersistentState("beach", "volleyball-records", EMPTY_RECORDS);
   const leaders = useMemo(() => beachRecords(records.value), [records.value]);
-  const [panel, setPanel] = useState<"join" | "records" | null>(null);
+  const [panel, setPanel] = useState<"match" | "records" | null>(null);
   const [size, setSize] = useState<1 | 2>(1);
   const standing = courtSide(selfPlayer.position);
   const team = match?.teams.west.includes(selfId) ? "west" : match?.teams.east.includes(selfId) ? "east" : null;
@@ -59,9 +67,11 @@ export function CourtPill({ match, rally, canHit, onAction }: {
     }
   });
 
-  if (!standing && !team) return null;
   const active = match?.ball;
   const mode = match?.size ?? size;
+  const matchLabel = active || team ? "View match" : match ? `Join ${mode}v${mode}` : "Start match";
+  const toggleMatch = () => setPanel(panel === "match" ? null : "match");
+  const canJoin = connected && standing && !team && !active;
   const serving = match ? serverId(match) : "";
   const playerLabel = (id: string | undefined) =>
     !id ? "Guest" : id === selfId ? "You" : (plushieName(id) ?? players[id]?.name.slice(0, 12) ?? "Guest");
@@ -75,7 +85,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
     emit("court", { action: "join", size: mode, side });
     setPanel(null);
   };
-  return (
+  const hud = (
     <Html fullscreen calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
       <div
@@ -93,7 +103,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
           else if (event.target.hasAttribute("aria-expanded")) event.target.blur();
         }}
         onKeyDown={event => {
-          if (panel && event.key.startsWith("Arrow") && !scopeRef.current?.contains(event.target as Node)) {
+          if (panel && (panel === "records" || standing) && event.key.startsWith("Arrow") && !scopeRef.current?.contains(event.target as Node)) {
             event.stopPropagation();
           }
           if (event.key === "Escape" && panel) {
@@ -107,7 +117,9 @@ export function CourtPill({ match, rally, canHit, onAction }: {
           <div className="flex items-center justify-center gap-1">
             <div role="status" className="min-w-0 flex-1 wrap-anywhere">
               <div className="font-serif text-sm">
-                {active ? `West ${match.score.west}  ·  ${match.score.east} East` : "Free play"} · Rally {rally}
+                {active ? `West ${match.score.west} · ${match.score.east} East · Rally ${rally}` :
+                  match ? `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}` :
+                  `Free play · Rally ${rally}`}
               </div>
               {active && (
                 <div className="max-w-72 text-[#ffe0a7]">
@@ -116,27 +128,29 @@ export function CourtPill({ match, rally, canHit, onAction }: {
                     <>{callPrefix}{sides[match.serving]} serve: {serverName}</>}
                 </div>
               )}
-              {team && match && (!active || standing !== team) && (
-                <div>{sides[team]} · {active ? "Move to your side" : `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}`}</div>
+              {team && (!active || standing !== team) && (
+                <div>{sides[team]} · {standing === team ? `${mode}v${mode}` : "Move to your side"}</div>
               )}
             </div>
             {onAction && !active && (
               <button className={button + " text-[#ffe0a7] [@media(max-height:500px)]:hidden"}
-                aria-expanded={tips.visible} aria-controls="volleyball-tips"
-                aria-label={tips.visible ? "Hide volleyball tips" : "Show volleyball tips"}
-                onClick={tips.toggle}>
+                aria-pressed={tips.visible} aria-controls="volleyball-tips" aria-label="Volleyball tips"
+                onClick={event => {
+                  if (event.detail) event.currentTarget.blur();
+                  tips.toggle();
+                }}>
                 Tips {tips.visible ? "−" : "+"}
               </button>
             )}
             {team && !active && connected && (
-              <button className={button + " bg-[#ffdb91] text-[#432619] hover:bg-[#ffeac0]"}
+              <button className={primary}
                 disabled={!standing} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
             )}
             {team ? (
               <button className={button} onClick={() => emit("court", { action: "leave" })}>Leave</button>
-            ) : !active && connected && (
-              <button className={button} aria-expanded={panel === "join"} onClick={() => setPanel(panel === "join" ? null : "join")}>
-                {match ? `Join ${mode}v${mode}` : "Match"}
+            ) : !active && (
+              <button className={primary} aria-expanded={panel === "match"} onClick={toggleMatch}>
+                {matchLabel}
               </button>
             )}
             <button className={button} aria-expanded={panel === "records"} onClick={() => {
@@ -147,22 +161,35 @@ export function CourtPill({ match, rally, canHit, onAction }: {
           {onAction && <CourtControls scopeRef={scopeRef} scored={!!active} showTips={tips.visible} canHit={canHit} onAction={onAction} />}
           {match?.winner && <Confetti />}
         </div>
-        {panel === "join" && !team && !active && (
-          <div className={sheet} role="group" aria-label="Join match">
-            <p className="font-serif text-base">First to 7 · Win by 2</p>
-            <p className="font-normal">Bump from your side to serve or return.</p>
-            <div className="my-2" role="group" aria-label="Team size">
-              {([1, 2] as const).map(n => (
-                <button key={n} aria-pressed={mode === n} disabled={!!match && n !== mode}
-                  className={button + " aria-pressed:bg-[#e5bd79]"} onClick={() => setSize(n)}>{n}v{n}</button>
-              ))}
+        {panel === "match" && (
+          <div ref={focusFromBoard} tabIndex={-1} role="group" aria-label={canJoin ? "Join match" : "Match details"} className={sheet + " outline-none"}>
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-serif text-base">First to 7 · Win by 2</p>
+              <button className={button + " hover:bg-black/5"} onClick={toggleMatch}>Close</button>
             </div>
-            {(["west", "east"] as const).map(side => (
-              <button key={side} className={button + " mx-1 bg-[#315440] text-[#fff4d9] hover:bg-[#496a53]"}
-                disabled={!connected || match?.teams[side].length === mode} onClick={() => join(side)}>
-                Join {sides[side]}{match && ` · ${match.teams[side].length}/${mode}`}
-              </button>
-            ))}
+            <p className="font-normal">
+              {!connected ? "Connect to the room to play a match." :
+                active && !team ? "Match in progress. Watch the score here until the court is free." :
+                active ? "Bump from your side to serve or return." :
+                !standing ? "Step inside the court lines to play a match." :
+                <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
+            </p>
+            {canJoin && (
+              <>
+                <div className="my-2" role="group" aria-label="Team size">
+                  {([1, 2] as const).map(n => (
+                    <button key={n} aria-pressed={mode === n} disabled={!!match && n !== mode}
+                      className={button + " min-w-16 aria-pressed:bg-[#e5bd79]"} onClick={() => setSize(n)}>{n}v{n}</button>
+                  ))}
+                </div>
+                {(["west", "east"] as const).map(side => (
+                  <button key={side} className={button + " mx-1 bg-[#315440] text-[#fff4d9] hover:bg-[#496a53]"}
+                    disabled={match?.teams[side].length === mode} onClick={() => join(side)}>
+                    Join {sides[side]}{match && ` · ${match.teams[side].length}/${mode}`}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
         {panel === "records" && (
@@ -180,5 +207,11 @@ export function CourtPill({ match, rally, canHit, onAction }: {
         )}
       </div>
     </Html>
+  );
+  return (
+    <>
+      <Scoreboard match={match} rally={rally} label={matchLabel} onInteract={toggleMatch} />
+      {(standing || team || panel) && hud}
+    </>
   );
 }

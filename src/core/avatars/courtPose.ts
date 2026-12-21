@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import { BEACH_HIT_COOLDOWN_MS, BEACH_HOP_MS, beachMoveStart } from "@/sdk/beachCourt";
 
-type Gesture = { kind: "bump" | "set" | "spike" | "block" } | { kind: "dive"; yaw: number };
+type Gesture = { kind: "bump" | "set" | "spike" | "spikeWindup" | "block" } | { kind: "dive"; yaw: number };
 const { smoothstep } = MathUtils;
 const DURATION = 490; // Finish before the next legal hit.
 
@@ -25,6 +25,19 @@ export class CourtPose {
     if (this.gesture.kind === "block" && start - this.start < DURATION) return;
     this.start = start;
     this.gesture = { kind: "block" };
+  }
+
+  // Telegraph the spike wind-up while airborne without consuming the hit cooldown.
+  windupSpike(at: unknown, now: number, jumpedAt: number) {
+    if (typeof at !== "number" || at < this.launchedAt) return;
+    const start = beachMoveStart(at, now);
+    if (start === null || now - start >= DURATION) return;
+    const remaining = jumpedAt + BEACH_HOP_MS - start;
+    if (start < jumpedAt || remaining <= 0) return;
+    if (this.gesture.kind === "spikeWindup" && start - this.start < DURATION) return;
+    this.start = start;
+    this.swingMs = Math.min(260, Math.max(100, remaining));
+    this.gesture = { kind: "spikeWindup" };
   }
 
   play(payload: unknown, now: number, jumpedAt: number) {
@@ -77,6 +90,15 @@ export class CourtPose {
         this.rock = -0.2 * push;
         break;
       }
+      case "spikeWindup": {
+        const pull = smoothstep(age, 0, 140);
+        const whiff = smoothstep(age, 220, 340);
+        this.weight = pull * release;
+        this.right.set(0.21 - 0.1 * whiff, 0.25 - 0.28 * whiff, -0.14 + 0.4 * whiff);
+        this.left.set(-0.21, 0.07 - 0.22 * whiff, 0.25 - 0.34 * whiff);
+        this.rock = -0.22 + 0.36 * whiff;
+        break;
+      }
       case "spike": {
         const t = age / this.swingMs;
         const swing = smoothstep(t, 0.35, 0.8);
@@ -102,7 +124,9 @@ export class CourtPose {
       }
     }
     this.rock *= this.weight;
-    if (this.gesture.kind !== "spike") this.left.set(-this.right.x, this.right.y, this.right.z);
+    if (this.gesture.kind !== "spike" && this.gesture.kind !== "spikeWindup") {
+      this.left.set(-this.right.x, this.right.y, this.right.z);
+    }
   }
 
   apply(side: number, hand: Vector3, shoulder: Vector3) {

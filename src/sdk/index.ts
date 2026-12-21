@@ -39,12 +39,18 @@ export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
+export { useCafeCat } from "@/core/useCafeCat";
+export { catTrip } from "../../party/cafe-cat";
+export function useCafeCatClock() {
+  return useWorldContext().catClock;
+}
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
   NET_X, NET_TOP, NET_BOTTOM, NET_HALF_Z, NET_POLE_Z, BALL_RADIUS, GRAVITY, BUMP_REACH,
   BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,
+  SPIKE_NET_DIST, SPIKE_REACH, SPIKE_MIN_HEIGHT, SPIKE_MAX_HEIGHT, SPIKE_WINDUP_MS,
   courtSide, isLineCall, serverId, nextServerId, flightDurationFor, bumpFlight, blockFlight,
-  returnAnchor, netImpact, isNetTapeGraze, contact as volleyContact,
+  returnAnchor, netImpact, isNetTapeGraze, contact as volleyContact, canSpikeBall,
   type BeachMatch, type MatchCall, type MatchCallKind, type NetImpact, type VolleyResult,
   type Side as CourtSide, type VolleyBall, type VolleyHit,
 } from "../../party/volleyball";

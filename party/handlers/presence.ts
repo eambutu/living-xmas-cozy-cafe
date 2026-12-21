@@ -1,0 +1,212 @@
+import { resolveAvatar } from "../../src/core/avatars/catalog";
+import { sanitizeOutfit } from "../../src/core/avatars/outfits";
+import type { RoomFeatureHandler } from "../dispatch";
+import { isActivity } from "../protocol/activities";
+import {
+  JOIN_COOLDOWN_MS,
+  LOOK_INTERVAL_MS,
+  guestName,
+  headLook,
+  type HeadLook,
+} from "../protocol/common";
+import type { PlayerState } from "../protocol/presence";
+import type { Order } from "../protocol/servings";
+import { isMenuItem, requestOrder } from "../servings";
+import { KEY_RE, NAMESPACE_RE, clamp, sanitizeVec3 } from "../storage";
+import type { MovementHandler } from "./movement";
+import type { ServingsHandler } from "./servings";
+
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeName(name: unknown): string {
+  return guestName(name) || "Guest";
+}
+
+function sanitizeColor(color: unknown, fallback: string): string {
+  return typeof color === "string" && COLOR_RE.test(color) ? color : fallback;
+}
+
+function sanitizeOptionalString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim().slice(0, maxLength);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function sanitizePortions(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.floor(clamp(value, 0, 20))
+    : undefined;
+}
+
+function sanitizeOrder(order: Order | null): Order | null {
+  if (
+    !order ||
+    typeof order.id !== "string" ||
+    !KEY_RE.test(order.id) ||
+    typeof order.source !== "string" ||
+    !NAMESPACE_RE.test(order.source) ||
+    !["queued", "preparing", "ready"].includes(order.phase)
+  ) return null;
+  const item = sanitizeOptionalString(order.item, 40);
+  if (!item) return null;
+  const direct = order.direct === true;
+  const stationId = direct && typeof order.stationId === "string" && KEY_RE.test(order.stationId)
+    ? order.stationId
+    : undefined;
+  return { id: order.id, source: order.source, item, phase: order.phase, direct, stationId };
+}
+
+export function createPresenceHandler(deps: {
+  servings: ServingsHandler;
+  movement: MovementHandler;
+}): RoomFeatureHandler {
+  const { servings, movement } = deps;
+  const pendingLooks = new Map<string, { timer: ReturnType<typeof setTimeout>; pose: HeadLook }>();
+
+  function clearPendingLook(id: string) {
+    const pending = pendingLooks.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingLooks.delete(id);
+  }
+
+  return {
+    name: "presence",
+    types: ["ping", "join", "away", "look", "update_profile"],
+    onClose(ctx, connId) {
+      clearPendingLook(connId);
+      ctx.clearCooldown("away:" + connId);
+      ctx.clearCooldown("join:" + connId);
+    },
+    handle(ctx, sender, msg) {
+      switch (msg.type) {
+        case "ping":
+          return;
+
+        case "join": {
+          const now = Date.now();
+          if (!ctx.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS, now)) return;
+          const previous = ctx.players.get(sender.id);
+          const rawHeldItem = sanitizeOptionalString(msg.heldItem, 40);
+          const rawPortionsLeft = rawHeldItem ? sanitizePortions(msg.portionsLeft) : undefined;
+          const { heldItem, portionsLeft } = servings.resolveJoinHolding(
+            ctx,
+            sender.id,
+            previous,
+            rawHeldItem,
+            rawPortionsLeft,
+          );
+          if (!previous) movement.initStride(sender.id);
+          const player: PlayerState = {
+            id: sender.id,
+            name: sanitizeName(msg.name),
+            color: sanitizeColor(msg.color, "#c2410c"),
+            avatarId: resolveAvatar(msg.avatarId),
+            preferredActivity: isActivity(msg.preferredActivity) ? msg.preferredActivity : "laptop",
+            outfit: sanitizeOutfit(msg.outfit),
+            hatColor: sanitizeColor(msg.hatColor, "#b91c1c"),
+            position: previous?.position ?? sanitizeVec3(msg.position, [0, 0, 3]),
+            walkEpoch: previous ? (previous.walkEpoch ?? 0) + 1 : 0,
+            gait: msg.gait === "skate" ? "skate" : "walk",
+            rotationY:
+              typeof msg.rotationY === "number" && Number.isFinite(msg.rotationY)
+                ? msg.rotationY
+                : 0,
+            heldItem,
+            portionsLeft,
+            role: servings.isBarista(sender.id) ? "bartender" : null,
+            order: previous?.order,
+            joinedAt: now,
+            // Only a fresh connection can seed presence from its join snapshot.
+            away: previous?.away ?? (msg.away === true),
+          };
+          clearPendingLook(sender.id);
+          // player_joined carries the full snapshot.
+          ctx.clearPendingRelay(sender.id, false);
+          ctx.players.set(sender.id, player);
+          ctx.announceProfile(sender);
+          ctx.broadcast({ type: "player_joined", player });
+          return;
+        }
+
+        case "away": {
+          const player = ctx.players.get(sender.id);
+          if (!player || typeof msg.away !== "boolean" || player.away === msg.away) return;
+          // Only throttle entering away. A visible tab must always clear immediately.
+          if (msg.away && !ctx.takeCooldown("away:" + sender.id, 5000)) return;
+          player.away = msg.away;
+          ctx.broadcast({ type: "player_updated", player }, [sender.id]);
+          ctx.announceProfile(sender);
+          return;
+        }
+
+        case "look": {
+          const player = ctx.players.get(sender.id);
+          if (!player || !Number.isFinite(msg.headYaw) || !Number.isFinite(msg.headPitch)) return;
+          const look = headLook(msg.headYaw, msg.headPitch);
+          // Keep pending poses out of player_updated and welcome snapshots
+          // until the relay interval elapses, even if the player moves.
+          const pending = pendingLooks.get(sender.id);
+          if (pending) {
+            pending.pose = look;
+            return;
+          }
+          if (look.headYaw === (player.headYaw ?? 0) && look.headPitch === (player.headPitch ?? 0)) {
+            return;
+          }
+          const timer = setTimeout(() => {
+            const entry = pendingLooks.get(sender.id);
+            pendingLooks.delete(sender.id);
+            const current = ctx.players.get(sender.id);
+            if (!current || !entry) return;
+            const { pose } = entry;
+            if (pose.headYaw === (current.headYaw ?? 0) && pose.headPitch === (current.headPitch ?? 0)) {
+              return;
+            }
+            Object.assign(current, pose);
+            ctx.broadcast({ type: "look", id: current.id, ...pose }, [current.id]);
+          }, LOOK_INTERVAL_MS);
+          pendingLooks.set(sender.id, { timer, pose: look });
+          return;
+        }
+
+        case "update_profile": {
+          const existing = ctx.players.get(sender.id);
+          if (!existing) return;
+          const { name, avatarId } = existing;
+          if (isActivity(msg.preferredActivity)) existing.preferredActivity = msg.preferredActivity;
+          if (msg.avatarId !== undefined) {
+            existing.avatarId = resolveAvatar(msg.avatarId);
+          }
+          if (msg.outfit !== undefined) {
+            existing.outfit = sanitizeOutfit(msg.outfit, existing.outfit);
+          }
+          if (msg.name !== undefined) {
+            existing.name = sanitizeName(msg.name);
+          }
+          // Café recipes reach a paw only through the room's serving
+          // handlers. Guests may still put one down or hold other props.
+          if (msg.heldItem !== undefined) {
+            const item = sanitizeOptionalString(msg.heldItem, 40);
+            if (!isMenuItem(item)) servings.hold(existing, item);
+          }
+          // Portions only ever go down from a recipe's three, one sip or bite at a time.
+          if (existing.heldItem && typeof msg.portionsLeft === "number") {
+            const portions = sanitizePortions(msg.portionsLeft);
+            const left = existing.portionsLeft ?? (isMenuItem(existing.heldItem) ? 3 : Infinity);
+            if (portions !== undefined && portions < left) existing.portionsLeft = portions;
+          }
+          if (msg.order !== undefined) {
+            const order = requestOrder(existing, sanitizeOrder(msg.order), servings.baristaId(ctx.players));
+            if (order !== undefined) servings.setOrder(ctx, existing, order);
+          }
+          if (name !== existing.name || avatarId !== existing.avatarId) {
+            ctx.announceProfile(sender);
+          }
+          ctx.relayPlayer(sender.id, true);
+          return;
+        }
+      }
+    },
+  };
+}

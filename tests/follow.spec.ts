@@ -247,3 +247,49 @@ test("guest action card, persistent follow across rooms, nearby seating, and sto
     await worker.stop();
   }
 });
+
+test("following a guest continues when they walk through room portals", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const phillip = await browser.newPage({ viewport: { width: 560, height: 440 } });
+
+  try {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await visit(page, worker.port, "Kip", "honey-bear", "tavern", [4.8, 0, -1.75]);
+    await visit(phillip, worker.port, "Phillip", "snow-fox", "tavern", [6.0, 0, -1.75]);
+    for (const guest of [page, phillip]) {
+      await expect(participantsPill(guest)).toHaveAccessibleName(/2 guests in world/, { timeout: 15_000 });
+    }
+
+    await page.locator("[data-guest-nametag]").filter({ hasText: "Phillip" }).click();
+    await guestCard(page).getByRole("button", { name: "Follow" }).click();
+    await expect(followPill(page)).toContainText("Following Phillip");
+
+    // Phillip walks through the Backroom Arcade portal.
+    await expect(phillip.getByRole("button", { name: "Enter Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+    await phillip.keyboard.press("e");
+    await expect(phillip.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
+    await waitForParty(phillip, "arcade");
+
+    await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS + 10_000 });
+    await waitForParty(page, "arcade");
+    await expect(followPill(page)).toContainText("Following Phillip");
+    await expect.poll(async () => distanceBetween(page, phillip), { timeout: 25_000 }).toBeLessThanOrEqual(1.65);
+
+    // Phillip walks back through the Tavern portal.
+    await expect(phillip.getByRole("button", { name: "Enter Back to Tavern" })).toBeVisible({ timeout: 15_000 });
+    await phillip.keyboard.press("e");
+    await expect(phillip.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
+    await waitForParty(phillip, "tavern");
+
+    await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS + 10_000 });
+    await waitForParty(page, "tavern");
+    await expect(followPill(page)).toContainText("Following Phillip");
+  } finally {
+    await phillip.close();
+    await worker.stop();
+  }
+});

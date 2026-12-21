@@ -1,0 +1,66 @@
+import type { RoomFeatureHandler } from "../dispatch";
+import { resolveMentions } from "../mentions";
+import type { SpatialChatMessage } from "../protocol/chat";
+import type { Vec3 } from "../protocol/common";
+import {
+  MAX_CHAT_HISTORY,
+  loadChatHistory,
+  sanitizeMessageBody,
+  saveChatHistory,
+} from "../storage";
+import { validateStickerBody } from "./stickers";
+
+const CHAT_COOLDOWN_MS = 600;
+
+export function createChatHandler(): RoomFeatureHandler {
+  let recentChat: SpatialChatMessage[] = [];
+  const lastChatAt = new Map<string, number>();
+
+  return {
+    name: "chat",
+    types: ["chat"],
+    async onStart(ctx) {
+      recentChat = await loadChatHistory(ctx.storage);
+    },
+    onWelcome(_ctx, _conn, welcome) {
+      welcome.recentChat = recentChat;
+    },
+    onClose(_ctx, connId) {
+      lastChatAt.delete(connId);
+    },
+    async handle(ctx, sender, msg) {
+      if (msg.type !== "chat") return;
+      const existing = ctx.players.get(sender.id);
+      if (!existing) return;
+      const now = Date.now();
+      const prev = lastChatAt.get(sender.id) ?? 0;
+      if (now - prev < CHAT_COOLDOWN_MS) {
+        ctx.send(sender, {
+          type: "error",
+          code: "RATE_LIMITED",
+          message: "Slow down a little—cozy tavern pace!",
+        });
+        return;
+      }
+      const body = msg.stickerId !== undefined ? validateStickerBody(msg) : sanitizeMessageBody(msg);
+      if (!body) return;
+
+      lastChatAt.set(sender.id, now);
+      const chatMsg: SpatialChatMessage = {
+        id: crypto.randomUUID(),
+        senderId: sender.id,
+        senderName: existing.name,
+        ...body,
+        position: [...existing.position] as Vec3,
+        timestamp: now,
+        ...(body.text && resolveMentions(body.text, ctx.players.values())),
+      };
+      recentChat.push(chatMsg);
+      if (recentChat.length > MAX_CHAT_HISTORY) {
+        recentChat.shift();
+      }
+      ctx.broadcast({ type: "chat", message: chatMsg });
+      await saveChatHistory(ctx.storage, recentChat);
+    },
+  };
+}

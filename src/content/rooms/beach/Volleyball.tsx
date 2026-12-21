@@ -18,9 +18,9 @@ import { useRallyFeedback } from "./RallyFeedback";
 import { CourtPill } from "./CourtPill";
 import { aimTarget, canDive, findTeammate, onCourt, returnTarget, sameSideBumpTarget, shouldBumpSameSide } from "./aim";
 import { CourtBears, usePractice } from "./Practice";
-import { Scoreboard } from "./Scoreboard";
 import {
   BALL_RADIUS, BLOCK_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_WINDOW_MS, HIT_COOLDOWN_MS, INITIAL_BALL,
+  SPIKE_NET_DIST, SPIKE_WINDUP_MS,
   blockBall, computeRestPosition, launchBall, sampleBallPosition,
   sanitizeBallState, type Hit, type VolleyballState,
 } from "./ball";
@@ -79,7 +79,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const rest = useMemo(() => computeRestPosition(freeBall), [freeBall]);
   const [anchorX, anchorZ] = match?.ball ? returnAnchor(ball, selfPlayer.position) : rest;
   const lastHit = useRef(-Infinity);
-  const pendingSpike = useRef<number | null>(null);
+  const spikeWindup = useRef<{ startedAt: number; readyAt: number } | null>(null);
   const lastDive = useRef(-Infinity);
   const lastBlock = useRef(-Infinity);
   const activeBlock = useRef<{ startedAt: number; until: number; x: number; z: number; intercepted?: boolean } | null>(null);
@@ -162,21 +162,27 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     tryInterceptBlock(now, livePos.current);
   }
 
-  function hitBall(hit: Hit, bot = false, sendOver = false) {
-    if (!canHit || selfPlayer.seatId || (match?.ball && (bot || hit !== "bump"))) return;
-    const player = hit === "bump" ? selfPlayer.position : court.position();
-    if (!player) return;
+  function startSpikeWindup() {
+    if (!canHit || selfPlayer.seatId || match?.ball || spikeWindup.current) return;
+    const player = court.position();
+    if (!player || !court.airborne() || Math.abs(player[0] - NET_X) > SPIKE_NET_DIST) return;
     const now = serverNow();
-    // The set cooldown overlaps most of a quick hop. Remember one press for this set only.
-    if (hit === "spike" && freeBall.hit === "set" && launchId === lastHit.current &&
-        now - lastHit.current < HIT_COOLDOWN_MS && court.airborne()) {
-      pendingSpike.current = launchId;
-      return;
-    }
+    // Wait for the spike wind-up (and any remaining set cooldown) before checking contact.
+    const cooldownReady = freeBall.hit === "set" && launchId === lastHit.current
+      ? lastHit.current + HIT_COOLDOWN_MS : 0;
+    spikeWindup.current = { startedAt: now, readyAt: Math.max(now + SPIKE_WINDUP_MS, cooldownReady) };
+    emitEvent("spikeWindup", { at: now });
+  }
+
+  function hitBall(hit: Hit, bot = false, sendOver = false) {
+    if (!canHit || selfPlayer.seatId || (match?.ball && (bot || hit !== "bump"))) return false;
+    const player = hit === "bump" ? selfPlayer.position : court.position();
+    if (!player) return false;
+    const now = serverNow();
     const cur = livePos.current;
     const { falling, settled } = sampleBallPosition(ball, (now - ball.launchedAt) / 1000, cur, !!match?.ball);
     const onWest = cur.x < NET_X;
-    if (match?.ball && onWest !== (standing === "west")) return;
+    if (match?.ball && onWest !== (standing === "west")) return false;
     const [px, , pz] = player;
     const dive = hit === "bump" && !bot && !match?.ball && (px < NET_X) === onWest && onCourt(selfPlayer) &&
       canDive(Math.hypot(px - cur.x, pz - cur.z), cur.y, falling, now - lastDive.current);
@@ -190,37 +196,41 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
         ? sameSideBumpTarget(hitterWest, selfPlayer, findTeammate(selfPlayer, players, match), aimKeys.current)
         : aimTarget(hitterWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
     const next = launchBall(hit, ball, cur, player, court.airborne(), now, lastHit.current, { target, dive, bot });
-    if (!next) return;
-    pendingSpike.current = null;
+    if (!next) return false;
+    spikeWindup.current = null;
     if (!bot) lastHit.current = now;
     if (dive) lastDive.current = now;
     if (match?.ball) {
       emitEvent("court", { action: "bump", deadline: match.deadline, x: target[0], z: target[1] });
-      return;
+      return true;
     }
     setBall(next);
     const diveYaw = dive ? Math.atan2(cur.x - px, cur.z - pz) : undefined;
     emitEvent("bump", { ...next, diveYaw, bot });
+    return true;
   }
 
   function handleAction(action: string) {
     if (action === "jump" && court.jump()) {
-      pendingSpike.current = null;
+      spikeWindup.current = null;
       playWoodTap();
     }
-    if (action === "set" || action === "spike") hitBall(action);
+    if (action === "set") hitBall("set");
+    if (action === "spike") startSpikeWindup();
     if (action === "bump" || action === "send") hitBall("bump", false, action === "send" || aimKeys.current.has("shift"));
     if (action === "block") triggerBlock();
   }
 
   useFrame(({ camera }, delta) => {
     const now = serverNow();
-    if (pendingSpike.current !== null) {
-      if (match?.ball || pendingSpike.current !== launchId || !court.airborne()) {
-        pendingSpike.current = null;
-      } else if (now - lastHit.current >= HIT_COOLDOWN_MS) {
-        pendingSpike.current = null;
-        hitBall("spike");
+    const windup = spikeWindup.current;
+    if (windup !== null) {
+      if (match?.ball || !court.airborne()) {
+        spikeWindup.current = null;
+        playWoodTap();
+      } else if (now >= windup.readyAt) {
+        spikeWindup.current = null;
+        if (!hitBall("spike")) playWoodTap();
       }
     }
     const elapsed = ball.launchedAt ? Math.max(0, (now - ball.launchedAt) / 1000) : 0;
@@ -260,7 +270,6 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const rally = match?.point?.rally ?? ball.rally;
   return (
     <>
-      <Scoreboard match={match} rally={rally} />
       <CourtPill match={match} rally={rally} canHit={canHit} onAction={court.enabled ? handleAction : undefined} />
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
