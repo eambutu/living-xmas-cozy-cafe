@@ -662,7 +662,7 @@ function RoomTransportSession({
         const court =
           activeRoom.slug === "beach" &&
           namespace === "beach" &&
-          (event === "jump" || event === "bump");
+          (event === "jump" || event === "bump" || event === "block");
         if (!emote && !court) {
           return;
         }

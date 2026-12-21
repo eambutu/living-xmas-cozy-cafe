@@ -3,7 +3,7 @@
 import { flushSync } from "react-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
-import { MenuRule, MenuSheet } from "@/sdk/Menu";
+import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { useSubmittedIssues } from "@/sdk/submitIdea";
 import { useWorldFeed } from "@/sdk/useWorldFeed";
 import { FactoryUpdates, ideaUpdates } from "./FactoryUpdates";
@@ -23,10 +23,15 @@ import { StickerPicker } from "./StickerPicker";
 import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
-const menuSummary = "cursor-pointer py-3 font-serif text-base font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
+const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
 
-function RoomMenu({ spinning }: { spinning: boolean }) {
-  const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
+function RoomMenu({ spinning, hasDraft, overlayOpen, onCommands }: {
+  spinning: boolean;
+  hasDraft: boolean;
+  overlayOpen: boolean;
+  onCommands?: () => void;
+}) {
+  const { activeRoom, rooms, switchRoom, notifications, ideaIntake, worldFeed } = useWorldContext();
   const saved = useSubmittedIssues();
   const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
   const [open, setOpen] = useState(false);
@@ -102,6 +107,32 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
           onClose={close}
           className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,100%)]"
         >
+          {(ideaIntake?.Overlay || worldFeed?.Overlay) && (
+            <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
+              <MenuRule>Slash commands</MenuRule>
+              <p className="font-serif text-xl font-semibold tracking-tight text-[var(--pine)]">
+                {ideaIntake?.Overlay ? "Help shape the café" : "See what’s brewing"}
+              </p>
+              <p className="mt-1">
+                {ideaIntake?.Overlay && "Want a reading nook or a new game? "}Type <code>/</code> in chat to get started.
+              </p>
+              <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
+                {ideaIntake?.Overlay && <><dt><code>/idea &lt;your idea&gt;</code></dt><dd>Suggest a change</dd></>}
+                {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
+              </dl>
+              {onCommands ? (
+                <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
+                  setOpen(false);
+                  onCommands();
+                }}>
+                  {hasDraft ? "Return to chat draft" : "Show slash commands"}
+                </MenuAction>
+              ) : (
+                <p className="menu-note">Finish your idea first. If it’s sending, wait for confirmation.</p>
+              )}
+              {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
+            </section>
+          )}
           <FactoryUpdates updates={updates} />
           <MenuSwitch label="Browser Notifications" {...notifications} />
           <nav aria-label="Switch room">
@@ -116,7 +147,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
                     switchRoom(room.slug);
                     close();
                   }}
-                  className="menu-row justify-between font-serif text-[17px] leading-tight font-semibold tracking-[-.01em]"
+                  className="menu-row justify-between text-sm font-medium"
                 >
                   {room.title}
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -152,7 +183,6 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
               <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
               <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
             </dl>
-            <p className="menu-note mt-3">Type <code>/</code> in chat for commands. Use <code>/idea &lt;your idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
           </details>
         </MenuSheet>
       )}
@@ -162,13 +192,16 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
 
 function NowPlaying() {
   const { setActiveInteractableSlug, setActivePortalPrompt, selfId, roomState } = useWorldContext();
-  const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco } = useVinyl();
+  const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco, youtubeStop } = useVinyl();
   const awaitingSong = disco && selfId === "local-guest" && !roomState["arcade-disco"]?.song && !listening;
   const title = awaitingSong ? "Arcade Disco" : record.title;
   const percent = Math.round(musicVolume * 100);
+  const retry = source === "youtube" && !!youtubeStop && !soundMuted;
+  const stoppedCaption = youtubeStop === "failed" ? "YouTube unavailable" : "YouTube closed";
   // YouTube's native controls can pause the local video independently.
-  const caption = source === "youtube" ? "Room platter" : "Now playing";
-  const action = (listening ? "Mute " : "Unmute ") + (disco ? "arcade music" : "record player");
+  const caption = listening ? (source === "youtube" ? "Room platter" : "Now playing") : "Muted";
+  const action = retry ? "Retry YouTube playback"
+    : (listening ? "Mute " : "Unmute ") + (disco ? "arcade music" : "record player");
   return (
     <div
       role="group"
@@ -192,8 +225,8 @@ function NowPlaying() {
           <span style={{ backgroundColor: record.labelColor }} />
         </span>
         <span className="min-w-0">
-          <span className="block text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {listening ? caption : "Muted"} · {percent}%
+          <span aria-live="polite" className="block truncate text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
+            {retry ? stoppedCaption : `${caption} · ${percent}%`}
           </span>
           <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{title}</span>
         </span>
@@ -204,14 +237,18 @@ function NowPlaying() {
         title={`${soundMuted ? "Enable Cafe sound in Your character to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
-        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
+        className={`grid h-10 shrink-0 cursor-pointer place-items-center rounded-full focus-visible:outline-[#912f27] disabled:cursor-default ${retry
+          ? "bg-[#1b483b] px-3 text-sm font-bold text-[#fff6e4] hover:bg-[#325545]"
+          : "w-10 text-[#1b483b] hover:bg-[#ebdcc4]"}`}
       >
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
-          {listening && percent > 0 ? (
-            <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
-          ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
-        </svg>
+        {retry ? "Retry" : (
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
+            {listening && percent > 0 ? (
+              <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
+            ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
+          </svg>
+        )}
       </button>
     </div>
   );
@@ -328,7 +365,15 @@ function GuestHud() {
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
-        <RoomMenu spinning={spinning} />
+        <RoomMenu
+          spinning={spinning}
+          hasDraft={!!chatInput && chatInput !== "/"}
+          overlayOpen={overlayOpen}
+          onCommands={ActiveOverlay && activeInteractable === ideaIntake ? undefined : () => {
+            setSelectedGuestId(null);
+            focusChat(true);
+          }}
+        />
         <Participants
           compact={spinning}
           open={participantsOpen}

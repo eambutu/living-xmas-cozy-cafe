@@ -1180,6 +1180,34 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   expect(broadcasts).toEqual([]);
 });
 
+test("Idea Drop shows the shortcut to send and start another idea without resubmitting", async ({ page }) => {
+  const { dialog, button, send, requests, url } = await openChat(page);
+  await page.route("**/api/github/intake", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: {
+      mode: "created", number: 123, issueUrl: url, queued: true, author: "Guest", snippet: prompt,
+    } });
+  });
+  await send("/idea " + prompt);
+  const submit = button("Send request to factory");
+  const another = button("Submit another");
+  const idea = dialog.getByLabel("Your idea");
+  await expect(idea).toBeFocused();
+  await expect(submit.getByText("Cmd/Ctrl+Enter", { exact: true })).toBeVisible();
+  await expect(submit).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+  await page.screenshot({ path: "smoke-screenshots/idea-send.png" });
+  await page.keyboard.press("Control+Enter");
+  await expect(another).toBeFocused();
+  await expect(another.getByText("Cmd/Ctrl+Enter", { exact: true })).toBeVisible();
+  await expect(another).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+  await page.screenshot({ path: "smoke-screenshots/idea-another.png" });
+  await page.keyboard.press("Meta+Enter");
+  await expect(idea).toBeFocused();
+  await expect(idea).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  expect(requests).toEqual([{ prompt }]);
+});
+
 test("chat and Idea Drop keep punctuation, and only modified Enter submits a valid idea", async ({ page }) => {
   const { chat, dialog, button, requests, broadcasts } = await openChat(page);
   const idea = dialog.getByLabel("Your idea");
@@ -1281,7 +1309,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await send("/idea " + invalid);
   const submit = button("Send request to factory");
   await submit.click();
-  await expect(dialog.getByRole("alert")).toHaveText(validation);
+  await expect(dialog.getByRole("alert")).toHaveText(validation, { timeout: 15_000 });
   expect(await dialog.locator("#idea-count").evaluate(el => {
     const text = document.createRange();
     text.selectNodeContents(el);

@@ -158,9 +158,10 @@ test("Seaside surf follows world time while the wall switch controls both light 
   await expect.poll(async () => (await levels()).daylight, { timeout: 15_000 }).toBe(1);
   const noon = await levels();
   expect(noon.lamps).toHaveLength(2);
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  await page.getByLabel("World time").selectOption("23");
-  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    window.history.replaceState(window.history.state, "", "/?room=beach&time=23&style=1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
   await expect.poll(async () => (await levels()).daylight, { timeout: 15_000 }).toBe(0);
   const night = await levels();
   expect(night.waveTime).toBeGreaterThan(noon.waveTime);
