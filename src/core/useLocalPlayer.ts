@@ -69,6 +69,8 @@ export function useLocalPlayer(
     const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
     patchLocal({
       id: "local-guest",
+      walking: false,
+      walkEpoch: (current.current.walkEpoch ?? 0) + 1,
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
       seatId: seat ? seat.id : null,
@@ -101,16 +103,22 @@ export function useLocalPlayer(
     window.location.reload();
   }, []);
 
-  const move = useCallback((position: Vec3, rotationY: number, seatId?: string | null) => {
+  const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false) => {
     if (!seatId) lastStanding.current = position;
-    patchLocal({ position, rotationY, seatId, activity: null });
+    const epoch = current.current.walkEpoch ?? 0;
+    patchLocal({ position, rotationY, seatId, activity: null, walking, walkEpoch: walking ? epoch : epoch + 1 });
     const now = performance.now();
     // Never throttle a seat claim, release or the final step of a walk.
     if (seatId !== undefined || now - lastMoveSent.current >= 50) {
-      send({ type: "move", position, rotationY, seatId });
+      send({ type: "move", position, rotationY, seatId, walking });
       lastMoveSent.current = now;
     }
   }, [patchLocal, send]);
+
+  // Controller travel and its unthrottled final step share one continuous path.
+  const walk = useCallback((position: Vec3, rotationY: number, seatId?: null) => {
+    move(position, rotationY, seatId, true);
+  }, [move]);
 
   // Poll from the render loop so the final pose (including a return to
   // neutral) is sent even when the pointer stops inside the throttle window.
@@ -254,11 +262,11 @@ export function useLocalPlayer(
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
     send({ type: "join", away: current.current.away, preferredActivity: current.current.preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
-    if (seatId || origin !== position) send({ type: "move", position, rotationY, seatId });
+    if (seatId || origin !== position) send({ type: "move", position, rotationY, seatId, walking: !!stepping && !seatId });
     const { headYaw = 0, headPitch = 0 } = current.current;
     if (headYaw || headPitch) send({ type: "look", headYaw, headPitch });
     if (order) send({ type: "update_profile", order });
   }, [send]);
 
-  return { player, current, finishedItem, patchLocal, resetRoom, reload, move, lookAround, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
+  return { player, current, finishedItem, patchLocal, resetRoom, reload, move: walk, lookAround, sit, stand, standingPosition, setWorking, taste, tasting, updateProfile, join };
 }

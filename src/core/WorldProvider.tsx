@@ -59,10 +59,10 @@ const FULL_CLARITY_RADIUS = 5;
 const AUDIBILITY_THRESHOLD = 0.05;
 const PARTY_NAME = "cozy-room-server";
 
-type AutoWalk =
+type AutoWalk = { startedAt: number } & (
   | { targetId: string; route: Vec3[]; floor: Floor }
   | { destination: Vec3; route: Vec3[]; floor: Floor }
-  | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number };
+  | { playerId: string; roomSlug: string; route?: Vec3[]; floor?: Floor; expires: number; replanAt: number });
 
 const PROFILE_KEY = "cozy-cafe:guest-profile:v1";
 
@@ -169,7 +169,7 @@ export interface WorldContextValue {
   reloadInPlace: () => void;
   floor: Floor;
   localPlayer: React.RefObject<PlayerState>;
-  walkInput: React.RefObject<{ x: number; z: number }>;
+  walkInput: React.RefObject<{ x: number; z: number; startedAt?: number }>;
   moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null) => void;
   lookAround: (yaw: number, pitch: number) => void;
   targets: Target[];
@@ -1107,7 +1107,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
         // null. Flush any pending step first so observers see it in order.
         if (emote && localPlayer.current.seatId === undefined) {
           const { position, rotationY } = localPlayer.current;
-          sendSocket({ type: "move", position, rotationY });
+          sendSocket({ type: "move", position, rotationY, walking: true });
         }
         sendSocket({ type: "ns_event", namespace, event, payload });
         if (!emote) return;
@@ -1189,7 +1189,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     closeRoomOverlay();
     setActivePortalPrompt(null);
     setSelectedGuestId(null);
-    autoWalk.current = { playerId, roomSlug, expires: performance.now() + ROOM_JOIN_TIMEOUT_MS, replanAt: 0 };
+    autoWalk.current = { startedAt: performance.now(), playerId, roomSlug, expires: performance.now() + ROOM_JOIN_TIMEOUT_MS, replanAt: 0 };
   }, [departing, pending, room, switchRoom, cancel, localPlayer, stand, closeRoomOverlay, stopFollowing]);
 
   const followGuest = useCallback((guest: WorldGuest) => {
@@ -1336,7 +1336,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           : stationRoute(position, target.spot, floor);
         if (!route) return;
         if (route.length) {
-          autoWalk.current = { targetId: target.id, route, floor };
+          autoWalk.current = { startedAt: performance.now(), targetId: target.id, route, floor };
         } else if (target.kind === "seat") {
           sit(target.seat);
           complete("interact");
@@ -1372,7 +1372,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     if (!route?.length) return false;
     stopFollowing();
     cancelTransition(true);
-    autoWalk.current = { destination: spot, route, floor };
+    autoWalk.current = { startedAt: performance.now(), destination: spot, route, floor };
     return true;
   }, [activeInteractableSlug, activePortalPrompt, departing, localPlayer, floor, stopFollowing, cancelTransition]);
 

@@ -195,6 +195,59 @@ test("the room ignores spoofed dishes, tickets, roles and jumps", async () => {
   }
 });
 
+test("a coalesced jump and walk retain the server's continuity boundary", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const observer = await connect(worker.port, {});
+    sockets.push(observer.socket);
+    const actor = await connect(worker.port, { position: [5.8, 0, -4.99], walkEpoch: 99 });
+    sockets.push(actor.socket);
+    const updates = () => observer.frames.filter((f) => f.type === "player_updated" && f.player.id === actor.id);
+    const current = () => latest(observer.frames, actor.id);
+    const step = (x: number, walking?: boolean, seatId?: string | null) => actor.send({
+      type: "move", position: [x, 0, -4.99], rotationY: 0, walking, seatId, walkEpoch: 99,
+    });
+    // The first move opens the relay interval. Only the last of the next
+    // two moves is sent, but the intervening station change must survive.
+    step(5.72, true);
+    step(3.43, false, null);
+    step(3.53, true);
+    await expect.poll(current).toMatchObject({ position: [3.53, 0, -4.99], walking: true, walkEpoch: 1 });
+    expect(updates()).toMatchObject([
+      { player: { walking: true, walkEpoch: 0 } },
+      { player: { walking: true, walkEpoch: 1 } },
+    ]);
+    step(3.6, true, null);
+    actor.send({ type: "update_profile", name: "Pip", walkEpoch: 99 });
+    await expect.poll(current).toMatchObject({ position: [3.6, 0, -4.99], name: "Pip", walkEpoch: 1 });
+    step(3.6, true, "stool");
+    await expect.poll(current).toMatchObject({ seatId: "stool", walking: false, walkEpoch: 2 });
+    step(3.7, true, null);
+    await expect.poll(current).toMatchObject({ seatId: null, walking: false, walkEpoch: 3 });
+    step(3.8);
+    await expect.poll(current).toMatchObject({ position: [3.8, 0, -4.99] });
+    expect(current()?.walking).toBeUndefined();
+
+    // A marker cannot bypass the stride budget. Delayed delivery must
+    // preserve the same epoch, including in a new observer's welcome.
+    const before = updates().length;
+    step(-5, true);
+    await expect.poll(current).toMatchObject({ position: [-5, 0, -4.99], walking: true, walkEpoch: 4 });
+    expect(updates().slice(before)[0]).toMatchObject({ player: { walking: true, walkEpoch: 4 } });
+    expect(updates().length - before).toBeGreaterThan(1);
+    const late = await connect(worker.port, {});
+    sockets.push(late.socket);
+    expect(late.welcome.players[actor.id]).toMatchObject({ walking: true, walkEpoch: 4 });
+  } finally {
+    for (const socket of sockets) socket.close();
+    await worker.stop();
+  }
+});
+
 test("the room owns the barista claim", async () => {
   test.setTimeout(60_000);
   const worker = await unstable_dev("party/room.ts", {
