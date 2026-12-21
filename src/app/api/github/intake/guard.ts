@@ -6,14 +6,15 @@ import { foldConfusables, unsafeVisitorText } from "../feed/parse";
 type Entries = { ip: string; time: number }[];
 const ideas: Entries = [];
 const uploads: Entries = [];
+const comments: Entries = [];
 const hour = 60 * 60_000;
 const windowMs = 10 * 60_000;
 export const MAX_PER_IP_WINDOW = 9;
 export const MAX_PER_HOUR = 45;
 
-export function retryAfter(headers: Headers, action: "idea" | "upload" = "idea") {
-  // An attachment must not cost the guest a second idea.
-  const entries = action === "idea" ? ideas : uploads;
+export function retryAfter(headers: Headers, action: "idea" | "upload" | "comment" = "idea") {
+  // An attachment or comment must not cost the guest an idea submission.
+  const entries = action === "idea" ? ideas : action === "upload" ? uploads : comments;
   const now = Date.now();
   while (entries.length && entries[0].time <= now - hour) entries.shift();
   // The hosting proxy must overwrite these headers. Prefer the single real IP.

@@ -1,7 +1,13 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
 import { ideaValidationMessage, requesterValidationMessage, type Receipt } from "@/sdk/intake";
+import {
+  GITHUB_API_VERSION,
+  clearSessionCookie,
+  isSameOriginRequest,
+  resolveValidUserSession,
+} from "@/app/api/auth/github/session";
 import { feedCache } from "../feed/cache";
-import { invalidateInstallationToken, resolveIntakeAuth } from "./auth";
+import { invalidateInstallationToken, resolveIntakeAuth, resolvePulseSecret } from "./auth";
 import { readIdeaResult, retryAfter } from "./guard";
 import { signPulse } from "./pulse";
 
@@ -9,8 +15,52 @@ function error(status: number, message: string, headers?: HeadersInit) {
   return Response.json({ error: message }, { status, headers });
 }
 
+function withCookies(response: Response, cookies: string[]) {
+  if (!cookies.length) return response;
+  const headers = new Headers(response.headers);
+  for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function hasIntakeLabel(labels: unknown): boolean {
+  return (
+    Array.isArray(labels) &&
+    labels.some(
+      (label: { name?: string } | string) => (typeof label === "string" ? label : label?.name) === "intake",
+    )
+  );
+}
+
+async function applyIntakeLabelWithApp(issueNumber: number, timeoutMs: number): Promise<boolean> {
+  if (timeoutMs <= 0) return false;
+  const auth = await resolveIntakeAuth();
+  if (!auth) return false;
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/${repository}/issues/${issueNumber}/labels`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + auth.token,
+          "User-Agent": "living-xmas-cozy-cafe",
+          "X-GitHub-Api-Version": GITHUB_API_VERSION,
+        },
+        body: JSON.stringify({ labels: ["intake"] }),
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: "error",
+      },
+    );
+    if (auth.source === "app" && response.status === 401) invalidateInstallationToken(auth.token);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(request: Request) {
-  if (request.headers.get("sec-fetch-site") === "cross-site") return error(403, "Please submit from the café.");
+  if (!isSameOriginRequest(request)) return error(403, "Please submit from the café.");
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return error(400, "Please send a JSON prompt.");
   }
@@ -50,18 +100,95 @@ export async function POST(request: Request) {
     ...(idea.screenshotUrl ? ["", "### Screenshot (Untrusted Input)", "![Visitor screenshot](" + idea.screenshotUrl + ")"] : []),
   ].join("\n");
 
+  const cookiesToSet: string[] = [];
+
   function prefill() {
     const params = new URLSearchParams({ labels: "intake", title, body });
     const base = repoUrl + "/issues/new?";
     // A 1,500-character CJK prompt can exceed 13 KiB after URL encoding.
     if ((base + params).length > 8000) {
       params.delete("body");
-      return Response.json({ mode: "prefill", fallbackUrl: base + params, bodyToCopy: body } satisfies Receipt);
+      return withCookies(
+        Response.json({ mode: "prefill", fallbackUrl: base + params, bodyToCopy: body } satisfies Receipt),
+        cookiesToSet,
+      );
     }
-    return Response.json({ mode: "prefill", fallbackUrl: base + params } satisfies Receipt);
+    return withCookies(
+      Response.json({ mode: "prefill", fallbackUrl: base + params } satisfies Receipt),
+      cookiesToSet,
+    );
   }
+
   // Keep token exchange + issue creation within submitIdea's 12s client timeout.
   const deadline = Date.now() + 9000;
+
+  // Prefer the signed-in guest's GitHub App user-to-server token when available.
+  const resolvedUser = await resolveValidUserSession(request);
+  if (resolvedUser.status === "invalid") {
+    cookiesToSet.push(clearSessionCookie(request));
+  } else if (resolvedUser.status === "valid") {
+    if (resolvedUser.refreshedCookie) cookiesToSet.push(resolvedUser.refreshedCookie);
+    const userRemaining = Math.min(7000, deadline - Date.now());
+    if (userRemaining > 0) {
+      try {
+        const userResponse = await fetch("https://api.github.com/repos/" + repository + "/issues", {
+          method: "POST",
+          headers: {
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + resolvedUser.session.accessToken,
+            "User-Agent": "living-xmas-cozy-cafe",
+            "X-GitHub-Api-Version": GITHUB_API_VERSION,
+          },
+          body: JSON.stringify({ title, body, labels: ["intake"] }),
+          signal: AbortSignal.timeout(userRemaining),
+          redirect: "error",
+        });
+        if (userResponse.ok) {
+          const issue = await userResponse.json();
+          if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
+            let queued = hasIntakeLabel(issue.labels);
+            if (!queued) {
+              queued = await applyIntakeLabelWithApp(issue.number, Math.min(2500, deadline - Date.now()));
+            }
+            if (queued) feedCache.until = 0;
+            const pulseSecret = resolvePulseSecret();
+            return withCookies(
+              Response.json({
+                mode: "created",
+                number: issue.number,
+                issueUrl: repoUrl + "/issues/" + issue.number,
+                queued,
+                author,
+                snippet,
+                postedAs: resolvedUser.session.user.login,
+                pulse: queued && pulseSecret ? signPulse(issue.number, Date.now(), pulseSecret) : undefined,
+              } satisfies Receipt),
+              cookiesToSet,
+            );
+          }
+        } else if ([401, 403, 404].includes(userResponse.status)) {
+          if (userResponse.status === 401) {
+            cookiesToSet.length = 0;
+            cookiesToSet.push(clearSessionCookie(request));
+          }
+          // Fall through cleanly to the anonymous bot installation token / prefill path.
+        } else {
+          return withCookies(
+            error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
+            cookiesToSet,
+          );
+        }
+      } catch {
+        // A timed-out POST may have succeeded. Never automatically retry a write.
+        return withCookies(
+          error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
+          cookiesToSet,
+        );
+      }
+    }
+  }
+
   const auth = await resolveIntakeAuth();
   if (!auth) return prefill();
   const remaining = Math.min(8000, deadline - Date.now());
@@ -75,7 +202,7 @@ export async function POST(request: Request) {
         "Content-Type": "application/json",
         Authorization: "Bearer " + auth.token,
         "User-Agent": "living-xmas-cozy-cafe",
-        "X-GitHub-Api-Version": "2022-11-28",
+        "X-GitHub-Api-Version": GITHUB_API_VERSION,
       },
       body: JSON.stringify({ title, body, labels: ["intake"] }),
       signal: AbortSignal.timeout(remaining),
@@ -89,18 +216,27 @@ export async function POST(request: Request) {
       const issue = await response.json();
       if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
         // GitHub can create an issue but silently drop its labels.
-        const queued = Array.isArray(issue.labels) && issue.labels.some(
-          (label: { name?: string } | string) => (typeof label === "string" ? label : label?.name) === "intake",
-        );
+        const queued = hasIntakeLabel(issue.labels);
         if (queued) feedCache.until = 0;
-        return Response.json({
-          mode: "created", number: issue.number, issueUrl: repoUrl + "/issues/" + issue.number,
-          queued, author, snippet, pulse: queued ? signPulse(issue.number, Date.now(), auth.pulseSecret) : undefined,
-        } satisfies Receipt);
+        return withCookies(
+          Response.json({
+            mode: "created",
+            number: issue.number,
+            issueUrl: repoUrl + "/issues/" + issue.number,
+            queued,
+            author,
+            snippet,
+            pulse: queued ? signPulse(issue.number, Date.now(), auth.pulseSecret) : undefined,
+          } satisfies Receipt),
+          cookiesToSet,
+        );
       }
     }
   } catch {
     // A timed-out POST may have succeeded. Never automatically retry a write.
   }
-  return error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again.");
+  return withCookies(
+    error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
+    cookiesToSet,
+  );
 }

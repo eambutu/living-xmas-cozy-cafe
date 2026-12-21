@@ -1,0 +1,632 @@
+import { expect, test } from "@playwright/test";
+import { GET as loginGet } from "../src/app/api/auth/github/login/route";
+import { GET as callbackGet } from "../src/app/api/auth/github/callback/route";
+import { GET as sessionGet } from "../src/app/api/auth/github/session/route";
+import { POST as logoutPost } from "../src/app/api/auth/github/logout/route";
+import {
+  SESSION_COOKIE,
+  SESSION_TTL_SECONDS,
+  STATE_COOKIE,
+  STATE_TTL_SECONDS,
+  decryptOAuthState,
+  decryptSession,
+  encryptOAuthState,
+  encryptSession,
+  sanitizeReturnTo,
+  type GitHubSession,
+} from "../src/app/api/auth/github/session";
+import { POST as intakePost } from "../src/app/api/github/intake/route";
+import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
+import { MAX_PER_IP_WINDOW } from "../src/app/api/github/intake/guard";
+import { POST as commentPost } from "../src/app/api/github/comment/route";
+import { feedCache } from "../src/app/api/github/feed/cache";
+import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
+
+const TEST_SECRET = "test-session-secret-0123456789abcdef";
+const TEST_ENV = {
+  GITHUB_APP_CLIENT_ID: "Iv1.testclientid",
+  GITHUB_APP_CLIENT_SECRET: "test-client-secret-value",
+  SESSION_SECRET: TEST_SECRET,
+};
+
+function saveOAuthEnv() {
+  return {
+    GITHUB_APP_CLIENT_ID: process.env.GITHUB_APP_CLIENT_ID,
+    GITHUB_APP_CLIENT_SECRET: process.env.GITHUB_APP_CLIENT_SECRET,
+    SESSION_SECRET: process.env.SESSION_SECRET,
+    GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+    GITHUB_APP_ID: process.env.GITHUB_APP_ID,
+    GITHUB_APP_INSTALLATION_ID: process.env.GITHUB_APP_INSTALLATION_ID,
+    GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
+    INTAKE_PULSE_SECRET: process.env.INTAKE_PULSE_SECRET,
+  };
+}
+
+function restoreEnv(saved: Record<string, string | undefined>) {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
+function extractCookieValue(headers: Headers, name: string): string | null {
+  const cookies = typeof headers.getSetCookie === "function"
+    ? headers.getSetCookie()
+    : [headers.get("set-cookie") ?? ""];
+  for (const cookie of cookies) {
+    if (cookie.startsWith(name + "=")) {
+      return cookie.slice(name.length + 1).split(";")[0];
+    }
+  }
+  return null;
+}
+
+function allSetCookies(headers: Headers): string[] {
+  return typeof headers.getSetCookie === "function"
+    ? headers.getSetCookie()
+    : headers.get("set-cookie") ? [headers.get("set-cookie") as string] : [];
+}
+
+test("encrypted session and OAuth state cookies round-trip and reject tampering, wrong keys, and expiry", () => {
+  const now = Date.now();
+  const session: GitHubSession = {
+    accessToken: "ghu_super_secret_access_token",
+    accessTokenExpiresAt: now + 3_600_000,
+    refreshToken: "ghr_super_secret_refresh_token",
+    refreshTokenExpiresAt: now + 86_400_000,
+    user: { login: "maple-dev", avatarUrl: "https://avatars.githubusercontent.com/u/42" },
+    issuedAt: now,
+  };
+
+  const encrypted = encryptSession(session, TEST_SECRET);
+  expect(encrypted).not.toContain(session.accessToken);
+  expect(encrypted).not.toContain(session.refreshToken!);
+  expect(encrypted).not.toContain("maple-dev");
+
+  expect(decryptSession(encrypted, TEST_SECRET, now + 1000)).toEqual(session);
+  expect(decryptSession(encrypted, "different-session-secret", now + 1000)).toBeNull();
+  expect(decryptSession(encrypted, TEST_SECRET, now + (SESSION_TTL_SECONDS + 1) * 1000)).toBeNull();
+
+  const parts = encrypted.split(".");
+  expect(parts).toHaveLength(4);
+  const tamperedCiphertext = [parts[0], parts[1], parts[2], parts[3].slice(0, -2) + "AA"].join(".");
+  expect(decryptSession(tamperedCiphertext, TEST_SECRET, now + 1000)).toBeNull();
+  const tamperedTag = [parts[0], parts[1], "A".repeat(parts[2].length), parts[3]].join(".");
+  expect(decryptSession(tamperedTag, TEST_SECRET, now + 1000)).toBeNull();
+
+  const stateToken = encryptOAuthState(
+    { state: "a".repeat(32), returnTo: "/?open=world-feed", issuedAt: now },
+    TEST_SECRET,
+  );
+  expect(decryptOAuthState(stateToken, TEST_SECRET, now + 1000)).toEqual({
+    state: "a".repeat(32),
+    returnTo: "/?open=world-feed",
+    issuedAt: now,
+  });
+  expect(decryptOAuthState(stateToken, TEST_SECRET, now + (STATE_TTL_SECONDS + 1) * 1000)).toBeNull();
+  // Cross-AAD decryption must fail.
+  expect(decryptSession(stateToken, TEST_SECRET, now + 1000)).toBeNull();
+  expect(decryptOAuthState(encrypted, TEST_SECRET, now + 1000)).toBeNull();
+
+  // Open-redirect protection on returnTo.
+  expect(sanitizeReturnTo("/?open=idea-intake")).toBe("/?open=idea-intake");
+  expect(sanitizeReturnTo("https://evil.test/steal")).toBe("/");
+  expect(sanitizeReturnTo("//evil.test/steal")).toBe("/");
+  expect(sanitizeReturnTo("/\\evil.test")).toBe("/");
+  expect(sanitizeReturnTo("/ok\r\nSet-Cookie: bad=1")).toBe("/");
+});
+
+test("OAuth endpoints return graceful disabled state when unconfigured and enforce state, cookie flags, refresh, and logout CSRF when configured", async () => {
+  const saved = saveOAuthEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    delete process.env.GITHUB_APP_CLIENT_ID;
+    delete process.env.GITHUB_APP_CLIENT_SECRET;
+    delete process.env.SESSION_SECRET;
+
+    expect((await loginGet(new Request("https://cafe.test/api/auth/github/login"))).status).toBe(503);
+    expect((await callbackGet(new Request("https://cafe.test/api/auth/github/callback?code=abc&state=xyz"))).status).toBe(503);
+    const unconfiguredSession = await sessionGet(new Request("https://cafe.test/api/auth/github/session"));
+    expect(unconfiguredSession.status).toBe(200);
+    expect(await unconfiguredSession.json()).toEqual({ configured: false, signedIn: false });
+
+    Object.assign(process.env, TEST_ENV);
+
+    // Login sets HttpOnly, SameSite=Lax, Secure state cookie and redirects to GitHub authorize.
+    const loginRes = await loginGet(new Request("https://cafe.test/api/auth/github/login?returnTo=/?open=world-feed"));
+    expect(loginRes.status).toBe(302);
+    const authorize = new URL(loginRes.headers.get("location") ?? "");
+    expect(authorize.origin + authorize.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(authorize.searchParams.get("client_id")).toBe(TEST_ENV.GITHUB_APP_CLIENT_ID);
+    expect(authorize.searchParams.get("redirect_uri")).toBe("https://cafe.test/api/auth/github/callback");
+    const stateParam = authorize.searchParams.get("state") ?? "";
+    expect(stateParam.length).toBeGreaterThanOrEqual(32);
+
+    const stateSetCookie = allSetCookies(loginRes.headers).find(c => c.startsWith(STATE_COOKIE + "=")) ?? "";
+    expect(stateSetCookie).toContain("HttpOnly");
+    expect(stateSetCookie).toContain("SameSite=Lax");
+    expect(stateSetCookie).toContain("Secure");
+    const stateCookieValue = extractCookieValue(loginRes.headers, STATE_COOKIE)!;
+
+    // Callback rejects missing or mismatched state and clears state cookie.
+    const missingStateRes = await callbackGet(
+      new Request(`https://cafe.test/api/auth/github/callback?code=test-code&state=${stateParam}`),
+    );
+    expect(missingStateRes.status).toBe(400);
+
+    const wrongStateRes = await callbackGet(
+      new Request("https://cafe.test/api/auth/github/callback?code=test-code&state=wrong-state", {
+        headers: { cookie: `${STATE_COOKIE}=${stateCookieValue}` },
+      }),
+    );
+    expect(wrongStateRes.status).toBe(400);
+    expect(allSetCookies(wrongStateRes.headers).some(c => c.startsWith(STATE_COOKIE + "=") && c.includes("Max-Age=0"))).toBe(true);
+
+    // Valid callback exchanges code, fetches /user, sets encrypted session cookie, and never leaks tokens.
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === "https://github.com/login/oauth/access_token") {
+        const body = JSON.parse(String(init?.body));
+        if (body.grant_type === "refresh_token") {
+          expect(body.refresh_token).toBe("ghr_initial_refresh");
+          return Response.json({
+            access_token: "ghu_refreshed_token",
+            expires_in: 28800,
+            refresh_token: "ghr_rotated_refresh",
+            refresh_token_expires_in: 15897600,
+          });
+        }
+        expect(body.code).toBe("valid-auth-code");
+        return Response.json({
+          access_token: "ghu_initial_token",
+          expires_in: 28800,
+          refresh_token: "ghr_initial_refresh",
+          refresh_token_expires_in: 15897600,
+        });
+      }
+      if (url === "https://api.github.com/user") {
+        expect((init?.headers as Record<string, string>)?.Authorization).toBe("Bearer ghu_initial_token");
+        return Response.json({
+          login: "maple-dev",
+          avatar_url: "https://avatars.githubusercontent.com/u/99",
+        });
+      }
+      throw new Error("Unexpected fetch: " + url);
+    };
+
+    const callbackRes = await callbackGet(
+      new Request(`https://cafe.test/api/auth/github/callback?code=valid-auth-code&state=${stateParam}`, {
+        headers: { cookie: `${STATE_COOKIE}=${stateCookieValue}` },
+      }),
+    );
+    expect(callbackRes.status).toBe(302);
+    const returnLocation = callbackRes.headers.get("location") ?? "";
+    expect(returnLocation).toBe("https://cafe.test/?open=world-feed");
+    expect(returnLocation).not.toContain("ghu_");
+    expect(returnLocation).not.toContain("ghr_");
+
+    const sessionSetCookie = allSetCookies(callbackRes.headers).find(c => c.startsWith(SESSION_COOKIE + "=")) ?? "";
+    expect(sessionSetCookie).toContain("HttpOnly");
+    expect(sessionSetCookie).toContain("SameSite=Lax");
+    expect(sessionSetCookie).toContain("Secure");
+    expect(sessionSetCookie).not.toContain("ghu_initial_token");
+    const sessionCookieVal = extractCookieValue(callbackRes.headers, SESSION_COOKIE)!;
+
+    // Session endpoint returns public user info only, never tokens.
+    const sessRes = await sessionGet(
+      new Request("https://cafe.test/api/auth/github/session", {
+        headers: { cookie: `${SESSION_COOKIE}=${sessionCookieVal}` },
+      }),
+    );
+    expect(sessRes.status).toBe(200);
+    const sessText = await sessRes.text();
+    expect(sessText).not.toContain("ghu_");
+    expect(sessText).not.toContain("ghr_");
+    expect(JSON.parse(sessText)).toEqual({
+      configured: true,
+      signedIn: true,
+      user: { login: "maple-dev", avatarUrl: "https://avatars.githubusercontent.com/u/99" },
+    });
+
+    // Expiring token triggers transparent refresh and updates cookie.
+    const expiringCookie = encryptSession(
+      {
+        accessToken: "ghu_expiring",
+        accessTokenExpiresAt: Date.now() + 10_000,
+        refreshToken: "ghr_initial_refresh",
+        refreshTokenExpiresAt: Date.now() + 3_600_000,
+        user: { login: "maple-dev", avatarUrl: "https://avatars.githubusercontent.com/u/99" },
+        issuedAt: Date.now(),
+      },
+      TEST_SECRET,
+    );
+    const refreshedRes = await sessionGet(
+      new Request("https://cafe.test/api/auth/github/session", {
+        headers: { cookie: `${SESSION_COOKIE}=${expiringCookie}` },
+      }),
+    );
+    expect(refreshedRes.status).toBe(200);
+    const refreshedCookieVal = extractCookieValue(refreshedRes.headers, SESSION_COOKIE)!;
+    expect(refreshedCookieVal).toBeTruthy();
+    expect(decryptSession(refreshedCookieVal, TEST_SECRET)?.accessToken).toBe("ghu_refreshed_token");
+
+    // Logout rejects cross-origin requests and clears cookie on same-origin.
+    const crossOriginLogout = await logoutPost(
+      new Request("https://cafe.test/api/auth/github/logout", {
+        method: "POST",
+        headers: { origin: "https://evil.test" },
+      }),
+    );
+    expect(crossOriginLogout.status).toBe(403);
+
+    const sameOriginLogout = await logoutPost(
+      new Request("https://cafe.test/api/auth/github/logout", {
+        method: "POST",
+        headers: { origin: "https://cafe.test", "sec-fetch-site": "same-origin" },
+      }),
+    );
+    expect(sameOriginLogout.status).toBe(200);
+    expect(allSetCookies(sameOriginLogout.headers).some(c => c.startsWith(SESSION_COOKIE + "=") && c.includes("Max-Age=0"))).toBe(true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv(saved);
+  }
+});
+
+test("intake posts with signed-in user token, applies intake label via bot token when dropped, and falls back to bot when user token is revoked", async () => {
+  const saved = saveOAuthEnv();
+  const originalFetch = globalThis.fetch;
+  feedCache.until = 0;
+  clearInstallationTokenCache();
+
+  try {
+    Object.assign(process.env, TEST_ENV, {
+      GITHUB_TOKEN: "bot-fallback-token",
+    });
+    delete process.env.GITHUB_APP_ID;
+    delete process.env.GITHUB_APP_INSTALLATION_ID;
+    delete process.env.GITHUB_APP_PRIVATE_KEY;
+
+    const userCookie = encryptSession(
+      {
+        accessToken: "ghu_user_intake_token",
+        user: { login: "cozy-guest", avatarUrl: "https://avatars.githubusercontent.com/u/7" },
+        issuedAt: Date.now(),
+      },
+      TEST_SECRET,
+    );
+
+    const calls: { url: string; auth: string; method: string }[] = [];
+    let dropUserLabels = true;
+    let revokeUserToken = false;
+
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "");
+      const method = init?.method ?? "GET";
+      calls.push({ url, auth, method });
+
+      if (url.endsWith("/issues") && method === "POST") {
+        if (auth === "Bearer ghu_user_intake_token") {
+          if (revokeUserToken) return new Response(null, { status: 401 });
+          return Response.json(
+            {
+              number: 401,
+              labels: dropUserLabels ? [] : [{ name: "intake" }],
+            },
+            { status: 201 },
+          );
+        }
+        if (auth === "Bearer bot-fallback-token") {
+          return Response.json(
+            {
+              number: 402,
+              labels: [{ name: "intake" }],
+            },
+            { status: 201 },
+          );
+        }
+      }
+      if (url.endsWith("/issues/401/labels") && method === "POST") {
+        expect(auth).toBe("Bearer bot-fallback-token");
+        return Response.json([{ name: "intake" }], { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    };
+
+    // 1. Signed-in non-collaborator: issue created with user token, intake label applied with bot token.
+    const res1 = await intakePost(
+      new Request("https://cafe.test/api/github/intake", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `${SESSION_COOKIE}=${userCookie}`,
+          origin: "https://cafe.test",
+          "sec-fetch-site": "same-origin",
+          "x-real-ip": "198.51.100.10",
+        },
+        body: JSON.stringify({ prompt: "Add a warm matcha latte station near the window." }),
+      }),
+    );
+    expect(res1.status).toBe(200);
+    const receipt1 = await res1.json();
+    expect(receipt1).toMatchObject({
+      mode: "created",
+      number: 401,
+      queued: true,
+      postedAs: "cozy-guest",
+    });
+    expect(JSON.stringify(receipt1)).not.toContain("ghu_user_intake_token");
+    expect(calls).toEqual([
+      { url: "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues", auth: "Bearer ghu_user_intake_token", method: "POST" },
+      { url: "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/401/labels", auth: "Bearer bot-fallback-token", method: "POST" },
+    ]);
+
+    // 2. Revoked/expired user token (401): clears session cookie and falls back cleanly to bot token.
+    calls.length = 0;
+    dropUserLabels = false;
+    revokeUserToken = true;
+    const res2 = await intakePost(
+      new Request("https://cafe.test/api/github/intake", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `${SESSION_COOKIE}=${userCookie}`,
+          origin: "https://cafe.test",
+          "sec-fetch-site": "same-origin",
+          "x-real-ip": "198.51.100.11",
+        },
+        body: JSON.stringify({ prompt: "Add soft paper lanterns hanging from the beams." }),
+      }),
+    );
+    expect(res2.status).toBe(200);
+    const receipt2 = await res2.json();
+    expect(receipt2).toMatchObject({
+      mode: "created",
+      number: 402,
+      queued: true,
+    });
+    expect(receipt2.postedAs).toBeUndefined();
+    expect(allSetCookies(res2.headers).some(c => c.startsWith(SESSION_COOKIE + "=") && c.includes("Max-Age=0"))).toBe(true);
+    expect(calls).toEqual([
+      { url: "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues", auth: "Bearer ghu_user_intake_token", method: "POST" },
+      { url: "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues", auth: "Bearer bot-fallback-token", method: "POST" },
+    ]);
+
+    // 3. Cross-origin intake is rejected.
+    const crossOrigin = await intakePost(
+      new Request("https://cafe.test/api/github/intake", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          origin: "https://evil.test",
+          "x-real-ip": "198.51.100.12",
+        },
+        body: JSON.stringify({ prompt: "Add soft paper lanterns hanging from the beams." }),
+      }),
+    );
+    expect(crossOrigin.status).toBe(403);
+  } finally {
+    globalThis.fetch = originalFetch;
+    feedCache.until = 0;
+    clearInstallationTokenCache();
+    restoreEnv(saved);
+  }
+});
+
+test("PR/issue comment endpoint enforces auth, same-origin, validation, open state, rate limits, and posts with user token", async () => {
+  const saved = saveOAuthEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    delete process.env.GITHUB_APP_CLIENT_ID;
+    delete process.env.GITHUB_APP_CLIENT_SECRET;
+    delete process.env.SESSION_SECRET;
+
+    const unconfigured = await commentPost(
+      new Request("https://cafe.test/api/github/comment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ number: 386, body: "Looks great!" }),
+      }),
+    );
+    expect(unconfigured.status).toBe(503);
+
+    Object.assign(process.env, TEST_ENV);
+
+    const userCookie = encryptSession(
+      {
+        accessToken: "ghu_comment_token",
+        user: { login: "maple-dev", avatarUrl: "https://avatars.githubusercontent.com/u/12" },
+        issuedAt: Date.now(),
+      },
+      TEST_SECRET,
+    );
+
+    const sendComment = (body: unknown, headers: Record<string, string> = {}) =>
+      commentPost(
+        new Request("https://cafe.test/api/github/comment", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            origin: "https://cafe.test",
+            "sec-fetch-site": "same-origin",
+            cookie: `${SESSION_COOKIE}=${userCookie}`,
+            "x-real-ip": "198.51.100.50",
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    // Cross-origin rejected.
+    expect((await sendComment({ number: 386, body: "Hi there" }, { origin: "https://evil.test" })).status).toBe(403);
+    // Unauthenticated rejected.
+    expect((await sendComment({ number: 386, body: "Hi there" }, { cookie: "" })).status).toBe(401);
+    // Invalid payloads rejected.
+    for (const bad of [
+      { number: 0, body: "Valid comment" },
+      { number: -5, body: "Valid comment" },
+      { number: 1.5, body: "Valid comment" },
+      { number: "386", body: "Valid comment" },
+      { number: 386, body: "a" },
+      { number: 386, body: " ".repeat(5) },
+      { number: 386, body: "x".repeat(1001) },
+      { number: 386, body: "Bad \u202E bidi" },
+    ]) {
+      expect((await sendComment(bad)).status).toBe(400);
+    }
+
+    let issueState = "closed";
+    let postedBody = "";
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "");
+      expect(auth).toBe("Bearer ghu_comment_token");
+      if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386" && (!init?.method || init.method === "GET")) {
+        return Response.json({ number: 386, state: issueState });
+      }
+      if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386/comments" && init?.method === "POST") {
+        postedBody = JSON.parse(String(init.body)).body;
+        return Response.json(
+          {
+            id: 777,
+            html_url: `${repoUrl}/issues/386#issuecomment-777`,
+          },
+          { status: 201 },
+        );
+      }
+      throw new Error("Unexpected fetch: " + url);
+    };
+
+    // Closed issue/PR rejected with 409.
+    expect((await sendComment({ number: 386, body: "Trying to comment on closed issue" }, { "x-real-ip": "198.51.100.51" })).status).toBe(409);
+
+    // Open PR/issue succeeds with 201 and never leaks token.
+    issueState = "open";
+    const okRes = await sendComment({ number: 386, body: "Love this cozy detail!" }, { "x-real-ip": "198.51.100.52" });
+    expect(okRes.status).toBe(201);
+    const okText = await okRes.text();
+    expect(okText).not.toContain("ghu_comment_token");
+    expect(JSON.parse(okText)).toEqual({
+      ok: true,
+      id: 777,
+      url: `${repoUrl}/issues/386#issuecomment-777`,
+      author: "maple-dev",
+    });
+    expect(postedBody).toBe("Love this cozy detail!");
+
+    // Rate limit enforces MAX_PER_IP_WINDOW per IP.
+    for (let i = 2; i <= MAX_PER_IP_WINDOW; i++) {
+      expect((await sendComment({ number: 386, body: `Comment #${i}` }, { "x-real-ip": "198.51.100.52" })).status).toBe(201);
+    }
+    const limited = await sendComment({ number: 386, body: "One too many" }, { "x-real-ip": "198.51.100.52" });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv(saved);
+  }
+});
+
+test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in, sign-out, and PR comment composer when configured", async ({ page }) => {
+  const openPullFeed = {
+    ...sampleFeed,
+    source: "live" as const,
+    sampleIssues: false,
+    samplePulls: false,
+    pulls: [
+      {
+        number: 512,
+        title: "Add cozy lantern glow",
+        state: "open" as const,
+        merged: false,
+        updatedAt: "2026-12-21T18:00:00.000Z",
+        url: `${repoUrl}/pull/512`,
+        author: "cozy-dev",
+        labels: [],
+        linkedIssues: [],
+      },
+    ],
+    issues: [],
+  };
+
+  // 1. Unconfigured: sign-in UI is hidden in Idea Drop and World Feed.
+  await page.route("**/api/auth/github/session", route =>
+    route.fulfill({ json: { configured: false, signedIn: false } }),
+  );
+  await page.route("**/api/github/feed", route => route.fulfill({ json: openPullFeed }));
+
+  await page.goto("/?open=idea-intake");
+  await expect(page.getByRole("dialog", { name: "Prompt a Change" })).toBeVisible();
+  await expect(page.getByTestId("idea-github-auth")).toHaveCount(0);
+
+  await page.goto("/?open=world-feed");
+  await expect(page.getByRole("dialog", { name: "Devin World Feed" })).toBeVisible();
+  await expect(page.getByTestId("world-feed-github-auth")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toHaveCount(0);
+
+  // 2. Configured & signed out: shows bot posting notice + Sign in with GitHub.
+  await page.unroute("**/api/auth/github/session");
+  await page.route("**/api/auth/github/session", route =>
+    route.fulfill({ json: { configured: true, signedIn: false } }),
+  );
+
+  await page.goto("/?open=idea-intake");
+  const ideaAuth = page.getByTestId("idea-github-auth");
+  await expect(ideaAuth).toBeVisible();
+  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+
+  await page.goto("/?open=world-feed");
+  const feedAuth = page.getByTestId("world-feed-github-auth");
+  await expect(feedAuth).toBeVisible();
+  await expect(feedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toBeVisible();
+
+  // 3. Configured & signed in: shows @handle, comment composer on open PR, and sign-out.
+  let postedComment: { number: number; body: string } | null = null;
+  let loggedOut = false;
+  await page.unroute("**/api/auth/github/session");
+  await page.route("**/api/auth/github/session", route =>
+    route.fulfill({
+      json: {
+        configured: true,
+        signedIn: true,
+        user: { login: "maple-dev", avatarUrl: "https://avatars.githubusercontent.com/u/1" },
+      },
+    }),
+  );
+  await page.route("**/api/github/comment", async route => {
+    postedComment = route.request().postDataJSON();
+    await route.fulfill({
+      status: 201,
+      json: {
+        ok: true,
+        id: 901,
+        url: `${repoUrl}/pull/512#issuecomment-901`,
+        author: "maple-dev",
+      },
+    });
+  });
+  await page.route("**/api/auth/github/logout", async route => {
+    loggedOut = true;
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  await page.goto("/?open=idea-intake");
+  await expect(page.getByTestId("idea-github-auth")).toContainText("Signed in as @maple-dev");
+  await expect(page.getByTestId("idea-github-auth").getByRole("button", { name: "Sign out" })).toBeVisible();
+
+  await page.goto("/?open=world-feed");
+  const signedInFeedAuth = page.getByTestId("world-feed-github-auth");
+  await expect(signedInFeedAuth).toContainText("Signed in as @maple-dev");
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByLabel("Comment on #512").fill("This lantern glow looks super cozy!");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByRole("link", { name: /Comment posted/ })).toBeVisible();
+  expect(postedComment).toEqual({ number: 512, body: "This lantern glow looks super cozy!" });
+
+  await signedInFeedAuth.getByRole("button", { name: "Sign out" }).click();
+  expect(loggedOut).toBe(true);
+  await expect(signedInFeedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+});

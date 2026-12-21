@@ -33,6 +33,17 @@ export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-l
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues } from "./submitIdea";
+export {
+  MAX_GITHUB_COMMENT_LENGTH,
+  postGitHubComment,
+  refreshGitHubSession,
+  signInWithGitHub,
+  signOutOfGitHub,
+  useGitHubAuth,
+  type GitHubAuthSnapshot,
+  type GitHubCommentReceipt,
+  type GitHubUser,
+} from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type AttentionQuestion, type Change, type RoadmapItem } from "./worldFeed";
 export {

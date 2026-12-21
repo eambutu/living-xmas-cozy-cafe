@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
   defineInteractable, publicHandle, ideaValidationMessage, requesterValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
-  submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useWorld, useSubmittedIssues,
+  submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
 import { Screenshot } from "./Screenshot";
@@ -37,6 +37,7 @@ function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () =>
         {draft ? "Draft not submitted. Posting uses your own GitHub account." : (
           <>
             {result.queued ? "Queued for AI triage" : "Issue created, not queued"}
+            {result.postedAs ? ` as @${result.postedAs}` : ""}
             {saved.includes(result.number) ? " — track with /factory mine." : " — bookmark failed, keep this link."}
           </>
         )}
@@ -77,6 +78,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const [screenshotUrl, setScreenshotUrl] = useState<string>();
   const emit = useEmitRoomEvent("idea-intake");
   const { roomSlug, selfPlayer } = useWorld();
+  const githubAuth = useGitHubAuth();
   const [anonymous, setAnonymous] = useState(false);
   const [handle, setHandle] = useState("");
   const display = selfPlayer.name.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N} .’'-]/gu, "").trim().slice(0, 24);
@@ -144,6 +146,35 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
       {result ? <Confirmation result={result} onAnother={() => setResult(undefined)} /> : (
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
+          {githubAuth.configured && (
+            <div data-testid="idea-github-auth" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#b08a56]/60 bg-[#fffaf0] px-2.5 py-1.5 text-sm">
+              {githubAuth.signedIn && githubAuth.user ? (
+                <>
+                  <span>Signed in as <strong>@{githubAuth.user.login}</strong> · Posting as @{githubAuth.user.login}</span>
+                  <button
+                    type="button"
+                    className="menu-key"
+                    disabled={sending}
+                    onClick={() => void githubAuth.signOut()}
+                  >
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="menu-note">Posting as cozy-tavern-bot</span>
+                  <button
+                    type="button"
+                    className="menu-key"
+                    disabled={sending}
+                    onClick={() => githubAuth.signIn("/?open=idea-intake")}
+                  >
+                    Sign in with GitHub
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
             onKeyDown={onShortcut(submit)}
             value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
