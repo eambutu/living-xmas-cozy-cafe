@@ -30,7 +30,27 @@ let snapshot: GitHubAuthSnapshot = {
 };
 let loaded = false;
 let inflight: Promise<GitHubAuthSnapshot> | null = null;
+let signingOut: Promise<boolean> | null = null;
+const inflightAuth = new Set<Promise<unknown>>();
 const listeners = new Set<() => void>();
+
+export function trackGitHubAuthRequest<T>(promise: Promise<T>): Promise<T> {
+  inflightAuth.add(promise);
+  void promise.finally(() => {
+    inflightAuth.delete(promise);
+  });
+  return promise;
+}
+
+export function clearCachedGitHubSession() {
+  loaded = true;
+  emit({
+    loading: false,
+    configured: snapshot.configured,
+    signedIn: false,
+    user: undefined,
+  });
+}
 
 function emit(next: GitHubAuthSnapshot) {
   snapshot = next;
@@ -55,9 +75,10 @@ const serverSnapshot: GitHubAuthSnapshot = {
 };
 
 export async function refreshGitHubSession(force = false): Promise<GitHubAuthSnapshot> {
+  if (signingOut) await signingOut;
   if (loaded && !force) return snapshot;
   if (inflight) return inflight;
-  inflight = (async () => {
+  inflight = trackGitHubAuthRequest((async () => {
     try {
       const response = await fetch("/api/auth/github/session", {
         cache: "no-store",
@@ -95,7 +116,7 @@ export async function refreshGitHubSession(force = false): Promise<GitHubAuthSna
     } finally {
       inflight = null;
     }
-  })();
+  })());
   return inflight;
 }
 
@@ -106,53 +127,58 @@ export function signInWithGitHub(returnTo?: string) {
   window.location.assign(path);
 }
 
-export async function signOutOfGitHub(): Promise<void> {
-  try {
-    await fetch("/api/auth/github/logout", {
-      method: "POST",
-      cache: "no-store",
-      signal: AbortSignal.timeout(8_000),
-    });
-  } finally {
-    loaded = true;
-    emit({
-      loading: false,
-      configured: snapshot.configured,
-      signedIn: false,
-      user: undefined,
-    });
-  }
+export async function signOutOfGitHub(): Promise<boolean> {
+  if (signingOut) return signingOut;
+  signingOut = (async () => {
+    // Wait for any in-flight authenticated request that could refresh the session cookie
+    // before clearing it on the server, so an older response cannot reinstall the cookie.
+    while (inflightAuth.size > 0) {
+      await Promise.allSettled([...inflightAuth]);
+    }
+    try {
+      const response = await fetch("/api/auth/github/logout", {
+        method: "POST",
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) return false;
+      clearCachedGitHubSession();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      signingOut = null;
+    }
+  })();
+  return signingOut;
 }
 
 export async function postGitHubComment(
   number: number,
   body: string,
 ): Promise<GitHubCommentReceipt> {
-  const response = await fetch("/api/github/comment", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ number, body }),
-    signal: AbortSignal.timeout(12_000),
-  });
-  const data = (await response.json()) as Partial<GitHubCommentReceipt> & { error?: string };
-  if (response.status === 401) {
-    loaded = true;
-    emit({
-      loading: false,
-      configured: snapshot.configured,
-      signedIn: false,
-      user: undefined,
+  const run = async (): Promise<GitHubCommentReceipt> => {
+    const response = await fetch("/api/github/comment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number, body }),
+      signal: AbortSignal.timeout(12_000),
     });
-  }
-  if (!response.ok || !data.ok || typeof data.url !== "string" || typeof data.author !== "string") {
-    throw new Error(data.error || "Unable to post comment right now.");
-  }
-  return {
-    ok: true,
-    id: typeof data.id === "number" ? data.id : 0,
-    url: data.url,
-    author: data.author,
+    const data = (await response.json()) as Partial<GitHubCommentReceipt> & { error?: string };
+    if (response.status === 401) {
+      clearCachedGitHubSession();
+    }
+    if (!response.ok || !data.ok || typeof data.url !== "string" || typeof data.author !== "string") {
+      throw new Error(data.error || "Unable to post comment right now.");
+    }
+    return {
+      ok: true,
+      id: typeof data.id === "number" ? data.id : 0,
+      url: data.url,
+      author: data.author,
+    };
   };
+  return trackGitHubAuthRequest(run());
 }
 
 export function useGitHubAuth() {
