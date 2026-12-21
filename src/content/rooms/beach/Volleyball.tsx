@@ -65,7 +65,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const { serverNow } = court;
   const { selfId, selfPlayer, connected } = useWorld();
   const match = connected ? snapshot : null;
-  const freeBall = useMemo(() => sanitizeBallState(rawBall, serverNow()), [rawBall, serverNow]);
+  // Match events by wire time; clamp only the local animation clock, once per launch.
+  const launchId = rawBall.launchedAt;
+  const receivedAt = useMemo(() => launchId ? serverNow() : 0, [launchId, serverNow]);
+  const freeBall = useMemo(() => sanitizeBallState(rawBall, receivedAt), [rawBall, receivedAt]);
   const ball = match?.ball ?? freeBall;
   const standing = courtSide(selfPlayer.position);
   const canHit = !match?.ball || (!match.winner && standing === ball.lastSide &&
@@ -96,9 +99,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const feedback = useRallyFeedback(ball, landing, ballMesh, net, match, serverNow);
 
   // A delayed live event can cue audio, but never restart the displayed flight.
-  useRoomEvent<unknown>("beach", "bump", (payload, { senderId }) => {
+  useRoomEvent<VolleyballState>("beach", "bump", (payload, { senderId }) => {
     if (match?.ball || senderId === selfId) return;
-    lastRemoteEvent.current = sanitizeBallState(payload, serverNow()).launchedAt;
+    if (sanitizeBallState(payload, serverNow()).launchedAt) lastRemoteEvent.current = payload.launchedAt;
   });
 
   function hitBall(hit: Hit, bot = false) {
@@ -144,7 +147,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   useFrame(({ camera }, delta) => {
     const elapsed = ball.launchedAt ? Math.max(0, (serverNow() - ball.launchedAt) / 1000) : 0;
     sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
-    feedback.update(elapsed, camera, !match?.ball && lastRemoteEvent.current === ball.launchedAt);
+    feedback.update(elapsed, camera, !match?.ball && lastRemoteEvent.current === launchId);
     if (practice.receive(ball, elapsed, livePos.current, delta)) hitBall("bump", true);
     if (paws.current) {
       const phase = (serverNow() - lastDive.current) / 420;

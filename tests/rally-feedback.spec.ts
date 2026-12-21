@@ -68,10 +68,15 @@ async function court(page: Page, muted = false) {
       type: "ns_state_updated", namespace: "beach", key: "volleyball", value, senderId: "jun",
     }));
     echo();
-    await expect.poll(async () => {
-      const state = await frame(16);
-      return Math.abs(state.ball[0] - (-2 + age * 0.004)) < 1 ? state.ring : null;
-    }, { timeout: 15_000 }).toEqual([4, 0.032, 0]);
+    if (age < 0) {
+      // Commit the clock-ahead snapshot without rendering its first frame yet.
+      await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText(`Rally ${rally}`);
+    } else {
+      await expect.poll(async () => {
+        const state = await frame(16);
+        return Math.abs(state.ball[0] - (-2 + age * 0.004)) < 1 ? state.ring : null;
+      }, { timeout: 15_000 }).toEqual([4, 0.032, 0]);
+    }
     const bump = () => room.send(JSON.stringify({
       type: "ns_event", namespace: "beach", event: "bump", payload: value, senderId: "jun",
     }));
@@ -120,6 +125,19 @@ test("shared flight predicts first contact, flexes the net and settles without a
   expect(new Set([set.notes[0], ...set.notes.slice(4, 7)]).size).toBe(4);
   expect(writes).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("a delayed event matches a clock-ahead snapshot without replaying the hit", async ({ page }) => {
+  const { launch, frame } = await court(page);
+  const shot = await launch(1, "set", -1000);
+  const start = await frame(400);
+  expect(start.notes).toHaveLength(0);
+  shot.bump();
+  await expect.poll(async () => (await frame(16)).notes).toHaveLength(2);
+  shot.echo();
+  const later = await frame(300);
+  expect(later.ball[0]).toBeGreaterThan(start.ball[0]);
+  expect(later.notes).toHaveLength(2);
 });
 
 test("late live hits sound once and interleaved echoes cannot freeze the marker", async ({ page }) => {
