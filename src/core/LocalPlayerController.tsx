@@ -410,7 +410,7 @@ export function LocalPlayerController() {
                   standNearTarget = false;
                 } else {
                   state.seatCheckAt = now + 450;
-                  const occupied = new Map<string, number>();
+                  const occupied = new Set<string>();
                   for (const id in players) {
                     const taken = players[id]?.seatId;
                     if (taken) occupied.add(taken);
