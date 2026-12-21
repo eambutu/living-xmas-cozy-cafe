@@ -122,6 +122,10 @@ test("the wall and overlay share one stage per linked task across tabs", () => {
       expect(Object.values(lanes).flat()).toEqual([expected]);
     }
   }
+  const held = factory({ ...feed, issues: [{ ...issue, dependsOn: [99] }] });
+  expect(held.hasHolds).toBe(true);
+  expect(held.lanes.Blocked).toHaveLength(0);
+  expect(factory(feed).hasHolds).toBe(false);
   const standalone = { ...pr, number: 170, linkedIssues: [999], checks: "running" as const };
   const multiple = factory({ ...feed, pulls: [pr, { ...pr, number: 169, conflicts: true }, standalone] });
   expect(multiple.lanes["Needs Fix"]).toEqual([issue]);

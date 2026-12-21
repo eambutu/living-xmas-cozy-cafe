@@ -45,9 +45,12 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" = "All") {
       }
     }
   }
+  let hasHolds = false;
   const represented = new Set<number>();
   for (const issue of feed.issues) {
     if (issue.state === "closed" || tab === "PRs") continue;
+    const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
+    if (blocked) hasHolds = true;
     const open = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
     if (open.length) {
       // One roadmap card per task. Surface failures before ongoing or ready work.
@@ -57,7 +60,6 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" = "All") {
       open.forEach(pr => represented.add(pr.number));
       continue;
     }
-    const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
     if (issue.status === "intake") lanes.Intake.push(issue);
     else if (blocked) lanes.Blocked.push(issue);
     else if (issue.status === "In Progress") lanes.Building.push(issue);
@@ -69,5 +71,5 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" = "All") {
       else if (pull.state === "open" && !represented.has(pull.number)) lanes[pullStage(pull)].push(pull);
     }
   }
-  return { lanes, dependencies, linkedPulls };
+  return { lanes, dependencies, linkedPulls, hasHolds };
 }

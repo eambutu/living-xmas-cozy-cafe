@@ -37,7 +37,7 @@ const pipeline = [
 ];
 
 function Telemetry({ feed }: { feed: Feed }) {
-  const { lanes } = factory(feed);
+  const { lanes, hasHolds } = factory(feed);
   return (
     <>
       <p className="mb-2 text-[#abefdf]">Factory health · {feedSource(feed)}</p>
@@ -49,7 +49,7 @@ function Telemetry({ feed }: { feed: Feed }) {
           </div>
         ))}
       </dl>
-      <p className="mt-2">{lanes.Blocked.length ? "Check dependencies with roadmap." : "No dependency holds in this feed."}</p>
+      <p className="mt-2">{hasHolds ? "Check dependencies with roadmap." : "No dependency holds in this feed."}</p>
     </>
   );
 }
