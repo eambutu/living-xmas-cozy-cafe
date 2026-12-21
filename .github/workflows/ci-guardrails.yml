@@ -1,4 +1,6 @@
 name: CI Guardrails
+run-name: >-
+  CI Guardrails · ${{ github.event_name == 'pull_request' && format('PR #{0}', github.event.pull_request.number) || github.sha }}
 
 on:
   workflow_call:

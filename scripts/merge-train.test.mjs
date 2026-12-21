@@ -14,6 +14,7 @@ async function run({
   main = "main",
   conclusion = "success",
   number = 3,
+  fork = false,
 } = {}) {
   const pr = {
     number: 3,
@@ -21,6 +22,8 @@ async function run({
     baseRefName: "main",
     baseRef: { target: { oid: "main" } },
     headRefOid: "head",
+    headRefName: "feature",
+    headRepository: { nameWithOwner: "visitor/cafe" },
     mergeable: "MERGEABLE",
     mergeStateStatus: "CLEAN",
     reviewDecision: "APPROVED",
@@ -45,7 +48,15 @@ async function run({
       git: { getRef: async () => ({ data: { object: { sha: main } } }) },
       actions: {
         listWorkflowRuns: async () => ({
-          data: { workflow_runs: [{ conclusion, pull_requests: [{ number }] }] },
+          data: {
+            workflow_runs: [{
+              conclusion,
+              pull_requests: fork ? [] : [{ number }],
+              head_repository: { full_name: "visitor/cafe" },
+              head_branch: "feature",
+              display_title: `CI Guardrails · PR #${number}`,
+            }],
+          },
         }),
       },
       pulls: {
@@ -76,6 +87,7 @@ test("train plans the synthetic merge without merging and only lands a matching 
     head: "head",
     merge_sha: "snapshot",
   });
+  assert.deepEqual(await run({ fork: true }), { mergedHead: "head", merged: "true" });
   assert.deepEqual(await run(), { mergedHead: "head", merged: "true" });
 });
 test("stale snapshots, CI failures and withdrawn approval or readiness prevent merge", async () => {
@@ -83,6 +95,7 @@ test("stale snapshots, CI failures and withdrawn approval or readiness prevent m
     { main: "moved" },
     { conclusion: "failure" },
     { number: 4 },
+    { number: 4, fork: true },
     { changes: { headRefOid: "new" } },
     { changes: { baseRef: { target: { oid: "new" } } } },
     { env: { ...verified, VERIFIED_MERGE: "old" } },

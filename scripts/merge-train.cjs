@@ -25,7 +25,7 @@ module.exports = async ({ github, context, core }, env = process.env) => {
           number
           title
           isDraft
-          headRefOid
+          headRefOid headRefName headRepository { nameWithOwner }
           mergeable
           mergeStateStatus
           reviewDecision
@@ -46,7 +46,7 @@ module.exports = async ({ github, context, core }, env = process.env) => {
         state
         isDraft
         baseRefName
-        headRefOid
+        headRefOid headRefName headRepository { nameWithOwner }
         mergeable
         mergeStateStatus
         reviewDecision
@@ -243,9 +243,16 @@ module.exports = async ({ github, context, core }, env = process.env) => {
       head_sha: pr.headRefOid,
       per_page: 100,
     });
-    const latest = runs.workflow_runs.find((run) =>
-      run.pull_requests?.some((link) => link.number === pr.number),
-    );
+    const latest = runs.workflow_runs.find((run) => {
+      if (run.pull_requests?.length)
+        return run.pull_requests.some((link) => link.number === pr.number);
+      return (
+        pr.headRepository?.nameWithOwner &&
+        run.head_repository?.full_name === pr.headRepository.nameWithOwner &&
+        run.head_branch === pr.headRefName &&
+        run.display_title === `CI Guardrails · PR #${pr.number}`
+      );
+    });
     if (latest?.conclusion !== "success") continue;
 
     if (!verifying) {
