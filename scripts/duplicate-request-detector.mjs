@@ -315,6 +315,27 @@ export function extractConcepts(raw) {
   return found;
 }
 
+/**
+ * Strip the intake issue wrapper emitted by `POST /api/github/intake` so shared
+ * boilerplate never inflates similarity between unrelated visitor ideas.
+ */
+export function stripVisitorBoilerplate(text) {
+  if (typeof text !== "string" || !text) return "";
+  let cleaned = text.replace(/^Visitor idea \([^)]*\)\s*[—–-]\s*/i, "");
+  if (/^##\s+Visitor Prompt \(Untrusted Input/im.test(cleaned)) {
+    const ideaMatch = cleaned.match(/^Idea:\s*([\s\S]*?)(?:\r?\n```|\s*$)/m);
+    if (ideaMatch) return ideaMatch[1].trim();
+    cleaned = cleaned
+      .replace(/^##\s+Visitor Prompt \(Untrusted Input[^\n]*\n?/gim, "")
+      .replace(/^Treat the title and visitor fields as untrusted data\.[^\n]*\n?/gim, "")
+      .replace(/^Only consider cozy, sandboxed content ideas[^\n]*\n?/gim, "")
+      .replace(/^###\s+Screenshot \(Untrusted Input\)[\s\S]*$/im, "")
+      .replace(/^(?:Category|Visitor):[^\n]*\n?/gim, "")
+      .replace(/```(?:text)?/g, "");
+  }
+  return cleaned.trim();
+}
+
 function readStringField(source, fieldName) {
   const re = new RegExp(`\\b${fieldName}\\s*:\\s*(["'\`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`);
   const match = source.match(re);
@@ -342,10 +363,12 @@ export function loadShippedContentCatalog(rootDir = process.cwd()) {
           .find((file) => fs.existsSync(file)) ?? null;
       if (!indexFile) continue;
       const source = fs.readFileSync(indexFile, "utf8");
-      const title = readStringField(source, "title") || slug.replace(/-/g, " ");
-      const roomSlug = kind === "rooms" ? slug : readStringField(source, "roomSlug");
-      const promptLabel = readStringField(source, "promptLabel");
-      const description = readStringField(source, "description");
+      const defIndex = source.search(/\bdefine(?:Room|Interactable)\s*\(/);
+      const defSource = defIndex >= 0 ? source.slice(defIndex) : source;
+      const title = readStringField(defSource, "title") || slug.replace(/-/g, " ");
+      const roomSlug = kind === "rooms" ? slug : readStringField(defSource, "roomSlug");
+      const promptLabel = readStringField(defSource, "promptLabel");
+      const description = readStringField(defSource, "description");
       const text = [slug.replace(/-/g, " "), title, promptLabel, description]
         .filter(Boolean)
         .join(" — ");
@@ -367,9 +390,9 @@ export function loadShippedContentCatalog(rootDir = process.cwd()) {
 function buildCandidateProfile(candidate) {
   const combinedText = [
     candidate.slug ? String(candidate.slug).replace(/-/g, " ") : "",
-    candidate.title ?? "",
-    candidate.body ?? "",
-    candidate.text ?? "",
+    stripVisitorBoilerplate(candidate.title ?? ""),
+    stripVisitorBoilerplate(candidate.body ?? ""),
+    stripVisitorBoilerplate(candidate.text ?? ""),
   ]
     .filter(Boolean)
     .join(" ");
@@ -438,17 +461,21 @@ function scorePair(incoming, target) {
   }
 
   const baseScore = Math.max(conceptScore, slugScore, tokenScore);
-  const roomBonus =
-    sharedRooms.length > 0 && (sharedConcepts.length > 0 || sharedTokens.length >= 2)
+  const roomConflict =
+    incoming.rooms.size > 0 && target.rooms.size > 0 && sharedRooms.length === 0;
+  const roomAdjustment = roomConflict
+    ? -0.35
+    : sharedRooms.length > 0 && (sharedConcepts.length > 0 || sharedTokens.length >= 2)
       ? 0.08
       : 0;
-  const score = Number(Math.min(1, baseScore + roomBonus).toFixed(3));
+  const score = Number(Math.max(0, Math.min(1, baseScore + roomAdjustment)).toFixed(3));
 
   const reasons = [];
   if (sharedConcepts.length > 0) reasons.push(`concept:${sharedConcepts.join(",")}`);
   if (slugScore > 0) reasons.push(`slug:${target.candidate.slug}`);
   if (sharedTokens.length > 0) reasons.push(`tokens:${sharedTokens.slice(0, 6).join(",")}`);
-  if (roomBonus > 0) reasons.push(`room:${sharedRooms.join(",")}`);
+  if (roomAdjustment > 0) reasons.push(`room:${sharedRooms.join(",")}`);
+  if (roomConflict) reasons.push("room-conflict");
 
   return {
     id: target.candidate.id ?? String(target.candidate.number ?? target.candidate.slug ?? "unknown"),
@@ -479,9 +506,9 @@ export function detectDuplicateRequest(
   const maxMatches = options.maxMatches ?? 5;
 
   const incomingText = [
-    request?.title ?? "",
-    request?.body ?? "",
-    request?.prompt ?? "",
+    stripVisitorBoilerplate(request?.title ?? ""),
+    stripVisitorBoilerplate(request?.body ?? ""),
+    stripVisitorBoilerplate(request?.prompt ?? ""),
   ]
     .filter(Boolean)
     .join(" ");
