@@ -136,6 +136,8 @@ jobs:
                 (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
               return (
                 isInRepo ||
+                // Review can finish after the content-label workflow has run.
+                pr.reviewDecision === "APPROVED" ||
                 labels.has("ready-to-merge") ||
                 labels.has("content-pr") ||
                 (priorityPr && pr.number === priorityPr)

@@ -83,7 +83,7 @@ for (const workflow of ["merge-train", "auto-merge"]) {
         graphql: async (query) => {
           assert.doesNotMatch(query, /mutation/);
           return { repository: {
-            pullRequests: { nodes: [pr], pageInfo: {} },
+            pullRequests: { nodes: [{ ...pr, ...changes }], pageInfo: {} },
             pullRequest: { ...pr, ...changes },
           } };
         },
@@ -108,5 +108,14 @@ for (const workflow of ["merge-train", "auto-merge"]) {
     assert.deepEqual(await merges([main, cozy], undefined, { reviewDecision: "CHANGES_REQUESTED" }), []);
     assert.deepEqual(await merges([main, cozy], undefined, { labels: { nodes: [{ name: "hold" }] } }), []);
     assert.deepEqual(await merges([main, cozy]), ["head"]);
+    if (workflow === "merge-train") {
+      assert.match(yaml, /workflows: .*"Roadmap Issue Guardrail"/);
+      const fork = { headRepository: { nameWithOwner: "guest/cafe" } };
+      const approved = { ...fork, reviewDecision: "APPROVED" };
+      assert.deepEqual(await merges([main, cozy], undefined, fork), []);
+      assert.deepEqual(await merges([skipped, cozy], undefined, approved), []);
+      assert.deepEqual(await merges([main, cozy], undefined, approved), ["head"]);
+      assert.deepEqual(await merges([main, cozy], undefined, { ...approved, changedFiles: 2 }), []);
+    }
   });
 }
