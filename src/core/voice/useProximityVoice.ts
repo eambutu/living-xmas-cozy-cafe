@@ -106,7 +106,6 @@ export function useProximityVoice({
   volumeRef.current = volume;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
-  const autoJoinPendingRef = useRef(initialSettings.enabled);
   const announcedKeyRef = useRef<string | null>(null);
   const joinSeqRef = useRef(0);
   const mountedRef = useRef(true);
@@ -118,14 +117,12 @@ export function useProximityVoice({
   const speakingRef = useRef(false);
 
   const persistSettings = useCallback((patch?: {
-    enabled?: boolean;
     mode?: VoiceInputMode;
     micMuted?: boolean;
     muteAll?: boolean;
     volume?: number;
   }) => {
     saveVoiceSettings({
-      enabled: patch?.enabled ?? (enabledRef.current || autoJoinPendingRef.current),
       mode: patch?.mode ?? modeRef.current,
       micMuted: patch?.micMuted ?? micMutedRef.current,
       muteAll: patch?.muteAll ?? muteAllRef.current,
@@ -203,11 +200,9 @@ export function useProximityVoice({
   }, [closeAllPeers, connected, sendMessage]);
 
   const leaveVoice = useCallback(() => {
-    autoJoinPendingRef.current = false;
     setError(null);
     teardownAll(true);
-    persistSettings({ enabled: false });
-  }, [persistSettings, teardownAll]);
+  }, [teardownAll]);
 
   // Close room-scoped WebRTC peers on room switch while keeping opt-in, mic stream,
   // and global voice settings intact across room changes.
@@ -391,19 +386,15 @@ export function useProximityVoice({
         }
       }
 
-      autoJoinPendingRef.current = false;
       enabledRef.current = true;
       setEnabled(true);
       setJoining(false);
-      persistSettings({ enabled: true });
     } catch (err) {
-      autoJoinPendingRef.current = false;
       setJoining(false);
-      persistSettings({ enabled: false });
       const message = err instanceof Error ? err.message : "Microphone permission denied.";
       setError(message);
     }
-  }, [connected, ensureAudioContext, joining, persistSettings]);
+  }, [connected, ensureAudioContext, joining]);
 
   // Re-announce opt-in to the active room server whenever welcomed into a room.
   useEffect(() => {
@@ -413,15 +404,6 @@ export function useProximityVoice({
     announcedKeyRef.current = key;
     sendMessage({ type: "voice_state", enabled: true, speaking: false });
   }, [connected, enabled, roomSlug, selfId, sendMessage]);
-
-  // Restore a persisted opt-in once connected after reload or direct room navigation.
-  useEffect(() => {
-    if (!autoJoinPendingRef.current || !connected || selfId === "local-guest") return;
-    autoJoinPendingRef.current = false;
-    if (!enabledRef.current) {
-      void joinVoice();
-    }
-  }, [connected, joinVoice, selfId]);
 
   // Sync local audio track enabled state with PTT / open-mic / micMuted.
   const canTransmit = enabled && !micMuted && (mode === "open" || pttActive);

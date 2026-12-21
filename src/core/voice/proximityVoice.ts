@@ -8,7 +8,6 @@ export const MAX_STORED_MUTES = 200;
 export type VoiceInputMode = "ptt" | "open";
 
 export interface VoiceSettings {
-  enabled: boolean;
   mode: VoiceInputMode;
   micMuted: boolean;
   muteAll: boolean;
@@ -16,7 +15,6 @@ export interface VoiceSettings {
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
-  enabled: false,
   mode: "ptt",
   micMuted: false,
   muteAll: false,
@@ -36,7 +34,6 @@ export function sanitizeVoiceSettings(raw: unknown): VoiceSettings {
   }
   const obj = raw as Record<string, unknown>;
   return {
-    enabled: obj.enabled === true,
     mode: obj.mode === "open" ? "open" : "ptt",
     micMuted: obj.micMuted === true,
     muteAll: obj.muteAll === true,

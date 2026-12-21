@@ -40,26 +40,22 @@ test("voice settings sanitizer clamps volume and falls back safely on malformed 
   expect(sanitizeVoiceSettings(null)).toEqual(DEFAULT_VOICE_SETTINGS);
   expect(sanitizeVoiceSettings("bad")).toEqual(DEFAULT_VOICE_SETTINGS);
   expect(sanitizeVoiceSettings({
-    enabled: true,
     mode: "open",
     micMuted: true,
     muteAll: true,
     volume: 0.45,
   })).toEqual({
-    enabled: true,
     mode: "open",
     micMuted: true,
     muteAll: true,
     volume: 0.45,
   });
   expect(sanitizeVoiceSettings({
-    enabled: "yes",
     mode: "bogus",
     micMuted: 1,
     muteAll: 0,
     volume: 1.5,
   })).toEqual({
-    enabled: false,
     mode: "ptt",
     micMuted: false,
     muteAll: false,
@@ -290,34 +286,25 @@ test("voice opt-in, mutes, mode, and volume persist across room changes and relo
   await expect(page.getByRole("button", { name: "All muted" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("slider", { name: "Voice volume" })).toHaveAttribute("aria-valuetext", "45%");
 
-  // 3. Reloading while opted in restores opt-in and all settings from localStorage.
+  // 3. Reloading does not silently restart the mic, while global preferences persist for the next opt-in.
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(trigger).toBeVisible({ timeout: 35_000 });
-  await expect.poll(async () => {
-    const stats = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number } }).__voiceStats());
-    return stats.micCalls;
-  }, { timeout: 15_000 }).toBe(1);
+  const afterReloadBeforeJoin = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number } }).__voiceStats());
+  expect(afterReloadBeforeJoin.micCalls).toBe(0);
 
-  await trigger.click();
-  await expect(page.getByRole("button", { name: "Leave voice" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open Mic" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Mic muted" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "All muted" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("slider", { name: "Voice volume" })).toHaveAttribute("aria-valuetext", "45%");
-
-  // 4. Leaving voice disables opt-in while keeping saved mode, mutes, and volume.
-  await page.getByRole("button", { name: "Leave voice" }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), VOICE_SETTINGS_STORAGE_KEY);
   expect(stored).toEqual({
-    enabled: false,
     mode: "open",
     micMuted: true,
     muteAll: true,
     volume: 0.45,
   });
 
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(trigger).toBeVisible({ timeout: 35_000 });
-  const afterOptOutReload = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number } }).__voiceStats());
-  expect(afterOptOutReload.micCalls).toBe(0);
+  await trigger.click();
+  await page.getByRole("button", { name: "Join Voice" }).click();
+  await expect(page.getByRole("button", { name: "Leave voice" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Mic" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Mic muted" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "All muted" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("slider", { name: "Voice volume" })).toHaveAttribute("aria-valuetext", "45%");
 });

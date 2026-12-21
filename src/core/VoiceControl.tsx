@@ -98,7 +98,7 @@ export function VoiceControl() {
                 Speak with nearby opted-in guests (fades out over {voice.hearingRadius}m). No audio is ever recorded or stored on the server.
               </p>
               <p className="menu-note mt-2">
-                Voice uses peer-to-peer WebRTC (via Google STUN servers) between opted-in guests in the same room, which shares your network address with connected peers. Joining will ask for microphone permission.
+                Voice uses peer-to-peer WebRTC (via Google STUN servers) between opted-in guests in the same room, which shares your network address with connected peers. Joining asks for microphone permission and keeps voice active as you move between rooms until you leave.
               </p>
               {voice.error && <p role="alert" className="mt-2 text-sm font-semibold text-[#933529]">{voice.error}</p>}
               <div className="mt-3 flex justify-end">
