@@ -415,14 +415,12 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
-  // Untriaged GitHub issues stay off the public roadmap until a maintainer or
-  // Devin reviews them and removes `status:triage`.
-  if (labels.includes("status:triage")) return [];
-  if (!area && !labels.includes("roadmap")) {
+  const triage = labels.includes("status:triage");
+  if (triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
-    if (!labels.includes("intake") || item.state !== "open") return [];
+    if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
     if (unsafeVisitorText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " "))))) return [];
-    return [{ ...item, requester, area: "AI Triage", status: "intake", dependsOn: [] }];
+    return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";

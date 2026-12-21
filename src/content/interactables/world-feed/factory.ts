@@ -80,16 +80,15 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" 
     const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
     if (blocked) hasHolds = true;
     const open = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
-    if (open.length) {
+    open.forEach(pr => represented.add(pr.number));
+    // A linked PR does not clear triage.
+    if (issue.status === "intake") lanes.Intake.push(issue);
+    else if (open.length) {
       // One roadmap card per task. Surface failures before ongoing or ready work.
       const states = open.map(pullStage);
       const stage = active.find(name => states.includes(name))!;
       lanes[stage].push(issue);
-      open.forEach(pr => represented.add(pr.number));
-      continue;
-    }
-    if (issue.status === "intake") lanes.Intake.push(issue);
-    else if (blocked) lanes.Blocked.push(issue);
+    } else if (blocked) lanes.Blocked.push(issue);
     else if (issue.status === "In Progress") lanes.Building.push(issue);
     else lanes.Queued.push(issue);
   }
