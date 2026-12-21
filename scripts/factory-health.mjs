@@ -883,8 +883,28 @@ function hotspotConfigFromEnv() {
 
 export const DEFAULT_ORPHAN_IN_PROGRESS_HOURS = 2;
 
-function extractRepoIssueRefs(text, repo, re) {
-  const clean = (text || "").replace(/<!--[\s\S]*?-->/g, "");
+const TRUSTED_PR_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+function isTrustedPr(pr, repo, { allowTriagedFork = false } = {}) {
+  const sameRepo = (repo || "").toLowerCase();
+  if (TRUSTED_PR_ASSOCIATIONS.has(pr?.author_association || "")) return true;
+  if (sameRepo && (pr?.head?.repo?.full_name || "").toLowerCase() === sameRepo) return true;
+  if (allowTriagedFork) {
+    const labels = (pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name || "").toLowerCase());
+    if (labels.some((l) => l === "roadmap" || l.startsWith("area:"))) return true;
+  }
+  return false;
+}
+
+function stripNonProse(text) {
+  return (text || "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/`[^`\n]*`/g, "");
+}
+
+function extractRepoIssueRefs(text, repo, re, { includeUrls = false } = {}) {
+  const clean = stripNonProse(text);
   const sameRepo = (repo || "").toLowerCase();
   const refs = new Set();
   for (const match of clean.matchAll(re)) {
@@ -892,6 +912,13 @@ function extractRepoIssueRefs(text, repo, re) {
     if (targetRepo && sameRepo && targetRepo.toLowerCase() !== sameRepo) continue;
     const num = Number(match[2]);
     if (Number.isSafeInteger(num) && num > 0) refs.add(num);
+  }
+  if (includeUrls && sameRepo) {
+    const urlRe = new RegExp(`https?:\\/\\/github\\.com\\/${escapeRegExp(sameRepo)}\\/issues\\/(\\d+)\\b`, "gi");
+    for (const match of clean.matchAll(urlRe)) {
+      const num = Number(match[1]);
+      if (Number.isSafeInteger(num) && num > 0) refs.add(num);
+    }
   }
   return refs;
 }
@@ -915,14 +942,20 @@ export async function sweepIssues(
   for (const pr of pulls) {
     if (!pr || !Number.isSafeInteger(pr.number)) continue;
     if (pr.state === "open") {
-      for (const n of extractRepoIssueRefs(`${pr.title || ""}\n${pr.body || ""}`, repo, anyRefRe)) {
+      if (!isTrustedPr(pr, repo, { allowTriagedFork: true })) continue;
+      for (const n of extractRepoIssueRefs(`${pr.title || ""}\n${pr.body || ""}`, repo, anyRefRe, { includeUrls: true })) {
         if (n !== pr.number) openPrIssueRefs.add(n);
       }
       continue;
     }
-    if (pr.merged_at && (!pr.base?.ref || pr.base.ref === "main")) {
+    if (pr.merged_at && (!pr.base?.ref || pr.base.ref === "main") && isTrustedPr(pr, repo)) {
+      const mergedMs = Date.parse(pr.merged_at);
       for (const n of extractRepoIssueRefs(pr.body, repo, closeRe)) {
-        if (n !== pr.number && !mergedByIssue.has(n)) mergedByIssue.set(n, pr.number);
+        if (n === pr.number) continue;
+        const prev = mergedByIssue.get(n);
+        if (!prev || (Number.isFinite(mergedMs) && mergedMs > prev.mergedMs)) {
+          mergedByIssue.set(n, { number: pr.number, mergedMs });
+        }
       }
     }
   }
@@ -935,22 +968,26 @@ export async function sweepIssues(
     if (!hasIssueLabel(issue, "roadmap") || hasIssueLabel(issue, label)) continue;
 
     const mergedPr = mergedByIssue.get(issue.number);
-    if (mergedPr) {
+    const updatedMs = Date.parse(issue.updated_at || issue.created_at);
+    if (
+      mergedPr &&
+      !openPrIssueRefs.has(issue.number) &&
+      (!Number.isFinite(mergedPr.mergedMs) || !Number.isFinite(updatedMs) || updatedMs <= mergedPr.mergedMs)
+    ) {
       await api(`issues/${issue.number}/comments`, "POST", {
-        body: `Closing automatically — resolved by merged PR #${mergedPr}.`,
+        body: `Closing automatically — resolved by merged PR #${mergedPr.number}.`,
       });
       await api(`issues/${issue.number}`, "PATCH", { state: "closed", state_reason: "completed" });
-      closed.push({ issue: issue.number, pr: mergedPr });
+      closed.push({ issue: issue.number, pr: mergedPr.number });
       continue;
     }
 
     if (!hasIssueLabel(issue, "status:in-progress")) continue;
     if (openPrIssueRefs.has(issue.number)) continue;
 
-    const deps = extractRepoIssueRefs(issue.body, repo, dependsRe);
+    const deps = extractRepoIssueRefs(issue.body, repo, dependsRe, { includeUrls: true });
     if ([...deps].some((d) => d !== issue.number && openIssueNumbers.has(d))) continue;
 
-    const updatedMs = Date.parse(issue.updated_at || issue.created_at);
     if (!Number.isFinite(updatedMs) || now - updatedMs < staleMs) continue;
 
     try {

@@ -471,23 +471,32 @@ test("publish triggers hotspot issue filing when hotspots are flagged", async ()
 
 test("sweepIssues closes missed-close merged issues and requeues orphaned status:in-progress issues", async () => {
   const openIssues = [
-    // 1. Should auto-close: merged PR #401 has "Closes #101"
-    { number: 101, title: "Shipped feature", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(1) },
-    // 2. Should NOT close: merged PR #402 only says "Part of #102", and it has an open PR #405
+    // 1. Should auto-close: trusted merged PR #401 has "Closes #101" and issue wasn't updated after merge
+    { number: 101, title: "Shipped feature", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(2) },
+    // 2. Should NOT close: merged PR #402 only says "Part of #102", and it has a trusted open PR #405 via full URL
     { number: 102, title: "Multi-PR epic", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(5) },
-    // 3. Should requeue: status:in-progress, no open PR, idle 3h
+    // 3. Should requeue: status:in-progress, only mentioned by untriaged fork PR #406, idle 3h
     { number: 103, title: "Orphaned task", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(3) },
     // 4. Should NOT requeue: active builder (updated 30m ago)
     { number: 104, title: "Fresh task", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(0.5) },
     // 5. Should NOT requeue: blocked by open Depends on #103
     { number: 105, title: "Dependent task", body: "Depends on #103", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(4) },
-    // 6. Should NOT touch: factory:alert dashboard
+    // 6. Should NOT close: reopened/updated AFTER PR #407 merged
+    { number: 106, title: "Reopened task", body: "", labels: [{ name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(0.5) },
+    // 7. Should NOT close: only mentioned inside inline code or merged external fork PR #408
+    { number: 107, title: "Example & fork target", body: "", labels: [{ name: "roadmap" }, { name: "status:ready" }], updated_at: hoursAgo(4) },
+    // 8. Should NOT touch: factory:alert dashboard
     { number: 242, title: "Factory health", body: "", labels: [{ name: "factory:alert" }, { name: "roadmap" }, { name: "status:in-progress" }], updated_at: hoursAgo(10) },
   ];
+  const sameHead = { repo: { full_name: "eambutu/living-xmas-cozy-cafe" } };
+  const forkHead = { repo: { full_name: "stranger/living-xmas-cozy-cafe" } };
   const pulls = [
-    { number: 401, state: "closed", merged_at: hoursAgo(1), base: { ref: "main" }, body: "Closes #101\nCloses other/repo#103" },
-    { number: 402, state: "closed", merged_at: hoursAgo(1), base: { ref: "main" }, body: "Part of #102" },
-    { number: 405, state: "open", title: "Work on #102", body: "Continues #102" },
+    { number: 401, state: "closed", merged_at: hoursAgo(1), base: { ref: "main" }, head: sameHead, body: "Closes #101\nCloses other/repo#103\nExample: `Closes #107`" },
+    { number: 402, state: "closed", merged_at: hoursAgo(1), base: { ref: "main" }, head: sameHead, body: "Part of #102" },
+    { number: 405, state: "open", head: sameHead, title: "Work on epic", body: "See https://github.com/eambutu/living-xmas-cozy-cafe/issues/102" },
+    { number: 406, state: "open", head: forkHead, author_association: "NONE", labels: [], title: "Untriaged fork", body: "Fixes #103" },
+    { number: 407, state: "closed", merged_at: hoursAgo(2), base: { ref: "main" }, head: sameHead, body: "Closes #106" },
+    { number: 408, state: "closed", merged_at: hoursAgo(1), base: { ref: "main" }, head: forkHead, author_association: "NONE", body: "Closes #107" },
   ];
 
   const calls = [];
