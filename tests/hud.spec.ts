@@ -64,6 +64,33 @@ test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu ac
   await expect(chat).toHaveValue("unsent draft");
 });
 
+test("Cafe menu leads with slash commands and never replaces an unsent draft", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.goto("/?style=1");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  const commands = panel.getByRole("region", { name: "Slash commands" });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await menu.click();
+  await expect(panel.getByRole("heading").nth(1)).toHaveText("Slash commands");
+  await expect(commands.locator("code")).toHaveText(["/", "/triage <idea>", "/factory"]);
+  await expect(commands.getByText("Help shape the café")).toBeVisible();
+  await expect(panel.getByText("WASD / arrows")).toBeHidden();
+  await expect(panel.getByRole("navigation").getByRole("button")).toHaveCount(0);
+  await commands.getByRole("button", { name: "Show slash commands" }).press("Enter");
+  await expect(panel).toBeHidden();
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("/");
+  await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();
+
+  await chat.fill("Save me a seat");
+  await menu.click();
+  await commands.getByRole("button", { name: "Return to chat draft" }).click();
+  await expect(panel).toBeHidden();
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("Save me a seat");
+});
+
 test("pointer dismissal releases Participants focus without stealing Enter while open", async ({ page }) => {
   await page.goto("/");
   const guests = page.getByRole("button", { name: /^Participants/ });
@@ -112,8 +139,6 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page 
   await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeFocused();
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
-  await panel.locator("summary").filter({ hasText: "Help & controls" }).click();
-  await expect(panel.locator("code")).toHaveText(["/", "/triage <idea>", "/factory"]);
   const rooms = panel.getByRole("navigation", { name: "Switch room" });
   await rooms.locator("summary").click();
   await expect(rooms.getByRole("button", { name: "The Hearth & Mug Tavern" })).toHaveAttribute("aria-current", "location");
@@ -227,6 +252,7 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
     await menu.click();
     await expect(panel).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `smoke-screenshots/menu-${width}.png` });
+    await expect(panel.getByRole("button", { name: "Show slash commands" })).toBeInViewport({ ratio: 1 });
     await menu.click();
     await expect(panel).toBeHidden();
   }
@@ -371,13 +397,19 @@ test.describe("mobile HUD at 844×390", () => {
     await expect(panel.getByText("Tap prompts")).toBeVisible();
     await panel.getByText("Tap prompts").scrollIntoViewIfNeeded();
     await page.screenshot({ path: "smoke-screenshots/mobile-touch-controls.png" });
-    await menu.click();
+    await panel.getByRole("button", { name: "Show slash commands" }).tap();
     await expect(panel).toBeHidden();
+    await expect(page.getByLabel("Spatial chat", { exact: true })).toBeFocused();
+    await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();
 
     await page.goto("/?open=bar-counter&style=1");
     const barDialog = page.getByRole("dialog", { name: "Winter menu" });
     await expect(barDialog).toBeVisible();
     await expect(chatForm).toBeHidden();
+    await menu.tap();
+    await expect(panel.getByRole("region", { name: "Slash commands" })).toContainText("Close the other menu");
+    await expect(panel.getByRole("button", { name: "Show slash commands" })).toHaveCount(0);
+    await menu.tap();
     await expect(stick).toBeHidden();
     const workCounter = barDialog.getByRole("button", { name: "Work the counter" });
     await workCounter.scrollIntoViewIfNeeded();

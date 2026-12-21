@@ -3,7 +3,7 @@
 import { flushSync } from "react-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
-import { MenuRule, MenuSheet } from "@/sdk/Menu";
+import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { useSubmittedIssues } from "@/sdk/submitIdea";
 import { useWorldFeed } from "@/sdk/useWorldFeed";
 import { FactoryUpdates, ideaUpdates } from "./FactoryUpdates";
@@ -23,9 +23,13 @@ import { StickerPicker } from "./StickerPicker";
 import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
-const menuSummary = "cursor-pointer py-3 font-serif text-base font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
+const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
 
-function RoomMenu({ spinning }: { spinning: boolean }) {
+function RoomMenu({ spinning, hasDraft, onCommands }: {
+  spinning: boolean;
+  hasDraft: boolean;
+  onCommands?: () => void;
+}) {
   const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
   const saved = useSubmittedIssues();
   const updates = ideaUpdates(useWorldFeed(saved.length > 0), saved);
@@ -102,6 +106,25 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
           onClose={close}
           className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,100%)]"
         >
+          <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
+            <MenuRule>Slash commands</MenuRule>
+            <p className="font-serif text-xl font-semibold tracking-tight text-[var(--pine)]">Help shape the café</p>
+            <p className="mt-1">Want a reading nook or a new game? Type <code>/</code> in chat to get started.</p>
+            <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
+              <dt><code>/triage &lt;idea&gt;</code></dt><dd>Suggest a change</dd>
+              <dt><code>/factory</code></dt><dd>Follow selected projects</dd>
+            </dl>
+            {onCommands ? (
+              <MenuAction className="w-full" onClick={() => {
+                setOpen(false);
+                onCommands();
+              }}>
+                {hasDraft ? "Return to chat draft" : "Show slash commands"}
+              </MenuAction>
+            ) : (
+              <p className="menu-note">Close the other menu first to use commands.</p>
+            )}
+          </section>
           <FactoryUpdates updates={updates} />
           <MenuSwitch label="Browser Notifications" {...notifications} />
           <nav aria-label="Switch room">
@@ -116,7 +139,7 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
                     switchRoom(room.slug);
                     close();
                   }}
-                  className="menu-row justify-between font-serif text-[17px] leading-tight font-semibold tracking-[-.01em]"
+                  className="menu-row justify-between text-sm font-medium"
                 >
                   {room.title}
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -152,7 +175,6 @@ function RoomMenu({ spinning }: { spinning: boolean }) {
               <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
               <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
             </dl>
-            <p className="menu-note mt-3">Type <code>/</code> in chat for commands. Use <code>/triage &lt;idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
           </details>
         </MenuSheet>
       )}
@@ -321,7 +343,11 @@ function GuestHud() {
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
-        <RoomMenu spinning={spinning} />
+        <RoomMenu
+          spinning={spinning}
+          hasDraft={!!chatInput && chatInput !== "/"}
+          onCommands={overlayOpen ? undefined : () => focusChat(true)}
+        />
         <Participants
           compact={spinning}
           open={participantsOpen}
