@@ -39,6 +39,11 @@ export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
+export { useCafeCat } from "@/core/useCafeCat";
+export { catTrip } from "../../party/cafe-cat";
+export function useCafeCatClock() {
+  return useWorldContext().catClock;
+}
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
   NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,

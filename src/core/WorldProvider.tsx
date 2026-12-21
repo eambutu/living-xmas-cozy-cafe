@@ -42,6 +42,7 @@ import { resolveOutfit, sanitizeOutfit } from "./avatars/outfits";
 import { changeCandles, initialCandles, type CandleState, type CandleAction } from "../../party/candles";
 import { useServings } from "./useServings";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { useCatClock } from "./useCafeCat";
 import { useTutorial } from "./useTutorial";
 import { reconcileAuthoritativePlayer } from "./reconcilePlayer";
 import { usePings } from "./usePings";
@@ -135,6 +136,7 @@ export interface WorldContextValue {
   players: Record<string, PlayerState>;
   connected: boolean;
   serverNow: () => number;
+  catClock: ReturnType<typeof useCatClock>;
   directory: ReturnType<typeof useDirectory>;
   toast?: string;
   recoveringServing: boolean;
@@ -313,6 +315,8 @@ function WorldSession({ children, fireplace }: {
     reload, sit, stand, standingPosition, setWorking, taste: takeBite, tasting, updateProfile: applyProfile, join, lookAround, setGait,
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
   const selfId = selfPlayer.id;
+  const catClock = useCatClock(roomInteractables.some(item => item.slug === "cafe-cat"), serverNow, selfId === "local-guest");
+  const catAway = catClock.start !== null;
   const players = useMemo(
     () => selfPlayer.name ? { ...others, [selfId]: selfPlayer } : others,
     [others, selfId, selfPlayer],
@@ -1003,7 +1007,8 @@ function WorldSession({ children, fireplace }: {
     selfPlayer, others, floor, portals, roomInteractables, canCollect,
     settings, tasting, candles, fireplace,
     roomProps.filter((prop) => prop.roomSlug === activeRoom.slug),
-  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, roomProps]);
+    catAway,
+  ), [selfPlayer, others, floor, portals, activeRoom, roomInteractables, canCollect, settings, tasting, candles, fireplace, roomProps, catAway]);
 
   const interact = useCallback((target: Target) => {
     if (activeInteractableSlug || activePortalPrompt || departing) return;
@@ -1057,6 +1062,7 @@ function WorldSession({ children, fireplace }: {
         else setActivePortalPrompt(target.portal);
         break;
       case "object":
+        if (target.inactive) return;
         setActiveInteractableSlug(target.item.slug);
         break;
       case "serving":
@@ -1096,6 +1102,7 @@ function WorldSession({ children, fireplace }: {
     selfId,
     selfPlayer,
     players,
+    catClock,
     connected,
     directory,
     toast,

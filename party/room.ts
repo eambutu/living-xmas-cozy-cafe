@@ -65,6 +65,7 @@ import { EMOTE_CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE
 import { resolveAvatar } from "../src/core/avatars/catalog";
 import { sanitizeOutfit } from "../src/core/avatars/outfits";
 import { initialHearth, stoke } from "./hearth";
+import { catTrip, chooseVisit, type CatVisit } from "./cafe-cat";
 
 export { WorldServer };
 
@@ -1014,6 +1015,8 @@ export class CozyRoomServer extends Server<Env> {
 
       case "ns_event": {
         if (!this.checkEventRateLimit(sender.id)) return;
+        if (msg.namespace === "cafe-cat" && msg.event === "pet" &&
+            (this.name !== "tavern" || !this.players.has(sender.id) || catTrip(Date.now()) !== null)) return;
         if (this.name === "beach" && msg.namespace === "beach") {
           if (msg.event === "matchWon" || (msg.event === "bump" && this.match?.ball)) return;
           if (msg.event === "court") {
@@ -1161,6 +1164,14 @@ export class CozyRoomServer extends Server<Env> {
           return;
         }
         let serverTime: number | undefined;
+        if (msg.namespace === "cafe-cat") {
+          if (this.name !== "tavern" || msg.key !== "visit" || !this.players.get(sender.id)?.seatId) return;
+          serverTime = Date.now();
+          const previous = this.roomState.get(msg.namespace)?.visit as CatVisit | undefined;
+          const visit = chooseVisit(serverTime, previous, this.players.values());
+          if (!visit) return;
+          msg.value = visit;
+        }
         if (msg.namespace === "arcade-disco") {
           const pick = msg.value;
           if (this.name !== "arcade" || msg.key !== "song" || !pick || typeof pick !== "object" || !("id" in pick)) return;

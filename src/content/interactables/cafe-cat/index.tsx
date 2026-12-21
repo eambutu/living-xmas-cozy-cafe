@@ -4,9 +4,13 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
+import { cushion, outing } from "./outing";
 import {
+  catTrip,
   defineInteractable,
   MenuSheet,
+  useCafeCat,
+  useCafeCatClock,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
@@ -127,11 +131,16 @@ function FloatingHeart({
 }
 
 function CafeCatMesh() {
+  const { now, start, route, lap } = useCafeCat();
   const { selfId, selfPlayer, players } = useWorld();
   const worldRef = useRef({ selfId, selfName: selfPlayer.name, players });
   worldRef.current = { selfId, selfName: selfPlayer.name, players };
 
   const catBodyRef = useRef<THREE.Group>(null);
+  const pawsRef = useRef<THREE.Group>(null);
+  const tuckedRef = useRef<THREE.Group>(null);
+  const raisedTailRef = useRef<THREE.Group>(null);
+  const shadowRef = useRef<THREE.Mesh>(null);
   const headRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const heartRef = useRef<THREE.Group>(null);
@@ -143,7 +152,7 @@ function CafeCatMesh() {
   const handlePetEvent = useCallback(
     (rawPayload: unknown, meta: { senderId: string; timestamp: number }) => {
       const payload = parseCatPetEvent(rawPayload);
-      if (!payload) return;
+      if (!payload || catTrip(now()) !== null) return;
 
       const { selfId: localId, selfName, players: roomPlayers } =
         worldRef.current;
@@ -163,7 +172,7 @@ function CafeCatMesh() {
         purrTimerRef.current = null;
       }, PURR_DURATION_MS);
     },
-    [],
+    [now],
   );
 
   useRoomEvent<unknown>(NAMESPACE, "pet", handlePetEvent);
@@ -176,11 +185,15 @@ function CafeCatMesh() {
     };
   }, []);
 
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
+  useFrame(({ clock }, delta) => {
+    const time = now();
+    const away = route && start !== null && catTrip(time) === start;
+    const t = away ? (time - start) / 1000 : clock.getElapsedTime();
+    const pose = away ? outing(t, route, lap) : null;
+    const stride = pose?.moving && !pose.jumping ? Math.sin(t * 14) : 0;
     const elapsedSincePurr = performance.now() - purrStartRef.current;
     const isPurring =
-      elapsedSincePurr >= 0 && elapsedSincePurr < PURR_DURATION_MS;
+      !away && elapsedSincePurr >= 0 && elapsedSincePurr < PURR_DURATION_MS;
     const purrProgress = isPurring ? elapsedSincePurr / PURR_DURATION_MS : 1;
     const purrStrength = isPurring ? Math.sin(purrProgress * Math.PI) : 0;
 
@@ -197,17 +210,44 @@ function CafeCatMesh() {
         1 + breath + purrStrength * 0.03,
         1 - breath * 0.4,
       );
-      catBodyRef.current.rotation.z = wiggleZ;
-      catBodyRef.current.position.y = 0.175 + bounceY;
+      const cat = catBodyRef.current;
+      const yaw = (pose?.yaw ?? 0.95) - cat.rotation.y;
+      cat.rotation.y += Math.atan2(Math.sin(yaw), Math.cos(yaw)) * (1 - Math.exp(-12 * delta));
+      cat.rotation.z = wiggleZ;
+      if (pose) {
+        const [x, y, z] = pose.point;
+        cat.position.set(x - cushion[0], y + (pose.moving ? 0.14 + Math.abs(stride) * 0.025 : 0.03), z - cushion[2]);
+      } else cat.position.set(0, 0.175 + bounceY, 0);
+      if (shadowRef.current) {
+        shadowRef.current.visible = !!pose && pose.point[1] === 0;
+        shadowRef.current.position.set(cat.position.x, 0.024, cat.position.z);
+      }
+    }
+
+    if (tuckedRef.current) tuckedRef.current.visible = !pose?.moving;
+    if (pawsRef.current) {
+      pawsRef.current.visible = !!pose?.moving;
+      for (const [i, paw] of pawsRef.current.children.entries()) {
+        const swing = i === 0 || i === 3 ? stride : -stride;
+        paw.position.set((i < 2 ? 0.18 : -0.21) + swing * 0.08, -0.05 + Math.max(0, swing) * 0.06, i % 2 ? 0.12 : -0.12);
+      }
+    }
+    if (raisedTailRef.current) {
+      raisedTailRef.current.visible = !!pose?.moving;
+      raisedTailRef.current.rotation.x = 0.22 * Math.sin(t * 4);
     }
 
     if (headRef.current) {
       const nuzzle = isPurring ? Math.sin(t * 12) * 0.14 * purrStrength : 0;
+      if (pose?.moving) headRef.current.position.set(0.25, 0.28, 0);
+      else headRef.current.position.set(0.2, 0.21, 0.12);
+      headRef.current.rotation.y = pose?.moving ? 1.45 : 0.25;
       headRef.current.rotation.z = -0.06 + nuzzle;
       headRef.current.rotation.x = 0.08 + Math.sin(t * 1.65) * 0.02;
     }
 
     if (tailRef.current) {
+      tailRef.current.visible = !pose?.moving;
       const idleTwitch = Math.sin(t * 0.9) > 0.92 ? Math.sin(t * 10) * 0.08 : 0;
       const happyWag = isPurring ? Math.sin(t * 16) * 0.22 * purrStrength : 0;
       tailRef.current.rotation.y = idleTwitch + happyWag;
@@ -229,7 +269,7 @@ function CafeCatMesh() {
   });
 
   return (
-    <group rotation={[0, 0.95, 0]}>
+    <group>
       {/* Soft contact shadow on the kilim rug */}
       <mesh position={[0, 0.021, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.62, 20]} />
@@ -261,8 +301,11 @@ function CafeCatMesh() {
         </mesh>
       ))}
 
-      {/* Curled-up sleeping cafe cat */}
-      <group ref={catBodyRef} position={[0, 0.175, 0]}>
+      <mesh ref={shadowRef} visible={false} rotation-x={-Math.PI / 2}>
+        <circleGeometry args={[0.34, 16]} />
+        <meshBasicMaterial color="#3c2216" transparent opacity={0.32} depthWrite={false} />
+      </mesh>
+      <group name="cinnamon" ref={catBodyRef} position={[0, 0.175, 0]} rotation-y={0.95}>
         {/* Plump curled warm honey-ginger body */}
         <mesh
           position={[-0.05, 0.13, -0.03]}
@@ -367,15 +410,12 @@ function CafeCatMesh() {
             <meshStandardMaterial color="#d97268" roughness={0.6} />
           </mesh>
 
-          {/* Happy closed sleeping eyes */}
-          <mesh position={[-0.055, 0.025, 0.142]} rotation={[0, -0.15, -0.15]}>
-            <boxGeometry args={[0.048, 0.012, 0.012]} />
-            <meshStandardMaterial color="#342021" roughness={0.9} />
-          </mesh>
-          <mesh position={[0.055, 0.025, 0.142]} rotation={[0, 0.15, 0.15]}>
-            <boxGeometry args={[0.048, 0.012, 0.012]} />
-            <meshStandardMaterial color="#342021" roughness={0.9} />
-          </mesh>
+          {[-1, 1].map(side => (
+            <mesh key={side} position={[side * 0.055, 0.025, 0.142]} rotation={[0, side * 0.15, side * 0.15]}>
+              {start === null ? <boxGeometry args={[0.048, 0.012, 0.012]} /> : <sphereGeometry args={[0.021, 8, 8]} />}
+              <meshStandardMaterial color="#342021" roughness={0.9} />
+            </mesh>
+          ))}
 
           {/* Whiskers */}
           <mesh position={[-0.12, -0.025, 0.11]} rotation={[0, 0.25, 0.08]}>
@@ -396,15 +436,35 @@ function CafeCatMesh() {
           </mesh>
         </group>
 
-        {/* Tucked front paws */}
-        <mesh position={[0.26, 0.045, 0.22]} scale={[1.1, 0.65, 1.3]} castShadow>
-          <sphereGeometry args={[0.055, 8, 8]} />
-          <meshStandardMaterial color="#fff3d7" roughness={0.85} />
-        </mesh>
-        <mesh position={[0.11, 0.045, 0.27]} scale={[1.1, 0.65, 1.3]} castShadow>
-          <sphereGeometry args={[0.055, 8, 8]} />
-          <meshStandardMaterial color="#fff3d7" roughness={0.85} />
-        </mesh>
+        {/* Alternating diagonal pairs and an upright tail on the move */}
+        <group ref={pawsRef} visible={false}>
+          {[0, 1, 2, 3].map(i => (
+            <mesh key={i} castShadow>
+              <capsuleGeometry args={[0.058, 0.085, 4, 8]} />
+              <meshStandardMaterial color="#fff3d7" roughness={0.85} />
+            </mesh>
+          ))}
+        </group>
+        <group ref={raisedTailRef} position={[-0.27, 0.15, 0]} visible={false}>
+          <mesh position={[-0.1, 0.19, 0]} rotation-z={0.47}>
+            <capsuleGeometry args={[0.042, 0.43, 4, 8]} />
+            <meshStandardMaterial color="#cb7d3c" />
+          </mesh>
+          <mesh position={[-0.2, 0.39, 0]}>
+            <sphereGeometry args={[0.047, 8, 8]} />
+            <meshStandardMaterial color="#fff3d7" />
+          </mesh>
+        </group>
+        <group ref={tuckedRef}>
+          <mesh position={[0.26, 0.045, 0.22]} scale={[1.1, 0.65, 1.3]} castShadow>
+            <sphereGeometry args={[0.055, 8, 8]} />
+            <meshStandardMaterial color="#fff3d7" roughness={0.85} />
+          </mesh>
+          <mesh position={[0.11, 0.045, 0.27]} scale={[1.1, 0.65, 1.3]} castShadow>
+            <sphereGeometry args={[0.055, 8, 8]} />
+            <meshStandardMaterial color="#fff3d7" roughness={0.85} />
+          </mesh>
+        </group>
 
         {/* Curled tail with cream tip */}
         <group ref={tailRef} position={[-0.08, 0.06, 0.02]}>
@@ -423,7 +483,7 @@ function CafeCatMesh() {
       <FloatingHeart groupRef={heartRef} />
 
       {/* Purr status bubble */}
-      {purrBanner && (
+      {start === null && purrBanner && (
         <Html position={[0, 1.88, 0]} center zIndexRange={[5, 4]}>
           <div className="pointer-events-none whitespace-nowrap rounded-lg border border-[#efd4af] bg-[#b13d35] px-3 py-1 font-serif text-xs font-semibold text-[#fff6e4] shadow-md">
             &hearts; {purrBanner}
@@ -435,6 +495,7 @@ function CafeCatMesh() {
 }
 
 function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
+  const { start, now: catNow } = useCafeCatClock();
   const { selfId, selfPlayer, players } = useWorld();
   const worldRef = useRef({ selfId, selfName: selfPlayer.name, players });
   worldRef.current = { selfId, selfName: selfPlayer.name, players };
@@ -471,7 +532,7 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
   const handleRoomPet = useCallback(
     (rawPayload: unknown, meta: { senderId: string; timestamp: number }) => {
       const payload = parseCatPetEvent(rawPayload);
-      if (!payload) return;
+      if (!payload || catTrip(catNow()) !== null) return;
       const { selfId: localId, selfName, players: roomPlayers } =
         worldRef.current;
       const petterName =
@@ -483,13 +544,13 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
         void petStats.refresh();
       }
     },
-    [petStats],
+    [catNow, petStats],
   );
 
   useRoomEvent<unknown>(NAMESPACE, "pet", handleRoomPet);
 
   const handlePet = (style: PetStyle) => {
-    if (petStats.loading) return;
+    if (petStats.loading || catTrip(catNow()) !== null) return;
     const now = performance.now();
     if (now - lastLocalPetAt < PET_COOLDOWN_MS) return;
     lastLocalPetAt = now;
@@ -512,7 +573,9 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
         {petStats.loading ? "Loading all-time pets..." : `${displayedTotal.toLocaleString()} ${displayedTotal === 1 ? "pet" : "pets"} all-time`}
       </p>
       <p role="status" className="my-3">
-        {lastEvent ? (
+        {start !== null ? (
+          <span>Cinnamon is exploring the café. She’ll be ready for pets when she curls up on her cushion again.</span>
+        ) : lastEvent ? (
           <span>
             <strong className="text-[#b13d35]">{lastEvent.petterName}</strong>{" "}
             petted Cinnamon — she {getReactionText(lastEvent.style)}!
@@ -528,7 +591,7 @@ function CafeCatOverlay({ onClose }: InteractableOverlayProps) {
           <button
             key={action.style}
             type="button"
-            disabled={petStats.loading || coolingDown}
+            disabled={start !== null || petStats.loading || coolingDown}
             onClick={() => handlePet(action.style)}
             className="menu-row disabled:opacity-60"
           >
@@ -551,7 +614,7 @@ export default defineInteractable({
   title: "Sleeping Cafe Cat",
   promptLabel: "Pet Cinnamon",
   cue: { anchor: [0, 1.16, 0], radii: [0.83, 0.76] },
-  position: [-8.3, 0, 7.05],
+  position: cushion,
   interactionRadius: 2.4,
   Component: CafeCatMesh,
   Overlay: CafeCatOverlay,
