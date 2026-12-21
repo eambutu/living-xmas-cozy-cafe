@@ -326,6 +326,7 @@ function GuestHud(props: StyleControl) {
     abandonServing,
     roomInteractables,
     ideaIntake,
+    worldFeed,
     nowTick,
     toast,
     spatialChat,
@@ -362,22 +363,26 @@ function GuestHud(props: StyleControl) {
   }
   useEffect(showLatest, [lastMessage]);
 
-  const activeInteractable = activeInteractableSlug === "idea-intake"
-    ? ideaIntake : roomInteractables.find((i) => i.slug === activeInteractableSlug);
+  const activeInteractable = [ideaIntake, worldFeed].find(item => item?.slug === activeInteractableSlug)
+    ?? roomInteractables.find(item => item.slug === activeInteractableSlug);
   const ActiveOverlay = activeInteractable?.Overlay;
   const overlayOpen = !!(ActiveOverlay || activePortalPrompt);
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const draft = triageDraft(chatInput);
-    if (draft !== undefined) {
-      if (overlayOpen || !ideaIntake?.Overlay) {
-        chatField.current?.setCustomValidity(overlayOpen ? "Close the current menu first." : "Idea Drop is unavailable.");
+    const factory = chatInput.trim().toLowerCase() === "/factory";
+    if (factory || draft !== undefined) {
+      const target = factory ? worldFeed : ideaIntake;
+      const menuBusy = overlayOpen || (factory && !!document.querySelector('[role="dialog"]'));
+      if (menuBusy || !target?.Overlay) {
+        const unavailable = factory ? "World Feed is unavailable." : "Idea Drop is unavailable.";
+        chatField.current?.setCustomValidity(menuBusy ? "Close the current menu first." : unavailable);
         chatField.current?.reportValidity();
         chatField.current?.setCustomValidity("");
         return;
       }
-      setActiveInteractableSlug(ideaIntake.slug, draft);
+      setActiveInteractableSlug(target.slug, draft);
       setChatInput("");
     } else if (chatInput.trim()) {
       sendChat(chatInput);

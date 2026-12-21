@@ -131,6 +131,7 @@ export interface WorldContextValue {
   rooms: RoomDefinition[];
   roomInteractables: InteractableDefinition[];
   ideaIntake?: InteractableDefinition;
+  worldFeed?: InteractableDefinition;
   disabledSlugs: Set<string>;
   selfId: string;
   selfPlayer: PlayerState;
@@ -1371,6 +1372,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     rooms,
     roomInteractables,
     ideaIntake: allInteractables.find(item => item.slug === "idea-intake" && !disabledSlugs.has(item.slug)),
+    worldFeed: allInteractables.find(item => item.slug === "world-feed" && !disabledSlugs.has(item.slug)),
     disabledSlugs,
     selfId,
     selfPlayer,

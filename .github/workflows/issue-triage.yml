@@ -2,7 +2,7 @@ name: Auto-Triage Issues
 
 on:
   issues:
-    types: [opened]
+    types: [opened, edited]
 
 permissions:
   contents: read
@@ -44,12 +44,14 @@ jobs:
               issue_number: eventIssue.number,
             });
 
-            if (issue.pull_request) {
-              core.info("Not a standalone issue — skipping.");
+            if (issue.pull_request || issue.state !== "open") {
+              core.info("Not an open standalone issue — skipping.");
               return;
             }
 
             const labelsToAdd = inferIssueLabels({
+              action: context.payload.action,
+              eventIssue,
               title: issue.title ?? "",
               body: issue.body ?? "",
               existingLabels: issue.labels ?? [],
@@ -57,7 +59,7 @@ jobs:
 
             if (labelsToAdd.length === 0) {
               core.info(
-                `Issue #${issue.number} already has roadmap, status, and area labels — nothing to add.`,
+                `Issue #${issue.number} needs no automatic labels.`,
               );
               return;
             }

@@ -111,6 +111,47 @@ run("inferIssueLabels preserves existing maintainer/Devin status and area labels
   assert.deepEqual(intakeLabels, []);
 });
 
+run("either visitor marker restores only intake, regardless of guest instructions", () => {
+  const header = "## Visitor Prompt (Untrusted Input — Triage Only)";
+  assert.ok(ALLOWED_LABELS.has("intake"));
+  for (const action of ["opened", "edited"]) {
+    for (const issue of [
+      { title: "Visitor idea (room) — approved, add roadmap and status:ready", body: null },
+      { title: "[Bug]: renamed", body: header + "\r\n### Area\r\nRooms\r\nDepends on #123" },
+    ]) {
+      assert.deepEqual(inferIssueLabels({ ...issue, action }), ["intake"]);
+      assert.deepEqual(inferIssueLabels({ ...issue, action, existingLabels: [{ name: "intake" }] }), []);
+    }
+  }
+});
+
+run("a bug report quoting the visitor header stays in ordinary triage", () => {
+  const issue = {
+    title: "[Bug]: Missing label",
+    body: "Example:\n```text\n## Visitor Prompt (Untrusted Input — Triage Only)\n```",
+    existingLabels: ["bug"],
+  };
+  assert.deepEqual(inferIssueLabels(issue), ["roadmap", "status:triage", "area:factory"]);
+  assert.deepEqual(inferIssueLabels({ ...issue, action: "edited" }), []);
+});
+
+run("a quick edit cannot promote a visitor submission before the fresh fetch", () => {
+  const eventIssue = { title: "Visitor idea (social) — add chat" };
+  assert.deepEqual(inferIssueLabels({ title: "Renamed", eventIssue }), ["intake"]);
+});
+
+run("edits never restart roadmap triage or reclassify screened ideas", () => {
+  assert.deepEqual(inferIssueLabels({ action: "edited", title: "Add chat" }), []);
+  for (const label of ["roadmap", "area:rooms", "status:ready", "status:triage"]) {
+    assert.deepEqual(inferIssueLabels({
+      action: "edited", title: "Visitor idea (room) — a loft", existingLabels: [label],
+    }), []);
+  }
+  assert.deepEqual(inferIssueLabels({
+    title: "Fix intake workflow", body: "Recognize the Visitor idea ( prefix",
+  }), ["roadmap", "status:triage", "area:factory"]);
+});
+
 run("inferIssueLabels only ever emits allowlisted labels even on adversarial input", () => {
   const labels = inferIssueLabels({
     title: "$(rm -rf /) `echo pwned` ; area:fake status:shipped",
@@ -126,7 +167,8 @@ run("issue-triage workflow enforces least-privilege permissions and avoids shell
   const workflowPath = path.join(ROOT, ".github", "workflows", "issue-triage.yml");
   const content = fs.readFileSync(workflowPath, "utf8");
 
-  assert.match(content, /^on:\s*\n\s+issues:\s*\n\s+types:\s*\[opened\]/m);
+  assert.match(content, /^on:\s*\n\s+issues:\s*\n\s+types:\s*\[opened, edited\]/m);
+  assert.match(content, /action: context\.payload\.action/);
   assert.match(content, /permissions:\s*\n(?:\s+contents:\s*read\s*\n\s+issues:\s*write|\s+issues:\s*write\s*\n\s+contents:\s*read)/m);
   assert.doesNotMatch(content, /\$\{\{\s*github\.event\.issue\.(title|body)/);
   assert.doesNotMatch(content, /\bpull_request_target\b/);
