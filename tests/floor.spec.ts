@@ -69,6 +69,34 @@ test("the Arcade lounge leaves both door mats, every seat and all four game aisl
   }
 });
 
+test("Seaside seating is solid and reachable without fencing off the court or Arcade mat", () => {
+  const beach = ALL_ROOMS.find(room => room.slug === "beach")!;
+  const layout = buildFloor(beach, ALL_INTERACTABLES.filter(item => item.roomSlug === beach.slug));
+  const spawn = beach.spawnPosition;
+  expect(canStand(spawn, layout)).toBe(true);
+  expect(layout.seats.filter(seat => seat.id.endsWith("-lounger"))).toHaveLength(2);
+  for (const seat of layout.seats) {
+    expect(canStand([seat.x, 0, seat.z], layout), seat.id).toBe(false);
+    expect(seat.lookTarget).toBeDefined();
+    expect(seatRoute(spawn, seat, layout), seat.id).not.toBeNull();
+  }
+  for (const [x, z] of [[-8.68, 3.45], [-5.55, -5.8], [-4.58, -6.1], [-1.02, -6.1]]) {
+    expect(canStand([x, 0, z], layout)).toBe(false);
+  }
+  for (const spot of [[-8.3, 0, 4.8], [-8.9, 0, -0.15], [-0.5, 0, -4.1]] as Vec3[]) {
+    expect(floorRoute(spawn, spot, layout)).not.toBeNull();
+  }
+  const behindPlanter: Vec3 = [-8, 0, -5.9];
+  expect(canStand(behindPlanter, layout)).toBe(true);
+  expect(floorRoute(behindPlanter, spawn, layout)).not.toBeNull();
+  for (const z of [-2.8, 0, 2.8]) {
+    expect(walk([-4.6, 0, z], 11.2, 0, layout)[0]).toBeCloseTo(6.6);
+  }
+  const portal = beach.portals!.find(p => p.targetRoomSlug === "arcade")!;
+  expect(doorwayArrival(beach, "arcade", layout)?.position).toEqual([-8.9, 0, -1.75]);
+  expect(doorwayApproach(spawn, portal, layout)).not.toBeNull();
+});
+
 for (const state of ["absent", "active", "disabled"]) {
   test(`the Arcade has one claw model and matching collider with the plugin ${state}`, () => {
     const room = ALL_ROOMS.find(room => room.slug === "arcade")!;

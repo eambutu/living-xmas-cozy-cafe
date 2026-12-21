@@ -629,7 +629,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       </div>
 
       <MusicVolumeSlider />
-      {soundMuted && <p className="menu-note mt-2">Enable Cafe sound in the Cafe menu to listen.</p>}
+      {soundMuted && <p className="menu-note mt-2">Enable Cafe sound in Your character to listen.</p>}
       {source === "youtube" && !listening && !soundMuted && (
         <p className="menu-note">Listening loads YouTube on this device.</p>
       )}

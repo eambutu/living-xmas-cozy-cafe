@@ -49,8 +49,8 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
   };
   await page.goto("/");
   await expect.poll(() => !!connection).toBe(true);
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  await menu.click();
+  const profile = page.getByRole("button", { name: /change character/ });
+  await profile.click();
   send({ type: "welcome", selfId: "me", players: { jun: guest }, recentChat: [chat], roomState: {} });
   send({ type: "player_joined", player: { ...guest, id: "me" } });
   send({ type: "player_updated", player: guest });
@@ -110,6 +110,7 @@ test("only new arrivals and audible remote chat ring the unlocked chimes", async
 
   await page.getByRole("switch", { name: "Notification chimes" }).click();
   const tavern = connection;
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
   await expect.poll(() => connection !== tavern, { timeout: 15_000 }).toBe(true);
   await setAudioTime(4);

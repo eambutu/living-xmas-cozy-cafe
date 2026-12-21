@@ -1,18 +1,23 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineRoom,
   NET_X,
-  useCafeStyle,
+  Scenery,
+  usePainting,
   useRoomLighting,
+  useWorldClock,
   WallLightSwitch,
+  type Model,
   type Seat,
   type Vec3,
 } from "@sdk";
 import { BeachLighting } from "./Lighting";
+import { palmColliders, Shoreline } from "./Shoreline";
+import { loungers, Parasol, Pavilion, pavilionColliders } from "./Pavilion";
 import { BeachVolleyball } from "./Volleyball";
 import {
   createBoardwalkTexture,
@@ -64,110 +69,42 @@ const lifeguardSeat: Seat = {
   lookTarget: [NET_X, 1.2, 0],
 };
 
-const LIGHT_POSTS: readonly [number, number][] = [
-  [-6.2, -4.5],
-  [7.8, -4.5],
-  [-6.2, 5.2],
-  [7.8, 5.2],
+// The near span is raised above the standing camera's line of sight to the net.
+const LIGHT_POSTS: Vec3[] = [
+  [-6.2, 4.5, -5.1], [7.8, 4.5, -5.1],
+  [-6.2, 8.4, 5.2], [9.2, 8.4, 5.2],
 ];
 
-function useManagedTexture<T extends THREE.Texture>(
-  factory: () => T,
-  deps: readonly unknown[] = [],
-): T {
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const texture = useMemo(factory, deps);
-  useEffect(() => () => texture.dispose(), [texture]);
-  return texture;
-}
+const paintNight = () => createSkyTexture("holiday");
+const paintDay = () => createSkyTexture("morning");
 
 function CoastalSkyAndSea() {
-  const style = useCafeStyle();
-  const skyTexture = useManagedTexture(() => createSkyTexture(style), [style]);
-  const eastFoam = useRef<THREE.Mesh>(null);
-  const northFoam1 = useRef<THREE.Mesh>(null);
-  const northFoam2 = useRef<THREE.Mesh>(null);
-  const waveSurface = useRef<THREE.Mesh>(null);
-
-  const seaColor =
-    style === "morning"
-      ? "#4a97ad"
-      : style === "evening"
-        ? "#3b6b82"
-        : "#213c54";
-  const deepSeaColor =
-    style === "morning"
-      ? "#327691"
-      : style === "evening"
-        ? "#2a4c66"
-        : "#172a40";
-  const orbColor =
-    style === "morning"
-      ? "#fff7d6"
-      : style === "evening"
-        ? "#ffbd73"
-        : "#f6ecd2";
-
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
-    if (eastFoam.current) {
-      eastFoam.current.position.x = 10.6 + Math.sin(t * 0.9) * 0.32;
-    }
-    if (northFoam1.current) {
-      northFoam1.current.position.z = -8.45 + Math.sin(t * 0.85) * 0.3;
-    }
-    if (northFoam2.current) {
-      northFoam2.current.position.z = -9.4 + Math.sin(t * 0.85 + 1.9) * 0.36;
-    }
-    if (waveSurface.current) {
-      waveSurface.current.position.y = -0.13 + Math.sin(t * 0.85) * 0.03;
-    }
+  const world = useWorldClock();
+  const night = usePainting(paintNight);
+  const day = usePainting(paintDay);
+  const daylightSky = useRef<THREE.MeshBasicMaterial>(null!);
+  const orb = useRef<THREE.Mesh>(null!);
+  useFrame(() => {
+    const { daylight, dawn, golden } = world.current;
+    daylightSky.current.opacity = daylight * (1 - 0.6 * (dawn + golden));
+    orb.current.position.y = 11 + 7 * daylight;
+    orb.current.scale.setScalar(1.8 + 0.7 * daylight);
   });
-
   return (
     <group>
-      {/* Painted coastal sky dome */}
       <mesh position={[0, 4, 0]}>
         <sphereGeometry args={[58, 28, 18]} />
-        <meshBasicMaterial map={skyTexture} side={THREE.BackSide} depthWrite={false} />
+        <meshBasicMaterial map={night} side={THREE.BackSide} depthWrite={false} />
       </mesh>
-
-      {/* Sun or twilight moon disc over the sea */}
-      <mesh position={[28, style === "morning" ? 18 : 11, -24]}>
-        <sphereGeometry args={[style === "holiday" ? 1.8 : 2.5, 16, 12]} />
-        <meshBasicMaterial color={orbColor} />
+      <mesh position={[0, 4, 0]} renderOrder={-1}>
+        <sphereGeometry args={[57, 28, 18]} />
+        <meshBasicMaterial ref={daylightSky} map={day} transparent side={THREE.BackSide} depthWrite={false} />
       </mesh>
-
-      {/* Shallow turquoise coastal water wrapping around both the north & east shores */}
-      <mesh
-        ref={waveSurface}
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[12, -0.13, -12]}
-        receiveShadow
-      >
-        <planeGeometry args={[90, 90]} />
-        <meshStandardMaterial color={seaColor} roughness={0.46} metalness={0.08} />
+      <mesh ref={orb} position={[28, 11, -24]}>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshBasicMaterial color="#fff7d6" />
       </mesh>
-
-      {/* Deeper ocean horizon band */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[14, -0.18, -32]}>
-        <planeGeometry args={[120, 46]} />
-        <meshStandardMaterial color={deepSeaColor} roughness={0.54} />
-      </mesh>
-
-      {/* Rolling shoreline sea-foam ribbons along the north bay & east surf */}
-      <mesh ref={northFoam1} rotation={[-Math.PI / 2, 0, 0]} position={[1, -0.07, -8.45]}>
-        <planeGeometry args={[28, 0.55]} />
-        <meshBasicMaterial color="#fff8ea" transparent opacity={0.55} depthWrite={false} />
-      </mesh>
-      <mesh ref={northFoam2} rotation={[-Math.PI / 2, 0, 0]} position={[2, -0.09, -9.4]}>
-        <planeGeometry args={[32, 0.36]} />
-        <meshBasicMaterial color="#fff3dc" transparent opacity={0.34} depthWrite={false} />
-      </mesh>
-      <mesh ref={eastFoam} rotation={[-Math.PI / 2, 0, 0]} position={[10.6, -0.07, 6]}>
-        <planeGeometry args={[0.58, 30]} />
-        <meshBasicMaterial color="#fff8ea" transparent opacity={0.52} depthWrite={false} />
-      </mesh>
+      <Shoreline />
 
       {/* Distant headland rocks & cozy lighthouse across the bay */}
       <group position={[18, -0.2, -22]}>
@@ -387,35 +324,6 @@ function VolleyballCourtAndNet({ netTexture }: { netTexture: THREE.Texture }) {
   );
 }
 
-function StripedUmbrellaCanopy({
-  radius,
-  height,
-  primary,
-  secondary,
-}: {
-  radius: number;
-  height: number;
-  primary: string;
-  secondary: string;
-}) {
-  const wedges = 8;
-  const thetaLen = (Math.PI * 2) / wedges;
-  return (
-    <group>
-      {Array.from({ length: wedges }, (_, idx) => (
-        <mesh key={idx} castShadow>
-          <coneGeometry args={[radius, height, 2, 1, false, idx * thetaLen, thetaLen]} />
-          <meshStandardMaterial
-            color={idx % 2 === 0 ? primary : secondary}
-            roughness={0.88}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 function LifeguardChair({ position }: { position: Vec3 }) {
   return (
     <group position={position}>
@@ -486,7 +394,7 @@ function LifeguardChair({ position }: { position: Vec3 }) {
           <meshStandardMaterial color={WALNUT} roughness={0.82} />
         </mesh>
         <group position={[0, 1.84, 0]}>
-          <StripedUmbrellaCanopy radius={1.18} height={0.4} primary={TERRACOTTA} secondary={CREAM} />
+          <Parasol radius={1.18} stripe={TERRACOTTA} />
         </group>
       </group>
     </group>
@@ -531,107 +439,41 @@ function BeachBleacherBench({ position }: { position: Vec3 }) {
   );
 }
 
-function StringLights({ haloTexture }: { haloTexture: THREE.Texture }) {
-  const { power } = useRoomLighting();
-  const haloMaterials = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
-  const bulbMaterials = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
-
-  const strands = useMemo(() => {
-    const pairs: [Vec3, Vec3][] = [
-      [[-6.2, 3.7, -4.5], [7.8, 3.7, -4.5]],
-      [[-6.2, 3.7, 5.2], [7.8, 3.7, 5.2]],
-      [[-6.2, 3.7, -4.5], [-6.2, 3.7, 5.2]],
-      [[7.8, 3.7, -4.5], [7.8, 3.7, 5.2]],
-      [[-9.5, 4.35, -3.5], [-6.2, 3.7, -4.5]],
-      [[-9.5, 4.35, 3.8], [-6.2, 3.7, 5.2]],
-    ];
-
-    const bulbs: Vec3[] = [];
-    for (const [a, b] of pairs) {
-      const steps = 8;
-      for (let i = 1; i < steps; i++) {
-        const u = i / steps;
-        const sag = 0.44 * Math.sin(u * Math.PI);
-        bulbs.push([
-          a[0] + (b[0] - a[0]) * u,
-          a[1] + (b[1] - a[1]) * u - sag,
-          a[2] + (b[2] - a[2]) * u,
-        ]);
+function stringLights(m: Model) {
+  for (const [x, y, z] of LIGHT_POSTS) {
+    m.rod(WALNUT, [x, 0, z], [x, y + 0.1, z], 0.1);
+    m.add("ball", BRONZE, [x, y + 0.14, z], [0.12, 0.12, 0.12]);
+    m.add("drum", CEDAR, [x, 0.27, z], [0.16, 0.54, 0.16]);
+  }
+  const [nw, ne, sw, se] = LIGHT_POSTS;
+  function drape(a: Vec3, b: Vec3, steps: number) {
+    let previous = a;
+    for (let i = 1; i <= steps; i++) {
+      const u = i / steps;
+      const x = THREE.MathUtils.lerp(a[0], b[0], u);
+      const y = THREE.MathUtils.lerp(a[1], b[1], u) - 0.54 * Math.sin(Math.PI * u);
+      const z = THREE.MathUtils.lerp(a[2], b[2], u);
+      m.rod("#50362b", previous, [x, y, z], 0.017);
+      previous = [x, y, z];
+      if (i < steps) {
+        m.add("drum", BRONZE, [x, y - 0.05, z], [0.047, 0.12, 0.047]);
+        m.lamp([x, y - 0.16, z], 0.085, 0.88);
       }
     }
-    return bulbs;
-  }, []);
-
-  useFrame(() => {
-    const p = power.current;
-    for (const mat of haloMaterials.current) {
-      if (mat) mat.opacity = 0.48 * p;
-    }
-    for (const mat of bulbMaterials.current) {
-      if (mat) mat.color.setHex(0xfff1c4).multiplyScalar(0.35 + 0.65 * p);
-    }
-  });
-
-  return (
-    <group>
-      {/* 4 cedar string-light corner posts */}
-      {LIGHT_POSTS.map(([px, pz], idx) => (
-        <group key={idx} position={[px, 0, pz]}>
-          <mesh position={[0, 1.9, 0]} castShadow>
-            <cylinderGeometry args={[0.09, 0.11, 3.8, 10]} />
-            <meshStandardMaterial color={WALNUT} roughness={0.86} />
-          </mesh>
-          <mesh position={[0, 3.84, 0]}>
-            <sphereGeometry args={[0.11, 8, 8]} />
-            <meshStandardMaterial color={BRONZE} metalness={0.4} roughness={0.45} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Glowing warm catenary bulbs + soft additive halos */}
-      {strands.map((pos, idx) => (
-        <group key={idx} position={pos}>
-          <mesh>
-            <sphereGeometry args={[0.058, 8, 8]} />
-            <meshBasicMaterial
-              ref={(el) => {
-                bulbMaterials.current[idx] = el;
-              }}
-              color="#fff1c4"
-            />
-          </mesh>
-          <mesh rotation={[-0.395, 0, 0]}>
-            <planeGeometry args={[0.52, 0.52]} />
-            <meshBasicMaterial
-              ref={(el) => {
-                haloMaterials.current[idx] = el;
-              }}
-              map={haloTexture}
-              color="#ffaa45"
-              transparent
-              opacity={0.48}
-              depthWrite={false}
-              blending={THREE.AdditiveBlending}
-            />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  );
+  }
+  drape(nw, ne, 15);
+  drape(sw, se, 15);
+  drape(nw, sw, 10);
+  drape(ne, se, 10);
+  drape([-9.9, 4.35, -3.5], nw, 5);
+  drape([-9.9, 4.35, 3.8], sw, 5);
 }
 
 function CoastalDecor() {
   return (
     <group>
-      {/* Beach umbrella & woven cooler corner on the east-south sand at [7.6, 0, 3.8] */}
-      <group position={[7.6, 0, 3.8]}>
-        <mesh position={[0, 1.15, 0]} rotation={[0.06, 0, 0.08]} castShadow>
-          <cylinderGeometry args={[0.038, 0.042, 2.3, 8]} />
-          <meshStandardMaterial color={WALNUT} roughness={0.85} />
-        </mesh>
-        <group position={[0.08, 2.28, 0.06]} rotation={[0.06, 0, 0.08]}>
-          <StripedUmbrellaCanopy radius={1.15} height={0.4} primary={SAGE} secondary={CREAM} />
-        </group>
+      <Pavilion />
+      <group position={[7.45, 0, -5.95]}>
         <mesh position={[-0.38, 0.24, 0.22]} rotation={[0, 0.35, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.64, 0.46, 0.42]} />
           <meshStandardMaterial color={TERRACOTTA} roughness={0.82} />
@@ -697,10 +539,10 @@ function CoastalDecor() {
 }
 
 function BeachVolleyballRoom() {
-  const sandTexture = useManagedTexture(createSandTexture);
-  const boardwalkTexture = useManagedTexture(createBoardwalkTexture);
-  const netTexture = useManagedTexture(createNetMeshTexture);
-  const haloTexture = useManagedTexture(createGlowHaloTexture);
+  const sandTexture = usePainting(createSandTexture);
+  const boardwalkTexture = usePainting(createBoardwalkTexture);
+  const netTexture = usePainting(createNetMeshTexture);
+  const haloTexture = usePainting(createGlowHaloTexture);
 
   return (
     <group>
@@ -727,7 +569,7 @@ function BeachVolleyballRoom() {
       <LifeguardChair position={[NET_X, 0, -5.2]} />
       <BeachBleacherBench position={[WEST_BENCH_X, 0, BENCH_Z]} />
       <BeachBleacherBench position={[EAST_BENCH_X, 0, BENCH_Z]} />
-      <StringLights haloTexture={haloTexture} />
+      <Scenery build={stringLights} overhead />
       <CoastalDecor />
 
       <BeachVolleyball />
@@ -747,19 +589,22 @@ export default defineRoom({
     // Volleyball net poles
     { x: NET_X, z: -3.5, radius: 0.22 },
     { x: NET_X, z: 3.5, radius: 0.22 },
+    { x: -4, z: 3.85, width: 1.66, depth: 0.38 },
     // String-light corner posts
-    ...LIGHT_POSTS.map(([x, z]) => ({ x, z, radius: 0.18 })),
+    ...LIGHT_POSTS.map(([x, , z]) => ({ x, z, radius: 0.18 })),
+    ...palmColliders,
     // Lifeguard chair & scoreboard
     { x: NET_X, z: -5.2, width: 1.04, depth: 1.04 },
     { x: -0.5, z: -5.1, width: 1.46, depth: 0.44 },
     // Wooden spectator bleachers
     { x: WEST_BENCH_X, z: BENCH_Z, width: 3.0, depth: 0.88 },
     { x: EAST_BENCH_X, z: BENCH_Z, width: 3.0, depth: 0.88 },
-    // Beach umbrella & cooler + surfboard planter
-    { x: 7.6, z: 3.8, radius: 0.68 },
+    ...pavilionColliders,
+    // Cooler beside the east bench and surfboard planter
+    { x: 7.07, z: -5.73, width: 0.68, depth: 0.46, rotationY: 0.35 },
     { x: -8.3, z: -4.75, width: 0.84, depth: 0.84 },
   ],
-  seats: [lifeguardSeat, ...westBenchSeats, ...eastBenchSeats],
+  seats: [lifeguardSeat, ...westBenchSeats, ...eastBenchSeats, ...loungers],
   ambientColor: "#ffe4c8",
   skyColor: "#304868",
   portals: [

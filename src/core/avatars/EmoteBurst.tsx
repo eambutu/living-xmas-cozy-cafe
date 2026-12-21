@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { EmoteId } from "../../../party/protocol";
 import type { EmoteMotion } from "./emotes";
+import { heart, star } from "./shapes";
 
 const gold = ["#ffe277", "#fff6c9", "#ffad42"];
 const palettes: Record<EmoteId, string[]> = {
@@ -20,26 +21,10 @@ const palettes: Record<EmoteId, string[]> = {
 const turn = Math.PI * 2;
 const bevel = { depth: 0.14, bevelSegments: 1, bevelThickness: 0.045, bevelSize: 0.035, curveSegments: 5 };
 
-function star(points: number, waist: number) {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < points * 2; i++) {
-    const angle = i * Math.PI / points;
-    const radius = i % 2 ? waist : 0.5;
-    if (i === 0) shape.moveTo(0, radius);
-    else shape.lineTo(Math.sin(angle) * radius, Math.cos(angle) * radius);
-  }
-  shape.closePath();
-  return shape;
-}
-
 function silhouette(id: EmoteId) {
   const shape = new THREE.Shape();
   switch (id) {
-    case "heart":
-      shape.moveTo(0, -0.45);
-      shape.bezierCurveTo(-1, 0.17, -0.33, 0.69, 0, 0.29);
-      shape.bezierCurveTo(0.33, 0.69, 1, 0.17, 0, -0.45);
-      break;
+    case "heart": return heart();
     case "dance":
       shape.moveTo(0.08, -0.25);
       shape.bezierCurveTo(0.09, -0.56, -0.55, -0.56, -0.39, -0.23);

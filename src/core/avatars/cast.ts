@@ -1,4 +1,5 @@
-import { Shapes } from "./shapes";
+import { heart, Shapes, star } from "./shapes";
+import type { Vec3 } from "@/sdk/types";
 import type { AvatarId } from "./catalog";
 import { resolveOutfit, type Outfit } from "./outfits";
 import { addGlasses, addHat, addNeckwear, addTop } from "./clothing";
@@ -14,8 +15,13 @@ const sides = [-1, 1];
 
 class Character {
   head = new Shapes();
-  eyes = new Shapes();
-  smile = new Shapes();
+  eyes = {
+    idle: new Shapes(), smile: new Shapes(), wink: new Shapes(), sleepy: new Shapes(),
+    squint: new Shapes(), sparkle: new Shapes(), heart: new Shapes(),
+  };
+  lips?: Shapes;
+  mouthHeight = -0.19;
+  mouthDepth = 0.603;
   body = new Shapes();
   feet = new Shapes();
   sleeve = new Shapes();
@@ -27,24 +33,50 @@ class Character {
 
   constructor(readonly outfit: Required<Outfit>, readonly tint: string) {}
 
-  gaze(spacing = 0.25, depth = 0.5, height = 0.02, size = 0.073) {
+  gaze(spacing = 0.25, depth = 0.5, height = 0.02, size = 0.073, style: "round" | "relaxed" | "masked" = "round") {
     this.eyeHeight = height;
     if (this.outfit.accessory === "glasses") addGlasses(this.head, spacing, depth, height);
+    const eyes = this.eyes;
+    const lid = style === "masked" ? vanilla : espresso;
     for (const side of sides) {
       const x = side * spacing;
-      this.eyes.oval("#25191d", [x, 0, depth], [size, size * 1.23, size * 0.66], 0, side * 0.33);
-      this.eyes.bead("white", [x - size * 0.22, size * 0.4, depth + size * 0.55], size * 0.27);
-      this.smile.curve(espresso, size * 0.21, [
-        [x - size, 0, depth + 0.018 + side * size * 0.36],
-        [x, size * 0.6, depth + 0.02],
-        [x + size, 0, depth + 0.018 - side * size * 0.36],
+      const yaw = side * (height > 0.2 ? 0.12 : 0.33);
+      // Draw in eye radii, following the tangent of the cheek or raised frog eye.
+      const point = (u: number, v: number, z = 0.26): Vec3 =>
+        [x + u * size, v * size, depth + size * (z - u * yaw)];
+      const pupil = (target: Shapes) => {
+        target.oval("#25191d", [x, 0, depth], [size, size * 1.23, size * 0.66], 0, yaw);
+        target.bead(snow, point(-0.22, 0.4, 0.59), size * 0.27);
+      };
+      if (style === "relaxed") {
+        eyes.idle.curve(espresso, 0.022, [[side * 0.225, 0, 0.502], [x, -0.015, depth], [side * 0.353, 0, 0.447]]);
+      } else pupil(eyes.idle);
+
+      const arc = [point(-1, 0), point(0, 0.66), point(1, 0)];
+      eyes.smile.curve(lid, size * 0.25, arc);
+      if (side < 0) eyes.wink.curve(lid, size * 0.28, arc);
+      else pupil(eyes.wink);
+      eyes.sleepy.curve(lid, size * 0.25, [
+        point(-1, 0.1), point(-0.6, -0.38), point(0, -0.52), point(0.6, -0.38), point(1, 0.1),
       ]);
+      for (const direction of sides) {
+        eyes.squint.oval(lid, point(0, direction * 0.45), [size * 1.28, size * 0.26, size * 0.26],
+          side * direction * 0.46, yaw);
+      }
+      eyes.heart.patch("#ea254f", heart(), point(0, 0.1, 0.36), size * 2.95, yaw);
+      eyes.heart.oval("#ffb6bd", point(-0.65, 0.75, 0.4), [0.013, 0.022, 0.009], -0.7, yaw);
+      eyes.sparkle.oval("#25191d", point(0, 0, 0), [size * 1.34, size * 1.55, size * 0.7], 0, yaw);
+      eyes.sparkle.patch("#ffe27a", star(4, 0.19), point(0, 0.1, 0.74), size * 2.38, yaw);
+      eyes.sparkle.bead(snow, point(0.66, -0.68, 0.57), size * 0.22);
     }
   }
 
   blush(x = 0.383, y = -0.105, z = 0.419) {
     for (const side of sides) {
       this.head.oval(rose, [side * x, y, z], [0.088, 0.046, 0.029], 0, side * 0.63);
+      for (const eyes of [this.eyes.heart, this.eyes.squint]) {
+        eyes.oval("#ff576f", [side * x, y - this.eyeHeight, z + 0.019], [0.105, 0.062, 0.03], 0, side * 0.63);
+      }
     }
   }
 
@@ -52,8 +84,9 @@ class Character {
     this.head.oval(vanilla, [0, -0.117, 0.501], [width, 0.151, 0.098]);
     this.head.oval(nose, [0, -0.064, 0.598], [0.074, 0.05, 0.043]);
     this.head.oval(espresso, [0, -0.123, 0.599], [0.01, 0.039, 0.01]);
+    this.lips = new Shapes();
     for (const side of sides) {
-      this.head.curve(espresso, 0.011, [[0, -0.15, 0.6], [side * 0.045, -0.169, 0.593], [side * 0.083, -0.147, 0.586]]);
+      this.lips.curve(espresso, 0.011, [[0, -0.15, 0.6], [side * 0.045, -0.169, 0.593], [side * 0.083, -0.147, 0.586]]);
     }
   }
 
@@ -181,7 +214,7 @@ function cinnamonPanda(c: Character) {
     c.head.oval(vanilla, [side * 0.246, 0.181, 0.466], [0.123, 0.063, 0.043], -side * 0.35, side * 0.39);
     c.head.oval(vanilla, [side * 0.452, -0.108, 0.366], [0.125, 0.244, 0.039], -side * 0.584, side * 0.77);
   }
-  c.gaze(0.258, 0.524);
+  c.gaze(0.258, 0.524, 0.02, 0.073, "masked");
   c.muzzle();
   c.blush(0.45, -0.111, 0.401);
 }
@@ -215,6 +248,8 @@ function mochiPenguin(c: Character) {
   c.head.oval(ink, [0, 0, 0], [0.598, 0.568, 0.535]);
   c.head.oval(snow, [0, -0.06, 0.375], [0.46, 0.38, 0.2]);
   c.gaze(0.207, 0.545);
+  c.mouthHeight = -0.149;
+  c.mouthDepth = 0.654;
   c.blush(0.345, -0.094, 0.514);
   c.head.oval(mango, [0, -0.106, 0.556], [0.122, 0.067, 0.102]);
   c.head.oval("#ed681b", [0, -0.149, 0.556], [0.086, 0.055, 0.069]);
@@ -238,6 +273,8 @@ function hootOwl(c: Character) {
   }
   c.head.ear(gold, [0, -0.149, 0.566], [0.079, 0.124, 0.078], Math.PI);
   c.gaze(0.246, 0.533, 0.012, 0.104);
+  c.mouthHeight = -0.161;
+  c.mouthDepth = 0.638;
   c.blush(0.347, -0.219, 0.444);
 }
 
@@ -276,16 +313,16 @@ function yuzuCapybara(c: Character) {
   for (const side of sides) {
     c.head.bead(coffee, [side * 0.443, 0.347, 0.017], 0.123);
     c.head.bead("#a1603c", [side * 0.441, 0.357, 0.089], 0.073);
-    c.eyes.curve(espresso, 0.022, [[side * 0.225, 0, 0.502], [side * 0.296, -0.015, 0.48], [side * 0.353, 0, 0.447]]);
-    c.smile.curve(espresso, 0.022, [[side * 0.225, 0, 0.502], [side * 0.296, 0.04, 0.48], [side * 0.353, 0, 0.447]]);
   }
-  c.eyeHeight = 0.046;
-  if (c.outfit.accessory === "glasses") addGlasses(c.head, 0.296, 0.49, c.eyeHeight);
+  c.gaze(0.296, 0.48, 0.046, 0.073, "relaxed");
   c.head.snout(coffee, [0, -0.136, 0.486], [0.222, 0.18, 0.143]);
   for (const side of sides) {
     c.head.oval(espresso, [side * 0.073, -0.063, 0.62], [0.022, 0.044, 0.015], -side * 0.67);
   }
-  c.head.oval(espresso, [0, -0.211, 0.624], [0.078, 0.011, 0.014]);
+  c.mouthHeight = -0.211;
+  c.mouthDepth = 0.627;
+  c.lips = new Shapes();
+  c.lips.oval(espresso, [0, -0.211, 0.624], [0.078, 0.011, 0.014]);
   c.blush(0.401, -0.072);
 }
 
@@ -306,7 +343,10 @@ function keroFrog(c: Character) {
   }
   c.gaze(0.331, 0.452, 0.298, 0.097);
   c.blush(0.421, -0.038, 0.415);
-  c.head.curve("#452b23", 0.017, [[-0.256, -0.067, 0.492], [-0.141, -0.14, 0.512], [0, -0.157, 0.52], [0.141, -0.14, 0.512], [0.256, -0.067, 0.492]]);
+  c.mouthHeight = -0.153;
+  c.mouthDepth = 0.524;
+  c.lips = new Shapes();
+  c.lips.curve("#452b23", 0.017, [[-0.256, -0.067, 0.492], [-0.141, -0.14, 0.512], [0, -0.157, 0.52], [0.141, -0.14, 0.512], [0.256, -0.067, 0.492]]);
 }
 
 function polarBear(c: Character) {
@@ -355,15 +395,36 @@ export function createCharacter(id: AvatarId, sweater: string, hat: string, opti
   const tint = id === "snow-fox" && outfit.top === "capelet" ? "#7169a0" : sweater;
   addTop(character.body, outfit.top, tint, outfit.accessory);
   addNeckwear(character.body, outfit.accessory, character.scarfColor, character.scarfTrim);
+  const mouth = new Shapes();
+  mouth.oval("#411b29", [0, 0, 0], [0.102, 0.076, 0.025]);
+  mouth.oval("#ff7382", [0, -0.034, 0.018], [0.061, 0.029, 0.011]);
+  const { idle, smile, wink, sleepy, squint, sparkle, heart } = character.eyes;
   return {
     body: character.body.build(),
     head: character.head.build(),
-    eyes: character.eyes.build(),
-    smile: character.smile.build(),
+    eyes: {
+      idle: idle.build(), smile: smile.build(), wink: wink.build(), sleepy: sleepy.build(),
+      squint: squint.build(), sparkle: sparkle.build(), heart: heart.build(),
+    },
+    lips: character.lips?.build(),
+    mouth: mouth.build(),
+    mouthHeight: character.mouthHeight,
+    mouthDepth: character.mouthDepth,
     sleeve: character.sleeve.build(),
     paw: character.paw.build(),
     flippers: character.flippers,
     feet: character.feet.build(),
     eyeHeight: character.eyeHeight,
   };
+}
+
+export function disposeCharacter(model: ReturnType<typeof createCharacter>) {
+  for (const geometry of Object.values(model.eyes)) geometry.dispose();
+  model.lips?.dispose();
+  model.mouth.dispose();
+  model.body.dispose();
+  model.head.dispose();
+  model.sleeve.dispose();
+  model.paw.dispose();
+  model.feet.dispose();
 }

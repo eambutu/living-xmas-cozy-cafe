@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  MenuAction, MenuRule, MenuSheet, TouchPad, useCozySfx, useEmitRoomEvent, useGameInput,
-  usePersistentState, useRoomEvent,
+  MenuAction, MenuRule, MenuSheet, MenuTabs, TouchPad, useCozySfx, useEmitRoomEvent, useGameInput,
+  usePersistentState, useRoomEvent, useWorld,
   type GameDirection, type InteractableOverlayProps, type TouchPadAction,
 } from "@sdk";
 import {
-  HOST_TIMEOUT_MS, SNAP_INTERVAL_MS, WAIT_FOR_P2_MS,
-  safeDisplayName, safeStatusText, shortName, useCabinetLobby,
-  type GameSnapshot, type PlayerInputEvent,
+  CHEER_COOLDOWN_MS, CHEER_KINDS, CHEER_LABELS, HOST_TIMEOUT_MS, SNAP_INTERVAL_MS, WAIT_FOR_P2_MS,
+  isCheerKind, safeDisplayName, safeStatusText, shortName, useCabinetLobby,
+  type CheerEvent, type CheerKind, type GameSnapshot, type PlayerInputEvent, type RematchEvent,
 } from "./lobby";
 import styles from "./play.module.css";
 
@@ -46,9 +46,21 @@ interface PlayProps extends InteractableOverlayProps {
   drawSnapshot: (canvas: CanvasRenderingContext2D, data: unknown, time: number) => void;
 }
 
-interface ScoreEntry {
+export interface ScoreEntry {
   name: string;
   score: number;
+}
+
+export interface WinEntry {
+  name: string;
+  wins: number;
+  matches: number;
+}
+
+interface ActiveCheer {
+  id: number;
+  name: string;
+  kind: CheerKind;
 }
 
 const leaderboardName = safeDisplayName;
@@ -61,7 +73,7 @@ function teamLeaderboardName(p1: string, p2: string) {
 
 // Public KV can contain older or malformed entries. Project just the two
 // fields we display before merging with a concurrent player's score.
-function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
+export function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
   const valid = Array.isArray(value) ? value.filter(entry =>
     typeof entry?.name === "string" && Number.isSafeInteger(entry.score) && entry.score > 0
   ) : [];
@@ -75,6 +87,47 @@ function topFive(value: ScoreEntry[], additions: ScoreEntry[] = []) {
     if (leaders.length === 5) break;
   }
   return leaders;
+}
+
+export function mergeWins(
+  value: WinEntry[],
+  winnerName: string | null,
+  participants: string[],
+): WinEntry[] {
+  const byName = new Map<string, WinEntry>();
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry?.name !== "string") continue;
+      const wins = Number.isSafeInteger(entry.wins) && entry.wins >= 0 ? entry.wins : 0;
+      const matches = Number.isSafeInteger(entry.matches) && entry.matches >= wins ? entry.matches : wins;
+      const name = leaderboardName(entry.name);
+      const existing = byName.get(name);
+      if (existing) {
+        existing.wins = Math.max(existing.wins, wins);
+        existing.matches = Math.max(existing.matches, matches);
+      } else if (matches > 0 || wins > 0) {
+        byName.set(name, { name, wins, matches });
+      }
+    }
+  }
+
+  const uniqueParticipants = new Set(participants.map(leaderboardName));
+  for (const name of uniqueParticipants) {
+    const row = byName.get(name) ?? { name, wins: 0, matches: 0 };
+    row.matches += 1;
+    byName.set(name, row);
+  }
+  if (winnerName) {
+    const name = leaderboardName(winnerName);
+    const row = byName.get(name) ?? { name, wins: 0, matches: 0 };
+    row.wins += 1;
+    if (row.matches < row.wins) row.matches = row.wins;
+    byName.set(name, row);
+  }
+
+  return [...byName.values()]
+    .sort((a, b) => b.wins - a.wins || a.matches - b.matches || a.name.localeCompare(b.name))
+    .slice(0, 12);
 }
 
 // A write may fail after the sheet unmounts. Keep the retry list scoped
@@ -117,16 +170,73 @@ export function Play({
   const [phase, setPhase] = useState<Phase>("ready");
   const [waitSecs, setWaitSecs] = useState(0);
   const [hostLeftNotice, setHostLeftNotice] = useState(false);
+  const [p2RematchRequested, setP2RematchRequested] = useState(false);
+  const [selfRematchSent, setSelfRematchSent] = useState(false);
+  const [boardTab, setBoardTab] = useState<"scores" | "wins">("scores");
+  const [cheers, setCheers] = useState<ActiveCheer[]>([]);
+  const [cheerCooldown, setCheerCooldown] = useState(false);
   const [hud, setHud] = useState({ score: 0, status: "", lives: undefined as number | undefined, winner: "" });
 
   const sfx = useCozySfx();
   const emit = useEmitRoomEvent(slug);
+  const { players } = useWorld();
+  const playersRef = useRef(players);
+  playersRef.current = players;
   const { lobby, role, canJoin, selfId, selfName, joinSlot, leaveSlot, updatePhase } = useCabinetLobby(slug, maxPlayers);
   const board = usePersistentState<ScoreEntry[]>(slug, "highscores", []);
+  const winsBoard = usePersistentState<WinEntry[]>(slug, "wins", []);
   const leaders = topFive(board.value);
+  const winLeaders = mergeWins(winsBoard.value, null, []).filter(row => row.wins > 0).slice(0, 5);
   const unsaved = useSyncExternalStore(subscribe, () => unsavedByCabinet.get(slug), () => undefined);
 
   const isPlayer = role === "p1" || role === "p2";
+  const cheerIdRef = useRef(0);
+  const cheerTimersRef = useRef<number[]>([]);
+  const lastCheerSentRef = useRef(0);
+  const lastCheerSfxRef = useRef(0);
+  const lastCheerBySenderRef = useRef<Map<string, number>>(new Map());
+  const lastBoardRefreshRef = useRef(0);
+  const boardRefreshTimerRef = useRef<number | null>(null);
+  const p2RematchRequestedRef = useRef(false);
+  p2RematchRequestedRef.current = p2RematchRequested;
+  const prevMirrorRef = useRef<{ phase: string; score: number; lives?: number }>({
+    phase: "ready",
+    score: 0,
+    lives: undefined,
+  });
+
+  const pushCheer = useCallback((name: string, kind: CheerKind) => {
+    const id = ++cheerIdRef.current;
+    const cleanName = shortName(name, 10);
+    setCheers(prev => [...prev.slice(-2), { id, name: cleanName, kind }]);
+    const timer = window.setTimeout(() => {
+      setCheers(prev => prev.filter(item => item.id !== id));
+      cheerTimersRef.current = cheerTimersRef.current.filter(t => t !== timer);
+    }, 2400);
+    cheerTimersRef.current.push(timer);
+    const now = performance.now();
+    if (now - lastCheerSfxRef.current >= 900) {
+      lastCheerSfxRef.current = now;
+      feedback.current.sfx.playSoftChime();
+    }
+  }, []);
+
+  useEffect(() => () => {
+    for (const timer of cheerTimersRef.current) window.clearTimeout(timer);
+    cheerTimersRef.current = [];
+    if (boardRefreshTimerRef.current !== null) {
+      window.clearTimeout(boardRefreshTimerRef.current);
+      boardRefreshTimerRef.current = null;
+    }
+  }, []);
+
+  const requestRematch = useCallback(() => {
+    if (roleRef.current !== "p2" || selfRematchSent) return;
+    setSelfRematchSent(true);
+    emit("rematch", { action: "request", name: safeDisplayName(selfNameRef.current) } satisfies RematchEvent);
+    feedback.current.sfx.playSwitchClick(true);
+  }, [emit, selfRematchSent]);
+
   const input = useGameInput({
     scopeRef: canvas,
     directions: !isPlayer ? "none" : fourWay ? "four-way" : "horizontal",
@@ -137,9 +247,19 @@ export function Play({
         const joined = joinSlot();
         if (joined) {
           setHostLeftNotice(false);
+          setP2RematchRequested(false);
+          setSelfRematchSent(false);
           if (joined === "p1") handlers.current?.reset();
           canvas.current?.focus({ preventScroll: true });
         }
+        return;
+      }
+      if (id === "rematch") {
+        requestRematch();
+        return;
+      }
+      if (roleRef.current === "p2" && phaseRef.current === "over") {
+        requestRematch();
         return;
       }
       handlers.current?.toggle();
@@ -151,10 +271,17 @@ export function Play({
     if (!isPlayer) input.clear();
   }, [input, isPlayer]);
 
+  // Clear rematch flags if P2 leaves or role changes.
+  useEffect(() => {
+    if (!lobby.p2) setP2RematchRequested(false);
+    if (role !== "p2") setSelfRematchSent(false);
+  }, [lobby.p2, role]);
+
   // Refs for real-time netcode without restarting the animation loop.
   const roleRef = useRef(role);
   const lobbyRef = useRef(lobby);
   const selfNameRef = useRef(selfName);
+  const phaseRef = useRef(phase);
   const remoteAxisRef = useRef(0);
   const remoteTurnRef = useRef<Direction[]>([]);
   const roundP2IdRef = useRef<string | null>(null);
@@ -166,10 +293,19 @@ export function Play({
   roleRef.current = role;
   lobbyRef.current = lobby;
   selfNameRef.current = selfName;
+  phaseRef.current = phase;
 
   async function submit(entries: ScoreEntry[]) {
     const saved = await board.save(current => topFive(current, entries));
-    if (!saved) setRetries(slug, topFive(unsavedByCabinet.get(slug) ?? [], entries));
+    if (!saved) {
+      setRetries(slug, topFive(unsavedByCabinet.get(slug) ?? [], entries));
+      return false;
+    }
+    return true;
+  }
+
+  async function submitWin(winnerName: string | null, participants: string[]) {
+    await winsBoard.save(current => mergeWins(current, winnerName, participants));
   }
 
   // Keep a running round independent of profile, mute and KV rerenders.
@@ -186,32 +322,108 @@ export function Play({
       emit,
       updatePhase,
       finish(round, activePlayers, p1Name, p2Name) {
-        if (round.score <= 0) return;
+        const tasks: Promise<unknown>[] = [];
         if (activePlayers === 2 && multiplayerMode === "coop" && p2Name) {
-          void submit([{ name: teamLeaderboardName(p1Name, p2Name), score: round.score }]);
-          return;
-        }
-        if (activePlayers === 2 && multiplayerMode === "versus" && p2Name) {
-          let winnerName: string;
+          const team = teamLeaderboardName(p1Name, p2Name);
+          if (round.score > 0) {
+            tasks.push(submit([{ name: team, score: round.score }]));
+          }
+        } else if (activePlayers === 2 && multiplayerMode === "versus" && p2Name) {
+          let winnerName: string | null = null;
           if (round.winner === "p2") {
             winnerName = p2Name;
           } else if (round.winner === "p1") {
             winnerName = p1Name;
-          } else {
+          } else if (round.winner !== "draw") {
             const p1s = round.p1Score ?? 0;
             const p2s = round.p2Score ?? 0;
-            winnerName = p2s > p1s
-              ? p2Name
-              : p1s > p2s
-                ? p1Name
-                : teamLeaderboardName(p1Name, p2Name);
+            if (p2s > p1s) winnerName = p2Name;
+            else if (p1s > p2s) winnerName = p1Name;
           }
-          void submit([{ name: winnerName, score: round.score }]);
-          return;
+          const scoreEntries: ScoreEntry[] = [];
+          if (typeof round.p1Score === "number" || typeof round.p2Score === "number") {
+            if ((round.p1Score ?? 0) > 0) scoreEntries.push({ name: p1Name || "Guest", score: round.p1Score ?? 0 });
+            if ((round.p2Score ?? 0) > 0) scoreEntries.push({ name: p2Name || "Guest", score: round.p2Score ?? 0 });
+          } else if (round.score > 0) {
+            scoreEntries.push({ name: winnerName ?? teamLeaderboardName(p1Name, p2Name), score: round.score });
+          }
+          if (scoreEntries.length > 0) {
+            tasks.push(submit(scoreEntries));
+          }
+          tasks.push(submitWin(winnerName, [p1Name, p2Name]));
+        } else if (round.score > 0) {
+          tasks.push(submit([{ name: p1Name || "Guest", score: round.score }]));
         }
-        void submit([{ name: p1Name || "Guest", score: round.score }]);
+        if (tasks.length > 0) {
+          void Promise.allSettled(tasks).then(() => {
+            emit("board-updated", { at: Date.now() });
+          });
+        }
       },
     };
+  });
+
+  // Receive live leaderboard refresh notifications from the cabinet host (throttled with trailing refresh).
+  useRoomEvent<{ at?: number }>(slug, "board-updated", (_payload, meta) => {
+    if (meta.senderId === selfId) return;
+    const hostId = lobbyRef.current.p1?.id;
+    if (!hostId || meta.senderId !== hostId) return;
+    const runRefresh = () => {
+      lastBoardRefreshRef.current = performance.now();
+      void board.refresh();
+      if (multiplayerMode === "versus") {
+        void winsBoard.refresh();
+      }
+    };
+    const elapsed = performance.now() - lastBoardRefreshRef.current;
+    if (elapsed >= 3_000) {
+      if (boardRefreshTimerRef.current !== null) {
+        window.clearTimeout(boardRefreshTimerRef.current);
+        boardRefreshTimerRef.current = null;
+      }
+      runRefresh();
+    } else if (boardRefreshTimerRef.current === null) {
+      boardRefreshTimerRef.current = window.setTimeout(() => {
+        boardRefreshTimerRef.current = null;
+        runRefresh();
+      }, 3_000 - elapsed);
+    }
+  });
+
+  // Receive spectator cheers (verified roster + attribution + per-sender cooldown).
+  useRoomEvent<CheerEvent>(slug, "cheer", (payload, meta) => {
+    if (meta.senderId === selfId || !meta.senderId || !payload || typeof payload !== "object") return;
+    if (!isCheerKind(payload.kind)) return;
+    const currentLobby = lobbyRef.current;
+    if (meta.senderId === currentLobby.p1?.id || meta.senderId === currentLobby.p2?.id) return;
+    const spectator = currentLobby.spectators.find(s => s.id === meta.senderId);
+    if (!spectator) return;
+    const now = performance.now();
+    const lastFromSender = lastCheerBySenderRef.current.get(meta.senderId) ?? 0;
+    if (now - lastFromSender < CHEER_COOLDOWN_MS) return;
+    if (lastCheerBySenderRef.current.size > 64) {
+      lastCheerBySenderRef.current.clear();
+    }
+    lastCheerBySenderRef.current.set(meta.senderId, now);
+    const verifiedName = playersRef.current[meta.senderId]?.name ?? spectator.name;
+    pushCheer(safeDisplayName(verifiedName), payload.kind);
+  });
+
+  // Receive P2 rematch requests on P1.
+  useRoomEvent<RematchEvent>(slug, "rematch", (payload, meta) => {
+    if (meta.senderId === selfId || roleRef.current !== "p1" || !payload || typeof payload !== "object") return;
+    const p2Id = lobbyRef.current.p2?.id ?? roundP2IdRef.current;
+    if (!p2Id || meta.senderId !== p2Id) return;
+    if (payload.action === "request" && phaseRef.current === "over") {
+      if (!p2RematchRequestedRef.current) {
+        p2RematchRequestedRef.current = true;
+        setP2RematchRequested(true);
+        feedback.current.sfx.playSoftChime();
+      }
+    } else if (payload.action === "cancel") {
+      p2RematchRequestedRef.current = false;
+      setP2RematchRequested(false);
+    }
   });
 
   // Receive host snapshots when spectating or playing as P2.
@@ -226,16 +438,40 @@ export function Play({
     const safeLives = typeof snap.lives === "number" && Number.isFinite(snap.lives)
       ? Math.max(0, Math.min(9, Math.floor(snap.lives)))
       : undefined;
+    const safeScore = typeof snap.score === "number" && Number.isFinite(snap.score)
+      ? Math.max(0, Math.floor(snap.score))
+      : 0;
     const safeWinner = snap.winner === "p1" || snap.winner === "p2" || snap.winner === "draw"
       ? snap.winner
       : "";
+
+    // Mute-aware audio cues for P2 following authoritative host snapshots.
+    const prev = prevMirrorRef.current;
+    if (roleRef.current === "p2") {
+      if (prev.phase !== "playing" && snap.phase === "playing") {
+        feedback.current.sfx.playCoinBeep();
+      } else if (snap.phase === "playing" && safeScore > prev.score) {
+        feedback.current.sfx.playSoftChime();
+      }
+      if (
+        (typeof safeLives === "number" && typeof prev.lives === "number" && safeLives < prev.lives) ||
+        (prev.phase === "playing" && snap.phase === "over")
+      ) {
+        feedback.current.sfx.playWoodTap();
+      }
+    }
+    prevMirrorRef.current = { phase: snap.phase, score: safeScore, lives: safeLives };
+
     setHud({
-      score: typeof snap.score === "number" && Number.isFinite(snap.score) ? Math.max(0, Math.floor(snap.score)) : 0,
+      score: safeScore,
       status: safeStatusText(snap.status),
       lives: safeLives,
       winner: safeWinner,
     });
-    if (snap.phase === "playing" || snap.phase === "paused" || snap.phase === "over") {
+    if (snap.phase === "playing") {
+      setSelfRematchSent(false);
+      setPhase("playing");
+    } else if (snap.phase === "paused" || snap.phase === "over") {
       setPhase(snap.phase);
     }
   });
@@ -260,6 +496,7 @@ export function Play({
     if (p1Id && meta.senderId !== p1Id) return;
     mirrorSnapRef.current = null;
     setHostLeftNotice(true);
+    setSelfRematchSent(false);
     setPhase("over");
   });
 
@@ -336,6 +573,8 @@ export function Play({
       game = createGame({ players: activePlayers });
       elapsed = 0;
       setHostLeftNotice(false);
+      setP2RematchRequested(false);
+      setSelfRematchSent(false);
       setWaitSecs(0);
       publish();
       feedback.current.sfx.playCoinBeep();
@@ -539,7 +778,7 @@ export function Play({
         }
         game.draw(c, elapsed);
         if (game.score > score) feedback.current.sfx.playSoftChime();
-        if (lives !== game.lives) feedback.current.sfx.playWoodTap();
+        if (lives !== game.lives || game.finished) feedback.current.sfx.playWoodTap();
         if (score !== game.score || status !== game.status || lives !== game.lives) publish();
         if (game.finished) {
           change("over");
@@ -565,6 +804,22 @@ export function Play({
     };
   }, [createGame, attract, drawSnapshot, maxPlayers, fourWay, input]);
 
+  function sendCheer(kind: CheerKind) {
+    if (role !== "spectator") return;
+    const now = performance.now();
+    if (now - lastCheerSentRef.current < CHEER_COOLDOWN_MS) return;
+    lastCheerSentRef.current = now;
+    setCheerCooldown(true);
+    const timer = window.setTimeout(() => {
+      setCheerCooldown(false);
+      cheerTimersRef.current = cheerTimersRef.current.filter(t => t !== timer);
+    }, CHEER_COOLDOWN_MS);
+    cheerTimersRef.current.push(timer);
+    const name = safeDisplayName(selfName);
+    pushCheer(name, kind);
+    emit("cheer", { kind, name } satisfies CheerEvent);
+  }
+
   const remoteWaiting = role !== "p1" && lobby.phase === "waiting" && lobby.p1;
   const remoteWaitingSecs = remoteWaiting && lobby.waitUntil
     ? Math.max(1, Math.ceil((lobby.waitUntil - Date.now()) / 1000))
@@ -580,28 +835,42 @@ export function Play({
   } else if (phase === "paused") {
     bannerText = "Paused";
   } else if (phase === "over") {
-    bannerText = hud.winner
-      ? `${hud.status} · ${hud.score} pts`
-      : `Game over · ${hud.score} pts`;
+    if (role === "p1" && p2RematchRequested && lobby.p2) {
+      bannerText = `${shortName(lobby.p2.name, 10)} wants a rematch!`;
+    } else {
+      bannerText = hud.winner
+        ? `${hud.status} · ${hud.score} pts`
+        : `Game over · ${hud.score} pts`;
+    }
   } else if (role === "p2" && lobby.phase !== "playing") {
     bannerText = "Ready as P2 · Waiting for P1";
   }
 
   const p1Label = lobby.p1 ? shortName(lobby.p1.name, 10) : "Open";
   const p2Label = lobby.p2 ? shortName(lobby.p2.name, 10) : "Open";
-  const joinLabel = !lobby.p1 ? "Join" : "Join P2";
+  const joinLabel = !lobby.p1 ? (role === "p2" ? "Take P1" : "Join") : "Join P2";
+  const hasTwoPlayers = Boolean(lobby.p1 && lobby.p2);
+  const p1PrimaryLabel = phase === "over" && hasTwoPlayers ? "Rematch" : actions[phase];
 
   const primaryAction: TouchPadAction = role === "p1"
-    ? { id: "toggle", label: actions[phase], tone: "primary", mode: "tap" }
-    : canJoin
-      ? { id: "join", label: joinLabel, tone: "primary", mode: "tap" }
-      : {
-          id: "status",
-          label: role === "p2" ? (lobby.phase === "playing" ? "Playing P2" : "Ready P2") : "Watching",
+    ? { id: "toggle", label: p1PrimaryLabel, tone: "primary", mode: "tap" }
+    : role === "p2" && phase === "over" && lobby.p1
+      ? {
+          id: "rematch",
+          label: selfRematchSent ? "Rematch Ready" : "Rematch",
           tone: "primary",
           mode: "tap",
-          disabled: true,
-        };
+          disabled: selfRematchSent,
+        }
+      : canJoin
+        ? { id: "join", label: joinLabel, tone: "primary", mode: "tap" }
+        : {
+            id: "status",
+            label: role === "p2" ? (lobby.phase === "playing" ? "Playing P2" : "Ready P2") : "Watching",
+            tone: "primary",
+            mode: "tap",
+            disabled: true,
+          };
 
   return (
     <MenuSheet title={title} eyebrow="Backroom Arcade" onClose={onClose} className={styles.sheet}>
@@ -627,6 +896,8 @@ export function Play({
               const joined = joinSlot();
               if (joined) {
                 setHostLeftNotice(false);
+                setP2RematchRequested(false);
+                setSelfRematchSent(false);
                 if (joined === "p1") handlers.current?.reset();
                 canvas.current?.focus({ preventScroll: true });
               }
@@ -649,6 +920,15 @@ export function Play({
           {hud.lives !== undefined && <span aria-label={hud.lives + " lives"}>{"♥".repeat(hud.lives)}</span>}
         </div>
         <canvas ref={canvas} tabIndex={0} width={960} height={816} aria-label={title + " game"} />
+        {cheers.length > 0 && (
+          <div className={styles.cheers} aria-live="polite" aria-label="Spectator cheers feed">
+            {cheers.map(item => (
+              <span key={item.id} className={styles.cheerPill}>
+                <b dir="auto">{item.name}</b> {CHEER_LABELS[item.kind]}
+              </span>
+            ))}
+          </div>
+        )}
         {bannerText && (
           <div role="status" className={styles.banner}>
             {bannerText}
@@ -664,28 +944,89 @@ export function Play({
         actions={[primaryAction]}
       />
 
+      {role === "spectator" && (
+        <div className={styles.cheerBar} role="group" aria-label="Spectator cheers">
+          <span className={styles.cheerPrompt}>Cheer</span>
+          {CHEER_KINDS.map(kind => (
+            <button
+              key={kind}
+              type="button"
+              className="menu-key"
+              disabled={cheerCooldown}
+              aria-label={`Cheer ${CHEER_LABELS[kind]}`}
+              onClick={() => sendCheer(kind)}
+            >
+              {CHEER_LABELS[kind]}
+            </button>
+          ))}
+        </div>
+      )}
+
       <p className="menu-note">{hint}</p>
       <p className="menu-note hidden sm:block">
         {role === "p1"
-          ? `Arrows / ${fourWay ? "WASD" : "A D"} to steer · Space to ${actions[phase].toLowerCase()}`
+          ? `Arrows / ${fourWay ? "WASD" : "A D"} to steer · Space to ${p1PrimaryLabel.toLowerCase()}`
           : role === "p2"
-            ? `Arrows / ${fourWay ? "WASD" : "A D"} to steer P2`
-            : "Tap Join to take an open seat, or watch live."}
+            ? phase === "over"
+              ? "Space to request rematch"
+              : `Arrows / ${fourWay ? "WASD" : "A D"} to steer P2`
+            : "Tap Join to take an open seat, or cheer from the sidelines."}
       </p>
 
-      <MenuRule>Top 5</MenuRule>
-      {leaders.map(({ name, score }, i) => (
-        <div key={i} className={styles.rank}>
-          <span>{i + 1}</span><strong dir="auto">{name}</strong><b>{score}</b>
-        </div>
-      ))}
-      {!leaders.length && !board.error && <p className="menu-aside">{board.loading ? "Loading…" : "Be first on the board."}</p>}
-      {unsaved ? (
-        <button type="button" className="menu-key" disabled={board.saving} onClick={() => {
-          setRetries(slug, []);
-          void submit(unsaved);
-        }}>Retry saving score</button>
-      ) : board.error && <button type="button" className="menu-key" onClick={board.refresh}>Reload scores</button>}
+      <MenuRule>Leaderboard</MenuRule>
+      {multiplayerMode === "versus" && (
+        <MenuTabs label="Cabinet leaderboard">
+          <button
+            type="button"
+            className="menu-tab"
+            aria-pressed={boardTab === "scores"}
+            onClick={() => setBoardTab("scores")}
+          >
+            Top 5
+          </button>
+          <button
+            type="button"
+            className="menu-tab"
+            aria-pressed={boardTab === "wins"}
+            onClick={() => setBoardTab("wins")}
+          >
+            2P Wins
+          </button>
+        </MenuTabs>
+      )}
+
+      {multiplayerMode !== "versus" || boardTab === "scores" ? (
+        <>
+          {leaders.map(({ name, score }, i) => (
+            <div key={i} className={styles.rank}>
+              <span>{i + 1}</span><strong dir="auto">{name}</strong><b>{score}</b>
+            </div>
+          ))}
+          {!leaders.length && !board.error && (
+            <p className="menu-aside">{board.loading ? "Loading…" : "Be first on the board."}</p>
+          )}
+          {unsaved ? (
+            <button type="button" className="menu-key" disabled={board.saving} onClick={() => {
+              setRetries(slug, []);
+              void submit(unsaved);
+            }}>Retry saving score</button>
+          ) : board.error && <button type="button" className="menu-key" onClick={board.refresh}>Reload scores</button>}
+        </>
+      ) : (
+        <>
+          {winLeaders.map(({ name, wins, matches }, i) => (
+            <div key={i} className={styles.rank}>
+              <span>{i + 1}</span>
+              <strong dir="auto">{name}</strong>
+              <b>{wins}W / {matches}G</b>
+            </div>
+          ))}
+          {!winLeaders.length && !winsBoard.error && (
+            <p className="menu-aside">{winsBoard.loading ? "Loading…" : "Finish a 2P match to claim the crown."}</p>
+          )}
+          {winsBoard.error && <button type="button" className="menu-key" onClick={winsBoard.refresh}>Reload wins</button>}
+        </>
+      )}
     </MenuSheet>
   );
 }
