@@ -285,6 +285,13 @@ export function getTrackById(id: string): TrackDefinition {
   return TRACKS.find((track) => track.id === id) ?? TRACKS[0];
 }
 
+export function needsBeatSync(track: TrackDefinition, local: number, shared: number, scheduled: number) {
+  // The lookahead can already be in the next loop. A stalled tab can also miss a whole loop.
+  const delta = local - shared;
+  const drift = delta - Math.round(delta / track.loopBeats) * track.loopBeats;
+  const secondsPerBeat = 60 / track.bpm;
+  return Math.abs(drift) * secondsPerBeat > 0.12 || (local - scheduled) * secondsPerBeat > 1;
+}
 
 /**
  * Self-contained procedural Web Audio synthesizer for warm, gentle winter music.
@@ -397,6 +404,13 @@ export class CozyVinylAudioEngine {
 
     this.scheduleAhead();
     this.timer = setInterval(() => {
+      if (sharedBeat && ctx.state === "running") {
+        const local = (ctx.currentTime - this.loopStartTime) * track.bpm / 60;
+        if (needsBeatSync(track, local, sharedBeat(), this.lastScheduledBeat)) {
+          this.stopActiveNodes();
+          align();
+        }
+      }
       this.scheduleAhead();
     }, 100);
   }

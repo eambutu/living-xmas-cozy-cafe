@@ -984,6 +984,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
           break;
         }
         case "ns_state_updated": {
+          if (msg.serverTime !== undefined) syncServerTime(msg.serverTime);
           if (msg.candleAction) candleEffect(msg.candleAction, msg.senderId);
           if (msg.namespace === room.slug && msg.key === "overheadLightsOn" &&
               msg.senderId === localPlayer.current.id) {

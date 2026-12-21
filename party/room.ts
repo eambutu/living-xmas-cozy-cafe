@@ -1649,6 +1649,7 @@ export class CozyRoomServer extends Server<Env> {
         bucket[msg.key] = msg.value;
         this.broadcastMessage({
           type: "ns_state_updated",
+          serverTime: Date.now(),
           namespace: msg.namespace,
           key: msg.key,
           value: msg.value,

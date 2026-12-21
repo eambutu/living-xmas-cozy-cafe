@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { expect, test } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { musicBoxIds, type ServerMessage } from "../party/protocol";
-import { TRACKS } from "../src/sdk/vinyl/audio";
+import { needsBeatSync, TRACKS } from "../src/sdk/vinyl/audio";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { audioBeat, discoBeat, discoSong, onDanceFloor } from "../src/sdk/vinyl/disco";
@@ -20,6 +20,14 @@ test("only catalog picks drive the shared loop, including for late listeners", (
     { id: "silent-night", startedAt: now * 2 }, { id: "silent-night", startedAt: -1 }]) {
     expect(discoSong(invalid, now).track.id).toBe("jingle-bells");
   }
+});
+
+test("music follows clock corrections without restarting at the loop seam", () => {
+  const track = TRACKS[0];
+  expect(needsBeatSync(track, 2, 2.05, 2.2)).toBe(false);
+  expect(needsBeatSync(track, -0.1, track.loopBeats - 0.1, 0)).toBe(false);
+  expect(needsBeatSync(track, 2, 5, 2.2)).toBe(true);
+  expect(needsBeatSync(track, track.loopBeats + 2, 2, 2.2)).toBe(true);
 });
 
 test("the floor loop yields to emotes and fades on departure", () => {

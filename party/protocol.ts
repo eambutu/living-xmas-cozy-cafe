@@ -287,6 +287,7 @@ export type ServerMessage =
     }
   | {
       type: "ns_state_updated";
+      serverTime?: number;
       candleAction?: CandleAction;
       namespace: string;
       key: string;
