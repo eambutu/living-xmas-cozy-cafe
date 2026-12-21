@@ -110,7 +110,7 @@ export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: u
   // As in factory health, an unassociated fork run needs a unique matching
   // source branch and must have started during this PR's lifetime.
   const unique = record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
-    !rows.some(other => record(other) && other.state === "open" && other.number !== row.number &&
+    !rows.some(other => record(other) && other.number !== row.number &&
       record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
       other.head.ref === ref && other.head.sha === sha);
   const run: unknown = record(runs) && Array.isArray(runs.workflow_runs) && runs.workflow_runs.find((r: unknown) => {
@@ -124,7 +124,9 @@ export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: u
     const age = Date.now() - Date.parse(run.updated_at);
     if (age >= 0 && age < 24 * 60 * 60_000) {
       if (run.status === "completed") {
-        if (run.conclusion === "success" && current && detail.mergeable === true) return { conflicts, checks: "passed" };
+        // A closed sibling may be outside the pull window. Never infer green.
+        if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length &&
+            current && detail.mergeable === true) return { conflicts, checks: "passed" };
         if (run.conclusion === "failure" || run.conclusion === "timed_out") return { conflicts, checks: "failed" };
       } else if (["queued", "in_progress", "waiting", "pending", "requested"].includes(String(run.status))) {
         return { conflicts, checks: "running" };
