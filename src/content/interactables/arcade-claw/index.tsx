@@ -61,8 +61,8 @@ function Play({ onClose }: InteractableOverlayProps) {
 
   async function save(delivery: Win) {
     const saved = await shelf.save(value => collect(value, delivery));
-    if (saved) emit("collected", delivery.prize);
-    else setRetries([...retries, delivery]);
+    if (!saved) setRetries([...retries, delivery]);
+    else if (win.current) emit("collected", delivery.prize);
   }
 
   const input = useGameInput({
@@ -89,6 +89,7 @@ function Play({ onClose }: InteractableOverlayProps) {
       void save({ prize, id: crypto.getRandomValues(new Uint32Array(2)).join("-") });
       emit("win", prize);
     };
+    return () => { win.current = null; };
   });
 
   useEffect(() => {
