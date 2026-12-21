@@ -5,7 +5,7 @@ import { bumpDuration, contactHeight } from "./aim";
 export { BALL_RADIUS };
 
 const { clamp } = MathUtils;
-const HIT_COOLDOWN_MS = 500;
+export const HIT_COOLDOWN_MS = 500;
 
 // Keep the entire ball inside the chalk, including both sand bounces.
 const courtX = (x: number) => clamp(x, BEACH_COURT.minX + BALL_RADIUS, BEACH_COURT.maxX - BALL_RADIUS);

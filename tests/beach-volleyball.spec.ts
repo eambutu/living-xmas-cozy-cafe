@@ -77,6 +77,39 @@ async function enter(page: Page, x: number, z: number) {
   await page.waitForFunction(() => !!window.cafeScene);
 }
 
+test("a quick set, jump and spike connects once when the set cooldown ends", async ({ page }) => {
+  await page.clock.install();
+  const hits: string[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "ns_state_set" && message.namespace === "beach" && message.key === "volleyball") {
+        hits.push(message.value.hit);
+      }
+    });
+  });
+  await enter(page, 0, 0.3);
+  await expect(page.getByRole("button", { name: "Spike" })).toBeVisible();
+  await pauseBeforeWalking(page);
+  await page.keyboard.press("j");
+  await expect.poll(() => hits).toEqual(["set"]);
+  await page.clock.fastForward(100);
+  await page.keyboard.press("Space");
+  await page.clock.fastForward(200);
+  await page.keyboard.press("k");
+  await page.clock.fastForward(190);
+  expect(hits).toEqual(["set"]);
+  await page.clock.fastForward(40);
+  await expect.poll(() => hits).toEqual(["set", "spike"]);
+  await page.clock.fastForward(300);
+  const x = await page.evaluate(() => {
+    const ball = window.cafeScene.getObjectByName("volleyball")!;
+    return ball.getWorldPosition(ball.position.clone()).x;
+  });
+  expect(x).toBeGreaterThan(1);
+  expect(hits).toHaveLength(2);
+});
+
 test("two guests share the hop, set, spike and resting spot over PartyServer", async ({ page, context }) => {
   test.setTimeout(90_000);
   const worker = await unstable_dev("party/room.ts", {
