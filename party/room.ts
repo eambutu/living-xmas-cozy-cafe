@@ -1084,6 +1084,7 @@ export class CozyRoomServer extends Server<Env> {
     this.cooldowns.delete("away:" + id);
     this.cooldowns.delete("join:" + id);
     this.cooldowns.delete("court-join:" + id);
+    this.cooldowns.delete("pour:" + id);
     const limits = this.eventWindow.get(id);
     if (limits?.pendingLook) clearTimeout(limits.pendingLook.timer);
     if (limits?.pendingRelay) clearTimeout(limits.pendingRelay.timer);
@@ -1498,7 +1499,8 @@ export class CozyRoomServer extends Server<Env> {
           // Check the latest step here, before peers receive the coalesced player update.
           const player = this.players.get(sender.id);
           if (this.name !== "beach" || !player || !atCooler(player.position) ||
-              !player.heldItem || player.heldItem !== msg.payload) return;
+              (msg.payload !== "Ice water" && msg.payload !== "Lemonade") ||
+              player.heldItem !== msg.payload || !this.takeCooldown("pour:" + sender.id, 3000)) return;
         }
         if (this.name === "tavern" && msg.namespace === sharedCounter && msg.event === "order_served") {
           // Only the barista on duty can start a queued ticket.

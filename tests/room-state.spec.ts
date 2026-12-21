@@ -47,10 +47,12 @@ test("cooler pours use the latest step even before the player relay", async () =
       type: "join", name: "Pip", color: "#387779", hatColor: "#97435a",
       position: [7.07, 0, -4], rotationY: 0,
     });
-    guest.send({ type: "update_profile", heldItem: "Ice water" });
-    guest.send({ ...pour, payload: "Ice water" });
-    guest.send({ type: "move", position: [7.07, 0, -4.15], rotationY: 0 });
+    guest.send({ type: "update_profile", heldItem: "Lemonade" });
     guest.send({ ...pour, payload: "Lemonade" });
+    guest.send({ type: "move", position: [7.07, 0, -4.15], rotationY: 0 });
+    guest.send({ type: "update_profile", heldItem: "Ice water" });
+    guest.send({ ...pour, payload: "Lemonade" });
+    guest.send({ ...pour, payload: "Ice water" });
     guest.send({ ...pour, payload: "Ice water" });
     guest.send({ type: "ns_event", namespace: "beach", event: "done", payload: null });
     await expect.poll(() => guest.messages.some(m => m.type === "ns_event" && m.event === "done")).toBe(true);
