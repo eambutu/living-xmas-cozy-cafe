@@ -693,7 +693,10 @@ export function renderHotspotIssue(report, repo = "eambutu/living-xmas-cozy-cafe
   const { hotspots, generatedAt } = report;
   const pct = formatThresholdPct(hotspots.threshold);
   const docUrl = `https://github.com/${repo}/blob/main/docs/architecture/scoping-refactor.md`;
-  const fileMarkers = hotspots.flagged.map((h) => sanitizeInline(h.file)).join(", ");
+  const fileMarkers = JSON.stringify(hotspots.flagged.map((h) => sanitizeInline(h.file))).replace(
+    /-->/g,
+    "--\\u003e",
+  );
   const tableRows = hotspots.flagged.map((h) => {
     const existing = coveredBy.get(h.file);
     const coveredCell = existing?.length ? existing.map((n) => `#${n}`).join(", ") : "—";
@@ -735,10 +738,21 @@ export function renderHotspotIssue(report, repo = "eambutu/living-xmas-cozy-cafe
 }
 
 function parseHotspotFilesMarker(body) {
-  const match = body?.match(/<!-- factory-health:hotspot-files:\s*([^>]*?)\s*-->/);
+  const match = body?.match(/<!-- factory-health:hotspot-files:\s*([\s\S]*?)\s*-->/);
   if (!match) return new Set();
+  const raw = match[1].trim();
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return new Set(parsed.filter((s) => typeof s === "string" && s.length > 0));
+      }
+    } catch {
+      // Fall through to legacy comma-separated parsing.
+    }
+  }
   return new Set(
-    match[1]
+    raw
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),

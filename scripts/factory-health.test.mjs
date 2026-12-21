@@ -319,10 +319,27 @@ test("syncHotspotIssue creates a single deduplicated issue, then updates it on r
   assert.equal(calls.filter((c) => c.method === "PATCH").length, 1);
 
   // Closing the tracker suppresses re-filing for the same hotspot files within the rolling window
-  closedIssues.push({ ...openIssues.pop(), state: "closed", closed_at: hoursAgo(1) });
+  closedIssues.push({ ...openIssues.pop(), state: "closed", closed_at: hoursAgo(1), updated_at: hoursAgo(1) });
   const afterClose = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", report);
   assert.deepEqual(afterClose, { action: "skipped", reason: "recently-closed", number: 401 });
   assert.equal(openIssues.length, 0);
+
+  // Comma-containing hotspot paths also respect tracker cooldown via JSON marker encoding
+  const commaPulls = Array.from({ length: 10 }, (_, i) =>
+    mergedPr(i + 1, i < 5 ? ["src/core/foo,bar.tsx"] : [`src/feature-${i}.ts`]),
+  );
+  const commaReport = health({ now, runs: [], pulls: commaPulls });
+  closedIssues.push({
+    number: 499,
+    state: "closed",
+    title: HOTSPOT_ISSUE_TITLE,
+    body: renderHotspotIssue(commaReport, "eambutu/living-xmas-cozy-cafe"),
+    closed_at: hoursAgo(1),
+    updated_at: hoursAgo(1),
+    user: { login: "github-actions[bot]" },
+  });
+  const afterCommaClose = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", commaReport);
+  assert.deepEqual(afterCommaClose, { action: "skipped", reason: "recently-closed", number: 499 });
 
   // A new uncovered hotspot file still triggers a fresh issue even after closure
   const newPulls = Array.from({ length: 10 }, (_, i) =>
@@ -330,7 +347,7 @@ test("syncHotspotIssue creates a single deduplicated issue, then updates it on r
   );
   const newReport = health({ now, runs: [], pulls: newPulls });
   const afterNewHotspot = await syncHotspotIssue(api, "eambutu/living-xmas-cozy-cafe", newReport);
-  assert.deepEqual(afterNewHotspot, { action: "created", number: 402 });
+  assert.deepEqual(afterNewHotspot, { action: "created", number: 403 });
   assert.equal(openIssues.length, 1);
 });
 
