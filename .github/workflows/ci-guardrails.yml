@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-guardrails-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
