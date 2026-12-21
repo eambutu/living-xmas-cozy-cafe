@@ -25,7 +25,7 @@ function PracticeSign({ enabled, active, toggle }: {
     ctx.font = "32px sans-serif";
     ctx.fillStyle = "#fff3d7";
     ctx.fillText("Move to aim  /  Bump to dive", 256, 192);
-  }), [status]));
+  }), [active, status]));
 
   return (
     <RoomPropTarget id="beach-practice" position={[-4, 0, 3.85]}
