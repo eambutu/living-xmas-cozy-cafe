@@ -45,6 +45,8 @@ test("both trusted reviews must positively confirm completion on this PR", () =>
   assert.equal(reviewBlocker([main, skipped, cozy], [], url), null);
   assert.equal(reviewBlocker([{ ...main, description: "No findings left on this commit" },
     { ...cozy, description: "All 1 finding resolved" }], [], url), null);
+  assert.equal(reviewBlocker([{ ...main, description: "Devin fixed all 5 findings" },
+    { ...cozy, description: "All 2 findings resolved" }], [], url), null);
   assert.equal(reviewBlocker([main], [check], url), null);
   for (const change of [
     { status: "queued" }, { conclusion: "skipped" }, { conclusion: "neutral" },

@@ -1,6 +1,6 @@
 const MAIN = "Devin Review";
 const COZY = "Devin Review / Cozy Vibe & Safety";
-const analysis = /^(?:Completed analysis in (?:\d+m )?\d+s|No findings left on this commit|Devin fixed the finding)$/;
+const analysis = /^(?:Completed analysis in (?:\d+m )?\d+s|No findings left on this commit|Devin fixed (?:the finding|all [1-9]\d* findings))$/;
 const findings = /^(?:No findings|All [1-9]\d* findings? resolved)$/;
 
 function isReview(name) {
