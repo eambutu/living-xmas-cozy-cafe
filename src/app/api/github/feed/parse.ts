@@ -195,7 +195,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (!area && !labels.includes("roadmap")) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (!labels.includes("intake") || item.state !== "open") return [];
-    if (unsafeVisitorText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, ""))))) return [];
+    if (unsafeVisitorText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " "))))) return [];
     return [{ ...item, requester, area: "AI Triage", status: "intake", dependsOn: [] }];
   }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
