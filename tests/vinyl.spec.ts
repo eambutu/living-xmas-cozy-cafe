@@ -398,4 +398,23 @@ test("playlist sync math, CDN URL resolution, licensing metadata, and legacy que
   );
   expect(migratedPlayback.currentTrackId).toBe("curated-lofi-winter");
   expect(migratedPlayback.isPlaying).toBe(true);
+
+  // Legacy playing state without startedAt still shares a deterministic synced position.
+  const legacySynced = resolveSyncedPlayback(tracks, { ...migratedPlayback, startedAt: null }, 1_000_045_000);
+  expect(legacySynced.positionSec).toBeGreaterThan(0);
+
+  // Guest-supplied credit strings cannot spoof canonical house catalog metadata.
+  const spoofed = sanitizeQueueTracks([
+    {
+      id: "curated-cafe-jazz",
+      audioPath: "audio/ambient/cafe-jazz-piano.mp3",
+      title: "Spoofed Title",
+      artist: "Fake Artist",
+      license: "Fake License",
+      attribution: "Spoofed Attribution",
+    },
+  ]);
+  expect(spoofed[0]?.title).toBe("Cozy Cafe Jazz Piano");
+  expect(spoofed[0]?.artist).toBe("Cozy Tavern House Ensemble");
+  expect(spoofed[0]?.license).toBe("CC0 1.0");
 });

@@ -449,6 +449,8 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const {
     tracks,
     playback,
+    syncedTrack,
+    syncedIndex,
     setRoomTracks,
     setRoomPlayback,
     listening,
@@ -466,10 +468,6 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const [adding, setAdding] = useState(false);
 
   const actorName = selfPlayer.name.slice(0, 32) || "Cafe Guest";
-  const activeIndex = Math.max(
-    0,
-    tracks.findIndex((t) => t.id === activeAmbientTrack.id),
-  );
   const missingCatalogTracks = AMBIENT_CATALOG.filter(
     (item) => !tracks.some((queued) => queued.id === item.id),
   );
@@ -489,7 +487,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
     }
     const resumeOffset = playback.pausedAtSec || 0;
     setRoomPlayback({
-      currentTrackId: activeAmbientTrack.id,
+      currentTrackId: syncedTrack.id,
       isPlaying: true,
       startedAt: now - Math.round(resumeOffset * 1000),
       pausedAtSec: resumeOffset,
@@ -499,8 +497,8 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
 
   const handleStepTrack = (delta: number) => {
     if (tracks.length === 0) return;
-    const nextIndex = (activeIndex + delta + tracks.length) % tracks.length;
-    const nextTrack = tracks[nextIndex] ?? activeAmbientTrack;
+    const nextIndex = (syncedIndex + delta + tracks.length) % tracks.length;
+    const nextTrack = tracks[nextIndex] ?? syncedTrack;
     setRoomPlayback({
       currentTrackId: nextTrack.id,
       isPlaying: true,
@@ -513,7 +511,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const handleSelectQueueTrack = (index: number) => {
     const target = tracks[index];
     if (!target) return;
-    if (target.id === activeAmbientTrack.id && playback.isPlaying) return;
+    if (target.id === syncedTrack.id && playback.isPlaying) return;
     setRoomPlayback({
       currentTrackId: target.id,
       isPlaying: true,
@@ -525,16 +523,27 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
 
   const handleRemoveQueueTrack = (index: number) => {
     if (tracks.length <= 1) return;
+    const now = serverNow();
+    const synced = resolveSyncedPlayback(tracks, playback, now);
     const removed = tracks[index];
     const nextTracks = tracks.filter((_, i) => i !== index);
     setRoomTracks(nextTracks);
-    if (removed && removed.id === activeAmbientTrack.id) {
+    if (removed && removed.id === synced.track.id) {
       const nextTrack = nextTracks[index % nextTracks.length] ?? nextTracks[0];
       setRoomPlayback({
         currentTrackId: nextTrack.id,
         isPlaying: playback.isPlaying,
-        startedAt: playback.isPlaying ? serverNow() : null,
+        startedAt: playback.isPlaying ? now : null,
         pausedAtSec: 0,
+        updatedBy: actorName,
+      });
+    } else if (playback.isPlaying) {
+      // Re-anchor to the song currently playing so editing earlier crate entries never jumps playback.
+      setRoomPlayback({
+        currentTrackId: synced.track.id,
+        isPlaying: true,
+        startedAt: now - Math.round(synced.positionSec * 1000),
+        pausedAtSec: synced.positionSec,
         updatedBy: actorName,
       });
     }
@@ -545,7 +554,18 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
     if (tracks.some((t) => t.id === track.id)) return;
     const nextTracks = [...tracks, track];
     if (!fitsQueuePayloadBudget(nextTracks)) return;
+    const now = serverNow();
+    const synced = resolveSyncedPlayback(tracks, playback, now);
     setRoomTracks(nextTracks);
+    if (playback.isPlaying) {
+      setRoomPlayback({
+        currentTrackId: synced.track.id,
+        isPlaying: true,
+        startedAt: now - Math.round(synced.positionSec * 1000),
+        pausedAtSec: synced.positionSec,
+        updatedBy: actorName,
+      });
+    }
     if (missingCatalogTracks.length <= 1) {
       setAdding(false);
       addButton.current?.focus();
@@ -561,7 +581,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       const now = serverNow();
       const resumeOffset = playback.pausedAtSec || 0;
       setRoomPlayback({
-        currentTrackId: activeAmbientTrack.id,
+        currentTrackId: syncedTrack.id,
         isPlaying: true,
         startedAt: now - Math.round(resumeOffset * 1000),
         pausedAtSec: resumeOffset,
@@ -789,7 +809,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               <li key={track.id} className="menu-row">
                 <button
                   type="button"
-                  aria-current={idx === activeIndex}
+                  aria-current={idx === syncedIndex}
                   onClick={() => handleSelectQueueTrack(idx)}
                   className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[var(--pine)] aria-current:text-[var(--berry)]"
                 >
@@ -806,7 +826,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
                   />
                   <span className="min-w-0 flex-1">
                     <strong className="block leading-tight">
-                      {idx === activeIndex && playback.isPlaying ? "♪ " : ""}
+                      {idx === syncedIndex && playback.isPlaying ? "♪ " : ""}
                       {track.title}
                     </strong>
                     <span className="block truncate text-[11px] font-normal text-[var(--cocoa)]">
