@@ -7,7 +7,7 @@ import {
   useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
-  factory, feedSource, filterLanes, matchesMissingIssue, matchesSearch, pullStage, searchTokens, stages,
+  factory, feedSource, filterLanes, matchesMissingIssue, matchesSearch, pullLabel, pullStage, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
 import "./board.css";
@@ -33,21 +33,21 @@ const descriptions: Record<Stage, string> = {
   Blocked: "Waiting on dependencies",
   Queued: "Ready for an agent",
   Building: "Work underway or in draft",
-  "In CI": "Checks queued or running",
+  "Open PR": "Open the pull request for the latest checks",
+  "Checks pending": "Checks queued or running",
   "Needs Fix": "Failed checks or merge conflicts",
-  "Checks unknown": "Missing or outdated results",
   "Ready / In Review": "Checks passed · awaiting review or merge",
   Shipped: "Merged pull requests",
 };
 
-function Card({ item, dependencies, linkedPulls, sampleIssues }: {
+function Card({ item, dependencies, linkedPulls, feed }: {
   item: Change | RoadmapItem;
   dependencies: ReturnType<typeof factory>["dependencies"];
   linkedPulls: ReturnType<typeof factory>["linkedPulls"];
-  sampleIssues: boolean;
+  feed: Feed;
 }) {
   const issue = "area" in item;
-  const sample = issue && sampleIssues;
+  const sample = issue && feed.sampleIssues;
   const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
   const linkedIssues = !issue ? (item.linkedIssues ?? []) : [];
   const heading = (
@@ -64,11 +64,15 @@ function Card({ item, dependencies, linkedPulls, sampleIssues }: {
       {sample ? <div>{heading}</div> : (
         <a href={item.url} target="_blank" rel="noopener noreferrer">{heading}</a>
       )}
+      {issue && !sample && item.state === "open" && !prs.length && (
+        <p className="menu-note mt-2">{feed.samplePulls ? "Live PRs unavailable" : "No linked PR in this feed"}</p>
+      )}
       {issue && (!!item.dependsOn.length || !!prs.length) && (
         <div className="mt-2 flex flex-wrap gap-1">
           {prs.map(pr => (
-            <a key={pr.number} data-link="pr" href={pr.url} target="_blank" rel="noopener noreferrer">
-              PR #{pr.number} · {pr.merged ? "Shipped" : pullStage(pr)} ↗
+            <a key={pr.number} data-link="status" data-stage={pr.merged ? "Shipped" : pullStage(pr)}
+              href={pr.url} target="_blank" rel="noopener noreferrer">
+              PR #{pr.number} · {pullLabel(pr)} ↗
             </a>
           ))}
           {item.dependsOn.map(id => {
@@ -81,8 +85,11 @@ function Card({ item, dependencies, linkedPulls, sampleIssues }: {
           })}
         </div>
       )}
-      {!issue && !!linkedIssues.length && (
+      {!issue && (!item.merged || !!linkedIssues.length) && (
         <div className="mt-2 flex flex-wrap gap-1">
+          {!item.merged && <a data-link="status" href={item.url + "/checks"} target="_blank" rel="noopener noreferrer">
+            {pullLabel(item)} ↗
+          </a>}
           {linkedIssues.map(id => (
             <a key={id} data-link="issue" href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">
               #{id} ↗
@@ -146,7 +153,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [query]);
   function ticket(item: Change | RoadmapItem) {
-    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} sampleIssues={feed.sampleIssues} />;
+    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} />;
   }
   return (
     <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
@@ -306,8 +313,8 @@ function display(feed: Feed, tab: typeof selected, page: number) {
     c.font = "bold 30px sans-serif";
     stages.forEach((stage, index) => {
       const column = (width - 110) / stages.length;
-      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#b1d6ff", "#ffae9a", "#ffda83", "#c6acff", "#79ffe5"][index];
-      const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks unknown" ? "Unknown" : stage;
+      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5"][index];
+      const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
       c.fillText(lanes[stage].length + " " + label, 58 + index * column, 189, column - 12);
     });
     if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);

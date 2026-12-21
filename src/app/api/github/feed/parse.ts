@@ -113,25 +113,29 @@ export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: u
     !rows.some(other => record(other) && other.number !== row.number &&
       record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
       other.head.ref === ref && other.head.sha === sha);
-  const run: unknown = record(runs) && Array.isArray(runs.workflow_runs) && runs.workflow_runs.find((r: unknown) => {
+  if (!record(runs) || !Array.isArray(runs.workflow_runs)) return { conflicts, checks: "unknown" };
+  const run: unknown = runs.workflow_runs.find((r: unknown) => {
     if (!record(r) || r.head_sha !== sha || !Array.isArray(r.pull_requests)) return false;
     if (r.pull_requests.length) return r.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
     return unique && record(repo) && record(r.head_repository) && r.head_repository.id === repo.id &&
       r.head_branch === ref && typeof r.created_at === "string" && typeof row.created_at === "string" &&
       Date.parse(r.created_at) >= Date.parse(row.created_at);
   });
-  if (record(run) && typeof run.updated_at === "string") {
-    const age = Date.now() - Date.parse(run.updated_at);
-    if (age >= 0 && age < 24 * 60 * 60_000) {
-      if (run.status === "completed") {
-        // A closed sibling may be outside the pull window. Never infer green.
-        if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length &&
-            current && detail.mergeable === true) return { conflicts, checks: "passed" };
-        if (run.conclusion === "failure" || run.conclusion === "timed_out") return { conflicts, checks: "failed" };
-      } else if (["queued", "in_progress", "waiting", "pending", "requested"].includes(String(run.status))) {
-        return { conflicts, checks: "running" };
-      }
+  if (!record(run)) return { conflicts, checks: "not-found" };
+  const age = typeof run.updated_at === "string" ? Date.now() - Date.parse(run.updated_at) : NaN;
+  if (!Number.isFinite(age) || age < 0) return { conflicts, checks: "unknown" };
+  if (age >= 24 * 60 * 60_000) return { conflicts, checks: "stale" };
+  if (run.status === "completed") {
+    // A closed sibling may be outside the pull window. Never infer green.
+    if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length) {
+      return { conflicts, checks: current && detail.mergeable === true ? "passed" : "merge-unconfirmed" };
     }
+    if (run.conclusion === "failure" || run.conclusion === "timed_out") return { conflicts, checks: "failed" };
+    if (run.conclusion === "cancelled") return { conflicts, checks: "cancelled" };
+  } else if (run.status === "in_progress") {
+    return { conflicts, checks: "running" };
+  } else if (["queued", "waiting", "pending", "requested"].includes(String(run.status))) {
+    return { conflicts, checks: "pending" };
   }
   return { conflicts, checks: "unknown" };
 }

@@ -617,7 +617,7 @@ test("My Tasks uses only bookmarked live issues and retains board dependencies a
   const feed = { ...sampleFeed, sampleIssues: false, samplePulls: false, pulls: [pull] };
   const board = factory(feed, "My Tasks", [12, 19, 9, 999]);
   expect(board.activeCount).toBe(2);
-  expect(board.lanes["In CI"]).toEqual([feed.issues[0]]);
+  expect(board.lanes["Checks pending"]).toEqual([feed.issues[0]]);
   expect(board.linkedPulls.get(12)).toEqual([pull]);
   expect(board.lanes.Blocked).toEqual([feed.issues[2]]);
   expect(board.dependencies.get(15)).toBe("waiting");
