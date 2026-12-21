@@ -20,7 +20,10 @@ export function pullStage(pull: Change): typeof active[number] {
   return "Checks unknown";
 }
 
-export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" = "All") {
+export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" = "All", saved: number[] = []) {
+  const mine = tab === "My Tasks";
+  const missing = new Set(saved);
+  let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
     Intake: [], Blocked: [], Queued: [], Building: [], "In CI": [], "Needs Fix": [],
     "Checks unknown": [], "Ready / In Review": [], Shipped: [],
@@ -48,6 +51,12 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" = "All") {
   let hasHolds = false;
   const represented = new Set<number>();
   for (const issue of feed.issues) {
+    const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
+    if (bookmarked && issue.state === "open") activeCount++;
+    if (mine) {
+      if (!bookmarked) continue;
+      if (issue.state === "closed") lanes.Shipped.push(issue);
+    }
     if (issue.state === "closed" || tab === "PRs") continue;
     const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
     if (blocked) hasHolds = true;
@@ -65,11 +74,11 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" = "All") {
     else if (issue.status === "In Progress") lanes.Building.push(issue);
     else lanes.Queued.push(issue);
   }
-  if (tab !== "Roadmap") {
+  if (!mine && tab !== "Roadmap") {
     for (const pull of feed.pulls) {
       if (pull.merged) lanes.Shipped.push(pull);
       else if (pull.state === "open" && !represented.has(pull.number)) lanes[pullStage(pull)].push(pull);
     }
   }
-  return { lanes, dependencies, linkedPulls, hasHolds };
+  return { lanes, dependencies, linkedPulls, hasHolds, activeCount, missing: [...missing] };
 }

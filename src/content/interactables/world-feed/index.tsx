@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
   areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, paint, repoUrl, usePainting, useWorldFeed, useCozySfx,
-  type Change, type InteractableOverlayProps, type RoadmapItem,
+  useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import { factory, feedSource, pullStage, stages, type Feed, type Stage } from "./factory";
 import "./board.css";
@@ -92,10 +92,12 @@ function Card({ item, dependencies, linkedPulls, sampleIssues }: {
   );
 }
 
-function FeedOverlay({ onClose }: InteractableOverlayProps) {
+function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const feed = useWorldFeed();
+  const saved = useSubmittedIssues();
+  const [mine, setMine] = useState(section === "mine");
   const tab = useTab();
-  const { lanes, dependencies, linkedPulls } = factory(feed, tab);
+  const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(feed, mine ? "My Tasks" : tab, saved);
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const latest = feed.pulls[0];
@@ -108,15 +110,16 @@ function FeedOverlay({ onClose }: InteractableOverlayProps) {
     <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
       <div className="factory-tools">
         <MenuTabs label="World feed">
-          {tabs.map(name => (
-            <button key={name} aria-pressed={!focus && tab === name} onClick={() => {
-              select(name);
+          {[...tabs, "My Tasks" as const].map(name => (
+            <button key={name} aria-pressed={name === "My Tasks" ? mine : !mine && !focus && tab === name} onClick={() => {
+              setMine(name === "My Tasks");
+              if (name !== "My Tasks") select(name);
               setFocus(undefined);
               setArea(undefined);
-            }}>{name}</button>
+            }}>{name}{name === "My Tasks" && <span aria-label={activeCount + " active"}> ({activeCount})</span>}</button>
           ))}
         </MenuTabs>
-        {latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
+        {mine ? <span className="factory-latest">Saved on this browser</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
         <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
@@ -133,7 +136,22 @@ function FeedOverlay({ onClose }: InteractableOverlayProps) {
           </button>
         ))}
       </div>
-      {tab === "Roadmap" && (
+      {mine && !saved.length && (
+        <p className="menu-aside mt-4">No bookmarks yet. Send /triage &lt;idea&gt; in chat or use the Basement Idea Drop.</p>
+      )}
+      {mine && !focus && !!missing.length && (
+        <>
+          <MenuRule>Status unknown · not in the current feed</MenuRule>
+          <div className="factory-cards">
+            {missing.map(id => (
+              <article key={id} className="factory-ticket">
+                <a href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">Issue #{id} ↗</a>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+      {!mine && tab === "Roadmap" && (
         <div className="factory-areas" role="group" aria-label="Filter roadmap by area">
           {areas.filter(name => feed.issues.some(item => item.area === name)).map(name => (
             <h3 key={name}>
@@ -145,10 +163,11 @@ function FeedOverlay({ onClose }: InteractableOverlayProps) {
       <div className="factory-lanes">
         {shown.map(stage => {
           const items = lanes[stage].filter(item => !area || ("area" in item && item.area === area));
+          if (mine && !focus && !items.length) return null;
           return (
             <section key={stage} data-stage={stage} data-empty={!items.length}>
               <h3>{stage}</h3>
-              <p className="menu-note">{descriptions[stage]}</p>
+              <p className="menu-note">{mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}</p>
               <div className="factory-cards">
                 {items.length ? items.map(ticket) : <p className="menu-aside">No tasks here</p>}
               </div>
@@ -156,7 +175,7 @@ function FeedOverlay({ onClose }: InteractableOverlayProps) {
           );
         })}
       </div>
-      {tab === "Roadmap" && !focus && !!closed.length && (
+      {!mine && tab === "Roadmap" && !focus && !!closed.length && (
         <>
           <MenuRule>Completed issues</MenuRule>
           <div className="factory-cards">{closed.map(ticket)}</div>

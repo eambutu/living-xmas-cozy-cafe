@@ -20,6 +20,7 @@ function Confirmation({ result }: { result: Receipt }) {
         {draft && "Posting this draft uses your own GitHub account. "}
         {(draft || !result.queued) && "A maintainer may need to add the intake label. "}
         AI triage turns suitable ideas into roadmap tasks with clear steps for a café builder.
+        {!draft && " Check My Tasks with /factory mine in this browser."}
       </p>
       <a className="menu-action mt-4 block text-center" target="_blank" rel="noopener noreferrer"
         href={draft ? result.fallbackUrl : result.issueUrl}>

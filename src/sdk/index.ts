@@ -23,7 +23,8 @@ export {
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
-export { submitIdea, type Idea, type Receipt } from "./intake";
+export type { Idea, Receipt } from "./intake";
+export { submitIdea, useSubmittedIssues } from "./submitIdea";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";
 export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";

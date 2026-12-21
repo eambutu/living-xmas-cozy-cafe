@@ -371,7 +371,8 @@ function GuestHud(props: StyleControl) {
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const draft = triageDraft(chatInput);
-    const factory = chatInput.trim().toLowerCase() === "/factory";
+    const mine = /^\/factory\s+mine$/i.test(chatInput.trim());
+    const factory = mine || chatInput.trim().toLowerCase() === "/factory";
     if (factory || draft !== undefined) {
       const target = factory ? worldFeed : ideaIntake;
       const menuBusy = overlayOpen || (factory && !!document.querySelector('[role="dialog"]'));
@@ -382,7 +383,7 @@ function GuestHud(props: StyleControl) {
         chatField.current?.setCustomValidity("");
         return;
       }
-      setActiveInteractableSlug(target.slug, draft);
+      setActiveInteractableSlug(target.slug, mine ? "mine" : draft);
       setChatInput("");
     } else if (chatInput.trim()) {
       sendChat(chatInput);
