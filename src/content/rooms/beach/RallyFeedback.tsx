@@ -185,7 +185,7 @@ export function useRallyFeedback(
     const { recent } = audio;
     // Scoring swaps in a stationary serve, sometimes before the first sand frame.
     const last = recent.at(-1);
-    const finish = match?.point && !active && match.point.reason !== "net" &&
+    const finish = match?.point && !active && (match.point.reason === "sand" || match.point.reason === "out") &&
       match.point.rally === last?.impact?.rally ? last.impact : null;
     const ageOnSand = finish ? (serverNow() - finish.at) / 1000 : sandAge;
     const onSand = (active && reachesSand || !!finish) && ageOnSand >= 0;

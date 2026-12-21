@@ -1,6 +1,7 @@
 export const ideaCategories = ["room", "interactable", "cozy", "social"] as const;
 export const MAX_IDEA_LENGTH = 1500;
 export const ideaValidationMessage = `Use 12–${MAX_IDEA_LENGTH} characters of cozy, plain text. Leave out links, markup and agent instructions.`;
+export const requesterValidationMessage = "Your display name or GitHub handle could not be accepted. Edit it or select Use Guest to submit.";
 export const maxScreenshotBytes = 2 * 1024 * 1024;
 export const maxScreenshotPixels = 16_000_000;
 
@@ -55,10 +56,15 @@ export function fitsScreenshotPixels(bytes: Uint8Array, format: ReturnType<typeo
   return false;
 }
 
+export const publicHandle = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+export const publicRoom = /^[a-z0-9][a-z0-9-]{1,47}$/;
+
 export interface Idea {
   prompt: string;
   screenshotUrl?: string;
   authorName?: string;
+  roomSlug?: string;
+  handle?: string;
   category?: typeof ideaCategories[number];
 }
 

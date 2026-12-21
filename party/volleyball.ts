@@ -26,6 +26,7 @@ export const SPIKE_WINDUP_MS = 220;
 export const SPIKE_WINDUP_MAX_MS = 650;
 export const SERVER_SPIKE_POS_TOLERANCE = 0.35;
 export const SERVER_SPIKE_TIMING_TOLERANCE_MS = 40;
+export const MAX_SIDE_TOUCHES = 3;
 const SPIKE_HOP_MS = 800;
 const SPIKE_COOLDOWN_MS = 500;
 const IDLE_MS = 60_000;
@@ -40,6 +41,7 @@ const plushies = new Map([
 export const plushieName = (id: string) => plushies.get(id);
 
 export type VolleyHit = "bump" | "set" | "spike" | "block";
+export type PointReason = "net" | "out" | "sand" | "4 touches";
 
 export interface VolleyBall {
   origin: Vec3;
@@ -50,12 +52,12 @@ export interface VolleyBall {
   rally: number;
   /** Destination, not the team that struck the ball. */
   lastSide: Side;
-  /** Touches taken on the current side since crossing the net (0–2; blocks do not increment). */
+  /** Touches taken on the current side since crossing the net (0–3; blocks do not increment). */
   sideTouches?: number;
   hit?: VolleyHit;
 }
 
-export type MatchCallKind = "in" | "line-in" | "out" | "antenna" | "net" | "under-net";
+export type MatchCallKind = "in" | "line-in" | "out" | "antenna" | "net" | "under-net" | "4-touches";
 
 export interface MatchCall {
   kind: MatchCallKind;
@@ -78,7 +80,7 @@ export interface BeachMatch {
   rotation: Record<Side, number>;
   serving: Side;
   ball: (VolleyBall & { hitterId?: string }) | null;
-  point: { side: Side; reason: "net" | "out" | "sand"; rally: number } | null;
+  point: { side: Side; reason: PointReason; rally: number } | null;
   call?: MatchCall | null;
   longest: number;
   winner: Side | null;
@@ -483,8 +485,11 @@ export function courtAction(
   const [bx, by, bz] = positionAt(ball, elapsed);
   const sameSide = (x < NET_X) === (standing === "west");
   if ((bx < NET_X) !== (standing === "west") ||
-      (sameSide && (!ball.rally || (ball.sideTouches ?? 0) >= 2)) ||
+      (sameSide && !ball.rally) ||
       Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
+  if ((ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) {
+    return awardPoint(match, other(standing), "4 touches", "4-touches", [bx, by, bz], ball.rally, now);
+  }
   const nextTouches = sameSide ? (ball.sideTouches ?? 0) + 1 : 0;
   const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1, nextTouches);
   // A guest record ends at the last human touch, not a later bear-only exchange.
@@ -501,6 +506,7 @@ export function plushieTurn(match: BeachMatch) {
   const id = ball.rally ? match.teams[ball.lastSide][slot] : serverId(match);
   if (!plushieName(id)) return null;
   if (!ball.rally) return { id, position: ball.origin, at: match.deadline - IDLE_MS + 1800 };
+  if ((ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) return null;
   if (contact(ball).reason !== "sand") return null;
   const delay = Math.round(ball.flightDuration * 1000 * 0.86);
   return { id, position: positionAt(ball, delay / 1000), at: ball.launchedAt + delay };
@@ -524,11 +530,9 @@ export function plushieShot(match: BeachMatch, now: number) {
   return { at, next };
 }
 
-export function finishPlay(match: BeachMatch, now: number): BeachMatch | null {
-  if (now < match.deadline) return match;
-  if (match.winner) return start(match.size, match.teams, other(match.winner), now);
-  if (!match.ball?.rally) return null;
-  const { side, reason, callKind, at } = contact(match.ball);
+function awardPoint(
+  match: BeachMatch, side: Side, reason: PointReason, callKind: MatchCallKind, at: Vec3, rally: number, now: number,
+): BeachMatch {
   const score = { ...match.score, [side]: match.score[side] + 1 };
   const won = score[side] >= 7 && score[side] - score[other(side)] >= 2;
   const rotation = { ...match.rotation };
@@ -537,11 +541,18 @@ export function finishPlay(match: BeachMatch, now: number): BeachMatch | null {
   if (sideOut) {
     rotation[side] = (rotation[side] + 1) % match.size;
   }
-  const rally = match.ball.rally;
   return {
     ...match, score, rotation, serving: side, ball: serve(side, rotation[side], match.size),
     point: { side, reason, rally },
     call: { kind: callKind, side, sideOut, rally, at },
     winner: won ? side : null, deadline: now + (won ? 6000 : IDLE_MS),
   };
+}
+
+export function finishPlay(match: BeachMatch, now: number): BeachMatch | null {
+  if (now < match.deadline) return match;
+  if (match.winner) return start(match.size, match.teams, other(match.winner), now);
+  if (!match.ball?.rally) return null;
+  const { side, reason, callKind, at } = contact(match.ball);
+  return awardPoint(match, side, reason, callKind, at, match.ball.rally, now);
 }

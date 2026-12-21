@@ -3,11 +3,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
   bumpFlight, contact, courtAction, finishPlay, flightDurationFor, isLineCall, isNetTapeGraze,
-  leaveCourt, netImpact, nextServerId, plushieShot, plushieTurn, returnAnchor, serverId,
+  leaveCourt, MAX_SIDE_TOUCHES, netImpact, nextServerId, plushieShot, plushieTurn, returnAnchor, serverId,
   type BeachMatch, type Side,
 } from "../party/volleyball";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
-import { INITIAL_BALL } from "../src/content/rooms/beach/ball";
+import { INITIAL_BALL, launchBall } from "../src/content/rooms/beach/ball";
+import { shouldBumpSameSide } from "../src/content/rooms/beach/aim";
+import { Vector3 } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { clickPoint, connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
@@ -158,23 +160,51 @@ test("shared flight scales with distance; match calls distinguish line-in, out, 
   expect(rotatedWest.ball?.origin[2]).toBeGreaterThan(0);
 });
 
-test("2v2 match supports 3-hit same-side passes and net blocks that preserve the 3-hit count", () => {
+test("matches cap touches per side at three: a fourth touch loses the rally while blocks do not count", () => {
   const match = join(join(join(join(null, "west", "W1", 2), "west", "W2", 2), "east", "E1", 2), "east", "E2", 2);
   // Serve cannot stay on the server's own side.
   expect(courtAction(match, guest("W1", "west"), { action: "bump", deadline: match.deadline, x: -0.5, z: 0 }, 2000)).toBe(match);
   const served = hit(match, "W1", 4, 0, 2000);
   expect(served.ball?.sideTouches).toBe(0);
 
-  // Receiving team: 1st and 2nd contacts can stay on East near the net; 3rd same-side pass is rejected.
+  // Receiving team: 1st, 2nd, and 3rd same-side contacts increment sideTouches up to MAX_SIDE_TOUCHES (3).
   const first = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.5, z: 0.5 }, 3200)!;
   expect(first.ball?.lastSide).toBe("east");
   expect(first.ball?.sideTouches).toBe(1);
   const second = courtAction(first, { id: "E2", position: [2.5, 0, 0.5] }, { action: "bump", deadline: first.deadline, x: 2.2, z: 0 }, 4400)!;
   expect(second.ball?.lastSide).toBe("east");
   expect(second.ball?.sideTouches).toBe(2);
-  expect(courtAction(second, { id: "E1", position: [2.2, 0, 0] }, { action: "bump", deadline: second.deadline, x: 2.4, z: 0 }, 5400)).toBe(second);
+  const thirdSameSide = courtAction(second, { id: "E1", position: [2.2, 0, 0] }, { action: "bump", deadline: second.deadline, x: 2.4, z: 0 }, 5400)!;
+  expect(thirdSameSide.ball?.lastSide).toBe("east");
+  expect(thirdSameSide.ball?.sideTouches).toBe(MAX_SIDE_TOUCHES);
+  expect(thirdSameSide.point).toBeNull();
 
-  // 3rd contact crosses over the net and resets sideTouches to 0.
+  // Out-of-reach or non-team players cannot trigger a 4th-touch fault.
+  expect(courtAction(thirdSameSide, { id: "E2", position: [6.4, 0, 3] }, { action: "bump", deadline: thirdSameSide.deadline, x: -2, z: 0 }, 6400)).toBe(thirdSameSide);
+  expect(courtAction(thirdSameSide, { id: "spectator", position: [2.4, 0, 0] }, { action: "bump", deadline: thirdSameSide.deadline, x: -2, z: 0 }, 6400)).toBe(thirdSameSide);
+
+  // A 4th touch loses the rally immediately, whether aimed across the net or same-side.
+  for (const targetX of [-2, 2.5]) {
+    const fault = courtAction(thirdSameSide, { id: "E2", position: [2.4, 0, 0] }, { action: "bump", deadline: thirdSameSide.deadline, x: targetX, z: 0 }, 6400)!;
+    expect(fault.point).toEqual({ side: "west", reason: "4 touches", rally: 4 });
+    expect(fault.score).toEqual({ west: 1, east: 0 });
+    expect(fault.serving).toBe("west");
+    expect(fault.ball?.rally).toBe(0);
+  }
+
+  // A 4th touch on match point awards the win immediately.
+  const matchPoint: BeachMatch = { ...thirdSameSide, score: { west: 6, east: 0 } };
+  const wonByFault = courtAction(matchPoint, { id: "E2", position: [2.4, 0, 0] }, { action: "bump", deadline: matchPoint.deadline, x: -2, z: 0 }, 6400)!;
+  expect(wonByFault.winner).toBe("west");
+  expect(wonByFault.score).toEqual({ west: 7, east: 0 });
+  expect(wonByFault.point?.reason).toBe("4 touches");
+
+  // A plushie teammate covers a 3rd touch (sideTouches 2) but does not jog in to commit a 4th-touch fault.
+  const bearTeams = { ...thirdSameSide.teams, east: ["bear:east:1", "E1"] };
+  expect(plushieTurn({ ...second, teams: bearTeams })?.id).toBe("bear:east:1");
+  expect(plushieTurn({ ...thirdSameSide, teams: bearTeams })).toBeNull();
+
+  // 3rd contact crossing over the net is legal and resets sideTouches to 0.
   const over = courtAction(second, { id: "E1", position: [2.2, 0, 0] }, { action: "bump", deadline: second.deadline, x: -2, z: 0 }, 5400)!;
   expect(over.ball?.lastSide).toBe("west");
   expect(over.ball?.sideTouches).toBe(0);
@@ -186,13 +216,36 @@ test("2v2 match supports 3-hit same-side passes and net blocks that preserve the
   expect(blocked.ball?.lastSide).toBe("east");
   expect(blocked.ball?.sideTouches).toBe(0);
 
-  // A soft block staying on the blocker's own side does not burn their 3-hit count.
+  // A soft block staying on the blocker's own side does not count toward their 3-touch cap.
   const soft = courtAction(over, { id: "W2", position: [0.4, 0, 0] }, { action: "block", deadline: over.deadline, x: -0.5, z: 0.2 }, 5400 + crossMs)!;
   expect(soft.ball?.hit).toBe("block");
   expect(soft.ball?.lastSide).toBe("west");
   expect(soft.ball?.sideTouches).toBe(0);
-  const afterSoft = courtAction(soft, { id: "W1", position: [-0.5, 0, 0.2] }, { action: "bump", deadline: soft.deadline, x: -0.4, z: 0 }, 5400 + crossMs + 900)!;
-  expect(afterSoft.ball?.sideTouches).toBe(1);
+  const w1 = courtAction(soft, { id: "W1", position: [-0.5, 0, 0.2] }, { action: "bump", deadline: soft.deadline, x: -0.4, z: 0 }, 5400 + crossMs + 900)!;
+  expect(w1.ball?.sideTouches).toBe(1);
+  const w2 = courtAction(w1, { id: "W2", position: [-0.4, 0, 0] }, { action: "bump", deadline: w1.deadline, x: -0.6, z: 0 }, 5400 + crossMs + 1900)!;
+  expect(w2.ball?.sideTouches).toBe(2);
+  const w3 = courtAction(w2, { id: "W1", position: [-0.6, 0, 0] }, { action: "bump", deadline: w2.deadline, x: -0.5, z: 0 }, 5400 + crossMs + 2900)!;
+  expect(w3.ball?.sideTouches).toBe(3);
+  expect(w3.point).toBeNull();
+  const w4 = courtAction(w3, { id: "W2", position: [-0.5, 0, 0] }, { action: "bump", deadline: w3.deadline, x: 4, z: 0 }, 5400 + crossMs + 3900)!;
+  expect(w4.point).toEqual({ side: "east", reason: "4 touches", rally: 8 });
+  expect(w4.serving).toBe("east");
+});
+
+test("free play is unaffected by the three-touch cap", () => {
+  let ball = { ...INITIAL_BALL, origin: [-2, 1, 0] as [number, number, number], target: [-2, 0.24, 0] as [number, number, number], launchedAt: 1000, rally: 1 };
+  let now = 1500;
+  for (let touch = 1; touch <= 5; touch++) {
+    expect(shouldBumpSameSide({ ball: { ...ball, sideTouches: touch }, settled: false, now, inMatch: false })).toBe(true);
+    const next = launchBall("bump", ball, new Vector3(-2, 1, 0), [-2, 0, 0], false, now, now - 1000, {
+      target: [-1.5, 0], dive: false, bot: false,
+    });
+    expect(next).not.toBeNull();
+    ball = next!;
+    expect(ball.rally).toBe(touch + 1);
+    now += 600;
+  }
 });
 
 test("deuce requires a two-point lead, then resets for a rematch with the other team serving", () => {
@@ -318,6 +371,47 @@ async function visit(page: Page, port: number, east = false, z = 0) {
   await page.waitForFunction(() => !!window.cafeCamera);
   return page.getByRole("region", { name: "Beach volleyball" });
 }
+
+test("server authoritatively awards a point on a fourth same-side touch over WebSocket", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const west = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+  const east = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+  let latest: BeachMatch | null = null;
+  west.addEventListener("message", event => {
+    const frame = JSON.parse(event.data);
+    if (frame.type === "ns_state_updated" && frame.key === "match") latest = frame.value;
+  });
+  const emit = (sock: WebSocket, payload: unknown) =>
+    sock.send(JSON.stringify({ type: "ns_event", namespace: "beach", event: "court", payload }));
+  try {
+    await Promise.all([once(west, "open"), once(east, "open")]);
+    west.send(JSON.stringify({ type: "join", name: "Pip", position: [-2, 0, 0] }));
+    east.send(JSON.stringify({ type: "join", name: "Jun", position: [3, 0, 0] }));
+    emit(west, { action: "join", size: 1, side: "west" });
+    emit(east, { action: "join", size: 1, side: "east" });
+    await expect.poll(() => latest?.ball?.rally).toBe(0);
+    // West serves onto East's side.
+    emit(west, { action: "bump", deadline: latest!.deadline, x: 3, z: 0 });
+    await expect.poll(() => latest?.ball?.rally).toBe(1);
+    // Wait until the ball crosses NET_X onto East's side.
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    for (const expectedTouches of [1, 2, 3]) {
+      emit(east, { action: "bump", deadline: latest!.deadline, x: 3, z: 0 });
+      await expect.poll(() => latest?.ball?.sideTouches).toBe(expectedTouches);
+    }
+    // 4th touch on East loses the rally even when aimed across the net.
+    emit(east, { action: "bump", deadline: latest!.deadline, x: -2, z: 0 });
+    await expect.poll(() => latest?.point).toEqual({ side: "west", reason: "4 touches", rally: 4 });
+    expect(latest!.score).toEqual({ west: 1, east: 0 });
+  } finally {
+    west.close();
+    east.close();
+    await worker.stop();
+  }
+});
 
 test("a late free-play bump is not relayed once a scored match starts", async () => {
   const worker = await unstable_dev("party/room.ts", {

@@ -39,6 +39,10 @@ export function useSubmittedIssues() {
   return issueNumbers(useSyncExternalStore(subscribe, readBookmarks, () => null));
 }
 
+export function getSubmittedIssues() {
+  return issueNumbers(readBookmarks());
+}
+
 async function bookmark(number: number) {
   if (!Number.isSafeInteger(number) || number <= 0) return;
   function save() {
