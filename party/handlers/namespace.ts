@@ -313,6 +313,83 @@ export function createNamespaceHandler(): NamespaceHandler {
   });
 
   registerNamespaceStateHook({
+    namespace: "record-player",
+    beforePersist(ctx, _sender, msg) {
+      if (msg.key !== "playback") return { allow: true };
+      const raw = msg.value;
+      if (!raw || typeof raw !== "object") return { allow: false };
+      const candidate = raw as Record<string, unknown>;
+      const currentTrackId =
+        typeof candidate.currentTrackId === "string" &&
+        candidate.currentTrackId.trim().length > 0 &&
+        candidate.currentTrackId.trim().length <= 64
+          ? candidate.currentTrackId.trim()
+          : null;
+      if (!currentTrackId || typeof candidate.isPlaying !== "boolean") {
+        return { allow: false };
+      }
+
+      const serverTime = Date.now();
+      const prev = ctx.roomState.get("record-player")?.playback as
+        | { currentTrackId?: unknown; isPlaying?: unknown; startedAt?: unknown; pausedAtSec?: unknown }
+        | undefined;
+      const requestedOffset =
+        typeof candidate.pausedAtSec === "number" &&
+        Number.isFinite(candidate.pausedAtSec) &&
+        candidate.pausedAtSec >= 0
+          ? Math.min(candidate.pausedAtSec, 86400)
+          : null;
+      const updatedBy =
+        typeof candidate.updatedBy === "string"
+          ? candidate.updatedBy.slice(0, 32)
+          : null;
+
+      if (candidate.isPlaying) {
+        const samePausedTrack =
+          prev &&
+          prev.isPlaying === false &&
+          prev.currentTrackId === currentTrackId &&
+          typeof prev.pausedAtSec === "number" &&
+          Number.isFinite(prev.pausedAtSec) &&
+          prev.pausedAtSec >= 0;
+        const resumeOffset =
+          requestedOffset ?? (samePausedTrack ? Math.min(prev.pausedAtSec as number, 86400) : 0);
+        return {
+          allow: true,
+          value: {
+            currentTrackId,
+            isPlaying: true,
+            startedAt: serverTime - Math.round(resumeOffset * 1000),
+            pausedAtSec: 0,
+            updatedBy,
+          },
+          serverTime,
+        };
+      }
+
+      const elapsedFromPrev =
+        prev &&
+        prev.isPlaying === true &&
+        prev.currentTrackId === currentTrackId &&
+        typeof prev.startedAt === "number" &&
+        Number.isFinite(prev.startedAt)
+          ? Math.max(0, (serverTime - prev.startedAt) / 1000)
+          : 0;
+      return {
+        allow: true,
+        value: {
+          currentTrackId,
+          isPlaying: false,
+          startedAt: null,
+          pausedAtSec: requestedOffset ?? Math.min(elapsedFromPrev, 86400),
+          updatedBy,
+        },
+        serverTime,
+      };
+    },
+  });
+
+  registerNamespaceStateHook({
     namespace: "arcade-disco",
     beforePersist(ctx, _sender, msg) {
       const pick = msg.value;

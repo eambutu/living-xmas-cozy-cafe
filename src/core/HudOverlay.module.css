@@ -80,13 +80,11 @@
 /* A short phone cannot stack messages, emotes and both rows at once.
    Give the picker the space used by the movement and action controls. */
 @media (width < 40rem) and (height < 26rem) {
-  .controls:has(:global(#emote-bar)) > :not(.chat),
-  [data-youtube-player] + .hudViewport .controls:has([aria-label="Choose a sticker"]) > :not(.chat) {
+  .controls:has(:global(#emote-bar)) > :not(.chat) {
     display: none;
   }
 
-  .controls:has(:global(#emote-bar)) .chat,
-  [data-youtube-player] + .hudViewport .controls:has([aria-label="Choose a sticker"]) .chat {
+  .controls:has(:global(#emote-bar)) .chat {
     --chat-gap: 8px;
   }
 }
@@ -96,25 +94,4 @@
   min-height: 0;
   min-width: 0;
   flex: 1;
-}
-
-/* Keep space for the sheet between the HUD bars on short, stacked screens. */
-[data-youtube-player] + .hudViewport {
-  overflow: auto;
-}
-
-[data-youtube-player] + .hudViewport > div:has(:global(.menu-sheet)) {
-  min-height: 280px;
-}
-
-/* Under the 200px video, cap the sticker picker and let the HUD scroll
-   just enough to show it between the top bar and chat. */
-@media (width < 64rem) and (not ((width >= 480px) and (height <= 500px))) {
-  [data-youtube-player] + .hudViewport [aria-label="Choose a sticker"] {
-    max-height: max(100px, min(55dvh, calc(100dvh - 345px)));
-  }
-
-  [data-youtube-player] + .hudViewport > div:has([aria-label="Choose a sticker"]) {
-    min-height: 230px;
-  }
 }

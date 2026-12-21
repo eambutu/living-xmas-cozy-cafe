@@ -24,8 +24,8 @@ export { DISCO_COOLDOWN_MS, DISCO_LEAD_MS } from "../../party/protocol";
 export { DancingPlush } from "@/core/avatars/DancingPlush";
 export { DiscoListeningControls, useDiscoSong } from "./vinyl/player";
 export {
-  MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
-  pickPaletteForIndex, type QueueTrack,
+  AMBIENT_CATALOG, MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget,
+  pickPaletteForIndex, resolveSyncedPlayback, resolveTrackAudioUrl, type QueueTrack,
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";

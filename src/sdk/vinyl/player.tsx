@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useRoomLiveState } from "../useRoomLiveState";
 import { useWorldContext } from "@/core/WorldContext";
 import { MenuAction } from "../Menu";
@@ -9,34 +17,69 @@ import { CozyVinylAudioEngine, getTrackById, type TrackId } from "./audio";
 import {
   INITIAL_PLAYBACK_STATE,
   INITIAL_QUEUE_TRACKS,
-  buildYouTubeEmbedUrl,
   resolveCurrentTrack,
+  resolveSyncedPlayback,
+  resolveTrackAudioUrl,
   sanitizePlaybackState,
   sanitizeQueueTracks,
+  type QueueTrack,
 } from "./playlist";
+
+const SYNC_DRIFT_TOLERANCE_SEC = 1.5;
+const RETRY_DELAY_MS = 600;
+const MAX_TRACK_RETRIES = 1;
 
 export interface ListeningPrefs {
   muted: boolean;
-  source: "youtube" | "music-box";
+  source: "ambient" | "music-box";
   musicBoxTrackId: TrackId;
 }
 
+export type AmbientAudioStatus =
+  | "idle"
+  | "playing"
+  | "retrying"
+  | "unavailable"
+  | "awaiting-gesture";
+
 export function useTurntable() {
-  const [rawTracks, setRoomTracks] = useRoomLiveState("record-player", "queue", INITIAL_QUEUE_TRACKS);
-  const [rawPlayback, setRoomPlayback] = useRoomLiveState("record-player", "playback", INITIAL_PLAYBACK_STATE);
+  const [rawTracks, setRoomTracks] = useRoomLiveState(
+    "record-player",
+    "queue",
+    INITIAL_QUEUE_TRACKS,
+  );
+  const [rawPlayback, setRoomPlayback] = useRoomLiveState(
+    "record-player",
+    "playback",
+    INITIAL_PLAYBACK_STATE,
+  );
   const tracks = sanitizeQueueTracks(rawTracks);
   const playback = sanitizePlaybackState(rawPlayback, tracks);
-  const { track: currentTrack, index: currentIndex } = resolveCurrentTrack(tracks, playback.currentTrackId);
+  const { track: currentTrack, index: currentIndex } = resolveCurrentTrack(
+    tracks,
+    playback.currentTrackId,
+  );
 
-  return { tracks, playback, currentTrack, currentIndex, setRoomTracks, setRoomPlayback };
+  return {
+    tracks,
+    playback,
+    currentTrack,
+    currentIndex,
+    setRoomTracks,
+    setRoomPlayback,
+  };
 }
-
-export type YouTubeStop = "failed" | "dismissed";
 
 interface VinylState extends ReturnType<typeof useTurntable>, ListeningPrefs {
   disco: DiscoSong | null;
-  youtubeStop: YouTubeStop | null;
-  stopYouTube: (reason: YouTubeStop) => void;
+  syncedTrack: QueueTrack;
+  syncedIndex: number;
+  audioStatus: AmbientAudioStatus;
+  setAudioStatus: (status: AmbientAudioStatus) => void;
+  activeAmbientTrack: QueueTrack;
+  setActiveAmbientTrackId: (trackId: string | null) => void;
+  retryToken: number;
+  retryAudio: () => void;
   enabled: boolean;
   listening: boolean;
   soundMuted: boolean;
@@ -58,9 +101,14 @@ export function DiscoListeningControls() {
     <>
       <div className="menu-row">
         <span className="menu-note flex-1">
-          {soundMuted ? "Turn on Cafe sound in Your character to listen." : "Only changes what you hear."}
+          {soundMuted
+            ? "Turn on Cafe sound in Your character to listen."
+            : "Only changes what you hear."}
         </span>
-        <MenuAction disabled={soundMuted} onClick={() => updatePrefs({ muted: listening })}>
+        <MenuAction
+          disabled={soundMuted}
+          onClick={() => updatePrefs({ muted: listening })}
+        >
           {listening ? "Mute" : "Listen"}
         </MenuAction>
       </div>
@@ -73,7 +121,8 @@ export function useVinyl() {
   const state = useContext(VinylContext);
   if (!state) throw new Error("Missing vinyl player");
   const activeMusicBoxTrack = getTrackById(state.musicBoxTrackId);
-  const record = state.source === "music-box" ? activeMusicBoxTrack : state.currentTrack;
+  const record =
+    state.source === "music-box" ? activeMusicBoxTrack : state.activeAmbientTrack;
   return { ...state, activeMusicBoxTrack, record };
 }
 
@@ -90,109 +139,418 @@ export function MusicVolumeSlider() {
         min={0}
         max={100}
         value={percent}
-        onChange={event => changeMusicVolume(event.currentTarget.valueAsNumber / 100)}
+        onChange={(event) =>
+          changeMusicVolume(event.currentTarget.valueAsNumber / 100)
+        }
         style={{ backgroundSize: `${percent}% 6px, 100% 6px` }}
       />
-      <span className="w-10 text-right font-mono text-[13px] font-semibold text-[var(--pine)]">{percent}%</span>
+      <span className="w-10 text-right font-mono text-[13px] font-semibold text-[var(--pine)]">
+        {percent}%
+      </span>
     </label>
   );
 }
 
-function YouTubeFrame({ url, title }: { url: string; title: string }) {
-  const { musicVolume, changeMusicVolume, stopYouTube } = useVinyl();
-  const percent = Math.round(musicVolume * 100);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const playerLevel = useRef<number | null>(null);
-  const [ready, setReady] = useState(false);
-  const origin = new URL(url).origin;
+function isCrossOriginUrl(url: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return new URL(url, window.location.origin).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
 
-  const send = useCallback((message: object) => {
-    frame.current?.contentWindow?.postMessage(JSON.stringify({
-      ...message, id: 1, channel: "widget",
-    }), origin);
-  }, [origin]);
+function NativeAmbientAudio() {
+  const {
+    listening,
+    source,
+    playback,
+    tracks,
+    syncedTrack,
+    musicVolume,
+    audioStatus,
+    setAudioStatus,
+    setActiveAmbientTrackId,
+    retryToken,
+  } = useVinyl();
+  const { serverNow, connected } = useWorldContext();
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const failedIdsRef = useRef<Set<string>>(new Set());
+  const retryCountsRef = useRef<Map<string, number>>(new Map());
+  const handledFailureRef = useRef<string | null>(null);
+  const pendingSeekRef = useRef<boolean>(false);
+  const retryTimerRef = useRef<number | null>(null);
+  const wasConnectedRef = useRef(connected);
+  const audioStatusRef = useRef(audioStatus);
+  audioStatusRef.current = audioStatus;
+  const [overrideTrackId, setOverrideTrackId] = useState<string | null>(null);
+  const [attemptNonce, setAttemptNonce] = useState(0);
 
-  useLayoutEffect(() => {
-    function onMessage(event: MessageEvent) {
-      if (event.origin !== origin || event.source !== frame.current?.contentWindow) return;
-      try {
-        const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
-        if (data?.event === "onError") stopYouTube("failed");
-        if (data?.event === "onReady" || data?.event === "initialDelivery") setReady(true);
-        // Accept changes from the focused YouTube controls, never a stale
-        // report while a cafe slider is moving.
-        if (!ready || data?.event !== "infoDelivery" || document.activeElement !== frame.current) return;
-        const level = data.info?.volume;
-        if (!Number.isInteger(level) || level < 0 || level > 100 || level === percent) return;
-        playerLevel.current = level;
-        changeMusicVolume(level / 100);
-      } catch {
-        // Ignore non-API messages from the embed.
-      }
+  const shouldPlay =
+    listening &&
+    playback.isPlaying &&
+    source === "ambient" &&
+    audioStatus !== "unavailable";
+
+  // Clear local failure/skip state whenever the room playback changes or the user retries.
+  useEffect(() => {
+    failedIdsRef.current.clear();
+    retryCountsRef.current.clear();
+    handledFailureRef.current = null;
+    pendingSeekRef.current = true;
+    setOverrideTrackId(null);
+    setActiveAmbientTrackId(null);
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
     }
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [changeMusicVolume, origin, percent, ready, stopYouTube]);
+  }, [
+    playback.currentTrackId,
+    playback.startedAt,
+    playback.isPlaying,
+    retryToken,
+    setActiveAmbientTrackId,
+  ]);
 
+  const effectiveTrack =
+    (overrideTrackId && tracks.find((t) => t.id === overrideTrackId)) ||
+    syncedTrack;
+
+  useEffect(() => {
+    setActiveAmbientTrackId(overrideTrackId);
+  }, [overrideTrackId, setActiveAmbientTrackId]);
+
+  const expectedPositionSec = useCallback(() => {
+    if (overrideTrackId && overrideTrackId !== syncedTrack.id) {
+      return 0;
+    }
+    return resolveSyncedPlayback(tracks, playback, serverNow()).positionSec;
+  }, [overrideTrackId, syncedTrack.id, tracks, playback, serverNow]);
+
+  const seekIfDrifted = useCallback(
+    (audio: HTMLAudioElement, force = false) => {
+      if (audio.readyState < 1) {
+        if (force) pendingSeekRef.current = true;
+        return;
+      }
+      const target = expectedPositionSec();
+      const duration =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : effectiveTrack.durationSec;
+      const clamped = Math.min(Math.max(0, target), Math.max(0, duration - 0.05));
+      if (
+        force ||
+        pendingSeekRef.current ||
+        Math.abs(audio.currentTime - clamped) > SYNC_DRIFT_TOLERANCE_SEC
+      ) {
+        try {
+          audio.currentTime = clamped;
+          if (Math.abs(audio.currentTime - clamped) <= SYNC_DRIFT_TOLERANCE_SEC) {
+            pendingSeekRef.current = false;
+          }
+        } catch {
+          pendingSeekRef.current = true;
+        }
+      } else {
+        pendingSeekRef.current = false;
+      }
+    },
+    [expectedPositionSec, effectiveTrack.durationSec],
+  );
+
+  const handleTrackFailure = useCallback(
+    (failedTrackId: string, failureKey: string) => {
+      if (!shouldPlay) return;
+      // Both <audio onError> and audio.play() rejection can fire for the same failed load.
+      if (handledFailureRef.current === failureKey) return;
+      handledFailureRef.current = failureKey;
+
+      const retries = retryCountsRef.current.get(failedTrackId) ?? 0;
+      if (retries < MAX_TRACK_RETRIES) {
+        retryCountsRef.current.set(failedTrackId, retries + 1);
+        setAudioStatus("retrying");
+        if (retryTimerRef.current !== null) {
+          window.clearTimeout(retryTimerRef.current);
+        }
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null;
+          setAttemptNonce((n) => n + 1);
+        }, RETRY_DELAY_MS);
+        return;
+      }
+
+      failedIdsRef.current.add(failedTrackId);
+      const currentIdx = Math.max(
+        0,
+        tracks.findIndex((t) => t.id === failedTrackId),
+      );
+      let nextPlayable: QueueTrack | null = null;
+      for (let step = 1; step < tracks.length; step++) {
+        const candidate = tracks[(currentIdx + step) % tracks.length];
+        if (candidate && !failedIdsRef.current.has(candidate.id)) {
+          nextPlayable = candidate;
+          break;
+        }
+      }
+
+      if (nextPlayable) {
+        setAudioStatus("retrying");
+        setOverrideTrackId(nextPlayable.id);
+        setAttemptNonce((n) => n + 1);
+      } else {
+        setAudioStatus("unavailable");
+      }
+    },
+    [shouldPlay, tracks, setAudioStatus],
+  );
+
+  const startPlayback = useCallback(
+    (
+      audio: HTMLAudioElement,
+      trackId: string,
+      failureKey: string,
+      forceSeek = false,
+    ) => {
+      seekIfDrifted(audio, forceSeek);
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === "function") {
+        playPromise
+          .then(() => {
+            retryCountsRef.current.delete(trackId);
+            setAudioStatus("playing");
+            seekIfDrifted(audio);
+          })
+          .catch((err: unknown) => {
+            const name =
+              err && typeof err === "object" && "name" in err
+                ? String((err as { name: unknown }).name)
+                : "";
+            if (name === "AbortError") return;
+            if (name === "NotAllowedError") {
+              setAudioStatus("awaiting-gesture");
+              return;
+            }
+            handleTrackFailure(trackId, failureKey);
+          });
+      } else {
+        setAudioStatus("playing");
+      }
+    },
+    [seekIfDrifted, setAudioStatus, handleTrackFailure],
+  );
+
+  // Sync guest-specific volume to the single native audio element.
   useLayoutEffect(() => {
-    if (ready) {
-      send({ event: "command", func: "addEventListener", args: ["onError"] });
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = Math.max(0, Math.min(1, musicVolume));
+  }, [musicVolume]);
+
+  // Load, seek, and play/pause the native audio element when state changes.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    if (!shouldPlay) {
+      audio.pause();
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      if (audioStatusRef.current !== "unavailable") {
+        setAudioStatus("idle");
+      }
       return;
     }
-    // Allow for delayed widget initialization, but stop polling a blocked embed.
-    let attempts = 0;
-    const timer = window.setInterval(() => {
-      send({ event: "listening" });
-      if (++attempts === 30) window.clearInterval(timer);
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [ready, send]);
 
-  useLayoutEffect(() => {
-    // Echoing a native drag back to YouTube can move its thumb backwards.
-    if (!ready || playerLevel.current === percent) return;
-    const previous = playerLevel.current ?? 0;
-    playerLevel.current = percent;
-    send({ event: "command", func: "setVolume", args: [percent] });
-    if (percent === 0) send({ event: "command", func: "mute", args: [] });
-    else if (percent > previous) send({ event: "command", func: "unMute", args: [] });
-  }, [ready, send, percent]);
+    const baseUrl = resolveTrackAudioUrl(effectiveTrack);
+    const failureKey = `${effectiveTrack.id}:${retryToken}:${attemptNonce}`;
+    if (!baseUrl) {
+      handleTrackFailure(effectiveTrack.id, failureKey);
+      return;
+    }
+    const retryCount = retryCountsRef.current.get(effectiveTrack.id) ?? 0;
+    const src =
+      retryCount > 0 ? `${baseUrl}?retry=${retryCount}-${attemptNonce}` : baseUrl;
 
-  // Start muted until the iframe accepts our personal volume setting.
-  const src = `${url}&enablejsapi=1&mute=1&origin=${encodeURIComponent(window.location.origin)}`;
+    const changed = audio.dataset.trackSrc !== src;
+    if (changed) {
+      pendingSeekRef.current = true;
+      audio.crossOrigin = isCrossOriginUrl(src) ? "anonymous" : null;
+      audio.dataset.trackSrc = src;
+      audio.dataset.trackId = effectiveTrack.id;
+      audio.dataset.failureKey = failureKey;
+      audio.src = src;
+      audio.load();
+    } else {
+      audio.dataset.failureKey = failureKey;
+    }
+
+    startPlayback(audio, effectiveTrack.id, failureKey, changed);
+  }, [
+    shouldPlay,
+    effectiveTrack,
+    attemptNonce,
+    retryToken,
+    playback.startedAt,
+    setAudioStatus,
+    handleTrackFailure,
+    startPlayback,
+  ]);
+
+  // Resync after a WebSocket reconnect or tab returning to the foreground.
+  useEffect(() => {
+    const reconnected = connected && !wasConnectedRef.current;
+    wasConnectedRef.current = connected;
+    const audio = audioRef.current;
+    if (reconnected && shouldPlay && audio) {
+      const synced = resolveSyncedPlayback(tracks, playback, serverNow());
+      if (
+        synced.track.id !== effectiveTrack.id &&
+        !failedIdsRef.current.has(synced.track.id)
+      ) {
+        setOverrideTrackId(null);
+      } else {
+        seekIfDrifted(audio, true);
+      }
+    }
+  }, [
+    connected,
+    shouldPlay,
+    tracks,
+    playback,
+    serverNow,
+    effectiveTrack.id,
+    seekIfDrifted,
+  ]);
+
+  useEffect(() => {
+    if (!shouldPlay) return;
+    function onVisibilityChange() {
+      const audio = audioRef.current;
+      if (document.visibilityState === "visible" && audio) {
+        seekIfDrifted(audio);
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [shouldPlay, seekIfDrifted]);
+
+  // If browser autoplay policy blocked play(), resume on the next trusted user gesture.
+  useEffect(() => {
+    if (audioStatus !== "awaiting-gesture" || !shouldPlay) return;
+    function onGesture(event: Event) {
+      if (!event.isTrusted) return;
+      const audio = audioRef.current;
+      if (audio) {
+        const key =
+          audio.dataset.failureKey ??
+          `${effectiveTrack.id}:${retryToken}:${attemptNonce}`;
+        startPlayback(audio, effectiveTrack.id, key);
+      }
+    }
+    window.addEventListener("click", onGesture);
+    window.addEventListener("keydown", onGesture);
+    window.addEventListener("touchend", onGesture);
+    return () => {
+      window.removeEventListener("click", onGesture);
+      window.removeEventListener("keydown", onGesture);
+      window.removeEventListener("touchend", onGesture);
+    };
+  }, [
+    audioStatus,
+    shouldPlay,
+    effectiveTrack.id,
+    retryToken,
+    attemptNonce,
+    startPlayback,
+  ]);
+
+  // Cleanup retry timer and pause audio on unmount.
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+      }
+      audio?.pause();
+    };
+  }, []);
+
+  const handleMediaReady = () => {
+    const audio = audioRef.current;
+    if (!audio || !shouldPlay) return;
+    seekIfDrifted(audio, pendingSeekRef.current);
+  };
+
+  const handleTimeUpdate = () => {
+    const audio = audioRef.current;
+    if (!audio || !shouldPlay || !pendingSeekRef.current) return;
+    seekIfDrifted(audio, true);
+  };
+
+  const handleEnded = () => {
+    const audio = audioRef.current;
+    if (!audio || !shouldPlay) return;
+    const key =
+      audio.dataset.failureKey ??
+      `${effectiveTrack.id}:${retryToken}:${attemptNonce}`;
+    if (tracks.length <= 1) {
+      audio.currentTime = 0;
+      startPlayback(audio, effectiveTrack.id, key, false);
+      return;
+    }
+    const currentIdx = Math.max(
+      0,
+      tracks.findIndex((t) => t.id === effectiveTrack.id),
+    );
+    const nextTrack = tracks[(currentIdx + 1) % tracks.length];
+    if (nextTrack && nextTrack.id !== syncedTrack.id) {
+      setOverrideTrackId(nextTrack.id);
+    } else {
+      setOverrideTrackId(null);
+      audio.currentTime = 0;
+      startPlayback(audio, effectiveTrack.id, key, false);
+    }
+  };
+
+  const handleError = () => {
+    const audio = audioRef.current;
+    if (!shouldPlay || !audio) return;
+    const key =
+      audio.dataset.failureKey ??
+      `${effectiveTrack.id}:${retryToken}:${attemptNonce}`;
+    handleTrackFailure(effectiveTrack.id, key);
+  };
+
   return (
-    <div
-      data-youtube-player
-      className="flex w-[min(100%,400px)] min-w-[200px] shrink-0 flex-row-reverse items-start self-center lg:w-[min(26vw,356px)] lg:flex-col lg:items-end [@media(min-width:480px)_and_(max-height:500px)]:w-[25vw] [@media(min-width:480px)_and_(max-height:500px)]:flex-col [@media(min-width:480px)_and_(max-height:500px)]:items-end"
-    >
-      {/* Sign-in challenges inside the cross-origin frame may never emit an error. */}
-      <button
-        type="button"
-        aria-label="Dismiss YouTube player"
-        title="Dismiss YouTube player"
-        onClick={() => stopYouTube("dismissed")}
-        className="pointer-events-auto grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-[#e5bd79] bg-[#fff6e4] text-[#452d21] shadow-lg hover:text-[#912f27] focus-visible:outline-[#912f27]"
-      >
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M5 5l14 14M19 5 5 19" />
-        </svg>
-      </button>
-      <iframe
-        ref={frame}
-        src={src}
-        onLoad={() => send({ event: "listening" })}
-        title={title}
-        className="pointer-events-auto h-[200px] w-full min-w-[200px] bg-black shadow-lg"
-        allow="autoplay; encrypted-media; picture-in-picture"
-        referrerPolicy="strict-origin-when-cross-origin"
-        allowFullScreen
-      />
-    </div>
+    <audio
+      ref={audioRef}
+      data-ambient-audio
+      data-track-id={effectiveTrack.id}
+      preload="auto"
+      onLoadedMetadata={handleMediaReady}
+      onLoadedData={handleMediaReady}
+      onCanPlay={handleMediaReady}
+      onPlaying={handleMediaReady}
+      onTimeUpdate={handleTimeUpdate}
+      onEnded={handleEnded}
+      onError={handleError}
+    />
   );
 }
 
 export function RecordPlayerAudio() {
-  const { listening, source, playback, activeMusicBoxTrack, musicVolume, currentTrack, disco } = useVinyl();
+  const {
+    listening,
+    source,
+    playback,
+    activeMusicBoxTrack,
+    musicVolume,
+    disco,
+  } = useVinyl();
   const { serverNow } = useWorldContext();
   const startedAt = disco?.startedAt;
   const playing = listening && playback.isPlaying;
@@ -203,13 +561,19 @@ export function RecordPlayerAudio() {
 
   useLayoutEffect(() => {
     if (!musicBox) engine.dispose();
-    else if (playing) engine.start(activeMusicBoxTrack, startedAt === undefined ? undefined :
-      () => audioBeat({ track: activeMusicBoxTrack, startedAt }, serverNow()) % activeMusicBoxTrack.loopBeats);
+    else if (playing)
+      engine.start(
+        activeMusicBoxTrack,
+        startedAt === undefined
+          ? undefined
+          : () =>
+              audioBeat({ track: activeMusicBoxTrack, startedAt }, serverNow()) %
+              activeMusicBoxTrack.loopBeats,
+      );
     else engine.stop(); // Keep the unlocked context for a remote Spin.
   }, [engine, musicBox, playing, activeMusicBoxTrack, startedAt, serverNow]);
 
   useLayoutEffect(() => () => engine.dispose(), [engine]);
 
-  const url = playing && source === "youtube" ? buildYouTubeEmbedUrl(currentTrack.videoId, true) : null;
-  return url ? <YouTubeFrame key={url} url={url} title={currentTrack.title} /> : null;
+  return source === "ambient" ? <NativeAmbientAudio /> : null;
 }
