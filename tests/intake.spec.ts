@@ -199,8 +199,11 @@ test("chat ideas stay local through cancel, screening, retry and receipts", asyn
   const validation = "Use 12–280 characters of cozy, plain text. Leave out links, markup and agent instructions.";
   const retry = "The idea tube is full. Try again in 7 min.";
   const url = repoUrl + "/issues/123";
-  await page.route("**/api/github/intake", route => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/github/intake", async route => {
     requests.push(route.request().postDataJSON());
+    if (requests.length === 4) await pending;
     switch (requests.length) {
       case 1: return route.fulfill({ status: 400, json: { error: validation } });
       case 2: return route.fulfill({ status: 429, json: { error: retry } });
@@ -257,6 +260,11 @@ test("chat ideas stay local through cancel, screening, retry and receipts", asyn
   await expect(dialog).toContainText(prompt);
   expect(requests).toHaveLength(3);
   await confirm.click();
+  await expect(button("Sending…")).toBeDisabled();
+  await button("Close").click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  release();
   await expect(dialog.getByRole("status")).toContainText("not queued");
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await page.keyboard.press("Escape");

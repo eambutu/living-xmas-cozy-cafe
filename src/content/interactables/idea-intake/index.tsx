@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   defineInteractable, MenuAction, MenuRule, MenuSheet, submitIdea, useCozySfx, useEmitRoomEvent,
   type Idea, type InteractableOverlayProps, type Receipt,
@@ -44,6 +44,16 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const validLength = prompt.length <= 280 && preview.length >= 12 && preview.length <= 280;
   const [reviewing, setReviewing] = useState(fromChat && validLength);
 
+  // Keep the receipt in reach until the bounded submit finishes.
+  useEffect(() => {
+    if (!sending) return;
+    function keepOpen(event: KeyboardEvent) {
+      if (event.key === "Escape") event.stopPropagation();
+    }
+    document.addEventListener("keydown", keepOpen);
+    return () => document.removeEventListener("keydown", keepOpen);
+  }, [sending]);
+
   async function submit() {
     if (sending || !reviewing || !validLength) return;
     setSending(true);
@@ -65,7 +75,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   }
 
   return (
-    <MenuSheet title="Prompt a Change" eyebrow="Factory idea drop" onClose={onClose}>
+    <MenuSheet title="Prompt a Change" eyebrow="Factory idea drop" onClose={() => { if (!sending) onClose(); }}>
       {result ? <Confirmation result={result} /> : (
         <>
           {reviewing ? (
