@@ -1,5 +1,6 @@
 "use client";
 
+import { hudParchment } from "./hudStyles";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -148,8 +149,9 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
-function PromptButton({ autoFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
+function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
   autoFade: boolean;
+  deferFade: boolean;
   seatId?: string | null;
   label: string;
 }) {
@@ -157,6 +159,8 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
+  }, [autoFade, seatId, label]);
+  useEffect(() => {
     const button = ref.current;
     if (!button || !autoFade) return;
     // SceneLabels hides offscreen prompts and also translates visible ones.
@@ -167,7 +171,7 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
         window.clearTimeout(timer);
         timer = undefined;
         setIdle(false);
-      } else {
+      } else if (!deferFade) {
         timer ??= window.setTimeout(() => setIdle(true), 7000);
       }
     };
@@ -178,7 +182,7 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [autoFade, seatId, label]);
+  }, [autoFade, deferFade, seatId, label]);
 
   return (
     <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined}>
@@ -190,7 +194,7 @@ function PromptButton({ autoFade, seatId, label, children, ...props }: Component
 
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
-    targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
+    roomSlug, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
@@ -215,10 +219,18 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
 
   const lastView = useMemo(() => new Matrix4(), []);
   const lastProjection = useMemo(() => new Matrix4(), []);
+  const cameraMovingRef = useRef(false);
+  const [cameraMoving, setCameraMoving] = useState(false);
   useFrame(({ camera, events }) => {
     if (paused) return;
     camera.updateMatrixWorld();
-    if (lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix)) return;
+    const unchanged = lastView.equals(camera.matrixWorld) && lastProjection.equals(camera.projectionMatrix);
+    const moving = !unchanged;
+    if (moving !== cameraMovingRef.current) {
+      cameraMovingRef.current = moving;
+      setCameraMoving(moving);
+    }
+    if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
     if (canvas.matches(":hover")) events.update?.();
@@ -306,6 +318,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
             <PromptButton
               autoFade={settled && !promoted}
+              deferFade={cameraMoving}
               seatId={selfPlayer.seatId}
               label={target.label}
               type="button"
@@ -319,9 +332,12 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
               onPointerMove={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
+                if (e.detail > 0 && roomSlug === "beach" && (id === "beach-practice" || id === "beach-volleyball")) {
+                  e.currentTarget.blur();
+                }
                 interact(target);
               }}
-              className={`${styles.prompt} pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full border border-[#ffda92] bg-[#fff6e4]/95 px-3 text-[13px] font-semibold whitespace-nowrap text-[#452d21] shadow-[0_3px_12px_#39180559] backdrop-blur-sm select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11`}
+              className={`${styles.prompt} pointer-events-auto flex min-h-9 max-w-[85vw] cursor-pointer disabled:pointer-events-none items-center gap-2 rounded-full ${hudParchment} px-3 text-[13px] font-semibold whitespace-nowrap shadow-[0_3px_12px_#39180559] backdrop-blur-sm select-none hover:bg-[#ffedc3] pointer-coarse:min-h-11`}
             >
               {shortcut && (
                 <kbd

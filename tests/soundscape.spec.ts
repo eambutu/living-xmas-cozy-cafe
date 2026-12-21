@@ -62,7 +62,7 @@ async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byF
     prompt,
     errors,
     trace: () => page.evaluate(() => window.soundTrace),
-    menu: page.getByRole("button", { name: "Menu", exact: true }),
+    profile: page.getByRole("button", { name: /change character/ }),
     toggle: page.getByRole("switch", { name: "Notification chimes" }),
     arcade: page.getByRole("navigation", { name: "Switch room" })
       .getByRole("button", { name: "Backroom Arcade" }),
@@ -91,7 +91,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   const light = () => page.evaluate(() =>
     (window.cafeScene.getObjectByName("lounge-light") as import("three").PointLight).intensity);
   await page.addInitScript((time) => { Date.now = () => time; }, now - 600_000);
-  const { trace, errors, menu, toggle, prompt } = await visit(page, (socket) => {
+  const { trace, errors, profile, toggle, prompt } = await visit(page, (socket) => {
     connection = socket;
     socket.send(JSON.stringify({
       type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {}, serverTime: now - 750, hearth,
@@ -143,9 +143,9 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
   addLog(780);
   await expect.poll(trace).toMatchObject({ loops: 1, tones: 2, bursts: 12 });
   await advance(302_000);
-  await menu.click();
+  await profile.click();
   await toggle.click();
-  await menu.click();
+  await profile.click();
   const rack = await project(page, [-12.54, 0.66, -4.68]);
   await page.getByTestId("world-canvas").locator("canvas").click({ position: rack });
   await expect.poll(() => requests).toBe(3);
@@ -166,7 +166,7 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
 test("one hearth follows distance and visibility, seats and doors release their sources", async ({ page }) => {
   // Isolate distance attenuation from the five-minute decay.
   await page.addInitScript((time) => { Date.now = () => time; }, Date.now());
-  const { trace, errors, menu, toggle, arcade } = await visit(page);
+  const { trace, errors, profile, toggle, arcade } = await visit(page);
   expect(await trace()).toMatchObject({ loops: 0, active: 0 });
   await page.keyboard.press("Shift");
   await expect.poll(trace).toMatchObject({ loops: 1, active: 1 });
@@ -186,18 +186,19 @@ test("one hearth follows distance and visibility, seats and doors release their 
   expect((await trace()).active).toBe(0);
   await hide(false);
   await expect.poll(trace).toMatchObject({ loops: 2, active: 1 });
-  await menu.click();
+  await profile.click();
   await toggle.click();
   await expect.poll(trace).toMatchObject({ active: 0 });
   await toggle.click();
   await expect.poll(trace).toMatchObject({ loops: 3, active: 1 });
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await arcade.click();
   await expect.poll(trace).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
   expect(errors).toEqual([]);
 });
 
 test("brew, serve, pickup and sip sound once, then a persisted mute silences every action", async ({ page }) => {
-  const { trace, errors, menu, toggle, arcade, openBar } = await visit(page);
+  const { trace, errors, profile, toggle, arcade, openBar } = await visit(page);
   const order = async () => {
     await openBar();
     await page.getByRole("button", { name: "Hot Cocoa" }).click();
@@ -217,7 +218,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await page.keyboard.press("f");
   await expect.poll(trace).toMatchObject({ tones: 17, bursts: 8, active: 1 });
 
-  await menu.click();
+  await profile.click();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -236,8 +237,9 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await page.getByRole("button", { name: "Cinnamon Roll" }).click();
   await pickup();
   await page.getByRole("button", { name: /^Eat Cinnamon Roll/ }).click();
-  await menu.click();
+  await profile.click();
   await expect(toggle).not.toBeChecked();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await arcade.click();
   await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
@@ -262,7 +264,7 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
 });
 
 test("my seated activities sound locally, except while scrolling or muted", async ({ page }) => {
-  const { trace, errors, menu, toggle, prompt } = await visit(page, (socket) => {
+  const { trace, errors, profile, toggle, prompt } = await visit(page, (socket) => {
     socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
     socket.onMessage((raw) => {
       const msg = JSON.parse(String(raw));
@@ -291,7 +293,7 @@ test("my seated activities sound locally, except while scrolling or muted", asyn
   const scrolling = await trace();
   await page.waitForTimeout(3600); // Beyond a typing interval plus two 300 ms ticks.
   expect((await trace()).bursts).toBe(scrolling.bursts);
-  await menu.click();
+  await profile.click();
   await toggle.click();
   await expect.poll(trace).toMatchObject({ active: 0 });
   await page.keyboard.press("Escape");
@@ -327,7 +329,7 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
     };
   });
   const levels = () => page.evaluate(() => (window as Window & { peaks: number[] }).peaks);
-  const { trace, errors, menu, toggle } = await visit(page, (connection) => {
+  const { trace, errors, profile, toggle } = await visit(page, (connection) => {
     socket = connection;
     send({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} });
     saucer();
@@ -362,7 +364,7 @@ test("remote saucers fade with distance and guest sounds share three voices, unl
   await transition(label).toHaveCount(0);
   expect(await trace()).toMatchObject({ tones: 13, bursts: 3 });
 
-  await menu.click();
+  await profile.click();
   await toggle.click();
   await transition.poll(trace).toMatchObject({ active: 0 });
   saucer();

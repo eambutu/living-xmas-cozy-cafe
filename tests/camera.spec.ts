@@ -68,6 +68,19 @@ for (const [slug, id] of [["tavern", "east-right"], ["arcade", "bistro-1"], ["ba
   });
 }
 
+for (const id of ["coral-lounger", "lagoon-lounger"]) {
+  test(`Seaside ${id} keeps the score cards and rally strip clear of the net`, async ({ page }) => {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+    await visit(page, id, "beach");
+    await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
+    const boardEdge = await project(page, [0.19, 0.75, -5]);
+    const farPost = await project(page, [0.9, 2.18, -3.5]);
+    const nearPost = await project(page, [0.9, 2.18, 3.5]);
+    expect(boardEdge.x).toBeGreaterThan(0);
+    expect(boardEdge.x).toBeLessThan(Math.min(farPost.x, nearPost.x));
+  });
+}
+
 test("a trackpad pinch and drag recenter together on empty scenery", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, "bistro-1", "arcade");

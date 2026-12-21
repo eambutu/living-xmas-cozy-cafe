@@ -4,6 +4,15 @@ import * as THREE from "three";
 // for the arc, with enough standing reach for a wave or carrying a tray.
 export const ARM_LENGTH = 0.49;
 export const LAP_REACH = 0.41;
+
+// Roll the shoulders forward with the torso and let the sleeves unfold
+// enough to reach the front keys, even at the deeper window ledge.
+export function tableReach(shoulder: THREE.Vector3, side: number, scootZ: number) {
+  const lean = THREE.MathUtils.smoothstep(scootZ, 0, 0.17);
+  shoulder.set(side * (0.3 - 0.04 * lean), 0.78 + 0.05 * lean, 0.19 * lean);
+  return THREE.MathUtils.lerp(LAP_REACH, 0.61, lean);
+}
+
 const clearanceSamples = [0.25, 0.35, 0.5, 0.65, 0.75];
 export const ARM_UPPER_RATIO = 0.48;
 export const ARM_FOREARM_RATIO = 1 - ARM_UPPER_RATIO;
@@ -168,11 +177,12 @@ export function solveArmIk(
   scratch: ArmIkScratch = createArmIkScratch(),
   sit = 0,
   margin = 0.125,
+  seatedReach = LAP_REACH,
 ): void {
   const { toHand, pole, sample } = scratch;
   toHand.subVectors(hand, shoulder);
   // Bound the actual sleeve endpoint, including during pose transitions.
-  const maxReach = THREE.MathUtils.lerp(ARM_LENGTH, LAP_REACH, THREE.MathUtils.clamp(sit, 0, 1));
+  const maxReach = THREE.MathUtils.lerp(ARM_LENGTH, seatedReach, THREE.MathUtils.clamp(sit, 0, 1));
   toHand.clampLength(0, maxReach);
   hand.addVectors(shoulder, toHand);
   pushOutsideFootKeepOut(hand, side, sit, margin);
@@ -185,8 +195,9 @@ export function solveArmIk(
 
   toHand.multiplyScalar(1 / distance);
 
-  const upperLen = ARM_LENGTH * ARM_UPPER_RATIO;
-  const forearmLen = ARM_LENGTH * ARM_FOREARM_RATIO;
+  const length = Math.max(ARM_LENGTH, seatedReach);
+  const upperLen = length * ARM_UPPER_RATIO;
+  const forearmLen = length * ARM_FOREARM_RATIO;
   const cosRaw = THREE.MathUtils.clamp(
     (upperLen * upperLen + forearmLen * forearmLen - distance * distance) / (2 * upperLen * forearmLen),
     -1,

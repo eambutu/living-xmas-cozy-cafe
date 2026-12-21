@@ -1,3 +1,4 @@
+import { hudParchment } from "./hudStyles";
 import { useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { SpatialChatEntry } from "@/sdk/types";
@@ -141,7 +142,7 @@ export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
     <>
       {active && (
         <ul id={`${kind}-options`} role="listbox" aria-label={isCommand ? "Chat commands" : "Mention a guest"}
-          className="absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl border border-[#d2ac70] bg-[#fff5e2] p-1.5 text-sm shadow-lg">
+          className={`absolute bottom-full left-0 z-10 mb-2 max-h-[32dvh] w-full overflow-y-auto rounded-2xl ${hudParchment} p-1.5 text-sm shadow-lg`}>
           {matches.map(({ id, prefix, label }, i) => (
             <li key={id} role="option" id={`${kind}-${i}`} aria-selected={i === index}
               className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 font-bold text-[#325545] aria-selected:bg-[#f4dfb6]"

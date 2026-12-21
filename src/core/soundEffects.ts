@@ -3,9 +3,11 @@ import type { EmoteId } from "../../party/protocol";
 
 export const GUEST_SOUND_RADIUS = 9;
 
-export type CozySound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
+type SimpleSound = "brass" | "coin" | "wood" | "switchOn" | "switchOff" | "console" | "hologram" | "vault";
+export type CourtSound = "bump" | "set" | "spike" | "sand" | "rally";
+export type CozySound = SimpleSound | { kind: CourtSound; pitch: number };
 type GuestSound = EmoteId | "laptop" | "journal" | "book" | "steam" | "saucer" | "slide" | "sip" | "bite" | "cupboard" | "serve";
-export type Sound = CozySound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
+export type Sound = SimpleSound | CourtSound | GuestSound | "arrival" | "chat" | "door" | "brew" | "pickup" | "plate" | "sit" | "stand"
   | "blow" | "light" | "stoke" | "tap" | "mention" | "dm";
 
 function isChime(kind?: Sound) {
@@ -197,7 +199,10 @@ export function createSoundEffects() {
     if (kind === "sip" || kind === "bite") guestUntil.set(kind, context.currentTime + 1.25);
   }
 
-  function play(kind: Sound, elapsedMs = 0, volumeScale = 1, senderId?: string) {
+  function play(sound: Sound | CozySound, elapsedMs = 0, volumeScale = 1, senderId?: string) {
+    const kind = typeof sound === "string" ? sound : sound.kind;
+    const pitch = typeof sound === "string" || !Number.isFinite(sound.pitch)
+      ? 1 : Math.min(1.3, Math.max(0.8, sound.pitch));
     if (!audible(isChime(kind)) || !context) return;
     const audio = context;
     const start = audio.currentTime;
@@ -249,6 +254,25 @@ export function createSoundEffects() {
 
     try {
       switch (kind) {
+        case "bump":
+          note(260 * pitch, 0, 0.14, 0.015, 145 * pitch);
+          rustle(870 * pitch, 0, 0.06, 0.023);
+          break;
+        case "set":
+          note(392 * pitch, 0, 0.19, 0.011, 523 * pitch);
+          note(784 * pitch, 0.04, 0.17, 0.005);
+          break;
+        case "spike":
+          rustle(1860 * pitch, 0, 0.085, 0.036, 0.003);
+          note(330 * pitch, 0, 0.13, 0.017, 94 * pitch);
+          break;
+        case "sand":
+          rustle(480 * pitch, 0, 0.18, 0.034);
+          note(142 * pitch, 0, 0.12, 0.01, 82 * pitch);
+          break;
+        case "rally":
+          [523, 659, 784].forEach((hz, i) => note(hz * pitch, 0.08 * (i + 1), 0.32, 0.008));
+          break;
         case "wave":
           note(784, 0, 0.24, 0.012, 880);
           note(1175, 0.13, 0.35, 0.009);

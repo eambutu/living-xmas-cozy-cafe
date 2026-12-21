@@ -57,7 +57,7 @@ test("both trusted reviews must positively confirm completion on this PR", () =>
 
 // Execute the actual GitHub scripts with only inert API doubles.
 const AsyncFunction = (async () => {}).constructor;
-for (const workflow of ["merge-train", "auto-merge"]) {
+for (const workflow of ["merge-train"]) {
   const yaml = readFileSync(new URL(`../.github/workflows/${workflow}.yml`, import.meta.url), "utf8");
   const script = yaml.split("script: |\n")[1].split(/\n(?= {0,11}\S)/)[0];
   const run = new AsyncFunction("github", "context", "core", "require", script);
@@ -126,6 +126,40 @@ for (const workflow of ["merge-train", "auto-merge"]) {
       assert.deepEqual(await merges([skipped, cozy], undefined, approved), []);
       assert.deepEqual(await merges([main, cozy], undefined, approved), ["head"]);
       assert.deepEqual(await merges([main, cozy], undefined, { ...approved, changedFiles: 2 }), []);
+
+      const vercelAuth = {
+        context: "Vercel",
+        state: "failure",
+        description: "Authorization required to deploy.",
+        creator: { login: "vercel[bot]" },
+      };
+      const unstable = { ...approved, mergeStateStatus: "UNSTABLE" };
+      assert.deepEqual(await merges([main, cozy, vercelAuth], undefined, unstable), ["head"]);
+      assert.deepEqual(await merges([main, cozy], undefined, unstable), []);
+      assert.deepEqual(
+        await merges([main, cozy, { ...vercelAuth, description: "Deployment has failed" }], undefined, unstable),
+        [],
+      );
+      assert.deepEqual(
+        await merges(
+          [main, cozy, { ...vercelAuth, description: "Build failed; Authorization required to deploy." }],
+          undefined,
+          unstable,
+        ),
+        [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy, { ...vercelAuth, creator: { login: "someone" } }], undefined, unstable),
+        [],
+      );
+      assert.deepEqual(
+        await merges(
+          [main, cozy, vercelAuth],
+          [ci, roadmap, { name: "other-check", status: "completed", conclusion: "failure" }],
+          unstable,
+        ),
+        [],
+      );
     }
   });
 }

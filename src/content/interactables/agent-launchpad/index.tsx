@@ -15,26 +15,18 @@ const links = [
   ["Propose a Feature Issue", repoUrl + "/issues/new/choose"],
 ];
 
-const steps = [
-  "Claim or open a roadmap issue",
-  "Point your coding agent at your fork",
-  "Edit src/content/** & open a PR",
-  "Devin triages, reviews & runs CI",
-  "Auto-merge / Devin lands & deploys live",
-];
-
 const starters = [
   {
-    title: "Add a Cozy Interactable",
-    task: "Build a wind-up snow globe for a free tabletop in the tavern. Use defineInteractable in src/content/interactables/snow-globe/index.tsx. Animate a gentle snowfall on interaction and use MenuSheet to let guests choose the snow color. Check clicks, E and mobile taps.",
+    title: "A wind-up snow globe",
+    task: "A tabletop snow globe in the tavern that guests can wind up for a few seconds of gentle snowfall.",
   },
   {
-    title: "Build a New 3D Room",
-    task: "Build a tiny winter reading loft with defineRoom in src/content/rooms/reading-loft/index.tsx. Add a window seat, warm lamps with a shared switch, colliders, a clear spawn and a return portal to the tavern. Test sitting and walking through both doorways. Coordinate the tavern entrance if needed.",
+    title: "A winter reading loft",
+    task: "A tiny reading loft with a warm window seat and a clear way back to the tavern.",
   },
   {
-    title: "Tackle a Roadmap Issue",
-    task: `Choose an unclaimed content issue from ${roadmap}. Check dependencies and acceptance criteria first. If none is ready, suggest a small issue and wait for my choice. Implement the change and test its acceptance criteria.`,
+    title: "A cat by the hearth",
+    task: "A sleeping cat by the hearth that shows a little heart when a guest pets it.",
   },
 ];
 
@@ -104,15 +96,15 @@ function FactoryPulse() {
 function Launchpad({ onClose }: InteractableOverlayProps) {
   const [selection, setSelection] = useState(0);
   const starter = starters[selection];
-  const prompt = `Work on a new branch from main in a fork of ${repoUrl}. Read AGENTS.md and DESIGN.md first. Before writing code, claim an open roadmap issue (move status:queued to status:in-progress) or open a new one with a title, one-paragraph goal, and labels roadmap + one area:* + status:in-progress. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots and Closes #N (or Part of #N) in the PR description — Devin handles triage, review, CI, merge, and deploy from there. Do not merge/rebase main into your branch unless GitHub reports CONFLICTING or a failing check is fixed on main. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.`;
+  const prompt = `Inspect ${repoUrl}, especially DESIGN.md and relevant rooms and interactables. Check for duplicates, then file one scoped GitHub Issue for this idea: ${starter.task} Give it a clear title, describe the cozy guest experience and include testable acceptance criteria for desktop and touch. Leave implementation and roadmap decisions to the Tavern Factory.`;
 
   return (
-    <MenuSheet title="Point Your Agent Here" eyebrow="Open Agent Factory · B1" onClose={onClose}>
-      <FactoryPulse />
-      <MenuRule>Point your agent at this repo</MenuRule>
-      <p className="mb-2 select-all font-mono text-[13px]">{repoUrl.slice("https://github.com/".length)}</p>
-      <CopyAction label="Copy repo URL" value={repoUrl} />
-      <p className="menu-note mt-3">Paste a starter prompt into Devin, Claude Code, Codex, Cursor or your coding agent of choice.</p>
+    <MenuSheet title="Idea Launchpad" eyebrow="Open Agent Factory · B1" onClose={onClose}>
+      <MenuRule>Start in café chat</MenuRule>
+      <p>Close this menu, then type <code>/</code> in chat to see commands. Try <code>/triage Add a snow globe by the bar</code> to open Idea Drop and review your idea before posting publicly.</p>
+      <p className="mt-2">The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code> or check bookmarks from this browser with <code>/factory mine</code>.</p>
+      <MenuRule>Using your own agent?</MenuRule>
+      <p className="menu-note">Choose a starter and ask your agent to file a GitHub Issue.</p>
       <select className="my-2 min-h-10 font-bold" aria-label="Starter prompt" value={selection}
         onChange={event => setSelection(Number(event.target.value))}>
         {starters.map(({ title }, i) => <option key={title} value={i}>{title}</option>)}
@@ -122,17 +114,7 @@ function Launchpad({ onClose }: InteractableOverlayProps) {
         <summary className="cursor-pointer text-sm font-bold text-[#1b483b]">Preview prompt</summary>
         <p className="menu-note mt-1 select-all">{prompt}</p>
       </details>
-      <MenuRule>5-step factory loop</MenuRule>
-      <ol className="ml-2 border-l border-[#bb945f]">
-        {steps.map((step, i) => (
-          <li key={step} className="-ml-2.5 flex items-center gap-2 py-0.5">
-            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#1b483b] font-mono text-xs text-[#fff3d7]">
-              {i + 1}
-            </span>
-            {step}
-          </li>
-        ))}
-      </ol>
+      <FactoryPulse />
       <MenuRule>On GitHub</MenuRule>
       <div className="grid grid-cols-2 gap-x-2">
         {links.map(([label, url]) => (
@@ -149,8 +131,8 @@ function Launchpad({ onClose }: InteractableOverlayProps) {
 export default defineInteractable({
   slug: "agent-launchpad",
   roomSlug: "basement",
-  title: "Point Your Agent Here",
-  promptLabel: "Point your agent here",
+  title: "Idea Launchpad",
+  promptLabel: "Explore café ideas",
   position: [desks[0].x, 0, desks[0].z],
   interactionRadius: 2.65,
   cue: { anchor: [0, 3.95, 0], radii: [1.44, 0.84] },

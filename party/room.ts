@@ -23,6 +23,7 @@ import {
   TAP_COOLDOWN_MS,
 } from "./protocol";
 import type {
+  Activity,
   ClientMessage,
   HeadLook,
   MessageBody,
@@ -732,6 +733,37 @@ export class CozyRoomServer extends Server<Env> {
     entry.pendingRelay = { timer: setTimeout(() => this.flushPlayer(connId), wait), echo };
   }
 
+  private applyActivity(
+    sender: RoomConnection,
+    player: PlayerState,
+    activity: Activity | null,
+    echoRejection = true,
+  ): boolean {
+    if ((player.activity ?? null) === activity || (activity !== null && !isActivity(activity))) return false;
+    if (!this.checkEventRateLimit(sender.id)) return false;
+    const result = prepareActivity(this.settings, player, activity);
+    if (!result || (activity && this.candles.holder === sender.id)) {
+      if (echoRejection && activity !== null) this.send(sender, { type: "player_updated", player });
+      return false;
+    }
+    // Reserve the center in the same turn as moving the original dish.
+    player.activity = activity;
+    if (activity) player.preferredActivity = activity;
+    this.settings = result.settings;
+    if (result.slide) void this.saveInventory();
+    const entry = this.windowFor(sender.id);
+    if (entry.pendingRelay) {
+      clearTimeout(entry.pendingRelay.timer);
+      entry.pendingRelay = undefined;
+    }
+    entry.nextRelayAt = Date.now() + PLAYER_RELAY_INTERVAL_MS;
+    this.broadcastMessage({
+      type: "player_updated", player,
+      slide: result.slide && { ...result.slide, settings: this.settings },
+    });
+    return true;
+  }
+
   private flushPlayer(connId: string, echo = false) {
     const entry = this.eventWindow.get(connId);
     const player = this.players.get(connId);
@@ -745,8 +777,7 @@ export class CozyRoomServer extends Server<Env> {
     this.broadcastMessage({ type: "player_updated", player }, echo ? undefined : [connId]);
   }
 
-  private takeCooldown(key: string, duration = PROP_COOLDOWN_MS): boolean {
-    const now = Date.now();
+  private takeCooldown(key: string, duration = PROP_COOLDOWN_MS, now = Date.now()): boolean {
     if (now < (this.cooldowns.get(key) ?? 0)) return false;
     this.cooldowns.set(key, now + duration);
     return true;
@@ -1127,7 +1158,7 @@ export class CozyRoomServer extends Server<Env> {
         break;
       }
       case "join": {
-        if (!this.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS)) return;
+        if (!this.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS, now)) return;
         const previous = this.players.get(sender.id);
         let heldItem = sanitizeOptionalString(msg.heldItem, 40);
         let portionsLeft = heldItem ? sanitizePortions(msg.portionsLeft) : undefined;
@@ -1168,7 +1199,7 @@ export class CozyRoomServer extends Server<Env> {
           portionsLeft: heldItem ? portionsLeft : undefined,
           role: this.barista === sender.id ? "bartender" : null,
           order: previous?.order,
-          joinedAt: Date.now(),
+          joinedAt: now,
           // Only a fresh connection can seed presence from its join snapshot.
           away: this.players.get(sender.id)?.away ?? (msg.away === true),
         };
@@ -1243,43 +1274,42 @@ export class CozyRoomServer extends Server<Env> {
             }
           }
         }
-        // Match the local movement path. Seated glances use "look".
-        existing.activity = null;
+        const nextSeatId = msg.seatId ?? null;
+        const sameSeat = nextSeatId !== null && existing.seatId === nextSeatId;
+        // Match the local movement path. Seated glances use "look", while a
+        // same-seat reconnect/reclaim keeps the guest's chosen activity only
+        // while the seat's workspace rules still hold at the updated position.
+        if (!sameSeat) existing.activity = null;
         // A jump can be overwritten by a walk before the next relay. Keep
         // the boundary on the player, not just on the outgoing frame.
         existing.walking = typeof msg.walking === "boolean"
           ? msg.walking && !existing.seatId && msg.seatId == null
           : undefined;
         if (!existing.walking) existing.walkEpoch = (existing.walkEpoch ?? 0) + 1;
-        existing.seatId = msg.seatId ?? null;
+        existing.seatId = nextSeatId;
         existing.position = this.walk(existing, sanitizeVec3(msg.position, existing.position));
         existing.rotationY = Number.isFinite(msg.rotationY)
           ? msg.rotationY
           : existing.rotationY;
         this.leftCounter(existing);
-        this.relayPlayer(sender.id, false);
+        let clearedWorkspace = false;
+        if (sameSeat && existing.activity && (!prepareActivity(this.settings, existing, existing.activity) || this.candles.holder === sender.id)) {
+          existing.activity = null;
+          clearedWorkspace = true;
+        }
+        if (nextSeatId && msg.activity && isActivity(msg.activity) && (existing.activity ?? null) !== msg.activity) {
+          if (this.applyActivity(sender, existing, msg.activity, false)) break;
+          this.relayPlayer(sender.id, true);
+          break;
+        }
+        this.relayPlayer(sender.id, clearedWorkspace);
         break;
       }
 
       case "set_activity": {
         const player = this.players.get(sender.id);
-        if (!player || !player.seatId || player.seatId !== msg.seatId ||
-            (player.activity ?? null) === msg.activity ||
-            (msg.activity !== null && !isActivity(msg.activity)) || !this.checkEventRateLimit(sender.id)) return;
-        const result = prepareActivity(this.settings, player, msg.activity);
-        if (!result || (msg.activity && this.candles.holder === sender.id)) {
-          if (msg.activity !== null) this.send(sender, { type: "player_updated", player });
-          return;
-        }
-        // Reserve the center in the same turn as moving the original dish.
-        player.activity = msg.activity;
-        if (msg.activity) player.preferredActivity = msg.activity;
-        this.settings = result.settings;
-        if (result.slide) void this.saveInventory();
-        this.broadcastMessage({
-          type: "player_updated", player,
-          slide: result.slide && { ...result.slide, settings: this.settings },
-        });
+        if (!player || !player.seatId || player.seatId !== msg.seatId) return;
+        this.applyActivity(sender, player, msg.activity);
         break;
       }
 

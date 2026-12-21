@@ -17,6 +17,7 @@ import {
   pushOutsideFootKeepOut,
   sampleArmCurve,
   solveArmIk,
+  tableReach,
   updateCurvedSleeveGeometry,
 } from "../src/core/avatars/armIk";
 import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
@@ -61,12 +62,12 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
   expect(placed[seat.id]).toBeNull();
   expect(Object.values(placed)).toContainEqual({ id: order.id, item: order.item });
 
-  for (const seat of seats) {
+  for (const seat of seats) for (const activity of ["laptop", "journal"] as const) {
     if (!servingSpots[seat.id]) continue;
-    const seated: PlayerState = { ...player, seatId: seat.id, position: [seat.x, 0, seat.z], activity: "laptop" };
+    const seated: PlayerState = { ...player, seatId: seat.id, position: [seat.x, 0, seat.z], activity };
     const occupied = { ...settings, [seat.id]: dish, "east-back": null };
-    const result = prepareActivity(occupied, seated, "laptop")!;
-    const pose = new ActivityPose("laptop", seat, seat.height - 0.26, servingSpots[seat.id]);
+    const result = prepareActivity(occupied, seated, activity)!;
+    const pose = new ActivityPose(activity, seat, seat.height - 0.26, servingSpots[seat.id]);
     const onTable = !pose.onLap;
     expect(occupiedWorkspace(seat.id, [seated]), seat.id).toBe(onTable);
     if (onTable) expect(servingSpots[result.slide!.to]).toBeDefined();
@@ -76,18 +77,82 @@ test("workspaces conserve portions, respect occupied coasters and reject competi
   const windowSeat = seats.find((seat) => seat.id === "window-0")!;
   const atWindow: PlayerState = { ...player, seatId: windowSeat.id, position: [windowSeat.x, 0, windowSeat.z] };
   settings["window-gap-0"] = dish;
-  expect(prepareActivity(settings, atWindow, "laptop")).toEqual({ settings });
+  expect(prepareActivity(settings, atWindow, "laptop")).toBeUndefined();
   expect(prepareActivity(settings, atWindow, "journal")).toBeUndefined();
 });
 
-test("seated laptops stay within paw reach on close tables and on the lap", () => {
+test("tabletop props stay on their exact serving spot throughout the scoot, with both paws in reach", () => {
+  const up = new THREE.Vector3(0, 1, 0);
+  const shoulder = new THREE.Vector3();
+  for (const seat of seats) {
+    const floor = seat.height - 0.26;
+    const spot = servingSpots[seat.id];
+    for (const activity of ["book", "phone", "laptop", "journal"] as const) {
+      const pose = new ActivityPose(activity, seat, floor, spot);
+      if (activity === "book" || activity === "phone") {
+        expect(pose.scootZ).toBe(0);
+        continue;
+      }
+      if (!spot || seat.id.startsWith("tea-")) {
+        expect(pose.onLap, seat.id).toBe(true);
+        expect(pose.scootZ).toBe(0);
+        expect(pose.center.y).toBeGreaterThan(0.54);
+        continue;
+      }
+      expect(pose.onLap, seat.id).toBe(false);
+      expect(pose.scootZ).toBeGreaterThan(0);
+      expect(pose.scootZ).toBeLessThan(0.345);
+      expect(seat.tableEdge! - pose.scootZ).toBeGreaterThanOrEqual(0.38);
+      for (const scoot of [0, pose.scootZ / 2, pose.scootZ]) {
+        pose.update(0, scoot);
+        const world = pose.center.clone();
+        world.z += scoot;
+        world.applyAxisAngle(up, seat.rotationY).add(new THREE.Vector3(seat.x, floor, seat.z));
+        expect(world.distanceTo(new THREE.Vector3(...spot))).toBeLessThan(1e-6);
+      }
+      for (const side of [-1, 1]) {
+        const limit = tableReach(shoulder, side, pose.scootZ);
+        let reach = 0;
+        for (let i = 0; i <= 120; i++) {
+          pose.update(i / 10);
+          if (i === 6) expect(pose.open).toBe(1);
+          reach = Math.max(reach, shoulder.distanceTo(side < 0 ? pose.left : pose.right));
+        }
+        expect(reach, seat.id + " " + activity).toBeLessThanOrEqual(limit);
+      }
+    }
+  }
+});
+
+test("mid-sit travel and shoulder taps never lift or tilt a tabletop prop", () => {
+  const seat = seats.find(s => s.id === "east-left")!;
+  const spot = servingSpots[seat.id];
+  const actor = new THREE.Group();
+  const figure = new THREE.Group();
+  const prop = new THREE.Group();
+  actor.add(figure);
+  figure.add(prop);
+  const facing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seat.rotationY);
+  for (const activity of ["laptop", "journal"] as const) {
+    const pose = new ActivityPose(activity, seat, seat.height - 0.26, spot);
+    for (const progress of [0.25, 0.6, 1]) {
+      actor.position.set(seat.x + 1 - progress, 0, seat.z);
+      actor.rotation.y = seat.rotationY * progress;
+      figure.position.set(0, (seat.height - 0.26) * progress, pose.scootZ * progress);
+      figure.rotation.z = progress === 1 ? 0.12 : 0;
+      pose.update(progress, figure.position.z);
+      pose.placeProp(prop);
+      expect(prop.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...spot))).toBeLessThan(1e-6);
+      expect(prop.getWorldQuaternion(new THREE.Quaternion()).angleTo(facing)).toBeLessThan(1e-6);
+    }
+  }
+});
+
+test("lap laptops clear the boots and ignore distant or off-axis coasters", () => {
   const seat = seats.find((s) => s.id === "east-left")!;
   const floor = seat.height - 0.26;
   const origin = servingSpots[seat.id];
   const slide = new CoasterSlide(seat.id, "east-front", "cup", origin, servingSpots["east-front"]);
-  const table = new ActivityPose("laptop", seat, floor, origin);
-  expect(table.onLap).toBe(false);
-  expect(table.center.y + floor).toBeCloseTo(origin[1]);
   const lap = new ActivityPose("laptop", seat, floor, undefined, slide);
   expect(lap.onLap).toBe(true);
   expect(lap.center.y).toBeGreaterThan(0.54);
@@ -97,14 +162,12 @@ test("seated laptops stay within paw reach on close tables and on the lap", () =
     expect(far.center).toEqual(lap.center);
     expect(far.slide).toBeUndefined();
   }
-  for (const pose of [table, lap]) {
-    for (let i = 0; i <= 80; i++) {
-      pose.update(i / 20);
-      if (i === 6) expect(pose.open).toBe(1);
-      for (const side of [-1, 1]) {
-        const hand = side < 0 ? pose.left : pose.right;
-        expect(hand.distanceTo(new THREE.Vector3(side * 0.3, 0.78, 0))).toBeLessThanOrEqual(LAP_REACH);
-      }
+  for (let i = 0; i <= 80; i++) {
+    lap.update(i / 20);
+    if (i === 6) expect(lap.open).toBe(1);
+    for (const side of [-1, 1]) {
+      const hand = side < 0 ? lap.left : lap.right;
+      expect(hand.distanceTo(new THREE.Vector3(side * 0.3, 0.78, 0))).toBeLessThanOrEqual(LAP_REACH);
     }
   }
 });
@@ -115,12 +178,14 @@ test("arm IK curves softly forward and down for laptop and other poses without c
   const spot = servingSpots[seat.id];
 
   const scratch = createArmIkScratch();
-  const checkArm = (side: -1 | 1, hand: THREE.Vector3, sit: number, minBendRad: number) => {
+  const checkArm = (side: -1 | 1, hand: THREE.Vector3, sit: number, minBendRad: number, scootZ = 0) => {
     const shoulder = new THREE.Vector3(side * 0.3, 0.78, 0);
+    const limit = tableReach(shoulder, side, scootZ);
     const elbow = new THREE.Vector3();
     const target = hand.clone();
     pushOutsideFootKeepOut(target, side, sit, ARM_SLEEVE_BASE_RADIUS * 0.88);
-    solveArmIk(shoulder, target, side, elbow, scratch, sit, ARM_SLEEVE_BASE_RADIUS * 0.88);
+    solveArmIk(shoulder, target, side, elbow, scratch, sit, ARM_SLEEVE_BASE_RADIUS * 0.88, limit);
+    if (scootZ) expect(target.distanceTo(hand)).toBeLessThan(1e-6);
     const upper = new THREE.Vector3().subVectors(elbow, shoulder);
     const forearm = new THREE.Vector3().subVectors(target, elbow);
     const bend = upper.angleTo(forearm);
@@ -139,7 +204,7 @@ test("arm IK curves softly forward and down for laptop and other poses without c
   const sample = new THREE.Vector3();
   for (const side of [-1, 1] as const) {
     const hand = side < 0 ? laptop.left : laptop.right;
-    const { shoulder, elbow, target } = checkArm(side, hand, 1, 0.22);
+    const { shoulder, elbow, target } = checkArm(side, hand, 1, 0.22, laptop.scootZ);
     const mid = new THREE.Vector3().lerpVectors(shoulder, target, 0.5);
     expect(elbow.y).toBeLessThan(mid.y);
     expect(elbow.z).toBeGreaterThan(0);
@@ -155,8 +220,8 @@ test("arm IK curves softly forward and down for laptop and other poses without c
     const pose = new ActivityPose(activity, seat, floorY, spot);
     pose.update(0);
     pose.update(1.5);
-    checkArm(-1, pose.left, 1, 0.2);
-    checkArm(1, pose.right, 1, 0.2);
+    checkArm(-1, pose.left, 1, 0.2, pose.scootZ);
+    checkArm(1, pose.right, 1, 0.2, pose.scootZ);
   }
 
   // Idle, carry, walk swing, chat typing, and raised wave emote.
@@ -190,13 +255,14 @@ test("sleeve and flipper triangles face along the outward normals", () => {
 test("journal pen passes through the reachable paw across five lines", () => {
   const seat = seats.find((s) => s.id === "east-left")!;
   const pose = new ActivityPose("journal", seat, seat.height - 0.26, servingSpots[seat.id]);
-  const shoulder = new THREE.Vector3(0.3, 0.78, 0);
+  const shoulder = new THREE.Vector3();
+  const limit = tableReach(shoulder, 1, pose.scootZ);
   for (let i = 0; i < 120; i++) {
     pose.update(i / 10);
     const grip = pose.right.clone().sub(pose.center).sub(pose.nib);
     expect(grip.length()).toBeLessThan(0.498);
     expect(grip.normalize().dot(pose.penAxis)).toBeCloseTo(1);
-    expect(pose.right.distanceTo(shoulder)).toBeLessThanOrEqual(LAP_REACH);
+    expect(pose.right.distanceTo(shoulder)).toBeLessThanOrEqual(limit);
   }
 });
 
@@ -208,10 +274,12 @@ test("coaster push follows the serving path before the laptop opens", () => {
   const pose = new ActivityPose("laptop", seat, seat.height - 0.26, origin, slide);
   for (let i = 0; i <= 6; i++) {
     const time = i / 10;
-    pose.update(time);
+    const scoot = pose.scootZ * (1 - Math.exp(-11 * time));
+    pose.update(time, scoot);
     const dish = new THREE.Vector3().fromArray(origin).lerp(new THREE.Vector3().fromArray(destination), slide.progress(time));
     const depth = (dish.x - seat.x) * Math.sin(seat.rotationY) + (dish.z - seat.z) * Math.cos(seat.rotationY);
-    expect(pose.right.z).toBeCloseTo(depth);
+    expect(pose.right.z + scoot + 0.21).toBeCloseTo(depth);
+    expect(pose.open).toBe(0);
   }
 });
 
@@ -273,12 +341,13 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
     const margin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
     for (const pose of poses) {
       for (const side of [-1, 1] as const) {
-        const shoulder = new THREE.Vector3(side * 0.3, 0.78, 0);
+        const shoulder = new THREE.Vector3();
+        const limit = tableReach(shoulder, side, pose.name === "laptop" ? laptop.scootZ : 0);
         const hand = (side < 0 ? pose.left : pose.right).clone();
         const elbow = new THREE.Vector3();
         pushOutsideFootKeepOut(hand, side, pose.sit, margin);
-        solveArmIk(shoulder, hand, side, elbow, scratch, pose.sit, margin);
-        expect(hand.distanceTo(shoulder)).toBeLessThanOrEqual((pose.sit ? LAP_REACH : ARM_LENGTH) + 1e-6);
+        solveArmIk(shoulder, hand, side, elbow, scratch, pose.sit, margin, limit);
+        expect(hand.distanceTo(shoulder)).toBeLessThanOrEqual((pose.sit ? limit : ARM_LENGTH) + 1e-6);
 
         expect(
           footKeepOutClearance(hand, side, pose.sit, margin),
@@ -301,17 +370,17 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
   }
 });
 
-async function visit(page: Page, seated: boolean) {
+async function visit(page: Page, seated: boolean, seatId = "east-left") {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, seated }) => {
+  await page.addInitScript(({ key, seated, seatId }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position: seated ? [4.25, 0, 0.85] : [0.32, 0, -5.47],
-      seatId: seated ? "east-left" : null, rotationY: 0, name: seated ? "Maple" : "Jun",
+      seatId: seated ? seatId : null, rotationY: 0, name: seated ? "Maple" : "Jun",
       color: "#387779", hatColor: "#b33732", avatarId: seated ? "honey-bear" : "snow-fox",
       heldItem: null, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, seated });
+  }, { key: RELOAD_SNAPSHOT_KEY, seated, seatId });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -321,6 +390,42 @@ async function waitForProp(page: Page, activity: string) {
     const prop = window.cafeScene?.getObjectByName("activity:" + activity);
     return prop?.visible && prop.scale.x === 1 && (activity === "book" || prop.rotation.x === 0);
   }, activity);
+}
+
+async function expectSeatedPose(page: Page, activity: string, seatId = "east-left") {
+  const seat = seats.find(({ id }) => id === seatId)!;
+  const spot = servingSpots[seat.id];
+  const tabletop = activity === "laptop" || activity === "journal";
+  const scoot = tabletop ? Math.min(0.28, seat.tableEdge! - 0.38) : 0;
+  await page.waitForFunction(({ activity, scoot }) => {
+    const prop = window.cafeScene.getObjectByName("activity:" + activity);
+    const pose = prop?.parent?.parent;
+    return pose?.name === "pose" && Math.abs(pose.position.z - scoot) < 0.001;
+  }, { activity, scoot });
+  const state = await page.evaluate((activity) => {
+    const prop = window.cafeScene.getObjectByName("activity:" + activity)!;
+    const pose = prop.parent!.parent!;
+    const center = prop.getWorldPosition(prop.position.clone());
+    return {
+      actor: pose.parent!.name,
+      center: center.toArray(),
+      paws: ["left-paw", "right-paw"].map(name => {
+        const paw = pose.getObjectByName(name)!;
+        return prop.worldToLocal(paw.getWorldPosition(paw.position.clone())).toArray();
+      }),
+    };
+  }, activity);
+  if (tabletop) {
+    expect(new THREE.Vector3(...state.center).distanceTo(new THREE.Vector3(...spot))).toBeLessThan(0.005);
+    for (const [x, y, z] of state.paws) {
+      expect(Math.abs(x)).toBeLessThan(0.41);
+      expect(y).toBeGreaterThan(0.1);
+      expect(y).toBeLessThan(0.34);
+      expect(z).toBeGreaterThan(-0.28);
+      expect(z).toBeLessThan(0);
+    }
+  }
+  return state.actor;
 }
 
 async function watchSlide(page: Page, activity: string) {
@@ -346,6 +451,38 @@ function expectSlide(samples: { offset: number; visible: boolean }[]) {
   expect(samples.some(({ offset, visible }) => !visible && offset > 0 && offset < start)).toBe(true);
   expect(samples.at(-1)).toEqual({ offset: 0, visible: true });
 }
+
+test("a window guest scoots to the ledge, clears their drink and eases back on put-away", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+  await visit(page, true, "window-0");
+  const samples = await page.evaluateHandle(() => {
+    const scene = window.cafeScene;
+    const pose = scene.getObjectByName("local-player")!.getObjectByName("pose")!;
+    const render = scene.onAfterRender;
+    const offsets: number[] = [];
+    scene.onAfterRender = function (...args) {
+      render.apply(this, args);
+      offsets.push(pose.position.z);
+    };
+    return offsets;
+  });
+  await page.getByRole("button", { name: "Open Laptop" }).click();
+  await waitForProp(page, "laptop");
+  await expectSeatedPose(page, "laptop", "window-0");
+  await page.waitForFunction(() => {
+    const scene = window.cafeScene;
+    const drink = scene.getObjectByName("setting:window-gap-0");
+    return drink?.getObjectByName("saucer") && !drink.position.length() &&
+      scene.getObjectByName("laptop-lid")!.rotation.x > 0.23;
+  });
+  await page.screenshot({ path: "smoke-screenshots/window-laptop.png" });
+  const forward = await samples.evaluate(values => values.splice(0));
+  expect(forward.some(value => value > 0.01 && value < 0.27)).toBe(true);
+  await page.getByRole("button", { name: "Put Away" }).click();
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.getObjectByName("pose")!.position.z < 0.001);
+  expect((await samples.jsonValue()).some(value => value > 0.01 && value < 0.27)).toBe(true);
+});
 
 test("two guests see the drink slide before the laptop opens, every activity and the stand-up", async ({ page, context }) => {
   test.setTimeout(240_000);
@@ -373,6 +510,7 @@ test("two guests see the drink slide before the laptop opens, every activity and
     const choices = page.getByRole("group", { name: "Seated activity" });
     await expect(page.getByRole("button", { name: "Open Laptop" })).toBeEnabled();
     const slides = await Promise.all([watchSlide(page, "laptop"), watchSlide(peer, "laptop")]);
+    const actors = new Map<Page, string>();
     let previous = "";
     for (const activity of ["phone", "laptop", "book", "journal"]) {
       await choices.getByRole("button", { name: "Choose seated activity" }).click();
@@ -383,6 +521,7 @@ test("two guests see the drink slide before the laptop opens, every activity and
         JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).preferredActivity)).toBe(activity);
       for (const guest of [page, peer]) {
         await waitForProp(guest, activity);
+        actors.set(guest, await expectSeatedPose(guest, activity));
         if (previous) expect(await guest.evaluate((id) => !!window.cafeScene.getObjectByName(id), previous)).toBe(false);
       }
       previous = "activity:" + activity;
@@ -403,11 +542,15 @@ test("two guests see the drink slide before the laptop opens, every activity and
         });
         for (const dot of elbowDots) expect(dot).toBeLessThan(0.995);
         for (const slide of slides) expectSlide(await slide.jsonValue());
+        await page.screenshot({ path: "smoke-screenshots/bistro-laptop.png" });
       }
     }
     await page.getByRole("button", { name: "Stand up" }).click();
     for (const guest of [page, peer]) {
-      await guest.waitForFunction(() => !window.cafeScene.getObjectByName("activity:journal"));
+      await guest.waitForFunction((actor) => {
+        const pose = window.cafeScene.getObjectByName(actor!)?.getObjectByName("pose");
+        return pose && !pose.getObjectByName("activity:journal") && pose.position.z < 0.001;
+      }, actors.get(guest));
     }
     await expect(choices).toBeHidden();
     await expect(page.getByRole("button", { name: "Stand up" })).toBeHidden();
@@ -574,7 +717,12 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
       await visit(page, true);
       const choices = page.getByRole("group", { name: "Seated activity" });
       await expect(choices).toBeVisible();
-      await page.getByRole("button", { name: /change character/ }).click();
+      const profile = page.getByRole("button", { name: /change character/ });
+      for (const control of [profile, choices, page.getByRole("button", { name: "Stand up" })]) {
+        await expect(control).toHaveCSS("background-image", /linear-gradient.*54, 98, 77.*25, 62, 52/);
+        await expect(control).toHaveCSS("border-top-color", "rgb(229, 189, 121)");
+      }
+      await profile.click();
       const character = page.getByRole("region", { name: "Your character" });
       await expect(character).toBeVisible();
       await expect(character.getByRole("group", { name: "Seated activity" })).toHaveCount(0);
@@ -585,6 +733,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
       const panel = choices.getByRole("region", { name: "Activity choices" });
       await trigger.click();
       await expect(panel).toBeInViewport({ ratio: 1 });
+      await expect(panel).toHaveCSS("background-color", "rgb(255, 246, 228)");
       await expect(panel.getByRole("button")).toHaveCount(4);
       await expect(panel.getByRole("button", { name: "Laptop", pressed: true })).toBeFocused();
       const book = panel.getByRole("button", { name: "Book" });
@@ -689,6 +838,109 @@ test("seated laptop stays open for self and peer after a socket reconnect", asyn
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Put Away" })).toBeVisible({ timeout: 15_000 });
 
+    for (const guest of [page, peer]) {
+      await guest.waitForFunction(() => {
+        const prop = window.cafeScene.getObjectByName("activity:laptop");
+        return prop?.visible && prop.scale.x === 1;
+      }, undefined, { timeout: 15_000 });
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test("background reconnect preserves explicit activity while keeping automatic away pose separate", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 640, height: 360 });
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const errors: string[] = [];
+  const setHidden = (target: Page, hidden: boolean) => target.evaluate((value) => {
+    Object.defineProperties(document, {
+      hidden: { configurable: true, value },
+      visibilityState: { configurable: true, value: value ? "hidden" : "visible" },
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const reconnectSocket = async (target: Page) => {
+    const previousCount = await target.evaluate(() => {
+      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
+      const active = sockets.at(-1);
+      if (!active) throw new Error("Expected an active room WebSocket");
+      active.close(4000, "test-background-reconnect");
+      return sockets.length;
+    });
+    await target.waitForFunction((count) => {
+      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
+      const latest = sockets.at(-1);
+      return sockets.length > count && latest?.readyState === WebSocket.OPEN;
+    }, previousCount, { timeout: 30_000 });
+  };
+  try {
+    const peer = await context.newPage();
+    for (const guest of [peer, page]) guest.on("pageerror", (error) => errors.push(error.message));
+    await peer.setViewportSize({ width: 480, height: 270 });
+
+    await page.addInitScript(() => {
+      const sockets: WebSocket[] = [];
+      Object.assign(window, { __roomSockets: sockets });
+      const NativeWebSocket = window.WebSocket;
+      window.WebSocket = class extends NativeWebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          if (new URL(url).pathname.includes("/parties/cozy-room-server/")) {
+            sockets.push(this);
+          }
+        }
+      };
+      // Accelerate the 20s visibility away timer so the test exercises real away activation.
+      const nativeSetTimeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) =>
+        nativeSetTimeout(handler, timeout === 20_000 ? 50 : timeout, ...args)) as typeof window.setTimeout;
+    });
+
+    await connectToParty(peer, worker.port);
+    await connectToParty(page, worker.port);
+    await visit(peer, false);
+    await visit(page, true);
+    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("setting:east-left")?.getObjectByName("saucer"));
+
+    // 1. With no explicit activity, backgrounding activates the away state, persists it across
+    //    reconnect while hidden, and clears it on return without leaking an explicit laptop.
+    await setHidden(page, true);
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
+    await reconnectSocket(page);
+    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
+    await setHidden(page, false);
+    await expect(peer.getByText("Away from tab")).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Open Laptop" })).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => {
+      const prop = window.cafeScene.getObjectByName("activity:laptop");
+      return !prop || !prop.visible;
+    });
+
+    // 2. With an explicit activity, backgrounding + away activation + reconnect + returning
+    //    keeps the explicit laptop open for self and peer while clearing away on return.
+    await page.getByRole("button", { name: "Open Laptop" }).click();
+    for (const guest of [page, peer]) {
+      await guest.waitForFunction(() => {
+        const prop = window.cafeScene.getObjectByName("activity:laptop");
+        return prop?.visible && prop.scale.x === 1;
+      });
+    }
+    await setHidden(page, true);
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
+    await reconnectSocket(page);
+    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
+    await setHidden(page, false);
+    await expect(peer.getByText("Away from tab")).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Put Away" })).toBeVisible({ timeout: 15_000 });
     for (const guest of [page, peer]) {
       await guest.waitForFunction(() => {
         const prop = window.cafeScene.getObjectByName("activity:laptop");

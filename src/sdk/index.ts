@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import { useWorldContext } from "@/core/WorldContext";
+import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "./beachCourt";
+import type { CourtSound } from "@/core/soundEffects";
 import type {
   InteractableDefinition,
   RoomDefinition,
@@ -9,6 +11,7 @@ import type {
 } from "./types";
 
 export * from "./types";
+export { BEACH_COURT, beachMoveStart } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
@@ -32,7 +35,7 @@ export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
-  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight, returnAnchor,
+  NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, courtSide, serverId, bumpFlight, returnAnchor, contact as volleyContact,
   type BeachMatch, type VolleyResult, type Side as CourtSide, type VolleyBall,
 } from "../../party/volleyball";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
@@ -75,6 +78,29 @@ export function useWorld() {
   };
 }
 
+/** Court actions use the same clock as the avatar pose, never the device wall clock. */
+export function useBeachCourt() {
+  const { roomSlug, localPlayer, selfPlayer, activeInteractableSlug, activePortalPrompt,
+    selectedGuestId, serverNow, emitNamespaceEvent } = useWorldContext();
+  const jumpedAt = useRef(-Infinity);
+  const enabled = roomSlug === "beach" && !!selfPlayer.name && !activeInteractableSlug &&
+    !activePortalPrompt && !selectedGuestId && onBeachCourt(selfPlayer);
+  const position = () => enabled && onBeachCourt(localPlayer.current) ? localPlayer.current.position : null;
+  return {
+    enabled,
+    position,
+    serverNow,
+    jump() {
+      const now = serverNow();
+      if (!position() || now - jumpedAt.current < BEACH_HOP_MS + 150) return false;
+      jumpedAt.current = now;
+      emitNamespaceEvent("beach", "jump", now);
+      return true;
+    },
+    airborne: () => !!position() && beachHopHeight(serverNow() - jumpedAt.current) > 0,
+  };
+}
+
 export function useSpatialChat(): {
   messages: SpatialChatEntry[];
   sendChat: (text: string) => void;
@@ -99,6 +125,7 @@ export function useCozySfx() {
     playConsoleClick: () => playSfx("console"),
     playHologram: () => playSfx("hologram"),
     playVaultChime: () => playSfx("vault"),
+    playCourtSound: (kind: CourtSound, pitch = 1) => playSfx({ kind, pitch }),
   }), [playSfx]);
 }
 

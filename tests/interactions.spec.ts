@@ -85,6 +85,40 @@ test("idle prompts fade after seven seconds but keep the halo and E, and return 
   await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeVisible();
 });
 
+test("standing up keeps the seat prompt clickable through and after the camera ease", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.addInitScript(({ key }) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tavern", position: [4.25, 0, 0.85], seatId: "east-left", rotationY: 0,
+      name: "Maple", color: "#387779", hatColor: "#97435a", avatarId: "honey-bear",
+      heldItem: null, savedAt: Date.now(),
+    }));
+  }, { key: RELOAD_SNAPSHOT_KEY });
+  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.cafeCamera);
+
+  const stand = page.getByRole("button", { name: "Stand up" });
+  const eastRight = page.locator('[data-target="seat:east-right"]');
+  await expect(stand).toBeVisible();
+  const cameraDistance = (from: Vec3) => page.evaluate(([x, y, z]) => {
+    const { x: cx, y: cy, z: cz } = window.cafeCamera.position;
+    return Math.hypot(cx - x, cy - y, cz - z);
+  }, from);
+  let standingPos: Vec3 | null = null;
+  for (let round = 0; round < 2; round++) {
+    if (standingPos) await expect.poll(() => cameraDistance(standingPos!)).toBeGreaterThan(0.5);
+    const seatedPos = await page.evaluate(() => window.cafeCamera.position.toArray() as Vec3);
+    await stand.click();
+    await expect(eastRight).toHaveCSS("pointer-events", "auto");
+    await expect.poll(() => cameraDistance(seatedPos)).toBeGreaterThan(0.5);
+    await expect(eastRight).not.toHaveAttribute("data-idle");
+    await expect(eastRight).toHaveCSS("pointer-events", "auto");
+    await eastRight.click();
+    standingPos = await page.evaluate(() => window.cafeCamera.position.toArray() as Vec3);
+    await expect(stand).toBeVisible();
+  }
+});
+
 test("a faded E prompt frees its space for the hovered candle without losing its action", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 450 });
   await page.clock.install();
@@ -151,7 +185,7 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await canvas.click({ position });
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
   await expect(world.getByRole("button")).toHaveCount(0);
-  await page.getByRole("button", { name: "Close guestbook" }).click();
+  await page.getByRole("dialog", { name: "Tavern Guestbook" }).getByRole("button", { name: "Close", exact: true }).click();
   await expect.poll(() => haloOpacity(page, "record-player")).toBe(1);
   await expect(book).toHaveCount(0);
   await page.keyboard.press("q");

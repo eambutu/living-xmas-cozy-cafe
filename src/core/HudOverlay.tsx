@@ -3,7 +3,7 @@
 import { flushSync } from "react-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWorldContext } from "./WorldProvider";
-import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
+import { MenuRule, MenuSheet } from "@/sdk/Menu";
 import { CharacterPicker } from "./avatars/CharacterPicker";
 import { WelcomeCard } from "./WelcomeCard";
 import { GuestGuide, ThingsToTry } from "./GuestGuide";
@@ -12,86 +12,19 @@ import { Participants } from "./Participants";
 import { GuestCard } from "./GuestCard";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
-import { cafeStyles, useCafeStyle } from "@/sdk/style";
-import { worldHour, worldTimeLabel } from "@/sdk/worldClock";
-import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
+import { MenuSwitch } from "./MenuSwitch";
+import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
 import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
-interface StyleControl {
-  override: number | null;
-  time: number | null;
-  select: (key: "style" | "time", value: number | null) => void;
-}
-
-const repo = "eambutu/living-xmas-cozy-cafe";
-const repoUrl = "https://github.com/" + repo;
-
-const presets = [6.5, 10, 13, 17.5, 19, 23];
-
-function WorldTime({ time, select }: Pick<StyleControl, "time" | "select">) {
-  // WorldProvider already refreshes the HUD every second.
-  const { serverNow } = useWorldContext();
-
-  return (
-    <div className="menu-row flex-wrap justify-between">
-      <div>
-        <label htmlFor="world-time">World time</label>
-        <span className="menu-note block tabular-nums" data-testid="world-time">{worldTimeLabel(time ?? worldHour(serverNow()))}</span>
-      </div>
-      <select
-        id="world-time"
-        className="text-xs"
-        value={time ?? "live"}
-        onChange={(event) => select("time", event.target.value === "live" ? null : Number(event.target.value))}
-      >
-        <option value="live">Live (Chicago CT)</option>
-        {time !== null && !presets.includes(time) && <option value={time}>{worldTimeLabel(time)}</option>}
-        {presets.map(hour => <option key={hour} value={hour}>{worldTimeLabel(hour)}</option>)}
-      </select>
-    </div>
-  );
-}
-
-function MenuSwitch({ label, note, checked, disabled, title, toggle }: {
-  label: string;
-  note: string;
-  checked: boolean;
-  disabled?: boolean;
-  title?: string;
-  toggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      title={title}
-      disabled={disabled}
-      onClick={toggle}
-      className="menu-row group justify-between"
-    >
-      <span className="text-left">
-        {label}
-        <span className="menu-note block">{note}</span>
-      </span>
-      <span className="w-12 shrink-0 rounded-full bg-[#775342] p-[3px] shadow-inner group-aria-checked:bg-[var(--pine)] group-disabled:opacity-50">
-        <span className="block size-5 rounded-full border border-[#edbb6c] bg-linear-to-br from-[#fff5c2] via-[#d59846] to-[#ffdf92] shadow-md transition-transform group-aria-checked:translate-x-[22px]" />
-      </span>
-    </button>
-  );
-}
-
-function RoomMenu({ override, time, select, spinning }: StyleControl & { spinning: boolean }) {
-  const { activeRoom, rooms, switchRoom, soundMuted, setSoundMuted, notifications } = useWorldContext();
+function RoomMenu({ spinning }: { spinning: boolean }) {
+  const { activeRoom, rooms, switchRoom, notifications } = useWorldContext();
   const [open, setOpen] = useState(false);
-  const [copyLabel, setCopyLabel] = useState("Copy");
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const style = useCafeStyle();
 
   useEffect(() => {
     if (!open) return;
@@ -115,15 +48,6 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
     };
   }, [open]);
 
-  async function copyRepo() {
-    try {
-      await navigator.clipboard.writeText(repoUrl);
-      setCopyLabel("Copied");
-    } catch {
-      setCopyLabel("Select link to copy");
-    }
-  }
-
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
     <div ref={panel} className="contents">
@@ -136,10 +60,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
           title="Menu"
           aria-expanded={open}
           aria-controls="cafe-menu"
-          onClick={() => {
-            setOpen(!open);
-            setCopyLabel("Copy");
-          }}
+          onClick={() => setOpen(!open)}
           className={`${hudPill} ${hudPillAction} w-full text-left transition-[filter] hover:brightness-110 focus-visible:brightness-110 motion-reduce:transition-none`}
         >
           <svg aria-hidden="true" className="mx-2.5 shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -192,32 +113,8 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
             trigger.current?.focus();
           }} />
           <div>
-            <MenuRule>Ambience</MenuRule>
-            <WorldTime time={time} select={select} />
-            <MenuSwitch
-              label="Cafe sound"
-              note="Notification chimes, effects and vinyl"
-              checked={!soundMuted}
-              title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
-              toggle={() => setSoundMuted(!soundMuted)}
-            />
-            <MusicVolumeSlider />
+            <MenuRule>Notifications</MenuRule>
             <MenuSwitch label="Browser Notifications" {...notifications} />
-            {activeRoom.slug === "tavern" && (
-              <label className="menu-row flex-wrap justify-between">
-                Cafe style
-                <select
-                  value={override ?? "auto"}
-                  onChange={(event) => select("style", event.target.value === "auto" ? null : Number(event.target.value))}
-                  className="flex-[1_1_210px] text-xs"
-                >
-                  <option value="auto">Auto (CT){override === null && " · " + cafeStyles.find((s) => s.id === style)?.label}</option>
-                  {cafeStyles.map(({ id, name }, i) => (
-                    <option key={id} value={i}>{name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
           </div>
           <div>
             <MenuRule>Controls</MenuRule>
@@ -245,13 +142,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
             </dl>
           </div>
           <div className="menu-note mt-4 border-t-3 border-double border-[var(--brass)] pt-2">
-            <div className="flex items-center justify-between gap-2">
-              <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#295440] hover:underline">
-                Open-world repo on GitHub <span aria-hidden="true">↗</span>
-              </a>
-              <MenuAction onClick={copyRepo} aria-live="polite">{copyLabel}</MenuAction>
-            </div>
-            <p className="mt-1 leading-relaxed">Point your coding agent at <code className="block select-all wrap-anywhere">{repo}</code></p>
+            <p>Type <code>/</code> in chat for commands. Use <code>/triage &lt;idea&gt;</code> to suggest a room or feature and <code>/factory</code> to follow selected projects.</p>
           </div>
         </MenuSheet>
       )}
@@ -270,7 +161,7 @@ function NowPlaying() {
     <div
       role="group"
       aria-label="Now playing in the room"
-      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
+      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
     >
       <button
         type="button"
@@ -298,7 +189,7 @@ function NowPlaying() {
       <button
         type="button"
         aria-label={action}
-        title={`${soundMuted ? "Enable Cafe sound in the Cafe menu to listen" : action} · ${percent}%`}
+        title={`${soundMuted ? "Enable Cafe sound in Your character to listen" : action} · ${percent}%`}
         disabled={soundMuted}
         onClick={() => updatePrefs({ muted: listening })}
         className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-[#1b483b] hover:bg-[#ebdcc4] focus-visible:outline-[#912f27] disabled:cursor-default"
@@ -325,12 +216,12 @@ function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
   });
 }
 
-export function HudOverlay(props: StyleControl) {
+export function HudOverlay() {
   const { selfPlayer } = useWorldContext();
-  return selfPlayer.name ? <GuestHud {...props} /> : <WelcomeCard />;
+  return selfPlayer.name ? <GuestHud /> : <WelcomeCard />;
 }
 
-function GuestHud(props: StyleControl) {
+function GuestHud() {
   const {
     activeRoom,
     recoveringServing,
@@ -412,7 +303,7 @@ function GuestHud(props: StyleControl) {
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
       <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
-        <RoomMenu {...props} spinning={spinning} />
+        <RoomMenu spinning={spinning} />
         <Participants
           compact={spinning}
           open={participantsOpen}
@@ -518,7 +409,7 @@ function GuestHud(props: StyleControl) {
         </div>
       )}
 
-      {/* Center Interaction Modal (Interactable Overlay or Portal PR Prompt) */}
+      {/* Center Interaction Modal (Interactable Overlay or Portal Prompt) */}
       <div className={`row-start-3 my-2 flex min-h-0 items-center justify-center ${overlayOpen ? "pointer-coarse:mb-0" : ""}`}>
         {ActiveOverlay && activeInteractable && (
           <div data-overlay={activeInteractable.slug} data-section={activeInteractable === ideaIntake ? undefined : overlaySection} className={`pointer-events-auto max-h-[min(100%,45dvh)] w-full self-end overflow-y-auto overscroll-contain rounded-3xl shadow-2xl has-[>.menu-sheet]:flex has-[>.menu-sheet]:overflow-visible has-[>.menu-sheet]:rounded-[7px] [&>.menu-sheet]:max-h-full [&>.menu-sheet]:w-full max-sm:has-[>.menu-sheet]:max-h-[min(100%,68dvh)] pointer-coarse:self-end pointer-coarse:has-[>.menu-sheet]:max-h-[min(100%,85dvh)] pointer-coarse:has-[>.menu-sheet]:rounded-t-2xl pointer-coarse:has-[>.menu-sheet]:rounded-b-lg sm:max-h-full sm:max-w-[min(50vw,24rem)] sm:self-center sm:pointer-coarse:self-end [@media(pointer:coarse)_and_(max-height:500px)]:has-[>.menu-sheet]:max-h-full ${panelOnLeft ? "sm:mr-auto" : "sm:ml-auto"}`}>
@@ -541,17 +432,7 @@ function GuestHud(props: StyleControl) {
             onClose={() => setActivePortalPrompt(null)}
             className="max-h-full w-full max-w-md pointer-coarse:self-end"
           >
-            <p>This doorway leads to</p>
-            <code className="my-2 block select-all text-[13px] text-[var(--pine)]">
-              src/content/rooms/{activePortalPrompt.targetRoomSlug}/index.tsx
-            </code>
-            <p>Open a PR with your favorite coding agent to build it and it will auto-deploy live!</p>
-            {activePortalPrompt.comingSoonPrompt && (
-              <>
-                <MenuRule>Starter Agent Prompt</MenuRule>
-                <p className="select-all">{activePortalPrompt.comingSoonPrompt}</p>
-              </>
-            )}
+            <p>What belongs behind this door? Close this prompt, then use <code>/triage &lt;idea&gt;</code> in chat. The Tavern Factory screens ideas. Follow selected projects with <code>/factory</code>.</p>
           </MenuSheet>
         )}
 
@@ -573,7 +454,7 @@ function GuestHud(props: StyleControl) {
           <div
             // Let messages sit beside the 280px picker when there is room,
             // so they clear the top bar on short landscape phones.
-            className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
+            className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff6e4]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
           >
             <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:flex">
               <span>Nearby · {hearingRadius}m</span>
@@ -623,7 +504,7 @@ function GuestHud(props: StyleControl) {
               submitChat(chatInput);
             }}
             title={`Spatial Chat (within ${hearingRadius}m)`}
-            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
+            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
             <div key={activeRoom.slug} className="flex shrink-0 items-center">
               <EmoteBar />

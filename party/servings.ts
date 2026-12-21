@@ -145,12 +145,9 @@ function withinReach(player: PlayerState, slot: string) {
   return Math.hypot(x - place.x, z - place.z) <= reach;
 }
 
-// The window ledge and low tea table have center coasters but are beyond
-// seated typing reach. Keep this in sync with the room geometry in activities.spec.
-const lapSeats = new Set([...surfaces.windowSeats.map((_, i) => "window-" + i), "tea-left", "tea-right"]);
-
 export function needsWorkspace(activity: Activity | null | undefined, seatId: string | null | undefined) {
-  return activity === "journal" || (activity === "laptop" && !(seatId && lapSeats.has(seatId)));
+  // The low tea table has coasters, but is out of reach from the sofa.
+  return (activity === "journal" || activity === "laptop") && seatId !== "tea-left" && seatId !== "tea-right";
 }
 
 export function occupiedWorkspace(slot: string, players: Iterable<PlayerState>) {

@@ -1,3 +1,4 @@
+import { hudParchment } from "./hudStyles";
 import { useEffect, useId, useRef, useState } from "react";
 import { stickerIds, stickerLabels, type StickerId } from "../../party/stickers";
 import { Sticker } from "./Sticker";
@@ -57,7 +58,7 @@ export function StickerPicker({ direct, onSend }: {
       </button>
       {open && (
         <div id={panelId} role="region" aria-label="Choose a sticker"
-          className={`grid w-[min(256px,100%)] grid-cols-4 overflow-y-auto overscroll-contain rounded-2xl border border-[#c39359] bg-[#fff3d7] p-1.5 shadow-lg ${direct
+          className={`grid w-[min(256px,100%)] grid-cols-4 overflow-y-auto overscroll-contain rounded-2xl ${hudParchment} p-1.5 shadow-lg ${direct
             ? "col-span-full row-start-1 max-h-[35dvh] justify-self-center"
             : "absolute bottom-full left-0 z-10 mb-[var(--chat-gap,0.5rem)] max-h-[min(55dvh,calc(100dvh-145px))] sm:w-[256px]"}`}>
           {stickerIds.map((id) => (

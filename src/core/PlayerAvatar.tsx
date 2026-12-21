@@ -18,6 +18,7 @@ import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./useLookAround";
+import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
 const SEAT_OFFSET = 0.26;
@@ -42,11 +43,11 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [target] = useState(() => new THREE.Vector3(...player.position));
   const [burst, setBurst] = useState<EmoteId | null>(null);
   const [motion] = useState<Motion>(() => ({
-    phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
+    phase: 0, typing: 0, walk: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
-    activeInteractableSlug, activePortalPrompt, setSelectedGuestId,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const hovered = useRef(false);
@@ -80,11 +81,26 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }, [burst, outOfEarshot, player.id, stopEmoteSound]);
 
   const puffs = useRef<THREE.Group>(null);
+  const jumpedAt = useRef(-Infinity);
+  useEffect(() => {
+    if (roomSlug !== "beach") return;
+    return subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
+      if (senderId !== player.id) return;
+      const now = serverNow();
+      const start = beachMoveStart(payload, now);
+      if (start !== null && now - start < BEACH_HOP_MS && start - jumpedAt.current >= BEACH_HOP_MS) {
+        jumpedAt.current = start;
+      }
+    });
+  }, [roomSlug, player.id, serverNow, subscribeNamespaceEvent]);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
   useFrame(({ clock }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
-    activityPose?.update(clock.elapsedTime);
+    // Local +Z follows the seat yaw without moving the network or walk target.
+    motion.scootZ = THREE.MathUtils.damp(motion.scootZ, activityPose?.scootZ ?? 0, 11, Math.min(delta, 0.08));
+    figure.current.position.z = motion.scootZ;
+    activityPose?.update(clock.elapsedTime, motion.scootZ);
     const actor = root.current;
     // The final step and a wave can arrive between frames. Ignore the
     // destination already known when the wave arrived, even if React
@@ -127,6 +143,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
+    if (roomSlug === "beach" && onBeachCourt(poseSource)) {
+      figure.current.position.y += beachHopHeight(serverNow() - jumpedAt.current);
+    }
     // Keep boots and tabletop activities anchored to a seat. The torso
     // carries the swivel and stretch instead of turning through the chair.
     figure.current.rotation.y = seat ? 0 : motion.emote.pose.spin;

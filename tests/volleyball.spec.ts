@@ -204,6 +204,8 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     await east.getByRole("button", { name: "Join 1v1" }).click();
     await east.getByRole("button", { name: /Join East/ }).click();
     await expect(west).toContainText("West serve: You");
+    await expect(west.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
+    await page.keyboard.press("j");
     const saved = page.waitForResponse(response =>
       response.url().endsWith("/api/state/beach/volleyball-records") &&
       response.request().method() === "PUT" && response.ok(), { timeout: 60_000 });
@@ -220,7 +222,8 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     await expect(east).toContainText("East serve: You", { timeout: 15_000 });
     await expect(west).toContainText("West 0 · 0 East");
     await east.getByRole("button", { name: "Leave" }).click();
-    await expect(west).toContainText("Free play");
+    await expect(west).toContainText("Free play · Rally 1");
+    await expect(west.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
   } finally {
     await worker.stop();
   }

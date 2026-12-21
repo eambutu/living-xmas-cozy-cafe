@@ -46,7 +46,7 @@ test("isRelevantPartykitPath matches only PartyServer deploy paths", () => {
     "src/content-archive/room.tsx",
     "wrangler.toml.example",
     "scripts/verify.mjs",
-    ".github/workflows/auto-merge.yml",
+    ".github/workflows/merge-train.yml",
   ];
   for (const p of irrelevant) {
     assert.equal(isRelevantPartykitPath(p), false, `expected irrelevant: ${p}`);
@@ -250,8 +250,8 @@ test("CLI dry-run checks git diff between commits in a real repository", () => {
 });
 
 test("workflow files keep deploy triggers, permissions, concurrency, and safety guards in sync", () => {
-  const autoMerge = readFileSync(
-    join(repoRoot, ".github", "workflows", "auto-merge.yml"),
+  const mergeTrain = readFileSync(
+    join(repoRoot, ".github", "workflows", "merge-train.yml"),
     "utf8",
   );
   const deployPartykit = readFileSync(
@@ -261,7 +261,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
 
   // GitHub Actions rejects secrets.* directly inside if: expressions
   for (const [name, content] of [
-    ["auto-merge.yml", autoMerge],
+    ["merge-train.yml", mergeTrain],
     ["deploy-partykit.yml", deployPartykit],
   ]) {
     assert.equal(
@@ -271,13 +271,15 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
     );
   }
 
-  // auto-merge.yml: permissions, optional App token with GITHUB_TOKEN fallback, direct-merge dispatch
-  assert.match(autoMerge, /^\s*actions:\s*write\b/m);
-  assert.match(autoMerge, /actions\/create-github-app-token@/);
-  assert.match(autoMerge, /steps\.app-token\.outputs\.token\s*\|\|\s*github\.token/);
-  assert.match(autoMerge, /createWorkflowDispatch\(/);
-  assert.match(autoMerge, /workflow_id:\s*"deploy-partykit\.yml"/);
-  assert.match(autoMerge, /ref:\s*"main"/);
+  // merge-train.yml: permissions, optional App token with GITHUB_TOKEN fallback, post-merge CI + deploy dispatches
+  assert.match(mergeTrain, /^\s*actions:\s*write\b/m);
+  assert.match(mergeTrain, /actions\/create-github-app-token@/);
+  assert.match(mergeTrain, /steps\.app-token\.outputs\.token\s*\|\|\s*github\.token/);
+  assert.match(mergeTrain, /createWorkflowDispatch\(/);
+  assert.match(mergeTrain, /"ci-guardrails\.yml"/);
+  assert.match(mergeTrain, /"deploy-partykit\.yml"/);
+  assert.match(mergeTrain, /"build-ci-image\.yml"/);
+  assert.match(mergeTrain, /ref:\s*"main"/);
 
   // deploy-partykit.yml: schedule trigger, concurrency queue, main-only guard, Cloudflare secrets, deployment tracking, path sync
   assert.match(deployPartykit, /^\s*deployments:\s*write\b/m);

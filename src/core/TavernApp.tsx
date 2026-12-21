@@ -38,15 +38,6 @@ export function TavernApp() {
     };
   }, []);
 
-  function select(key: "style" | "time", value: number | null) {
-    if (key === "style") setOverride(value);
-    else setTime(value);
-    const url = new URL(window.location.href);
-    if (value === null) url.searchParams.delete(key);
-    else url.searchParams.set(key, String(value));
-    window.history.replaceState(window.history.state, "", url);
-  }
-
   const style = cafeStyles[override ?? automatic];
   return (
     <WorldProvider fireplace={style.id === "holiday"}>
@@ -54,7 +45,7 @@ export function TavernApp() {
         <main data-cafe-style={style.id} className="relative h-dvh w-screen overflow-hidden bg-stone-950">
           <VinylPlayer>
             <WorldCanvas time={time} />
-            <HudOverlay override={override} time={time} select={select} />
+            <HudOverlay />
           </VinylPlayer>
         </main>
       </CafeStyleContext.Provider>

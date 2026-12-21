@@ -2,6 +2,9 @@ name: Factory health
 on:
   schedule:
     - cron: '*/30 * * * *'
+  workflow_run:
+    workflows: ["CI Guardrails"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +19,12 @@ concurrency:
 
 jobs:
   report:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        ((github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
