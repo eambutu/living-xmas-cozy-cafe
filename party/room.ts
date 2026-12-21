@@ -963,7 +963,7 @@ export class CozyRoomServer extends Server<Env> {
       const players = [...next.teams.west, ...next.teams.east].filter(human);
       const names = (ids: string[]) => ids.map(id => this.players.get(id)?.name ?? "Guest");
       const result: VolleyResult = {
-        winners: names(winners), players: names(players),
+        winners: names(winners), players: next.longest ? names(players) : [],
         longest: next.longest,
       };
       this.broadcastMessage({

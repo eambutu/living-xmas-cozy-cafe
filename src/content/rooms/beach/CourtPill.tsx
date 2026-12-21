@@ -41,7 +41,9 @@ export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: n
   useRoomEvent<VolleyResult>("beach", "matchWon", (result, meta) => {
     if (team || standing) playSoftChime();
     // The room nominates just one guest, even when the bears win.
-    if (meta.senderId === selfId) void records.save(old => beachRecords(old, result));
+    if (meta.senderId === selfId && (result.players.length || result.winners.length)) {
+      void records.save(old => beachRecords(old, result));
+    }
   });
 
   if (!standing && !team) return null;

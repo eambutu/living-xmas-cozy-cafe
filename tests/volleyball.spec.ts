@@ -114,6 +114,22 @@ test("only queued guests can fill; mixed doubles keep their seats and rotate thr
   expect(fill(join(coop, "east", "E", 2), "E").teams.east).toEqual(["E", "bear:east:1"]);
 });
 
+test("bear-only points count on the scoreboard but do not earn a guest rally record", () => {
+  let match = fill(join(null, "east", "E", 2), "E");
+  let now = 2000;
+  for (let i = 0; i < 7; i++) {
+    let shot = plushieShot(match, now);
+    while (shot && shot.next.ball!.rally < 10) {
+      match = shot.next;
+      shot = plushieShot(match, shot.at);
+    }
+    now = match.deadline;
+    match = finishPlay(match, now)!;
+    expect(match.longest).toBe(0);
+  }
+  expect(match.winner).toBe("west");
+});
+
 for (const size of [1, 2] as const) {
   test(`solo ${size}v${size}: steady human returns can win seven playable rallies`, () => {
     let match = fill(join(null, "west", "W", size), "W");
@@ -257,7 +273,7 @@ test("solo doubles: a spectator sees the same plushies, rally, win and disconnec
       await expect(board).toContainText("West 0 · 7 East");
     }));
     await expect(west).toContainText("West serve: You", { timeout: 15_000 });
-    expect(results).toEqual([{ players: ["Pip"], winners: [], longest: expect.any(Number) }]);
+    expect(results).toEqual([{ players: ["Pip"], winners: [], longest: 1 }]);
     await page.close();
     await expect(spectator).toContainText("Free play", { timeout: 15_000 });
     await other.waitForFunction(() => !window.cafeScene.getObjectByName("bear:west:1"));

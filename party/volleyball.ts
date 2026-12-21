@@ -172,7 +172,9 @@ export function courtAction(
   if ((bx < NET_X) !== (standing === "west") || (x < NET_X) === (standing === "west") ||
       Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
   const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1);
-  return { ...match, ball: next, point: null, deadline: now + Math.ceil(contact(next).time * 1000) };
+  // A guest record ends at the last human touch, not a later bear-only exchange.
+  const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
+  return { ...match, ball: next, point: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
 }
 
 // Shared by the room timer and the models. Only the bear covering the landing
@@ -222,7 +224,7 @@ export function finishPlay(match: BeachMatch, now: number): BeachMatch | null {
   const rally = match.ball.rally;
   return {
     ...match, score, rotation, serving: side, ball: serve(side),
-    point: { side, reason, rally }, longest: Math.max(match.longest, rally),
+    point: { side, reason, rally },
     winner: won ? side : null, deadline: now + (won ? 6000 : IDLE_MS),
   };
 }
