@@ -173,10 +173,9 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
     return frame?.room === "arcade" && frame.veil === 0;
   }, undefined, { timeout: 15_000 });
   const command = testInfo.config.webServer?.command;
-  if (command?.includes("next start") || command?.includes("next dev")) {
-    expect(await page.evaluate(() => window.roomFrames.at(-1)?.shaderDiagnostics))
-      .toBe(command.includes("next dev"));
-  }
+  // External deployments are production unless explicitly run with SMOKE_MODE=dev.
+  const development = command ? command.includes("next dev") : process.env.SMOKE_MODE?.toLowerCase() === "dev";
+  expect(await page.evaluate(() => window.roomFrames.at(-1)?.shaderDiagnostics)).toBe(development);
   await checkSpawn(arcade, arcadeMat);
   await expect.poll(() => joins).toEqual([arcade.spawnPosition, tavernMat, arcadeMat, tavernMat, arcadeMat]);
 });
