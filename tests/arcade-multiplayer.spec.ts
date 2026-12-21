@@ -283,24 +283,31 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
             : outcomeText.includes("P2 wins!")
               ? "Cedar"
               : null;
-          const expectedWins = mergeWins(beforeWins, winnerName, ["Maple", "Cedar"])
-            .filter(row => row.wins > 0)
-            .slice(0, 5);
+          const expectedBoard = mergeWins(beforeWins, winnerName, ["Maple", "Cedar"]);
+          const expectedMaple = expectedBoard.find(row => row.name === "Maple");
+          const expectedCedar = expectedBoard.find(row => row.name === "Cedar");
+          await expect.poll(async () => {
+            const afterWins = await readWins(request, url, cabinet.slug);
+            return {
+              maple: afterWins.find(row => row.name === "Maple"),
+              cedar: afterWins.find(row => row.name === "Cedar"),
+            };
+          }, { timeout: 10_000 }).toEqual({
+            maple: expectedMaple,
+            cedar: expectedCedar,
+          });
+
           await ds.getByRole("button", { name: "2P Wins" }).click();
           await expect(ds.getByRole("button", { name: "2P Wins" })).toHaveAttribute("aria-pressed", "true");
-          if (winnerName) {
-            const winnerRow = expectedWins.find(row => row.name === winnerName);
-            expect(winnerRow).toBeDefined();
-            await expect(ds).toContainText(
-              `${winnerRow!.wins}W / ${winnerRow!.matches}G`,
+          const visibleLeaders = expectedBoard.filter(row => row.wins > 0).slice(0, 5);
+          const visibleWinner = winnerName ? visibleLeaders.find(row => row.name === winnerName) : undefined;
+          if (visibleWinner) {
+            const winnerRow = ds
+              .locator("strong", { hasText: new RegExp(`^${visibleWinner.name}$`) })
+              .locator("..");
+            await expect(winnerRow).toContainText(
+              `${visibleWinner.wins}W / ${visibleWinner.matches}G`,
               { timeout: 10_000 },
-            );
-          } else {
-            await expect.poll(async () => {
-              const afterWins = await readWins(request, url, cabinet.slug);
-              return afterWins.find(row => row.name === "Maple")?.matches ?? 0;
-            }, { timeout: 10_000 }).toBe(
-              (beforeWins.find(row => row.name === "Maple")?.matches ?? 0) + 1,
             );
           }
         }
