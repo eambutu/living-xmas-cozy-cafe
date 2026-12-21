@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { bumpFlight, contact } from "../party/volleyball";
 import { aimTarget, bumpDuration, canDive, contactHeight, NET_X } from "../src/content/rooms/beach/aim";
 import type { VolleyballState } from "../src/content/rooms/beach/Volleyball";
 import { observeWorld, pauseBeforeWalking } from "./world";
@@ -13,6 +14,9 @@ test("movement steers across the opposite half and clears the tape even on short
     expect(aim(Math.PI)[1]).toBeLessThan(centerZ);
     expect(aim(0)[1]).toBeGreaterThan(centerZ);
     const side = west ? 1 : -1;
+    const [shortX, shortZ] = aimTarget(west, { walking: true, rotationY: -side * Math.PI / 2 }, true);
+    const serve = bumpFlight([NET_X - side * 4.2, 0.95, 0], shortX, shortZ, 1000, 1);
+    expect(contact(serve).reason).toBe("sand");
     for (let angle = 0; angle < 360; angle += 5) {
       const [x, z] = aim(angle * Math.PI / 180);
       expect((x - NET_X) * side).toBeGreaterThanOrEqual(1.5);

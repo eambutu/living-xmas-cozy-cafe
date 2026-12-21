@@ -41,12 +41,15 @@ export function returnTarget(onWest: boolean, [x, , z]: PlayerState["position"])
 export function aimTarget(
   onWest: boolean,
   player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
+  matchServe = false,
 ): [number, number] {
   const moving = player.walking && player.seatId === undefined;
   const x = moving ? Math.sin(player.rotationY) : 0;
   const z = moving ? Math.cos(player.rotationY) : 0;
   const scale = Math.max(Math.abs(x), Math.abs(z)) || 1;
-  return target(onWest, 3 + (onWest ? 1.5 : -1.5) * x / scale, 2.35 * z / scale);
+  // A scored serve starts 4.2m back and has a fixed 1.55s server arc.
+  const depth = 3 + (onWest ? 1.5 : -1.5) * x / scale;
+  return target(onWest, matchServe ? Math.max(2.4, depth) : depth, 2.35 * z / scale);
 }
 
 export function canDive(

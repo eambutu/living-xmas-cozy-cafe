@@ -296,7 +296,7 @@ export function BeachVolleyball() {
     const nextSide: "west" | "east" = onWest ? "east" : "west";
     const [targetX, targetZ] = bot
       ? returnTarget(onWest, selfPlayer.position)
-      : aimTarget(onWest, selfPlayer);
+      : aimTarget(onWest, selfPlayer, !!match?.ball && !ball.rally);
     if (match?.ball) {
       emitEvent("court", { action: "bump", deadline: match.deadline, x: targetX, z: targetZ });
       return;
