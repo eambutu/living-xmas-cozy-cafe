@@ -5,9 +5,8 @@ export function screenshotFormat(bytes: Uint8Array) {
   const starts = (...signature: number[]) => signature.every((value, i) => bytes[i] === value);
   if (starts(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10) && bytes.length >= 33
     && String.fromCharCode(...bytes.subarray(12, 16)) === "IHDR") return "image/png";
-  if (starts(0xff, 0xd8, 0xff) && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9) {
-    return "image/jpeg";
-  }
+  // Motion Photos may have video after the JPEG; both decoders keep only the still.
+  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
   if (starts(82, 73, 70, 70) && String.fromCharCode(...bytes.subarray(8, 15)) === "WEBPVP8"
     && new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true) === bytes.length - 8) {
     return "image/webp";

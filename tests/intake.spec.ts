@@ -1,6 +1,7 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { getSharp } from "next/dist/server/image-optimizer";
 import { unstable_dev } from "wrangler";
 import {
   clearInstallationTokenCache,
@@ -233,7 +234,11 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
       url.replace(".webp", ".svg"), url.replace("/reports/", "/reports/%2f"),
     ]) expect((await submit({ prompt, screenshotUrl })).status).toBe(400);
     expect(issueBody).toBe("");
-    expect((await send()).status).toBe(200);
+    const jpeg = await getSharp(undefined)(png).jpeg().toBuffer();
+    const motion = Buffer.concat([jpeg, trailer]);
+    expect((await send(motion, { "content-type": "image/jpeg" })).status).toBe(200);
+    expect(screenshotFormat(stored[1])).toBe("image/webp");
+    expect(stored[1].includes(trailer)).toBe(false);
     expect((await send()).status).toBe(200);
     const limited = await send();
     expect(limited.status).toBe(429);
