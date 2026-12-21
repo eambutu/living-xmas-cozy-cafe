@@ -137,6 +137,9 @@ test.describe("touch hints", () => {
     const burning = () => page.evaluate(() =>
       window.cafeScene.getObjectByName("halo:candle:east")?.parent?.getObjectByName("candle-flame")?.visible
     );
+    // The first camera sample can precede a long WebGL startup stall.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    expect(await burning()).toBe(true);
     setWick(["east"]);
     await expect.poll(burning).toBe(false);
     const position = await project(page, [2.69, 1.42, 2.535]);
