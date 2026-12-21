@@ -161,7 +161,10 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
               {githubAuth.signedIn && githubAuth.user ? (
                 <>
                   <span>
-                    Signed in as <strong>@{githubAuth.user.login}</strong> · Posting as {anonymous ? "cozy-tavern-bot" : `@${githubAuth.user.login}`}
+                    Signed in as <strong>@{githubAuth.user.login}</strong> ·{" "}
+                    {anonymous
+                      ? (githubAuth.botIntakeConfigured !== false ? "Posting as cozy-tavern-bot" : "Opens a GitHub issue draft")
+                      : `Posting as @${githubAuth.user.login}`}
                   </span>
                   <button
                     type="button"
@@ -174,7 +177,9 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
                 </>
               ) : (
                 <>
-                  <span className="menu-note">Posting as cozy-tavern-bot</span>
+                  <span className="menu-note">
+                    {githubAuth.botIntakeConfigured !== false ? "Posting as cozy-tavern-bot" : "Opens a GitHub issue draft"}
+                  </span>
                   <button
                     type="button"
                     className="menu-key"

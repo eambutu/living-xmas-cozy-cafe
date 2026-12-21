@@ -13,6 +13,7 @@ export interface GitHubAuthSnapshot {
   loading: boolean;
   configured: boolean;
   signedIn: boolean;
+  botIntakeConfigured?: boolean;
   user?: GitHubUser;
 }
 
@@ -48,6 +49,7 @@ export function clearCachedGitHubSession() {
     loading: false,
     configured: snapshot.configured,
     signedIn: false,
+    botIntakeConfigured: snapshot.botIntakeConfigured,
     user: undefined,
   });
 }
@@ -93,6 +95,7 @@ export async function refreshGitHubSession(force = false): Promise<GitHubAuthSna
       const data = (await response.json()) as {
         configured?: boolean;
         signedIn?: boolean;
+        botIntakeConfigured?: boolean;
         user?: { login?: string; avatarUrl?: string };
       };
       const configured = Boolean(data?.configured);
@@ -101,6 +104,7 @@ export async function refreshGitHubSession(force = false): Promise<GitHubAuthSna
         loading: false,
         configured,
         signedIn,
+        botIntakeConfigured: typeof data?.botIntakeConfigured === "boolean" ? data.botIntakeConfigured : true,
         user: signedIn && data.user?.login
           ? { login: data.user.login, avatarUrl: data.user.avatarUrl ?? "" }
           : undefined,
