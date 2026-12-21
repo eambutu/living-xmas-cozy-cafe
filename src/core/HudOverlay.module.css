@@ -1,3 +1,58 @@
+/* The court dock needs one shared row for walking and chat, including the log. */
+@media (width < 40rem) {
+  :global(body:has([data-court-dock])) .controls {
+    --court-log-height: 84px;
+
+    & > :has(> [data-walk-zone]) {
+      grid-row: 1 / 4;
+      margin: 0;
+    }
+
+    & [data-walk-zone] {
+      top: -1rem;
+      right: 0;
+    }
+
+    & .chat {
+      grid-column: 2;
+      --chat-gap: 6px;
+    }
+
+    & .chat > div:first-child {
+      max-height: var(--court-log-height);
+      padding-block: 4px;
+    }
+  }
+}
+
+/* Wider phones reserve the space to the picker's right for messages. */
+@media (width < 480px) {
+  :global(body:has([data-court-dock])) .chat :global(#emote-bar) {
+    left: auto;
+    right: 0;
+  }
+}
+
+@media (width < 40rem) and (height <= 420px) {
+  :global(body:has([data-court-dock])) .controls {
+    --court-log-height: 48px;
+
+    & [data-walk-zone] {
+      top: 0;
+    }
+
+    & .chat > div:first-child {
+      padding-inline: 4px;
+    }
+
+    & .chat > div:first-child > div:first-child {
+      font-size: 10px;
+      line-height: 12px;
+      column-gap: 4px;
+    }
+  }
+}
+
 /* Clear both rows of seated buttons with the chat log and emote picker. */
 @media (width < 64rem) {
   .controls:has([data-activities]) .chat {

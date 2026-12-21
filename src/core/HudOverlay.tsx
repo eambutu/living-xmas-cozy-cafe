@@ -51,7 +51,8 @@ function RoomMenu({ spinning, hasDraft, overlayOpen, onCommands }: {
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        close();
+        if (event.target === document.body) setOpen(false);
+        else close();
       }
     }
     document.addEventListener("pointerdown", dismiss);
@@ -76,7 +77,10 @@ function RoomMenu({ spinning, hasDraft, overlayOpen, onCommands }: {
           title="Menu"
           aria-expanded={open}
           aria-controls="cafe-menu"
-          onClick={() => setOpen(!open)}
+          onClick={(event) => {
+            if (event.detail > 0) event.currentTarget.blur();
+            setOpen(!open);
+          }}
           className={`${hudPill} ${hudPillAction} w-full text-left transition-[filter] hover:brightness-110 focus-visible:brightness-110 motion-reduce:transition-none`}
         >
           <svg aria-hidden="true" className="mx-2.5 shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">

@@ -5,6 +5,7 @@ import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PortalDefinition, Seat, Vec3 } from "@/sdk/types";
+import { onBeachCourt } from "@/sdk/beachCourt";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldProvider";
 import {
@@ -605,7 +606,11 @@ export function LocalPlayerController() {
     const ease = firstFrame.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.12) * 6);
     // Zoom optically so the eye follows the same wall-safe orbit even at
     // the extremes. Temporarily yield the lens to menus and preparation.
-    const targetZoom = canZoom && !paused ? manualZoom.current : 1;
+    const court = activeRoom.slug === "beach" && onBeachCourt(player);
+    const phoneCourt = court && size.width < 640;
+    // Leave headroom for high sets above the phone controls.
+    const courtZoom = phoneCourt ? (size.height <= 420 ? 0.6 : 0.75) : 1;
+    const targetZoom = (canZoom && !paused ? manualZoom.current : 1) * courtZoom;
     if (camera.zoom !== targetZoom) {
       const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, Math.min(delta, 0.075));
       camera.zoom = Math.abs(nextZoom - targetZoom) < 0.001 ? targetZoom : nextZoom;
@@ -681,11 +686,12 @@ export function LocalPlayerController() {
       targetPitch = -0.56;
     } else if (counter) {
       targetPitch = size.height <= 500 ? -0.44 : -0.46;
-    } else if (size.width < 640 || size.height < 500) {
-      // Project the feet just above the stacked touch controls and chat.
-      // A fixed pitch lets the action row cover the mug on short phones.
-      const clearance = size.width < 640 ? 200 : 94;
-      const bottom = Math.max(0.58, 1 - clearance / size.height);
+    } else if (court || size.width < 640 || size.height < 500) {
+      // Keep a reachable ball in front of the guest above the dock.
+      const courtClearance = phoneCourt ? (size.height <= 420 ? 120 : 160) : 80;
+      const clearance = court ? courtClearance + (size.height <= 500 ? 112 : 132) + size.height * 0.14
+        : size.width < 640 ? 200 : 94;
+      const bottom = Math.max(court ? 0.18 : 0.58, 1 - clearance / size.height);
       const angle = Math.atan((2 * bottom - 1) / camera.projectionMatrix.elements[5]);
       targetPitch = Math.min(targetPitch, angle - Math.atan2(height, distance));
     }

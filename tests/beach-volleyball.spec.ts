@@ -8,7 +8,7 @@ import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../sr
 import {
   BALL_RADIUS, INITIAL_BALL, blockBall, canBlockBall, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
-import { connectToParty, observeWorld, pauseBeforeWalking, waitForParty } from "./world";
+import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty } from "./world";
 
 test("the hop is confined to standing guests on the chalk and hits share reach and cooldown", () => {
   expect(onBeachCourt({ position: [-4.6, 0, 3.2] })).toBe(true);
@@ -281,6 +281,69 @@ async function enter(page: Page, x: number, z: number) {
   await page.waitForFunction(() => !!window.cafeScene);
 }
 
+test("volleyball tips collapse locally without hiding the controls", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
+  await enter(page, -1.8, -2);
+  const dock = page.getByRole("region", { name: "Beach volleyball" });
+  const tips = dock.locator("#volleyball-tips");
+  const toggle = dock.getByRole("button", { name: /volleyball tips/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(tips).toBeVisible();
+  const expanded = (await dock.boundingBox())!;
+  await toggle.tap();
+  await expect(tips).toBeHidden();
+  expect((await dock.boundingBox())!.height).toBeLessThan(expanded.height);
+  await expect(dock.getByRole("group", { name: "Volleyball controls" }).getByRole("button")).toHaveCount(6);
+  await page.screenshot({ path: "smoke-screenshots/volleyball-compact.png" });
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(tips).toBeHidden();
+  await dock.getByRole("button", { name: "Bump / dive · H" }).tap();
+  await expect(dock).toContainText("Rally 1");
+  await page.setViewportSize({ width: 1152, height: 600 });
+  await toggle.press("Enter");
+  await expect(tips).toBeVisible();
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(tips).toBeVisible();
+  await page.screenshot({ path: "smoke-screenshots/volleyball-tips.png" });
+});
+
+test("short phones keep court actions clear of the walk zone", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
+  await enter(page, -1.8, -2);
+  const dock = page.getByRole("region", { name: "Beach volleyball" });
+  const bump = dock.getByRole("button", { name: "Bump / dive · H" });
+  for (const [width, height] of [[480, 320], [390, 320], [390, 520], [320, 480]]) {
+    await page.setViewportSize({ width, height });
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    const box = (await dock.boundingBox())!;
+    const zone = (await page.locator("[data-walk-zone]").boundingBox())!;
+    expect(box.y + box.height).toBeLessThan(zone.y);
+    await expect.poll(async () => (await project(page, [-1.8, 0, 0.3])).y).toBeLessThan(box.y);
+    await bump.tap({ trial: true });
+  }
+  await bump.tap();
+  await expect(dock).toContainText("Rally 1");
+  await page.setViewportSize({ width: 390, height: 320 });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.focus();
+  await expect(page.locator("#chat-command-tip")).toBeInViewport({ ratio: 1 });
+  await chat.blur();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await chat.fill("Great serve!");
+  await chat.press("Enter");
+  await page.getByRole("button", { name: "Emotes", exact: true }).tap();
+  const picker = page.getByRole("group", { name: "Choose an emote" });
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 560, height: 640 });
+  const emotes = (await picker.boundingBox())!;
+  const log = page.getByRole("log", { name: "Nearby spatial chat" });
+  await expect(log).toBeVisible();
+  expect(emotes.x + emotes.width).toBeLessThan((await log.boundingBox())!.x);
+});
+
 test("a quick set, jump and spike connects once when the set cooldown ends", async ({ page }) => {
   await page.clock.install();
   const hits: string[] = [];
@@ -333,12 +396,39 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }
     await Promise.all(guests.map(tab => tab.waitForFunction(() =>
       window.cafeScene.getObjectByName("players:beach")?.children.length === 2)));
-    const controls = page.getByRole("group", { name: "Volleyball controls" });
-    await expect(controls).toBeInViewport({ ratio: 1 });
+    const dock = page.getByRole("region", { name: "Beach volleyball" });
+    const controls = dock.getByRole("group", { name: "Volleyball controls" });
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    const box = (await dock.boundingBox())!;
+    expect((await project(page, [0, 0, -2.3])).y).toBeLessThan(box.y);
+    expect(box.x + box.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
+    expect(box.y + box.height).toBeLessThan((await page.locator("[data-walk-zone]").boundingBox())!.y);
+    await expect(controls.getByRole("button")).toHaveText([
+      "Bump / dive · H", "Jump · Space", "Set · J", "Spike · K", "Send over · G", "Block · L",
+    ]);
     expect(await controls.getByRole("button").evaluateAll(buttons =>
-      buttons.every(button => button.scrollWidth <= button.clientWidth),
+      buttons.every(button => button.scrollWidth <= button.clientWidth &&
+        button.getBoundingClientRect().top === buttons[0].getBoundingClientRect().top),
     )).toBe(true);
     await page.screenshot({ path: "smoke-screenshots/beach-volleyball.png" });
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
+    await chat.fill("A long message to fill the nearby chat log. ".repeat(4));
+    await chat.press("Enter");
+    await chat.focus();
+    const log = page.getByRole("log", { name: "Nearby spatial chat" });
+    await expect(log).toBeVisible();
+    expect(box.y + box.height).toBeLessThan((await log.boundingBox())!.y);
+    await controls.getByRole("button", { name: "Spike" }).tap({ trial: true });
+    await chat.blur();
+    for (const [trigger, label] of [["Match", "Join match"], ["Records", "Volleyball records"]]) {
+      await dock.getByRole("button", { name: trigger }).tap();
+      const panel = dock.getByRole("group", { name: label });
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      const popover = (await panel.boundingBox())!;
+      expect(popover.y + popover.height).toBeLessThan(box.y);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+    }
 
     // Keep the stepped clock ahead of real HTTP Date updates throughout the rally.
     const start = Date.now() + 90_000;
@@ -450,14 +540,29 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await enter(page, -1.8, 3.3);
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
-  expect(await page.evaluate(() => [" ", "j", "k", "l"].every(key =>
+  expect(await page.evaluate(() => [" ", "j", "k", "l", "h", "g"].every(key =>
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true })),
   ))).toBe(true);
   await page.keyboard.down("w");
   await expect(page.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
   await page.keyboard.up("w");
+  const emotes = page.getByRole("button", { name: "Emotes", exact: true });
+  await emotes.click();
+  await page.keyboard.press("Escape");
+  await expect(emotes).toBeFocused();
+  await page.keyboard.down("g");
+  await expect(page.getByRole("button", { name: "Send over · G" })).toHaveAttribute("data-pressed", "true");
+  await page.keyboard.up("g");
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.pressSequentially("gh");
+  await expect(chat).toHaveValue("gh");
   const records = page.getByRole("button", { name: "Records" });
   await records.click();
+  const panel = page.getByRole("group", { name: "Volleyball records" });
+  await panel.focus();
+  expect(await panel.evaluate(element => [" ", "ArrowUp", "ArrowDown"].every(key =>
+    element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
+  ))).toBe(true);
   await page.keyboard.press("Escape");
   await expect(records).toHaveAttribute("aria-expanded", "false");
   await records.focus();
@@ -465,6 +570,9 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await expect(records).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(records).toBeFocused();
+  await page.keyboard.down("h");
+  await expect(page.getByRole("button", { name: "Bump / dive · H" })).toHaveAttribute("data-pressed", "true");
+  await page.keyboard.up("h");
   await page.keyboard.press("Enter");
   await expect(records).toHaveAttribute("aria-expanded", "true");
   await records.click();

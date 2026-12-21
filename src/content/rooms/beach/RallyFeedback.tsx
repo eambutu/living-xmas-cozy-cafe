@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { GRAVITY, NET_X, isNetTapeGraze, netImpact, paint, useCozySfx, usePainting, volleyContact, type BeachMatch } from "@sdk";
 import type { VolleyballState } from "./Volleyball";
+import { createCrowdTexture, createSpikeTexture } from "./textures";
 
 const STEPS = 14;
 const GRAINS = 16;
@@ -85,9 +86,12 @@ export function useRallyFeedback(
 ) {
   const ring = useRef<THREE.Mesh>(null);
   const ribbon = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>(null);
+  const cheer = useRef<THREE.Sprite>(null);
   const burst = useRef<THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>(null);
   const marker = usePainting(landingTexture);
   const streak = usePainting(ribbonTexture);
+  const flame = usePainting(createSpikeTexture);
+  const crowd = usePainting(createCrowdTexture);
   const { playCourtSound } = useCozySfx();
   const reduced = useRef(false);
   const flexed = useRef(false);
@@ -116,6 +120,7 @@ export function useRallyFeedback(
   const [x, y, z] = origin;
   const [vx, vy, vz] = velocity;
   const speed = Math.hypot(vx, vy, vz);
+  const spike = hit === "spike";
   const power = hit === "spike" || hit === "block" ? 1 : Math.min(1, speed / 15 + rally * 0.04);
   const blockNet = hit === "block" && Math.abs(z) <= 3.44;
   const crossing = blockNet ? 0 : vx ? (NET_X - x) / vx : -1;
@@ -138,12 +143,15 @@ export function useRallyFeedback(
       const py = y + t * (vy - 0.5 * GRAVITY * t);
       const pz = z + vz * t;
       eye.set(px, py, pz).sub(camera.position);
-      tangent.set(vx, vy - GRAVITY * t, vz).cross(eye).setLength((0.13 + power * 0.09) * (1 - u));
+      const width = spike
+        ? (0.4 + 0.035 * Math.sin(u * 12 - elapsed * 18)) * (1 - 0.55 * u)
+        : (0.13 + power * 0.09) * (1 - u);
+      tangent.set(vx, vy - GRAVITY * t, vz).cross(eye).setLength(width);
       points.setXYZ(i, px + tangent.x, py + tangent.y, pz + tangent.z);
       points.setXYZ(i + STEPS + 1, px - tangent.x, py - tangent.y, pz - tangent.z);
     }
     points.needsUpdate = true;
-    trail.material.opacity = (0.28 + 0.55 * power) * Math.min(1, (duration - elapsed) * 10);
+    trail.material.opacity = (spike ? 1 : 0.28 + 0.55 * power) * Math.min(1, (duration - elapsed) * 10);
   }
 
   function drawBurst(age: number, sand: boolean, spot: THREE.Vector3) {
@@ -165,7 +173,7 @@ export function useRallyFeedback(
   }
 
   function update(elapsed: number, camera: THREE.Camera, liveHit: boolean) {
-    if (!mesh.current || !ring.current || !ribbon.current || !burst.current) return;
+    if (!mesh.current || !ring.current || !ribbon.current || !burst.current || !cheer.current) return;
     const active = launchedAt > 0 && duration > 0.01;
     const flying = active && elapsed < (contact?.time ?? duration);
     const sandAge = elapsed - duration;
@@ -222,8 +230,15 @@ export function useRallyFeedback(
       ? 0.22 * Math.cos(impactAge * 25) * (1 - impactAge / 0.22) : 0;
     mesh.current.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
 
-    ribbon.current.visible = animate && flying && (hit === "spike" || hit === "block" || speed > 4);
+    ribbon.current.visible = animate && flying && (spike || hit === "block" || speed > 4);
     if (ribbon.current.visible) drawRibbon(elapsed, camera);
+
+    // Anchor to first contact, not the subsequent bounces or a delayed hit event.
+    cheer.current.visible = animate && spike && onSand && sandAge < 1;
+    if (cheer.current.visible) {
+      cheer.current.position.set(landing.x, 1.45 + 0.55 * sandAge, landing.z);
+      cheer.current.material.opacity = Math.min(1, sandAge * 12, (1 - sandAge) * 3);
+    }
     const fraction = flying ? elapsed / 0.28 : ageOnSand / 0.42;
     burst.current.visible = !reduced.current && (flying || onSand) && fraction < 1;
     if (burst.current.visible) drawBurst(fraction, !flying, finish?.landing ?? landing);
@@ -245,8 +260,11 @@ export function useRallyFeedback(
     </mesh>
     <mesh name="hit-trail" ref={ribbon} raycast={NO_PICK} frustumCulled={false} visible={false}>
       <planeGeometry args={[1, 1, STEPS, 1]} />
-      <meshBasicMaterial transparent map={streak} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+      <meshBasicMaterial transparent map={spike ? flame : streak} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
     </mesh>
+    <sprite name="spike-cheer" ref={cheer} raycast={NO_PICK} visible={false} scale={[1.92, 1.12, 1]}>
+      <spriteMaterial transparent map={crowd} depthWrite={false} toneMapped={false} />
+    </sprite>
     <instancedMesh name="impact-burst" ref={burst} args={[undefined, undefined, GRAINS]}
       raycast={NO_PICK} frustumCulled={false} visible={false}>
       <icosahedronGeometry args={[1, 0]} />

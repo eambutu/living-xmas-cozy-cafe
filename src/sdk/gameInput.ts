@@ -41,6 +41,8 @@ export interface GameInputControllerOptions {
 export interface UseGameInputOptions extends GameInputControllerOptions {
   /** Scope keyboard capture to this element (or its closest `.menu-sheet`) plus `document.body`. */
   scopeRef?: RefObject<HTMLElement | null>;
+  /** Actions available outside scopeRef, still excluding text entry and modified shortcuts. */
+  globalActions?: readonly string[];
   /** Lowercase `event.key` to action ID map. Default `{ " ": "primary" }`. Pass `{}` to disable action keys. */
   actionKeys?: Readonly<Record<string, string>>;
   /** Called when the window loses focus, after held inputs are cleared. */
@@ -222,6 +224,7 @@ export function createGameInputController(
 export function useGameInput(options: UseGameInputOptions = {}): GameInput {
   const {
     scopeRef,
+    globalActions,
     enabled = true,
     directions = "four-way",
     actionKeys = DEFAULT_ACTION_KEYS,
@@ -232,6 +235,7 @@ export function useGameInput(options: UseGameInputOptions = {}): GameInput {
 
   const optsBox = useRef({
     scopeRef,
+    globalActions,
     enabled,
     directions,
     actionKeys,
@@ -240,7 +244,7 @@ export function useGameInput(options: UseGameInputOptions = {}): GameInput {
     onBlur,
   });
   useLayoutEffect(() => {
-    optsBox.current = { scopeRef, enabled, directions, actionKeys, onDirection, onAction, onBlur };
+    optsBox.current = { scopeRef, globalActions, enabled, directions, actionKeys, onDirection, onAction, onBlur };
   });
 
   const [controller] = useState(() =>
@@ -288,7 +292,7 @@ export function useGameInput(options: UseGameInputOptions = {}): GameInput {
 
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
-      if (opts.scopeRef) {
+      if (opts.scopeRef && !(actionId && opts.globalActions?.includes(actionId))) {
         const scope = opts.scopeRef.current?.closest(".menu-sheet") ?? opts.scopeRef.current;
         if (target !== document.body && !scope?.contains(target)) return;
       }

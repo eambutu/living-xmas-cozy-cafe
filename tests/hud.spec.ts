@@ -29,6 +29,26 @@ test("automatic style changes at 5pm CT while URL overrides stay fixed", async (
   }
 });
 
+test("Enter opens chat after clicking the room button, directly or after Escape", async ({ page }) => {
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("unsent draft");
+
+  for (const escape of [false, true]) {
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    if (escape) {
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+    }
+    await page.keyboard.press("Enter");
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveValue("unsent draft");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+  }
+});
+
 test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu activation", async ({ page }) => {
   await page.goto("/");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
