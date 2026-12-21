@@ -318,24 +318,34 @@ export function health({ now, runs, pulls, hotspotConfig }) {
   };
 }
 
+function formatHotspotSample(hotspots) {
+  if (hotspots.missingPrFiles > 0) {
+    return `${hotspots.totalPrs}/${hotspots.windowPrs} merged PRs (${hotspots.missingPrFiles} missing file data)`;
+  }
+  return `last ${hotspots.totalPrs} merged PRs`;
+}
+
 function renderHotspotsSection(hotspots) {
   if (!hotspots) return [];
   const pct = Math.round(hotspots.threshold * 100);
   if (!hotspots.sampleSufficient) {
+    const missingNote =
+      hotspots.missingPrFiles > 0 ? `, ${hotspots.missingPrFiles} missing file data` : "";
     return [
       "",
-      `PR file hotspots (${hotspots.totalPrs}/${hotspots.minMergedPrs} min merged PRs in last ${hotspots.windowDays}d, cap ${hotspots.maxMergedPrs}): insufficient sample size.`,
+      `PR file hotspots (${hotspots.totalPrs}/${hotspots.minMergedPrs} min merged PRs in last ${hotspots.windowDays}d, cap ${hotspots.maxMergedPrs}${missingNote}): insufficient sample size.`,
     ];
   }
+  const sample = formatHotspotSample(hotspots);
   if (!hotspots.flagged.length) {
     return [
       "",
-      `PR file hotspots (last ${hotspots.totalPrs} merged PRs / ${hotspots.windowDays}d, threshold >${pct}%): none.`,
+      `PR file hotspots (${sample} / ${hotspots.windowDays}d, threshold >${pct}%): none.`,
     ];
   }
   return [
     "",
-    `| File hotspot (>${pct}% of last ${hotspots.totalPrs} merged PRs / ${hotspots.windowDays}d) | PRs touched | Touch rate |`,
+    `| File hotspot (>${pct}% of ${sample} / ${hotspots.windowDays}d) | PRs touched | Touch rate |`,
     "|---|---:|---:|",
     ...hotspots.flagged.map(
       (h) => `| \`${sanitizeInline(h.file)}\` | ${h.touches} / ${hotspots.totalPrs} | ${(h.rate * 100).toFixed(1)}% |`,
@@ -695,7 +705,7 @@ export function renderHotspotIssue(report, repo = "eambutu/living-xmas-cozy-cafe
     `Factory health detected **${hotspots.flagged.length}** file${hotspots.flagged.length === 1 ? "" : "s"} touched in **>${pct}%** of merged PRs.`,
     "",
     `- **Updated**: ${generatedAt}`,
-    `- **Rolling window**: last ${hotspots.totalPrs} merged PRs within ${hotspots.windowDays} days (cap ${hotspots.maxMergedPrs}, minimum sample ${hotspots.minMergedPrs})`,
+    `- **Rolling window**: ${formatHotspotSample(hotspots)} within ${hotspots.windowDays} days (cap ${hotspots.maxMergedPrs}, minimum sample ${hotspots.minMergedPrs})`,
     `- **Threshold**: >${pct}%`,
     "",
     "| Hotspot file | PRs touched | Touch rate | Existing refactor issue |",

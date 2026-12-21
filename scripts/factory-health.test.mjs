@@ -149,6 +149,16 @@ test("renders hotspot table and JSON metrics in Factory health report and saniti
   const cleanPulls = Array.from({ length: 10 }, (_, i) => mergedPr(i + 1, [`src/unique-${i}.ts`]));
   const cleanReport = health({ now, runs: [], pulls: cleanPulls });
   assert.match(render(cleanReport), /PR file hotspots \(last 10 merged PRs \/ 7d, threshold >30%\): none\./);
+
+  // Partial sample (some merged PRs missing file data) discloses omitted merges in report and issue body
+  const partialPulls = [
+    { number: 99, state: "closed", created_at: hoursAgo(1), updated_at: hoursAgo(0.5), merged_at: hoursAgo(0.5) },
+    ...pulls,
+  ];
+  const partialReport = health({ now, runs: [], pulls: partialPulls });
+  assert.equal(partialReport.hotspots.missingPrFiles, 1);
+  assert.match(render(partialReport), /10\/11 merged PRs \(1 missing file data\)/);
+  assert.match(renderHotspotIssue(partialReport), /10\/11 merged PRs \(1 missing file data\)/);
 });
 
 test("collect fetches and caches merged PR file lists across runs", async () => {
