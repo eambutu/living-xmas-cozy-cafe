@@ -120,7 +120,10 @@ export function CourtPill({ match, rally, canHit, onAction }: {
             {onAction && !active && (
               <button className={button + " text-[#ffe0a7] [@media(max-height:500px)]:hidden"}
                 aria-pressed={tips.visible} aria-controls="volleyball-tips" aria-label="Volleyball tips"
-                onClick={tips.toggle}>
+                onClick={event => {
+                  if (event.detail) event.currentTarget.blur();
+                  tips.toggle();
+                }}>
                 Tips {tips.visible ? "−" : "+"}
               </button>
             )}
