@@ -125,12 +125,20 @@ test("two guests dance together and share songs but not listening or Tavern sett
       await guest.waitForFunction(() => {
         const scene = window.cafeScene;
         const players = scene?.getObjectByName("players:arcade")?.children;
-        return players?.length === 2 && players.every(p => p.getObjectByName("pose")!.position.y > 0.06) &&
-          ["mochi-bunny", "mochi-penguin"].every(id => (scene.getObjectByName("dancer:" + id)?.position.y ?? 0) > 0.06);
+        return scene?.getObjectByName("disco-floor") && players?.length === 2 &&
+          players.every(p => p.getObjectByName("pose")!.position.y > 0.06);
       });
+      expect(await guest.evaluate(() => {
+        const dancers: string[] = [];
+        window.cafeScene.getObjectByName("disco-floor")!.traverse(({ name }) => {
+          if (name.startsWith("dancer:")) dancers.push(name);
+        });
+        return dancers;
+      })).toEqual([]);
     }));
     await page.keyboard.press("e");
     const menu = page.getByRole("dialog", { name: "Arcade Disco" });
+    await expect(menu).toContainText("Stand on the glowing tiles to dance.");
     await menu.getByRole("button", { name: /Winter Hearth Waltz/ }).click();
     await expect(other.getByRole("button", { name: "Open Arcade Disco · Winter Hearth Waltz" })).toBeVisible();
     await menu.getByRole("slider").fill("86");

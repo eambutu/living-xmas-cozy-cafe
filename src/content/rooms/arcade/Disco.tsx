@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
-  DancingPlush, discoBeat, DISCO_FLOOR, DISCO_PARTNERS, paint, useDiscoSong, usePainting, useRoomLighting, useWorld,
+  discoBeat, DISCO_FLOOR, paint, useDiscoSong, usePainting, useRoomLighting, useWorld,
 } from "@sdk";
 
 const palette = ["#ff849b", "#ffbb66", "#ffe499", "#70dfcb", "#69bff4", "#be98ff"].map(hex => new THREE.Color(hex));
@@ -95,13 +95,6 @@ export function DiscoFloor() {
           </group>
         ))}
       </group>
-      {DISCO_PARTNERS.map(({ x, z }) => (
-        <group key={x} position={[x, 0.03, z]} rotation-y={x < 0 ? 0.56 : -0.56} scale={0.73}>
-          {x < 0
-            ? <DancingPlush avatarId="mochi-bunny" color="#cc4966" hatColor="#f8b742" />
-            : <DancingPlush avatarId="mochi-penguin" color="#2c8688" hatColor="#cf4b47" />}
-        </group>
-      ))}
     </group>
   );
 }

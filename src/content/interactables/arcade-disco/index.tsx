@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Mesh } from "three";
 import {
-  defineInteractable, DISCO_FLOOR, DISCO_PARTNERS, discoBeat, DiscoListeningControls, MenuRule, MenuSheet,
+  defineInteractable, DISCO_FLOOR, discoBeat, DiscoListeningControls, MenuRule, MenuSheet,
   DISCO_COOLDOWN_MS, DISCO_LEAD_MS,
   MUSIC_BOX_TRACKS, paint, useDiscoSong, usePainting, useRoomLiveState, useWorld,
   type InteractableOverlayProps,
@@ -64,7 +64,7 @@ function Requests({ onClose }: InteractableOverlayProps) {
   const remaining = Math.ceil(((song?.startedAt ?? 0) - DISCO_LEAD_MS + DISCO_COOLDOWN_MS - serverNow()) / 1000);
   return (
     <MenuSheet title="Arcade Disco" eyebrow="Backroom · Music box" onClose={onClose}>
-      <p className="menu-aside">Stand on the glowing tiles to dance with the plushies.</p>
+      <p className="menu-aside">Stand on the glowing tiles to dance.</p>
       <MenuRule>Pick a song for the arcade</MenuRule>
       <p className="menu-note">{remaining > 0 ? `Next request in ${remaining}s.` :
         "Your pick plays for everyone listening here, not in the Tavern."}</p>
@@ -101,7 +101,6 @@ export default defineInteractable({
   position: [DISCO_FLOOR.x, 0, DISCO_FLOOR.z],
   interactionRadius: 2.65,
   cue: { anchor: [0, 4.32, -1.2], radii: [2.36, 1.6] },
-  colliders: DISCO_PARTNERS,
   Component: MirrorBall,
   Overlay: Requests,
 });
