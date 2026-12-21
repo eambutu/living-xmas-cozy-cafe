@@ -138,6 +138,7 @@ export function useProximityVoice({
     speakingRef.current = false;
     setSpeaking(false);
     setPttActive(false);
+    setMode("ptt");
     setEnabled(false);
     setJoining(false);
     if (notifyServer && connected) {
