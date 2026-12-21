@@ -48,6 +48,10 @@
   margin-top: 6px;
 }
 
+.factory-search-status:empty {
+  margin-top: 0;
+}
+
 .factory-empty {
   display: flex;
   flex-direction: column;

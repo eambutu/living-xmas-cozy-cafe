@@ -181,13 +181,13 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           <button type="button" className="menu-key" onClick={clearSearch}>Clear</button>
         )}
       </div>
-      {hasQuery && (
-        <p className="factory-search-status menu-note" role="status" aria-live="polite">
-          {focus && totalAcrossStages !== totalVisible
+      <p className="factory-search-status menu-note" role="status" aria-live="polite">
+        {hasQuery
+          ? (focus && totalAcrossStages !== totalVisible
             ? `${totalVisible} in ${focus} · ${totalAcrossStages} total`
-            : `${totalVisible} matching ${totalVisible === 1 ? "task" : "tasks"}`}
-        </p>
-      )}
+            : `${totalVisible} matching ${totalVisible === 1 ? "task" : "tasks"}`)
+          : ""}
+      </p>
       <div className="factory-stages" role="group" aria-label="Factory pipeline">
         {stages.map(stage => (
           <button key={stage} data-stage={stage} aria-pressed={focus === stage} onClick={() => {
