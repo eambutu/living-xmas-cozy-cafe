@@ -181,9 +181,10 @@ export function contact(ball: VolleyBall) {
     if (height - BALL_RADIUS <= 2.23) return { time: crossing, side: ball.lastSide, reason: "net" } as const;
   }
   const landed = courtSide(ball.target);
+  const hitterSide: Side = ball.origin[0] < NET_X ? "west" : "east";
   return {
     time: ball.flightDuration,
-    side: landed ? other(landed) : ball.lastSide,
+    side: landed ? other(landed) : other(hitterSide),
     reason: landed ? "sand" : "out",
   } as const;
 }
