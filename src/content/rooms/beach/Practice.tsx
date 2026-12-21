@@ -108,7 +108,8 @@ export function usePractice() {
   const home = NET_X + (east ? 3 : -3);
 
   function receive(ball: VolleyballState, elapsed: number, pos: Vector3, delta: number) {
-    if (!side || !bear.current || returned.current === ball.launchedAt) return false;
+    if (!side || !bear.current || !ball.launchedAt || !ball.flightDuration ||
+      returned.current === ball.launchedAt) return false;
     const incoming = (ball.target[0] >= NET_X) === east;
     const moving = elapsed < ball.flightDuration;
     const body = bear.current.position;
