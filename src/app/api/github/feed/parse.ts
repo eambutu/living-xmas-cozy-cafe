@@ -166,18 +166,20 @@ export function unsafeVisitorText(text: string) {
 function requesterLine(body: unknown) {
   if (typeof body !== "string" || !body.startsWith("## Visitor Prompt (Untrusted Input — Triage Only)")) return;
   const match = body.match(
-    /^## Visitor Prompt \(Untrusted Input — Triage Only\)\r?\n(?:[^\r\n]+\r?\n){0,3}\r?\n\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: ([^\r\n]{1,150})\r?\nVisitor: ([^\r\n]{1,24})\r?\nIdea: /
+    /^## Visitor Prompt \(Untrusted Input — Triage Only\)\r?\n((?:[^\r\n]+\r?\n){0,3})\r?\n\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: ([^\r\n]{1,150})\r?\nVisitor: ([^\r\n]{1,24})\r?\nIdea: /
   );
-  if (!match) return;
-  const fields = match[1].split(" · ");
+  if (!match || match[1].includes("<!--")) return;
+  const rawRequester = match[2];
+  const fields = rawRequester.split(" · ");
   const id = fields.pop();
   const [name, room, contact] = fields;
-  const folded = fold(match[1].replace(/\p{Cf}/gu, "")).replace(/[^\p{L}\p{N}]+/gu, " ");
-  if (!id || !/^[a-f0-9]{8}$/.test(id) || fields.length > 3 || name !== match[2] ||
+  const folded = fold(rawRequester.replace(/\p{Cf}/gu, "")).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
+  if (!id || !/^[a-f0-9]{8}$/.test(id) || fields.length > 3 || name !== match[3] ||
       !/^[\p{L}\p{M}\p{N} .’'-]+$/u.test(name) || !room || !publicRoom.test(room) ||
       (contact !== undefined && (!contact.startsWith("GitHub ") || !publicHandle.test(contact.slice(7)))) ||
-      unsafeVisitorText(match[1]) || requesterSpam.test(folded)) return;
-  return match[1];
+      unsafeVisitorText(rawRequester) || requesterSpam.test(folded) || requesterSpam.test(spelled)) return;
+  return rawRequester;
 }
 
 export function parseIssue(row: unknown): RoadmapItem[] {
