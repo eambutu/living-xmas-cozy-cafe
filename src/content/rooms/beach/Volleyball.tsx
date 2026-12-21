@@ -177,11 +177,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const sameSide = hit === "bump" && shouldBumpSameSide({
       ball, settled, now, sendOver, bot, soloPractice: practice.active, inMatch: !!match?.ball,
     });
+    const hitterWest = px < NET_X;
     const target = bot
       ? returnTarget(onWest, player)
       : sameSide
-        ? sameSideBumpTarget(onWest, selfPlayer, findTeammate(selfPlayer, players, match), aimKeys.current)
-        : aimTarget(onWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
+        ? sameSideBumpTarget(hitterWest, selfPlayer, findTeammate(selfPlayer, players, match), aimKeys.current)
+        : aimTarget(hitterWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
     const next = launchBall(hit, ball, cur, player, court.airborne(), now, lastHit.current, { target, dive, bot });
     if (!next) return;
     pendingSpike.current = null;
