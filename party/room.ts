@@ -1273,7 +1273,8 @@ export class CozyRoomServer extends Server<Env> {
         const nextSeatId = msg.seatId ?? null;
         const sameSeat = nextSeatId !== null && existing.seatId === nextSeatId;
         // Match the local movement path. Seated glances use "look", while a
-        // same-seat reconnect/reclaim keeps the guest's chosen activity.
+        // same-seat reconnect/reclaim keeps the guest's chosen activity only
+        // while the seat's workspace rules still hold at the updated position.
         if (!sameSeat) existing.activity = null;
         // A jump can be overwritten by a walk before the next relay. Keep
         // the boundary on the player, not just on the outgoing frame.
@@ -1287,12 +1288,17 @@ export class CozyRoomServer extends Server<Env> {
           ? msg.rotationY
           : existing.rotationY;
         this.leftCounter(existing);
+        let clearedWorkspace = false;
+        if (sameSeat && existing.activity && (!prepareActivity(this.settings, existing, existing.activity) || this.candles.holder === sender.id)) {
+          existing.activity = null;
+          clearedWorkspace = true;
+        }
         if (nextSeatId && msg.activity && isActivity(msg.activity) && (existing.activity ?? null) !== msg.activity) {
           if (this.applyActivity(sender, existing, msg.activity, false)) break;
           this.relayPlayer(sender.id, true);
           break;
         }
-        this.relayPlayer(sender.id, false);
+        this.relayPlayer(sender.id, clearedWorkspace);
         break;
       }
 

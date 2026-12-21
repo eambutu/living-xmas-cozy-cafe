@@ -364,6 +364,16 @@ test("same-seat reconnect preserves activity atomically while keeping room autho
       expect(frame.type === "player_updated" && frame.player.activity).toBe("laptop");
     }
 
+    // Moving beyond table reach clears workspace activity even if seatId stays the same,
+    // releasing the coaster reservation for other guests.
+    reconnected.send({ type: "move", position: [0, 0, 0], rotationY: 0, seatId: "east-left" });
+    await expect.poll(() => latest(reconnected.frames, pipId)).toMatchObject({
+      seatId: "east-left", activity: null,
+    });
+    await expect.poll(() => latest(observer.frames, pipId)).toMatchObject({
+      seatId: "east-left", activity: null,
+    });
+
     // Room authority on reconnect: occupied seat is rejected.
     reconnected.socket.close();
     await expect.poll(() => observer.frames.filter((frame) => frame.type === "player_left" && frame.id === pipId).length).toBe(2);
