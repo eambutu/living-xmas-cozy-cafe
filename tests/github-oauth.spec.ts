@@ -517,7 +517,7 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
 
     // Rate limit enforces MAX_PER_IP_WINDOW per IP.
     for (let i = 2; i <= MAX_PER_IP_WINDOW; i++) {
-      expect((await sendComment({ number: 386, body: `Comment #${i}` }, { "x-real-ip": "198.51.100.52" })).status).toBe(201);
+      expect((await sendComment({ number: 386, body: `Comment number ${i}` }, { "x-real-ip": "198.51.100.52" })).status).toBe(201);
     }
     const limited = await sendComment({ number: 386, body: "One too many" }, { "x-real-ip": "198.51.100.52" });
     expect(limited.status).toBe(429);
@@ -629,4 +629,237 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
   await signedInFeedAuth.getByRole("button", { name: "Sign out" }).click();
   expect(loggedOut).toBe(true);
   await expect(signedInFeedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+});
+
+test("comment route screens promotional spam and rejects /merge commands", async () => {
+  const saved = saveOAuthEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    Object.assign(process.env, TEST_ENV);
+    const encrypted = encryptSession(
+      {
+        accessToken: "ghu_comment_screen_token",
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+        issuedAt: Date.now(),
+        user: { login: "maple-dev", avatarUrl: "" },
+      },
+      TEST_SECRET,
+    );
+    const cookie = `${SESSION_COOKIE}=${encrypted}`;
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      return Response.json({}, { status: 500 });
+    }) as typeof fetch;
+
+    const adRes = await commentPost(
+      new Request("https://cozytavern.club/api/github/comment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://cozytavern.club",
+          Cookie: cookie,
+          "x-real-ip": "198.51.100.71",
+        },
+        body: JSON.stringify({ number: 42, body: "Buy cheap crypto airdrop now at https://spam.example!" }),
+      }),
+    );
+    expect(adRes.status).toBe(400);
+
+    const mergeRes = await commentPost(
+      new Request("https://cozytavern.club/api/github/comment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://cozytavern.club",
+          Cookie: cookie,
+          "x-real-ip": "198.51.100.72",
+        },
+        body: JSON.stringify({ number: 42, body: "Looks good, ready for /merge soon!" }),
+      }),
+    );
+    expect(mergeRes.status).toBe(400);
+    expect(fetchCalled).toBe(false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv(saved);
+  }
+});
+
+test("intake honors anonymous Use Guest mode and signals cleared expired sessions", async () => {
+  const saved = saveOAuthEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    Object.assign(process.env, { ...TEST_ENV, GITHUB_TOKEN: "ghp_bot_token_anon" });
+    delete process.env.GITHUB_APP_ID;
+    delete process.env.GITHUB_APP_INSTALLATION_ID;
+    delete process.env.GITHUB_APP_PRIVATE_KEY;
+
+    const encrypted = encryptSession(
+      {
+        accessToken: "ghu_user_token_skipped",
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+        issuedAt: Date.now(),
+        user: { login: "maple-dev", avatarUrl: "" },
+      },
+      TEST_SECRET,
+    );
+    const cookie = `${SESSION_COOKIE}=${encrypted}`;
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get("Authorization") ?? "";
+      calls.push(`${String(url)}|${auth}`);
+      return Response.json({ number: 601, labels: [{ name: "intake" }] }, { status: 201 });
+    }) as typeof fetch;
+
+    const res = await intakePost(
+      new Request("https://cozytavern.club/api/github/intake", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://cozytavern.club",
+          Cookie: cookie,
+          "x-real-ip": "198.51.100.73",
+        },
+        body: JSON.stringify({
+          prompt: "Add a warm cocoa dispenser behind the velvet curtain",
+          authorName: "Guest",
+          anonymous: true,
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { mode: string; number: number; postedAs?: string };
+    expect(data.mode).toBe("created");
+    expect(data.postedAs).toBeUndefined();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("Bearer ghp_bot_token_anon");
+
+    const expiredEncrypted = encryptSession(
+      {
+        accessToken: "ghu_expired_signal",
+        accessTokenExpiresAt: Date.now() - 10_000,
+        issuedAt: Date.now() - 60_000,
+        user: { login: "maple-dev", avatarUrl: "" },
+      },
+      TEST_SECRET,
+    );
+    const expiredRes = await intakePost(
+      new Request("https://cozytavern.club/api/github/intake", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://cozytavern.club",
+          Cookie: `${SESSION_COOKIE}=${expiredEncrypted}`,
+          "x-real-ip": "198.51.100.74",
+        },
+        body: JSON.stringify({
+          prompt: "Add a warm cocoa dispenser near the fireplace",
+          authorName: "Maple",
+        }),
+      }),
+    );
+    expect(expiredRes.status).toBe(200);
+    expect(expiredRes.headers.get("x-github-session-cleared")).toBe("1");
+    expect(expiredRes.headers.get("set-cookie")).toContain("Max-Age=0");
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv(saved);
+  }
+});
+
+test("UI preserves comment draft on 401, keeps signed-in on failed logout, and preserves Idea Drop draft", async ({ page }) => {
+  await page.route("**/api/github/feed", route =>
+    route.fulfill({
+      json: {
+        ...sampleFeed,
+        source: "live" as const,
+        sampleIssues: false,
+        samplePulls: false,
+        pulls: [
+          {
+            number: 515,
+            title: "Cozy snow lantern",
+            state: "open" as const,
+            merged: false,
+            updatedAt: "2026-12-21T18:00:00.000Z",
+            url: `${repoUrl}/pull/515`,
+            author: "cozy-dev",
+            labels: [],
+            linkedIssues: [],
+          },
+        ],
+        issues: [],
+      },
+    }),
+  );
+
+  await page.route("**/api/auth/github/session", route =>
+    route.fulfill({
+      json: {
+        configured: true,
+        signedIn: true,
+        user: { login: "maple-dev", avatarUrl: "" },
+      },
+    }),
+  );
+
+  await page.route("**/api/auth/github/logout", route =>
+    route.fulfill({ status: 500, json: { error: "Server error" } }),
+  );
+
+  await page.route("**/api/github/comment", route =>
+    route.fulfill({
+      status: 401,
+      json: { error: "Your GitHub session expired. Please sign in again." },
+    }),
+  );
+
+  await page.goto("/?open=world-feed");
+  const feedAuth = page.getByTestId("world-feed-github-auth");
+  await expect(feedAuth).toContainText("Signed in as @maple-dev");
+
+  // Failed logout must not falsely show signed-out state.
+  await feedAuth.getByRole("button", { name: "Sign out" }).click();
+  await expect(feedAuth).toContainText("Signed in as @maple-dev");
+
+  // 401 during comment submit preserves the composer draft and shows the error + Sign in action.
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  const commentBox = page.getByLabel("Comment on #515");
+  await commentBox.fill("Keep this draft safe if my session expires!");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(commentBox).toBeVisible();
+  await expect(commentBox).toHaveValue("Keep this draft safe if my session expires!");
+  await expect(page.getByRole("dialog", { name: "Devin World Feed" }).getByRole("alert")).toContainText("Your GitHub session expired");
+
+  // Idea Drop: Use Guest updates attribution label, sends anonymous: true, and syncs cleared session header.
+  const intakeBodies: Array<Record<string, unknown>> = [];
+  await page.route("**/api/github/intake", async route => {
+    intakeBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fulfill({
+      status: 200,
+      headers: { "X-GitHub-Session-Cleared": "1" },
+      json: {
+        mode: "created",
+        number: 777,
+        issueUrl: `${repoUrl}/issues/777`,
+        queued: true,
+        author: "Guest",
+        snippet: "Add a glowing snow globe on the counter",
+      },
+    });
+  });
+
+  await page.goto("/?open=idea-intake");
+  const ideaAuth = page.getByTestId("idea-github-auth");
+  await expect(ideaAuth).toContainText("Posting as @maple-dev");
+  await page.getByRole("checkbox", { name: "Use Guest" }).check();
+  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await page.getByLabel("Your idea").fill("Add a glowing snow globe on the counter");
+  await page.getByRole("button", { name: /^Send/ }).click();
+  await expect(page.getByRole("status")).toContainText("Queued for AI triage");
+  expect(intakeBodies[0]?.anonymous).toBe(true);
+  await page.getByRole("button", { name: /Submit another/ }).click();
+  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
 });
