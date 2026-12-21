@@ -12,14 +12,13 @@ import {
   type Vec3,
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
-import { useRallyFeedback } from "./RallyFeedback";
+import { CONTACT_COOLDOWN_MS, useRallyFeedback } from "./RallyFeedback";
 
 const NET_X = 1.0;
 const BALL_RADIUS = 0.24;
 const GRAVITY = 8.4;
 const FLIGHT_DURATION = 1.55;
 const BUMP_COOLDOWN_MS = 500;
-const REMOTE_EVENT_COOLDOWN_MS = 250;
 const BUMP_REACH = 3.2;
 
 const SAND_MIN_X = -7.2;
@@ -244,7 +243,7 @@ export function BeachVolleyball({
   useRoomEvent<unknown>("beach", "bump", (rawPayload, meta) => {
     if (selfId && meta.senderId === selfId) return;
     const nowPerf = performance.now();
-    if (nowPerf - lastRemoteEventRef.current < REMOTE_EVENT_COOLDOWN_MS) return;
+    if (nowPerf - lastRemoteEventRef.current < CONTACT_COOLDOWN_MS) return;
     lastRemoteEventRef.current = nowPerf;
 
     const payload = sanitizeBallState(rawPayload);

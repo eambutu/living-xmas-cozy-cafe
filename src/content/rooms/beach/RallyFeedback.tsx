@@ -7,6 +7,7 @@ import type { VolleyballState } from "./Volleyball";
 
 const STEPS = 14;
 const GRAINS = 16;
+export const CONTACT_COOLDOWN_MS = 250;
 const NO_PICK = () => {};
 
 function landingTexture() {
@@ -83,7 +84,10 @@ export function useRallyFeedback(
   const { playCourtSound } = useCozySfx();
   const reduced = useRef(false);
   const flexed = useRef(false);
-  const sounded = useRef<{ launch: number; hit: boolean; sand: boolean }[]>([]);
+  const sounded = useRef({
+    recent: [] as { launch: number; hit: boolean; sand: boolean }[],
+    nextHit: 0, nextSand: 0,
+  });
   const scratch = useMemo(() => ({
     tangent: new THREE.Vector3(), eye: new THREE.Vector3(), grain: new THREE.Matrix4(),
   }), []);
@@ -156,7 +160,8 @@ export function useRallyFeedback(
 
     // Another guest's hit can render between an optimistic return and its echo.
     if (active && clockMatches && impactAge < 0.35) {
-      const recent = sounded.current;
+      const audio = sounded.current;
+      const { recent } = audio;
       let cues = recent.find(item => item.launch === launchedAt);
       if (!cues) {
         cues = { launch: launchedAt, hit: false, sand: false };
@@ -165,12 +170,20 @@ export function useRallyFeedback(
       }
       if (flying && !cues.hit) {
         cues.hit = true;
-        playCourtSound(hit, 0.9 + power * 0.3);
-        if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
+        const now = performance.now();
+        if (now >= audio.nextHit) {
+          audio.nextHit = now + CONTACT_COOLDOWN_MS;
+          playCourtSound(hit, 0.9 + power * 0.3);
+          if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
+        }
       }
       if (!flying && !cues.sand) {
         cues.sand = true;
-        playCourtSound("sand", 0.85 + power * 0.25);
+        const now = performance.now();
+        if (now >= audio.nextSand) {
+          audio.nextSand = now + CONTACT_COOLDOWN_MS;
+          playCourtSound("sand", 0.85 + power * 0.25);
+        }
       }
     }
 

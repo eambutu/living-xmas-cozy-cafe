@@ -122,6 +122,8 @@ test("late live hits sound once and interleaved echoes cannot freeze the marker"
   expect((await frame(32)).notes).toEqual([]);
   first.bump();
   await expect.poll(async () => (await frame(16)).notes).toHaveLength(4);
+  await launch(10, "bump"); // A fresh snapshot cannot bypass the contact cooldown.
+  expect((await frame(64)).notes).toHaveLength(4);
   await frame(300);
   const second = await launch(6, "set");
   await expect.poll(async () => (await frame(16)).notes).toHaveLength(6);
