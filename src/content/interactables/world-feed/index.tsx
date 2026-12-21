@@ -126,6 +126,22 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     setQuery("");
     searchRef.current?.focus();
   }
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (event.isComposing && event.target === searchRef.current) {
+        event.stopPropagation();
+        return;
+      }
+      if (!query) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery("");
+      searchRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [query]);
   function ticket(item: Change | RoadmapItem) {
     return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} sampleIssues={feed.sampleIssues} />;
   }
@@ -160,15 +176,6 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           autoCapitalize="off"
           spellCheck={false}
           onChange={event => setQuery(event.target.value)}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Escape" && query) {
-              event.preventDefault();
-              event.stopPropagation();
-              event.nativeEvent.stopPropagation();
-              setQuery("");
-            }
-          }}
         />
         {query && (
           <button type="button" className="menu-key" onClick={clearSearch}>Clear</button>

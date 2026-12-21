@@ -490,13 +490,15 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   await expect(search).toBeFocused();
   await expect(pipeline.getByRole("button", { name: "4 Shipped", exact: true })).toBeVisible();
 
-  // Search combines with Roadmap tab + area filter, and Escape clears query first then closes.
+  // Search combines with Roadmap tab + area filter, and Escape clears query even when a filter button has focus.
   await wall.getByRole("button", { name: "Roadmap" }).click();
-  await wall.getByRole("group", { name: "Filter roadmap by area" }).getByRole("button", { name: "Cozy Gameplay" }).click();
   await search.fill("#19");
+  const areaButton = wall.getByRole("group", { name: "Filter roadmap by area" }).getByRole("button", { name: "Cozy Gameplay" });
+  await areaButton.click();
+  await expect(areaButton).toBeFocused();
   await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
   await expect(wall.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
-  await search.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(wall).toBeVisible();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
