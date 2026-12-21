@@ -104,12 +104,13 @@ export function RoomMap({ rooms, activeRoom, onTravel, onList }: RoomMapProps) {
             if (!room) return <Compass key={`compass:${index}`} />;
             const here = room.slug === activeRoom.slug;
             const guests = directory.guests.filter(guest => guest.roomSlug === room.slug).length;
+            const countId = guests > 0 ? `map-guests-${room.slug}` : undefined;
             return (
               <button
                 type="button"
                 key={room.slug}
                 aria-label={room.title}
-                aria-describedby={`map-description-${room.slug}`}
+                aria-describedby={[`map-description-${room.slug}`, countId].filter(Boolean).join(" ")}
                 aria-current={here ? "location" : undefined}
                 onFocus={() => setHighlight(room.slug)}
                 onMouseEnter={() => setHighlight(room.slug)}
@@ -121,7 +122,7 @@ export function RoomMap({ rooms, activeRoom, onTravel, onList }: RoomMapProps) {
                 </span>
                 <strong className="font-serif text-[clamp(14px,3cqi,16px)] leading-tight text-balance">{room.title}</strong>
                 {here && <span className="mt-1 rounded-sm bg-[var(--berry)] px-2 py-0.5 text-xs font-bold text-[#fff4d9]">You are here</span>}
-                {guests > 0 && <span className="menu-note">{guests} {guests === 1 ? "guest" : "guests"}</span>}
+                {guests > 0 && <span id={countId} className="menu-note">{guests} {guests === 1 ? "guest" : "guests"}</span>}
               </button>
             );
           })}

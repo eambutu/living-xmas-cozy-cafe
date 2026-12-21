@@ -77,6 +77,24 @@ test("the café map lists available destinations, describes them and travels by 
   await expect(page.getByTestId("world-canvas")).toHaveAttribute("data-room-slug", "tavern", { timeout: 15_000 });
 });
 
+test("the accessible destination description includes its visible guest count", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.send(JSON.stringify({ type: "presence", roomSlug: "tavern", playerId: "me", token: "test" }));
+  });
+  await page.routeWebSocket("**/parties/world-server/**", socket => {
+    socket.send(JSON.stringify({
+      type: "directory", selfId: "mine",
+      guests: [{ id: "peer", name: "Jun", playerId: "jun", roomSlug: "arcade", avatarId: "snow-fox", color: "#387779", hatColor: "#97435a" }],
+    }));
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  const card = page.getByRole("region", { name: "Room map" }).getByRole("button", { name: "Backroom Arcade" });
+  await expect(card).toContainText("1 guest");
+  await expect(card).toHaveAccessibleDescription(/1 guest/);
+});
+
 test.describe("touch map", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 740 }, reducedMotion: "reduce" });
   test("fits a narrow screen, closes and accepts taps", async ({ page }) => {
