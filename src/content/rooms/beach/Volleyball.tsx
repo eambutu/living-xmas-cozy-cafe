@@ -85,7 +85,6 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const pendingSpike = useRef<number | null>(null);
   const lastDive = useRef(-Infinity);
   const aimKeys = useAimKeys();
-  const paws = useRef<THREE.Group>(null);
   const practice = usePractice(anchorX, anchorZ, !!match?.ball, freeBall.launchedAt);
   const lastRemoteEvent = useRef(-Infinity);
   const livePos = useRef(new THREE.Vector3(anchorX, BALL_RADIUS, anchorZ));
@@ -129,17 +128,14 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     if (!next) return;
     pendingSpike.current = null;
     if (!bot) lastHit.current = now;
-    if (dive) {
-      lastDive.current = now;
-      paws.current?.position.set(px, 0.5, pz);
-      if (paws.current) paws.current.rotation.y = Math.atan2(cur.x - px, cur.z - pz);
-    }
+    if (dive) lastDive.current = now;
     if (match?.ball) {
       emitEvent("court", { action: "bump", deadline: match.deadline, x: target[0], z: target[1] });
       return;
     }
     setBall(next);
-    emitEvent("bump", next);
+    const diveYaw = dive ? Math.atan2(cur.x - px, cur.z - pz) : undefined;
+    emitEvent("bump", { ...next, diveYaw, bot });
   }
 
   function handleAction(action: string) {
@@ -168,11 +164,6 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
     feedback.update(elapsed, camera, !match?.ball && lastRemoteEvent.current === launchId);
     if (practice.receive(ball, elapsed, livePos.current, delta)) hitBall("bump", true);
-    if (paws.current) {
-      const phase = (serverNow() - lastDive.current) / 420;
-      paws.current.visible = phase < 1;
-      if (phase < 1) paws.current.scale.z = 0.5 + Math.sin(Math.PI * phase) * 1.15;
-    }
 
     const localX = livePos.current.x - anchorX;
     const localY = livePos.current.y;
@@ -196,14 +187,6 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       </CourtPill>
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
-      <group ref={paws} visible={false}>
-        {[-1, 1].map(side => (
-          <mesh key={side} position={[side * 0.16, 0, 0.64]} rotation={[Math.PI / 2, 0, 0]}>
-            <capsuleGeometry args={[0.13, 0.62, 4, 8]} />
-            <meshStandardMaterial color="#ffdfab" />
-          </mesh>
-        ))}
-      </group>
       {playing && (
         <Html fullscreen calculatePosition={(_, __, size) => [size.width / 2, size.height / 2]}
           style={{ pointerEvents: "none" }} zIndexRange={[6, 6]}>

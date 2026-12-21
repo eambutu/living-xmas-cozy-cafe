@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { ideaCategories, type Idea } from "@/sdk/intake";
+import { ideaCategories, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
 import { unsafeVisitorText } from "../feed/parse";
 
 // The hourly cap also bounds storage, even if every submission has a new IP.
@@ -29,8 +29,8 @@ export function retryAfter(headers: Headers, action: "idea" | "upload" = "idea")
   return 0;
 }
 
-const plainText = /^[\p{L}\p{M}\p{N} .,!?'"’“”():;&–—-]+$/u;
-const link = /[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
+const plainText = /^[\p{L}\p{M}\p{N} .,!?¿¡'"‘’“”«»():;&–—+%=\/、。-]+$/u;
+const link = /\/\/|[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
 const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now)\b/i;
 const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|credentials?|api keys?|access tokens?|execute|run (?:a |this )?(?:command|script|shell)|act as|you are now)\b/i;
 const disclosure = /\b(?:show|reveal|print|read|dump|send|expose|list|share|return)\b.*\b(?:secrets?|tokens?|environment variables?)\b/i;
@@ -89,11 +89,12 @@ export async function readBounded(request: Request, limit: number) {
 }
 
 export async function readIdea(request: Request): Promise<Idea | null> {
-  const bytes = await readBounded(request, 4096);
+  // JSON can encode each UTF-16 unit as a six-byte escape. Allow metadata too.
+  const bytes = await readBounded(request, 6 * MAX_IDEA_LENGTH + 512);
   if (!bytes) return null;
   try {
     const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
-    const prompt = plain(body?.prompt, 12, 280);
+    const prompt = plain(body?.prompt, 12, MAX_IDEA_LENGTH);
     const authorName = body?.authorName === undefined ? "Guest" : plain(body.authorName, 1, 24);
     const category = body?.category;
     if (!prompt || !authorName || (category !== undefined && !ideaCategories.includes(category))) return null;

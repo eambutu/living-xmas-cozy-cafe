@@ -2,6 +2,9 @@
 
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useRoomLiveState } from "../useRoomLiveState";
+import { useWorldContext } from "@/core/WorldContext";
+import { MenuAction } from "../Menu";
+import { audioBeat, type DiscoSong } from "./disco";
 import { CozyVinylAudioEngine, getTrackById, type TrackId } from "./audio";
 import {
   INITIAL_PLAYBACK_STATE,
@@ -31,6 +34,7 @@ export function useTurntable() {
 export type YouTubeStop = "failed" | "dismissed";
 
 interface VinylState extends ReturnType<typeof useTurntable>, ListeningPrefs {
+  disco: DiscoSong | null;
   youtubeStop: YouTubeStop | null;
   stopYouTube: (reason: YouTubeStop) => void;
   enabled: boolean;
@@ -42,6 +46,28 @@ interface VinylState extends ReturnType<typeof useTurntable>, ListeningPrefs {
 }
 
 export const VinylContext = createContext<VinylState | null>(null);
+
+export function useDiscoSong() {
+  return useContext(VinylContext)?.disco ?? null;
+}
+
+export function DiscoListeningControls() {
+  const { disco, listening, soundMuted, updatePrefs } = useVinyl();
+  if (!disco) return null;
+  return (
+    <>
+      <div className="menu-row">
+        <span className="menu-note flex-1">
+          {soundMuted ? "Turn on Cafe sound in Your character to listen." : "Only changes what you hear."}
+        </span>
+        <MenuAction disabled={soundMuted} onClick={() => updatePrefs({ muted: listening })}>
+          {listening ? "Mute" : "Listen"}
+        </MenuAction>
+      </div>
+      <MusicVolumeSlider />
+    </>
+  );
+}
 
 export function useVinyl() {
   const state = useContext(VinylContext);
@@ -166,7 +192,9 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
 }
 
 export function RecordPlayerAudio() {
-  const { listening, source, playback, activeMusicBoxTrack, musicVolume, currentTrack } = useVinyl();
+  const { listening, source, playback, activeMusicBoxTrack, musicVolume, currentTrack, disco } = useVinyl();
+  const { serverNow } = useWorldContext();
+  const startedAt = disco?.startedAt;
   const playing = listening && playback.isPlaying;
   const musicBox = listening && source === "music-box";
   const [engine] = useState(() => new CozyVinylAudioEngine());
@@ -175,9 +203,10 @@ export function RecordPlayerAudio() {
 
   useLayoutEffect(() => {
     if (!musicBox) engine.dispose();
-    else if (playing) engine.start(activeMusicBoxTrack);
+    else if (playing) engine.start(activeMusicBoxTrack, startedAt === undefined ? undefined :
+      () => audioBeat({ track: activeMusicBoxTrack, startedAt }, serverNow()) % activeMusicBoxTrack.loopBeats);
     else engine.stop(); // Keep the unlocked context for a remote Spin.
-  }, [engine, musicBox, playing, activeMusicBoxTrack]);
+  }, [engine, musicBox, playing, activeMusicBoxTrack, startedAt, serverNow]);
 
   useLayoutEffect(() => () => engine.dispose(), [engine]);
 

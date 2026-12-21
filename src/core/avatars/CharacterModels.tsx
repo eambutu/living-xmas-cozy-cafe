@@ -12,6 +12,7 @@ import { Headphones, Laptop } from "./StudyKit";
 import type { EmoteMotion } from "./emotes";
 import { OverheadPower } from "@/sdk/style";
 import type { ActivityPose } from "./activityPose";
+import type { CourtPose } from "./courtPose";
 import { ActivityProps } from "./ActivityProps";
 import {
   ARM_SLEEVE_BASE_RADIUS,
@@ -38,6 +39,7 @@ export interface Motion {
   headYaw: number;
   headPitch: number;
   emote: EmoteMotion;
+  court?: CourtPose;
   emoteOrigin?: PlayerState["position"];
 }
 
@@ -179,6 +181,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
   const forearmMarker = useRef<THREE.Group>(null);
   const paw = useRef<THREE.Group>(null);
   const direction = useRef(new THREE.Vector3());
+  const restingHand = useRef(new THREE.Vector3(side * 0.446, 0.517, 0.083));
   const shoulder = useRef(new THREE.Vector3(side * 0.3, 0.78, 0));
   const sleeveGeometry = useMemo(() => createCurvedSleeveGeometry(model.sleeve), [model.sleeve]);
   useEffect(() => () => sleeveGeometry.dispose(), [sleeveGeometry]);
@@ -188,7 +191,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
     const t = lift.current;
     const hold = carrying && side > 0 ? 1 : t;
     const swing = -side * Math.cos(motion.phase) * motion.walk * (1 - hold);
-    const hand = paw.current.position;
+    const hand = restingHand.current;
     const reach = direction.current;
     reach.set(
       side * (0.446 - 0.18 * t) + (side > 0 ? (0.08 - 0.04 * motion.sit) * hold : 0),
@@ -230,7 +233,10 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
     const reachLimit = tableReach(shoulder.current, side, motion.scootZ);
     shoulder.current.y += pose.shrug;
     solveArmIk(shoulder.current, hand, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
-    updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, hand, model.flippers);
+    // Keep solving the normal stride under the gesture so it resumes in phase.
+    const tip = paw.current.position.copy(hand);
+    motion.court?.apply(side, tip, elbowPoint);
+    updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, tip, model.flippers);
 
     if (upperMarker.current) {
       segmentDir.subVectors(elbowPoint, shoulder.current);
@@ -239,9 +245,9 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
       if (len > 1e-4) upperMarker.current.quaternion.setFromUnitVectors(up, segmentDir.multiplyScalar(1 / len));
     }
     if (forearmMarker.current) {
-      segmentDir.subVectors(hand, elbowPoint);
+      segmentDir.subVectors(tip, elbowPoint);
       const len = segmentDir.length();
-      forearmMarker.current.position.lerpVectors(elbowPoint, hand, 0.5);
+      forearmMarker.current.position.lerpVectors(elbowPoint, tip, 0.5);
       if (len > 1e-4) forearmMarker.current.quaternion.setFromUnitVectors(up, segmentDir.multiplyScalar(1 / len));
     }
   });
@@ -341,7 +347,7 @@ export const CharacterModel = memo(function CharacterModel({
     body.current.position.x = -0.065 * shift;
     body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce) + sit * 0.17 * pose.hop;
     body.current.rotation.set(
-      0.085 * walk + 0.21 * motion.skate + pose.rock,
+      0.085 * walk + 0.21 * motion.skate + pose.rock + (motion.court?.rock ?? 0),
       Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09) + sit * Math.sin(pose.spin) * 0.54,
       -0.053 * sway + 0.09 * shift - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
     );

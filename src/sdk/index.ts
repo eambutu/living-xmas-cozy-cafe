@@ -11,7 +11,7 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { BEACH_COURT, beachMoveStart } from "./beachCourt";
+export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, beachMoveStart } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
@@ -19,6 +19,10 @@ export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type Ca
 export { paint, usePainting } from "./painting";
 export { Scenery, Model, falloff } from "./model";
 export { TRACKS as MUSIC_BOX_TRACKS } from "./vinyl/audio";
+export { DISCO_FLOOR, DISCO_PARTNERS, discoBeat } from "./vinyl/disco";
+export { DISCO_COOLDOWN_MS, DISCO_LEAD_MS } from "../../party/protocol";
+export { DancingPlush } from "@/core/avatars/DancingPlush";
+export { DiscoListeningControls, useDiscoSong } from "./vinyl/player";
 export {
   MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
   pickPaletteForIndex, type QueueTrack,
@@ -26,7 +30,7 @@ export {
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
-export type { Idea, Receipt } from "./intake";
+export { MAX_IDEA_LENGTH, ideaValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues } from "./submitIdea";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type Change, type RoadmapItem } from "./worldFeed";

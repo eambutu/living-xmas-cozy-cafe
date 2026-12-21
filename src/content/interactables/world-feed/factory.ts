@@ -1,8 +1,8 @@
 import type { Change, RoadmapItem, useWorldFeed } from "@sdk";
 
 export type Feed = ReturnType<typeof useWorldFeed>;
-const active = ["Needs Fix", "In CI", "Checks unknown", "Building", "Ready / In Review"] as const;
-export const stages = ["Intake", "Blocked", "Queued", "Building", "In CI", "Needs Fix", "Checks unknown", "Ready / In Review", "Shipped"] as const;
+const active = ["Needs Fix", "Checks pending", "Open PR", "Building", "Ready / In Review"] as const;
+export const stages = ["Intake", "Blocked", "Queued", "Building", "Open PR", "Checks pending", "Needs Fix", "Ready / In Review", "Shipped"] as const;
 export type Stage = typeof stages[number];
 
 export function feedSource(feed: Feed) {
@@ -15,9 +15,28 @@ export function feedSource(feed: Feed) {
 export function pullStage(pull: Change): typeof active[number] {
   if (pull.draft) return "Building";
   if (pull.conflicts || pull.checks === "failed") return "Needs Fix";
-  if (pull.checks === "running") return "In CI";
+  if (pull.checks === "pending" || pull.checks === "running") return "Checks pending";
   if (pull.checks === "passed") return "Ready / In Review";
-  return "Checks unknown";
+  return "Open PR";
+}
+
+const checkLabels: Record<NonNullable<Change["checks"]>, string> = {
+  pending: "Checks pending",
+  running: "Checks running",
+  failed: "Checks failed",
+  passed: "Checks passed",
+  cancelled: "Checks canceled",
+  stale: "Checks over a day old",
+  "not-found": "No recent checks found",
+  "merge-unconfirmed": "CI passed · mergeability unconfirmed",
+  unknown: "Checks unavailable here",
+};
+
+export function pullLabel(pull: Change) {
+  if (pull.merged) return "Shipped";
+  if (pull.draft) return "Draft";
+  if (pull.conflicts) return "Merge conflict";
+  return checkLabels[pull.checks ?? "unknown"];
 }
 
 export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" = "All", saved: number[] = []) {
@@ -25,8 +44,8 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" 
   const missing = new Set(saved);
   let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
-    Intake: [], Blocked: [], Queued: [], Building: [], "In CI": [], "Needs Fix": [],
-    "Checks unknown": [], "Ready / In Review": [], Shipped: [],
+    Intake: [], Blocked: [], Queued: [], Building: [], "Open PR": [], "Checks pending": [],
+    "Needs Fix": [], "Ready / In Review": [], Shipped: [],
   };
   // A missing issue may be outside the SDK's recent window. Keep it distinct
   // from a confirmed open prerequisite and never match sample IDs to live PRs.
