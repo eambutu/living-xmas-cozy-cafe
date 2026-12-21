@@ -96,14 +96,14 @@ function PracticeBear() {
   );
 }
 
-export function usePractice() {
+export function usePractice(anchorX: number, anchorZ: number) {
   const { selfPlayer, players } = useWorld();
   const { playSwitchClick } = useCozySfx();
   const [enabled, setEnabled] = useState(false);
   const bear = useRef<Group>(null);
   const returned = useRef<number | null>(null);
   // Only the solo guest drives the bear; spectators never publish shots.
-  const side = enabled ? soloOpponent(selfPlayer, players) : null;
+  const side = enabled ? soloOpponent(selfPlayer, players, anchorX, anchorZ) : null;
   const east = side === "east";
   const home = NET_X + (east ? 3 : -3);
 

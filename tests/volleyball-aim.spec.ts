@@ -142,14 +142,18 @@ for (const touch of [false, true]) {
       if (touch) await hit.tap();
       else await page.keyboard.press("h");
       await expect.poll(() => shots.length).toBe(3);
-      send({ type: "player_joined", player: {
+      const guest = {
         id: "guest", name: "Jun", position: [4, 0, 0], rotationY: 0,
         color: "#387779", hatColor: "#97435a", heldItem: null, joinedAt: 1,
-      } });
+      };
+      send({ type: "player_joined", player: guest });
       await expect(page.getByRole("button", { name: /Participants · 2 guests/ })).toBeVisible();
       await expect.poll(bear).toBe(false);
+      // Just outside the baseline, still within reach of the ball prop.
+      send({ type: "player_updated", player: { ...guest, position: [6.8, 0, 0] } });
       await page.clock.fastForward(1500);
       await page.clock.fastForward(1500);
+      await expect.poll(bear).toBe(false);
       expect(shots).toHaveLength(3);
       send({ type: "player_left", id: "guest" });
       await expect.poll(bear).toBe(true);

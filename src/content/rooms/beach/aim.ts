@@ -14,8 +14,15 @@ export function onCourt({ position: [x, , z], seatId }: Guest) {
 export function soloOpponent(
   self: PlayerState,
   players: Record<string, PlayerState>,
+  anchorX: number,
+  anchorZ: number,
 ) {
-  if (!onCourt(self) || Object.values(players).some(p => p.id !== self.id && onCourt(p))) return null;
+  if (!onCourt(self)) return null;
+  for (const p of Object.values(players)) {
+    if (p.id === self.id || p.seatId) continue;
+    // The ball's interaction prompt also reaches guests outside the lines.
+    if (onCourt(p) || Math.hypot(p.position[0] - anchorX, p.position[2] - anchorZ) <= BUMP_REACH) return null;
+  }
   return self.position[0] < NET_X ? "east" : "west";
 }
 
