@@ -15,7 +15,7 @@
 
 .factory-tools {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) 1fr auto;
+  grid-template-columns: minmax(320px, 440px) 1fr auto;
   align-items: center;
   gap: 16px;
 }
@@ -117,6 +117,55 @@
   border-radius: 20px;
   font-size: 12px;
   font-weight: bold;
+}
+
+.factory-health {
+  margin-top: 14px;
+  display: grid;
+  gap: 14px;
+}
+
+.factory-health-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.factory-kpi {
+  padding: 10px 12px;
+  border: 1px solid var(--brass);
+  border-radius: 6px;
+  background: #fffaf0;
+}
+
+.factory-kpi strong {
+  display: block;
+  margin-top: 4px;
+  font: 700 22px/1.1 var(--font-mono);
+  color: var(--pine);
+}
+
+.factory-kpi[data-tone="warn"] strong { color: #835014; }
+.factory-kpi[data-tone="alert"] strong { color: #933529; }
+
+.factory-health-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+}
+
+.factory-health-panel {
+  padding: 12px;
+  border: 1px solid var(--brass);
+  border-radius: 6px;
+  background: #fffaf0;
+}
+
+.factory-chart {
+  width: 100%;
+  height: 126px;
+  display: block;
+  margin-top: 8px;
 }
 .factory-areas button:hover { background: #fffae6; }
 .factory-areas button[aria-pressed="true"] { color: white; background: var(--pine); }
