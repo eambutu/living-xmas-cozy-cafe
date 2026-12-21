@@ -68,6 +68,12 @@ jobs:
             exit 1
           fi
 
+          if [ "${{ github.event.pull_request.draft }}" = true ]; then
+            echo "Draft: browser tests deferred until ready for review." >> "$GITHUB_STEP_SUMMARY"
+            printf "%s\n" browser_mode=none shard_count=0 "shard_matrix=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           node scripts/select-smoke-specs.mjs --base="$BASE_SHA" --head="$HEAD_SHA" --ci
 
       - name: Determine covered SHA range (main push)
