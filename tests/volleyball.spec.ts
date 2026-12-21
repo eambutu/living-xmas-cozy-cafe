@@ -80,13 +80,15 @@ test("deuce requires a two-point lead, then resets for a rematch with the other 
 
 test("records bound both rankings and merge personal bests without counting a name twice", () => {
   let ranked = EMPTY_RECORDS;
-  for (let i = 1; i <= 20; i++) {
+  for (let i = 1; i <= 60; i++) {
     ranked = beachRecords(ranked, { winners: ["Jun", "Jun", "Guest" + i], players: ["Pip", "Guest" + i], longest: i });
   }
-  expect(ranked.wins).toHaveLength(8);
+  expect(ranked.wins).toHaveLength(48);
   expect(ranked.rallies).toHaveLength(8);
-  expect(ranked.wins[0]).toEqual({ name: "Jun", value: 20 });
-  expect(ranked.rallies).toContainEqual({ name: "Pip", value: 20 });
+  expect(ranked.wins[0]).toEqual({ name: "Jun", value: 60 });
+  expect(ranked.rallies).toContainEqual({ name: "Pip", value: 60 });
+  const repeat = beachRecords(ranked, { winners: ["Guest60"], players: ["Guest60"], longest: 1 });
+  expect(repeat.wins[1]).toEqual({ name: "Guest60", value: 2 });
   expect(beachRecords({ wins: [null], rallies: "bad" } as never)).toEqual(EMPTY_RECORDS);
 });
 

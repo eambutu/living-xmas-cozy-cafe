@@ -6,7 +6,7 @@ import {
   courtSide, serverId, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
   type BeachMatch, type CourtSide, type VolleyResult,
 } from "@sdk";
-import { beachRecords, EMPTY_RECORDS } from "./records";
+import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
 
 const sides = { west: "West", east: "East" };
 const button = "cursor-pointer rounded-full px-2.5 py-2 hover:bg-white/15 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50";
@@ -113,7 +113,7 @@ export function CourtPill({ match, rally }: { match: BeachMatch | null; rally: n
             {(["wins", "rallies"] as const).map(key => (
               <div key={key}>
                 <h3 className="mb-1 font-serif text-sm">{key === "wins" ? "Match wins" : "Longest rallies"}</h3>
-                {leaders[key].map(({ name, value }) => (
+                {leaders[key].slice(0, DISPLAY_LIMIT).map(({ name, value }) => (
                   <div key={name} className="flex justify-between gap-2 py-0.5"><span className="truncate">{name}</span>{value}</div>
                 ))}
                 {!leaders[key].length && <p className="font-normal">{records.loading ? "Loading…" : records.error ? "Unavailable" : "No matches yet"}</p>}
