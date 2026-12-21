@@ -857,9 +857,6 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
             joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
             ...(restoreActivity ? {} : { activity: null }),
           });
-          if (restoreActivity) {
-            sendSocket({ type: "set_activity", activity, seatId });
-          }
           setOthers(guests);
           present = new Map(Object.entries(guests));
           recentIds = new Set();
@@ -1046,7 +1043,7 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
       socketRef.current = null;
       sock.close(switching ? ROOM_SWITCH_CODE : 1000);
     };
-  }, [roomReady, room, join, localPlayer, finishedItem, patchLocal, sendSocket, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
+  }, [roomReady, room, join, localPlayer, finishedItem, patchLocal, stand, sounds, ping, notify, candleEffect, resetSettings, disconnectServings, receiveServing, slideCoaster, syncServerTime]);
 
   const sendChat = useCallback(
     (message: string | { stickerId: StickerId }) => {

@@ -209,6 +209,7 @@ export type ClientMessage =
       seatId?: string | null;
       /** True for a walking segment (including its final position), false for a relocation. */
       walking?: boolean;
+      activity?: Activity;
     }
   | ({ type: "update_profile" } & ProfilePatch)
   | ({ type: "chat" } & MessageBody)

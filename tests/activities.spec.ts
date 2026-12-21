@@ -649,3 +649,94 @@ test("seated laptop stays open for self and peer after a socket reconnect", asyn
     await worker.stop();
   }
 });
+
+test("background reconnect preserves explicit activity while keeping automatic away pose separate", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 640, height: 360 });
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const errors: string[] = [];
+  const setHidden = (target: Page, hidden: boolean) => target.evaluate((value) => {
+    Object.defineProperties(document, {
+      hidden: { configurable: true, value },
+      visibilityState: { configurable: true, value: value ? "hidden" : "visible" },
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const reconnectSocket = async (target: Page) => {
+    const previousCount = await target.evaluate(() => {
+      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
+      const active = sockets.at(-1);
+      if (!active) throw new Error("Expected an active room WebSocket");
+      active.close(4000, "test-background-reconnect");
+      return sockets.length;
+    });
+    await target.waitForFunction((count) => {
+      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
+      const latest = sockets.at(-1);
+      return sockets.length > count && latest?.readyState === WebSocket.OPEN;
+    }, previousCount, { timeout: 30_000 });
+  };
+  try {
+    const peer = await context.newPage();
+    for (const guest of [peer, page]) guest.on("pageerror", (error) => errors.push(error.message));
+    await peer.setViewportSize({ width: 480, height: 270 });
+
+    await page.addInitScript(() => {
+      const sockets: WebSocket[] = [];
+      Object.assign(window, { __roomSockets: sockets });
+      const NativeWebSocket = window.WebSocket;
+      window.WebSocket = class extends NativeWebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          if (new URL(url).pathname.includes("/parties/cozy-room-server/")) {
+            sockets.push(this);
+          }
+        }
+      };
+    });
+
+    await connectToParty(peer, worker.port);
+    await connectToParty(page, worker.port);
+    await visit(peer, false);
+    await visit(page, true);
+    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("setting:east-left")?.getObjectByName("saucer"));
+
+    // 1. With no explicit activity, backgrounding + reconnect + returning clears the automatic away pose.
+    await setHidden(page, true);
+    await reconnectSocket(page);
+    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await setHidden(page, false);
+    await expect(page.getByRole("button", { name: "Open Laptop" })).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => {
+      const prop = window.cafeScene.getObjectByName("activity:laptop");
+      return !prop || !prop.visible;
+    });
+
+    // 2. With an explicit activity, backgrounding + reconnect + returning keeps it open for self and peer.
+    await page.getByRole("button", { name: "Open Laptop" }).click();
+    for (const guest of [page, peer]) {
+      await guest.waitForFunction(() => {
+        const prop = window.cafeScene.getObjectByName("activity:laptop");
+        return prop?.visible && prop.scale.x === 1;
+      });
+    }
+    await setHidden(page, true);
+    await reconnectSocket(page);
+    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+    await setHidden(page, false);
+    await expect(page.getByRole("button", { name: "Put Away" })).toBeVisible({ timeout: 15_000 });
+    for (const guest of [page, peer]) {
+      await guest.waitForFunction(() => {
+        const prop = window.cafeScene.getObjectByName("activity:laptop");
+        return prop?.visible && prop.scale.x === 1;
+      }, undefined, { timeout: 15_000 });
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await worker.stop();
+  }
+});
