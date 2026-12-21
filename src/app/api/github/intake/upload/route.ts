@@ -3,11 +3,17 @@ import { getSupabaseAdmin } from "@/core/supabase-server";
 import { maxScreenshotBytes, screenshotFormat } from "@/sdk/intake";
 import { readBounded, retryAfter, screenshotStorage } from "../guard";
 
+// Count drafts and abandoned sends too. Never evict screenshots linked from older issues.
+const maxScreenshots = 128;
+
 async function publicBucket(name: string) {
   const storage = getSupabaseAdmin()?.storage;
   if (!storage) return null;
   const { data } = await storage.getBucket(name);
-  return data?.public ? storage.from(name) : null;
+  if (!data?.public) return null;
+  const bucket = storage.from(name);
+  const { data: lastSlot } = await bucket.list("", { limit: 1, offset: maxScreenshots - 1 });
+  return lastSlot?.length === 0 ? bucket : null;
 }
 
 export async function GET() {
