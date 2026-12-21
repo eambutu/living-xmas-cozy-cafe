@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import {
   appendGuestbookEntry, guestbookAuthorId, guestbookSigningError, MAX_MESSAGE_LENGTH,
-  MAX_ENTRIES, MAX_NAME_LENGTH, MenuAction, MenuRule, MenuSheet, sanitizeEntries, useCozySfx, useWorld,
+  MAX_NAME_LENGTH, MenuAction, MenuRule, MenuSheet, sanitizeEntries, useCozySfx, useWorld,
   type GuestbookEntry, type InteractableOverlayProps,
 } from "@sdk";
 import { drawBottle, plainText, readStamp, stamps, type Stamp } from "./paper";
@@ -10,19 +10,11 @@ import { Branch, Seal } from "./Branch";
 import styles from "./tree.module.css";
 import { useSharedState } from "./useSharedState";
 
-type Note = GuestbookEntry & { stamp?: Stamp };
-
-function readNotes(value: unknown): Note[] {
-  if (!Array.isArray(value)) return [];
-  // Pair each optional stamp with its own entry, even when earlier entries are invalid.
-  return value.slice(0, MAX_ENTRIES).flatMap(item => {
-    const [note] = sanitizeEntries([item]);
-    if (!note) return [];
-    const { id, authorId, message, name, timestamp } = note;
+function readNotes(value: unknown) {
+  return sanitizeEntries(value).flatMap(({ id, authorId, message, name, timestamp }) => {
     const text = plainText(message, MAX_MESSAGE_LENGTH);
     if (!text || !id || id.length > 128 || !authorId || authorId.length > 128) return [];
-    return [{ id, authorId, message: text, name: plainText(name, MAX_NAME_LENGTH) || "Guest",
-      timestamp, stamp: readStamp(item.stamp) }];
+    return [{ id, authorId, message: text, name: plainText(name, MAX_NAME_LENGTH) || "Guest", timestamp }];
   });
 }
 
@@ -30,7 +22,7 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
   const beach = slug === "bottle-post";
   const { selfPlayer } = useWorld();
   const { playSoftChime, playWoodTap } = useCozySfx();
-  const book = useSharedState<Note[]>(slug, "notes", []);
+  const book = useSharedState<GuestbookEntry[]>(slug, "notes", []);
   const [writing, setWriting] = useState(false);
   const [stamp, setStamp] = useState<Stamp>("Snowflake");
   const [draft, setDraft] = useState("");
@@ -50,8 +42,10 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
     event.preventDefault();
     if (!message || book.busy) return;
     const timestamp = Date.now();
-    const id = timestamp + "-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
-    const entry = { id, authorId, name, message, timestamp, stamp: beach ? undefined : stamp };
+    const nonce = crypto.getRandomValues(new Uint32Array(2)).join("-");
+    // Older tabs copy IDs but discard unknown fields when appending a note.
+    const id = `${timestamp}-${nonce}` + (beach ? "" : `-${stamp}`);
+    const entry = { id, authorId, name, message, timestamp };
     const error = guestbookSigningError(entry, notes);
     if (error) {
       setStatus(error.replace("in the guestbook", "here"));
@@ -112,7 +106,7 @@ export function Notes({ slug, onClose }: InteractableOverlayProps) {
                     "Be the first to tie a wish to the tree.")}</p>
                 )}
                 <div className={styles.signature}>
-                  <Seal stamp={writing ? stamp : current?.stamp ?? "Snowflake"} />
+                  <Seal stamp={writing ? stamp : readStamp(current?.id)} />
                   {(writing || current) && <bdi>{writing ? name : current?.name}</bdi>}
                 </div>
               </div>

@@ -15,10 +15,10 @@ check(plainText("a".repeat(159) + "❄冬", 160) === "a".repeat(159) + "❄", "B
 check(plainText("a".repeat(31) + "🎄", 32) === "a".repeat(31), "Do not split a guest name's last glyph");
 
 for (const stamp of ["Snowflake", "Fir", "Star"]) {
-  check(readStamp(stamp) === stamp, "Keep the visitor's chosen stamp");
+  check(readStamp(`123-456-789-${stamp}`) === stamp, "Preserve each stamp through an older client's ID-only copy");
 }
-for (const invalid of [undefined, null, 0, ["Fir"], {}, "Fir\u202e", "<svg>", "a".repeat(160)]) {
-  check(readStamp(invalid) === undefined, "Ignore missing or unrecognized stamp data");
+for (const id of [undefined, "123-456-789", "Fir", "123-Fir\u202e", "123-<svg>", "123-Star-extra"]) {
+  check(readStamp(id) === "Snowflake", "Legacy IDs and unrecognized suffixes use the default stamp");
 }
 
 const mine = { authorId: "pip", message: "My bottle" };

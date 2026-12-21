@@ -7,8 +7,8 @@ export function plainText(value: string, limit: number) {
 export const stamps = ["Snowflake", "Fir", "Star"] as const;
 export type Stamp = typeof stamps[number];
 
-export function readStamp(value: unknown) {
-  return stamps.find(stamp => stamp === value);
+export function readStamp(id?: string): Stamp {
+  return stamps.find(stamp => id?.endsWith(`-${stamp}`)) ?? "Snowflake";
 }
 
 export function drawBottle<T extends { authorId?: string }>(notes: T[], authorId: string): T | undefined {
