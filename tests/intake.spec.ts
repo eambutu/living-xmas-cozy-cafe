@@ -520,7 +520,7 @@ test("/triage posts only the edited idea and category on explicit send", async (
   await expect(idea).toHaveValue("Fold paper cranes");
   await expect(dialog.getByRole("button")).toHaveCount(2); // Close and Send idea
   const submit = button("Send idea");
-  await expect(submit).toHaveAccessibleDescription(/publicly on GitHub.*without your café name or ID.*Basement World Feed.*personal details/);
+  await expect(submit).toHaveAccessibleDescription(/publicly on GitHub.*draft.*your account.*No café name or ID.*Basement World Feed.*personal details/);
   await dialog.getByLabel("Category").selectOption("social");
   await idea.fill(prompt);
   expect(requests).toEqual([]);
@@ -688,7 +688,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await expect(submit).toBeDisabled();
     await fillPrompt(mobile);
     await expect(dialog.getByRole("alert")).toHaveCount(0);
-    await expect(submit).toHaveAccessibleDescription(/publicly on GitHub.*Basement World Feed/);
+    await expect(submit).toHaveAccessibleDescription(/publicly on GitHub.*draft.*your account.*Basement World Feed/);
     await expect(dialog).not.toContainText("Yuzu");
     await mobile.screenshot({ path: "smoke-screenshots/intake-mobile.png" });
     await dialog.getByRole("button", { name: "Close", exact: true }).click();

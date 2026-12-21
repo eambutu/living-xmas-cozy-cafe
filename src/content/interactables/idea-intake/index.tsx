@@ -101,8 +101,8 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
             <span id="idea-count" className="menu-note ml-auto tabular-nums">{prompt.length}/280</span>
           </div>
           <p id="idea-notice" className="my-3 text-sm">
-            Your full idea posts publicly on GitHub without your café name or ID.
-            A snippet may appear on the Basement World Feed. Omit personal details.
+            Posts publicly on GitHub or gives you a draft to post from your account.
+            No café name or ID. Snippets may appear on the Basement World Feed. Omit personal details.
           </p>
           <MenuAction onClick={submit} disabled={sending || !validLength} aria-describedby="idea-notice" className="w-full">
             {sending ? "Sending…" : "Send idea"}
