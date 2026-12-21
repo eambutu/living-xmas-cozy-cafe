@@ -105,12 +105,15 @@ export function parseChangedPaths(lines) {
   let coreChanged = false;
 
   for (const rawLine of lines) {
-    const line =
+    let line =
       rawLine
         .trim()
         .replace(/^[A-Z?]{1,2}\s+/, "")
         .split(" -> ")
         .pop() ?? "";
+    if (line.startsWith('"') && line.endsWith('"') && line.length >= 2) {
+      line = line.slice(1, -1);
+    }
     if (!line) continue;
     if (line.startsWith("src/core/")) coreChanged = true;
     const mRoom = line.match(/^src\/content\/rooms\/([^/]+)\//);
@@ -131,12 +134,12 @@ function detectChangedContent({ root = ROOT, baseSha = null, headSha = null } = 
     if (baseSha && headSha && SHA_RE.test(baseSha) && SHA_RE.test(headSha)) {
       const diffOut = execFileSync(
         "git",
-        ["diff", "--no-renames", "--name-only", `${baseSha}...${headSha}`],
+        ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", `${baseSha}...${headSha}`],
         { cwd: root, encoding: "utf8" },
       );
       lines.push(...diffOut.split("\n"));
     } else {
-      const statusOut = execFileSync("git", ["status", "--porcelain"], {
+      const statusOut = execFileSync("git", ["-c", "core.quotepath=false", "status", "--porcelain"], {
         cwd: root,
         encoding: "utf8",
       });
@@ -144,7 +147,7 @@ function detectChangedContent({ root = ROOT, baseSha = null, headSha = null } = 
       try {
         const diffOut = execFileSync(
           "git",
-          ["diff", "--name-only", "origin/main...HEAD"],
+          ["-c", "core.quotepath=false", "diff", "--name-only", "origin/main...HEAD"],
           { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
         );
         lines.push(...diffOut.split("\n"));

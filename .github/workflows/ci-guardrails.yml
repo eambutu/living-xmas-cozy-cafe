@@ -34,7 +34,7 @@ jobs:
         run: |
           BASE_SHA="${{ github.event.pull_request.base.sha }}"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
-          FILES=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
+          FILES=$(git -c core.quotepath=false diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
           echo "Changed files:"
           echo "$FILES"
           if [ -z "$FILES" ]; then
@@ -409,7 +409,6 @@ jobs:
           if-no-files-found: ignore
 
       - name: Score visual satisfaction (optional Vision-LLM)
-        if: steps.capture.outcome == 'success'
         continue-on-error: true
         env:
           VISUAL_JUDGE_API_KEY: ${{ secrets.VISUAL_JUDGE_API_KEY }}
@@ -424,12 +423,17 @@ jobs:
           if [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; then
             POST_FLAG="--post-pr-comment"
           fi
+          SKIP_ARGS=()
+          if [ "${{ steps.capture.outcome }}" != "success" ]; then
+            SKIP_ARGS=(--skip-reason="Screenshot capture failed for this commit; visual scoring skipped.")
+          fi
           node scripts/score-visual-satisfaction.mjs \
             --dir=visual-screenshots \
             --out=visual-report/visual-satisfaction.json \
             --pr="${{ github.event.pull_request.number }}" \
             --sha="${{ github.event.pull_request.head.sha }}" \
             --soft-fail \
+            "${SKIP_ARGS[@]}" \
             $POST_FLAG
 
       - name: Upload visual satisfaction report

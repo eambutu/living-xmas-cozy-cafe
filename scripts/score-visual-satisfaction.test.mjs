@@ -12,6 +12,7 @@ import {
   SUMMARY_MARKER,
   discoverImages,
   inferTargetFromFilename,
+  parseArgs as parseScorerArgs,
   parseJudgeResponse,
   postPrComment,
   renderSummary,
@@ -71,7 +72,7 @@ test("capture-content-screenshots: parseArgs and buildCapturePlan support legacy
 test("capture-content-screenshots: parseChangedPaths detects content modules and core changes", () => {
   const parsed = parseChangedPaths([
     " M src/core/WorldCanvas.tsx",
-    "src/content/rooms/tavern/model.tsx",
+    '"src/content/rooms/tavern/caf\\303\\251.tsx"',
     "R  src/content/interactables/old/index.tsx -> src/content/interactables/jukebox/index.tsx",
   ]);
   assert.deepEqual(parsed, {
@@ -300,6 +301,56 @@ test("parseJudgeResponse and inferTargetFromFilename handle edge cases", () => {
     balanced.map((b) => b.file),
     ["r1.png", "i1.png"],
   );
+
+  const fourRoomViews = ["a", "b", "c", "d"].flatMap((slug) => [
+    { kind: "room", slug, theme: "day", angle: "center", file: `room-${slug}-day-center.png` },
+    { kind: "room", slug, theme: "day", angle: "left", file: `room-${slug}-day-left.png` },
+    { kind: "room", slug, theme: "day", angle: "right", file: `room-${slug}-day-right.png` },
+    { kind: "room", slug, theme: "night", angle: "center", file: `room-${slug}-night-center.png` },
+    { kind: "room", slug, theme: "night", angle: "left", file: `room-${slug}-night-left.png` },
+    { kind: "room", slug, theme: "night", angle: "right", file: `room-${slug}-night-right.png` },
+  ]);
+  const selectedTwelve = selectImagesBalanced(fourRoomViews, 12);
+  assert.equal(selectedTwelve.length, 12);
+  for (const slug of ["a", "b", "c", "d"]) {
+    const themes = new Set(selectedTwelve.filter((i) => i.slug === slug).map((i) => i.theme));
+    assert.deepEqual([...themes].sort(), ["day", "night"]);
+  }
+
+  const sanitizedSummary = renderSummary({
+    status: "scored",
+    model: "gpt-4o-mini",
+    headSha: "abcdef123456",
+    overallScore: 88,
+    omittedCount: 0,
+    imagesDiscovered: 1,
+    results: [
+      {
+        kind: "room",
+        slug: "tavern",
+        theme: "day",
+        angle: "center",
+        overallScore: 88,
+        scores: {
+          framing: 88,
+          meshClipping: 88,
+          lightingContrast: 88,
+          cozyAtmosphere: 88,
+          hudClearance: 88,
+        },
+        notes: ["Visit [promo](https://spam.example) or https://evil.example/now"],
+      },
+    ],
+  });
+  assert.doesNotMatch(sanitizedSummary, /https?:\/\//);
+  assert.doesNotMatch(sanitizedSummary, /\[promo\]\(/);
+
+  const skipOpts = parseScorerArgs(
+    ["--skip-reason=Screenshot capture failed"],
+    {},
+    "/tmp/app",
+  );
+  assert.equal(skipOpts.skipReason, "Screenshot capture failed");
 
   assert.deepEqual(inferTargetFromFilename("interactable-vinyl-night.png"), {
     kind: "interactable",

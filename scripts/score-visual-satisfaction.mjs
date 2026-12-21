@@ -29,11 +29,14 @@ export function parseArgs(argv, env = process.env, root = process.cwd()) {
     maxImages: 12,
     softFail: false,
     postPrComment: false,
+    skipReason: null,
   };
 
   for (const arg of argv) {
     if (arg === "--soft-fail") opts.softFail = true;
     else if (arg === "--post-pr-comment") opts.postPrComment = true;
+    else if (arg.startsWith("--skip-reason="))
+      opts.skipReason = arg.slice(14).trim() || null;
     else if (arg.startsWith("--dir=")) opts.dir = path.resolve(root, arg.slice(6));
     else if (arg.startsWith("--out=")) opts.out = path.resolve(root, arg.slice(6));
     else if (arg.startsWith("--summary-out="))
@@ -219,8 +222,11 @@ function clampScore(value) {
 
 function sanitizeNote(note) {
   return String(note ?? "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/gi, "[link removed]")
     .replace(/\s+/g, " ")
-    .replace(/[<>`]/g, "")
+    .replace(/[[\]<>`]/g, "")
     .replace(/@/g, "")
     .trim()
     .slice(0, 160);
@@ -381,10 +387,28 @@ export function selectImagesBalanced(images, maxImages) {
   const buckets = new Map();
   for (const img of images) {
     const key = `${img.kind}:${img.slug}`;
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(img);
+    if (!buckets.has(key)) buckets.set(key, new Map());
+    const byTheme = buckets.get(key);
+    const themeKey = img.theme ?? "default";
+    if (!byTheme.has(themeKey)) byTheme.set(themeKey, []);
+    byTheme.get(themeKey).push(img);
   }
-  const queues = [...buckets.values()];
+  // Interleave themes within each module bucket so day and night views are both represented.
+  const queues = [...buckets.values()].map((byTheme) => {
+    const themeQueues = [...byTheme.values()];
+    const interleaved = [];
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const tq of themeQueues) {
+        if (tq.length > 0) {
+          interleaved.push(tq.shift());
+          progressed = true;
+        }
+      }
+    }
+    return interleaved;
+  });
   const selected = [];
   while (selected.length < maxImages) {
     let progressed = false;
@@ -538,7 +562,9 @@ export function renderSummary(report) {
   );
 
   for (const item of report.results) {
-    const notes = item.notes?.length ? item.notes.join("; ") : "—";
+    const notes = item.notes?.length
+      ? item.notes.map((n) => sanitizeNote(n)).join("; ")
+      : "—";
     lines.push(
       `| ${escapeCell(`${item.kind}:${item.slug}`)} | ${escapeCell(`${item.theme} / ${item.angle}`)} | ${formatScore(item.overallScore)} | ${formatScore(item.scores.framing)} | ${formatScore(item.scores.meshClipping)} | ${formatScore(item.scores.lightingContrast)} | ${formatScore(item.scores.cozyAtmosphere)} | ${formatScore(item.scores.hudClearance)} | ${escapeCell(notes)} |`,
     );
@@ -622,7 +648,23 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   let report;
 
-  try {
+  if (opts.skipReason) {
+    report = {
+      schemaVersion: 1,
+      generatedAt: new Date().toISOString(),
+      status: "skipped",
+      reason: opts.skipReason,
+      provider: null,
+      model: null,
+      prNumber: opts.prNumber,
+      headSha: opts.headSha,
+      ref: opts.ref,
+      imagesDiscovered: 0,
+      overallScore: null,
+      criteriaAverages: null,
+      results: [],
+    };
+  } else try {
     report = await scoreDirectory({
       dir: opts.dir,
       env: process.env,
