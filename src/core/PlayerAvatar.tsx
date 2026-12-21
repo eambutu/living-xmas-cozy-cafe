@@ -10,6 +10,7 @@ import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
 import { EmoteMotion } from "./avatars/emotes";
+import { GUEST_SOUND_RADIUS } from "./soundEffects";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
@@ -51,7 +52,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
   const guestId = guest?.id ?? player.id;
   const canInspect = !isSelf && !activeInteractableSlug && !activePortalPrompt;
-  const near = Math.hypot(selfPlayer.position[0] - player.position[0], selfPlayer.position[2] - player.position[2]) <= 3.3;
+  const meters = Math.hypot(selfPlayer.position[0] - player.position[0], selfPlayer.position[2] - player.position[2]);
+  const near = meters <= 3.3;
+  const outOfEarshot = meters >= GUEST_SOUND_RADIUS;
   const canTap = canInspect && player.away && guest?.away && near;
   const tappedAt = guest?.tappedAt ?? -Infinity;
 
@@ -70,6 +73,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     setBurst(payload);
   }), [subscribeNamespaceEvent, player.id, motion]);
   useEffect(() => () => stopEmoteSound(player.id), [player.id, stopEmoteSound]);
+  useEffect(() => {
+    if (burst && outOfEarshot) stopEmoteSound(player.id);
+  }, [burst, outOfEarshot, player.id, stopEmoteSound]);
 
   const puffs = useRef<THREE.Group>(null);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);

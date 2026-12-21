@@ -37,6 +37,7 @@ test("cheer hops twice, dance alternates feet and spin exits by the short arc", 
 declare global {
   interface Window {
     emotePeaks: number[];
+    remoteBeats: { scheduled: number; cancelled: number };
     gestures: { time: number; z: number; left: number; right: number; remote: number }[];
   }
 }
@@ -153,6 +154,29 @@ test("the picker animates the free paw, walking cancels early and room events ta
   await page.waitForFunction(() => window.gestures.at(-1)!.remote < 0.6);
   const after = await page.evaluate((n) => window.gestures.slice(n), frames.length);
   expect(after.every((frame) => frame.left < 0.7)).toBe(true);
+
+  // Keep the scheduled beats alive even on slow software renderers. Only an
+  // explicit cancellation should stop them as Pip walks out of earshot.
+  const listenerZ = await page.evaluate(() => {
+    window.remoteBeats = { scheduled: 0, cancelled: 0 };
+    const stop = AudioScheduledSourceNode.prototype.stop;
+    AudioScheduledSourceNode.prototype.stop = function (at) {
+      if (at === undefined) window.remoteBeats.cancelled++;
+      else window.remoteBeats.scheduled++;
+      stop.call(this, at === undefined ? at : at + 30);
+    };
+    return window.gestures.at(-1)!.z;
+  });
+  send({ type: "player_updated", player: { ...jun, position: [0, 0, listenerZ - 8.9] } });
+  send({ ...event, payload: "clap", senderId: "jun", timestamp: Date.now() });
+  await page.waitForFunction(() => window.remoteBeats.scheduled > 0);
+  const beats = await page.evaluate(() => window.remoteBeats);
+  expect(beats.cancelled).toBe(0);
+  await page.keyboard.down("s");
+  await page.waitForFunction(z => window.gestures.at(-1)!.z > z + 0.1, listenerZ);
+  await page.keyboard.up("s");
+  await expect.poll(() => page.evaluate(() => window.remoteBeats.cancelled)).toBe(beats.scheduled);
+
   await page.keyboard.press("3");
   await expect.poll(() => sent.at(-1)).toEqual({ ...event, payload: "dance" });
 });
