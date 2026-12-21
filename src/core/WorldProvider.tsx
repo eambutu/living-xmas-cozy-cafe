@@ -1303,12 +1303,11 @@ function WorldSession({ children, fireplace, disabledSlugs, serverDate, allRooms
     autoWalk.current = null;
     switch (target.kind) {
       case "prop":
-        target.onInteract();
-        if (target.nearby) complete("interact");
+        if (target.onInteract() !== false) complete("interact");
         break;
       case "firewood":
         addFirewood();
-        if (target.nearby) complete("interact");
+        complete("interact");
         break;
       case "candle":
       case "lighter": {

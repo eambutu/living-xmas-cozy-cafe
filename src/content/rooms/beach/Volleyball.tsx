@@ -254,13 +254,13 @@ export function BeachVolleyball({
 
   const handleBump = useCallback(() => {
     const nowPerf = performance.now();
-    if (nowPerf - lastLocalBumpRef.current < BUMP_COOLDOWN_MS) return;
+    if (nowPerf - lastLocalBumpRef.current < BUMP_COOLDOWN_MS) return false;
 
     const cur = livePos.current;
     // Only allow bumps when the guest is actually within reach of the ball
     if (selfPlayer) {
       const dist = Math.hypot(selfPlayer.position[0] - cur.x, selfPlayer.position[2] - cur.z);
-      if (dist > BUMP_REACH) return;
+      if (dist > BUMP_REACH) return false;
     }
 
     lastLocalBumpRef.current = nowPerf;
