@@ -256,4 +256,24 @@ rename to src/content/interactables/retro-jukebox/index.tsx
 `);
   const renamedEvidence = compareDiffsForRegression(renamedFilePr, addedFileCommit);
   assert.equal(renamedEvidence.matched, false);
+
+  const renamedWithRevertPr = parseUnifiedDiff(`
+diff --git a/src/core/volleyball.ts b/src/core/volleyball-court.ts
+similarity index 65%
+rename from src/core/volleyball.ts
+rename to src/core/volleyball-court.ts
+--- a/src/core/volleyball.ts
++++ b/src/core/volleyball-court.ts
+@@ -10,5 +10,2 @@
+-const MAX_SPIKE_HEIGHT = 3.2;
+-export function allowOffNetSpike() { return true; }
+-export function detectMistimedSpike(height: number) {
+-  return height < 1.1 || height > MAX_SPIKE_HEIGHT;
+-}
++const MAX_SPIKE_HEIGHT = 2.4;
++export function allowOffNetSpike() { return false; }
+`);
+  const renamedRevertEvidence = compareDiffsForRegression(renamedWithRevertPr, sampleCommitDiff);
+  assert.equal(renamedRevertEvidence.matched, true);
+  assert.equal(renamedRevertEvidence.totalRevertedAdded, 4);
 });

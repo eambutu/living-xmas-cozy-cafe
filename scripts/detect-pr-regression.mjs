@@ -119,9 +119,10 @@ export function parseUnifiedDiff(diffText) {
   for (const line of diffText.split(/\r?\n/)) {
     if (line.startsWith("diff --git ")) {
       const match = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+      const oldPath = match ? match[1] : null;
       const filePath = match ? match[2] : null;
       if (filePath) {
-        current = { path: filePath, status: "modified", addedLines: [], removedLines: [] };
+        current = { path: filePath, oldPath: oldPath && oldPath !== filePath ? oldPath : null, status: "modified", addedLines: [], removedLines: [] };
         files.set(filePath, current);
       } else {
         current = null;
@@ -137,7 +138,12 @@ export function parseUnifiedDiff(diffText) {
       current.status = "deleted";
       continue;
     }
-    if (line.startsWith("rename from ") || line.startsWith("rename to ")) {
+    if (line.startsWith("rename from ")) {
+      current.status = "renamed";
+      current.oldPath = line.slice("rename from ".length).trim();
+      continue;
+    }
+    if (line.startsWith("rename to ")) {
       current.status = "renamed";
       continue;
     }
@@ -233,7 +239,7 @@ export function compareDiffsForRegression(prDiff, commitDiff, options = {}) {
 
   for (const [filePath, prFile] of prDiff.entries()) {
     if (isIgnoredPath(filePath)) continue;
-    const commitFile = commitDiff.get(filePath);
+    const commitFile = commitDiff.get(filePath) ?? (prFile.oldPath ? commitDiff.get(prFile.oldPath) : undefined);
     if (!commitFile) continue;
 
     if (commitFile.status === "added" && prFile.status === "deleted") {
