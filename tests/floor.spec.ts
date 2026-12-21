@@ -60,6 +60,9 @@ test("Seaside seating is solid and reachable without fencing off the court or Ar
   for (const spot of [[-8.3, 0, 4.8], [-8.9, 0, -0.15], [-0.5, 0, -4.1]] as Vec3[]) {
     expect(floorRoute(spawn, spot, layout)).not.toBeNull();
   }
+  const behindPlanter: Vec3 = [-8, 0, -5.9];
+  expect(canStand(behindPlanter, layout)).toBe(true);
+  expect(floorRoute(behindPlanter, spawn, layout)).not.toBeNull();
   for (const z of [-2.8, 0, 2.8]) {
     expect(walk([-4.6, 0, z], 11.2, 0, layout)[0]).toBeCloseTo(6.6);
   }

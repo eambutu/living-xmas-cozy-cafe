@@ -72,7 +72,7 @@ const lifeguardSeat: Seat = {
 
 // The near span is raised above the standing camera's line of sight to the net.
 const LIGHT_POSTS: Vec3[] = [
-  [-6.8, 4.5, -5.1], [7.8, 4.5, -5.1],
+  [-6.2, 4.5, -5.1], [7.8, 4.5, -5.1],
   [-6.2, 8.4, 5.2], [9.2, 8.4, 5.2],
 ];
 
