@@ -225,6 +225,7 @@ test("OAuth endpoints return graceful disabled state when unconfigured and enfor
     expect(JSON.parse(sessText)).toEqual({
       configured: true,
       signedIn: true,
+      botIntakeConfigured: false,
       user: { login: "maple-dev", avatarUrl: "https://avatars.githubusercontent.com/u/99" },
     });
 
@@ -680,6 +681,34 @@ test("comment route screens promotional spam and rejects /merge commands", async
     );
     expect(mergeRes.status).toBe(400);
     expect(fetchCalled).toBe(false);
+
+    // Issue references (#386) and multiline bullet lists are allowed and preserved.
+    let forwardedBody = "";
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/issues/42")) {
+        return Response.json({ number: 42, state: "open" }, { status: 200 });
+      }
+      forwardedBody = JSON.parse(String(init?.body)).body;
+      return Response.json({ id: 55, html_url: `${repoUrl}/issues/42#issuecomment-55` }, { status: 201 });
+    }) as typeof fetch;
+
+    const multilineRes = await commentPost(
+      new Request("https://cozytavern.club/api/github/comment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://cozytavern.club",
+          Cookie: cookie,
+          "x-real-ip": "198.51.100.75",
+        },
+        body: JSON.stringify({
+          number: 42,
+          body: "Follow-up on #386:\n- Warm lantern glow\n- Soft snow chimes",
+        }),
+      }),
+    );
+    expect(multilineRes.status).toBe(201);
+    expect(forwardedBody).toBe("Follow-up on #386:\n- Warm lantern glow\n- Soft snow chimes");
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnv(saved);
