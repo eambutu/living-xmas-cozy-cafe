@@ -27,7 +27,7 @@ export function NowPlaying() {
     <div
       role="group"
       aria-label="Now playing in the room"
-      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
+      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur max-[360px]:p-0.5"
     >
       <button
         type="button"
@@ -37,11 +37,11 @@ export function NowPlaying() {
           setActivePortalPrompt(null);
           setActiveInteractableSlug(disco ? "arcade-disco" : "record-player");
         }}
-        className="flex h-10 min-w-0 cursor-pointer items-center gap-2 rounded-full pr-2 pl-1 text-left hover:text-[#912f27] focus-visible:outline-[#912f27] sm:gap-2.5 sm:pr-3"
+        className="flex h-10 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-full pr-2 pl-1 text-left hover:text-[#912f27] focus-visible:outline-[#912f27] max-[360px]:gap-1 max-[360px]:px-0.5 sm:gap-2.5 sm:pr-3"
       >
         <span
           aria-hidden="true"
-          className={`platter-record aspect-square max-h-8 shrink-0 max-sm:max-h-7 ${listening ? "motion-safe:animate-[spin_4s_linear_infinite]" : "opacity-65"}`}
+          className={`platter-record aspect-square max-h-8 shrink-0 max-sm:max-h-7 max-[360px]:max-h-6 ${listening ? "motion-safe:animate-[spin_4s_linear_infinite]" : "opacity-65"}`}
         >
           <span style={{ backgroundColor: record.labelColor }} />
         </span>
@@ -60,7 +60,7 @@ export function NowPlaying() {
         onClick={() => updatePrefs({ muted: listening })}
         className={`grid h-10 shrink-0 cursor-pointer place-items-center rounded-full focus-visible:outline-[#912f27] disabled:cursor-default ${retry
           ? "bg-[#1b483b] px-3 text-sm font-bold text-[#fff6e4] hover:bg-[#325545]"
-          : "w-10 text-[#1b483b] hover:bg-[#ebdcc4]"}`}
+          : "w-10 text-[#1b483b] hover:bg-[#ebdcc4] max-[360px]:w-7"}`}
       >
         {retry ? "Retry" : (
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

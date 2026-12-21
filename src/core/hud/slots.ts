@@ -3,6 +3,7 @@
 import React from "react";
 import { CharacterPicker } from "../avatars/CharacterPicker";
 import { EmoteBar } from "../features/emotes/EmoteBar";
+import { FactoryToastBanner } from "../FactoryUpdates";
 import { SpatialChatBar } from "../features/chat/SpatialChatBar";
 import { FollowingPill } from "../features/follow/FollowingPill";
 import { LiveUpdateBanner } from "../features/live-update/LiveUpdateBanner";
@@ -127,6 +128,7 @@ function getSlotRegistry(): HudSlotRegistry {
         { id: "following-pill", slot: "status-banner", order: 10, Component: FollowingPill },
         { id: "recovering-serving", slot: "status-banner", order: 20, Component: RecoveringServingBanner },
         { id: "live-update", slot: "status-banner", order: 30, Component: LiveUpdateBanner },
+        { id: "factory-toast", slot: "status-banner", order: 40, Component: FactoryToastBanner },
       ]),
       "center-overlay": sortSlot([
         { id: "interactable-sheet", slot: "center-overlay", order: 10, Component: InteractableSheet },

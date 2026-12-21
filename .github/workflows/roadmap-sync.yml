@@ -126,17 +126,19 @@ jobs:
                 core.info(`Added status:in-progress to #${issue_number}.`);
               }
 
-              if (labels.includes("status:queued")) {
-                try {
-                  await github.rest.issues.removeLabel({
-                    owner,
-                    repo,
-                    issue_number,
-                    name: "status:queued",
-                  });
-                  core.info(`Removed status:queued from #${issue_number}.`);
-                } catch (err) {
-                  if (err.status !== 404) throw err;
+              for (const staleLabel of ["status:queued", "status:ready"]) {
+                if (labels.includes(staleLabel)) {
+                  try {
+                    await github.rest.issues.removeLabel({
+                      owner,
+                      repo,
+                      issue_number,
+                      name: staleLabel,
+                    });
+                    core.info(`Removed ${staleLabel} from #${issue_number}.`);
+                  } catch (err) {
+                    if (err.status !== 404) throw err;
+                  }
                 }
               }
             }

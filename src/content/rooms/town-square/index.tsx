@@ -15,7 +15,7 @@ import {
 } from "@sdk";
 import { TavernGate } from "./Gate";
 import { TownSquareLighting } from "./Lighting";
-import { colliders, DOOR, DOOR_YAW, seats, SNOWMAN, SWITCH } from "./layout";
+import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SNOWMAN, SWITCH } from "./layout";
 import { townSquare, townSquareAccents, townSquareLights } from "./scenery";
 
 const SNOW = "#eef7ff";
@@ -153,7 +153,7 @@ export default defineRoom({
   slug: "town-square",
   title: "Snowy Town Square",
   description:
-    "A hushed square behind the Tavern: stroll around the frozen pond, warm up on a bench under the streetlamps, or boop the snowman.",
+    "A hushed square behind the Tavern: stroll around the frozen pond, warm up on a bench under the streetlamps, boop the snowman, or head through the east gate to the skating rink.",
   spawnPosition: [-0.9, 0, 1.6],
   bounds: { minX: -8.6, maxX: 8.6, minZ: -6.6, maxZ: 6.8 },
   Lighting: TownSquareLighting,
@@ -168,6 +168,14 @@ export default defineRoom({
       position: DOOR,
       rotationY: DOOR_YAW,
       targetRoomSlug: "tavern",
+      Component: TavernGate,
+    },
+    {
+      id: "to-skating-rink",
+      label: "Snowy Skating Rink",
+      position: RINK_DOOR,
+      rotationY: RINK_DOOR_YAW,
+      targetRoomSlug: "skating-rink",
       Component: TavernGate,
     },
   ],

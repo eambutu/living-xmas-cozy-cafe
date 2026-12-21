@@ -93,9 +93,9 @@ export function CourtPill({ match, rally, canHit, onAction }: {
         data-court-dock role="region" aria-label="Beach volleyball"
         className="pointer-events-auto absolute bottom-[calc(var(--clearance)+env(safe-area-inset-bottom))] left-1/2 flex
           max-h-[calc(100%-var(--clearance)-3.5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))]
-          w-[min(25rem,96vw)] -translate-x-1/2 flex-col-reverse gap-2 text-center text-xs font-bold tabular-nums
+          @container w-[min(34rem,96vw)] -translate-x-1/2 flex-col-reverse gap-2 text-center text-xs font-bold tabular-nums
           [--clearance:10rem] max-sm:[@media(max-height:420px)]:[--clearance:7.5rem]
-          sm:w-[min(25rem,100vw-20rem)] sm:[--clearance:5rem]"
+          sm:w-[min(34rem,100vw-20rem)] sm:[--clearance:5rem]"
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
           if (!event.detail || !(event.target instanceof HTMLButtonElement)) return;
@@ -115,15 +115,15 @@ export function CourtPill({ match, rally, canHit, onAction }: {
         }}
       >
         <div ref={scopeRef} tabIndex={-1} className="relative shrink-0 rounded-[1.25rem] border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34] p-1.5 [@media(max-height:420px)]:py-0.5 text-[#fff4d9] shadow-md">
-          <div className="flex items-center justify-center gap-1">
-            <div role="status" className="min-w-0 flex-1 wrap-anywhere">
+          <div className="flex flex-wrap items-center justify-center gap-1 @max-[26rem]:[&_button]:px-1.5">
+            <div role="status" className={`min-w-0 flex-1 wrap-anywhere ${team && !active ? "@max-[26rem]:basis-full" : ""}`}>
               <div className="font-serif text-sm">
                 {active ? `West ${match.score.west} · ${match.score.east} East · Rally ${rally}` :
                   match ? `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}` :
-                  `Free play · Rally ${rally}`}
+                  <><span className="@max-[23rem]:hidden">Free play · </span>Rally {rally}</>}
               </div>
               {active && (
-                <div className="max-w-72 text-[#ffe0a7]">
+                <div className="text-[#ffe0a7]">
                   {match.winner ? `${call ? `${callLabels[call.kind]} · ` : ""}${sides[match.winner]} wins! · Rematch soon` :
                     active.rally ? `${sides[active.lastSide]} to return${active.sideTouches ? ` · ${active.sideTouches}/${MAX_SIDE_TOUCHES}` : ""}` :
                     <>{callPrefix}{sides[match.serving]} serve: {serverName}</>}

@@ -99,10 +99,12 @@ export function MusicVolumeSlider() {
 }
 
 function YouTubeFrame({ url, title }: { url: string; title: string }) {
-  const { musicVolume, changeMusicVolume, stopYouTube } = useVinyl();
+  const { musicVolume, stopYouTube } = useVinyl();
   const percent = Math.round(musicVolume * 100);
   const frame = useRef<HTMLIFrameElement>(null);
   const playerLevel = useRef<number | null>(null);
+  const stopYouTubeRef = useRef(stopYouTube);
+  stopYouTubeRef.current = stopYouTube;
   const [ready, setReady] = useState(false);
   const origin = new URL(url).origin;
 
@@ -119,37 +121,33 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         if (data?.event === "onError") stopYouTube("failed");
         if (data?.event === "onReady" || data?.event === "initialDelivery") setReady(true);
-        // Accept changes from the focused YouTube controls, never a stale
-        // report while a cafe slider is moving.
-        if (!ready || data?.event !== "infoDelivery" || document.activeElement !== frame.current) return;
-        const level = data.info?.volume;
-        if (!Number.isInteger(level) || level < 0 || level > 100 || level === percent) return;
-        playerLevel.current = level;
-        changeMusicVolume(level / 100);
       } catch {
         // Ignore non-API messages from the embed.
       }
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [changeMusicVolume, origin, percent, ready, stopYouTube]);
+  }, [origin, stopYouTube]);
 
   useLayoutEffect(() => {
     if (ready) {
       send({ event: "command", func: "addEventListener", args: ["onError"] });
       return;
     }
-    // Allow for delayed widget initialization, but stop polling a blocked embed.
+    // Allow for delayed widget initialization, and surface a retry if a
+    // blocked or sign-in embed never becomes ready.
     let attempts = 0;
     const timer = window.setInterval(() => {
       send({ event: "listening" });
-      if (++attempts === 30) window.clearInterval(timer);
+      if (++attempts === 30) {
+        window.clearInterval(timer);
+        stopYouTubeRef.current("failed");
+      }
     }, 500);
     return () => window.clearInterval(timer);
   }, [ready, send]);
 
   useLayoutEffect(() => {
-    // Echoing a native drag back to YouTube can move its thumb backwards.
     if (!ready || playerLevel.current === percent) return;
     const previous = playerLevel.current ?? 0;
     playerLevel.current = percent;
@@ -163,29 +161,19 @@ function YouTubeFrame({ url, title }: { url: string; title: string }) {
   return (
     <div
       data-youtube-player
-      className="flex w-[min(100%,400px)] min-w-[200px] shrink-0 flex-row-reverse items-start self-center lg:w-[min(26vw,356px)] lg:flex-col lg:items-end [@media(min-width:480px)_and_(max-height:500px)]:w-[25vw] [@media(min-width:480px)_and_(max-height:500px)]:flex-col [@media(min-width:480px)_and_(max-height:500px)]:items-end"
+      aria-hidden="true"
+      className="pointer-events-none fixed -left-[9999px] top-0 h-[200px] w-[200px] overflow-hidden opacity-0"
     >
-      {/* Sign-in challenges inside the cross-origin frame may never emit an error. */}
-      <button
-        type="button"
-        aria-label="Dismiss YouTube player"
-        title="Dismiss YouTube player"
-        onClick={() => stopYouTube("dismissed")}
-        className="pointer-events-auto grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-[#e5bd79] bg-[#fff6e4] text-[#452d21] shadow-lg hover:text-[#912f27] focus-visible:outline-[#912f27]"
-      >
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M5 5l14 14M19 5 5 19" />
-        </svg>
-      </button>
       <iframe
         ref={frame}
         src={src}
         onLoad={() => send({ event: "listening" })}
         title={title}
-        className="pointer-events-auto h-[200px] w-full min-w-[200px] bg-black shadow-lg"
-        allow="autoplay; encrypted-media; picture-in-picture"
+        aria-hidden="true"
+        tabIndex={-1}
+        className="pointer-events-none h-[200px] w-[200px] border-0"
+        allow="autoplay; encrypted-media"
         referrerPolicy="strict-origin-when-cross-origin"
-        allowFullScreen
       />
     </div>
   );

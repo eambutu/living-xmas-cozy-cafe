@@ -400,6 +400,35 @@ async function enter(page: Page, x: number, z: number) {
   await page.waitForFunction(() => !!window.cafeScene);
 }
 
+test("court dock keeps action labels on one line at phone, tablet and desktop widths", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
+  await enter(page, -1.8, -2);
+  const dock = page.getByRole("region", { name: "Beach volleyball" });
+  const buttons = dock.getByRole("group", { name: "Volleyball controls" }).getByRole("button");
+  await expect(buttons).toHaveCount(6);
+  const compact = ["Bump", "Jump", "Set", "Spike", "Send", "Block"];
+  const full = ["Bump / dive", "Jump", "Set", "Spike", "Send over", "Block"];
+  const shortcuts = ["Bump / dive · H", "Jump · Space", "Set · J", "Spike · K", "Send over · G", "Block · L"];
+  for (const [width, height, labels] of [
+    [320, 568, compact], [360, 640, full], [390, 844, full], [640, 480, compact],
+    [768, 1024, full], [816, 600, shortcuts], [1280, 720, shortcuts],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    await expect(buttons).toHaveText(labels, { useInnerText: true });
+    await expect(dock.getByRole("status")).toHaveText(/Rally 0$/, { useInnerText: true });
+    await page.screenshot({ path: `smoke-screenshots/court-dock-${width}.png` });
+    const issues = await buttons.evaluateAll(buttons => buttons.filter(button => {
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const box = button.getBoundingClientRect();
+      return new Set(Array.from(text.getClientRects(), rect => rect.y)).size !== 1 ||
+        button.scrollWidth > button.clientWidth || box.width < 44 || box.height < 44;
+    }).map(button => button.textContent));
+    expect(issues, `Wrapped, clipped or undersized controls at ${width}px`).toEqual([]);
+  }
+});
+
 test("volleyball tips collapse locally without hiding the controls", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());

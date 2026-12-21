@@ -35,6 +35,8 @@ export function VoiceControl() {
     };
   }, [open, setPttActive]);
 
+  const volumePercent = Math.round(voice.volume * 100);
+
   const statusLabel = !voice.enabled
     ? "Voice"
     : voice.micMuted
@@ -98,8 +100,13 @@ export function VoiceControl() {
                 Speak with nearby opted-in guests (fades out over {voice.hearingRadius}m). No audio is ever recorded or stored on the server.
               </p>
               <p className="menu-note mt-2">
-                Voice uses peer-to-peer WebRTC (via Google STUN servers) between opted-in guests in the same room, which shares your network address with connected peers. Joining will ask for microphone permission.
+                Voice uses peer-to-peer WebRTC (via Google STUN servers) between opted-in guests in the same room, which shares your network address with connected peers. Joining asks for microphone permission and keeps voice active as you move between rooms until you leave.
               </p>
+              {voice.mode === "open" && !voice.micMuted && (
+                <p className="menu-note mt-2 font-semibold text-[#933529]">
+                  Saved mode is Open Mic (unmuted) — your microphone will transmit immediately after joining.
+                </p>
+              )}
               {voice.error && <p role="alert" className="mt-2 text-sm font-semibold text-[#933529]">{voice.error}</p>}
               <div className="mt-3 flex justify-end">
                 <MenuAction disabled={voice.joining} onClick={() => void voice.joinVoice()}>
@@ -145,6 +152,22 @@ export function VoiceControl() {
               )}
 
               <MenuRule>Safety &amp; audio</MenuRule>
+              <label className="menu-row music-volume">
+                Voice volume
+                <input
+                  type="range"
+                  aria-label="Voice volume"
+                  aria-valuetext={`${volumePercent}%`}
+                  min={0}
+                  max={100}
+                  value={volumePercent}
+                  onChange={(event) => voice.setVolume(event.currentTarget.valueAsNumber / 100)}
+                  style={{ backgroundSize: `${volumePercent}% 6px, 100% 6px` }}
+                />
+                <span className="w-10 text-right font-mono text-[13px] font-semibold text-[var(--pine)]">
+                  {volumePercent}%
+                </span>
+              </label>
               <div className="menu-row">
                 <div className="min-w-0 flex-1">
                   <strong>Mute microphone</strong>

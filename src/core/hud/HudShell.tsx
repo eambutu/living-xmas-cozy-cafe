@@ -33,7 +33,7 @@ function HudGrid() {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
-      <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
+      <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-1.5 sm:gap-3">
         <HudSlot slot="top-bar" />
       </div>
 
@@ -63,13 +63,11 @@ export function HudShell() {
   const { activeRoom } = useRoomTransport();
   if (!selfPlayer.name) return <WelcomeCard />;
   return (
-    <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(min-width:480px)_and_(max-height:500px)]:flex-row-reverse">
+    <>
       <RecordPlayerAudio key={activeRoom.slug} />
-      <div className={styles.hudViewport}>
-        <HudUiProvider>
-          <HudGrid />
-        </HudUiProvider>
-      </div>
-    </div>
+      <HudUiProvider>
+        <HudGrid />
+      </HudUiProvider>
+    </>
   );
 }
