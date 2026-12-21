@@ -1,0 +1,167 @@
+"use client";
+
+import React from "react";
+import { CharacterPicker } from "../avatars/CharacterPicker";
+import { EmoteBar } from "../EmoteBar";
+import { SpatialChatBar } from "../features/chat/SpatialChatBar";
+import { FollowingPill } from "../features/follow/FollowingPill";
+import { LiveUpdateBanner } from "../features/live-update/LiveUpdateBanner";
+import { CoreControlsRows, RoomMenu } from "../features/room-menu/RoomMenu";
+import { RecoveringServingBanner } from "../features/servings/RecoveringServingBanner";
+import { NowPlaying } from "../features/vinyl/NowPlaying";
+import { GuestCard } from "../GuestCard";
+import { Participants } from "../Participants";
+import { PlayerActions, WalkStick } from "../PlayerActions";
+import { StickerPicker } from "../StickerPicker";
+import { useWorldContext } from "../WorldProvider";
+import { useHudUi } from "./HudUiContext";
+import { InteractableSheet } from "./InteractableSheet";
+import { MenuSwitch } from "./MenuSwitch";
+import { PortalPrompt } from "./PortalPrompt";
+
+export type HudSlotId =
+  | "top-bar"
+  | "cafe-menu:ambience"
+  | "cafe-menu:controls"
+  | "status-banner"
+  | "center-overlay"
+  | "bottom-bar"
+  | "chat-composer";
+
+export interface HudSlotPropsMap {
+  "top-bar": Record<string, never>;
+  "cafe-menu:ambience": Record<string, never>;
+  "cafe-menu:controls": { pointer: "fine" | "coarse" };
+  "status-banner": Record<string, never>;
+  "center-overlay": Record<string, never>;
+  "bottom-bar": Record<string, never>;
+  "chat-composer": Record<string, never>;
+}
+
+export interface HudSlotItem<P = Record<string, never>> {
+  id: string;
+  slot: HudSlotId;
+  order: number;
+  Component: React.ComponentType<P>;
+}
+
+function ParticipantsSlot() {
+  const { spinning, participantsOpen, setParticipantsOpen, dmThread, setDmThread } = useHudUi();
+  return React.createElement(Participants, {
+    compact: spinning,
+    open: participantsOpen,
+    thread: dmThread,
+    onOpenChange: setParticipantsOpen,
+    onThreadChange: setDmThread,
+  });
+}
+
+function CharacterPickerSlot() {
+  const { spinning } = useHudUi();
+  return React.createElement(CharacterPicker, { compact: spinning });
+}
+
+function NotificationsSwitchSlot() {
+  const { notifications } = useWorldContext();
+  return React.createElement(MenuSwitch, {
+    label: "Browser Notifications",
+    ...notifications,
+  });
+}
+
+function GuestCardSlot() {
+  const { overlayOpen, openGuestDm } = useHudUi();
+  if (overlayOpen) return null;
+  return React.createElement(GuestCard, { onOpenDM: openGuestDm });
+}
+
+function PlayerActionsSlot() {
+  const { focusChat } = useHudUi();
+  return React.createElement(PlayerActions, { focusChat });
+}
+
+function WalkStickSlot() {
+  const { activeRoom } = useWorldContext();
+  const { overlayOpen } = useHudUi();
+  if (overlayOpen) return null;
+  return React.createElement(WalkStick, { key: activeRoom.slug });
+}
+
+function StickerPickerSlot() {
+  const { sendChat } = useWorldContext();
+  return React.createElement(StickerPicker, {
+    onSend: (stickerId) => sendChat({ stickerId }),
+  });
+}
+
+type HudSlotRegistry = {
+  [S in HudSlotId]: readonly HudSlotItem<HudSlotPropsMap[S]>[];
+};
+
+function sortSlot<P>(items: readonly HudSlotItem<P>[]): readonly HudSlotItem<P>[] {
+  return [...items].sort((a, b) => a.order - b.order);
+}
+
+let cachedRegistry: HudSlotRegistry | null = null;
+
+function getSlotRegistry(): HudSlotRegistry {
+  if (!cachedRegistry) {
+    cachedRegistry = {
+      "top-bar": sortSlot([
+        { id: "room-menu", slot: "top-bar", order: 10, Component: RoomMenu },
+        { id: "participants", slot: "top-bar", order: 20, Component: ParticipantsSlot },
+        { id: "now-playing", slot: "top-bar", order: 30, Component: NowPlaying },
+        { id: "character-picker", slot: "top-bar", order: 40, Component: CharacterPickerSlot },
+      ]),
+      "cafe-menu:ambience": sortSlot([
+        { id: "notifications-switch", slot: "cafe-menu:ambience", order: 40, Component: NotificationsSwitchSlot },
+      ]),
+      "cafe-menu:controls": sortSlot([
+        { id: "core-controls", slot: "cafe-menu:controls", order: 10, Component: CoreControlsRows },
+      ]),
+      "status-banner": sortSlot([
+        { id: "following-pill", slot: "status-banner", order: 10, Component: FollowingPill },
+        { id: "recovering-serving", slot: "status-banner", order: 20, Component: RecoveringServingBanner },
+        { id: "live-update", slot: "status-banner", order: 30, Component: LiveUpdateBanner },
+      ]),
+      "center-overlay": sortSlot([
+        { id: "interactable-sheet", slot: "center-overlay", order: 10, Component: InteractableSheet },
+        { id: "portal-prompt", slot: "center-overlay", order: 20, Component: PortalPrompt },
+        { id: "guest-card", slot: "center-overlay", order: 30, Component: GuestCardSlot },
+      ]),
+      "bottom-bar": sortSlot([
+        { id: "player-actions", slot: "bottom-bar", order: 10, Component: PlayerActionsSlot },
+        { id: "walk-stick", slot: "bottom-bar", order: 20, Component: WalkStickSlot },
+        { id: "spatial-chat-bar", slot: "bottom-bar", order: 30, Component: SpatialChatBar },
+      ]),
+      "chat-composer": sortSlot([
+        { id: "emote-bar", slot: "chat-composer", order: 10, Component: EmoteBar },
+        { id: "sticker-picker", slot: "chat-composer", order: 20, Component: StickerPickerSlot },
+      ]),
+    };
+  }
+  return cachedRegistry;
+}
+
+export function getHudSlotItems<S extends HudSlotId>(slot: S): readonly HudSlotItem<HudSlotPropsMap[S]>[] {
+  return getSlotRegistry()[slot];
+}
+
+type HudSlotProps<S extends HudSlotId> =
+  HudSlotPropsMap[S] extends Record<string, never>
+    ? { slot: S; props?: undefined }
+    : { slot: S; props: HudSlotPropsMap[S] };
+
+export function HudSlot<S extends HudSlotId>({ slot, props }: HudSlotProps<S>) {
+  const items = getHudSlotItems(slot);
+  return React.createElement(
+    React.Fragment,
+    null,
+    items.map(({ id, Component }) =>
+      React.createElement(Component as React.ComponentType<Record<string, unknown>>, {
+        key: id,
+        ...(props ?? {}),
+      }),
+    ),
+  );
+}

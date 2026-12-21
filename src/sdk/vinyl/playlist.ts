@@ -63,7 +63,7 @@ export const DEFAULT_PLAYLIST: readonly QueueTrack[] = [
   },
   {
     id: "curated-lofi-girl",
-    videoId: "jfKfPfyJRdk",
+    videoId: "S-4hwfyK-XQ",
     title: "Lofi Girl — Winter Study Beats",
     addedBy: "House Crate",
     ...VINYL_PALETTES[1],
@@ -159,9 +159,16 @@ function isSafeHexColor(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
+const RETIRED_CURATED_VIDEOS: Readonly<
+  Record<string, { oldVideoId: string; videoId: string }>
+> = {
+  "curated-lofi-girl": { oldVideoId: "jfKfPfyJRdk", videoId: "S-4hwfyK-XQ" },
+};
+
 export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
   const rawTracks = Array.isArray(raw) ? raw : [];
   const validTracks: QueueTrack[] = [];
+  const seenVideoIds = new Set<string>();
 
   for (
     let i = 0;
@@ -187,9 +194,17 @@ export function sanitizeQueueTracks(raw: unknown): QueueTrack[] {
         ? record.id.slice(0, 48)
         : `yt-${record.videoId}-${i}`;
 
+    const retired = RETIRED_CURATED_VIDEOS[id];
+    const videoId =
+      retired && record.videoId === retired.oldVideoId
+        ? retired.videoId
+        : record.videoId;
+    if (seenVideoIds.has(videoId)) continue;
+    seenVideoIds.add(videoId);
+
     validTracks.push({
       id,
-      videoId: record.videoId,
+      videoId,
       title,
       addedBy,
       labelColor: isSafeHexColor(record.labelColor)

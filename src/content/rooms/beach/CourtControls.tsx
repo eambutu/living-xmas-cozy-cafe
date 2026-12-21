@@ -5,8 +5,9 @@ import { TouchPad, useGameInput } from "@sdk";
 const matchKeys = { h: "bump", g: "send", l: "block" };
 const freePlayKeys = { ...matchKeys, " ": "jump", j: "set", k: "spike" };
 
-export function CourtControls({ scopeRef, scored, canHit, onAction }: {
-  scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; canHit: boolean; onAction: (action: string) => void;
+export function CourtControls({ scopeRef, scored, showTips, canHit, onAction }: {
+  scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; showTips: boolean;
+  canHit: boolean; onAction: (action: string) => void;
 }) {
   // Scored rallies accept actions only from the server or receiving side.
   const input = useGameInput({
@@ -31,7 +32,7 @@ export function CourtControls({ scopeRef, scored, canHit, onAction }: {
         { id: "send", label: "Send over · G", disabled: !canHit },
         { id: "block", label: "Block · L", ariaLabel: "Block", disabled: !canHit },
       ]} />
-      {!scored && <p className="mt-1 [@media(max-height:500px)]:hidden">Set, jump by the net to spike or block</p>}
+      {!scored && <p id="volleyball-tips" hidden={!showTips} className="mt-1 [@media(max-height:500px)]:hidden">Set, jump by the net to spike or block</p>}
     </div>
   );
 }

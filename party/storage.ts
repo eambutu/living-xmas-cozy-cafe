@@ -1,7 +1,7 @@
 import type { Hearth } from "./hearth";
 import type { MessageBody, SpatialChatMessage } from "./protocol/chat";
 import { guestName, type Vec3 } from "./protocol/common";
-import { isStickerId } from "./stickers";
+import { validateStickerBody } from "./handlers/stickers";
 import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "../src/generated-slugs";
 
 export const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
@@ -26,12 +26,12 @@ const WORLD_BOUND = 200;
 
 export type RoomStorage = Pick<DurableObjectStorage, "get" | "put" | "delete" | "list">;
 
-function clamp(n: number, min: number, max: number): number {
+export function clamp(n: number, min: number, max: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.max(min, Math.min(max, n));
 }
 
-function sanitizeVec3(pos: unknown, fallback: Vec3 = [0, 0, 3]): Vec3 {
+export function sanitizeVec3(pos: unknown, fallback: Vec3 = [0, 0, 3]): Vec3 {
   if (!Array.isArray(pos) || pos.length !== 3) return fallback;
   return [
     clamp(Number(pos[0]), -WORLD_BOUND, WORLD_BOUND),
@@ -71,7 +71,7 @@ export function overQuota(usage: { keys: number; bytes: number }, size: number):
 
 export function sanitizeMessageBody(raw: { text?: unknown; stickerId?: unknown }): MessageBody | null {
   if (raw.stickerId !== undefined) {
-    return raw.text === undefined && isStickerId(raw.stickerId) ? { stickerId: raw.stickerId } : null;
+    return validateStickerBody(raw);
   }
   if (typeof raw.text !== "string") return null;
   const text = raw.text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
