@@ -946,7 +946,13 @@ export function useProximityVoice({
         }
       }
     }
-    for (const peerId of Array.from(peersRef.current.keys())) {
+    const trackedIds = new Set<string>([
+      ...peersRef.current.keys(),
+      ...peerRetryCountRef.current.keys(),
+      ...peerRetryTimersRef.current.keys(),
+      ...retryOfferPeersRef.current.keys(),
+    ]);
+    for (const peerId of trackedIds) {
       if (!optedInIds.has(peerId)) {
         closePeer(peerId);
         peerRetryCountRef.current.delete(peerId);
