@@ -208,7 +208,7 @@ function CustomLighting({ children }: { children: React.ReactNode }) {
 }
 
 function SceneContent() {
-  const { activeRoom, selfPlayer } = useWorldContext();
+  const { activeRoom, selfPlayer, floor } = useWorldContext();
   const lighting = useRoomLightingController();
   const RoomComp = activeRoom.Component;
   const Lighting = activeRoom.customLighting ? CustomLighting : activeRoom.Lighting ?? RoomLighting;
@@ -228,7 +228,15 @@ function SceneContent() {
             {/* Only the room owns its lighting namespace. Interactables render as siblings. */}
             <RoomLightingContext.Provider value={lighting}>
               <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
-                <group name={"room:" + activeRoom.slug}><RoomComp roomSlug={activeRoom.slug} /></group>
+                <group name={"room:" + activeRoom.slug}>
+                  <RoomComp roomSlug={activeRoom.slug} />
+                  {floor.fallbacks.map(([slug, { Component, collider }]) => (
+                    <group key={slug} name={"fallback:" + slug} position={[collider.x, 0, collider.z]}
+                      rotation-y={"rotationY" in collider ? collider.rotationY ?? 0 : 0}>
+                      <Component />
+                    </group>
+                  ))}
+                </group>
               </ModuleErrorBoundary>
             </RoomLightingContext.Provider>
           </WorldTargets>

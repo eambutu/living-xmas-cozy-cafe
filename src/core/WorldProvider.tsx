@@ -36,7 +36,7 @@ import type {
   Station,
 } from "@/sdk/types";
 import { INTERACTABLE_LOADERS, ROOM_LOADERS, type ContentLoader } from "../generated-content-loaders";
-import { buildFloor, doorwayArrival, floorRoute, seatRoute, stationRoute, type Floor } from "./floor";
+import { buildFloor, doorwayArrival, floorRoute, interactablesFor, seatRoute, stationRoute, type Floor } from "./floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "./interactions";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { guestDistance, useTavernAudio } from "./useTavernAudio";
@@ -227,12 +227,6 @@ function getPartyHost(): string {
     return `${window.location.hostname}:1999`;
   }
   return "127.0.0.1:1999";
-}
-
-function interactablesFor(all: InteractableDefinition[], room: RoomDefinition, disabled: Set<string>) {
-  return all.filter(
-    (item) => item.roomSlug === room.slug && !disabled.has(item.slug),
-  );
 }
 
 interface WorldContent {
