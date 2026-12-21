@@ -7,6 +7,7 @@ import {
   SHOPS_Z,
   LAMPS,
   POND,
+  RINK_DOOR,
   SOUTH_BENCH,
   TREE,
   WEST_BENCH,
@@ -48,6 +49,7 @@ function ground(m: Model) {
   }
   for (const side of [-1, 1]) {
     for (let i = -8; i <= 8; i++) {
+      if (side > 0 && Math.abs(i * 0.85 - RINK_DOOR[2]) < 1.3) continue; // keep the rink gate clear
       const wobble = Math.cos(i * 5.1 + side);
       m.add("drift", SNOW_SHADE, [side * (9.4 + wobble * 0.2), 0.04, i * 0.85], [0.6, 0.36 + wobble * 0.1, 0.95]);
     }
@@ -227,7 +229,7 @@ function edgePines(m: Model) {
   for (const [x, z, s] of [
     // Each x keeps the lowest bough (radius 0.95 * scale) outside the walkable bounds.
     [-9.9, -5.6, 1.25], [-10.15, -3.2, 1.5], [-9.75, -0.4, 1.1], [-10.1, 2.6, 1.45], [-9.65, 5.2, 1.0],
-    [9.95, -5.8, 1.3], [9.8, -3.4, 1.15], [10.15, -0.2, 1.5], [9.85, 2.9, 1.2], [9.6, 5.4, 0.95],
+    [9.95, -5.8, 1.3], [9.8, -3.4, 1.15], [10.3, -1.9, 1.35], [9.95, 3.2, 1.15], [9.6, 5.4, 0.95],
     [-12.5, -6.5, 1.7], [12.4, -6.2, 1.8], [-13, 1.5, 1.9], [13.2, 1, 1.7],
   ] as const) {
     pine(m, x, z, s);

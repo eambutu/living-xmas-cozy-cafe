@@ -9,6 +9,10 @@ export const SHOPS_Z = -7.35;
 export const DOOR: [number, number, number] = [0, 0, 7.2];
 /** Faces north into the square. */
 export const DOOR_YAW = Math.PI;
+/** Garden gate on the east edge, between the snowman and the wish tree, out to the skating rink. */
+export const RINK_DOOR: [number, number, number] = [8.95, 0, 0.55];
+/** Faces west into the square. */
+export const RINK_DOOR_YAW = -Math.PI / 2;
 export const SWITCH: [number, number, number] = [1.9, 1.84, SHOPS_Z + 0.04];
 
 export const POND = { x: 3.3, z: 1.2, rx: 1.9, rz: 1.35 };
