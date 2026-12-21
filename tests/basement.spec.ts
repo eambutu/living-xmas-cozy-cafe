@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
 import { parseHealth, parseIssue, parsePull, pullChecks } from "../src/app/api/github/feed/parse";
+import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
@@ -162,6 +163,38 @@ test("factory pulse accepts only fresh bot metrics and drops free text", () => {
   expect(parseHealth(row("untrusted"))).toBeUndefined();
   expect(parseHealth(row(2, "2000-01-01"))).toBeUndefined();
   expect(parseHealth({ ...row(2), user: { login: "visitor" } })).toBeUndefined();
+});
+
+test("optional CI requests never use the public list budget", async () => {
+  const originalFetch = globalThis.fetch;
+  const token = process.env.GITHUB_TOKEN;
+  try {
+    for (const authenticated of [false, true]) {
+      if (authenticated) process.env.GITHUB_TOKEN = "test";
+      else delete process.env.GITHUB_TOKEN;
+      feedCache.until = 0;
+      const calls: string[] = [];
+      globalThis.fetch = async input => {
+        const path = new URL(String(input)).pathname;
+        calls.push(path);
+        if (path.endsWith("/issues")) return Response.json([]);
+        if (path.endsWith("/pulls")) return Response.json([{
+          number: 167, state: "open", title: "CI work", updated_at: "2026-12-20T18:00:00Z",
+          labels: ["area:ci"], head: { sha: "current" },
+        }]);
+        return new Response(null, { status: 403 });
+      };
+      const response = await GET(new Request("http://localhost/api/github/feed"));
+      const feed: WorldFeed = await response.json();
+      expect(factory(feed).lanes["Checks unknown"]).toHaveLength(1);
+      expect(calls).toHaveLength(authenticated ? 4 : 2);
+    }
+  } finally {
+    feedCache.until = 0;
+    globalThis.fetch = originalFetch;
+    if (token === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = token;
+  }
 });
 
 test("a full page of PRs does not hide the public roadmap", async () => {

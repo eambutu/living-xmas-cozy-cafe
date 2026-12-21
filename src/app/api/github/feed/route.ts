@@ -5,10 +5,10 @@ import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
 
-async function github(path: string, signal = AbortSignal.timeout(5000), publicPath = path) {
+async function github(path: string, signal = AbortSignal.timeout(5000), publicPath?: string) {
   const token = process.env.GITHUB_TOKEN;
   async function request(auth?: string) {
-    const url = "https://api.github.com/repos/" + repository + "/" + (auth ? path : publicPath);
+    const url = "https://api.github.com/repos/" + repository + "/" + (auth ? path : publicPath ?? path);
     return fetch(url, {
       headers: {
         Accept: "application/vnd.github+json",
@@ -21,7 +21,7 @@ async function github(path: string, signal = AbortSignal.timeout(5000), publicPa
   }
   let authenticated = !!token;
   let response = await request(token);
-  if (token && [401, 403, 429].includes(response.status)) {
+  if (token && publicPath && [401, 403, 429].includes(response.status)) {
     authenticated = false;
     response = await request();
   }
@@ -31,7 +31,7 @@ async function github(path: string, signal = AbortSignal.timeout(5000), publicPa
 }
 
 async function list(path: string, signal?: AbortSignal, publicPath?: string) {
-  const { data, authenticated } = await github(path, signal, publicPath);
+  const { data, authenticated } = await github(path, signal, publicPath ?? path);
   if (!Array.isArray(data)) throw new Error("Invalid list");
   return { rows: data as unknown[], authenticated };
 }
@@ -82,10 +82,11 @@ async function pullWindow() {
   // pulls; bound that fan-out and keep the feed usable if enrichment fails.
   const read = (path: string) => github(path, signal).then(result => result.data).catch(() => null);
   const active = open.filter(({ item }) => !item.draft);
-  if (active.length) {
+  // Keep the public quota for the two lists, including on token failures.
+  if (authenticated && active.length) {
     const runs = read("actions/workflows/ci-guardrails.yml/runs?event=pull_request&per_page=50");
     await Promise.all(active.map(async ({ item, row }, index) => {
-      const detail = index < (authenticated ? 12 : 2) ? await read("pulls/" + item.number) : null;
+      const detail = index < 12 ? await read("pulls/" + item.number) : null;
       Object.assign(item, pullChecks(row, await runs, detail));
     }));
   }
