@@ -54,6 +54,11 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const improvements = pulls.filter(pr => factoryLabel(pr) || pr.linkedIssues?.some(id => ids.has(id)));
   const optimizations = [...tasks, ...improvements].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const total = issues.length + pulls.length;
+  const issueIds = new Set(issues.map(issue => issue.number));
+  const missingLinks = pulls.some(pr => !improvements.includes(pr) && pr.linkedIssues?.some(id => !issueIds.has(id)));
+  const share = missingLinks
+    ? optimizations.length ? "≥" + Math.floor(optimizations.length / total * 100) + "%" : "—"
+    : percent(optimizations.length, total);
   const { lanes } = factory({ ...feed, issues, pulls });
   // Building can represent either a draft PR or an in-progress issue.
   const pipeline = stages.filter(stage => {
@@ -69,7 +74,8 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
     queue: minutes(health?.queueMinutes), red: minutes(health?.redMinutes),
     passed, checked, ci: percent(passed, checked), open: open.length,
     pipelineTitle, pipeline, busiest: Math.max(1, ...pipeline.map(lane => lane.count)),
-    optimizations, total, share: percent(optimizations.length, total),
+    optimizations, total, share, missingLinks,
+    emptyWork: missingLinks ? "Linked issues unavailable" : total ? "No Factory work in this feed" : "No live items",
   };
 }
 

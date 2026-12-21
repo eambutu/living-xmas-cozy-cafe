@@ -30,7 +30,7 @@ export function HealthPanel({ feed }: { feed: Feed }) {
     ["CI pass rate", h.ci, h.checked ? h.passed + " of " + h.checked + " completed" : "No results reported"],
     ["Median queue", h.queue, "Last 2 hours"],
     ["Main red", h.red, "Current duration"],
-    ["Factory share", h.share, h.total ? h.optimizations.length + " of " + h.total + " issues & PRs" : "No live items"],
+    ["Factory share", h.share, h.missingLinks ? "Some linked issues unavailable" : h.total ? h.optimizations.length + " of " + h.total + " live items" : "No live items"],
   ];
   return (
     <section className="factory-health" aria-label="Factory health">
@@ -76,7 +76,7 @@ export function HealthPanel({ feed }: { feed: Feed }) {
           <strong>{item.title}</strong>
           <span className="ml-auto" aria-hidden="true">↗</span>
         </a>
-      )) : <p className="menu-aside">No Factory work in this feed.</p>}
+      )) : <p className="menu-aside">{h.emptyWork}.</p>}
     </section>
   );
 }

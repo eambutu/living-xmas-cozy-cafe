@@ -81,7 +81,7 @@ export function dashboard(c: CanvasRenderingContext2D, h: Health) {
     c.fillText(String(count), 999, y);
   });
   c.fillStyle = paper;
-  if (!h.optimizations.length) c.fillText("No Factory work in this feed", 1102, 322);
+  if (!h.optimizations.length) c.fillText(h.emptyWork, 1102, 322);
   h.optimizations.slice(0, 3).forEach((item, i) => {
     const y = 311 + i * 94;
     c.fillStyle = gold;

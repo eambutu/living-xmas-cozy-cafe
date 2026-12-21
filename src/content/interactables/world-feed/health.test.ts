@@ -50,8 +50,12 @@ const mixed = { ...base, issues: [issue], pulls: [
 const live = factoryHealth(mixed, now);
 check(live.share === "75%" && live.optimizations.map(item => item.number).join() === "7,8,6", "Recent linked and labeled Factory work");
 check(live.pipeline.find(lane => lane.stage === "Open PR")?.count === 3, "Linked work appears once in the pipeline");
-check(factoryHealth({ ...mixed, sampleIssues: true }).share === "33%", "Never link live PRs to fictional IDs");
 const prsOnly = factoryHealth({ ...mixed, sampleIssues: true });
+check(prsOnly.share === "≥33%" && prsOnly.optimizations.length === 1, "Only labeled PRs are confirmed without the roadmap");
+const linkedOnly = factoryHealth({ ...mixed, sampleIssues: true, pulls: [mixed.pulls[0]] });
+check(linkedOnly.share === "—" && linkedOnly.emptyWork === "Linked issues unavailable", "A missing roadmap cannot rule out Factory work");
+check(factoryHealth({ ...mixed, issues: [] }).share === "≥33%", "An incomplete live roadmap only gives a lower bound");
+check(factoryHealth({ ...mixed, issues: [{ ...issue, area: "Rooms" }] }).share === "25%", "Known non-Factory links allow an exact share");
 check(prsOnly.pipelineTitle === "PR pipeline" && !prsOnly.pipeline.some(lane => lane.stage === "Queued"), "Missing roadmap is not an empty queue");
 const issuesOnly = factoryHealth({ ...mixed, samplePulls: true });
 check(issuesOnly.pipelineTitle === "Issue pipeline" && !issuesOnly.pipeline.some(lane => lane.stage === "Shipped"), "Missing PRs are not zero shipments");
