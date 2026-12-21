@@ -111,7 +111,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
               </div>
               {active && (
                 <div className="max-w-72 text-[#ffe0a7]">
-                  {match.winner ? sides[match.winner] + " wins! · Rematch soon" :
+                  {match.winner ? `${call ? `${callLabels[call.kind]} · ` : ""}${sides[match.winner]} wins! · Rematch soon` :
                     active.rally ? sides[active.lastSide] + " to return" :
                     <>{callPrefix}{sides[match.serving]} serve: {serverName}</>}
                 </div>
