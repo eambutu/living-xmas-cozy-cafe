@@ -21,7 +21,7 @@ export type Target = {
 } & (
   | { kind: "seat"; seat: Seat; occupied: boolean }
   | { kind: "portal"; portal: PortalDefinition; built: boolean; blocked: boolean }
-  | { kind: "object"; item: InteractableDefinition }
+  | { kind: "object"; item: InteractableDefinition; inactive?: boolean }
   | { kind: "station"; item: InteractableDefinition; station: Station; spot: Vec3; viewAngle?: number }
   | ServingTarget
   | ({ kind: "prop" } & RoomProp)
@@ -78,6 +78,7 @@ export function interactionTargets(
   candles: CandleState | undefined,
   hearth: boolean,
   props: readonly RoomProp[] = [],
+  catAway = false,
 ) {
   const targets: Target[] = [];
   let primary: Target | null = null;
@@ -137,6 +138,11 @@ export function interactionTargets(
     });
   }
   for (const item of items) {
+    if (catAway && item.slug === "cafe-cat") {
+      targets.push({ kind: "object", id: item.slug, item, position: item.position,
+        inactive: true, nearby: false, label: item.title });
+      continue;
+    }
     const [ix, iy, iz] = item.position;
     const distance = Math.hypot(ix - x, iy - y, iz - z);
     const nearby = distance <= (item.interactionRadius ?? 2.8);

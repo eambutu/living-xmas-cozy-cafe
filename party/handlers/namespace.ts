@@ -1,0 +1,438 @@
+import type { RoomConnection, RoomContext, RoomFeatureHandler } from "../dispatch";
+import type { ServerMessage } from "../protocol";
+import { isConsoleCommand } from "../protocol/common";
+import {
+  DISCO_COOLDOWN_MS,
+  DISCO_LEAD_MS,
+  musicBoxIds,
+  type NamespaceClientMessage,
+} from "../protocol/namespace";
+import {
+  KEY_RE,
+  MAX_STATE_BYTES,
+  NAMESPACE_RE,
+  STATE_NAMESPACES,
+  jsonByteLength,
+  namespaceUsage,
+  overQuota,
+  persistRoomStateKey,
+} from "../storage";
+import {
+  courtAction,
+  finishPlay,
+  leaveCourt,
+  plushieName,
+  plushieShot,
+  serverId,
+  type BeachMatch,
+  type VolleyResult,
+} from "../volleyball";
+import { atCooler } from "../water-cooler";
+import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
+
+const MAX_EVENT_BYTES = 4096;
+
+export type NamespaceEventMessage = Extract<NamespaceClientMessage, { type: "ns_event" }>;
+export type NamespaceStateMessage = Extract<NamespaceClientMessage, { type: "ns_state_set" }>;
+
+export interface NamespaceEventHook {
+  readonly namespace: string;
+  beforeValidation?: (
+    ctx: RoomContext,
+    sender: RoomConnection,
+    msg: NamespaceEventMessage,
+  ) => "handled" | "continue";
+  beforeBroadcast?: (
+    ctx: RoomContext,
+    sender: RoomConnection,
+    msg: NamespaceEventMessage,
+  ) => { allow: boolean; afterBroadcast?: () => void };
+  afterSizeCheck?: (
+    ctx: RoomContext,
+    sender: RoomConnection,
+    msg: NamespaceEventMessage,
+    event: Extract<ServerMessage, { type: "ns_event" }>,
+  ) => "handled" | "continue" | "drop";
+  onClose?: (ctx: RoomContext, connId: string) => void;
+}
+
+export interface NamespaceStateHook {
+  readonly namespace: string;
+  beforeRateLimit?: (
+    ctx: RoomContext,
+    sender: RoomConnection,
+    msg: NamespaceStateMessage,
+  ) => "handled" | "continue";
+  beforePersist?: (
+    ctx: RoomContext,
+    sender: RoomConnection,
+    msg: NamespaceStateMessage,
+  ) => { allow: boolean; value?: unknown; serverTime?: number };
+}
+
+export interface NamespaceHandler extends RoomFeatureHandler {
+  registerNamespaceEventHook: (hook: NamespaceEventHook) => void;
+  registerNamespaceStateHook: (hook: NamespaceStateHook) => void;
+}
+
+export function createNamespaceHandler(): NamespaceHandler {
+  const eventHooks = new Map<string, NamespaceEventHook[]>();
+  const stateHooks = new Map<string, NamespaceStateHook[]>();
+  let match: BeachMatch | null = null;
+  let courtTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function registerNamespaceEventHook(hook: NamespaceEventHook) {
+    const list = eventHooks.get(hook.namespace);
+    if (list) list.push(hook);
+    else eventHooks.set(hook.namespace, [hook]);
+  }
+
+  function registerNamespaceStateHook(hook: NamespaceStateHook) {
+    const list = stateHooks.get(hook.namespace);
+    if (list) list.push(hook);
+    else stateHooks.set(hook.namespace, [hook]);
+  }
+
+  function updateCourt(ctx: RoomContext, next: BeachMatch | null, senderId: string) {
+    if (next === match) return;
+    const previous = match;
+    match = next;
+    if (courtTimer !== undefined) clearTimeout(courtTimer);
+    ctx.broadcast({
+      type: "ns_state_updated",
+      namespace: "beach",
+      key: "match",
+      value: next,
+      senderId,
+    });
+    if (!next) return;
+    if (next.winner && !previous?.winner) {
+      const human = (id: string) => !plushieName(id);
+      const winners = next.teams[next.winner].filter(human);
+      const players = [...next.teams.west, ...next.teams.east].filter(human);
+      const names = (ids: string[]) => ids.map((id) => ctx.players.get(id)?.name ?? "Guest");
+      const result: VolleyResult = {
+        winners: names(winners),
+        players: next.longest ? names(players) : [],
+        longest: next.longest,
+      };
+      ctx.broadcast({
+        type: "ns_event",
+        namespace: "beach",
+        event: "matchWon",
+        payload: result,
+        senderId: human(serverId(next)) ? serverId(next) : winners[0] ?? players[0],
+        timestamp: Date.now(),
+      });
+    }
+    // A human return replaces this snapshot and cancels its planned bear shot.
+    const shot = plushieShot(next, Date.now());
+    courtTimer = setTimeout(() => {
+      if (match === next) updateCourt(ctx, shot?.next ?? finishPlay(next, next.deadline), senderId);
+    }, Math.max(0, (shot?.at ?? next.deadline) - Date.now()));
+  }
+
+  // Built-in room-scoped namespace hooks.
+  registerNamespaceEventHook({
+    namespace: "cafe-cat",
+    beforeBroadcast(ctx, sender, msg) {
+      if (msg.event !== "pet") return { allow: true };
+      return { allow: ctx.roomName === "tavern" && ctx.players.has(sender.id) && catTrip(Date.now()) === null };
+    },
+  });
+
+  registerNamespaceEventHook({
+    namespace: "beach",
+    beforeValidation(ctx, sender, msg) {
+      if (ctx.roomName !== "beach") return "continue";
+      if (msg.event === "matchWon" || (msg.event === "bump" && match?.ball)) return "handled";
+      if (msg.event === "court") {
+        const player = ctx.players.get(sender.id);
+        if (!player) return "handled";
+        const next = courtAction(match, player, msg.payload, Date.now());
+        // Limit successful joins without delaying leaves, hits or other players.
+        if (
+          next !== match &&
+          next &&
+          (msg.payload as { action: string }).action === "join" &&
+          !ctx.takeCooldown("court-join:" + sender.id, 2000)
+        ) {
+          return "handled";
+        }
+        updateCourt(ctx, next, sender.id);
+        return "handled";
+      }
+      return "continue";
+    },
+    onClose(ctx, connId) {
+      if (match) updateCourt(ctx, leaveCourt(match, connId), connId);
+      ctx.clearCooldown("court-join:" + connId);
+    },
+  });
+
+  registerNamespaceEventHook({
+    namespace: "water-cooler",
+    afterSizeCheck(ctx, sender, msg) {
+      if (msg.event !== "pour") return "continue";
+      // Check the latest step here, before peers receive the coalesced player update.
+      const player = ctx.players.get(sender.id);
+      if (
+        ctx.roomName !== "beach" ||
+        !player ||
+        !atCooler(player.position) ||
+        (msg.payload !== "Ice water" && msg.payload !== "Lemonade") ||
+        player.heldItem !== msg.payload ||
+        !ctx.takeCooldown("pour:" + sender.id, 3000)
+      ) {
+        return "drop";
+      }
+      return "continue";
+    },
+    onClose(ctx, connId) {
+      ctx.clearCooldown("pour:" + connId);
+    },
+  });
+
+  registerNamespaceEventHook({
+    namespace: "devin-console",
+    afterSizeCheck(ctx, sender, msg, event) {
+      if (ctx.roomName !== "basement" || msg.event !== "celebrate") return "continue";
+      if (!ctx.players.has(sender.id) || !isConsoleCommand(msg.payload)) return "drop";
+      // Let the 7.5s celebration finish and the orb rest between broadcasts.
+      // The operator still sees the response to each command immediately.
+      if (!ctx.takeCooldown("devin-console", 10_000)) {
+        ctx.send(sender, event);
+        return "handled";
+      }
+      return "continue";
+    },
+  });
+
+  registerNamespaceStateHook({
+    namespace: "beach",
+    beforeRateLimit(ctx, _sender, msg) {
+      return ctx.roomName === "beach" && msg.key === "match" ? "handled" : "continue";
+    },
+  });
+
+  registerNamespaceStateHook({
+    namespace: "tavern",
+    beforeRateLimit(ctx, _sender, msg) {
+      return ctx.roomName === "tavern" && msg.key === "candles" ? "handled" : "continue";
+    },
+  });
+
+  registerNamespaceStateHook({
+    namespace: "cafe-cat",
+    beforePersist(ctx, sender, msg) {
+      if (ctx.roomName !== "tavern" || msg.key !== "visit" || !ctx.players.get(sender.id)?.seatId) {
+        return { allow: false };
+      }
+      const serverTime = Date.now();
+      const previous = ctx.roomState.get(msg.namespace)?.visit as CatVisit | undefined;
+      const visit = chooseVisit(serverTime, previous, ctx.players.values());
+      return visit ? { allow: true, value: visit, serverTime } : { allow: false };
+    },
+  });
+
+  registerNamespaceStateHook({
+    namespace: "arcade-disco",
+    beforePersist(ctx, _sender, msg) {
+      const pick = msg.value;
+      if (ctx.roomName !== "arcade" || msg.key !== "song" || !pick || typeof pick !== "object" || !("id" in pick)) {
+        return { allow: false };
+      }
+      const id = musicBoxIds.find((track) => track === pick.id);
+      if (!id || !ctx.takeCooldown("arcade-disco", DISCO_COOLDOWN_MS)) return { allow: false };
+      const serverTime = Date.now();
+      return { allow: true, value: { id, startedAt: serverTime + DISCO_LEAD_MS }, serverTime };
+    },
+  });
+
+  return {
+    name: "namespace",
+    types: ["ns_event", "ns_state_set"],
+    registerNamespaceEventHook,
+    registerNamespaceStateHook,
+    onWelcome(ctx, _conn, welcome) {
+      if (ctx.roomName === "beach") {
+        welcome.roomState.beach = { ...welcome.roomState.beach, match };
+      }
+    },
+    onClose(ctx, connId) {
+      for (const hooks of eventHooks.values()) {
+        for (const hook of hooks) {
+          hook.onClose?.(ctx, connId);
+        }
+      }
+    },
+    async handle(ctx, sender, msg) {
+      if (msg.type === "ns_event") {
+        // Always enforce the shared event rate limit before any namespace hook.
+        if (!ctx.checkEventRateLimit(sender.id)) return;
+        const hooks = typeof msg.namespace === "string" ? eventHooks.get(msg.namespace) : undefined;
+        if (hooks) {
+          for (const hook of hooks) {
+            if (hook.beforeValidation?.(ctx, sender, msg) === "handled") return;
+          }
+        }
+        if (
+          typeof msg.namespace !== "string" ||
+          typeof msg.event !== "string" ||
+          !NAMESPACE_RE.test(msg.namespace) ||
+          !KEY_RE.test(msg.event)
+        ) {
+          ctx.send(sender, {
+            type: "error",
+            code: "INVALID_NAMESPACE",
+            message: "Invalid namespace or event name",
+          });
+          return;
+        }
+        const afterBroadcasts: Array<() => void> = [];
+        if (hooks) {
+          for (const hook of hooks) {
+            if (!hook.beforeBroadcast) continue;
+            const res = hook.beforeBroadcast(ctx, sender, msg);
+            if (!res.allow) return;
+            if (res.afterBroadcast) afterBroadcasts.push(res.afterBroadcast);
+          }
+        }
+        if (jsonByteLength(msg.payload) > MAX_EVENT_BYTES) {
+          ctx.send(sender, {
+            type: "error",
+            code: "PAYLOAD_TOO_LARGE",
+            message: "Event payload exceeds 4KB limit",
+          });
+          return;
+        }
+        const event: Extract<ServerMessage, { type: "ns_event" }> = {
+          type: "ns_event",
+          namespace: msg.namespace,
+          event: msg.event,
+          payload: msg.payload,
+          senderId: sender.id,
+          timestamp: Date.now(),
+        };
+        if (hooks) {
+          for (const hook of hooks) {
+            if (!hook.afterSizeCheck) continue;
+            const status = hook.afterSizeCheck(ctx, sender, msg, event);
+            if (status === "drop" || status === "handled") return;
+          }
+        }
+        ctx.broadcast(event);
+        for (const after of afterBroadcasts) after();
+        return;
+      }
+
+      if (msg.type !== "ns_state_set") return;
+      if (!ctx.players.has(sender.id)) return;
+      const hooks = typeof msg.namespace === "string" ? stateHooks.get(msg.namespace) : undefined;
+      if (hooks) {
+        for (const hook of hooks) {
+          if (hook.beforeRateLimit?.(ctx, sender, msg) === "handled") return;
+        }
+      }
+      const overhead = msg.namespace === ctx.roomName && msg.key === "overheadLightsOn";
+      if (overhead && typeof msg.value !== "boolean") return;
+      if (!ctx.checkEventRateLimit(sender.id)) return;
+      if (
+        typeof msg.namespace !== "string" ||
+        typeof msg.key !== "string" ||
+        !NAMESPACE_RE.test(msg.namespace) ||
+        !KEY_RE.test(msg.key)
+      ) {
+        ctx.send(sender, {
+          type: "error",
+          code: "INVALID_NAMESPACE",
+          message: "Invalid namespace or key",
+        });
+        return;
+      }
+      if (!STATE_NAMESPACES.has(msg.namespace)) {
+        ctx.send(sender, {
+          type: "error",
+          code: "UNKNOWN_NAMESPACE",
+          message: "Namespace is not a registered room or interactable",
+        });
+        return;
+      }
+      let value = msg.value;
+      let serverTime: number | undefined;
+      if (hooks) {
+        for (const hook of hooks) {
+          if (!hook.beforePersist) continue;
+          const res = hook.beforePersist(ctx, sender, msg);
+          if (!res.allow) return;
+          if ("value" in res) value = res.value;
+          if (res.serverTime !== undefined) serverTime = res.serverTime;
+        }
+      }
+      const size = jsonByteLength(value);
+      if (size > MAX_STATE_BYTES) {
+        ctx.send(sender, {
+          type: "error",
+          code: "PAYLOAD_TOO_LARGE",
+          message: "State value exceeds 8KB limit",
+        });
+        return;
+      }
+      let bucket = ctx.roomState.get(msg.namespace);
+      if (value === undefined) {
+        if (!bucket || !Object.hasOwn(bucket, msg.key)) return;
+        delete bucket[msg.key];
+        if (Object.keys(bucket).length === 0) {
+          ctx.roomState.delete(msg.namespace);
+        }
+        ctx.broadcast({
+          type: "ns_state_updated",
+          namespace: msg.namespace,
+          key: msg.key,
+          value,
+          senderId: sender.id,
+        });
+        await persistRoomStateKey(ctx.storage, msg.namespace, msg.key, value);
+        return;
+      }
+      const existing = bucket ?? {};
+      // The room's boolean light switch is exempt so guest data can't disable it.
+      if (
+        !overhead &&
+        overQuota(
+          namespaceUsage(
+            existing,
+            msg.key,
+            msg.namespace === ctx.roomName ? "overheadLightsOn" : undefined,
+          ),
+          size,
+        )
+      ) {
+        ctx.send(sender, {
+          type: "error",
+          code: "NAMESPACE_FULL",
+          message: "Namespace storage limit reached",
+        });
+        return;
+      }
+      if (!bucket) {
+        bucket = Object.create(null) as Record<string, unknown>;
+        ctx.roomState.set(msg.namespace, bucket);
+      }
+      if (overhead) {
+        const on = bucket.overheadLightsOn !== false;
+        if (value === on || !ctx.takeCooldown("light-switch")) return;
+      }
+      bucket[msg.key] = value;
+      ctx.broadcast({
+        type: "ns_state_updated",
+        serverTime,
+        namespace: msg.namespace,
+        key: msg.key,
+        value,
+        senderId: sender.id,
+      });
+      await persistRoomStateKey(ctx.storage, msg.namespace, msg.key, value);
+    },
+  };
+}

@@ -23,6 +23,7 @@ import type { Floor } from "./floor";
 import type { RoomProp, Target } from "./interactions";
 import type { CozySound } from "./soundEffects";
 import type { useBrowserNotifications } from "./useBrowserNotifications";
+import type { useCatClock } from "./useCafeCat";
 import type { useDirectory } from "./useDirectory";
 import type { useRoomTransition } from "./useRoomTransition";
 import type { useServings } from "./useServings";
@@ -54,6 +55,7 @@ export interface WorldContextValue {
   players: Record<string, PlayerState>;
   connected: boolean;
   serverNow: () => number;
+  catClock: ReturnType<typeof useCatClock>;
   directory: ReturnType<typeof useDirectory>;
   toast?: string;
   recoveringServing: boolean;
@@ -164,6 +166,7 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
       hearingRadius: chat.hearingRadius,
       nowTick: chat.nowTick,
       serverNow: transport.serverNow,
+      catClock: interactions.catClock,
       soundMuted: notifications.soundMuted,
       setSoundMuted: notifications.setSoundMuted,
       notifications: notifications.notifications,

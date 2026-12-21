@@ -1,0 +1,516 @@
+import { expect, test } from "@playwright/test";
+import {
+  MAX_EVENTS_PER_SECOND,
+  createDispatcher,
+  createRoomTraffic,
+  withinFrameLimit,
+  type RoomConnection,
+  type RoomContext,
+  type RoomFeatureHandler,
+  type RoomState,
+  type WelcomeDraft,
+  type WorldConnection,
+  type WorldContext,
+  type WorldState,
+} from "../party/dispatch";
+import { createRoomDispatcher } from "../party/handlers";
+import { createEmotesHook } from "../party/handlers/emotes";
+import { createNamespaceHandler } from "../party/handlers/namespace";
+import { validateStickerBody } from "../party/handlers/stickers";
+import { createDmHandler } from "../party/handlers/world/dm";
+import { createFollowHandler } from "../party/handlers/world/follow";
+import { createShoulderTapHandler } from "../party/handlers/world/shoulder-tap";
+import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
+import { EMOTE_EVENT, EMOTE_NAMESPACE } from "../party/protocol/emotes";
+import type { WorldEvent, WorldGuest } from "../party/protocol/world";
+import {
+  MAX_CHAT_HISTORY,
+  MAX_KEYS_PER_NAMESPACE,
+  MAX_NAMESPACE_BYTES,
+  MAX_STATE_BYTES,
+  STORAGE_CHAT_KEY,
+  STORAGE_STATE_PREFIX,
+  jsonByteLength,
+  loadChatHistory,
+  loadHearth,
+  loadRoomState,
+  namespaceUsage,
+  overQuota,
+  persistRoomStateKey,
+  sanitizeMessageBody,
+  saveChatHistory,
+  saveHearth,
+  type RoomStorage,
+} from "../party/storage";
+
+function createMemoryStorage(): RoomStorage & { data: Map<string, unknown> } {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    async get<T = unknown>(key: string) {
+      return data.get(key) as T | undefined;
+    },
+    async put(key: string, value: unknown) {
+      data.set(key, value);
+    },
+    async delete(key: string | string[]) {
+      if (Array.isArray(key)) {
+        let deleted = 0;
+        for (const k of key) {
+          if (data.delete(k)) deleted++;
+        }
+        return deleted;
+      }
+      return data.delete(key);
+    },
+    async list(options?: { prefix?: string }) {
+      const prefix = options?.prefix ?? "";
+      const result = new Map<string, unknown>();
+      for (const [k, v] of data) {
+        if (k.startsWith(prefix)) result.set(k, v);
+      }
+      return result;
+    },
+  } as RoomStorage & { data: Map<string, unknown> };
+}
+
+function createFakeWorldSocket(id: string, guest: WorldGuest) {
+  const sent: WorldEvent[] = [];
+  let state: WorldState | null = { id, revision: 1, nextSync: 0, token: "0".repeat(36), guest };
+  const socket = {
+    readyState: WebSocket.OPEN,
+    get state() {
+      return state;
+    },
+    setState(next: WorldState | null) {
+      state = next;
+    },
+    send(raw: string) {
+      sent.push(JSON.parse(raw) as WorldEvent);
+    },
+    close() {
+      socket.readyState = WebSocket.CLOSED;
+    },
+  } as unknown as WorldConnection;
+  return { socket, sent };
+}
+
+function createFakeWorldContext(): WorldContext {
+  const guests = new Map<string, WorldGuest>();
+  const sockets = new Map<string, WorldConnection>();
+  return {
+    guests,
+    sockets,
+    storage: createMemoryStorage() as unknown as DurableObjectStorage,
+    getConnections: () => sockets.values(),
+    send(socket, event) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
+    },
+    publish(event) {
+      const data = JSON.stringify(event);
+      for (const socket of sockets.values()) {
+        if (socket.readyState === WebSocket.OPEN) socket.send(data);
+      }
+    },
+    getRoomProfile: async () => null,
+    onGuestJoined: () => {},
+    removeGuest: () => {},
+  };
+}
+
+test("createDispatcher rejects duplicate message type registrations", () => {
+  const first: RoomFeatureHandler = {
+    name: "alpha",
+    types: ["ping", "chat"],
+    handle: () => {},
+  };
+  const duplicate: RoomFeatureHandler = {
+    name: "beta",
+    types: ["chat"],
+    handle: () => {},
+  };
+
+  expect(() => createDispatcher([first, duplicate])).toThrow(
+    'Duplicate handler for message type "chat": "alpha" and "beta"',
+  );
+});
+
+test("createDispatcher dispatches sync/async handlers and returns false for unknown types", async () => {
+  const handled: string[] = [];
+  const syncHandler: RoomFeatureHandler = {
+    name: "sync",
+    types: ["ping"],
+    handle: (_ctx, _sender, msg) => {
+      handled.push(msg.type);
+    },
+  };
+  const asyncHandler: RoomFeatureHandler = {
+    name: "async",
+    types: ["stoke"],
+    handle: async (_ctx, _sender, msg) => {
+      await Promise.resolve();
+      handled.push(msg.type);
+    },
+  };
+
+  const dispatcher = createDispatcher([syncHandler, asyncHandler]);
+  const dummyCtx = {} as Parameters<typeof dispatcher.dispatch>[0];
+  const dummyConn = {} as Parameters<typeof dispatcher.dispatch>[1];
+
+  expect(dispatcher.get("ping")?.name).toBe("sync");
+  expect(dispatcher.get("unknown")).toBeUndefined();
+  expect(dispatcher.dispatch(dummyCtx, dummyConn, { type: "ping" })).toBe(true);
+  expect(await dispatcher.dispatch(dummyCtx, dummyConn, { type: "stoke" })).toBe(true);
+  expect(dispatcher.dispatch(dummyCtx, dummyConn, { type: "nope" } as never)).toBe(false);
+  expect(handled).toEqual(["ping", "stoke"]);
+});
+
+test("withinFrameLimit enforces UTF-8 byte length and rejects binary frames", () => {
+  expect(withinFrameLimit("abc", 3)).toBe(true);
+  expect(withinFrameLimit("abcd", 3)).toBe(false);
+  // Multi-byte UTF-8 character (4 bytes) exceeds a 3-byte limit even though .length is 2.
+  expect(withinFrameLimit("😀", 3)).toBe(false);
+  expect(withinFrameLimit("😀", 4)).toBe(true);
+  expect(withinFrameLimit(new Uint8Array([1, 2]).buffer, 10)).toBe(false);
+});
+
+test("storage quota and sanitization helpers enforce limits", () => {
+  expect(sanitizeMessageBody({ text: "  hello\nworld  " })).toEqual({ text: "hello world" });
+  expect(sanitizeMessageBody({ text: "   " })).toBeNull();
+  expect(sanitizeMessageBody({ stickerId: "cocoa" })).toEqual({ stickerId: "cocoa" });
+  expect(sanitizeMessageBody({ stickerId: "cocoa", text: "both" })).toBeNull();
+  expect(sanitizeMessageBody({ stickerId: "not-a-sticker" })).toBeNull();
+
+  const bucket: Record<string, unknown> = { a: "1", overheadLightsOn: true };
+  const usage = namespaceUsage(bucket, "overheadLightsOn");
+  expect(usage.keys).toBe(1);
+  expect(usage.bytes).toBe(jsonByteLength("1"));
+  expect(overQuota({ keys: MAX_KEYS_PER_NAMESPACE, bytes: 0 }, 1)).toBe(true);
+  expect(overQuota({ keys: 0, bytes: MAX_NAMESPACE_BYTES - 2 }, 3)).toBe(true);
+  expect(overQuota({ keys: 0, bytes: MAX_NAMESPACE_BYTES - 2 }, 2)).toBe(false);
+});
+
+test("storage persistence helpers hydrate valid data and garbage-collect stale room state", async () => {
+  const storage = createMemoryStorage();
+
+  const initial = { embers: 0.5, updatedAt: 100 };
+  expect(await loadHearth(storage, initial)).toEqual(initial);
+  const stoked = { embers: 1, updatedAt: 200 };
+  await saveHearth(storage, stoked);
+  expect(await loadHearth(storage, initial)).toEqual(stoked);
+
+  const manyMessages = Array.from({ length: MAX_CHAT_HISTORY + 5 }, (_, i) => ({
+    id: `m-${i}`,
+    senderId: "p1",
+    senderName: "Pip",
+    text: `msg ${i}`,
+    position: [0, 0, 0],
+    timestamp: i,
+  }));
+  await storage.put(STORAGE_CHAT_KEY, [...manyMessages, { invalid: true }]);
+  const hydratedChat = await loadChatHistory(storage);
+  expect(hydratedChat).toHaveLength(MAX_CHAT_HISTORY);
+  expect(hydratedChat[0].id).toBe("m-5");
+  await saveChatHistory(storage, hydratedChat.slice(0, 2));
+  expect(await loadChatHistory(storage)).toHaveLength(2);
+
+  await persistRoomStateKey(storage, "tavern", "overheadLightsOn", false);
+  await persistRoomStateKey(storage, "tavern", "note", "cozy");
+  await storage.put(`${STORAGE_STATE_PREFIX}removed-mod:k`, "stale");
+  await storage.put(`${STORAGE_STATE_PREFIX}tavern:huge`, "x".repeat(MAX_STATE_BYTES + 10));
+  const state = await loadRoomState(storage, "tavern", new Set(["tavern"]));
+  expect(state.get("tavern")).toEqual({ overheadLightsOn: false, note: "cozy" });
+  expect(storage.data.has(`${STORAGE_STATE_PREFIX}removed-mod:k`)).toBe(false);
+  expect(storage.data.has(`${STORAGE_STATE_PREFIX}tavern:huge`)).toBe(false);
+
+  await persistRoomStateKey(storage, "tavern", "note", undefined);
+  expect(storage.data.has(`${STORAGE_STATE_PREFIX}tavern:note`)).toBe(false);
+});
+
+test("world handlers manage follow, shoulder-tap, and dm state and cleanup", () => {
+  const ctx = createFakeWorldContext();
+  const aliceGuest: WorldGuest = {
+    id: "alice",
+    roomSlug: "tavern",
+    playerId: "p-alice",
+    name: "Alice",
+    avatarId: "bear",
+    color: "#387779",
+    hatColor: "#97435a",
+    away: false,
+  };
+  const bobGuest: WorldGuest = {
+    id: "bob",
+    roomSlug: "arcade",
+    playerId: "p-bob",
+    name: "Bob",
+    avatarId: "cat",
+    color: "#387779",
+    hatColor: "#97435a",
+    away: true,
+  };
+  const alice = createFakeWorldSocket("alice", aliceGuest);
+  const bob = createFakeWorldSocket("bob", bobGuest);
+  ctx.guests.set("alice", aliceGuest);
+  ctx.guests.set("bob", bobGuest);
+  ctx.sockets.set("alice", alice.socket);
+  ctx.sockets.set("bob", bob.socket);
+
+  const follow = createFollowHandler();
+  follow.handle(ctx, alice.socket, { type: "follow", targetId: "bob" });
+  expect(bob.sent.at(-1)).toEqual({
+    type: "follower",
+    followerId: "alice",
+    followerName: "Alice",
+    active: true,
+  });
+  follow.onGuestRemoved?.(ctx, "alice", alice.socket.state);
+  expect(bob.sent.at(-1)).toEqual({
+    type: "follower",
+    followerId: "alice",
+    followerName: "Alice",
+    active: false,
+  });
+
+  const tap = createShoulderTapHandler();
+  tap.handle(ctx, alice.socket, { type: "shoulder_tap", recipientId: "bob" });
+  expect(alice.sent.at(-1)).toMatchObject({ type: "shoulder_tap", senderId: "alice", recipientId: "bob" });
+  expect(bob.sent.at(-1)).toMatchObject({ type: "shoulder_tap", senderId: "alice", recipientId: "bob" });
+  // Immediate second tap is rate-limited.
+  const countBefore = bob.sent.length;
+  tap.handle(ctx, alice.socket, { type: "shoulder_tap", recipientId: "bob" });
+  expect(bob.sent.length).toBe(countBefore);
+
+  const dm = createDmHandler();
+  dm.onGuestJoined?.(ctx, "alice", alice.socket);
+  dm.onGuestJoined?.(ctx, "bob", bob.socket);
+  dm.handle(ctx, alice.socket, { type: "dm", recipientId: "bob", text: "hi bob" });
+  expect(bob.sent.at(-1)).toMatchObject({ type: "dm", message: { senderId: "alice", recipientId: "bob", text: "hi bob" } });
+  // Immediate second DM hits outbox cooldown and sends dm_failed.
+  dm.handle(ctx, alice.socket, { type: "dm", recipientId: "bob", text: "too fast" });
+  expect(alice.sent.at(-1)).toEqual({
+    type: "dm_failed",
+    recipientId: "bob",
+    reason: "Wait a moment and try again.",
+  });
+});
+
+function createFakeRoomConnection(id: string) {
+  const sent: ServerMessage[] = [];
+  let state: RoomState | null = { seen: Date.now() };
+  const conn = {
+    id,
+    readyState: WebSocket.OPEN,
+    get state() {
+      return state;
+    },
+    setState(next: RoomState | null) {
+      state = next;
+    },
+    send(raw: string) {
+      sent.push(JSON.parse(raw) as ServerMessage);
+    },
+  } as unknown as RoomConnection;
+  return { conn, sent };
+}
+
+function createFakeRoomContext(roomName = "tavern") {
+  const players = new Map<string, PlayerState>();
+  const roomState = new Map<string, Record<string, unknown>>();
+  const broadcasts: Array<{ msg: ServerMessage; exclude?: string[] }> = [];
+  const storage = createMemoryStorage();
+  const traffic = createRoomTraffic(players, (msg, exclude) => {
+    broadcasts.push({ msg, exclude });
+  });
+  let alarmsSynced = 0;
+
+  const ctx: RoomContext = {
+    roomName,
+    players,
+    roomState,
+    send(conn, msg) {
+      conn.send(JSON.stringify(msg));
+    },
+    broadcast(msg, exclude) {
+      broadcasts.push({ msg, exclude });
+    },
+    checkpoint: () => {},
+    announceProfile(conn) {
+      conn.send(JSON.stringify({ type: "presence", roomSlug: roomName, playerId: conn.id, token: "t".repeat(36) }));
+    },
+    takeCooldown: (key, ms, now) => traffic.takeCooldown(key, ms, now),
+    clearCooldown: (key) => traffic.clearCooldown(key),
+    checkEventRateLimit: (connId, wick) => traffic.checkEventRateLimit(connId, wick),
+    consumeRateLimitOverflow: (connId) => traffic.consumeRateLimitOverflow(connId),
+    relayPlayer: (connId, echo) => traffic.relayPlayer(connId, echo),
+    flushPlayer: (connId, echo) => traffic.flushPlayer(connId, echo),
+    clearPendingRelay: (connId, bump) => traffic.clearPendingRelay(connId, bump),
+    hasPendingRelay: (connId) => traffic.hasPendingRelay(connId),
+    syncAlarms: () => {
+      alarmsSynced++;
+    },
+    scheduleAlarm: async () => {},
+    storage: storage as unknown as DurableObjectStorage,
+    notifyWorldClosed: () => {},
+  };
+
+  return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
+}
+
+test("validateStickerBody accepts valid stickers and rejects mixed or unknown payloads", () => {
+  expect(validateStickerBody({ stickerId: "cocoa" })).toEqual({ stickerId: "cocoa" });
+  expect(validateStickerBody({ stickerId: "wave" })).toEqual({ stickerId: "wave" });
+  expect(validateStickerBody({ stickerId: "cocoa", text: "hi" })).toBeNull();
+  expect(validateStickerBody({ stickerId: "unknown" })).toBeNull();
+  expect(validateStickerBody({ text: "hello" })).toBeNull();
+});
+
+test("namespace handler enforces shared rate limit before emote cooldown and delegates hooks", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("tavern");
+  const alice = createFakeRoomConnection("alice");
+  ctx.players.set("alice", {
+    id: "alice",
+    name: "Alice",
+    color: "#c2410c",
+    avatarId: "bear",
+    hatColor: "#b91c1c",
+    position: [0, 0, 0],
+    rotationY: 0,
+    joinedAt: Date.now(),
+  });
+
+  const namespace = createNamespaceHandler();
+  namespace.registerNamespaceEventHook(createEmotesHook());
+
+  // First emote succeeds and broadcasts both ns_event and chat action line.
+  await namespace.handle(ctx, alice.conn, {
+    type: "ns_event",
+    namespace: EMOTE_NAMESPACE,
+    event: EMOTE_EVENT,
+    payload: "wave",
+  });
+  expect(broadcasts.map((b) => b.msg.type)).toEqual(["ns_event", "chat"]);
+  expect(broadcasts[1].msg).toMatchObject({
+    type: "chat",
+    message: { senderId: "alice", text: "waves", kind: "action" },
+  });
+
+  // Immediate second emote is blocked by emote cooldown.
+  const afterFirst = broadcasts.length;
+  await namespace.handle(ctx, alice.conn, {
+    type: "ns_event",
+    namespace: EMOTE_NAMESPACE,
+    event: EMOTE_EVENT,
+    payload: "cheer",
+  });
+  expect(broadcasts.length).toBe(afterFirst);
+
+  // Exhaust the shared event rate limit and verify custom hooks are not invoked once limited.
+  let hookCalled = false;
+  namespace.registerNamespaceEventHook({
+    namespace: "custom-mod",
+    beforeBroadcast() {
+      hookCalled = true;
+      return { allow: true };
+    },
+  });
+  for (let i = 0; i < MAX_EVENTS_PER_SECOND; i++) {
+    ctx.checkEventRateLimit("alice");
+  }
+  await namespace.handle(ctx, alice.conn, {
+    type: "ns_event",
+    namespace: "custom-mod",
+    event: "ping",
+    payload: null,
+  });
+  expect(hookCalled).toBe(false);
+
+  // Protected server-owned keys are blocked from direct ns_state_set writes.
+  const beforeProtected = broadcasts.length;
+  await namespace.handle(ctx, alice.conn, {
+    type: "ns_state_set",
+    namespace: "tavern",
+    key: "candles",
+    value: { holder: "alice", out: [] },
+  });
+  expect(broadcasts.length).toBe(beforeProtected);
+});
+
+test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts and handles core messages", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("tavern");
+  const dispatcher = createRoomDispatcher();
+
+  const expectedTypes: ClientMessage["type"][] = [
+    "ping",
+    "join",
+    "away",
+    "look",
+    "update_profile",
+    "move",
+    "set_gait",
+    "chat",
+    "confirm_serving",
+    "set_down",
+    "take_order",
+    "take_dish",
+    "set_activity",
+    "stoke",
+    "candle",
+    "ns_event",
+    "ns_state_set",
+  ];
+  for (const type of expectedTypes) {
+    expect(dispatcher.get(type), `missing handler for ${type}`).toBeDefined();
+  }
+
+  for (const h of dispatcher.handlers) await h.onStart?.(ctx);
+
+  const alice = createFakeRoomConnection("alice");
+  const welcome: WelcomeDraft = {
+    type: "welcome",
+    selfId: "alice",
+    players: {},
+    recentChat: [],
+    roomState: {},
+    serverTime: Date.now(),
+  };
+  for (const h of dispatcher.handlers) h.onWelcome?.(ctx, alice.conn, welcome);
+  expect(welcome.hearth).toBeDefined();
+  expect(welcome.settings).toBeDefined();
+  expect(welcome.roomState.tavern?.candles).toBeDefined();
+
+  // Join -> chat with sticker -> stoke hearth -> take lighter -> disconnect cleanup.
+  await dispatcher.dispatch(ctx, alice.conn, { type: "join", name: "Alice" });
+  expect(ctx.players.get("alice")?.name).toBe("Alice");
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ type: "player_joined", player: { id: "alice", name: "Alice" } });
+
+  await dispatcher.dispatch(ctx, alice.conn, { type: "chat", stickerId: "cocoa" });
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "chat",
+    message: { senderId: "alice", stickerId: "cocoa" },
+  });
+
+  await dispatcher.dispatch(ctx, alice.conn, { type: "stoke" });
+  expect(alice.sent.at(-1)).toMatchObject({ type: "hearth_stoked", byYou: true });
+
+  await dispatcher.dispatch(ctx, alice.conn, {
+    type: "ns_event",
+    namespace: EMOTE_NAMESPACE,
+    event: EMOTE_EVENT,
+    payload: "wave",
+  });
+  expect(broadcasts.some((b) => b.msg.type === "chat" && b.msg.message.kind === "action")).toBe(true);
+
+  await dispatcher.dispatch(ctx, alice.conn, { type: "candle", action: { kind: "take" } });
+  const candleHandler = dispatcher.get("candle")!;
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "ns_state_updated",
+    namespace: "tavern",
+    key: "candles",
+    value: { holder: "alice" },
+  });
+  expect(candleHandler.nextAlarmAt?.()).toBeGreaterThan(Date.now());
+
+  for (const h of dispatcher.handlers) h.onClose?.(ctx, "alice", 1000);
+  expect(candleHandler.nextAlarmAt?.()).toBeUndefined();
+});

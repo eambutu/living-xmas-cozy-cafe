@@ -7,7 +7,7 @@ import {
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import { INITIAL_BALL } from "../src/content/rooms/beach/ball";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
+import { connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
 function guest(id: string, side: Side) {
   return { id, position: [side === "west" ? -2 : 4, 0, 0] as [number, number, number] };
@@ -274,14 +274,23 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     await east.getByRole("button", { name: "Join 1v1" }).click();
     await east.getByRole("button", { name: /Join East/ }).click();
     await expect(west).toContainText("West serve: You");
-    await expect(west.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
+    const controls = west.getByRole("group", { name: "Volleyball controls" });
+    for (const name of ["Bump · H", "Send over · G", "Block"]) {
+      await expect(controls.getByRole("button", { name })).toBeEnabled();
+      await expect(east.getByRole("button", { name })).toBeDisabled();
+    }
+    for (const name of ["Jump", "Set", "Spike"]) {
+      await expect(controls.getByRole("button", { name })).toBeDisabled();
+    }
     await page.keyboard.press("j");
     const saved = page.waitForResponse(response =>
       response.url().endsWith("/api/state/beach/volleyball-records") &&
       response.request().method() === "PUT" && response.ok(), { timeout: 60_000 });
     for (let point = 1; point <= 7; point++) {
       await expect(page.getByRole("button", { name: "Serve volleyball" })).toHaveAttribute("aria-keyshortcuts", "E");
-      await page.keyboard.press("e");
+      if (point === 1) await page.keyboard.press("h");
+      else if (point === 2) await controls.getByRole("button", { name: "Bump · H" }).click();
+      else await page.keyboard.press("e");
       for (const board of [west, east]) {
         await expect(board).toContainText(`West ${point} · 0 East`, { timeout: 10_000 });
       }
@@ -293,7 +302,8 @@ test("two guests see free play, seven shared points, a rematch and a return to f
     await expect(west).toContainText("West 0 · 0 East");
     await east.getByRole("button", { name: "Leave" }).click();
     await expect(west).toContainText("Free play · Rally 1");
-    await expect(west.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
+    await expect(controls.getByRole("button", { name: "Bump / dive · H" })).toBeEnabled();
+    await expect(controls.getByRole("button", { name: "Set" })).toBeEnabled();
   } finally {
     await worker.stop();
   }
@@ -316,6 +326,12 @@ test("solo doubles: a spectator sees the same plushies, rally, win and disconnec
     });
     const west = await visit(page, worker.port);
     await page.setViewportSize({ width: 1152, height: 600 });
+    await expect(west).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await west.boundingBox())!.x + (await west.boundingBox())!.width / 2).toBeCloseTo(576, 0);
+    const box = (await west.boundingBox())!;
+    expect(box.y).toBeGreaterThan((await project(page, [-2, 0, 0])).y);
+    expect(box.y + box.height).toBeLessThan((await page.getByLabel("Spatial chat", { exact: true }).boundingBox())!.y);
+    await page.screenshot({ path: "smoke-screenshots/volleyball-desktop.png" });
     await west.getByRole("button", { name: "Match" }).click();
     await west.getByRole("button", { name: "2v2" }).click();
     await west.getByRole("button", { name: /Join West/ }).click();

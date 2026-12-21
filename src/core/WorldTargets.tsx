@@ -128,6 +128,7 @@ function placement(target: Target): Cue {
 }
 
 function available(target: Target) {
+  if (target.kind === "object") return !target.inactive;
   if (target.kind === "portal") return !target.blocked;
   return (target.kind !== "seat" || !target.occupied) && (target.kind !== "serving" || !!target.action);
 }
@@ -254,6 +255,9 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
 
   function renderTarget(target: Target, content: ReactNode, cue = placement(target), rotationY = 0) {
     const { id, position, kind } = target;
+    if (kind === "object" && target.inactive) {
+      return <group key={id} position={position}>{content}</group>;
+    }
     const { anchor, radii, height = 0.05, vertical = false } = cue;
     const promoted = hovering && hover.id === id;
     const hint = isHint(target);

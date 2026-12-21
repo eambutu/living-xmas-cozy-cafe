@@ -2,13 +2,10 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import {
   BUMP_REACH, NET_X, beachMoveStart, courtSide, serverId, returnAnchor, type BeachMatch,
   RoomPropTarget,
-  TouchPad,
-  useGameInput,
   useBeachCourt,
   useCozySfx,
   useEmitRoomEvent,
@@ -18,7 +15,6 @@ import {
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
 import { useRallyFeedback } from "./RallyFeedback";
-import { CourtControls } from "./CourtControls";
 import { CourtPill } from "./CourtPill";
 import { aimTarget, canDive, findTeammate, onCourt, returnTarget, sameSideBumpTarget, shouldBumpSameSide } from "./aim";
 import { CourtBears, usePractice } from "./Practice";
@@ -213,21 +209,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       playWoodTap();
     }
     if (action === "set" || action === "spike") hitBall(action);
+    if (action === "bump" || action === "send") hitBall("bump", false, action === "send" || aimKeys.current.has("shift"));
     if (action === "block") triggerBlock();
   }
-
-  const inMatch = !!match?.ball;
-  const playing = canHit && !!selfPlayer.name && onCourt(selfPlayer);
-  const input = useGameInput({
-    enabled: playing,
-    directions: "none",
-    actionKeys: inMatch ? { h: "bump", g: "send", l: "block" } : { h: "bump", g: "send" },
-    onAction: (action) => {
-      if (action === "bump") hitBall("bump", false, aimKeys.current.has("shift"));
-      else if (action === "send") hitBall("bump", false, true);
-      else if (action === "block") triggerBlock();
-    },
-  });
 
   useFrame(({ camera }, delta) => {
     const now = serverNow();
@@ -257,9 +241,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       }
     }
 
-    const localX = livePos.current.x - anchorX;
+    // RoomPropTarget can still be rendering the last shot's anchor for one frame.
+    const anchor = ballMesh.current?.parent?.position;
+    if (!anchor) return;
+    const localX = livePos.current.x - anchor.x;
     const localY = livePos.current.y;
-    const localZ = livePos.current.z - anchorZ;
+    const localZ = livePos.current.z - anchor.z;
 
     ballMesh.current?.position.set(localX, localY, localZ);
 
@@ -274,9 +261,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   return (
     <>
       <Scoreboard match={match} rally={rally} />
-      <CourtPill match={match} rally={rally}>
-        <CourtControls enabled={court.enabled} onAction={handleAction} />
-      </CourtPill>
+      <CourtPill match={match} rally={rally} canHit={canHit} onAction={court.enabled ? handleAction : undefined} />
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
       <group ref={blockShield} name="block-shield" visible={false}>
@@ -291,23 +276,6 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
           <meshBasicMaterial color="#fff3c4" transparent opacity={0.32} depthWrite={false} />
         </mesh>
       </group>
-      {playing && (
-        <Html fullscreen calculatePosition={(_, __, size) => [size.width / 2, size.height / 2]}
-          style={{ pointerEvents: "none" }} zIndexRange={[6, 6]}>
-          <div className="pointer-events-auto absolute right-4 bottom-36">
-            <TouchPad
-              input={input}
-              layout="none"
-              label="Volleyball"
-              actions={[
-                { id: "bump", label: inMatch ? "Bump · H" : "Bump / dive · H" },
-                { id: "send", label: "Send over · G" },
-                ...(inMatch ? [{ id: "block", label: "Block · L" }] : []),
-              ]}
-            />
-          </div>
-        </Html>
-      )}
       <RoomPropTarget
         id="beach-volleyball"
         label={match?.ball && !ball.rally ? "Serve volleyball" : ball.rally > 1 ? `Bump volleyball (${ball.rally})` : "Bump volleyball"}

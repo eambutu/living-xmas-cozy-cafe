@@ -632,8 +632,8 @@ function RoomTransportSession({
       }
       // Only show a live request once the room accepts it, in server order.
       if (
-        namespace === "arcade-disco" &&
-        key === "song" &&
+        ((namespace === "arcade-disco" && key === "song") ||
+          (namespace === "cafe-cat" && key === "visit")) &&
         socketRef.current?.readyState === WebSocket.OPEN
       ) {
         send({ type: "ns_state_set", namespace, key, value });
@@ -677,7 +677,7 @@ function RoomTransportSession({
         const court =
           activeRoom.slug === "beach" &&
           namespace === "beach" &&
-          (event === "jump" || event === "bump");
+          (event === "jump" || event === "bump" || event === "block");
         if (!emote && !court) {
           return;
         }

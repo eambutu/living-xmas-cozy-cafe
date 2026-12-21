@@ -449,7 +449,7 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const { selfPlayer } = useWorld();
   const {
     tracks, currentTrack, currentIndex, playback, setRoomTracks, setRoomPlayback,
-    listening, soundMuted, source, activeMusicBoxTrack, record, updatePrefs,
+    listening, soundMuted, source, activeMusicBoxTrack, record, updatePrefs, youtubeStop,
   } = useVinyl();
 
   const addButton = useRef<HTMLButtonElement>(null);
@@ -629,6 +629,11 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       </div>
 
       <MusicVolumeSlider />
+      {youtubeStop && (
+        <button type="button" className="menu-key" onClick={() => updatePrefs({ muted: true })}>
+          Keep music muted
+        </button>
+      )}
       {soundMuted && <p className="menu-note mt-2">Enable Cafe sound in Your character to listen.</p>}
       {source === "youtube" && !listening && !soundMuted && (
         <p className="menu-note">Listening loads YouTube on this device.</p>

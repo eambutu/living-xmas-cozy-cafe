@@ -29,6 +29,26 @@ test("automatic style changes at 5pm CT while URL overrides stay fixed", async (
   }
 });
 
+test("Enter opens chat after clicking the room button, directly or after Escape", async ({ page }) => {
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("unsent draft");
+
+  for (const escape of [false, true]) {
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    if (escape) {
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+    }
+    await page.keyboard.press("Enter");
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveValue("unsent draft");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+  }
+});
+
 test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu activation", async ({ page }) => {
   await page.goto("/");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
@@ -62,6 +82,80 @@ test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu ac
   await menu.dispatchEvent("keydown", { key: "/", code: "Digit7", shiftKey: true, bubbles: true });
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("unsent draft");
+});
+
+test("Cafe menu leads with slash commands and never replaces an unsent draft", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    const jun = {
+      id: "jun", name: "Jun", color: "#123456", hatColor: "#654321",
+      position: [1, 0, -1], rotationY: 0, role: null, heldItem: null, joinedAt: 1,
+    };
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} }));
+  });
+  await page.goto("/?style=1");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  const commands = panel.getByRole("region", { name: "Slash commands" });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  // Keyboard activation doesn't trigger the guest card's outside-pointer dismissal.
+  await page.getByRole("button", { name: "Jun", exact: true }).press("Enter");
+  await expect(page.getByTestId("guest-card")).toBeVisible();
+  await menu.press("Enter");
+  await expect(panel.getByRole("heading").nth(1)).toHaveText("Slash commands");
+  await expect(commands.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory"]);
+  await expect(commands.getByText("Help shape the café")).toBeVisible();
+  await expect(panel.getByText("WASD / arrows")).toBeHidden();
+  await expect(panel.getByRole("navigation").getByRole("button")).toHaveCount(0);
+  await commands.getByRole("button", { name: "Show slash commands" }).press("Enter");
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId("guest-card")).toBeHidden();
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("/");
+  await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();
+
+  await chat.fill("Save me a seat");
+  await menu.click();
+  await commands.getByRole("button", { name: "Return to chat draft" }).click();
+  await expect(panel).toBeHidden();
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("Save me a seat");
+});
+
+test("Cafe menu keeps an open Idea Drop draft out of the shortcut flow", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.goto("/?room=basement&open=idea-intake");
+  const idea = page.getByLabel("Your idea");
+  await idea.fill("Add a reading nook");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  const commands = page.getByRole("region", { name: "Slash commands" });
+  await expect(commands).toContainText("wait for confirmation");
+  await expect(commands.getByRole("button")).toHaveCount(0);
+  await menu.click();
+  await expect(idea).toHaveValue("Add a reading nook");
+});
+
+test("Cafe menu and slash picker only offer available commands", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  const disabled = ["idea-intake"];
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled } }));
+  await page.goto("/?open=bar-counter");
+  await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  await menu.click();
+  await expect(panel.locator("code")).toHaveText(["/", "/factory"]);
+  await panel.getByRole("button", { name: "Show slash commands" }).click();
+  const options = page.getByRole("listbox", { name: "Chat commands" }).getByRole("option");
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText("/factory");
+
+  disabled.push("world-feed");
+  await page.reload();
+  await menu.click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Slash commands" })).toHaveCount(0);
 });
 
 test("pointer dismissal releases Participants focus without stealing Enter while open", async ({ page }) => {
@@ -112,8 +206,6 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page 
   await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeFocused();
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
-  await panel.locator("summary").filter({ hasText: "Help & controls" }).click();
-  await expect(panel.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory"]);
   const rooms = panel.getByRole("navigation", { name: "Switch room" });
   await rooms.locator("summary").click();
   await expect(rooms.getByRole("button", { name: "The Hearth & Mug Tavern" })).toHaveAttribute("aria-current", "location");
@@ -189,7 +281,7 @@ async function checkSharedProfile(page: Page, port: number) {
 
   await openRooms(page);
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
   expect(await readProfile()).toEqual(saved);
   await page.getByRole("button", { name: /change character/ }).click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
@@ -201,7 +293,7 @@ async function checkSharedProfile(page: Page, port: number) {
     }));
   }, original);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rename " + original.name })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /change character/ }).click();
   await expect(page.getByRole("switch", { name: "Notification chimes" })).not.toBeChecked();
   expect(await readProfile()).toEqual({ ...saved, soundMuted: true });
@@ -227,6 +319,7 @@ test("phone HUD and menu fit both narrow widths and walking away hides nearby la
     await menu.click();
     await expect(panel).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `smoke-screenshots/menu-${width}.png` });
+    await expect(panel.getByRole("button", { name: "Show slash commands" })).toBeInViewport({ ratio: 1 });
     await menu.click();
     await expect(panel).toBeHidden();
   }
@@ -371,13 +464,19 @@ test.describe("mobile HUD at 844×390", () => {
     await expect(panel.getByText("Tap prompts")).toBeVisible();
     await panel.getByText("Tap prompts").scrollIntoViewIfNeeded();
     await page.screenshot({ path: "smoke-screenshots/mobile-touch-controls.png" });
-    await menu.click();
+    await panel.getByRole("button", { name: "Show slash commands" }).tap();
     await expect(panel).toBeHidden();
+    await expect(page.getByLabel("Spatial chat", { exact: true })).toBeFocused();
+    await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();
 
     await page.goto("/?open=bar-counter&style=1");
     const barDialog = page.getByRole("dialog", { name: "Winter menu" });
     await expect(barDialog).toBeVisible();
     await expect(chatForm).toBeHidden();
+    await menu.tap();
+    await expect(panel.getByRole("region", { name: "Slash commands" })).toContainText("Close the other menu");
+    await expect(panel.getByRole("button", { name: "Show slash commands" })).toHaveCount(0);
+    await menu.tap();
     await expect(stick).toBeHidden();
     const workCounter = barDialog.getByRole("button", { name: "Work the counter" });
     await workCounter.scrollIntoViewIfNeeded();

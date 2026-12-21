@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getTrackById } from "@/sdk/vinyl/audio";
 import { discoSong } from "@/sdk/vinyl/disco";
 import {
-  VinylContext, useTurntable, type ListeningPrefs,
+  VinylContext, useTurntable, type ListeningPrefs, type YouTubeStop,
 } from "@/sdk/vinyl/player";
 import { useWorldContext } from "./WorldProvider";
 
@@ -49,6 +49,21 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState(readPreferences);
   const [musicVolume, setMusicVolume] = useState(readMusicVolume);
   const [unlocked, setUnlocked] = useState(false);
+  const [stopped, setStopped] = useState<"dismissed" | { id: string; videoId: string } | null>(null);
+  const { id, videoId } = turntable.currentTrack;
+  const youtubeStop = stopped && (stopped === "dismissed" ? "dismissed" : "failed");
+
+  function stopYouTube(reason: YouTubeStop) {
+    setStopped(reason === "failed" ? { id, videoId } : "dismissed");
+  }
+
+  // An error belongs to one record; a guest's dismissal survives a skip.
+  useEffect(() => {
+    if (!stopped || stopped === "dismissed") return;
+    if (stopped.id === id && stopped.videoId === videoId) return;
+    // A room skip shouldn't start the local music box.
+    setStopped(prefs.source === "youtube" ? null : "dismissed");
+  }, [id, videoId, prefs.source, stopped]);
 
   // A new visit starts silently, even before the room sends its song.
   const inDisco = !!disco;
@@ -92,6 +107,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     }
     const next = { ...prefs, ...patch };
     setPrefs(next);
+    if (patch.muted !== undefined) setStopped(null);
     if (patch.muted === false) setUnlocked(true);
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));
@@ -100,14 +116,14 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     }
   }
 
-  const listening = enabled && !soundMuted && (disco ? !discoMuted : unlocked && !prefs.muted);
+  const listening = enabled && !soundMuted && (disco ? !discoMuted : unlocked && !prefs.muted && !youtubeStop);
   const playback = disco ? { ...turntable.playback, isPlaying: true } : turntable.playback;
   const volumeLevel = disco ? discoVolume : musicVolume;
 
   function changeMusicVolume(volume: number) {
     if (disco) setDiscoVolume(volume);
     else setMusicVolume(volume);
-    if (!disco && volume > volumeLevel && enabled && playback.isPlaying && !soundMuted && !listening) {
+    if (!disco && !youtubeStop && volume > volumeLevel && enabled && playback.isPlaying && !soundMuted && !listening) {
       updatePrefs({ muted: false });
     }
   }
@@ -115,7 +131,7 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
   return (
     <VinylContext.Provider value={{
       ...turntable, ...prefs, playback, disco, enabled, listening, soundMuted, updatePrefs,
-      musicVolume: volumeLevel, changeMusicVolume,
+      musicVolume: volumeLevel, changeMusicVolume, youtubeStop, stopYouTube,
       ...(disco && { source: "music-box", musicBoxTrackId: disco.track.id, muted: discoMuted }),
     }}>
       {children}

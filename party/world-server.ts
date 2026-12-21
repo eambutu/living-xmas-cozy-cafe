@@ -1,0 +1,140 @@
+import { Server, getServerByName, type WSMessage } from "partyserver";
+import {
+  createDispatcher,
+  heartbeat,
+  withinFrameLimit,
+  type WorldConnection,
+  type WorldContext,
+  type WorldState,
+} from "./dispatch";
+import { createDirectoryHandler } from "./handlers/world/directory";
+import { createDmHandler } from "./handlers/world/dm";
+import { createFollowHandler } from "./handlers/world/follow";
+import { createShoulderTapHandler } from "./handlers/world/shoulder-tap";
+import type { WorldEvent, WorldGuest, WorldRequest } from "./protocol/world";
+import type { Env } from "./room";
+
+const MAX_WORLD_FRAME_BYTES = 4096;
+
+export class WorldServer extends Server<Env> {
+  static options = { hibernate: true };
+
+  private guests = new Map<string, WorldGuest>();
+  private sockets = new Map<string, WorldConnection>();
+  private directory = createDirectoryHandler();
+  private dispatcher = createDispatcher([
+    this.directory,
+    createDmHandler(),
+    createFollowHandler(),
+    createShoulderTapHandler(),
+  ]);
+
+  private _worldContext?: WorldContext;
+
+  private getWorldContext(): WorldContext {
+    if (!this._worldContext) {
+      this._worldContext = {
+        guests: this.guests,
+        sockets: this.sockets,
+        storage: this.ctx.storage,
+        getConnections: () => this.getConnections<WorldState>(),
+        send: (socket, event) => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
+        },
+        publish: (event) => this.publish(event),
+        getRoomProfile: async (roomSlug, playerId, token) => {
+          const room = await getServerByName(this.env.CozyRoomServer, roomSlug);
+          return room.worldProfile(playerId, token);
+        },
+        onGuestJoined: (id, socket) => {
+          const ctx = this.getWorldContext();
+          for (const handler of this.dispatcher.handlers) {
+            handler.onGuestJoined?.(ctx, id, socket);
+          }
+        },
+        removeGuest: (socket) => this.removeGuest(socket),
+      };
+    }
+    return this._worldContext;
+  }
+
+  private publish(event: Extract<WorldEvent, { type: "present" | "left" }>) {
+    const data = JSON.stringify(event);
+    for (const socket of this.sockets.values()) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data);
+    }
+  }
+
+  async onStart() {
+    this.ctx.setWebSocketAutoResponse(heartbeat());
+    const ctx = this.getWorldContext();
+    for (const socket of this.getConnections<WorldState>()) {
+      const state = socket.state;
+      // Unverified and in-flight tickets never become directory entries.
+      if (!state?.token || !state.guest) continue;
+      this.guests.set(state.id, state.guest);
+      this.sockets.set(state.id, socket);
+      for (const handler of this.dispatcher.handlers) {
+        handler.onRestore?.(ctx, socket, state);
+      }
+    }
+    for (const handler of this.dispatcher.handlers) {
+      await handler.onStart?.(ctx);
+    }
+  }
+
+  private removeGuest(socket: WorldConnection) {
+    const id = socket.state?.id;
+    if (!id) return;
+    // The hibernating iterator omits the closing socket on a cold close.
+    const state = socket.state;
+    if (!this.sockets.delete(id) && !state?.guest) return;
+    socket.setState(null);
+    const ctx = this.getWorldContext();
+    for (const handler of this.dispatcher.handlers) {
+      handler.onGuestRemoved?.(ctx, id, state ?? null);
+    }
+    this.guests.delete(id);
+    this.publish({ type: "left", id });
+  }
+
+  onClose(socket: WorldConnection) {
+    const deadline = socket.state?.closeAt;
+    this.removeGuest(socket);
+    if (deadline) return this.directory.expireSwitches(this.getWorldContext());
+  }
+
+  onError(socket: WorldConnection) {
+    this.onClose(socket);
+  }
+
+  async onAlarm() {
+    const ctx = this.getWorldContext();
+    const now = Date.now();
+    for (const handler of this.dispatcher.handlers) {
+      await handler.onAlarm?.(ctx, now);
+    }
+  }
+
+  roomClosed(token: string, switching: boolean) {
+    return this.directory.roomClosed(this.getWorldContext(), token, switching);
+  }
+
+  onMessage(socket: WorldConnection, raw: WSMessage) {
+    if (!withinFrameLimit(raw, MAX_WORLD_FRAME_BYTES)) return;
+    let request: WorldRequest;
+    try {
+      request = JSON.parse(raw) as WorldRequest;
+    } catch {
+      return;
+    }
+    if (!request || typeof request.type !== "string") return;
+    const handler = this.dispatcher.get(request.type);
+    if (!handler) return;
+    if (!handler.allowUnauthenticated) {
+      const senderId = socket.state?.id;
+      if (!senderId || this.sockets.get(senderId) !== socket) return;
+    }
+    return handler.handle(this.getWorldContext(), socket, request);
+  }
+}

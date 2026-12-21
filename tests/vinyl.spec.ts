@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openRooms } from "./world";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
+import { DEFAULT_PLAYLIST, sanitizeQueueTracks } from "../src/sdk/vinyl/playlist";
 
 declare global {
   interface Window {
@@ -88,10 +89,7 @@ test("music box keeps scheduling after close and the HUD controls only my audio"
   expect(await page.evaluate(() => window.vinylContext?.state)).toBe("running");
 });
 
-test("a spinning room waits for consent, preserves the YouTube frame and remembers personal mute", async ({ page }) => {
-  test.setTimeout(90_000);
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
+async function spinningRoom(page: Page) {
   const writes: string[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.onMessage(raw => {
@@ -103,6 +101,14 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
       roomState: { "record-player": { playback: { currentTrackId: "curated-cafe-jazz", isPlaying: true } } },
     }));
   });
+  return writes;
+}
+
+test("a spinning room waits for consent, preserves the YouTube frame and remembers personal mute", async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const writes = await spinningRoom(page);
   let loads = 0;
   await page.route("https://www.youtube-nocookie.com/embed/**", route => {
     loads++;
@@ -210,6 +216,104 @@ test("a spinning room waits for consent, preserves the YouTube frame and remembe
   expect(errors).toEqual([]);
 });
 
+test("guests can dismiss a silent sign-in prompt and retry locally after a YouTube error", async ({ page }) => {
+  test.setTimeout(90_000);
+  const writes = await spinningRoom(page);
+  let loads = 0;
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => {
+    const attempt = ++loads;
+    return route.fulfill({ contentType: "text/html; charset=utf-8", body: attempt === 1
+      ? '<body style="background:#181818;color:white;font:16px system-ui;display:grid;place-items:center">Sign in to confirm you’re not a bot</body>'
+      : `<body><script>
+          window.addEventListener("message", event => {
+            const message = JSON.parse(event.data);
+            if (message.event === "listening") {
+              parent.postMessage({ event: "onReady" }, event.origin);
+            } else if (${attempt} === 2 && message.func === "addEventListener" && message.args[0] === "onError") {
+              parent.postMessage(JSON.stringify({ event: "onError", info: 150 }), event.origin);
+            } else if (message.func === "setVolume") {
+              document.body.dataset.volume = message.args[0];
+            }
+          });
+        </script></body>` });
+  });
+  const pill = page.getByRole("group", { name: "Now playing" });
+  const retry = pill.getByRole("button", { name: "Retry YouTube playback" });
+  const dismiss = page.getByRole("button", { name: "Dismiss YouTube player" });
+  const frame = page.locator('iframe[title="Cozy Cafe Jazz Piano Radio"]');
+  const embed = frame.contentFrame().locator("body");
+  await page.goto("/");
+  await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
+  await pill.getByRole("button", { name: "Unmute record player" }).click();
+  await expect(embed).toContainText("Sign in to confirm you’re not a bot");
+  await page.screenshot({ path: "smoke-screenshots/youtube-sign-in.png" });
+  await dismiss.press("Enter");
+  await expect(frame).toHaveCount(0);
+  await expect(pill).toContainText("YouTube closed");
+  await retry.click();
+  await expect(pill).toContainText("YouTube unavailable");
+  await expect(frame).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeInViewport();
+  await page.screenshot({ path: "smoke-screenshots/youtube-retry.png" });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: /change character/ })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "smoke-screenshots/youtube-mobile-retry.png" });
+  await retry.click();
+  await expect(embed).toHaveAttribute("data-volume", "70");
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expect(retry).toHaveCount(0);
+  await dismiss.click();
+  await expect(frame).toHaveCount(0);
+  await expect(retry).toBeVisible();
+  expect(loads).toBe(3);
+  expect(writes).not.toContain("record-player");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:vinyl:v1")!).muted)).toBe(false);
+});
+
+test("skipping clears a YouTube error but respects a guest's dismissal", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
+    contentType: "text/html",
+    body: route.request().url().includes("Dx5qFachd3A")
+      ? '<script>parent.postMessage({event:"onError", info:100}, new URL(location.href).searchParams.get("origin"))</script>'
+      : "<body>Record</body>",
+  }));
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  const next = player.getByRole("button", { name: "Skip / Next" });
+  const retry = page.getByRole("button", { name: "Retry YouTube playback" });
+  const volume = player.getByRole("slider", { name: "Music volume" });
+  await player.getByRole("button", { name: "Play & Listen" }).click();
+  await expect(retry).toBeVisible({ timeout: 20_000 });
+  await volume.fill("80");
+  await expect(retry).toBeVisible();
+  await player.getByRole("button", { name: /Cozy Music Box/ }).click();
+  await expect(player.getByRole("button", { name: "Listen Locally" })).toBeVisible();
+  await player.getByRole("button", { name: "YouTube Jukebox" }).click();
+  await expect(page.getByRole("group", { name: "Now playing" })).toContainText("YouTube unavailable");
+  await next.click();
+  await expect(page.locator("iframe")).toHaveAttribute("src", /S-4hwfyK-XQ/);
+  await page.getByRole("button", { name: "Dismiss YouTube player" }).click();
+  await volume.fill("90");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await next.click();
+  await expect(player.getByRole("heading", { name: /Chillhop/ })).toBeVisible();
+  await expect(retry).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await player.getByRole("button", { name: /Cozy Music Box/ }).click();
+  await expect(retry).toHaveCount(0);
+  await expect(player.getByRole("button", { name: "Listen Locally" })).toBeVisible();
+  await player.getByRole("button", { name: "YouTube Jukebox" }).click();
+  await expect(retry).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await player.getByRole("button", { name: "Keep music muted" }).click();
+  await expect(page.getByRole("button", { name: "Unmute record player" })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:vinyl:v1")!).muted)).toBe(true);
+});
+
 test("the live YouTube player stays visible without moveBefore", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => Object.defineProperty(Element.prototype, "moveBefore", { value: undefined }));
@@ -224,6 +328,7 @@ test("the live YouTube player stays visible without moveBefore", async ({ page }
   for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390], [480, 320]]) {
     await page.setViewportSize({ width, height });
     await expect(frame).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Dismiss YouTube player" }).click({ trial: true });
     const box = await frame.boundingBox();
     expect(box!.width).toBeGreaterThanOrEqual(200);
     expect(box!.height).toBeGreaterThanOrEqual(200);
@@ -302,4 +407,53 @@ test("the compact crate supports keyboard queueing, transport and removal", asyn
   await button("Remove Night Train").click();
   await expect(title).toHaveCount(0);
   await expect(first).toHaveAttribute("aria-current", "true");
+});
+
+test("Lofi Girl winter study beats uses the embeddable replacement and migrates persisted queues", async ({ page }) => {
+  test.setTimeout(90_000);
+  const curated = DEFAULT_PLAYLIST.find(track => track.id === "curated-lofi-girl");
+  expect(curated?.videoId).toBe("S-4hwfyK-XQ");
+
+  const migrated = sanitizeQueueTracks([
+    { id: "curated-lofi-girl", videoId: "jfKfPfyJRdk", title: "Lofi Girl — Winter Study Beats", addedBy: "House Crate" },
+    { id: "yt-existing", videoId: "S-4hwfyK-XQ", title: "Already Queued Winter Mix", addedBy: "Guest" },
+    { id: "yt-custom", videoId: "jfKfPfyJRdk", title: "Guest Custom Track", addedBy: "Guest" },
+  ]);
+  expect(migrated.map(track => [track.id, track.videoId])).toEqual([
+    ["curated-lofi-girl", "S-4hwfyK-XQ"],
+    ["yt-custom", "jfKfPfyJRdk"],
+  ]);
+
+  const writes: string[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === "ns_state_set") writes.push(msg.namespace);
+    });
+    socket.send(JSON.stringify({
+      type: "welcome", selfId: "guest", players: {}, recentChat: [],
+      roomState: {
+        "record-player": {
+          queue: DEFAULT_PLAYLIST.map(track =>
+            track.id === "curated-lofi-girl" ? { ...track, videoId: "jfKfPfyJRdk" } : track,
+          ),
+          playback: { currentTrackId: "curated-lofi-girl", isPlaying: true },
+        },
+      },
+    }));
+  });
+  await page.route("https://www.youtube-nocookie.com/embed/**", route => route.fulfill({
+    contentType: "text/html",
+    body: "<body>Lofi Girl Winter Mix</body>",
+  }));
+
+  await page.goto("/?interactable=record-player");
+  const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
+  await expect(player.getByRole("heading", { name: /Lofi Girl/ })).toBeVisible({ timeout: 20_000 });
+  await player.getByRole("button", { name: "Listen Locally" }).click();
+  const frame = page.locator('iframe[title="Lofi Girl — Winter Study Beats"]');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute("src", /https:\/\/www\.youtube-nocookie\.com\/embed\/S-4hwfyK-XQ\?/);
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  expect(writes).not.toContain("record-player");
 });

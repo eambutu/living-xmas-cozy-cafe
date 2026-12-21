@@ -60,6 +60,17 @@ test("each focused feature provider lives under src/core/features/ and exports i
 test("migrated HUD components consume focused feature hooks instead of useWorldContext", () => {
   const migratedHudFiles = [
     "src/core/HudOverlay.tsx",
+    "src/core/hud/HudShell.tsx",
+    "src/core/hud/HudUiContext.tsx",
+    "src/core/hud/InteractableSheet.tsx",
+    "src/core/hud/PortalPrompt.tsx",
+    "src/core/hud/slots.ts",
+    "src/core/features/chat/SpatialChatBar.tsx",
+    "src/core/features/follow/FollowingPill.tsx",
+    "src/core/features/live-update/LiveUpdateBanner.tsx",
+    "src/core/features/room-menu/RoomMenu.tsx",
+    "src/core/features/servings/RecoveringServingBanner.tsx",
+    "src/core/features/vinyl/NowPlaying.tsx",
     "src/core/Participants.tsx",
     "src/core/GuestCard.tsx",
     "src/core/PlayerActions.tsx",

@@ -232,10 +232,11 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
     const reachLimit = tableReach(shoulder.current, side, motion.scootZ);
     shoulder.current.y += pose.shrug;
-    solveArmIk(shoulder.current, hand, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
-    // Keep solving the normal stride under the gesture so it resumes in phase.
-    const tip = paw.current.position.copy(hand);
-    motion.court?.apply(side, tip, elbowPoint);
+    // Keep the stride in phase while IK solves the visible gesture.
+    const target = motion.court ? reach.copy(hand) : hand;
+    motion.court?.apply(side, target, shoulder.current);
+    solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
+    const tip = paw.current.position.copy(target);
     updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, tip, model.flippers);
 
     if (upperMarker.current) {

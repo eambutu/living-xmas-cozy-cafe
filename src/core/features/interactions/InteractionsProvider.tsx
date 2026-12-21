@@ -13,6 +13,7 @@ import React, {
 import type { InteractableDefinition, PortalDefinition, Station } from "@/sdk/types";
 import { seatRoute, stationRoute } from "../../floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "../../interactions";
+import { useCatClock } from "../../useCafeCat";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useFollow } from "../follow/FollowProvider";
 import { useMovement } from "../movement/MovementProvider";
@@ -21,6 +22,7 @@ import { useServingsStore } from "../servings/ServingsProvider";
 import { useTavernProps } from "../tavern-props/TavernPropsProvider";
 
 export interface InteractionsContextValue {
+  catClock: ReturnType<typeof useCatClock>;
   ideaIntake?: InteractableDefinition;
   worldFeed?: InteractableDefinition;
   activeInteractableSlug: string | null;
@@ -55,6 +57,7 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
     allInteractables,
     roomInteractables,
     disabledSlugs,
+    serverNow,
     subscribeRoomEnter,
   } = useRoomTransport();
   const {
@@ -81,6 +84,13 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
     registerOverlayBridge,
   } = useMovement();
   const { stopFollowing } = useFollow();
+
+  const catClock = useCatClock(
+    roomInteractables.some((item) => item.slug === "cafe-cat"),
+    serverNow,
+    selfId === "local-guest",
+  );
+  const catAway = catClock.start !== null;
 
   const [roomProps, setRoomProps] = useState<(RoomProp & { roomSlug: string })[]>([]);
   const registerRoomProp = useCallback(
@@ -170,6 +180,7 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
         candles,
         fireplace,
         roomProps.filter((prop) => prop.roomSlug === activeRoom.slug),
+        catAway,
       ),
     [
       selfPlayer,
@@ -184,6 +195,7 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
       candles,
       fireplace,
       roomProps,
+      catAway,
     ],
   );
 
@@ -237,6 +249,7 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
           else setActivePortalPrompt(target.portal);
           break;
         case "object":
+          if (target.inactive) return;
           setActiveInteractableSlug(target.item.slug);
           break;
         case "serving":
@@ -284,6 +297,7 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
 
   const value = useMemo<InteractionsContextValue>(
     () => ({
+      catClock,
       ideaIntake,
       worldFeed,
       activeInteractableSlug,
@@ -301,6 +315,7 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
       interact,
     }),
     [
+      catClock,
       ideaIntake,
       worldFeed,
       activeInteractableSlug,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
   defineInteractable, ideaValidationMessage, MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet,
   submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useWorld, useSubmittedIssues,
@@ -8,6 +8,25 @@ import {
 } from "@sdk";
 import { Screenshot } from "./Screenshot";
 import { position, Terminal } from "./Terminal";
+
+const shortcuts = "Meta+Enter Control+Enter";
+const actionLayout = "flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-1";
+
+function onShortcut(action: () => void): KeyboardEventHandler {
+  return event => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) action();
+  };
+}
+
+function ShortcutHint() {
+  return (
+    <kbd aria-hidden="true" className="whitespace-nowrap rounded border border-current/40 px-1.5 py-0.5 font-mono text-xs font-medium">
+      Cmd/Ctrl+Enter
+    </kbd>
+  );
+}
 
 function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () => void }) {
   const saved = useSubmittedIssues();
@@ -33,11 +52,17 @@ function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () =>
         href={draft ? result.fallbackUrl : result.issueUrl}>
         {draft ? "Open GitHub draft" : "View issue #" + result.number} ↗
       </a>
-      {!draft && <MenuAction className="mt-4 w-full" onClick={onAnother}>Submit another</MenuAction>}
+      {!draft && (
+        <MenuAction autoFocus className={`mt-4 ${actionLayout}`}
+          aria-keyshortcuts={shortcuts} onKeyDown={onShortcut(onAnother)} onClick={onAnother}>
+          Submit another <ShortcutHint />
+        </MenuAction>
+      )}
     </>
   );
 }
 
+const privacyNote = "Ideas are public. Don’t include your name, email address or phone number.";
 const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before trying again.";
 
 function Prompt({ onClose, section }: InteractableOverlayProps) {
@@ -110,26 +135,23 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
-            onKeyDown={event => {
-              if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              if (!event.repeat) void submit();
-            }}
+            onKeyDown={onShortcut(submit)}
             value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
           <div className="mt-1 flex gap-2 text-sm">
             {feedback ? <p role="alert" className="text-[#912f27]">{feedback}</p>
-              : <span className="menu-note">Omit personal details.</span>}
+              : <span className="menu-note">{privacyNote}</span>}
             <span id="idea-count" className="menu-note ml-auto shrink-0 whitespace-nowrap tabular-nums">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
-          <MenuAction onClick={submit} disabled={sending || preparing || !validLength} className="mt-3 w-full"
-            aria-keyshortcuts="Meta+Enter Control+Enter"
+          <MenuAction onClick={submit} disabled={sending || preparing || !validLength}
+            className={`mt-3 ${actionLayout}`}
+            aria-keyshortcuts={shortcuts} onKeyDown={onShortcut(submit)}
             aria-describedby={image ? "image-notice" : undefined}
-            title="Posts publicly. Omit personal details.">
-            {sending ? "Sending…" : "Send request to factory"}
+            title={privacyNote}>
+            {sending ? "Sending…" : <>Send request to factory <ShortcutHint /></>}
           </MenuAction>
         </>
       )}

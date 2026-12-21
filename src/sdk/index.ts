@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useLayoutEffect } from "react";
+import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from "react";
 import { useWorldContext } from "@/core/WorldContext";
 import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "./beachCourt";
 import type { CourtSound } from "@/core/soundEffects";
@@ -39,6 +39,11 @@ export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
+export { useCafeCat } from "@/core/useCafeCat";
+export { catTrip } from "../../party/cafe-cat";
+export function useCafeCatClock() {
+  return useWorldContext().catClock;
+}
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
   NET_X, BALL_RADIUS, GRAVITY, BUMP_REACH, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,
@@ -89,6 +94,27 @@ export function useWorld() {
 export function useGait() {
   const { selfPlayer, setGait } = useWorldContext();
   return [selfPlayer.gait ?? "walk", setGait] as const;
+}
+
+const courtTipsKey = "cozy-cafe:volleyball-tips:v1";
+
+export function useCourtTips() {
+  const [visible, setVisible] = useState(() => {
+    try {
+      return localStorage.getItem(courtTipsKey) !== "hidden";
+    } catch {
+      return true;
+    }
+  });
+  function toggle() {
+    setVisible(!visible);
+    try {
+      localStorage.setItem(courtTipsKey, visible ? "hidden" : "visible");
+    } catch {
+      // Keep the choice for this visit if browser storage is unavailable.
+    }
+  }
+  return { visible, toggle };
 }
 
 /** Court actions use the same clock as the avatar pose, never the device wall clock. */

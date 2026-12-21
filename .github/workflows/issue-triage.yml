@@ -26,8 +26,11 @@ jobs:
           script: |
             const path = require("node:path");
             const { pathToFileURL } = require("node:url");
-            const { inferIssueLabels } = await import(
+            const { triageIssueWithDuplicates } = await import(
               pathToFileURL(path.resolve("scripts/triage-issue-labels.mjs")).href
+            );
+            const { loadShippedContentCatalog } = await import(
+              pathToFileURL(path.resolve("scripts/duplicate-request-detector.mjs")).href
             );
 
             const eventIssue = context.payload.issue;
@@ -49,13 +52,78 @@ jobs:
               return;
             }
 
-            const labelsToAdd = inferIssueLabels({
+            let catalog;
+            if (context.payload.action === "opened") {
+              const shippedFeatures = loadShippedContentCatalog();
+              let openIssues = [];
+              let activePrs = [];
+              let mergedPrs = [];
+              try {
+                const [{ data: issues }, { data: pulls }] = await Promise.all([
+                  github.rest.issues.listForRepo({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    state: "open",
+                    per_page: 50,
+                    sort: "updated",
+                    direction: "desc",
+                  }),
+                  github.rest.pulls.list({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    state: "all",
+                    per_page: 50,
+                    sort: "updated",
+                    direction: "desc",
+                  }),
+                ]);
+                openIssues = issues
+                  .filter((row) => {
+                    if (row.pull_request || row.number === issue.number) return false;
+                    const labelNames = (row.labels ?? []).map((l) =>
+                      (typeof l === "string" ? l : l?.name ?? "").toLowerCase(),
+                    );
+                    const isRoadmap =
+                      labelNames.includes("roadmap") ||
+                      labelNames.some((name) => name.startsWith("area:"));
+                    return isRoadmap && !labelNames.includes("duplicate");
+                  })
+                  .map((row) => ({ number: row.number, title: row.title ?? "", body: row.body ?? "" }));
+                const repoFullName = `${context.repo.owner}/${context.repo.repo}`;
+                activePrs = pulls
+                  .filter(
+                    (pr) =>
+                      pr.state === "open" &&
+                      !pr.draft &&
+                      pr.head?.repo?.full_name === repoFullName,
+                  )
+                  .map((pr) => ({ number: pr.number, title: pr.title ?? "", body: pr.body ?? "" }));
+                mergedPrs = pulls
+                  .filter((pr) => pr.state === "closed" && pr.merged_at)
+                  .map((pr) => ({ number: pr.number, title: pr.title ?? "", body: pr.body ?? "" }));
+              } catch (err) {
+                core.warning(`Could not load live issues/PRs for duplicate detection: ${err.message}`);
+              }
+              catalog = { shippedFeatures, openIssues, activePrs, mergedPrs };
+            }
+
+            const result = triageIssueWithDuplicates({
               action: context.payload.action,
               eventIssue,
+              number: issue.number,
               title: issue.title ?? "",
               body: issue.body ?? "",
               existingLabels: issue.labels ?? [],
+              catalog,
             });
+            const labelsToAdd = result.labels;
+
+            if (result.flaggedDuplicate && result.duplicate.bestMatch) {
+              core.info(
+                `Issue #${issue.number} flagged as duplicate of ${result.duplicate.bestMatch.id} ` +
+                `(${result.duplicate.bestMatch.title}, score=${result.duplicate.confidence}).`,
+              );
+            }
 
             if (labelsToAdd.length === 0) {
               core.info(

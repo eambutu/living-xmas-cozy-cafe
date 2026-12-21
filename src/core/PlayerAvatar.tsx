@@ -87,12 +87,15 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   const puffs = useRef<THREE.Group>(null);
   const jumpedAt = useRef(-Infinity);
+  const court = useMemo(() => roomSlug === "beach" ? new CourtPose() : undefined, [roomSlug]);
   useEffect(() => {
-    if (roomSlug !== "beach") return;
-    const court = new CourtPose();
-    motion.court = court;
+    if (!court) return;
     const stopHit = subscribeNamespaceEvent("beach", "bump", (payload, { senderId }) => {
       if (senderId === player.id) court.play(payload, serverNow(), jumpedAt.current);
+    });
+    const stopBlock = subscribeNamespaceEvent("beach", "block", (payload, { senderId }) => {
+      if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
+      court.brace(payload.at, serverNow());
     });
     const stopJump = subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
       if (senderId !== player.id) return;
@@ -105,9 +108,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     return () => {
       stopJump();
       stopHit();
+      stopBlock();
       motion.court = undefined;
     };
-  }, [roomSlug, player.id, serverNow, subscribeNamespaceEvent, motion]);
+  }, [court, player.id, serverNow, subscribeNamespaceEvent, motion]);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
   useFrame(({ clock }, delta) => {
@@ -160,11 +164,14 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     if (poseSource.gait === "skate") figure.current.position.y += 0.1 * (1 - pose);
-    if (roomSlug === "beach") {
+    if (court) {
       const onCourt = onBeachCourt(poseSource);
       const time = serverNow();
       if (onCourt) figure.current.position.y += beachHopHeight(time - jumpedAt.current);
-      motion.court?.update(time, onCourt && !transitioning && !poseSource.heldItem && lighterSpark === undefined);
+      const playing = onCourt && !transitioning && !poseSource.heldItem && lighterSpark === undefined;
+      court.update(time, playing);
+      // Keep the same stride radius between hits without shortening unrelated emotes.
+      motion.court = playing && (court.weight || !motion.emote.pose.weight) ? court : undefined;
     }
     // Keep boots and tabletop activities anchored to a seat. The torso
     // carries the swivel and stretch instead of turning through the chair.
