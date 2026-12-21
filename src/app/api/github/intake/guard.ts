@@ -89,7 +89,8 @@ export async function readBounded(request: Request, limit: number) {
 }
 
 export async function readIdea(request: Request): Promise<Idea | null> {
-  const bytes = await readBounded(request, 3 * MAX_IDEA_LENGTH + 512);
+  // JSON can encode each UTF-16 unit as a six-byte escape. Allow metadata too.
+  const bytes = await readBounded(request, 6 * MAX_IDEA_LENGTH + 512);
   if (!bytes) return null;
   try {
     const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
