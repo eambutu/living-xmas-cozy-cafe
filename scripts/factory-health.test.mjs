@@ -265,9 +265,25 @@ test("respects already-open refactor issues and skips filing duplicates", async 
     labels: [],
     user: { login: "random-external-user" },
   };
+  const sameBasenameOtherDir = {
+    number: 411,
+    state: "open",
+    title: "Refactor beach Lighting.tsx",
+    body: "Extract src/content/rooms/beach/Lighting.tsx",
+    labels: [{ name: "roadmap" }, { name: "area:factory" }],
+    user: { login: "devin-ai-integration" },
+  };
   assert.equal(isOpenRefactorIssueForFile(existingRefactor, "src/core/HudOverlay.tsx"), true);
   assert.equal(isOpenRefactorIssueForFile(existingRefactor, "party/room.ts"), false);
   assert.equal(isOpenRefactorIssueForFile(publicSubmission, "src/core/HudOverlay.tsx"), false);
+  assert.equal(
+    isOpenRefactorIssueForFile(sameBasenameOtherDir, "src/content/rooms/tavern/Lighting.tsx"),
+    false,
+  );
+  assert.equal(
+    isOpenRefactorIssueForFile(sameBasenameOtherDir, "src/content/rooms/beach/Lighting.tsx"),
+    true,
+  );
 
   let mutations = 0;
   const api = async (path, method = "GET") => {

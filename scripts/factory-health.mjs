@@ -27,17 +27,6 @@ const DEFAULT_IGNORED_HOTSPOT_PATTERNS = [
   /^src\/generated-[^/]+\.ts$/,
 ];
 
-const GENERIC_BASENAMES = new Set([
-  "index.ts",
-  "index.tsx",
-  "index.js",
-  "index.mjs",
-  "page.tsx",
-  "layout.tsx",
-  "route.ts",
-  "types.ts",
-]);
-
 function sanitizeInline(text) {
   return String(text)
     .replace(/[\r\n`<>|]/g, " ")
@@ -660,15 +649,8 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
 }
 
 function mentionsFile(text, file) {
-  if (!text) return false;
-  if (text.includes(file)) return true;
-  const parts = file.split("/");
-  const base = parts.at(-1);
-  if (!base || GENERIC_BASENAMES.has(base)) {
-    const tail = parts.slice(-2).join("/");
-    return Boolean(tail && text.includes(tail));
-  }
-  const re = new RegExp(`(^|[^A-Za-z0-9_./-])${escapeRegExp(base)}($|[^A-Za-z0-9_./-])`);
+  if (!text || !file) return false;
+  const re = new RegExp(`(^|[^A-Za-z0-9_./-])${escapeRegExp(file)}($|[^A-Za-z0-9_./-])`);
   return re.test(text);
 }
 
