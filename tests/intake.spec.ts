@@ -186,7 +186,8 @@ async function fillPrompt(page: Page) {
   await page.getByLabel("Your idea").fill(prompt);
 }
 
-test("chat ideas stay local through cancel, screening, retry and receipts", async ({ page }) => {
+async function openChat(page: Page) {
+  await page.setViewportSize({ width: 800, height: 600 });
   const broadcasts: unknown[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.onMessage(raw => {
@@ -224,6 +225,11 @@ test("chat ideas stay local through cancel, screening, retry and receipts", asyn
     await chat.press("Enter");
     await expect(chat).toHaveValue("");
   }
+  return { chat, dialog, button, send, broadcasts, requests, release, validation, retry, url };
+}
+
+test("chat keeps invalid and cancelled ideas local without changing ordinary messages", async ({ page }) => {
+  const { chat, dialog, button, send, broadcasts, requests } = await openChat(page);
   const full = "a".repeat(176) + "tail";
   await chat.fill(full);
   await chat.press("Home");
@@ -244,6 +250,14 @@ test("chat ideas stay local through cancel, screening, retry and receipts", asyn
   await expect(dialog).toContainText("Public GitHub");
   await button("Cancel").click();
   expect(requests).toEqual([]);
+  await send("/triageLater");
+  await expect.poll(() => broadcasts).toEqual([
+    { type: "chat", text: "hello" }, { type: "chat", text: "/triageLater" },
+  ]);
+});
+
+test("chat shows private screening, retry and receipt states", async ({ page }) => {
+  const { dialog, button, send, broadcasts, requests, release, validation, retry, url } = await openChat(page);
   const invalid = "Add a link to example.com";
   await send("/triage " + invalid);
   const confirm = button("Confirm and send");
@@ -277,10 +291,8 @@ test("chat ideas stay local through cancel, screening, retry and receipts", asyn
   await expect(dialog.getByRole("status")).toContainText("not submitted");
   await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
   await button("Close").click();
-  await send("/triageLater");
-  await expect.poll(() => broadcasts).toEqual([
-    { type: "chat", text: "hello" }, { type: "chat", text: "/triageLater" },
-  ]);
+  await send("done");
+  await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "done" }]);
   expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ prompt, category: "cozy" })));
 });
 
