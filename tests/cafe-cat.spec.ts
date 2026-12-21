@@ -1,7 +1,7 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { catTrip, chooseVisit } from "../party/cafe-cat";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
-import { outing } from "../src/content/interactables/cafe-cat/outing";
+import { createOuting } from "../src/content/interactables/cafe-cat/outing";
 import { catRoute } from "../src/core/useCafeCat";
 import { buildFloor, canStand } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -31,19 +31,22 @@ test("Cinnamon hops onto furniture and retraces a clear path to every tavern lap
     const route = catRoute(floor, 45_000, seat.id)!;
     expect(route?.seat.id, seat.id).toBe(seat.id);
     expect(route.steps.every(({ point }) => canStand(point, floor))).toBeTruthy();
-    const lap = outing(28, route, true);
+    const sample = createOuting(route, true);
+    const lap = sample(28);
     expect(lap.moving).toBe(false);
     expect(lap.point[1]).toBeGreaterThan(seat.height);
-    expect(outing(28, route, false).point).toEqual([seat.x, seat.height, seat.z]);
+    expect(createOuting(route, false)(28).point).toEqual([seat.x, seat.height, seat.z]);
+    const lapHeight = lap.point[1];
     const jump = 12.6 + Math.min(12, route.length / 0.9);
-    expect(outing(jump, route, true).point[1]).toBeGreaterThan(lap.point[1]);
-    const returning = outing(37, route, true).point;
-    outing(19, route, true).point.forEach((value, i) => expect(value).toBeCloseTo(returning[i]));
+    expect(sample(jump).point[1]).toBeGreaterThan(lapHeight);
+    const returning = [...sample(37).point];
+    sample(19).point.forEach((value, i) => expect(value).toBeCloseTo(returning[i]));
   }
-  const empty = catRoute(floor, 45_000)!;
-  expect(outing(2.8, empty, false).point[1]).toBeGreaterThan(1.1);
-  expect(outing(5, empty, false).point[1]).toBe(1.1);
-  expect(outing(45, empty, false).point).toEqual(outing(0, empty, false).point);
+  const empty = createOuting(catRoute(floor, 45_000)!, false);
+  const home = [...empty(0).point];
+  expect(empty(2.8).point[1]).toBeGreaterThan(1.1);
+  expect(empty(5).point[1]).toBe(1.1);
+  expect(empty(45).point).toEqual(home);
 });
 
 test("a shared outing disables an open pet menu, visits a lap and returns to the cushion", async ({ page }) => {

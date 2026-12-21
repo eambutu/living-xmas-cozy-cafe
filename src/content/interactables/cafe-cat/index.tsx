@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
-import { cushion, outing } from "./outing";
+import { createOuting, cushion } from "./outing";
 import {
   catTrip,
   defineInteractable,
@@ -132,6 +132,7 @@ function FloatingHeart({
 
 function CafeCatMesh() {
   const { now, start, route, lap } = useCafeCat();
+  const outing = useMemo(() => route && createOuting(route, lap), [route, lap]);
   const { selfId, selfPlayer, players } = useWorld();
   const worldRef = useRef({ selfId, selfName: selfPlayer.name, players });
   worldRef.current = { selfId, selfName: selfPlayer.name, players };
@@ -187,9 +188,9 @@ function CafeCatMesh() {
 
   useFrame(({ clock }, delta) => {
     const time = now();
-    const away = route && start !== null && catTrip(time) === start;
+    const away = outing && start !== null && catTrip(time) === start;
     const t = away ? (time - start) / 1000 : clock.getElapsedTime();
-    const pose = away ? outing(t, route, lap) : null;
+    const pose = away ? outing(t) : null;
     const stride = pose?.moving && !pose.jumping ? Math.sin(t * 14) : 0;
     const elapsedSincePurr = performance.now() - purrStartRef.current;
     const isPurring =
@@ -227,7 +228,9 @@ function CafeCatMesh() {
     if (tuckedRef.current) tuckedRef.current.visible = !pose?.moving;
     if (pawsRef.current) {
       pawsRef.current.visible = !!pose?.moving;
-      for (const [i, paw] of pawsRef.current.children.entries()) {
+      const paws = pawsRef.current.children;
+      for (let i = 0; i < paws.length; i++) {
+        const paw = paws[i];
         const swing = i === 0 || i === 3 ? stride : -stride;
         paw.position.set((i < 2 ? 0.18 : -0.21) + swing * 0.08, -0.05 + Math.max(0, swing) * 0.06, i % 2 ? 0.12 : -0.12);
       }
