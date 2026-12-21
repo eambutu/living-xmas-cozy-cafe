@@ -1,6 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { aimTarget, bumpDuration, canDive, NET_X } from "../src/content/rooms/beach/aim";
+import { aimTarget, bumpDuration, canDive, contactHeight, NET_X } from "../src/content/rooms/beach/aim";
 import type { VolleyballState } from "../src/content/rooms/beach/Volleyball";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
@@ -18,11 +18,16 @@ test("movement steers across the opposite half and clears the tape even on short
       expect((x - NET_X) * side).toBeGreaterThanOrEqual(1.5);
       expect((x - NET_X) * side).toBeLessThanOrEqual(4.45);
       expect(Math.abs(z)).toBeLessThanOrEqual(2.35);
-      const start = NET_X - side * 5.36;
-      const duration = bumpDuration(start, 0.95, x, 1.55, 0.24, 8.4);
-      const t = duration * (NET_X - start) / (x - start);
-      const vy = (0.24 - 0.95) / duration + 4.2 * duration;
-      expect(0.95 + vy * t - 4.2 * t * t).toBeGreaterThan(2.23 + 0.24);
+      for (const depth of [5.36, 0.4, 0.1]) {
+        const start = NET_X - side * depth;
+        const y = contactHeight(start, 0.24, 0.24);
+        const duration = bumpDuration(start, y, x, 1.55, 0.24, 8.4);
+        const vy = (0.24 - y) / duration + 4.2 * duration;
+        for (const offset of [-0.265, 0, 0.265]) {
+          const t = Math.max(0, duration * (NET_X + offset - start) / (x - start));
+          expect(y + vy * t - 4.2 * t * t).toBeGreaterThan(2.23 + 0.24);
+        }
+      }
     }
   }
 });

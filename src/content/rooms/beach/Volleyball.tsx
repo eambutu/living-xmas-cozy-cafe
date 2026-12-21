@@ -16,7 +16,7 @@ import {
   type Vec3,
 } from "@sdk";
 import { createVolleyballTexture } from "./textures";
-import { aimTarget, BUMP_REACH, bumpDuration, canDive, NET_X, onCourt, returnTarget } from "./aim";
+import { aimTarget, BUMP_REACH, bumpDuration, canDive, contactHeight, NET_X, onCourt, returnTarget } from "./aim";
 import { usePractice } from "./Practice";
 
 const BALL_RADIUS = 0.24;
@@ -287,8 +287,7 @@ export function BeachVolleyball({
     }
 
     const startX = cur.x;
-    // Raise contact right at the tape, where hang time alone can't clear it.
-    const startY = Math.max(0.95, Math.min(2.1, cur.y + 0.6), 2.5 - Math.abs(startX - NET_X));
+    const startY = contactHeight(startX, cur.y, BALL_RADIUS);
     const startZ = cur.z;
 
     // Send the ball cleanly over the net toward the opposite court side

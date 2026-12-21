@@ -52,14 +52,27 @@ export function canDive(
     height <= 1.35 && descending && sinceDiveMs >= DIVE_COOLDOWN_MS;
 }
 
-// At fraction f of the flight, height above the line joining the endpoints
-// is g*T²*f*(1-f)/2. Short shots from the baseline need extra hang time.
+const TAPE_HALF_WIDTH = 0.025;
+const TAPE_CLEARANCE = 2.25;
+
+export function contactHeight(x: number, y: number, radius: number) {
+  const distance = Math.max(0, Math.abs(x - NET_X) - TAPE_HALF_WIDTH - radius);
+  return Math.max(0.95, Math.min(2.1, y + 0.6), TAPE_CLEARANCE + radius - distance);
+}
+
+// The arc is concave, so clearing both edges of the tape (plus the ball's
+// radius) clears the entire span. Contact inside that span is raised above it.
 export function bumpDuration(
   startX: number, startY: number, targetX: number, minimum: number,
   radius: number, gravity: number,
 ) {
-  const f = (NET_X - startX) / (targetX - startX);
-  if (f <= 0 || f >= 1) return minimum;
-  const lift = 2.25 + radius - (startY * (1 - f) + radius * f);
-  return Math.max(minimum, Math.sqrt(2 * Math.max(0, lift) / (gravity * f * (1 - f))));
+  const margin = radius + TAPE_HALF_WIDTH;
+  let duration = minimum;
+  for (const edge of [NET_X - margin, NET_X + margin]) {
+    const f = (edge - startX) / (targetX - startX);
+    if (f <= 0 || f >= 1) continue;
+    const lift = TAPE_CLEARANCE + radius - (startY * (1 - f) + radius * f);
+    duration = Math.max(duration, Math.sqrt(2 * Math.max(0, lift) / (gravity * f * (1 - f))));
+  }
+  return duration;
 }
