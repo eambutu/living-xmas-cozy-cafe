@@ -151,7 +151,7 @@ test("the nearest prop owns E and a secondary prop promotes on hover and opens o
   await canvas.click({ position });
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
   await expect(world.getByRole("button")).toHaveCount(0);
-  await page.getByRole("button", { name: "Close guestbook" }).click();
+  await page.getByRole("dialog", { name: "Tavern Guestbook" }).getByRole("button", { name: "Close", exact: true }).click();
   await expect.poll(() => haloOpacity(page, "record-player")).toBe(1);
   await expect(book).toHaveCount(0);
   await page.keyboard.press("q");

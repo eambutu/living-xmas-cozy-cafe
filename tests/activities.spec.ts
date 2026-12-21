@@ -580,7 +580,12 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
       await visit(page, true);
       const choices = page.getByRole("group", { name: "Seated activity" });
       await expect(choices).toBeVisible();
-      await page.getByRole("button", { name: /change character/ }).click();
+      const profile = page.getByRole("button", { name: /change character/ });
+      for (const control of [profile, choices, page.getByRole("button", { name: "Stand up" })]) {
+        await expect(control).toHaveCSS("background-image", /linear-gradient.*54, 98, 77.*25, 62, 52/);
+        await expect(control).toHaveCSS("border-top-color", "rgb(229, 189, 121)");
+      }
+      await profile.click();
       const character = page.getByRole("region", { name: "Your character" });
       await expect(character).toBeVisible();
       await expect(character.getByRole("group", { name: "Seated activity" })).toHaveCount(0);
@@ -591,6 +596,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
       const panel = choices.getByRole("region", { name: "Activity choices" });
       await trigger.click();
       await expect(panel).toBeInViewport({ ratio: 1 });
+      await expect(panel).toHaveCSS("background-color", "rgb(255, 246, 228)");
       await expect(panel.getByRole("button")).toHaveCount(4);
       await expect(panel.getByRole("button", { name: "Laptop", pressed: true })).toBeFocused();
       const book = panel.getByRole("button", { name: "Book" });

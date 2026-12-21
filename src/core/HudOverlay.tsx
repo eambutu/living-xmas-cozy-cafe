@@ -270,7 +270,7 @@ function NowPlaying() {
     <div
       role="group"
       aria-label="Now playing in the room"
-      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
+      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
     >
       <button
         type="button"
@@ -574,7 +574,7 @@ function GuestHud(props: StyleControl) {
           <div
             // Let messages sit beside the 280px picker when there is room,
             // so they clear the top bar on short landscape phones.
-            className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff5e2]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
+            className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:bg-[#fff6e4]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
           >
             <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:flex">
               <span>Nearby · {hearingRadius}m</span>
@@ -621,7 +621,7 @@ function GuestHud(props: StyleControl) {
           <form
             onSubmit={handleChatSubmit}
             title={`Spatial Chat (within ${hearingRadius}m)`}
-            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/60 bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
+            className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
           >
             <div key={activeRoom.slug} className="flex shrink-0 items-center">
               <EmoteBar />

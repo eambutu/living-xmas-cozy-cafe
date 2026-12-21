@@ -99,6 +99,13 @@ Favor **warm matte surfaces** (`MeshLambertMaterial`, or `MeshStandardMaterial` 
 
 ## 3. UI, HUD & 3D Labels
 
+### Surface Policy (Pine Chrome, Parchment Content)
+
+* **Floating controls use pine enamel.** Use `hudPill` and `hudPillAction` for Room, Profile and Participants. Stand up and the split R action share the same enamel: pine `#36624d` → `#193e34`, brass rim `#e5bd79`, cream lettering `#fff4d9`.
+* **Reading and input use warm parchment.** Chat, slash commands, mentions, emote and sticker trays, world prompts and the R drop-up use `#fff6e4` with a brass or walnut edge and walnut or pine ink. The trigger stays pine when its list opens.
+* **Full menus and interactable overlays must use `MenuSheet`.** Keep the pine masthead, parchment body and pine primary `MenuAction`. A themed display inside the sheet (arcade canvas or Devin Console terminal) may use a dark inset.
+* **In-world labels are distinct.** Keep 3D nameplates warm espresso (`#432619`) and chat bubbles cream (`#fff7df`).
+
 ### Calm, Canvas-First HUD & Overlays
 
 The 3D cafe is the hero; UI should stay quiet and out of the way.

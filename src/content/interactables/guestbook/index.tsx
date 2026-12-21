@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineInteractable,
+  MenuAction, MenuRule, MenuSheet,
   INITIAL_GUESTBOOK, MAX_NAME_LENGTH, MAX_MESSAGE_LENGTH,
   appendGuestbookEntry, guestbookAuthorId, guestbookSigningError, sanitizeEntries,
   type GuestbookState,
@@ -356,93 +357,88 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       ref={dialog} aria-label="Tavern Guestbook" className={styles.dialog}
       onCancel={onClose}
     >
-      <div className={styles.cover} data-writing={writing}>
-        <button className={styles.close} type="button" aria-label="Close guestbook" onClick={onClose}>
-          <svg viewBox="0 0 20 20" width="18" aria-hidden="true">
-            <path d="m4 4 12 12M4 16 16 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-          </svg>
-        </button>
-        <div className={styles.ribbon} aria-hidden="true">✦</div>
-        <section className={styles.left} aria-label="Guest signatures">
-          <header>
-            <div className={styles.imprint}><Holly />Hearth &amp; Mug<Holly /></div>
-            <h2>Guestbook</h2>
-            <button
-              type="button" className={styles.refresh} onClick={() => void refresh()}
-              disabled={busy} aria-label="Refresh signatures" title="Refresh signatures"
-            >
-              {totalSigned} {totalSigned === 1 ? "signature" : "signatures"}
-              <svg width="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <path d="M21 4v7h-7M20 10a8.5 8.5 0 1 0 0 6" />
-              </svg>
-            </button>
-          </header>
-          <div className={styles.leaf} aria-live="polite">
-            {entry ? (
-              <article key={entry.id} className={forward ? styles.forward : styles.back}>
-                {entry.strokes && (
-                  <InkCanvas strokes={entry.strokes} role="img" aria-label={`Sketch by ${entry.name}`} />
-                )}
-                {entry.message && <p dir="auto">{entry.message}</p>}
-                <footer>
-                  <strong dir="auto">{entry.name}</strong>
-                  <time>{formatTimestamp(entry.timestamp)}</time>
-                </footer>
-              </article>
-            ) : (
-              <div className={styles.empty}>
-                <Cocoa />
-                <p>{guestbook.loading ? "Opening the book…" : "Be the first to sign!"}</p>
-              </div>
-            )}
-          </div>
-          {guestbook.error && <p role="alert">Couldn’t sync the book. Refresh to try again.</p>}
-          {justSigned && <p role="status">Signed in the guestbook!</p>}
-          <nav aria-label="Guestbook pages">
-            <button type="button" disabled={current === 0} onClick={() => turn(-1)}>
-              <span aria-hidden="true">‹</span> Prev
-            </button>
-            <span>Page {current + 1} of {entries.length || 1}</span>
-            <button type="button" disabled={current + 1 >= entries.length} onClick={() => turn(1)}>
-              Next <span aria-hidden="true">›</span>
-            </button>
-          </nav>
-          <button className={styles.primary} type="button" onClick={() => setWriting(true)}>
-            <Quill /> Sign &amp; Draw
-          </button>
-        </section>
-
-        <form className={styles.right} onSubmit={handleSubmit}>
-          <button type="button" className={styles.read} disabled={drawing} onClick={() => setWriting(false)}>
-            ‹ Guestbook
-          </button>
-          <h2>Sign &amp; Draw</h2>
-          <fieldset disabled={guestbook.saving}>
-            <div className={styles.note}>
-              <textarea
-                aria-label="Your note" dir="auto" rows={2} maxLength={MAX_MESSAGE_LENGTH}
-                value={messageInput} onChange={(e) => setMessageInput(e.target.value)}
-                placeholder="Leave a little note…"
-              />
-              <span>{messageInput.length}/{MAX_MESSAGE_LENGTH}</span>
+      <MenuSheet title="Guestbook" eyebrow="The Hearth & Mug" role="region" onClose={onClose} className={styles.sheet}>
+        <div className={styles.cover} data-writing={writing}>
+          <section className={styles.left} aria-label="Guest signatures">
+            <header>
+              <div className={styles.imprint}><Holly />Guest signatures<Holly /></div>
+              <button
+                type="button" className={styles.refresh} onClick={() => void refresh()}
+                disabled={busy} aria-label="Refresh signatures" title="Refresh signatures"
+              >
+                {totalSigned} {totalSigned === 1 ? "signature" : "signatures"}
+                <svg width="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M21 4v7h-7M20 10a8.5 8.5 0 1 0 0 6" />
+                </svg>
+              </button>
+            </header>
+            <div className={styles.leaf} aria-live="polite">
+              {entry ? (
+                <article key={entry.id} className={forward ? styles.forward : styles.back}>
+                  {entry.strokes && (
+                    <InkCanvas strokes={entry.strokes} role="img" aria-label={`Sketch by ${entry.name}`} />
+                  )}
+                  {entry.message && <p dir="auto">{entry.message}</p>}
+                  <footer>
+                    <strong dir="auto">{entry.name}</strong>
+                    <time>{formatTimestamp(entry.timestamp)}</time>
+                  </footer>
+                </article>
+              ) : (
+                <div className={styles.empty}>
+                  <Cocoa />
+                  <p>{guestbook.loading ? "Opening the book…" : "Be the first to sign!"}</p>
+                </div>
+              )}
             </div>
-            <SketchPad strokes={strokes} onChange={setStrokes} onDrawing={setDrawing} disabled={guestbook.saving} />
-            <label className={styles.signature}>
-              Signed by
-              <input
-                type="text" dir="auto" maxLength={MAX_NAME_LENGTH} placeholder={selfPlayer.name}
-                value={nameInput} onChange={(e) => setNameInput(e.target.value)}
-              />
-            </label>
-            {guestbook.error ? (
-              <button type="button" role="alert" onClick={() => void refresh()}>Couldn’t sync. Tap to refresh.</button>
-            ) : submitError && <p role="alert">{submitError}</p>}
-            <button className={styles.primary} type="submit" disabled={!canSign}>
-              <Quill /> {guestbook.saving ? "Signing…" : "Sign Guestbook"}
+            {guestbook.error && <p role="alert">Couldn’t sync the book. Refresh to try again.</p>}
+            {justSigned && <p role="status">Signed in the guestbook!</p>}
+            <nav aria-label="Guestbook pages">
+              <button type="button" disabled={current === 0} onClick={() => turn(-1)}>
+                <span aria-hidden="true">‹</span> Prev
+              </button>
+              <span>Page {current + 1} of {entries.length || 1}</span>
+              <button type="button" disabled={current + 1 >= entries.length} onClick={() => turn(1)}>
+                Next <span aria-hidden="true">›</span>
+              </button>
+            </nav>
+            <MenuAction className={styles.primary} type="button" onClick={() => setWriting(true)}>
+              <Quill /> Sign &amp; Draw
+            </MenuAction>
+          </section>
+
+          <form className={styles.right} onSubmit={handleSubmit}>
+            <button type="button" className={styles.read} disabled={drawing} onClick={() => setWriting(false)}>
+              ‹ Guestbook
             </button>
-          </fieldset>
-        </form>
-      </div>
+            <MenuRule>Sign &amp; Draw</MenuRule>
+            <fieldset disabled={guestbook.saving}>
+              <div className={styles.note}>
+                <textarea
+                  aria-label="Your note" dir="auto" rows={2} maxLength={MAX_MESSAGE_LENGTH}
+                  value={messageInput} onChange={(e) => setMessageInput(e.target.value)}
+                  placeholder="Leave a little note…"
+                />
+                <span>{messageInput.length}/{MAX_MESSAGE_LENGTH}</span>
+              </div>
+              <SketchPad strokes={strokes} onChange={setStrokes} onDrawing={setDrawing} disabled={guestbook.saving} />
+              <label className={styles.signature}>
+                Signed by
+                <input
+                  type="text" dir="auto" maxLength={MAX_NAME_LENGTH} placeholder={selfPlayer.name}
+                  value={nameInput} onChange={(e) => setNameInput(e.target.value)}
+                />
+              </label>
+              {guestbook.error ? (
+                <button type="button" role="alert" onClick={() => void refresh()}>Couldn’t sync. Tap to refresh.</button>
+              ) : submitError && <p role="alert">{submitError}</p>}
+              <MenuAction className={styles.primary} type="submit" disabled={!canSign}>
+                <Quill /> {guestbook.saving ? "Signing…" : "Sign Guestbook"}
+              </MenuAction>
+            </fieldset>
+          </form>
+        </div>
+      </MenuSheet>
     </dialog>
   );
 }
