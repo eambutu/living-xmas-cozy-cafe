@@ -9,6 +9,7 @@ export const NET_POLE_Z = 3.5;
 export const COURT_MIN_X = -4.6;
 export const COURT_MAX_X = 6.6;
 export const COURT_HALF_Z = 3.2;
+export const COURT_LINE_HALF = 0.06;
 export const BALL_RADIUS = 0.24;
 export const GRAVITY = 8.4;
 export const BUMP_REACH = 3.2;
@@ -85,11 +86,18 @@ export function courtSide([x, , z]: Vec3): Side | null {
   return x < NET_X ? "west" : "east";
 }
 
+function landingSide([x, , z]: Vec3): Side | null {
+  if (x < COURT_MIN_X - COURT_LINE_HALF || x > COURT_MAX_X + COURT_LINE_HALF || Math.abs(z) > COURT_HALF_Z + COURT_LINE_HALF) {
+    return null;
+  }
+  return x < NET_X ? "west" : "east";
+}
+
 export function isLineCall([x, , z]: Vec3): boolean {
-  if (!courtSide([x, 0, z])) return false;
-  return Math.abs(x - COURT_MIN_X) <= BALL_RADIUS ||
-    Math.abs(x - COURT_MAX_X) <= BALL_RADIUS ||
-    Math.abs(Math.abs(z) - COURT_HALF_Z) <= BALL_RADIUS;
+  if (!landingSide([x, 0, z])) return false;
+  return Math.abs(x - COURT_MIN_X) <= COURT_LINE_HALF ||
+    Math.abs(x - COURT_MAX_X) <= COURT_LINE_HALF ||
+    Math.abs(Math.abs(z) - COURT_HALF_Z) <= COURT_LINE_HALF;
 }
 
 export function serverId(match: BeachMatch) {
@@ -275,7 +283,7 @@ export function contact(ball: VolleyBall) {
       at: impact.position,
     } as const;
   }
-  const landed = courtSide(ball.target);
+  const landed = landingSide(ball.target);
   return {
     time: ball.flightDuration,
     side: landed ? other(landed) : other(hitterSide),
