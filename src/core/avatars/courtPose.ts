@@ -21,9 +21,10 @@ export class CourtPose {
     if (!payload || typeof payload !== "object") return;
     const { hit = "bump", diveYaw, bot, launchedAt } = payload as Record<string, unknown>;
     if (bot || (hit !== "bump" && hit !== "set" && hit !== "spike")) return;
-    if (typeof launchedAt !== "number" || launchedAt <= this.launchedAt) return;
+    // Compare launches on the hitter's clock; receipt jitter can compress a legal pair.
+    if (typeof launchedAt !== "number" || launchedAt - this.launchedAt < BEACH_HIT_COOLDOWN_MS) return;
     const start = beachMoveStart(launchedAt, now);
-    if (start === null || now - start >= DURATION || start - this.start < BEACH_HIT_COOLDOWN_MS) return;
+    if (start === null || now - start >= DURATION) return;
     if (hit === "spike") {
       const remaining = jumpedAt + BEACH_HOP_MS - start;
       if (start < jumpedAt || remaining <= 0) return;
