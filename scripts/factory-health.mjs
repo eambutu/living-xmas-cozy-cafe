@@ -779,7 +779,7 @@ export async function syncHotspotIssue(api, repo, report) {
         api,
         "issues?state=closed&creator=github-actions%5Bbot%5D&sort=updated",
         null,
-        (i) => Date.parse(i.closed_at || i.updated_at) < closedCutoff,
+        (i) => Date.parse(i.updated_at) < closedCutoff,
       )
     ).filter((i) => !i.pull_request);
     const recentlyClosed = closedBotIssues.find((i) => {
