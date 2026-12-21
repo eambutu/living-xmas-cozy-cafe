@@ -327,7 +327,7 @@ export function HudOverlay(props: StyleControl) {
   return (
     <div className="pointer-events-none absolute inset-0 z-50 flex flex-col-reverse lg:flex-row-reverse [@media(min-width:480px)_and_(max-height:500px)]:flex-row-reverse">
       <RecordPlayerAudio />
-      <div className="relative min-h-0 min-w-0 flex-1">
+      <div className={styles.hudViewport}>
         <GuestHud {...props} />
       </div>
     </div>

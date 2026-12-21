@@ -33,3 +33,19 @@
     --chat-gap: 8px;
   }
 }
+
+.hudViewport {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+
+/* Keep space for the sheet between the HUD bars on short, stacked screens. */
+iframe + .hudViewport {
+  overflow: auto;
+}
+
+iframe + .hudViewport > div {
+  min-height: 280px;
+}
