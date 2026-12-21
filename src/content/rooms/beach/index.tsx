@@ -476,16 +476,6 @@ function CoastalDecor() {
   return (
     <group>
       <Pavilion />
-      <group position={[7.45, 0, -5.95]}>
-        <mesh position={[-0.38, 0.24, 0.22]} rotation={[0, 0.35, 0]} castShadow receiveShadow>
-          <boxGeometry args={[0.64, 0.46, 0.42]} />
-          <meshStandardMaterial color={TERRACOTTA} roughness={0.82} />
-        </mesh>
-        <mesh position={[-0.38, 0.49, 0.22]} rotation={[0, 0.35, 0]} castShadow>
-          <boxGeometry args={[0.68, 0.07, 0.46]} />
-          <meshStandardMaterial color={CREAM} roughness={0.8} />
-        </mesh>
-      </group>
 
       {/* Surfboards & coastal planter beside the north boardwalk at [-8.3, 0, -4.75] */}
       <group position={[-8.3, 0, -4.75]}>
@@ -604,8 +594,7 @@ export default defineRoom({
     { x: WEST_BENCH_X, z: BENCH_Z, width: 3.0, depth: 0.88 },
     { x: EAST_BENCH_X, z: BENCH_Z, width: 3.0, depth: 0.88 },
     ...pavilionColliders,
-    // Cooler beside the east bench and surfboard planter
-    { x: 7.07, z: -5.73, width: 0.68, depth: 0.46, rotationY: 0.35 },
+    // Surfboard planter
     { x: -8.3, z: -4.75, width: 0.84, depth: 0.84 },
   ],
   seats: [lifeguardSeat, ...westBenchSeats, ...eastBenchSeats, ...loungers],
