@@ -18,7 +18,7 @@ import { MusicVolumeSlider, useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "./useLiveVersion";
 import { EmoteBar } from "./EmoteBar";
 import { StickerPicker } from "./StickerPicker";
-import { PlayerActions, WalkStick } from "./PlayerActions";
+import { hudMenuOpen, PlayerActions, WalkStick } from "./PlayerActions";
 import styles from "./HudOverlay.module.css";
 
 interface StyleControl {
@@ -126,14 +126,7 @@ function RoomMenu({ override, time, select, spinning }: StyleControl & { spinnin
 
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
-    <div
-      ref={panel}
-      className="contents"
-      onClick={(event) => {
-        // Close and room selection restore trigger focus. Keep it only for keyboard activation.
-        if (open && event.detail > 0) trigger.current?.blur();
-      }}
-    >
+    <div ref={panel} className="contents">
       <h1 aria-labelledby="room-title" className={`min-w-11 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
         <button
           ref={trigger}
@@ -321,6 +314,17 @@ function NowPlaying() {
   );
 }
 
+function releasePointerFocus(event: React.MouseEvent<HTMLDivElement>) {
+  if (!event.detail || !(event.target instanceof Element)) return;
+  const focused = document.activeElement;
+  if (!event.target.closest("button") || !(focused instanceof HTMLButtonElement) || !event.currentTarget.contains(focused)) return;
+
+  // Let React commit the menu state before releasing the clicked button or restored trigger.
+  queueMicrotask(() => {
+    if (document.activeElement === focused && !hudMenuOpen()) focused.blur();
+  });
+}
+
 export function HudOverlay(props: StyleControl) {
   const { selfPlayer } = useWorldContext();
   return selfPlayer.name ? <GuestHud {...props} /> : <WelcomeCard />;
@@ -408,7 +412,7 @@ function GuestHud(props: StyleControl) {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] [--hud-pad:0.75rem] pt-[calc(var(--hud-pad)+env(safe-area-inset-top))] pr-[calc(var(--hud-pad)+env(safe-area-inset-right))] pb-[calc(var(--hud-pad)+env(safe-area-inset-bottom))] pl-[calc(var(--hud-pad)+env(safe-area-inset-left))] text-[#452d21] sm:[--hud-pad:1.25rem] [@media(max-height:500px)]:[--hud-pad:0.5rem]">
-      <div data-hud-controls className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
+      <div data-hud-controls onClick={releasePointerFocus} className="row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
         <RoomMenu {...props} spinning={spinning} />
         <Participants
           compact={spinning}
@@ -563,7 +567,7 @@ function GuestHud(props: StyleControl) {
         )}
       </div>
 
-      <div data-hud-controls className={`${styles.controls} row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3`}>
+      <div data-hud-controls onClick={releasePointerFocus} className={`${styles.controls} row-start-4 grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] sm:pointer-coarse:grid-cols-[auto_minmax(10rem,280px)_minmax(0,1fr)] sm:pointer-coarse:gap-x-3`}>
         <PlayerActions focusChat={focusChat} />
         {!overlayOpen && <WalkStick key={activeRoom.slug} />}
         <div className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
