@@ -287,12 +287,20 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     };
   });
 
+  // An event can precede its snapshot. Always sample the displayed launch.
+  const elapsedAt = useCallback((nowPerf: number) => {
+    if (!ball.launchedAt) return 0;
+    const clock = localLaunchRef.current;
+    const age = match?.ball ? serverNow() - ball.launchedAt :
+      clock.launchedAt === ball.launchedAt ? nowPerf - clock.perfMs : Date.now() - ball.launchedAt;
+    return Math.max(0, age / 1000);
+  }, [ball.launchedAt, match?.ball, serverNow]);
+
   const launch = useCallback((bot: boolean) => {
     if (!canHit || (bot && match?.ball)) return false;
     const nowPerf = performance.now();
     const cur = livePos.current;
-    const t = match?.ball ? (ball.rally ? (serverNow() - ball.launchedAt) / 1000 : 0) : (nowPerf - localLaunchRef.current.perfMs) / 1000;
-    const { falling } = sampleBallPosition(ball, t, cur);
+    const { falling } = sampleBallPosition(ball, elapsedAt(nowPerf), cur);
     const [px, , pz] = selfPlayer.position;
     const onWest = cur.x < NET_X;
     if (match?.ball && onWest !== (standing === "west")) return false;
@@ -348,7 +356,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     localLaunchRef.current = { launchedAt: now, perfMs: nowPerf };
     setBall(next);
     emitEvent("bump", next);
-  }, [aimKeys, ball, canHit, emitEvent, match, selfPlayer, setBall, standing, serverNow]);
+  }, [aimKeys, ball, canHit, elapsedAt, emitEvent, match, selfPlayer, setBall, standing]);
 
   const handleBump = () => launch(false);
   const playing = canHit && !!selfPlayer.name && onCourt(selfPlayer);
@@ -357,11 +365,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   });
 
   useFrame(({ camera }, delta) => {
-    // An event can precede its snapshot. Render the ball and effects on one clock.
+    const elapsed = elapsedAt(performance.now());
     const clockMatches = !!match?.ball || localLaunchRef.current.launchedAt === ball.launchedAt;
-    const age = match?.ball ? serverNow() - ball.launchedAt :
-      clockMatches ? performance.now() - localLaunchRef.current.perfMs : Date.now() - ball.launchedAt;
-    const elapsed = ball.launchedAt > 0 ? Math.max(0, age / 1000) : 0;
     sampleBallPosition(ball, elapsed, livePos.current);
     feedback.update(elapsed, camera, clockMatches);
     if (practice.receive(ball, elapsed, livePos.current, delta)) launch(true);
