@@ -1,0 +1,35 @@
+/* Clear both rows of seated buttons with the chat log and emote picker. */
+@media (width < 64rem) {
+  .controls:has([data-activities]) .chat {
+    --chat-gap: 64px;
+  }
+}
+
+@media (width < 40rem) {
+  .controls:has([data-activities]) .chat {
+    --chat-gap: 134px;
+  }
+
+  /* Keep the floating joystick's touch area clear of the first button. */
+  .controls:has([data-activities]) [data-walk-zone] {
+    right: 0;
+  }
+}
+
+@media (width < 22rem) {
+  .controls:has([data-activities]) > :has(> [data-walk-zone]) {
+    margin-left: 0;
+  }
+}
+
+/* A short phone cannot stack messages, emotes and both rows at once.
+   Give the picker the space used by the movement and action controls. */
+@media (width < 40rem) and (height < 26rem) {
+  .controls:has(:global(#emote-bar)) > :not(.chat) {
+    display: none;
+  }
+
+  .controls:has(:global(#emote-bar)) .chat {
+    --chat-gap: 8px;
+  }
+}

@@ -11,6 +11,7 @@ on:
     types: [labeled]
   pull_request_review:
     types: [submitted]
+  status:
   check_run:
     types: [completed]
   workflow_run:
@@ -29,7 +30,8 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request_target' && github.event.label.name == 'ready-to-merge') ||
       (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'check_run' && startsWith(github.event.check_run.name, 'Devin Review') && (github.event.check_run.conclusion == 'success' || github.event.check_run.conclusion == 'neutral')) ||
+      (github.event_name == 'status' && startsWith(github.event.context, 'Devin Review') && github.event.state == 'success') ||
+      (github.event_name == 'check_run' && startsWith(github.event.check_run.name, 'Devin Review') && github.event.check_run.conclusion == 'success') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success')
     concurrency:
       group: merge-train
@@ -293,19 +295,27 @@ jobs:
                 continue;
               }
 
-              const devinReviews = runs.filter(
+              const { data: combinedStatus } = await github.rest.repos.getCombinedStatusForRef({
+                owner,
+                repo,
+                ref: pr.headRefOid,
+              });
+              const devinStatuses = (combinedStatus.statuses || []).filter(
+                (s) => s.context === "Devin Review" || s.context.startsWith("Devin Review /"),
+              );
+              const devinCheckRuns = runs.filter(
                 (c) => c.name === "Devin Review" || c.name.startsWith("Devin Review /"),
               );
+              const totalDevinReviews = devinStatuses.length + devinCheckRuns.length;
               const devinReviewBlocking =
-                devinReviews.length === 0 ||
-                devinReviews.some(
-                  (c) =>
-                    c.status !== "completed" ||
-                    (c.conclusion !== "success" && c.conclusion !== "neutral"),
+                totalDevinReviews === 0 ||
+                devinStatuses.some((s) => s.state !== "success") ||
+                devinCheckRuns.some(
+                  (c) => c.status !== "completed" || c.conclusion !== "success",
                 );
               if (devinReviewBlocking) {
                 core.info(
-                  `PR #${pr.number} Devin Review check(s) missing, pending, or failed on ${pr.headRefOid} — skipping.`,
+                  `PR #${pr.number} Devin Review status/check(s) missing, pending, or failed on ${pr.headRefOid} — skipping.`,
                 );
                 continue;
               }

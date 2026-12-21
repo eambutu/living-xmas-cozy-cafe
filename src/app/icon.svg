@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 106 106" fill="#fff3d7" stroke-linejoin="round" stroke-linecap="round">
+  <style>
+    .edge { stroke: #42211e }
+    @media (prefers-color-scheme: dark) {
+      .edge { stroke: #fff3d7 }
+    }
+  </style>
+  <g class="edge" stroke-width="7">
+    <path d="M10 53 50 14 90 53V92H10Z" fill="#703724"/>
+    <path d="M7 50 50 9 93 50" fill="none" stroke-width="19"/>
+    <rect x="7" y="86" width="86" height="9" rx="4"/>
+  </g>
+  <path d="M10 53 50 14 90 53V92H10Z" fill="#703724"/>
+  <rect x="30" y="45" width="40" height="47" rx="14" fill="#ffcb55"/>
+  <path d="M50 43V92M30 68H70" stroke="#703724" stroke-width="6"/>
+  <path d="M7 50 50 9 93 50" fill="none" stroke="#fff3d7" stroke-width="12"/>
+  <rect x="7" y="86" width="86" height="9" rx="4"/>
+</svg>

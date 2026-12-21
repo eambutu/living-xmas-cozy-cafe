@@ -7,20 +7,20 @@ import {
 import { desks } from "../../rooms/basement/Pods";
 import { Kiosk } from "./Kiosk";
 
-const roadmap = repoUrl + "/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap";
+const roadmap = repoUrl + "/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap+-label%3Astatus%3Atriage+-label%3Aintake";
 const links = [
   ["GitHub Repository", repoUrl],
   ["AGENTS.md Guide", repoUrl + "/blob/main/AGENTS.md"],
   ["Open Roadmap Issues", roadmap],
-  ["Propose a Feature Issue", repoUrl + "/issues/new?title=Feature%3A+"],
+  ["Propose a Feature Issue", repoUrl + "/issues/new/choose"],
 ];
 
 const steps = [
-  "Pick or file a GitHub Issue",
-  "Point your agent at the repo",
-  "Edit src/content/**",
-  "CI Guardrails + Devin Review",
-  "Auto-Merge & Live on Vercel",
+  "Open an issue or fork the repo",
+  "Point your coding agent at your fork",
+  "Edit src/content/** & open a PR",
+  "Devin triages, reviews & runs CI",
+  "Auto-merge / Devin lands & deploys live",
 ];
 
 const starters = [
@@ -96,7 +96,7 @@ function FactoryPulse() {
 function Launchpad({ onClose }: InteractableOverlayProps) {
   const [selection, setSelection] = useState(0);
   const starter = starters[selection];
-  const prompt = `Work in ${repoUrl} on a new branch from main. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots. Do not merge/rebase main into your branch unless GitHub reports CONFLICTING or a failing check is fixed on main. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.`;
+  const prompt = `Work on a new branch from main in a fork of ${repoUrl}. Read AGENTS.md and DESIGN.md first. ${starter.task} Edit only src/content/** using @sdk and procedural assets. Run pnpm verify and pnpm build, then open a content-only PR with screenshots — Devin handles triage, review, CI, merge, and deploy from there. Do not merge/rebase main into your branch unless GitHub reports CONFLICTING or a failing check is fixed on main. Batch review fixes into one push. Don't push while CI is running unless the push fixes a failure.`;
 
   return (
     <MenuSheet title="Point Your Agent Here" eyebrow="Open Agent Factory · B1" onClose={onClose}>
