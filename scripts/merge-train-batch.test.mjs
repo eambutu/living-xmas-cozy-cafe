@@ -207,6 +207,11 @@ test("merge-train.yml loads trusted batch helper from main and isolates untruste
   assert.match(workflow, /select-smoke-specs\.mjs/);
   assert.match(workflow, /SELECTIVE_SPECS:/);
   assert.match(workflow, /--subset=fast --shard=1\/1/);
+  assert.match(workflow, /schedule:\s*\n\s*-\s*cron:\s*"\*\/15 \* \* \* \*"/);
+  assert.match(workflow, /types:\s*\[labeled,\s*unlabeled,\s*ready_for_review\]/);
+  assert.match(workflow, /github\.event_name == 'schedule'/);
+  assert.match(workflow, /isBlockedInRepoGreen/);
+  assert.match(workflow, /pr\.mergeStateStatus !== "UNKNOWN"/);
 });
 
 test("isStackedAsyncMergeError matches only 403 stacked/async merge rejections", () => {

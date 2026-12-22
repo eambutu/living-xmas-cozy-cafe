@@ -92,6 +92,17 @@ function isVercelAuthRun(run) {
   );
 }
 
+const MERGE_TRAIN_JOBS = new Set([
+  "select-batch",
+  "build-batch",
+  "verify-batch",
+  "merge-or-bisect",
+]);
+
+function isMergeTrainSelfRun(run) {
+  return run?.app?.slug === "github-actions" && MERGE_TRAIN_JOBS.has(run.name);
+}
+
 function onlyVercelAuthFailure(statuses, runs) {
   let sawVercelAuth = false;
   const seen = new Set();
@@ -106,6 +117,7 @@ function onlyVercelAuthFailure(statuses, runs) {
     return false;
   }
   for (const run of runs) {
+    if (isMergeTrainSelfRun(run)) continue;
     if (run.status === "completed" && ["success", "skipped", "neutral"].includes(run.conclusion)) {
       continue;
     }
@@ -125,6 +137,52 @@ async function isVercelAuthOnlyUnstable(github, { owner, repo }, ref) {
     github.paginate(github.rest.repos.listCommitStatusesForRef, params),
   ]);
   return onlyVercelAuthFailure(statuses, runs);
+}
+
+function allChecksGreen(statuses, runs) {
+  let sawGreen = false;
+  const seen = new Set();
+  for (const status of statuses || []) {
+    if (seen.has(status.context)) continue;
+    seen.add(status.context);
+    if (status.state === "success") {
+      sawGreen = true;
+      continue;
+    }
+    if (isVercelAuthStatus(status)) continue;
+    return false;
+  }
+  for (const run of runs || []) {
+    if (isMergeTrainSelfRun(run)) continue;
+    if (run.status === "completed" && ["success", "skipped", "neutral"].includes(run.conclusion)) {
+      if (run.conclusion === "success") sawGreen = true;
+      continue;
+    }
+    if (isVercelAuthRun(run)) continue;
+    return false;
+  }
+  return sawGreen;
+}
+
+function canMergeWhenBlocked(statuses, runs, { isInRepo = false, reviewDecision = null } = {}) {
+  if (!isInRepo) return false;
+  if (reviewDecision === "CHANGES_REQUESTED" || reviewDecision === "REVIEW_REQUIRED") {
+    return false;
+  }
+  return allChecksGreen(statuses, runs);
+}
+
+async function isBlockedInRepoGreen(github, { owner, repo }, ref, opts = {}) {
+  if (!opts?.isInRepo) return false;
+  if (opts.reviewDecision === "CHANGES_REQUESTED" || opts.reviewDecision === "REVIEW_REQUIRED") {
+    return false;
+  }
+  const params = { owner, repo, ref, per_page: 100 };
+  const [runs, statuses] = await Promise.all([
+    github.paginate(github.rest.checks.listForRef, { ...params, filter: "latest" }),
+    github.paginate(github.rest.repos.listCommitStatusesForRef, params),
+  ]);
+  return canMergeWhenBlocked(statuses, runs, opts);
 }
 
 const REGRESSION_ALERT_RE = /<!--\s*pr-regression-alert:v1\s+(\{[\s\S]*?\})\s*-->/;
@@ -237,6 +295,9 @@ function regressionBlocker(comments, headRefOid) {
 }
 
 module.exports = {
+  allChecksGreen,
+  canMergeWhenBlocked,
+  isBlockedInRepoGreen,
   isVercelAuthOnlyUnstable,
   mergeBlocker,
   onlyVercelAuthFailure,
