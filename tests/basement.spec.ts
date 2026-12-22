@@ -668,6 +668,12 @@ test("Factory triage counts visitor decisions and orders declines by closure, no
   const resumed = { ...feed, issues: [released] };
   expect(triageSummary(resumed).Held).toEqual([]);
   expect(attentionItems(resumed)[0].reasons).toEqual(["Awaiting triage"]);
+  for (const snippet of ["Still waiting on an owner decision.", "We're currently awaiting approval."]) {
+    const waiting = { ...released, triageNote: { ...released.triageNote, snippet } };
+    const held = { ...feed, issues: [waiting] };
+    expect(triageSummary(held).Held).toEqual([waiting]);
+    expect(attentionItems(held)[0].reasons).toEqual(["Triage on hold"]);
+  }
   expect(triageSummary({ ...feed, issues: [] }).Declined).toEqual([]);
   expect(triageSummary({ ...feed, sampleIssues: true })).toEqual({ Held: [], Pending: [], Accepted: [], Declined: [] });
 });
