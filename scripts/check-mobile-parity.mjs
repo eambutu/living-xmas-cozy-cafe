@@ -251,7 +251,7 @@ function isNoopExpr(expr) {
   if (ts.isParenthesizedExpression(expr)) return isNoopExpr(expr.expression);
   if (ts.isIdentifier(expr) && expr.text === "undefined") return true;
   if (expr.kind === ts.SyntaxKind.NullKeyword) return true;
-  if (ts.isVoidExpression(expr)) return true;
+  if (ts.isVoidExpression(expr) && ts.isNumericLiteral(expr.expression)) return true;
   return false;
 }
 
