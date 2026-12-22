@@ -530,6 +530,37 @@ jobs:
               core.info(`Dispatched deploy-partykit.yml on production for ${prodSha}.`);
             }
 
+      - name: Dispatch main CI Guardrails for skip_tests hotfix
+        if: inputs.skip_tests == true && steps.promote.outputs.promoted == 'true'
+        uses: actions/github-script@v7
+        env:
+          MAIN_SHA: ${{ needs.check.outputs.sha }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const mainSha = process.env.MAIN_SHA;
+
+            const { data: ciRuns } = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: "ci-guardrails.yml",
+              branch: "main",
+              head_sha: mainSha,
+              per_page: 5,
+            });
+            if ((ciRuns.workflow_runs || []).length === 0) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner,
+                repo,
+                workflow_id: "ci-guardrails.yml",
+                ref: "main",
+              });
+              core.info(`Dispatched ci-guardrails.yml on main for skip_tests hotfix ${mainSha}.`);
+            } else {
+              core.info(`ci-guardrails.yml already exists for main@${mainSha} — skipping dispatch.`);
+            }
+
       - name: Fail job if candidate verification failed
         if: steps.promote.outputs.verification_failed == 'true'
         env:
