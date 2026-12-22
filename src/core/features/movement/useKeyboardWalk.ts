@@ -53,6 +53,7 @@ interface UseKeyboardWalkOptions {
   paused: boolean;
   pauseGuestTravel: boolean;
   seated: boolean;
+  touchSprint?: boolean;
   localPlayer: RefObject<PlayerState>;
   walkInput: MovementContextValue["walkInput"];
   autoWalk: RefObject<AutoWalk | null>;
@@ -66,6 +67,7 @@ export function useKeyboardWalk({
   paused,
   pauseGuestTravel,
   seated,
+  touchSprint = false,
   localPlayer,
   walkInput,
   autoWalk,
@@ -75,6 +77,7 @@ export function useKeyboardWalk({
   onCancelFollow,
 }: UseKeyboardWalkOptions) {
   const keys = useMemo(() => new Map<string, number>(), []);
+  const shiftCodes = useMemo(() => new Set<string>(), []);
   const pendingStride = useRef(0);
   const skipMovement = useRef(false);
   const velocity = useMemo(() => new THREE.Vector2(), []);
@@ -82,6 +85,8 @@ export function useKeyboardWalk({
   const legScratch = useMemo<WalkDirection>(() => ({ x: 0, z: 0 }), []);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const touchSprintRef = useRef(touchSprint);
+  touchSprintRef.current = touchSprint;
   const cancelFollowRef = useRef(onCancelFollow);
   cancelFollowRef.current = onCancelFollow;
 
@@ -91,16 +96,18 @@ export function useKeyboardWalk({
       autoWalk.current = null;
     }
     keys.clear();
+    if (paused) shiftCodes.clear();
     pendingStride.current = 0;
     velocity.set(0, 0);
     walkInput.current.x = 0;
     walkInput.current.z = 0;
-  }, [paused, pauseGuestTravel, seated, autoWalk, keys, velocity, walkInput]);
+  }, [paused, pauseGuestTravel, seated, autoWalk, keys, shiftCodes, velocity, walkInput]);
 
   useEffect(() => {
     const stop = () => {
       autoWalk.current = null;
       keys.clear();
+      shiftCodes.clear();
       pendingStride.current = 0;
       velocity.set(0, 0);
       walkInput.current.x = 0;
@@ -128,8 +135,14 @@ export function useKeyboardWalk({
       } else if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) {
         return;
       }
+      if (e.key === "Shift") {
+        shiftCodes.add(e.code || "Shift");
+        return;
+      }
       const key = e.key.toLowerCase();
       if (!DIRECTION_KEYS.has(key)) return;
+      if (e.shiftKey) shiftCodes.add("Shift");
+      else if (shiftCodes.size) shiftCodes.clear();
       e.preventDefault();
       cancelTransition(true);
       autoWalk.current = null;
@@ -141,6 +154,12 @@ export function useKeyboardWalk({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift") {
+        shiftCodes.delete(e.code || "Shift");
+        if (!e.shiftKey) shiftCodes.clear();
+        return;
+      }
+      if (!e.shiftKey && shiftCodes.size) shiftCodes.clear();
       if (keys.delete(e.key.toLowerCase())) pendingStride.current = 0;
     };
 
@@ -162,7 +181,9 @@ export function useKeyboardWalk({
       window.removeEventListener("blur", stop);
       window.removeEventListener("focusin", onFocus);
     };
-  }, [keys, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
+  }, [keys, shiftCodes, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
+
+  const isSprinting = () => shiftCodes.size > 0 || !!touchSprintRef.current;
 
   const readInput = (yaw?: number): WalkDirection =>
     readWalkDirection(keys, walkInput.current, inputScratch, Infinity, yaw);
@@ -195,6 +216,7 @@ export function useKeyboardWalk({
     const duration = keyboardOnly && !velocity.lengthSq() ? Math.min(MAX_STEP, budget) : budget;
     pendingStride.current = budget - duration;
 
+    const sprinting = isSprinting();
     let nextPosition = player.position;
     if (usingStick && stick.legs?.length) {
       // A turn ends the previous deflection; don't apply it retroactively.
@@ -202,11 +224,11 @@ export function useKeyboardWalk({
       for (const leg of stick.legs) {
         if (leg.until <= cursor) continue;
         const legDir = readWalkDirection(keys, leg, legScratch, leg.until, yaw);
-        nextPosition = advanceStride(nextPosition, velocity, legDir, (leg.until - cursor) / 1000, player.gait, floor);
+        nextPosition = advanceStride(nextPosition, velocity, legDir, (leg.until - cursor) / 1000, player.gait, floor, sprinting);
         cursor = leg.until;
       }
       stick.legs.length = 0;
-      nextPosition = advanceStride(nextPosition, velocity, input, (now - cursor) / 1000, player.gait, floor);
+      nextPosition = advanceStride(nextPosition, velocity, input, (now - cursor) / 1000, player.gait, floor, sprinting);
     } else if (keyboardOnly && keys.size > 1) {
       // Held keys are in press order. Integrate each leg up to (not through)
       // the next press, including any time deferred by the short first step.
@@ -215,13 +237,13 @@ export function useKeyboardWalk({
       for (const pressedAt of keys.values()) {
         if (pressedAt <= cursor || pressedAt >= end) continue;
         const legDir = readWalkDirection(keys, walkInput.current, legScratch, pressedAt, yaw);
-        nextPosition = advanceStride(nextPosition, velocity, legDir, (pressedAt - cursor) / 1000, player.gait, floor);
+        nextPosition = advanceStride(nextPosition, velocity, legDir, (pressedAt - cursor) / 1000, player.gait, floor, sprinting);
         cursor = pressedAt;
       }
       const endDir = readWalkDirection(keys, walkInput.current, legScratch, end, yaw);
-      nextPosition = advanceStride(nextPosition, velocity, endDir, (end - cursor) / 1000, player.gait, floor);
+      nextPosition = advanceStride(nextPosition, velocity, endDir, (end - cursor) / 1000, player.gait, floor, sprinting);
     } else {
-      nextPosition = advanceStride(nextPosition, velocity, input, duration, player.gait, floor);
+      nextPosition = advanceStride(nextPosition, velocity, input, duration, player.gait, floor, sprinting);
     }
 
     return nextPosition;
@@ -232,6 +254,7 @@ export function useKeyboardWalk({
     pendingStride,
     skipMovement,
     velocity,
+    isSprinting,
     readInput,
     stepManualWalk,
   };

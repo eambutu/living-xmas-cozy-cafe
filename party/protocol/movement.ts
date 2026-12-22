@@ -12,6 +12,7 @@ export type MovementClientMessage =
       /** True for a walking segment (including its final position), false for a relocation. */
       walking?: boolean;
       coasting?: boolean;
+      sprinting?: boolean;
       activity?: Activity;
     }
   | { type: "set_gait"; gait: Gait };

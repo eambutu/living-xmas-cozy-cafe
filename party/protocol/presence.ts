@@ -71,6 +71,8 @@ export interface PlayerState extends Partial<HeadLook> {
   gait?: Gait;
   /** Gliding without pushing, not a break in movement continuity. */
   coasting?: boolean;
+  /** True while holding sprint during active movement. */
+  sprinting?: boolean;
   preferredActivity?: Activity;
   activity?: Activity | null;
   portionsLeft?: number;

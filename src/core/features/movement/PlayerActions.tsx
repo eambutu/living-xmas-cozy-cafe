@@ -25,7 +25,7 @@ export function hudMenuOpen() {
 }
 
 export function WalkStick() {
-  const { walkInput, autoWalk, cancelTransition } = useMovement();
+  const { walkInput, autoWalk, cancelTransition, touchSprint, toggleTouchSprint } = useMovement();
   const anchor = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
@@ -99,6 +99,19 @@ export function WalkStick() {
       ref={anchor}
       className="pointer-events-none relative col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 size-[104px] select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:block"
     >
+      <button
+        type="button"
+        aria-label="Sprint"
+        aria-pressed={touchSprint}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={toggleTouchSprint}
+        className={`${hudEnamel} ${hudPillAction} pointer-events-auto absolute -top-14 left-0 z-10 flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-1.5 px-3 text-[13px] font-semibold shadow-md aria-pressed:bg-[#e5bd79] aria-pressed:text-[#2a1912]`}
+      >
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+        </svg>
+        Sprint
+      </button>
       <div
         data-walk-zone
         className="pointer-events-auto absolute -top-10 -bottom-3 -left-4 touch-none max-sm:-right-12 sm:-right-3"

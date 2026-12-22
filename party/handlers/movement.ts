@@ -28,7 +28,7 @@ export function createMovementHandler(deps: {
     }
     if (state.timer) clearTimeout(state.timer);
     state.timer = undefined;
-    const { position, waitMs } = stride(player.position, target, state, Date.now());
+    const { position, waitMs } = stride(player.position, target, state, Date.now(), Boolean(player.sprinting));
     if (waitMs) {
       state.timer = setTimeout(() => {
         const current = ctx.players.get(player.id);
@@ -96,6 +96,9 @@ export function createMovementHandler(deps: {
         : undefined;
       if (!existing.walking) existing.walkEpoch = (existing.walkEpoch ?? 0) + 1;
       existing.coasting = existing.walking && existing.gait === "skate" && msg.coasting === true
+        ? true
+        : undefined;
+      existing.sprinting = existing.walking && msg.sprinting === true
         ? true
         : undefined;
       existing.seatId = nextSeatId;

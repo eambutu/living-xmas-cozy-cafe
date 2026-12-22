@@ -75,6 +75,7 @@ export function useLocalPlayer(
       walking: false,
       gait: "walk",
       coasting: undefined,
+      sprinting: undefined,
       walkEpoch: (current.current.walkEpoch ?? 0) + 1,
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
@@ -114,21 +115,23 @@ export function useLocalPlayer(
     send({ type: "set_gait", gait });
   }, [patchLocal, send]);
 
-  const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false, coasting?: boolean) => {
+  const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false, coasting?: boolean, sprinting?: boolean) => {
     if (!seatId) lastStanding.current = position;
     const epoch = current.current.walkEpoch ?? 0;
-    patchLocal({ position, rotationY, seatId, activity: null, walking, coasting, walkEpoch: walking ? epoch : epoch + 1 });
+    const nextSprinting = walking && sprinting ? true : undefined;
+    const sprintChanged = nextSprinting !== current.current.sprinting;
+    patchLocal({ position, rotationY, seatId, activity: null, walking, coasting, sprinting: nextSprinting, walkEpoch: walking ? epoch : epoch + 1 });
     const now = performance.now();
-    // Never throttle a seat claim, release or the final step of a walk.
-    if (seatId !== undefined || now - lastMoveSent.current >= 50) {
-      send({ type: "move", position, rotationY, seatId, walking, coasting });
+    // Never throttle a seat claim, release, sprint state transition, or the final step of a walk.
+    if (seatId !== undefined || sprintChanged || now - lastMoveSent.current >= 50) {
+      send({ type: "move", position, rotationY, seatId, walking, coasting, sprinting: nextSprinting });
       lastMoveSent.current = now;
     }
   }, [patchLocal, send]);
 
   // Controller travel and its unthrottled final step share one continuous path.
-  const walk = useCallback((position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => {
-    move(position, rotationY, seatId, true, coasting);
+  const walk = useCallback((position: Vec3, rotationY: number, seatId?: null, coasting?: boolean, sprinting?: boolean) => {
+    move(position, rotationY, seatId, true, coasting, sprinting);
   }, [move]);
 
   // Poll from the render loop so the final pose (including a return to

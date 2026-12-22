@@ -37,6 +37,8 @@ export interface OverlayBridge {
 export interface MovementContextValue {
   firstPerson: boolean;
   toggleFirstPerson: () => void;
+  touchSprint: boolean;
+  toggleTouchSprint: () => void;
   pendingHeadTurns: React.RefObject<number>;
   floor: Floor;
   walkInput: React.RefObject<{
@@ -48,7 +50,7 @@ export interface MovementContextValue {
   autoWalk: React.RefObject<AutoWalk | null>;
   followCrossingRef: React.RefObject<boolean>;
   departing: boolean;
-  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => void;
+  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean, sprinting?: boolean) => void;
   setGait: (gait: Gait) => void;
   lookAround: (yaw: number, pitch: number) => void;
   sit: (seat: Seat) => void;
@@ -95,6 +97,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
   } = usePresence();
   const { pending } = useServingsStore();
   const [firstPerson, toggleFirstPerson] = useReducer((on: boolean) => !on, false);
+  const [touchSprint, toggleTouchSprint] = useReducer((on: boolean) => !on, false);
   const pendingHeadTurns = useRef(0);
 
   const walkInput = useRef<{
@@ -254,6 +257,8 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
     () => ({
       firstPerson,
       toggleFirstPerson,
+      touchSprint,
+      toggleTouchSprint,
       pendingHeadTurns,
       floor,
       walkInput,
@@ -280,6 +285,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       firstPerson,
+      touchSprint,
       floor,
       departing,
       moveLocalPlayer,

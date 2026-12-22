@@ -60,7 +60,7 @@ export interface PresenceContextValue {
   roomReady: boolean;
   patchLocal: (patch: Partial<PlayerState>) => void;
   applyProfile: (patch: ProfilePatch) => void;
-  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => void;
+  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean, sprinting?: boolean) => void;
   setGait: (gait: Gait) => void;
   lookAround: (yaw: number, pitch: number) => void;
   sit: (seat: Seat) => void;
@@ -257,8 +257,8 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       getLocalPlayerPosition: () => localPlayer.current.position,
       flushWalkingPosition: () => {
         if (localPlayer.current.seatId === undefined) {
-          const { position, rotationY, coasting } = localPlayer.current;
-          sendSocket({ type: "move", position, rotationY, walking: true, coasting });
+          const { position, rotationY, coasting, sprinting } = localPlayer.current;
+          sendSocket({ type: "move", position, rotationY, walking: true, coasting, sprinting });
         }
       },
       onOfflineLightSwitch: (on) => {

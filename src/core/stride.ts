@@ -1,6 +1,6 @@
 import { MathUtils, type Vector2 } from "three";
 import type { Gait, PlayerState, Vec3 } from "@/sdk/types";
-import { MAX_STEP, MOVE_SPEED, walk, type Floor } from "./floor";
+import { MAX_STEP, MOVE_SPEED, SPRINT_SPEED, walk, type Floor } from "./floor";
 
 export function canSkateTrick(player: PlayerState, floor: Floor) {
   return floor.room.slug === "skating-rink" && !player.seatId && isSkating(player.gait, player.position, floor);
@@ -25,9 +25,9 @@ export function isSkating(gait: Gait | undefined, position: Vec3 | { x: number; 
 /** Integrate a single keyboard or stick deflection, retaining velocity between frames. */
 export function advanceStride(
   position: Vec3, velocity: Vector2, { x, z }: { x: number; z: number },
-  seconds: number, gait: Gait | undefined, floor: Floor,
+  seconds: number, gait: Gait | undefined, floor: Floor, sprinting = false,
 ) {
-  const speed = MOVE_SPEED / Math.max(1, Math.hypot(x, z));
+  const speed = (sprinting ? SPRINT_SPEED : MOVE_SPEED) / Math.max(1, Math.hypot(x, z));
   const moving = x !== 0 || z !== 0;
   const steps = Math.max(1, Math.ceil(seconds / MAX_STEP));
   const step = seconds / steps;

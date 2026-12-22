@@ -25,7 +25,7 @@ import { useChat } from "./features/chat/ChatProvider";
 import { MicIcon } from "./features/voice/MicIcon";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
-import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
+import { canStand, doorwayApproach, MAX_FRAME, SPRINT_SPEED } from "./floor";
 import { propPresses } from "./features/presence/useLookAround";
 import { canSkateTrick, isSkating } from "./stride";
 import { discoBeat, onDanceFloor } from "@/sdk/vinyl/disco";
@@ -85,7 +85,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const [burst, setBurst] = useState<EmoteId | null>(null);
   const song = useDiscoSong();
   const [motion] = useState<Motion>(() => ({
-    phase: 0, typing: 0, walk: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
+    phase: 0, typing: 0, walk: 0, sprint: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
@@ -212,7 +212,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     let changedStation = gap > 2;
     if (!transitioning && poseSource.walkEpoch !== undefined && poseSource.walking !== undefined) {
       changedStation = !poseSource.walking || walkEpoch.current !== poseSource.walkEpoch ||
-        gap > MOVE_SPEED * 2 * MAX_FRAME;
+        gap > SPRINT_SPEED * 2 * MAX_FRAME;
       if (!isSelf && moved && !changedStation) {
         // Like a doorway approach, a remote lerp must fit the entire straight
         // segment without sliding around a corner or clamping its destination.
@@ -272,8 +272,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     motion.headPitch = THREE.MathUtils.damp(motion.headPitch, prop ? 0 : THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
     const skating = isSkating(poseSource.gait, actor.position, floor);
     const glide = skating ? THREE.MathUtils.smoothstep(speed, 0.05, 1.6) : 0;
+    const sprinting = !!poseSource.sprinting && !seat && pose <= 0.15 && speed > 0.5;
     motion.phase += travel * Math.PI / (skating ? 2.2 : 0.96);
     motion.walk = THREE.MathUtils.damp(motion.walk, skating ? 0 : THREE.MathUtils.smoothstep(speed, 0.1, 3.5), 16, delta);
+    motion.sprint = THREE.MathUtils.damp(motion.sprint ?? 0, sprinting ? 1 : 0, 14, delta);
     motion.skate = THREE.MathUtils.damp(motion.skate, glide, 16, delta);
     motion.push = THREE.MathUtils.damp(motion.push, poseSource.coasting ? 0 : glide, 16, delta);
     motion.bank = THREE.MathUtils.damp(motion.bank, THREE.MathUtils.clamp(turn, -1, 1) * (motion.walk + motion.skate), 12, delta);
@@ -294,7 +296,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
       const age = (now - puffTimes[i]) / 0.36;
       puff.visible = age < 1;
       if (!puff.visible) continue;
-      const size = 0.04 + 0.09 * Math.sqrt(age);
+      const size = (0.04 + 0.09 * Math.sqrt(age)) * (1 + 0.35 * (motion.sprint ?? 0));
       puff.position.y = actor.position.y + 0.055 + 0.14 * age;
       puff.scale.set(size, size * 0.72, size);
       puff.material.opacity = 0.55 * (1 - age) ** 2;
