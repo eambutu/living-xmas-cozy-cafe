@@ -389,11 +389,21 @@ export function parsePull(row: unknown): Change[] {
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
+function labelStage(labels: Set<string>) {
+  if (labels.has("status:triage")) return "Intake";
+  if (labels.has("status:in-progress")) return "Building";
+  if (labels.has("status:ready") || labels.has("status:queued")) return "Queued";
+  if (labels.has("intake")) return "Intake";
+}
+
 // Only project lifecycle events onto already-screened items. Never publish
 // the event's nested issue, actor, or arbitrary label text.
 export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: unknown) {
   if (!Array.isArray(events)) return;
   const items = new Map([...issues, ...pulls].map(item => [item.number, item]));
+  const labels = new Map(issues.map(issue => [issue.number, new Set(issue.labels.map(label => label.toLowerCase()))]));
+  // GitHub sends newest first. Undo each label edit to recover triage
+  // precedence at the time of the event, not the time of this refresh.
   for (const event of events) {
     if (!record(event) || !record(event.issue) || typeof event.issue.number !== "number" ||
         typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) continue;
@@ -406,24 +416,45 @@ export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: 
       if (stage) (item.stageChanges ??= []).push({ stage, at });
       continue;
     }
-    if (event.event !== "labeled" || !record(event.label) || typeof event.label.name !== "string") continue;
+    if (!record(event.label) || typeof event.label.name !== "string") continue;
     const label = event.label.name.toLowerCase();
-    const stage = label === "intake" || label === "status:triage" ? "Intake"
-      : label === "status:ready" || label === "status:queued" ? "Queued" : label === "status:in-progress" ? "Building" : null;
-    if (stage) (item.stageChanges ??= []).push({ stage, at });
+    const active = labels.get(item.number);
+    if (!active || !["intake", "status:triage", "status:in-progress", "status:ready", "status:queued"].includes(label)) continue;
+    if (event.event === "labeled") active.add(label);
+    else if (event.event === "unlabeled") active.delete(label);
+    else continue;
+    const stage = labelStage(active);
+    if (event.event === "labeled") active.delete(label);
+    else active.add(label);
+    if (stage && stage !== labelStage(active)) (item.stageChanges ??= []).push({ stage, at });
   }
 }
 
-// Keep previous heads and merged PRs in the same bounded workflow window.
-// Only an explicit PR association proves ownership across head changes.
-export function addCheckHistory(item: Change, row: unknown, runs: unknown) {
+// Across heads, only an explicit PR association proves ownership. For fork
+// runs without one, require a unique source branch, exact head and lifetime.
+function matchesPull(row: Record<string, unknown>, rows: unknown[]) {
+  const { sha, repo, ref } = record(row.head) ? row.head : {};
+  const unique = typeof sha === "string" && sha && record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
+    !rows.some(other => record(other) && other.number !== row.number &&
+      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
+      other.head.ref === ref && other.head.sha === sha);
+  return (run: Record<string, unknown>) => {
+    if (!Array.isArray(run.pull_requests)) return false;
+    if (run.pull_requests.length) return run.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
+    return unique && run.head_sha === sha && record(repo) && record(run.head_repository) && run.head_repository.id === repo.id &&
+      run.head_branch === ref && typeof run.created_at === "string" && typeof row.created_at === "string" &&
+      Date.parse(run.created_at) >= Date.parse(row.created_at);
+  };
+}
+
+export function addCheckHistory(item: Change, row: unknown, runs: unknown, rows: unknown[] = []) {
   if (!record(row) || !record(row.head) || !record(runs) || !Array.isArray(runs.workflow_runs)) return;
+  const matches = matchesPull(row, rows);
   const opened = item.createdAt ? Date.parse(item.createdAt) : -Infinity;
   const until = Math.min(Date.now(), item.mergedAt ? Date.parse(item.mergedAt) : Infinity);
   let nextStart = Infinity;
   for (const run of runs.workflow_runs) {
-    if (!record(run) || typeof run.created_at !== "string" || !Array.isArray(run.pull_requests) ||
-        !run.pull_requests.some((pr: unknown) => record(pr) && pr.number === item.number)) continue;
+    if (!record(run) || typeof run.created_at !== "string" || !matches(run)) continue;
     const start = Date.parse(run.created_at);
     if (!Number.isFinite(start) || start < opened || start > until) continue;
     const changes = item.stageChanges ??= [];
@@ -433,10 +464,10 @@ export function addCheckHistory(item: Change, row: unknown, runs: unknown) {
     if (run.status === "completed" && end >= start && end <= until && end < nextStart) {
       const at = new Date(end).toISOString();
       if (run.conclusion === "failure" || run.conclusion === "timed_out") changes.push({ stage: "Needs Fix", at });
-      if (run.conclusion === "success") {
-        const ready = nextStart === Infinity && run.head_sha === row.head.sha && item.checks === "passed";
-        changes.push({ stage: ready ? "Ready / In Review" : "Checks passed", at });
-      }
+      if (run.conclusion === "cancelled") changes.push({ stage: "Checks canceled", at });
+      // Neither historical mergeability nor readiness is in the workflow response.
+      if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length)
+        changes.push({ stage: "Checks passed", at });
     }
     nextStart = start;
   }
@@ -448,24 +479,13 @@ export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: u
   if (!record(row) || !record(row.head) || typeof row.head.sha !== "string" || !row.head.sha) {
     return { checks: "unknown" };
   }
-  const { sha, repo, ref } = row.head;
+  const { sha } = row.head;
   const current = record(detail) && detail.number === row.number && record(detail.head) && detail.head.sha === sha;
   if (record(detail) && !current) return { checks: "unknown" };
   const conflicts = current && detail.mergeable === false;
-  // As in factory health, an unassociated fork run needs a unique matching
-  // source branch and must have started during this PR's lifetime.
-  const unique = record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
-    !rows.some(other => record(other) && other.number !== row.number &&
-      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
-      other.head.ref === ref && other.head.sha === sha);
   if (!record(runs) || !Array.isArray(runs.workflow_runs)) return { conflicts, checks: "unknown" };
-  const run: unknown = runs.workflow_runs.find((r: unknown) => {
-    if (!record(r) || r.head_sha !== sha || !Array.isArray(r.pull_requests)) return false;
-    if (r.pull_requests.length) return r.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
-    return unique && record(repo) && record(r.head_repository) && r.head_repository.id === repo.id &&
-      r.head_branch === ref && typeof r.created_at === "string" && typeof row.created_at === "string" &&
-      Date.parse(r.created_at) >= Date.parse(row.created_at);
-  });
+  const matches = matchesPull(row, rows);
+  const run: unknown = runs.workflow_runs.find((r: unknown) => record(r) && r.head_sha === sha && matches(r));
   if (!record(run)) return { conflicts, checks: "not-found" };
   const age = typeof run.updated_at === "string" ? Date.now() - Date.parse(run.updated_at) : NaN;
   if (!Number.isFinite(age) || age < 0) return { conflicts, checks: "unknown" };

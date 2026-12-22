@@ -24,7 +24,7 @@ export interface Change {
   mergedAt?: string;
   closedAt?: string;
   stageChanges?: {
-    stage: "Intake" | "Queued" | "Building" | "Open PR" | "Checks pending" | "Needs Fix" | "Ready / In Review" | "Checks passed";
+    stage: "Intake" | "Queued" | "Building" | "Open PR" | "Checks pending" | "Needs Fix" | "Checks canceled" | "Checks passed";
     at: string;
   }[];
   author: string;

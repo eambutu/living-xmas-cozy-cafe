@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
-import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
+import { addCheckHistory, addStageChanges, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
@@ -101,6 +101,39 @@ test("only fresh CI Guardrails on the current PR head can signal readiness", () 
   expect(pullChecks(row, null, { ...row, mergeable: false }).conflicts).toBe(true);
   expect(pullChecks(row, { workflow_runs: [run] }, null).checks).toBe("merge-unconfirmed");
   expect(pullChecks(row, { workflow_runs: [run] }, { ...row, head: { sha: "new" } }).checks).toBe("unknown");
+});
+
+test("TV matches unique fork runs and reports cancellations without inferring mergeability", () => {
+  const start = "2026-01-01T01:00:00.000Z";
+  const end = "2026-01-01T02:00:00.000Z";
+  const row = { number: 167, state: "open", title: "Lamp", labels: ["area:rooms"], created_at: start,
+    updated_at: end, head: { sha: "sha", repo: { id: 12 }, ref: "room" } };
+  const run = { pull_requests: [], head_repository: { id: 12 }, head_branch: "room", head_sha: "sha",
+    created_at: start, updated_at: end, status: "completed", conclusion: "failure" };
+  function history(change: object, others: unknown[] = []) {
+    const [item] = parsePull(row);
+    addCheckHistory(item, row, { workflow_runs: [{ ...run, ...change }] }, others);
+    return item.stageChanges ?? [];
+  }
+  const pending = { stage: "Checks pending", at: start };
+  expect(history({})).toEqual([pending, { stage: "Needs Fix", at: end }]);
+  expect(history({ conclusion: "cancelled" })).toEqual([pending, { stage: "Checks canceled", at: end }]);
+  expect(history({ conclusion: "success" })).not.toContainEqual({ stage: "Checks passed", at: end });
+  expect(history({ head_sha: "different" })).toEqual([]);
+  expect(history({}, [{ ...row, number: 168 }])).toEqual([]);
+});
+
+test("roadmap sync cannot announce Building until triage clears", () => {
+  const row = { number: 52, title: "Lantern", state: "open", updated_at: "2026-01-01T01:00:00Z" };
+  const progress = { issue: { number: 52 }, event: "labeled", created_at: row.updated_at, label: { name: "status:in-progress" } };
+  const clear = { ...progress, event: "unlabeled", created_at: "2026-01-01T02:00:00.000Z", label: { name: "status:triage" } };
+  const labels = ["roadmap", "status:in-progress"];
+  const triage = parseIssue({ ...row, labels: [...labels, "status:triage"] });
+  addStageChanges(triage, [], [progress]);
+  expect(triage[0].stageChanges).toBeUndefined();
+  const building = parseIssue({ ...row, labels });
+  addStageChanges(building, [], [clear, progress]);
+  expect(building[0].stageChanges).toEqual([{ stage: "Building", at: clear.created_at }]);
 });
 
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {

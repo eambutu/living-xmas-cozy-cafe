@@ -1,48 +1,42 @@
 import type { Change, RoadmapItem } from "@sdk";
-import { factory, stages, type Feed, type Stage } from "./factory";
+import { factory, type Feed } from "./factory";
 
-// Creation alone doesn't say whether the PR was a draft. A historical green
-// run alone doesn't establish mergeability either.
-export type ActivityStage = Stage | "PR opened" | "Checks passed";
-const order: ActivityStage[] = ["PR opened", ...stages.slice(0, -2), "Checks passed", "Shipped", "Declined"];
-type Activity = { item: Change | RoadmapItem; stage: ActivityStage; at: number; pull?: Change };
+const order = [
+  "Intake", "Queued", "Building", "PR opened", "Open PR", "Checks pending",
+  "Needs Fix", "Checks canceled", "Checks passed", "Shipped", "Declined",
+] as const;
+export type ActivityStage = typeof order[number];
+type Activity = { item: Change | RoadmapItem; stage: ActivityStage; at: number };
 
-// A ticket can occupy several rows. A comment, edit or re-fetch must never
-// promote it, so only use timestamps for known lifecycle events.
+// The board groups linked work using today's PR body. Timeline events belong
+// to their original issue or PR, so editing a link can't move or erase them.
 export function wallActivity(feed: Feed) {
-  const { lanes, linkedPulls, dependencies } = factory(feed);
+  const { lanes, dependencies } = factory(feed);
   const changes: Activity[] = [];
-  for (const current of stages) {
-    for (const item of lanes[current]) {
-      const timeline: Activity[] = [];
-      const created = Date.parse(item.createdAt ?? "");
-      const closed = Date.parse(item.closedAt ?? item.mergedAt ?? "");
-      function add(stage: ActivityStage, time?: string, pull?: Change) {
-        if (!time) return;
-        const at = Date.parse(time);
-        if (!Number.isFinite(at) || at > closed || at < created) return;
-        timeline.push({ item, stage, at, pull });
-      }
-      const issue = "area" in item;
-      if (issue) {
-        if (feed.sampleIssues) continue;
-        for (const change of item.stageChanges ?? []) add(change.stage, change.at);
-      } else if (feed.samplePulls && !feed.sampleIssues) continue;
+  const issues = feed.sampleIssues ? [] : feed.issues;
+  const pulls = feed.samplePulls && !feed.sampleIssues ? [] : feed.pulls;
+  for (const item of [...issues, ...pulls]) {
+    const timeline: Activity[] = [];
+    const created = Date.parse(item.createdAt ?? "");
+    const closed = Date.parse(item.closedAt ?? item.mergedAt ?? "");
+    function add(stage: ActivityStage, time?: string) {
+      if (!time) return;
+      const at = Date.parse(time);
+      if (!Number.isFinite(at) || at > closed || at < created) return;
+      timeline.push({ item, stage, at });
+    }
 
-      const pulls = issue ? linkedPulls.get(item.number) ?? [] : [item];
-      for (const pr of pulls) {
-        if (current === "Intake") continue;
-        add("PR opened", pr.createdAt, pr);
-        for (const change of pr.stageChanges ?? []) add(change.stage, change.at, pr);
-        // A linked merge may only be partial. The issue owns the closure.
-        if (!issue) add("Shipped", pr.mergedAt);
-      }
-      if (issue && item.state === "closed") add(current, item.closedAt);
+    for (const change of item.stageChanges ?? []) add(change.stage, change.at);
+    if ("status" in item) {
+      if (item.state === "closed") add(item.status === "Declined" ? "Declined" : "Shipped", item.closedAt);
+    } else {
+      add("PR opened", item.createdAt);
+      add("Shipped", item.mergedAt);
+    }
 
-      timeline.sort((a, b) => a.at - b.at || order.indexOf(a.stage) - order.indexOf(b.stage));
-      for (const [index, event] of timeline.entries()) {
-        if (timeline[index - 1]?.stage !== event.stage) changes.push(event);
-      }
+    timeline.sort((a, b) => a.at - b.at || order.indexOf(a.stage) - order.indexOf(b.stage));
+    for (const [index, event] of timeline.entries()) {
+      if (timeline[index - 1]?.stage !== event.stage) changes.push(event);
     }
   }
   changes.sort((a, b) => b.at - a.at || b.item.number - a.item.number || order.indexOf(b.stage) - order.indexOf(a.stage));

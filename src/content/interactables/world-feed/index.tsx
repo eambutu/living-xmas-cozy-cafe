@@ -459,8 +459,8 @@ const radius = 9;
 const arc = 0.96;
 const width = 1728;
 const height = 600;
-const stageColors: Record<ActivityStage, string> = {
-  "PR opened": "#c6b2ff", "Checks passed": "#d4baff",
+const stageColors: Record<Stage | ActivityStage, string> = {
+  "PR opened": "#c6b2ff", "Checks passed": "#d4baff", "Checks canceled": "#ffda83",
   Intake: "#85e7f8", Blocked: "#ffb398", Queued: "#ffda83", Building: "#88caff", "Open PR": "#c6b2ff",
   "Checks pending": "#a6dfff", "Needs Fix": "#ff9e98", "Ready / In Review": "#d4baff", Shipped: "#74f4ca", Declined: "#e5cbd6",
 };
@@ -506,7 +506,7 @@ function display(feed: Feed) {
       c.font = "bold 44px sans-serif";
       c.fillText("Waiting for the next stage change", 54, 320);
     }
-    rows.forEach(({ item, stage, at, pull }, i) => {
+    rows.forEach(({ item, stage, at }, i) => {
       const y = 146 + i * 110;
       const color = stageColors[stage];
       c.fillStyle = "#90c2ff44";
@@ -533,7 +533,7 @@ function display(feed: Feed) {
       c.font = "30px monospace";
       c.fillStyle = "#aedaf3";
       const detail = "area" in item
-        ? "Issue #" + item.number + (pull ? " · PR #" + pull.number : "") + " · " + item.area
+        ? "Issue #" + item.number + " · " + item.area
           + (item.requester ? " · Requested by: " + item.requester : "")
           + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
         : "PR #" + item.number + " · @" + item.author;

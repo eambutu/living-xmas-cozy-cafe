@@ -107,23 +107,28 @@ function activityFeed(): WorldFeed {
   ].flatMap(parseIssue);
   issues[2].stageChanges = [{ stage: "Building", at: at(45) }, { stage: "Queued", at: at(33) }];
   issues[3].stageChanges = [{ stage: "Queued", at: at(52) }, { stage: "Queued", at: at(55) }];
-  const [pull] = parsePull({ ...row, number: 47, title: "Add seats", body: "Closes #43", created_at: at(40) });
+  const [pull] = parsePull({ ...row, number: 47, title: "Add window seats to the reading nook", body: "Closes #43", created_at: at(40) });
   return { sampleIssues: false, samplePulls: false, issues, pulls: [
     { ...pull, checks: "passed", stageChanges: [
-      { stage: "Checks pending", at: at(42) }, { stage: "Ready / In Review", at: at(50) },
+      { stage: "Checks pending", at: at(42) }, { stage: "Checks passed", at: at(50) },
     ] },
   ] };
 }
 
-test("TV keeps four actual stage changes, not edits, duplicate labels or linked PR cards", () => {
+test("TV keeps four stage changes without promoting edits or reassigning PR history", () => {
   const feed = activityFeed();
   const events = () => wallActivity(feed).rows.map(row => [row.item.number, row.stage]);
-  expect(events()).toEqual([[45, "Queued"], [43, "Ready / In Review"], [42, "Shipped"], [44, "Building"]]);
+  expect(events()).toEqual([[45, "Queued"], [47, "Checks passed"], [42, "Shipped"], [44, "Building"]]);
   feed.issues[4].updatedAt = "2026-12-21T00:00:00Z";
   feed.issues = [feed.issues[1], feed.issues[4]];
-  expect(events()).toEqual([[43, "Ready / In Review"], [43, "Checks pending"], [43, "PR opened"]]);
-  feed.issues[0] = { ...feed.issues[0], state: "closed", status: "Shipped", closedAt: "2026-12-20T18:38:00Z" };
-  expect(events()).toEqual([[43, "Shipped"]]);
+  const history = [[47, "Checks passed"], [47, "Checks pending"], [47, "PR opened"]];
+  expect(events()).toEqual(history);
+  feed.issues[1].createdAt = "2026-12-20T18:55:00Z";
+  feed.pulls[0].linkedIssues = [46];
+  expect(events()).toEqual(history);
+  feed.issues[0] = { ...feed.issues[0], state: "closed", status: "Shipped", closedAt: "2026-12-20T18:38:00Z",
+    stageChanges: [{ stage: "Queued", at: "2026-12-20T18:39:00Z" }] };
+  expect(events()).toEqual([...history, [43, "Shipped"]]);
   feed.issues.shift();
   feed.pulls = [];
   expect(events()).toEqual([]);
@@ -172,7 +177,7 @@ test("TV retains draft and workflow transitions through a new head and merge", (
   ] };
   pulls[0].checks = "passed";
   addCheckHistory(pulls[0], row, runs);
-  expect(events()).toEqual([["Ready / In Review", Date.parse(at(16))], ["Checks pending", Date.parse(at(15))],
+  expect(events()).toEqual([["Checks passed", Date.parse(at(16))], ["Checks pending", Date.parse(at(15))],
     ["Needs Fix", Date.parse(at(14))], ["Checks pending", Date.parse(at(12))]]);
   pulls[0] = parsePull({ ...row, state: "closed", merged_at: at(17) })[0];
   addCheckHistory(pulls[0], row, runs);
@@ -199,7 +204,8 @@ test("the curved TV paints four stage changes and all counts instead of mode tab
   });
   await expect.poll(screen).toContain("Issue #45");
   const lines = (await screen()).split("\n");
-  expect(lines.filter(line => line.startsWith("→"))).toEqual(["→ Queued", "→ Ready / In Review", "→ Shipped", "→ Building"]);
+  expect(lines.filter(line => line.startsWith("→"))).toEqual(["→ Queued", "→ Checks passed", "→ Shipped", "→ Building"]);
+  expect(lines).toContain("PR #47 · @ghost");
   expect(lines.slice(2, 12)).toEqual(["0 Intake", "0 Blocked", "2 Queued", "1 Building", "0 Open PR",
     "0 Pending", "0 Needs Fix", "1 In Review", "1 Shipped", "0 Declined"]);
   expect(lines).not.toContain("All issues");

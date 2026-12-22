@@ -234,7 +234,7 @@ async function pullWindow(token: string | null) {
       if (alert) item.regressionAlert = alert;
     }));
     const runs = await runsPromise;
-    for (const { item, row } of parsed) addCheckHistory(item, row, runs);
+    for (const { item, row } of parsed) addCheckHistory(item, row, runs, rows);
     recentCi = parseRecentCi(runs);
   }
   return {
