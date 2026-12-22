@@ -272,6 +272,8 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   // The controller sends undefined during a walk and null on its final step.
   const settled = useSettled(selfPlayer.seatId === undefined);
   const [hover, setHover] = useState<{ id: string; hintOnly: boolean } | null>(null);
+  const hoverRef = useRef(hover);
+  hoverRef.current = hover;
   const hoverButton = useRef<string | null>(null);
   const timer = useRef<number>(undefined);
   const paused = !selfPlayer.name || !!(activeInteractableSlug || activePortalPrompt);
@@ -291,6 +293,25 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   const lastView = useMemo(() => new Matrix4(), []);
   const lastProjection = useMemo(() => new Matrix4(), []);
   const cameraMovingRef = useRef(false);
+  const replaying = useRef(false);
+  const replayHit = useRef(false);
+  const lastPointer = useRef<PointerEvent | null>(null);
+  useEffect(() => {
+    const track = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") lastPointer.current = e;
+    };
+    const clear = () => { lastPointer.current = null; };
+    window.addEventListener("pointermove", track, { passive: true, capture: true });
+    window.addEventListener("pointerenter", track, { passive: true, capture: true });
+    document.documentElement.addEventListener("pointerleave", clear);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerenter", track, true);
+      document.documentElement.removeEventListener("pointerleave", clear);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
   const [cameraMoving, setCameraMoving] = useState(false);
   useFrame(({ camera, events }) => {
     if (paused) return;
@@ -304,18 +325,40 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
-    if (canvas.matches(":hover")) {
-      if (hoverButton.current) {
-        const id = hoverButton.current;
-        hoverButton.current = null;
-        leave(id);
+    const pointer = lastPointer.current;
+    const underPointer = pointer ? document.elementFromPoint(pointer.clientX, pointer.clientY) : null;
+    const overHoverButton = !!(
+      hoverButton.current &&
+      underPointer?.closest?.("[data-target]")?.getAttribute("data-target") === hoverButton.current
+    );
+    if (overHoverButton) return;
+    if (hoverButton.current) {
+      const id = hoverButton.current;
+      hoverButton.current = null;
+      leave(id);
+    }
+    const overCanvas = pointer ? underPointer === canvas : canvas.matches(":hover");
+    if (overCanvas) {
+      replaying.current = true;
+      replayHit.current = false;
+      try {
+        if (pointer && movePointer) movePointer(pointer);
+        else events.update?.();
+      } finally {
+        replaying.current = false;
       }
-      events.update?.();
+      if (hoverRef.current && !replayHit.current && timer.current === undefined) {
+        leave(hoverRef.current.id);
+      }
+    } else if (hoverRef.current && timer.current === undefined) {
+      leave(hoverRef.current.id);
     }
   });
 
   function promote(id: string, hintOnly = false, fromButton = false) {
     window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (replaying.current) replayHit.current = true;
     hoverButton.current = fromButton ? id : null;
     setHover(prev => prev?.id === id && prev.hintOnly === hintOnly ? prev : { id, hintOnly });
   }
@@ -323,7 +366,10 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     if (hoverButton.current === id) hoverButton.current = null;
     // Bridge the gap between a mesh and its projected DOM button.
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setHover((prev) => prev?.id === id ? null : prev), 220);
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      setHover((prev) => prev?.id === id ? null : prev);
+    }, 220);
   }
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -376,7 +422,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
         rotation={[0, rotation, 0]}
         onPointerDown={(e) => propPresses.add(e.nativeEvent)}
         onPointerMove={(e) => {
-          if (paused || e.nativeEvent.target !== canvas) return;
+          if (paused || (e.nativeEvent.target !== canvas && !replaying.current)) return;
           // Fiber also replays wheel events, which have no pointerType.
           if (e.pointerType !== "mouse" && !(e.nativeEvent instanceof WheelEvent)) return;
           e.stopPropagation();
@@ -414,7 +460,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
               aria-keyshortcuts={shortcut}
               aria-hidden={quiet || undefined}
               tabIndex={quiet ? -1 : undefined}
-              onPointerEnter={(e) => { if (e.pointerType === "mouse") promote(id, false, true); }}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse" && !cameraMovingRef.current) promote(id, false, true); }}
               onPointerLeave={() => leave(id)}
               onPointerMove={(e) => e.stopPropagation()}
               onClick={(e) => {

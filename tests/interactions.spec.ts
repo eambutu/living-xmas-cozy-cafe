@@ -319,16 +319,31 @@ test("walking moves the guestbook away from and back under a stationary pointer"
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
   await page.mouse.wheel(0, 80);
   await page.keyboard.down("w");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 7.5);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z < 7.8);
   await page.keyboard.up("w");
   await expect(book).toHaveCount(0);
   await expect.poll(() => haloOpacity(page, "guestbook")).toBe(0);
   await expect(world.locator("canvas")).not.toHaveCSS("cursor", "pointer");
   await page.keyboard.down("s");
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 8.65);
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 8.3);
   await page.keyboard.up("s");
-  // Wait for coasting to finish; if slow frames overshot into E range, step back into Q range.
-  await stepAxisIntoRange(page, "z", 8.65, 9.25, { negative: "w", positive: "s" });
+  // Wait for coasting to finish; step back into the Q hover band if slow frames stopped short or overshot.
+  await stepAxisIntoRange(page, "z", 8.8, 9.25, { negative: "w", positive: "s" });
+  await stepAxisIntoRange(page, "x", -7.25, -6.98, { negative: "a", positive: "d" });
+  for (let i = 0; i < 6; i++) {
+    if (await book.count() > 0 && await book.getAttribute("aria-keyshortcuts") === "Q") break;
+    const z = await waitAxisSettled(page, "z");
+    if (z >= 9.2) break;
+    await page.keyboard.down("s");
+    await page.evaluate(async (start) => {
+      const read = () => window.cafeScene.getObjectByName("local-player")!.position.z;
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+        if (Math.abs(read() - start) > 0.01) break;
+      }
+    }, z);
+    await page.keyboard.up("s");
+  }
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
 });
 
