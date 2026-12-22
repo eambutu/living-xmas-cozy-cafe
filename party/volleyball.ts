@@ -12,7 +12,8 @@ export const COURT_HALF_Z = 3.2;
 export const COURT_LINE_HALF = 0.06;
 export const BALL_RADIUS = 0.24;
 export const GRAVITY = 8.4;
-export const BUMP_REACH = 2.6;
+export const BUMP_REACH = 3.2;
+export const BUMP_HIT_REACH = 2.6;
 export const BUMP_MAX_HEIGHT = 2.85;
 export const BUMP_SWEET_MIN_HEIGHT = 0.65;
 export const BUMP_SWEET_MAX_HEIGHT = 2.0;
@@ -191,7 +192,7 @@ export function serveFlight(
   };
 }
 
-export function canBumpBall(ballPos: Vec3, player: Vec3, maxReach = BUMP_REACH): boolean {
+export function canBumpBall(ballPos: Vec3, player: Vec3, maxReach = BUMP_HIT_REACH): boolean {
   return Math.hypot(player[0] - ballPos[0], player[2] - ballPos[2]) <= maxReach &&
     ballPos[1] <= BUMP_MAX_HEIGHT;
 }

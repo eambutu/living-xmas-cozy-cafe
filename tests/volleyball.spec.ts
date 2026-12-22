@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
-  BUMP_MAX_HEIGHT, BUMP_REACH, bumpFlight, bumpPassQuality, canBumpBall, contact, courtAction, finishPlay,
+  BUMP_HIT_REACH, BUMP_MAX_HEIGHT, bumpFlight, bumpPassQuality, canBumpBall, contact, courtAction, finishPlay,
   flightDurationFor, isLineCall, isNetTapeGraze, JUMP_SERVE_TOSS_PEAK, leaveCourt, MAX_SIDE_TOUCHES, netImpact,
   nextServerId, plushieShot, plushieTurn, returnAnchor, SERVE_TOSS_PEAK, serveFlight, serverId, serveTossHeight,
   type BeachMatch, type Side,
@@ -41,7 +41,7 @@ test("bumps require horizontal and vertical range, block window is tight, and bu
   // Horizontal and vertical bump reach checks.
   const player: [number, number, number] = [-2, 0, 0];
   expect(canBumpBall([-2, 1.2, 0], player)).toBe(true);
-  expect(canBumpBall([-2 - BUMP_REACH - 0.1, 1.2, 0], player)).toBe(false);
+  expect(canBumpBall([-2 - BUMP_HIT_REACH - 0.1, 1.2, 0], player)).toBe(false);
   expect(canBumpBall([-2, BUMP_MAX_HEIGHT + 0.1, 0], player)).toBe(false);
 
   // Free-play launchBall rejects out-of-range and too-high bumps.
@@ -49,7 +49,7 @@ test("bumps require horizontal and vertical range, block window is tight, and bu
     target: [4, 0], dive: false, bot: false,
   })!;
   const incomingWest = { ...incoming, lastSide: "west" as const, launchedAt: 1000, flightDuration: 1.5, velocity: [0, 6.2, 0] as [number, number, number] };
-  expect(launchBall("bump", incomingWest, new Vector3(-2 - BUMP_REACH - 0.2, 1.1, 0), player, false, 2000, 1000, {
+  expect(launchBall("bump", incomingWest, new Vector3(-2 - BUMP_HIT_REACH - 0.2, 1.1, 0), player, false, 2000, 1000, {
     target: [-0.5, 0], dive: false, bot: false,
   })).toBeNull();
   expect(launchBall("bump", incomingWest, new Vector3(-2, BUMP_MAX_HEIGHT + 0.2, 0), player, false, 2000, 1000, {

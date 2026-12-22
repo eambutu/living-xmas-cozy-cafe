@@ -1,6 +1,6 @@
-import { BUMP_REACH, MAX_SIDE_TOUCHES, type BeachMatch, type PlayerState, type VolleyBall } from "@sdk";
+import { BUMP_HIT_REACH, BUMP_REACH, MAX_SIDE_TOUCHES, type BeachMatch, type PlayerState, type VolleyBall } from "@sdk";
 
-export { BUMP_REACH };
+export { BUMP_HIT_REACH, BUMP_REACH };
 export const NET_X = 1;
 const DIVE_REACH = 4.35;
 const DIVE_COOLDOWN_MS = 3000;
@@ -146,7 +146,7 @@ export function canDive(
   descending: boolean,
   sinceDiveMs: number,
 ) {
-  return distance > BUMP_REACH && distance <= DIVE_REACH &&
+  return distance > BUMP_HIT_REACH && distance <= DIVE_REACH &&
     height <= 1.35 && descending && sinceDiveMs >= DIVE_COOLDOWN_MS;
 }
 

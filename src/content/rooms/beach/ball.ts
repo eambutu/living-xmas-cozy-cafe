@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import {
   applyBumpTiming, BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,
-  BUMP_REACH, bumpPassQuality, canBumpBall,
+  BUMP_HIT_REACH, BUMP_REACH, bumpPassQuality, canBumpBall,
   GRAVITY, MAX_SIDE_TOUCHES, NET_BOTTOM, NET_POLE_Z, NET_TOP, NET_X, SPIKE_NET_DIST, SPIKE_REACH,
   SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
   beachMoveStart, blockFlight, canSpikeBall, netImpact, type BumpQuality, type Vec3, type VolleyBall, type VolleyHit,
@@ -107,7 +107,7 @@ export function launchBall(
   const elapsed = ball.launchedAt > 0 ? Math.max(0, (now - ball.launchedAt) / 1000) : Infinity;
   const inRally = !hasHitGround(ball, elapsed);
   const inReach = hit === "bump"
-    ? canBumpBall([cur.x, cur.y, cur.z], player, inRally ? BUMP_REACH : 3.0)
+    ? canBumpBall([cur.x, cur.y, cur.z], player, inRally ? BUMP_HIT_REACH : BUMP_REACH)
     : Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
   if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
 

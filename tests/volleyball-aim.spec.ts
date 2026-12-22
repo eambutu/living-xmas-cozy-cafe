@@ -2,7 +2,7 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { bumpFlight, contact } from "../party/volleyball";
 import {
-  aimTarget, BUMP_REACH, bumpDuration, canDive, contactHeight, NET_X, sameSideBumpTarget, shouldBumpSameSide,
+  aimTarget, BUMP_HIT_REACH, bumpDuration, canDive, contactHeight, NET_X, sameSideBumpTarget, shouldBumpSameSide,
 } from "../src/content/rooms/beach/aim";
 import type { VolleyballState } from "../src/content/rooms/beach/Volleyball";
 import { observeWorld, pauseBeforeWalking } from "./world";
@@ -77,7 +77,7 @@ test("same-side bumps stay near the net on the hitter's side and respect serve, 
 });
 
 test("dives only rescue low falling shots just beyond reach, once per cooldown", () => {
-  expect(canDive(BUMP_REACH, 1, true, 3000)).toBe(false);
+  expect(canDive(BUMP_HIT_REACH, 1, true, 3000)).toBe(false);
   expect(canDive(4.36, 1, true, 3000)).toBe(false);
   expect(canDive(4, 1.4, true, 3000)).toBe(false);
   expect(canDive(4, 1, false, 3000)).toBe(false);
