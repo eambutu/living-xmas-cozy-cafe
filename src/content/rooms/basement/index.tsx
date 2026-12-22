@@ -7,7 +7,6 @@ import { defineRoom, paint, Scenery, usePainting, useRoomLighting, type Model } 
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
 import { DiscoBall } from "./DiscoBall";
-import { pods } from "./Pods";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
 import { lineZ, origin } from "../../interactables/factory-floor/mail";
@@ -148,10 +147,8 @@ export default defineRoom({
   colliders: [
     { x: -6.88, z: 0.06, width: 1.13, depth: 0.68, rotationY: 1.02 },
     ...racks,
-    ...pods.map(({ x, z }) => ({ x, z, radius: 0.69 })),
     ...[-5.29, 5.29].map(x => ({ x, z: 2.69, radius: 0.65 })),
   ],
-  seats: pods,
   portals: [{
     id: "upstairs",
     label: "Upstairs Stairwell",

@@ -40,7 +40,7 @@ async function observeZoom(page: Page) {
   });
 }
 
-for (const [slug, id] of [["tavern", "east-right"], ["arcade", "bistro-1"], ["basement", "cloud-pod-0"]]) {
+for (const [slug, id] of [["tavern", "east-right"], ["arcade", "bistro-1"], ["beach", "coral-lounger"]]) {
   test(`${slug} wheel zoom stays on the seated target at both limits`, async ({ page }) => {
     await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
     await visit(page, id, slug);
@@ -59,7 +59,7 @@ for (const [slug, id] of [["tavern", "east-right"], ["arcade", "bistro-1"], ["ba
       const center = await project(page, target);
       expect(center.x).toBeCloseTo(480);
       expect(center.y).toBeCloseTo(270);
-      // No dolly through a wall, pendant or seat, including oblique desks.
+      // No dolly through a wall, pendant or seat.
       const current = await page.evaluate(() => window.cafeCamera.position.toArray());
       current.forEach((value, i) => expect(value).toBeCloseTo(eye[i], 5));
       expect(current[0]).toBeGreaterThanOrEqual(room.bounds.minX);

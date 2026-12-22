@@ -9,7 +9,7 @@ import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
-import { buildFloor, canStand, doorwayArrival, seatRoute, stationRoute, toWorld, walk } from "../src/core/floor";
+import { buildFloor, canStand, doorwayArrival, stationRoute, toWorld, walk } from "../src/core/floor";
 import { sortMail, transfers } from "../src/content/interactables/factory-floor/mail";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -542,7 +542,7 @@ test("Idea Drop replaces the launchpad and leaves the old postbox site walkable"
   expect(canStand([-2.94, 0, 4.51], floor)).toBe(true);
 });
 
-test("the stairwell, spawn and cloud pod approach are clear of solid equipment", () => {
+test("the stairwell, spawn and Idea Drop approach are clear of solid equipment", () => {
   const room = ALL_ROOMS.find(room => room.slug === "basement")!;
   const floor = buildFloor(room, ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug));
   const mat = doorwayArrival(room, "tavern", floor)!;
@@ -550,12 +550,11 @@ test("the stairwell, spawn and cloud pod approach are clear of solid equipment",
   expect(canStand(room.spawnPosition, floor)).toBe(true);
   expect(walk([0, 0, 3], 0, -5, floor)[2]).toBeCloseTo(1.75);
   for (const obstacle of floor.obstacles) expect(canStand([obstacle.x, 0, obstacle.z], floor)).toBe(false);
-  expect(floor.seats).toHaveLength(1);
-  for (const seat of floor.seats) {
-    expect(seat.lookTarget).toBeDefined();
-    expect(seatRoute(mat.position, seat, floor)).not.toBeNull();
-    expect(seatRoute(room.spawnPosition, seat, floor)).not.toBeNull();
-  }
+  expect(floor.seats.some(seat => seat.id.startsWith("cloud-pod"))).toBe(false);
+  const approach: [number, number, number] = [-3.86, 0, 0.76];
+  expect(canStand(approach, floor)).toBe(true);
+  expect(stationRoute(mat.position, approach, floor)).not.toBeNull();
+  expect(stationRoute(room.spawnPosition, approach, floor)).not.toBeNull();
 });
 
 async function visit(page: Page, roomSlug = "basement", position?: number[]) {
@@ -621,7 +620,7 @@ test("E takes the basement hatch to the upstairs mat and back", async ({ page })
   }
 });
 
-test("wall, holo inspection and a pod respond to clicks", async ({ page }) => {
+test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -666,8 +665,8 @@ test("wall, holo inspection and a pod respond to clicks", async ({ page }) => {
     await click(0, 0.75, 0);
     await page.waitForFunction(mode => !!window.cafeScene.getObjectByName("hologram:" + mode), mode);
   }
-  await click(-3.86, 1.1, 0.85);
-  await expect(page.getByRole("button", { name: /Stand/ })).toBeVisible({ timeout: 20_000 });
+  await click(-4.43, 1.83, -0.66);
+  await expect(page.getByRole("dialog", { name: "Prompt a Change" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
