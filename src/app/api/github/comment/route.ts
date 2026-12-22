@@ -26,20 +26,23 @@ function withCookie(response: Response, cookie?: string) {
 
 async function readCommentPayload(
   request: Request,
-): Promise<{ number: number; body: string } | null> {
+): Promise<{ number: number; body: string; headSha?: string } | null> {
   const bytes = await readBounded(request, 6 * MAX_COMMENT_LENGTH + 256);
   if (!bytes) return null;
   try {
     const parsed = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as {
       number?: unknown;
       body?: unknown;
+      headSha?: unknown;
     };
     const number = parsed?.number;
     if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
     const screened = screenCommentText(parsed?.body, MIN_COMMENT_LENGTH, MAX_COMMENT_LENGTH);
     if (!screened.ok) return null;
     if (mergeCommand.test(screened.text)) return null;
-    return { number, body: screened.text };
+    const headSha = parsed.headSha;
+    if (headSha !== undefined && (typeof headSha !== "string" || !/^[a-f0-9]{7,40}$/i.test(headSha))) return null;
+    return { number, body: screened.text, headSha };
   } catch {
     return null;
   }
@@ -94,7 +97,7 @@ export async function POST(request: Request) {
 
   try {
     const targetResponse = await fetch(
-      `https://api.github.com/repos/${repository}/issues/${payload.number}`,
+      `https://api.github.com/repos/${repository}/${payload.headSha ? "pulls" : "issues"}/${payload.number}`,
       {
         headers: authHeaders,
         signal: AbortSignal.timeout(COMMENT_TIMEOUT_MS),
@@ -117,10 +120,17 @@ export async function POST(request: Request) {
         resolved.refreshedCookie,
       );
     }
-    const target = (await targetResponse.json()) as { state?: unknown };
+    const target = (await targetResponse.json()) as { state?: unknown; head?: { sha?: string }; draft?: boolean };
     if (target?.state !== "open") {
       return withCookie(
         error(409, "Only open issues and pull requests can receive comments."),
+        resolved.refreshedCookie,
+      );
+    }
+
+    if (payload.headSha && (target.draft || target.head?.sha !== payload.headSha)) {
+      return withCookie(
+        error(409, "This PR changed. Review the latest changes before responding."),
         resolved.refreshedCookie,
       );
     }

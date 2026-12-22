@@ -132,7 +132,7 @@ export function RoomMenu() {
               {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
             </section>
           )}
-          <FactoryUpdates {...factory} />
+          <FactoryUpdates {...factory} onClose={close} />
           <HudSlot slot="cafe-menu:ambience" />
           <nav aria-label="Switch room">
             <details className="border-t border-[var(--hairline)]">

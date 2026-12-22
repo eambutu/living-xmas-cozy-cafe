@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { regressionBlocker } from "../scripts/review-gate.cjs";
+import { screenCommentText } from "../src/app/api/github/intake/guard";
 import {
   isTrustedActor,
   parseIssue,
@@ -554,9 +556,12 @@ test("detectFactoryNotifications notifies affected contributors by bookmarked is
   expect(detectFactoryNotifications(feed, [999], "other-user")).toEqual([]);
 });
 
-test("HUD parchment toast prompts affected contributor to comment on regressing PR and persists dismissal", async ({ page }) => {
+async function mockRegression(page: Page, signedIn = false) {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: signedIn, signedIn, user: signedIn ? { login: "ForisKuang" } : undefined },
+  }));
   await page.addInitScript(
     ([handleKey]) => localStorage.setItem(handleKey, "ForisKuang"),
     [GITHUB_HANDLE_KEY],
@@ -593,16 +598,21 @@ test("HUD parchment toast prompts affected contributor to comment on regressing 
       },
     }),
   );
+  return regressingPull.regressionAlert!;
+}
 
+test("dismissed regression stays actionable in the menu without GitHub sign-in", async ({ page }) => {
+  await mockRegression(page);
   await page.goto("/?style=1");
   await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
 
   const toast = page.getByTestId("factory-toast");
   await expect(toast).toBeVisible();
   await expect(toast).toHaveAttribute("data-notification-kind", "pr_regression");
-  await expect(toast).toContainText("PR #610 may regress your work");
+  await expect(toast).toContainText("PR #610 may undo your changes");
+  await expect(toast).toContainText("Approve if intentional, or object");
   await expect(toast).toContainText("May revert changes from #365");
-  await expect(toast.getByRole("link", { name: /Comment on PR #610/ })).toHaveAttribute(
+  await expect(toast.getByRole("link", { name: /GitHub/ })).toHaveAttribute(
     "href",
     repoUrl + "/pull/610#new_comment_field",
   );
@@ -619,4 +629,83 @@ test("HUD parchment toast prompts affected contributor to comment on regressing 
     FACTORY_TOAST_SEEN_KEY,
   );
   expect(toastStorage["pr:610:regression"]).toBe("2026-12-21T11:00:00.000Z");
+
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("button", { name: "Review & approve or object" }).click();
+  const dialog = page.getByRole("dialog", { name: "Review PR #610" });
+  await expect(dialog).toContainText("Tune volleyball court physics");
+  await expect(dialog).toContainText("Only @ForisKuang or a maintainer");
+  await expect(dialog.getByRole("link", { name: /Compare changes/ })).toHaveAttribute("href", repoUrl + "/pull/610/files");
+  await dialog.getByRole("button", { name: "Object", exact: true }).click();
+  const copy = dialog.getByRole("button", { name: "Copy reply" });
+  await expect(copy).toBeDisabled();
+  await dialog.getByRole("textbox").fill("Restore the spike.");
+  await expect(copy).toBeEnabled();
+  await expect(dialog).toContainText("Do not merge.");
+  await expect(dialog.getByRole("link", { name: /Comment on GitHub/ })).toHaveAttribute("href", repoUrl + "/pull/610#new_comment_field");
+  await expect(dialog.getByRole("button", { name: /Post objection|Sign in/ })).toHaveCount(0);
 });
+
+test("signing in returns to the flagged PR with the note ready for confirmation", async ({ page }) => {
+  await mockRegression(page);
+  let signedIn = false;
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn, user: signedIn ? { login: "ForisKuang" } : undefined },
+  }));
+  await page.route("**/api/auth/github/login?*", route => {
+    const returnTo = new URL(route.request().url()).searchParams.get("returnTo");
+    expect(returnTo).toBe("/?open=world-feed&review=610");
+    signedIn = true;
+    return route.fulfill({ status: 302, headers: { location: returnTo! } });
+  });
+  await page.goto("/?open=world-feed");
+  const feed = page.getByRole("dialog", { name: "Devin World Feed" });
+  await feed.getByRole("button", { name: "Approve or object on PR #610" }).click();
+  const dialog = page.getByRole("dialog", { name: "Review PR #610" });
+  await dialog.getByRole("button", { name: "Object", exact: true }).click();
+  await dialog.getByRole("textbox").fill("Restore the spike.");
+  await dialog.getByRole("button", { name: /Sign in with GitHub/ }).click();
+  await expect(dialog.getByRole("button", { name: "Post objection" })).toBeEnabled({ timeout: 20_000 });
+  await expect(dialog.getByRole("textbox")).toHaveValue("Restore the spike.");
+});
+
+for (const choice of ["Approve", "Object"]) {
+  test("regression check: " + choice + " posts a screened reply to the exact PR with the intended merge hold", async ({ page }) => {
+    const alert = await mockRegression(page, true);
+    const posts: { number: number; headSha: string; body: string }[] = [];
+    const url = repoUrl + "/pull/610#issuecomment-42";
+    await page.route("**/api/github/comment", route => {
+      posts.push(route.request().postDataJSON());
+      return posts.length === 1
+        ? route.fulfill({ status: 429, json: { error: "Try again later." } })
+        : route.fulfill({ status: 201, json: { ok: true, url, author: "ForisKuang" } });
+    });
+    await page.goto("/?style=1");
+    await page.getByTestId("factory-toast").getByRole("button", { name: "Review & respond" }).click();
+    const dialog = page.getByRole("dialog", { name: "Review PR #610" });
+    await dialog.getByRole("button", { name: choice, exact: true }).click();
+    const post = dialog.getByRole("button", { name: choice === "Approve" ? "Post approval" : "Post objection" });
+    const note = dialog.getByRole("textbox");
+    if (choice === "Approve") await note.fill("Please fix the spike.");
+    await expect(post).toBeDisabled();
+    const message = choice === "Approve" ? "The spike works." : "Restore the spike.";
+    await note.fill(message);
+    expect(posts).toHaveLength(0);
+    await post.click();
+    await expect(dialog.getByRole("alert")).toHaveText("Try again later.");
+    await expect(note).toHaveValue(message);
+    await post.click();
+    await expect(dialog.getByRole("link", { name: /View comment/ })).toHaveAttribute("href", url);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toMatchObject({ number: 610, headSha: alert.headSha, body: expect.stringContaining(message) });
+    const screened = screenCommentText(posts[1].body, 2, 1000);
+    expect(screened).toEqual({ ok: true, text: posts[1].body });
+    const comments = [
+      { user: { login: "github-actions[bot]", type: "Bot" }, updated_at: alert.updatedAt,
+        body: "<!-- pr-regression-alert:v1 " + JSON.stringify(alert) + " -->" },
+      { user: { login: "ForisKuang", type: "User" }, updated_at: "2026-12-21T11:05:00Z", body: posts[1].body },
+    ];
+    expect(Boolean(regressionBlocker(comments, alert.headSha))).toBe(choice === "Object");
+    expect(Boolean(parseRegressionAlert(comments, alert.headSha))).toBe(choice === "Object");
+  });
+}

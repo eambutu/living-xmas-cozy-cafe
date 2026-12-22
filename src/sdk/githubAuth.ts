@@ -37,10 +37,9 @@ const listeners = new Set<() => void>();
 
 export function trackGitHubAuthRequest<T>(promise: Promise<T>): Promise<T> {
   inflightAuth.add(promise);
-  void promise.finally(() => {
+  return promise.finally(() => {
     inflightAuth.delete(promise);
   });
-  return promise;
 }
 
 export function clearCachedGitHubSession() {
@@ -160,12 +159,13 @@ export async function signOutOfGitHub(): Promise<boolean> {
 export async function postGitHubComment(
   number: number,
   body: string,
+  headSha?: string,
 ): Promise<GitHubCommentReceipt> {
   const run = async (): Promise<GitHubCommentReceipt> => {
     const response = await fetch("/api/github/comment", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ number, body }),
+      body: JSON.stringify({ number, body, headSha }),
       signal: AbortSignal.timeout(12_000),
     });
     const data = (await response.json()) as Partial<GitHubCommentReceipt> & { error?: string };
@@ -183,6 +183,37 @@ export async function postGitHubComment(
     };
   };
   return trackGitHubAuthRequest(run());
+}
+
+const REVIEW_DRAFT_KEY = "cozy-cafe:github-signin-review-draft:v1";
+
+interface ReviewDraft {
+  number: number;
+  headSha: string;
+  choice: "approve" | "object";
+  note: string;
+}
+
+export function saveReviewDraftForSignIn(draft: ReviewDraft) {
+  try {
+    window.sessionStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Sign-in still works when browser storage is unavailable.
+  }
+}
+
+export function consumeReviewDraftForSignIn(number: number, headSha: string): ReviewDraft | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(REVIEW_DRAFT_KEY);
+    if (!raw) return;
+    window.sessionStorage.removeItem(REVIEW_DRAFT_KEY);
+    const draft = JSON.parse(raw) as ReviewDraft;
+    if (draft.number === number && draft.headSha === headSha
+      && (draft.choice === "approve" || draft.choice === "object")
+      && typeof draft.note === "string" && draft.note.length <= MAX_GITHUB_COMMENT_LENGTH) return draft;
+  } catch {
+    // Ignore inaccessible or malformed drafts.
+  }
 }
 
 const IDEA_DRAFT_STORAGE_KEY = "cozy-cafe:github-signin-idea-draft:v1";

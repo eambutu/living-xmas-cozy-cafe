@@ -148,7 +148,8 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
 
   useLayoutEffect(() => {
     return registerInitialOverlay((slug, station) => {
-      setActiveInteractableSlug(slug, station);
+      const review = slug === "world-feed" && new URLSearchParams(window.location.search).get("review");
+      setActiveInteractableSlug(slug, review && /^[1-9]\d{0,9}$/.test(review) ? "review-" + review : station);
     });
   }, [registerInitialOverlay, setActiveInteractableSlug]);
 

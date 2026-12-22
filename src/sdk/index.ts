@@ -36,10 +36,12 @@ export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidati
 export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
 export {
   consumeIdeaDraftForSignIn,
+  consumeReviewDraftForSignIn,
   MAX_GITHUB_COMMENT_LENGTH,
   postGitHubComment,
   refreshGitHubSession,
   saveIdeaDraftForSignIn,
+  saveReviewDraftForSignIn,
   signInWithGitHub,
   signOutOfGitHub,
   useGitHubAuth,
@@ -49,7 +51,7 @@ export {
   type SavedIdeaDraft,
 } from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
-export { areas, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
+export { areas, regressionObjection, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
   useFactoryNotifications,
   type FactoryNotification,

@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { regressionObjection, repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -218,8 +218,6 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
 
   // The latest human comment from an affected contributor or trusted maintainer resolves
   // the alert unless it asks for changes or tells merge-train not to merge.
-  const objectionRe =
-    /\b(?:do\s*not\s*merge|don'?t\s*merge|hold\s+off|wait\s+to\s+merge|please\s+(?:don'?t|do\s+not|fix|keep|restore|revert|wait|hold)|breaks?|broken|needs?\s+(?:changes?|fix(?:es|ing)?)|request(?:ing)?\s+changes?)\b/i;
   let latestResponse: { time: number; objection: boolean } | null = null;
   for (const entry of comments) {
     if (!record(entry) || typeof entry.body !== "string") continue;
@@ -240,7 +238,7 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
         .split(/\r?\n/)
         .filter(line => !line.trim().startsWith(">"))
         .join("\n");
-      latestResponse = { time, objection: objectionRe.test(visible) };
+      latestResponse = { time, objection: regressionObjection.test(visible) };
     }
   }
   if (latestResponse && !latestResponse.objection) return undefined;

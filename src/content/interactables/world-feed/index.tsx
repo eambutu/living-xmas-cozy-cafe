@@ -12,6 +12,7 @@ import {
   type Feed, type Stage,
 } from "./factory";
 import { HealthPanel } from "./HealthPanel";
+import { RegressionReview } from "./RegressionReview";
 import { factoryHealth } from "./health";
 import { clipTitle, dashboard, ribbon } from "./healthWall";
 import "./board.css";
@@ -153,17 +154,21 @@ function CommentComposer({
   );
 }
 
-function Card({ item, dependencies, linkedPulls, feed, auth }: {
+function Card({ item, dependencies, linkedPulls, feed, auth, onReview }: {
   item: Change | RoadmapItem;
   dependencies: ReturnType<typeof factory>["dependencies"];
   linkedPulls: ReturnType<typeof factory>["linkedPulls"];
   feed: Feed;
   auth: ReturnType<typeof useGitHubAuth>;
+  onReview: (number: number) => void;
 }) {
   const issue = "area" in item;
   const sample = issue && feed.sampleIssues;
-  const commentable = auth.configured && (issue ? !sample && item.state === "open" : !feed.samplePulls && !item.merged);
   const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
+  const reviews = feed.samplePulls ? [] : (issue ? prs : [item]).filter(pr =>
+    pr.state === "open" && !pr.merged && !pr.draft && pr.regressionAlert,
+  );
+  const commentable = auth.configured && item.state === "open" && (issue ? !sample : !feed.samplePulls && !item.merged && !reviews.length);
   const linkedIssues = !issue ? (item.linkedIssues ?? []) : [];
   const heading = (
     <>
@@ -212,20 +217,12 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
           ))}
         </div>
       )}
-      {!issue && item.state === "open" && item.regressionAlert && (
-        <p className="menu-note mt-2 break-words text-[var(--berry)]">
-          Possible regression · {item.regressionAlert.summary}{" "}
-          <a href={repoUrl + "/pull/" + item.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
-            Comment ↗
-          </a>
-        </p>
-      )}
-      {issue && prs.filter(pr => pr.state === "open" && pr.regressionAlert).map(pr => (
+      {reviews.map(pr => (
         <p key={"reg-" + pr.number} className="menu-note mt-2 break-words text-[var(--berry)]">
-          Possible regression (PR #{pr.number}) · {pr.regressionAlert?.summary}{" "}
-          <a href={repoUrl + "/pull/" + pr.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
-            Comment ↗
-          </a>
+          Merge paused · {pr.regressionAlert?.summary}{" "}
+          <button type="button" className="menu-key mt-1" onClick={() => onReview(pr.number)}>
+            Approve or object on PR #{pr.number}
+          </button>
         </p>
       ))}
       {issue && item.attentionQuestion && (
@@ -254,7 +251,9 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
   const saved = useSubmittedIssues();
-  const { unreadCount } = useFactoryNotifications();
+  const { unreadCount, notifications, markNotificationSeen } = useFactoryNotifications();
+  const reviews = notifications.filter(item => item.kind === "pr_regression");
+  const [review, setReview] = useState(() => Number(section?.match(/^review-(\d+)$/)?.[1]) || undefined);
   const { resolved, resolving } = useBookmarkedIssues(feed, saved);
   const [mine, setMine] = useState(section === "mine");
   const tab = useTab();
@@ -308,8 +307,30 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [query]);
+  function openReview(number: number) {
+    const notification = reviews.find(item => item.pull.number === number);
+    if (notification) void markNotificationSeen(notification);
+    setReview(number);
+  }
+  if (review) {
+    const pull = !feed.samplePulls && feed.pulls.find(pr => pr.number === review && pr.state === "open" && !pr.merged && !pr.draft);
+    return (
+      <MenuSheet title={"Review PR #" + review} eyebrow="Software factory · Merge check" onClose={onClose}>
+        {pull && pull.regressionAlert ? (
+          <RegressionReview key={pull.regressionAlert.headSha + pull.regressionAlert.updatedAt}
+            pull={pull} alert={pull.regressionAlert} auth={githubAuth} />
+        ) : (
+          <p role="status">
+            {feed.samplePulls ? "Waiting for the live feed." : "No active merge check for this PR in the latest feed."}{" "}
+            <a className="underline" href={repoUrl + "/pull/" + review} target="_blank" rel="noopener noreferrer">Check GitHub ↗</a>
+          </p>
+        )}
+        <button type="button" className="factory-signin-link mt-4" onClick={() => setReview(undefined)}>Back to World Feed</button>
+      </MenuSheet>
+    );
+  }
   function ticket(item: Change | RoadmapItem) {
-    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
+    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} onReview={openReview} />;
   }
   const body = !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
     <>
@@ -362,7 +383,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
         </div>
       ) : (
         <>
-          {mine && !saved.length && (
+          {mine && !saved.length && !reviews.length && (
             <p className="menu-aside mt-4">No bookmarks yet. Send /idea &lt;your idea&gt; in chat or use the Basement Idea Drop.</p>
           )}
           {mine && !focus && !!filteredMissing.length && (
@@ -456,6 +477,11 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           )}
         </div>
       )}
+      {mine && reviews.map(({ pull }) => (
+        <button type="button" key={pull.number} className="menu-key mt-2 w-full break-words" onClick={() => openReview(pull.number)}>
+          Merge paused · Approve or object on PR #{pull.number}: {pull.title}
+        </button>
+      ))}
       {body}
     </MenuSheet>
   );

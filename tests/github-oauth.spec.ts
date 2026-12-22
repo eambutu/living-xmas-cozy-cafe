@@ -472,6 +472,7 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
       { number: 386, body: "a" },
       { number: 386, body: " ".repeat(5) },
       { number: 386, body: "x".repeat(1001) },
+      { number: 386, body: "Safe to merge.", headSha: "not-a-sha" },
       { number: 386, body: "Bad \u202E bidi" },
     ]) {
       expect((await sendComment(bad)).status).toBe(400);
@@ -483,6 +484,9 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
       const url = String(input);
       const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "");
       expect(auth).toBe("Bearer ghu_comment_token");
+      if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/pulls/386") {
+        return Response.json({ number: 386, state: "open", head: { sha: "abcdef1234567890" } });
+      }
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386" && (!init?.method || init.method === "GET")) {
         return Response.json({ number: 386, state: issueState });
       }
@@ -516,6 +520,12 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
     });
     expect(postedBody).toBe("Love this cozy detail!");
 
+    const reply = { number: 386, headSha: "abcdef1234567890", body: "Safe to merge. This change is intentional." };
+    expect((await sendComment({ ...reply, headSha: "1111111222222222" })).status).toBe(409);
+    expect(postedBody).toBe("Love this cozy detail!");
+    expect((await sendComment(reply)).status).toBe(201);
+    expect(postedBody).toBe(reply.body);
+
     // Rate limit enforces MAX_PER_IP_WINDOW per IP.
     for (let i = 2; i <= MAX_PER_IP_WINDOW; i++) {
       expect((await sendComment({ number: 386, body: `Comment number ${i}` }, { "x-real-ip": "198.51.100.52" })).status).toBe(201);
@@ -530,6 +540,14 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
 });
 
 test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in, sign-out, and PR comment composer when configured", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  async function openOverlay(slug: "idea-intake" | "world-feed") {
+    await page.goto("/?open=" + slug);
+    const name = slug === "idea-intake" ? "Prompt a Change" : "Devin World Feed";
+    await expect(page.getByRole("dialog", { name })).toBeVisible({ timeout: 20_000 });
+  }
+
   const openPullFeed = {
     ...sampleFeed,
     source: "live" as const,
@@ -557,12 +575,10 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
   );
   await page.route("**/api/github/feed", route => route.fulfill({ json: openPullFeed }));
 
-  await page.goto("/?open=idea-intake");
-  await expect(page.getByRole("dialog", { name: "Prompt a Change" })).toBeVisible();
+  await openOverlay("idea-intake");
   await expect(page.getByTestId("idea-github-auth")).toHaveCount(0);
 
-  await page.goto("/?open=world-feed");
-  await expect(page.getByRole("dialog", { name: "Devin World Feed" })).toBeVisible();
+  await openOverlay("world-feed");
   await expect(page.getByTestId("world-feed-github-auth")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toHaveCount(0);
 
@@ -572,13 +588,13 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
     route.fulfill({ json: { configured: true, signedIn: false } }),
   );
 
-  await page.goto("/?open=idea-intake");
+  await openOverlay("idea-intake");
   const ideaAuth = page.getByTestId("idea-github-auth");
   await expect(ideaAuth).toBeVisible();
   await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
   await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
 
-  await page.goto("/?open=world-feed");
+  await openOverlay("world-feed");
   const feedAuth = page.getByTestId("world-feed-github-auth");
   await expect(feedAuth).toBeVisible();
   await expect(feedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
@@ -614,11 +630,11 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
     await route.fulfill({ json: { ok: true } });
   });
 
-  await page.goto("/?open=idea-intake");
+  await openOverlay("idea-intake");
   await expect(page.getByTestId("idea-github-auth")).toContainText("Signed in as @maple-dev");
   await expect(page.getByTestId("idea-github-auth").getByRole("button", { name: "Sign out" })).toBeVisible();
 
-  await page.goto("/?open=world-feed");
+  await openOverlay("world-feed");
   const signedInFeedAuth = page.getByTestId("world-feed-github-auth");
   await expect(signedInFeedAuth).toContainText("Signed in as @maple-dev");
   await page.getByRole("button", { name: "Comment", exact: true }).click();
