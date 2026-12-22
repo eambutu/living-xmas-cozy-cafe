@@ -198,20 +198,24 @@ test.describe("Factory health dashboard on a narrow phone", () => {
     for (const name of ["Held", "Declined", "Accepted", "Pending"]) {
       await expect(metrics.getByRole("heading", { name: name + " · 1" })).toBeVisible();
     }
-    await expect(metrics.getByRole("link", { name: /Snowy path/ })).toContainText("Fits the snowy garden theme.");
+    await expect(metrics.getByRole("button", { name: /Snowy path/ })).toContainText("Fits the snowy garden theme.");
     const idea = metrics.getByRole("link", { name: /Paper lanterns/ });
     await expect(idea).toHaveAttribute("href", url);
-    await expect(idea).toContainText("Tavern Factory: Already planned for the garden.");
+    const note = metrics.getByRole("button", { name: /Paper lanterns/ });
+    await note.tap();
+    await expect(note).toHaveAttribute("aria-expanded", "true");
+    await expect(note).toContainText("Tavern Factory: Already planned for the garden.");
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: "smoke-screenshots/factory-triage-phone.png" });
     await page.setViewportSize({ width: 1280, height: 880 });
     await page.screenshot({ path: "smoke-screenshots/factory-triage.png" });
     await sheet.getByRole("button", { name: "Attention" }).tap();
-    const held = sheet.getByRole("link", { name: /Plant a rose garden/ });
+    const held = sheet.getByRole("button", { name: /Plant a rose garden/ });
+    await held.tap();
     await expect(held).toContainText("Triage on hold");
     await expect(held).toContainText("Waiting for an owner decision on location.");
     await expect(idea).toBeHidden();
-    await expect(metrics.getByRole("link", { name: /Snowy path/ })).toContainText("Queued for a builder");
+    await expect(metrics.getByRole("button", { name: /Snowy path/ })).toContainText("Queued for a builder");
     await page.screenshot({ path: "smoke-screenshots/factory-attention.png" });
     await metrics.getByRole("button", { name: "Metrics" }).tap();
     await expect(metrics).toContainText(/Median PR to merge\s*12\.5m/);

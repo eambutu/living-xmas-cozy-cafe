@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -168,6 +168,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await sheet.getByRole("button", { name: "1 Open PR" }).click();
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /Light the snowy path/ })).toHaveAttribute("href", issues[2].url);
+  await sheet.getByRole("button", { name: /Light the snowy path/ }).click();
   await expect(sheet.getByRole("link", { name: "Checks for PR #112" })).toHaveAttribute("href", pulls[1].url + "/checks");
   await expect(sheet.getByRole("button", { name: "Comment on issue #102" })).toBeVisible();
   await expect(draft).toHaveValue("Please keep this draft");
@@ -287,10 +288,17 @@ for (const [device, width, height] of [
     test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
 
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
-      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      // Leave room to scroll down after Playwright centers the first compact PR.
+      const extra = Array.from({ length: 12 }, (_, i) => ({
+        ...sampleFeed.pulls[0], number: 300 + i, title: "Archived task " + i, url: repoUrl + "/pull/" + (300 + i),
+      }));
+      await page.route("**/api/github/feed", route => route.fulfill({ json: {
+        ...sampleFeed, pulls: [...sampleFeed.pulls, ...extra],
+      } }));
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const cards = sheet.getByRole("article");
+      await expect(cards).toHaveCount(sampleFeed.pulls.length + extra.length + sampleFeed.issues.length);
       const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
       if (touch) await card.scrollIntoViewIfNeeded();
       else await card.hover();
@@ -311,6 +319,119 @@ for (const [device, width, height] of [
       await sheet.evaluate(el => el.scrollTop = el.scrollHeight);
       await expect(cards.last()).toBeInViewport({ ratio: 1 });
       await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
+
+async function expectTaskList(sheet: Locator, count: number) {
+  await expect(sheet.getByRole("article")).toHaveCount(count);
+  const geometry = await sheet.evaluate(dialog => {
+    const paper = dialog.querySelector(".menu-paper")!;
+    const style = getComputedStyle(paper);
+    const full = paper.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const sections = [...paper.querySelectorAll(".factory-section")].filter(el => el.clientWidth);
+    const rows = [...paper.querySelectorAll("article")];
+    const links = rows.flatMap(row => [...row.querySelectorAll<HTMLAnchorElement>("a[data-link]")]);
+    return {
+      fits: [dialog, ...sections, ...rows].every(el => el.scrollWidth <= el.clientWidth),
+      sections: sections.length > 0 && sections.every(section => {
+        const total = section.querySelectorAll("article").length;
+        return Math.abs(section.clientWidth - full) < 2 && section.querySelector("h3")?.textContent?.endsWith(" · " + total);
+      }),
+      rows: rows.every(row => Math.abs(row.clientWidth - full) < 2 && row.clientHeight <= 56),
+      icons: links.length > 0 && links.every(link => {
+        const rect = link.getBoundingClientRect();
+        const right = link.closest("article")!.getBoundingClientRect().right;
+        return rect.width >= 36 && rect.height >= 36 && right - rect.left <= 96 && rect.right <= right &&
+          !!link.querySelector("svg") && !!link.title && link.title === link.getAttribute("aria-label");
+      }),
+    };
+  });
+  expect(geometry).toEqual({ fits: true, sections: true, rows: true, icons: true });
+}
+
+for (const mobile of [false, true]) {
+  const device = mobile ? "mobile" : "desktop";
+  test.describe("Compact factory lists on " + device, () => {
+    test.use({ hasTouch: mobile, isMobile: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 } });
+
+    test("keeps roadmap issues, PRs, completed work and bookmarks full width", async ({ page }) => {
+      const title = "Light the winding path from the winter garden to the observatory with brass lanterns";
+      const issue = { ...sampleFeed.issues[0], number: 101, title, author: "Maple", url: repoUrl + "/issues/101",
+        dependsOn: [], labels: ["roadmap", "status:in-progress"] };
+      const pull = { ...sampleFeed.pulls[0], number: 201, title, linkedIssues: [101], merged: false,
+        state: "open" as const, checks: "failed" as const, url: repoUrl + "/pull/201" };
+      const feed: WorldFeed = {
+        sampleIssues: false, samplePulls: false,
+        issues: [
+          issue,
+          { ...issue, number: 102, title: "Hang stars above the bar", url: repoUrl + "/issues/102" },
+          { ...issue, number: 103, title: "Share a pot of tea", url: repoUrl + "/issues/103", state: "closed", status: "Shipped" },
+          { ...issue, number: 104, title: "Fold a paper crane", url: repoUrl + "/issues/104", status: "Queued", labels: ["roadmap", "status:ready"] },
+          { ...issue, number: 105, title: "Another teapot", url: repoUrl + "/issues/105", state: "closed", status: "Declined", labels: ["intake"] },
+        ],
+        pulls: [
+          pull,
+          { ...pull, number: 202, title: "Polish the windows", url: repoUrl + "/pull/202", linkedIssues: [99, 98] },
+          { ...pull, number: 203, title: "Add more lanterns", url: repoUrl + "/pull/203" },
+        ],
+      };
+      await page.addInitScript(() => localStorage.setItem("cozy-cafe:submitted-issues:v1", "[101,103,105,999]"));
+      await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+      await page.route("**/api/github/feed?ids=*", route => route.fulfill({ json: { issues: [] } }));
+      await page.route("**/api/auth/github/session", route => route.fulfill({
+        json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+      }));
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      const sheet = page.getByRole("dialog");
+      const task = sheet.getByRole("article").filter({ hasText: title });
+      async function checkLinked(count: number) {
+        await expect(task.getByRole("link", { name: /^Issue #101/ })).toHaveAttribute("href", issue.url);
+        await expect(task.getByRole("link", { name: /^PR #201/ })).toHaveAttribute("href", pull.url);
+        await expectTaskList(sheet, count);
+      }
+      await page.goto("/?open=world-feed");
+      await expect(task.getByRole("button", { name: "Comment on issue #101" })).toBeVisible();
+      await checkLinked(6);
+      await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();
+      await expect(sheet.getByRole("link", { name: "Issue #99", exact: true })).toHaveAttribute("href", repoUrl + "/issues/99");
+      await expect(sheet.getByRole("link", { name: /^PR #202/ })).toHaveAttribute("href", feed.pulls[1].url);
+      await expect(sheet.getByRole("article").filter({ hasText: "Hang stars" }).getByRole("link")).toHaveCount(1);
+      await expect(sheet.getByRole("heading", { name: "Shipped · 1" })).toBeVisible();
+      if (mobile) await task.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: /Polish the windows/ }));
+      await expect(sheet.getByRole("link", { name: "Issue #98" })).toHaveAttribute("href", repoUrl + "/issues/98");
+      const summary = task.getByRole("button", { name: new RegExp(title) });
+      await expect(summary).toHaveAttribute("title", title);
+      await expect(summary.locator("strong")).toHaveCSS("text-overflow", "ellipsis");
+      await press(summary);
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(task.getByRole("link", { name: /^PR #203/ })).toHaveAttribute("href", repoUrl + "/pull/203");
+      await expect(task.getByRole("button", { name: "Comment on PR #203" })).toBeVisible();
+      await expect(task.getByRole("link", { name: "Checks for PR #201" })).toHaveAttribute("href", pull.url + "/checks");
+      await press(task.getByRole("button", { name: "Comment on PR #201" }));
+      await expect(task.getByRole("textbox")).toBeVisible();
+      await press(task.getByRole("button", { name: "Cancel" }));
+      await press(sheet.getByRole("button", { name: "Recent activity" }));
+      await checkLinked(6);
+      await press(sheet.getByRole("button", { name: /My Tasks/ }));
+      await expect(sheet.getByRole("heading", { name: /Status unknown/ })).toBeVisible();
+      await expect(sheet.getByRole("link", { name: /^Issue #999/ })).toHaveAttribute("href", repoUrl + "/issues/999");
+      if (mobile) await page.setViewportSize({ width: 320, height: 720 });
+      await checkLinked(4);
+      await page.screenshot({ path: "smoke-screenshots/task-bookmarks-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: /Another teapot/ }));
+      await expect(sheet.getByRole("link", { name: /View issue #105/ })).toHaveAttribute("href", repoUrl + "/issues/105");
+
+      await page.goto("/?open=factory-health");
+      await press(sheet.getByRole("button", { name: "Triage" }));
+      await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();
+      await press(sheet.locator("summary").filter({ hasText: "Show 1 more" }));
+      await checkLinked(5);
+      await page.screenshot({ path: "smoke-screenshots/task-triage-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: "Attention" }));
+      await checkLinked(3);
     });
   });
 }
