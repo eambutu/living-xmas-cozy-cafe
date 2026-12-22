@@ -158,6 +158,7 @@ export function useProximityVoice({
 
   const joinSeqRef = useRef(0);
   const micTestSeqRef = useRef(0);
+  const outputRoutingSeqRef = useRef(0);
   const mountedRef = useRef(true);
   const peerRetryCountRef = useRef<Map<string, number>>(new Map());
   const peerRetryTimersRef = useRef<Map<string, number>>(new Map());
@@ -214,6 +215,8 @@ export function useProximityVoice({
   }, []);
 
   const applyOutputRouting = useCallback(async (deviceId: string) => {
+    const seq = ++outputRoutingSeqRef.current;
+    const isStale = () => outputRoutingSeqRef.current !== seq || !mountedRef.current;
     const cleanId = sanitizeOutputDeviceId(deviceId);
     const ctx = audioCtxRef.current;
     const masterGain = masterGainRef.current;
@@ -222,9 +225,11 @@ export function useProximityVoice({
       let routedViaCtx = false;
       if (!cleanId) {
         await applyAudioContextSinkId(ctx, "");
+        if (isStale() || audioCtxRef.current !== ctx || masterGainRef.current !== masterGain) return;
         routedViaCtx = true;
       } else {
         routedViaCtx = await applyAudioContextSinkId(ctx, cleanId);
+        if (isStale() || audioCtxRef.current !== ctx || masterGainRef.current !== masterGain) return;
       }
 
       if (routedViaCtx) {
@@ -248,13 +253,15 @@ export function useProximityVoice({
           outputAudioElRef.current = el;
         }
         const routedViaEl = await applyAudioElementSinkId(outputAudioElRef.current, cleanId);
-        if (routedViaEl) {
+        if (isStale() || audioCtxRef.current !== ctx || masterGainRef.current !== masterGain) return;
+        if (routedViaEl && outputStreamDestRef.current && outputAudioElRef.current) {
           try { masterGain.disconnect(); } catch { /* ignore */ }
           masterGain.connect(outputStreamDestRef.current);
           void outputAudioElRef.current.play().catch(() => {});
         } else {
           routingFailed = true;
           await applyAudioContextSinkId(ctx, "");
+          if (isStale() || audioCtxRef.current !== ctx || masterGainRef.current !== masterGain) return;
           try { masterGain.disconnect(); } catch { /* ignore */ }
           masterGain.connect(ctx.destination);
           if (outputAudioElRef.current) {
@@ -267,17 +274,21 @@ export function useProximityVoice({
       } else if (cleanId) {
         routingFailed = true;
         await applyAudioContextSinkId(ctx, "");
+        if (isStale() || audioCtxRef.current !== ctx || masterGainRef.current !== masterGain) return;
         try { masterGain.disconnect(); } catch { /* ignore */ }
         masterGain.connect(ctx.destination);
       }
     }
 
     for (const entry of peersRef.current.values()) {
+      if (isStale()) return;
       if (entry.fallbackAudio && entry.audioEl) {
         const applied = await applyAudioElementSinkId(entry.audioEl, cleanId);
+        if (isStale()) return;
         if (cleanId && !applied) {
           routingFailed = true;
           await applyAudioElementSinkId(entry.audioEl, "");
+          if (isStale()) return;
         }
       }
     }
