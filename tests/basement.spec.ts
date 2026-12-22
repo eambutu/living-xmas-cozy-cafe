@@ -452,7 +452,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
         }
         return Response.json(Array.from({ length: 30 }, (_, i) => ({
           number: 500 + i, state: "open", title: `Task ${i}`, updated_at: nowIso,
-          labels: i === 0 ? ["intake", "status:triage"] : i === 1 ? ["roadmap", "status:blocked"] : ["roadmap", "area:factory"],
+          labels: i === 0 ? ["intake", "status:triage"] : i === 1 ? ["roadmap", "status:blocked"] : ["roadmap", "area:factory", "status:in-progress"],
           user: { login: "Cedar" }, comments: i < 2 ? 2 : i === 2 ? 1 : 0,
         })));
       }
@@ -509,6 +509,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.issues[1].triageNote?.snippet).toBe("Waiting on the winter garden.");
     expect(feed.issues[2].triageNote?.snippet).toBe("Which path?");
     expect(feed.issues[2].attentionQuestion).toBeUndefined();
+    expect(attentionItems(feed).find(item => item.issue.number === 502)?.reasons).toEqual(["Review public question"]);
     expect(triageSummary(feed).Held.map(issue => issue.number)).toEqual([500, 501]);
   } finally {
     feedCache.until = 0;
