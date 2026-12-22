@@ -228,7 +228,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const hitterWest = player[0] < NET_X;
     if (match?.ball ? onWest !== (standing === "west") : !bot && hitterWest !== onWest) return false;
     const [px, , pz] = player;
-    const dive = hit === "bump" && !bot && !match?.ball && hitterWest === onWest && onCourt(selfPlayer) &&
+    const dive = hit === "bump" && !bot && !match?.ball && !grounded && hitterWest === onWest && onCourt(selfPlayer) &&
       canDive(Math.hypot(px - cur.x, pz - cur.z), cur.y, falling, now - lastDive.current);
     const sameSide = hit === "bump" && shouldBumpSameSide({
       ball, settled: settled || !inAir || grounded, now, sendOver, bot, soloPractice: practice.active, inMatch: !!match?.ball,
