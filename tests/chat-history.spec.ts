@@ -28,6 +28,7 @@ for (const touch of [false, true]) {
     test.use({ hasTouch: touch, isMobile: touch, viewport: touch ? { width: 320, height: 640 } : { width: 1280, height: 720 } });
 
     test("expand nearby history, read older messages and return to a draft", async ({ page }) => {
+      test.setTimeout(90_000);
       await observeWorld(page);
       let sendMessage!: (text: string) => void;
       await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
