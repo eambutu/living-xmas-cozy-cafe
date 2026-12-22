@@ -94,6 +94,9 @@ function Loaner({ game }: { game: Tennis | null }) {
   const { selfPlayer } = useWorld();
   const { playSoftChime, playWoodTap } = useCozySfx();
   const [borrowed, setBorrowed] = useState<CourtSide>();
+  if (!borrowed && game && game.teams.west.length + game.teams.east.length === slots.length) {
+    return <group position={rack}><Rack game={game} /></group>;
+  }
   return <>
     <RoomPropTarget id="tennis-rack" position={rack} interactionRadius={2.25}
       label={borrowed ? "Return racket and ball" : "Grab racket and ball"}
@@ -104,7 +107,7 @@ function Loaner({ game }: { game: Tennis | null }) {
           setBorrowed(undefined);
         } else {
           playSoftChime();
-          setBorrowed(game && game.teams.west.length === game.size ? "east" : "west");
+          setBorrowed(game && game.teams.west.length === 2 ? "east" : "west");
         }
       }}>
       <Rack game={game} borrowed={borrowed} />

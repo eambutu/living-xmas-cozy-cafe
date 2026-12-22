@@ -121,7 +121,7 @@ export function Match() {
     serving ? playerName(server) + " to serve" : turn ? label[turn] + " to return" : "";
 
   return <>
-    <Equipment game={game} playing={!!team || !!inPlay} />
+    <Equipment game={game} playing={!!team} />
     <group name="tennis-match">
       {game && sides.map(side => game.teams[side].map(id => {
         const p = position(id, side);
