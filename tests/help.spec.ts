@@ -16,6 +16,7 @@ test("help matcher answers curated questions deterministically without API calls
     ["how do I send a private dm to someone", "chat-dm"],
     ["how do I turn on push to talk voice chat", "voice"],
     ["how can I suggest a new room idea", "ideas-factory"],
+    ["How do I propose a new room?", "ideas-factory"],
     ["how do I toggle first person camera", "controls"],
     ["how do I sit down or wave emote", "emotes-seats"],
     ["how do I order hot cocoa at the bar", "drinks"],
