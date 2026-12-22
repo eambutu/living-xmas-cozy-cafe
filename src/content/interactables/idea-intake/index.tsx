@@ -143,10 +143,11 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
       setImage(undefined);
       setScreenshotUrl(undefined);
       if (receipt.mode === "created" && currentRoom.current === roomSlug) {
-        emit("wisp", null);
+        // Give the queue pulse priority under the shared room event limit.
         if (!fromChat && roomSlug === "basement" && receipt.queued) {
           emit("pulse", { pulse: receipt.pulse });
         }
+        emit("wisp", null);
       }
       playSoftChime();
     } catch (reason) {
