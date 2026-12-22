@@ -287,19 +287,32 @@ for (const workflow of ["merge-train"]) {
       assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [botEjection]), []);
       assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [spoofedEjection]), ["head"]);
 
-      // Bot-authored blocked-merge rejection skips the PR while still BLOCKED at the same head SHA,
-      // cannot be spoofed by untrusted users, and re-admits automatically once GitHub reports CLEAN.
+      // Bot-authored blocked-merge rejection pauses the PR while still BLOCKED during cooldown,
+      // cannot be spoofed by untrusted users, expires after cooldown, and re-admits immediately once CLEAN.
+      const recentTs = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const staleTs = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
       const botBlockedReject = {
         user: { login: "github-actions[bot]", type: "Bot" },
         body: "<!-- merge-train-blocked-rejected:head -->\nRejected.",
+        updated_at: recentTs,
+      };
+      const staleBotBlockedReject = {
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: "<!-- merge-train-blocked-rejected:head -->\nRejected earlier.",
+        updated_at: staleTs,
       };
       const spoofedBlockedReject = {
         user: { login: "random-user", type: "User" },
         body: "<!-- merge-train-blocked-rejected:head -->\nSpoofed.",
+        updated_at: recentTs,
       };
       assert.deepEqual(
         await merges([main, cozy], [ci, roadmap], blocked, undefined, [botBlockedReject]),
         [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], blocked, undefined, [staleBotBlockedReject]),
+        ["head"],
       );
       assert.deepEqual(
         await merges([main, cozy], [ci, roadmap], blocked, undefined, [spoofedBlockedReject]),
@@ -418,6 +431,11 @@ test("allChecksGreen and canMergeWhenBlocked require green checks and in-repo PR
 
   assert.equal(allChecksGreen([], []), false);
   assert.equal(allChecksGreen([main, cozy], [okRun, skippedRun, selfRun]), true);
+  // Completed failed merge-train runs are never ignored by allChecksGreen.
+  assert.equal(
+    allChecksGreen([main, cozy], [okRun, { ...selfRun, status: "completed", conclusion: "failure" }]),
+    false,
+  );
   assert.equal(allChecksGreen([main, cozy, vercelAuth], [okRun]), true);
   // Latest status per context wins (older failed attempt superseded by newer success).
   assert.equal(

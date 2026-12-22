@@ -115,10 +115,10 @@ jobs:
               mergeBlocker,
             } = require("./scripts/review-gate.cjs");
             const {
-              blockedMergeMarkerForSha,
               failureMarkerForSha,
               findReusableVerification,
               GATE_PATH_RE,
+              isBlockedMergeCooldownActive,
               parseBatchPrInput,
               selectBatch,
             } = require("./scripts/merge-train-batch.cjs");
@@ -435,19 +435,11 @@ jobs:
                 );
                 continue;
               }
-              if (blockedButGreenInRepo) {
-                const blockedMarker = blockedMergeMarkerForSha(pr.headRefOid);
-                const blockedRejectedAtHead = comments.some(
-                  (c) =>
-                    (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
-                    (c.body || "").includes(blockedMarker),
+              if (blockedButGreenInRepo && isBlockedMergeCooldownActive(comments, pr.headRefOid)) {
+                core.info(
+                  `PR #${pr.number} is still BLOCKED and GitHub recently rejected merging ${pr.headRefOid} — pausing until cooldown expires, CLEAN, or a new commit is pushed.`,
                 );
-                if (blockedRejectedAtHead) {
-                  core.info(
-                    `PR #${pr.number} is still BLOCKED and GitHub already rejected merging ${pr.headRefOid} — skipping until CLEAN or a new commit is pushed.`,
-                  );
-                  continue;
-                }
+                continue;
               }
 
               eligible.push({
@@ -992,32 +984,40 @@ jobs:
                         Boolean(item.blockedButGreenInRepo) &&
                         mergedCount === 0 &&
                         !err.asyncPending &&
-                        [403, 405, 422].includes(err.status);
+                        [405, 422].includes(err.status);
                       let recordedBlockedRejection = false;
                       if (rejectedWhileBlocked) {
                         const blockedMarker = blockedMergeMarkerForSha(item.headRefOid);
+                        const commentBody = formatBlockedMergeComment({
+                          prNumber: item.number,
+                          headSha: item.headRefOid,
+                          status: err.status,
+                          message: err.message,
+                          runUrl,
+                        });
                         try {
                           const comments = await github.paginate(
                             github.rest.issues.listComments,
                             { owner, repo, issue_number: item.number, per_page: 100 },
                           );
-                          const alreadyNotified = comments.some(
+                          const existing = comments.find(
                             (c) =>
                               (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
                               (c.body || "").includes(blockedMarker),
                           );
-                          if (!alreadyNotified) {
+                          if (existing) {
+                            await github.rest.issues.updateComment({
+                              owner,
+                              repo,
+                              comment_id: existing.id,
+                              body: commentBody,
+                            });
+                          } else {
                             await github.rest.issues.createComment({
                               owner,
                               repo,
                               issue_number: item.number,
-                              body: formatBlockedMergeComment({
-                                prNumber: item.number,
-                                headSha: item.headRefOid,
-                                status: err.status,
-                                message: err.message,
-                                runUrl,
-                              }),
+                              body: commentBody,
                             });
                           }
                           recordedBlockedRejection = true;

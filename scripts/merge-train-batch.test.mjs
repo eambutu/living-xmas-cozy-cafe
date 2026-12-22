@@ -9,8 +9,10 @@ const require = createRequire(import.meta.url);
 const {
   GATE_PATH_RE,
   findReusableVerification,
+  BLOCKED_MERGE_COOLDOWN_MS,
   MAX_BATCH_SIZE,
   blockedMergeMarkerForSha,
+  isBlockedMergeCooldownActive,
   failureMarkerForSha,
   parseBatchPrInput,
   selectBatch,
@@ -214,24 +216,50 @@ test("merge-train.yml loads trusted batch helper from main and isolates untruste
   assert.match(workflow, /github\.event_name == 'schedule'/);
   assert.match(workflow, /isBlockedInRepoGreen/);
   assert.match(workflow, /pr\.mergeStateStatus !== "UNKNOWN"/);
+  assert.match(workflow, /isBlockedMergeCooldownActive/);
   assert.match(workflow, /blockedMergeMarkerForSha/);
   assert.match(workflow, /formatBlockedMergeComment/);
   assert.match(workflow, /recordedBlockedRejection/);
 });
 
-test("formatBlockedMergeComment embeds blocked-rejection marker and error details", () => {
+test("formatBlockedMergeComment and isBlockedMergeCooldownActive honor 60m cooldown", () => {
+  const sha = "abcdef1234567890";
   const body = formatBlockedMergeComment({
     prNumber: 569,
-    headSha: "abcdef1234567890",
+    headSha: sha,
     status: 405,
     message: "Required status check is expected",
     runUrl: "https://github.com/eambutu/living-xmas-cozy-cafe/actions/runs/999",
   });
-  assert.ok(body.includes(blockedMergeMarkerForSha("abcdef1234567890")));
+  assert.ok(body.includes(blockedMergeMarkerForSha(sha)));
   assert.match(body, /PR #569 at `abcdef1`/);
   assert.match(body, /HTTP 405/);
   assert.match(body, /Required status check is expected/);
-  assert.match(body, /once GitHub reports `CLEAN` or a new commit is pushed/);
+  assert.match(body, /pause for 60 minutes/);
+
+  const nowMs = Date.parse("2026-12-22T12:00:00Z");
+  const botComment = {
+    user: { login: "github-actions[bot]", type: "Bot" },
+    body,
+    updated_at: new Date(nowMs - 30 * 60 * 1000).toISOString(),
+  };
+  assert.equal(isBlockedMergeCooldownActive([botComment], sha, { nowMs }), true);
+  assert.equal(
+    isBlockedMergeCooldownActive(
+      [{ ...botComment, updated_at: new Date(nowMs - BLOCKED_MERGE_COOLDOWN_MS - 1000).toISOString() }],
+      sha,
+      { nowMs },
+    ),
+    false,
+  );
+  assert.equal(
+    isBlockedMergeCooldownActive(
+      [{ ...botComment, user: { login: "random-user", type: "User" } }],
+      sha,
+      { nowMs },
+    ),
+    false,
+  );
 });
 
 test("isStackedAsyncMergeError matches only 403 stacked/async merge rejections", () => {
