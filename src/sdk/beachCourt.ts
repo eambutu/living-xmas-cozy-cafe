@@ -1,5 +1,12 @@
 import type { PlayerState } from "./types";
 
+export const BOARDWALK_STEP = Object.freeze({ x: -7.38, width: 0.28 });
+
+// Within the beach's walkable bounds, all ground east of the step is sand.
+export function onBeachSand({ position: [x], seatId }: Pick<PlayerState, "position" | "seatId">) {
+  return !seatId && x > BOARDWALK_STEP.x + BOARDWALK_STEP.width / 2;
+}
+
 // Painted sidelines, not the larger walkable sand or spectator seats.
 export const BEACH_COURT = Object.freeze({ minX: -4.6, maxX: 6.6, minZ: -3.2, maxZ: 3.2 });
 export const BEACH_HOP_MS = 800;

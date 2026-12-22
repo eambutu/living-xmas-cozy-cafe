@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import PartySocket from "partysocket";
+import { growDiscoBall } from "../../../party/disco-ball";
 import {
   EMOTE_EVENT,
   EMOTE_NAMESPACE,
@@ -44,7 +45,7 @@ export type EventHandler = (
 export interface RoomTransportHooks {
   getSenderPosition?: (senderId: string) => Vec3 | undefined;
   getLocalPlayerPosition?: () => Vec3;
-  beforeEmoteEmit?: () => void;
+  flushWalkingPosition?: () => void;
   onOfflineLightSwitch?: (on: boolean) => void;
 }
 
@@ -664,12 +665,23 @@ function RoomTransportSession({
         return;
       }
       // Only show a live request once the room accepts it, in server order.
+      const discoBall = namespace === "basement" && key === "discoBall";
       if (
-        ((namespace === "arcade-disco" && key === "song") ||
+        (discoBall ||
+          (namespace === "arcade-disco" && key === "song") ||
           (namespace === "cafe-cat" && key === "visit")) &&
         socketRef.current?.readyState === WebSocket.OPEN
       ) {
         send({ type: "ns_state_set", namespace, key, value });
+        return;
+      }
+      if (discoBall) {
+        if (value !== "grow") return;
+        const now = serverNow();
+        setRoomState((prev) => ({
+          ...prev,
+          basement: { ...prev.basement, discoBall: growDiscoBall(prev.basement?.discoBall, now) },
+        }));
         return;
       }
       if (namespace === activeRoom.slug && key === "overheadLightsOn") {
@@ -695,7 +707,7 @@ function RoomTransportSession({
       }));
       send({ type: "ns_state_set", namespace, key, value });
     },
-    [activeRoom.slug, send],
+    [activeRoom.slug, send, serverNow],
   );
 
   const emitNamespaceEvent = useCallback(
@@ -704,7 +716,9 @@ function RoomTransportSession({
         const emote = namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT;
         // A walk uses undefined until its final, unthrottled move sends
         // null. Flush any pending step first so observers see it in order.
-        if (emote) hooksRef.current.beforeEmoteEmit?.();
+        if (emote || (namespace === "town-square" && event === "smooch")) {
+          hooksRef.current.flushWalkingPosition?.();
+        }
         send({ type: "ns_event", namespace, event, payload });
         // Court poses start on input. Their echoes carry the same start time.
         const court =

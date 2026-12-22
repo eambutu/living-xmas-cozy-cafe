@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
+import { propActionKeys } from "./interactions";
 import { useRoomTransport } from "./transport/RoomTransportContext";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { useInteractions } from "./features/interactions/InteractionsProvider";
@@ -330,13 +331,22 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         focusChat(key === "/");
         return;
       }
-      if ((key === "e" && primary) || key === "q") {
+      const shortcut = key.toUpperCase();
+      const propKey = primary?.kind === "prop" && propActionKeys.some((value) => value === shortcut);
+      if ((key === "e" && primary) || key === "q" || propKey) {
         // Projected prompts can leave a narrow viewport while still active.
-        const action = document.querySelector<HTMLButtonElement>(`button[data-target][aria-keyshortcuts="${key.toUpperCase()}"]`);
+        const action = document.querySelector<HTMLButtonElement>(
+          `button:is([data-target], [data-target] button)[aria-keyshortcuts="${shortcut}"]`,
+        );
         if (!action || !action.getClientRects().length ||
           getComputedStyle(action).visibility !== "visible") return;
-        const isPrimary = action.dataset.target === primary?.id;
-        if (isPrimary !== (key === "e")) return;
+        const target = action.closest<HTMLElement>("[data-target]");
+        if (!target) return;
+        const isPrimary = target.dataset.target === primary?.id;
+        if (key === "q" ? isPrimary : !isPrimary) return;
+        if (target !== action && (e.defaultPrevented || e.isComposing || hudMenuOpen())) return;
+        // Like single prompts, the primary action keeps E during the walking fade.
+        if (propKey && target.ariaHidden === "true") return;
         action.click();
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
@@ -345,8 +355,8 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
         stand();
       } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
-      else if (key === "f" && item) taste(item);
-      else if (key === "f" && canCollect) collectOrder();
+      else if (key === "c" && item) taste(item);
+      else if (key === "c" && canCollect) collectOrder();
       else return;
       e.preventDefault();
     }
@@ -387,8 +397,8 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         </button>
       )}
       {pickup && (
-        <button type="button" className={actionStyle} onClick={collectOrder} aria-keyshortcuts="F">
-          <Key>F</Key> Pick up {selfPlayer.order?.item}
+        <button type="button" className={actionStyle} onClick={collectOrder} aria-keyshortcuts="C">
+          <Key>C</Key> Pick up {selfPlayer.order?.item}
         </button>
       )}
       {item && (
@@ -396,11 +406,11 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
           type="button"
           className={actionStyle}
           aria-label={`${sip ? "Sip" : "Eat"} ${item.name}, ${remaining} ${portion}${remaining === 1 ? "" : "s"} left`}
-          aria-keyshortcuts="F"
+          aria-keyshortcuts="C"
           onClick={() => taste(item)}
           disabled={tasting}
         >
-          <Key>F</Key>
+          <Key>C</Key>
           {sip ? "Sip" : "Eat"}
           <span className="flex gap-1">
             {Array.from({ length: item.portions }, (_, i) => (

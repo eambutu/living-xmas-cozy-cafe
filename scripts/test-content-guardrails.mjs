@@ -32,6 +32,10 @@ const VALIDATOR_CASES = {
   "css-unterminated-string": /stylesheet has an unterminated string/,
   "css-comment-before-at-rule": /CSS at-rule "@plugin" is not allowed/,
   "css-crlf-continuation": null,
+  "mobile-keyboard-only-listener": /Mobile parity: raw window\.addEventListener\("keydown"/,
+  "mobile-game-input-no-touchpad": /Mobile parity: calls useGameInput\(\) without rendering <TouchPad>/,
+  "mobile-jsx-keydown-only": /Mobile parity: <div> attaches a keyboard handler without a touch\/pointer analog/,
+  "mobile-game-input-with-touchpad": null,
 };
 
 const SYMLINKS = {

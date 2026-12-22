@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { checkContentModuleMobileParity } from "./check-mobile-parity.mjs";
 
 const ROOT = process.cwd();
 const CONTENT_DIR = path.join(ROOT, "src", "content");
@@ -364,11 +365,13 @@ function resolveFileImport(fromFile, specifier) {
 function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
   const scope = `${kind}/${slug}`;
   const files = listFilesRecursive(moduleDir, scope);
+  const parsedFiles = [];
   let pointLightCount = 0;
 
   for (const filePath of files) {
     const relFile = path.relative(ROOT, filePath);
     const sf = parseSource(filePath);
+    parsedFiles.push({ relFile, sourceFile: sf });
     const stringConsts = collectTopLevelStringConsts(sf);
 
     function checkSpecifier(specifier) {
@@ -544,6 +547,10 @@ function inspectModuleFiles(kind, slug, moduleDir, installedDeps) {
     }
 
     visit(sf);
+  }
+
+  for (const err of checkContentModuleMobileParity(parsedFiles)) {
+    fail(scope, err);
   }
 
   return { fileCount: files.length, pointLightCount };

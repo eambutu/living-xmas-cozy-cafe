@@ -24,8 +24,10 @@ export const SPIKE_SWEET_MAX_HEIGHT = 3.65;
 export const SPIKE_MAX_HEIGHT = 5.0;
 export const SPIKE_WINDUP_MS = 220;
 export const SPIKE_WINDUP_MAX_MS = 650;
-export const SERVER_SPIKE_POS_TOLERANCE = 0.35;
+export const SERVER_SPIKE_POS_TOLERANCE = 0.65;
 export const SERVER_SPIKE_TIMING_TOLERANCE_MS = 40;
+const SERVER_SPIKE_HOP_TOLERANCE_MS = 150;
+const SERVER_SPIKE_RTT_LOOKBACK_SEC = 0.15;
 export const MAX_SIDE_TOUCHES = 3;
 const SPIKE_HOP_MS = 800;
 const SPIKE_COOLDOWN_MS = 500;
@@ -392,7 +394,7 @@ export function validateServerSpike({
   if (jumpedAt === undefined || windupAt === undefined) return false;
   if (windupAt < jumpedAt - 20) return false;
   const hopAge = now - jumpedAt;
-  if (hopAge < 0 || hopAge > SPIKE_HOP_MS + SERVER_SPIKE_TIMING_TOLERANCE_MS) return false;
+  if (hopAge < 0 || hopAge > SPIKE_HOP_MS + SERVER_SPIKE_HOP_TOLERANCE_MS) return false;
   const windupAge = now - windupAt;
   if (windupAge < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS || windupAge > SPIKE_WINDUP_MAX_MS) {
     return false;
@@ -401,9 +403,15 @@ export function validateServerSpike({
     return false;
   }
   if (!prevBall || prevBallUpdatedAt <= 0 || prevBall.flightDuration <= 0.01) return false;
+  if ((prevBall.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) return false;
   const elapsed = Math.max(0, (now - prevBallUpdatedAt) / 1000);
   const ballPos = freeBallPositionAt(prevBall, elapsed);
-  return canSpikeBall(ballPos, player.position, true, SERVER_SPIKE_POS_TOLERANCE);
+  if (canSpikeBall(ballPos, player.position, true, SERVER_SPIKE_POS_TOLERANCE)) return true;
+  if (elapsed > 0) {
+    const earlierPos = freeBallPositionAt(prevBall, Math.max(0, elapsed - SERVER_SPIKE_RTT_LOOKBACK_SEC));
+    return canSpikeBall(earlierPos, player.position, true, SERVER_SPIKE_POS_TOLERANCE);
+  }
+  return false;
 }
 
 // Resolve the first contact, never a secondary bounce or the clamped resting spot.
@@ -436,7 +444,7 @@ export function courtAction(
   match: BeachMatch | null, player: Pick<PlayerState, "id" | "position">, payload: unknown, now: number,
 ): BeachMatch | null {
   if (!payload || typeof payload !== "object") return match;
-  const { action, side, size, x, z, deadline } = payload as Record<string, unknown>;
+  const { action, side, size, x, z, deadline, at } = payload as Record<string, unknown>;
   const { id, position } = player;
   if (action === "leave") return leaveCourt(match, id);
   const standing = courtSide(position);
@@ -474,6 +482,98 @@ export function courtAction(
     );
     const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
     return { ...match, ball: next, point: null, call: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
+  }
+  if (action === "set") {
+    if (!match?.ball || match.winner || !match.ball.rally || deadline !== match.deadline) return match;
+    const ball = match.ball;
+    if (!match.teams[standing].includes(id) || standing !== ball.lastSide) return match;
+    const elapsed = Math.max(0, (now - ball.launchedAt) / 1000);
+    if (elapsed >= ball.flightDuration) return match;
+    const [bx, by, bz] = positionAt(ball, elapsed);
+    if ((bx < NET_X) !== (standing === "west") ||
+        Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
+    if ((ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) {
+      return awardPoint(match, other(standing), "4 touches", "4-touches", [bx, by, bz], ball.rally, now);
+    }
+    const sx = Math.max(COURT_MIN_X + BALL_RADIUS, Math.min(COURT_MAX_X - BALL_RADIUS, bx));
+    const sy = Math.max(0.95, Math.min(2.1, by + 0.6));
+    const sz = Math.max(-COURT_HALF_Z + BALL_RADIUS, Math.min(COURT_HALF_Z - BALL_RADIUS, bz));
+    const duration = 1.85;
+    const vy = (BALL_RADIUS - sy + 0.5 * GRAVITY * duration * duration) / duration;
+    const next: VolleyBall = {
+      origin: [sx, sy, sz],
+      target: [sx, BALL_RADIUS, sz],
+      velocity: [0, vy, 0],
+      flightDuration: duration,
+      launchedAt: now,
+      rally: ball.rally + 1,
+      lastSide: standing,
+      sideTouches: (ball.sideTouches ?? 0) + 1,
+      hit: "set",
+    };
+    const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
+    return { ...match, ball: { ...next, hitterId: id }, point: null, call: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
+  }
+  if (action === "spike") {
+    if (!match?.ball || match.winner || !match.ball.rally || deadline !== match.deadline) return match;
+    const ball = match.ball;
+    if (!match.teams[standing].includes(id) || standing !== ball.lastSide) return match;
+    const hasAt = typeof at === "number" && Number.isFinite(at);
+    const contactAt = hasAt
+      ? Math.max(now - SERVER_SPIKE_RTT_LOOKBACK_SEC * 1000, Math.min(now, at))
+      : now;
+    const elapsed = Math.max(0, (contactAt - ball.launchedAt) / 1000);
+    if (elapsed >= ball.flightDuration) return match;
+    const onSide = (pos: Vec3) => (pos[0] < NET_X) === (standing === "west");
+    let contactPos = positionAt(ball, elapsed);
+    if (!onSide(contactPos) || !canSpikeBall(contactPos, position, true, SERVER_SPIKE_POS_TOLERANCE)) {
+      if (hasAt) return match;
+      const earlierPos = positionAt(ball, Math.max(0, elapsed - SERVER_SPIKE_RTT_LOOKBACK_SEC));
+      if (!onSide(earlierPos) || !canSpikeBall(earlierPos, position, true, SERVER_SPIKE_POS_TOLERANCE)) return match;
+      contactPos = earlierPos;
+    }
+    const [bx, by, bz] = contactPos;
+    if ((ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) {
+      return awardPoint(match, other(standing), "4 touches", "4-touches", [bx, by, bz], ball.rally, now);
+    }
+    const oppSign = standing === "west" ? 1 : -1;
+    const netDist = Math.abs(position[0] - NET_X);
+    const sx = Math.max(COURT_MIN_X + BALL_RADIUS, Math.min(COURT_MAX_X - BALL_RADIUS, position[0]));
+    const sz = Math.max(-COURT_HALF_Z + BALL_RADIUS, Math.min(COURT_HALF_Z - BALL_RADIUS, position[2]));
+    let sy: number;
+    let targetX: number;
+    let targetZ: number;
+    let duration: number;
+    if (by < SPIKE_SWEET_MIN_HEIGHT) {
+      sy = by;
+      targetX = NET_X + oppSign * 2.4;
+      targetZ = Math.max(-2.5, Math.min(2.5, bz));
+      duration = 0.42 + Math.max(0, netDist - 0.5) * 0.1;
+    } else if (by > SPIKE_SWEET_MAX_HEIGHT) {
+      sy = by;
+      targetX = NET_X + oppSign * 6.6;
+      targetZ = Math.max(-2.5, Math.min(2.5, bz));
+      duration = 0.92 + Math.max(0, netDist - 1.25) * 0.16;
+    } else {
+      sy = Math.max(3.35, by);
+      targetX = NET_X + oppSign * 4;
+      targetZ = Math.max(-2, Math.min(2, bz));
+      duration = 0.58 + Math.max(0, netDist - 1.25) * 0.16;
+    }
+    const vy = (BALL_RADIUS - sy + 0.5 * GRAVITY * duration * duration) / duration;
+    const next: VolleyBall = {
+      origin: [sx, sy, sz],
+      target: [targetX, BALL_RADIUS, targetZ],
+      velocity: [(targetX - sx) / duration, vy, (targetZ - sz) / duration],
+      flightDuration: duration,
+      launchedAt: now,
+      rally: ball.rally + 1,
+      lastSide: targetX < NET_X ? "west" : "east",
+      sideTouches: 0,
+      hit: "spike",
+    };
+    const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
+    return { ...match, ball: { ...next, hitterId: id }, point: null, call: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
   }
   if (action !== "bump" || !match?.ball || match.winner || deadline !== match.deadline ||
       typeof x !== "number" || !Number.isFinite(x) || x < -7.2 || x > 7.8 ||

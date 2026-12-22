@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import type { SpatialChatMessage, Vec3 } from "../../../../party/protocol";
+import { removeGuestReactions, setChatReaction, type ChatEmoji } from "../../../../party/protocol/chat";
 import { isStickerId, stickerLabels, type StickerId } from "../../../../party/stickers";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
@@ -38,6 +39,7 @@ export interface ChatContextValue {
   hearingRadius: number;
   nowTick: number;
   sendChat: (message: string | { stickerId: StickerId }) => void;
+  reactToChat: (messageId: string, emoji: ChatEmoji | null) => void;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -119,10 +121,19 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       setRawChat((prev) => [...prev.slice(-29), message]);
     });
 
+    const unsubReaction = subscribeMessage("chat_reaction", ({ messageId, reactions }) => {
+      setRawChat((prev) => prev.map((m) => m.id === messageId ? { ...m, reactions } : m));
+    });
+    const unsubLeft = subscribeMessage("player_left", ({ id }) => {
+      setRawChat((prev) => removeGuestReactions(prev, id));
+    });
+
     return () => {
       unsubClose();
       unsubWelcome();
       unsubChat();
+      unsubReaction();
+      unsubLeft();
     };
   }, [roomReady, room, subscribeClose, subscribeMessage, localPlayer, presentRef, ping, notify]);
 
@@ -149,6 +160,16 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     },
     [selfId, selfPlayer.name, selfPlayer.position, sendSocket, complete],
   );
+
+  const reactToChat = useCallback((messageId: string, emoji: ChatEmoji | null) => {
+    if (!messageId.startsWith("local-")) {
+      sendSocket({ type: "chat_reaction", messageId, emoji });
+      return;
+    }
+    setRawChat((prev) => prev.map((m) => m.id === messageId
+      ? { ...m, reactions: setChatReaction(m.reactions, selfId, emoji) }
+      : m));
+  }, [sendSocket, selfId]);
 
   // Annotate chat with 3D spatial distance & clarity
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
@@ -189,8 +210,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       hearingRadius: HEARING_RADIUS,
       nowTick,
       sendChat,
+      reactToChat,
     }),
-    [spatialChat, latestBubbleByPlayer, nowTick, sendChat],
+    [spatialChat, latestBubbleByPlayer, nowTick, sendChat, reactToChat],
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

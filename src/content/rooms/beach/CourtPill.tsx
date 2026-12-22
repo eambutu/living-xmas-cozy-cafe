@@ -45,8 +45,8 @@ function Confetti() {
   );
 }
 
-export function CourtPill({ match, rally, canHit, onAction }: {
-  match: BeachMatch | null; rally: number; canHit: boolean; onAction?: (action: string) => void;
+export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onAction }: {
+  match: BeachMatch | null; rally: number; sideTouches?: number; canHit: boolean; canBlock: boolean; onAction?: (action: string) => void;
 }) {
   const scopeRef = useRef<HTMLDivElement>(null);
   const tips = useCourtTips();
@@ -120,7 +120,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
               <div className="font-serif text-sm">
                 {active ? `West ${match.score.west} · ${match.score.east} East · Rally ${rally}` :
                   match ? `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}` :
-                  <><span className="@max-[23rem]:hidden">Free play · </span>Rally {rally}</>}
+                  <><span className="@max-[23rem]:hidden">Free play · </span>Rally {rally}{sideTouches ? ` · ${sideTouches}/${MAX_SIDE_TOUCHES}` : ""}</>}
               </div>
               {active && (
                 <div className="text-[#ffe0a7]">
@@ -159,7 +159,19 @@ export function CourtPill({ match, rally, canHit, onAction }: {
               setPanel(panel === "records" ? null : "records");
             }}>Records</button>
           </div>
-          {onAction && <CourtControls scopeRef={scopeRef} scored={!!active} showTips={tips.visible} canHit={canHit} onAction={onAction} />}
+          {onAction && (
+            <CourtControls
+              scopeRef={scopeRef}
+              scored={!!active}
+              serving={!!active && !match.winner && !active.rally && serving === selfId}
+              rally={active ? active.rally : rally}
+              showTips={tips.visible}
+              canHit={canHit}
+              canBlock={canBlock}
+              panelOpen={panel !== null}
+              onAction={onAction}
+            />
+          )}
           {match?.winner && <Confetti />}
         </div>
         {panel === "match" && (
@@ -171,7 +183,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
             <p className="font-normal">
               {!connected ? "Connect to the room to play a match." :
                 active && !team ? "Match in progress. Watch the score here until the court is free." :
-                active ? "Bump from your side to serve or return." :
+                active ? "Press H to serve; bump, set, or spike to return." :
                 !standing ? "Step inside the court lines to play a match." :
                 <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
             </p>
@@ -212,7 +224,7 @@ export function CourtPill({ match, rally, canHit, onAction }: {
   return (
     <>
       <Scoreboard match={match} rally={rally} label={matchLabel} onInteract={toggleMatch} />
-      {(standing || team || panel) && hud}
+      {(onAction || standing || team || panel) && hud}
     </>
   );
 }

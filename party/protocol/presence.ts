@@ -7,7 +7,32 @@ import type { HeadLook, Vec3 } from "./common";
 import type { Gait } from "./movement";
 import type { Order } from "./servings";
 
+export const WISP_DELAY_MS = 5 * 60_000;
+export const WISP_GROWTH_MS = 15 * 60_000;
+export const FRESHEN_COOLDOWN_MS = 1000;
+
+// Carry only the elapsed cosmetic progress between room sockets. Everyone
+// gets five fresh minutes; only growth after that runs faster downstairs.
+function wispRate(room: string) {
+  return room === "basement" ? 3 : 1;
+}
+
+export function wispStartAt(ageMs: unknown, room: string, now: number) {
+  const age = typeof ageMs === "number" && Number.isFinite(ageMs)
+    ? Math.max(0, Math.min(ageMs, WISP_DELAY_MS + WISP_GROWTH_MS))
+    : 0;
+  const growth = age - WISP_DELAY_MS;
+  return now - growth / (growth > 0 ? wispRate(room) : 1);
+}
+
+export function wispAgeMs(startAt: number, room: string, now: number) {
+  const elapsed = now - startAt;
+  const growth = elapsed > 0 ? elapsed * wispRate(room) : elapsed;
+  return Math.max(0, WISP_DELAY_MS + Math.min(growth, WISP_GROWTH_MS));
+}
+
 export interface ProfilePatch {
+  snowballsOff?: boolean;
   preferredActivity?: Activity;
   name?: string;
   avatarId?: string;
@@ -17,6 +42,8 @@ export interface ProfilePatch {
   portionsLeft?: number;
   order?: Order | null;
 }
+
+export type NametagStatus = "typing_idea" | "viewing_factory" | "typing_chat";
 
 export interface PlayerState extends Partial<HeadLook> {
   id: string;
@@ -30,7 +57,11 @@ export interface PlayerState extends Partial<HeadLook> {
   heldItem: string | null;
   role: string | null;
   joinedAt: number;
+  /** Server clock anchor for this room, independent of profile and movement. */
+  wispsAt?: number;
+  snowballsOff?: boolean;
   away?: boolean;
+  nametagStatus?: NametagStatus | null;
   seatId?: string | null;
   /** Server-owned continuity boundary, retained across coalesced updates. */
   walkEpoch?: number;
@@ -47,13 +78,18 @@ export interface PlayerState extends Partial<HeadLook> {
 }
 
 export type PresenceClientMessage =
+  | { type: "freshen_up" }
   | { type: "away"; away: boolean }
+  | { type: "nametag_status"; status: NametagStatus | null }
   | ({ type: "look" } & HeadLook)
   | {
       type: "join";
+      wispAgeMs?: number;
+      snowballsOff?: boolean;
       gait?: Gait;
       preferredActivity?: Activity;
       away?: boolean;
+      nametagStatus?: NametagStatus | null;
       name: string;
       color: string;
       hatColor: string;

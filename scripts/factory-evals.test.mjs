@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   detectDuplicateRequest,
@@ -93,11 +96,17 @@ describe("duplicate-request-detector", () => {
     assert.equal(result.isDuplicate, false);
   });
 
-  it("ignores starter idea literals in agent-launchpad when loading shipped content", () => {
-    const shippedFeatures = loadShippedContentCatalog();
-    const launchpad = shippedFeatures.find((item) => item.slug === "agent-launchpad");
-    assert.ok(launchpad);
-    assert.notEqual(launchpad.title, "A wind-up snow globe");
+  it("ignores starter idea literals before the shipped interactable definition", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "factory-catalog-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, "src/content/interactables/suggestion-box");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "index.tsx"), `
+      const starter = { title: "A wind-up snow globe" };
+      export default defineInteractable({ title: "Suggestion Box", roomSlug: "basement" });
+    `);
+    const shippedFeatures = loadShippedContentCatalog(root);
+    assert.equal(shippedFeatures[0].title, "Suggestion Box");
     const result = detectDuplicateRequest(
       {
         title: "Add a wind-up snow globe on the bookshelf",

@@ -150,7 +150,7 @@ Use one printed sheet for a menu. Import `MenuSheet`, `MenuRule`, `MenuTabs` and
 
 ### Kissaten game controls
 
-For playable minigames or interactive overlays, use `useGameInput()` and `<TouchPad>` from `@sdk` instead of hand-rolling `window` key listeners or custom touch buttons.
+Mobile & touch parity is a hard factory rule (enforced by `pnpm verify`): every new interactive feature must ship with a touch/mobile analog. For playable minigames or interactive overlays, use `useGameInput()` paired with `<TouchPad>` from `@sdk` instead of hand-rolling `window` key listeners or custom touch buttons.
 
 ```tsx
 const input = useGameInput({
@@ -184,6 +184,20 @@ World labels follow a strict visual hierarchy so real guests always stand out ov
 
 1. **Tier 1 — Real Players (Highest prominence)**: Warm espresso pill (`bg-[#432619]/95 border-[#ffdda2] text-[13px] font-bold text-[#fff5df]`, `zIndexRange={[8, 6]}`) anchored at `y = 2.68 m`, with cream spatial chat bubbles (`bg-[#fff7df]`) above.
 2. **Tier 2 — World Objects & Portals** use the shared brass halos and anchored action prompts. The nearest actionable target gets a bright ring and E. Other nearby rings stay at 42% opacity. Hover promotes a second target to Q. Click or tap the model or prompt directly. `RoomPropTarget`, interactables, seats and portals all use this system automatically.
+
+### Multiple actions on a prop
+
+Pass `actions` instead of `onInteract` to show a compact menu above the nearest prop. The first row keeps E, hover Q and direct model clicks/taps. Give each extra row a distinct shortcut (J, K, L, U, I or O). All rows are tappable; extra actions are available only while the menu is visible and don't interrupt walking or following another guest. Return `false` for a rejected action, such as one on cooldown.
+
+```tsx
+<RoomPropTarget id="reading-bell" label="Reading bell" position={[-2, 0, -2]}
+  actions={[
+    { label: "Ring", onInteract: playSoftChime },
+    { label: "Tap", shortcut: "J", onInteract: playWoodTap },
+  ]}>
+  <Bell />
+</RoomPropTarget>
+```
 
 ---
 

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isGitHubOAuthPubliclyAvailable } from "../availability";
 import {
   STATE_COOKIE,
   STATE_TTL_SECONDS,
@@ -15,6 +16,12 @@ export async function GET(request: Request) {
   if (!config) {
     return Response.json(
       { error: "GitHub sign-in is not configured." },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (!(await isGitHubOAuthPubliclyAvailable(config.clientId))) {
+    return Response.json(
+      { error: "GitHub sign-in is currently unavailable while the GitHub App is private." },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
