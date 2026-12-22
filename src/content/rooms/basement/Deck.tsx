@@ -2,7 +2,6 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, InstancedMesh, Matrix4, Path, Vector2 } from "three";
 import { falloff, paint, usePainting } from "@sdk";
-import { ideaDrop } from "./Pods";
 
 function plates() {
   return paint(1536, 1536, c => {
@@ -46,6 +45,7 @@ function channel(side: number, color: string, points: [number, number][]) {
 }
 
 // The pulse follows the left conduit from Idea Drop to the World Feed.
+export const ideaDrop = { x: -4.43, z: -0.66, rotationY: 0.38 };
 export const intakeTrace: [number, number][] = [
   [-ideaDrop.x, ideaDrop.z], [3.2, -0.66], [2.55, -0.01], [2.55, 1.25],
   [1.93, 1.87], [1.15, 1.87], [0.32, 1.04],
@@ -185,10 +185,12 @@ export function Deck() {
   const circuit = usePainting(traces);
   return (
     <group position={[0, 0, 2]} rotation-x={-Math.PI / 2}>
-      <mesh receiveShadow>
-        <planeGeometry args={[16, 16]} />
-        <meshStandardMaterial map={metal} roughness={0.63} metalness={0.16} />
-      </mesh>
+      {[0, 16].map(x => (
+        <mesh key={x} position-x={x} receiveShadow>
+          <planeGeometry args={[16, 16]} />
+          <meshStandardMaterial map={metal} roughness={0.63} metalness={0.16} />
+        </mesh>
+      ))}
       <mesh position-z={0.006}>
         <planeGeometry args={[16, 16]} />
         <meshBasicMaterial map={circuit} transparent depthWrite={false} opacity={0.88} />
