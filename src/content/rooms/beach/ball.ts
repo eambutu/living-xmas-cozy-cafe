@@ -52,7 +52,8 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
   if (!isFiniteVec3(origin) || !isFiniteVec3(target) || !isFiniteVec3(velocity) || launchedAt === null) {
     return INITIAL_BALL;
   }
-  const safeHit: Hit = hit === "set" || hit === "spike" || hit === "block" ? hit : "bump";
+  const safeHit: Hit =
+    hit === "set" || hit === "spike" || hit === "block" || hit === "serve" || hit === "jumpServe" ? hit : "bump";
   return {
     origin: [courtX(origin[0]), clamp(origin[1], BALL_RADIUS, 8), courtZ(origin[2])],
     target: [safeHit === "spike" ? spikeOutX(target[0]) : courtX(target[0]), BALL_RADIUS, courtZ(target[2])],

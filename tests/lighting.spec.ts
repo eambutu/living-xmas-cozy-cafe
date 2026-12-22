@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { AmbientLight, Mesh, MeshBasicMaterial, PointLight, ShaderMaterial } from "three";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { clickPoint, connectToParty, haloOpacity, hoverPoint, observeWorld, waitForParty } from "./world";
 

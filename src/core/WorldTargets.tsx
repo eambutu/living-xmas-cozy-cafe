@@ -10,7 +10,7 @@ import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
 import { hasSnowballs } from "../../party/protocol";
 import type { propActionKeys, RoomProp, Target } from "./interactions";
-import { propPresses } from "./useLookAround";
+import { propPresses } from "./features/presence/useLookAround";
 import styles from "./WorldTargets.module.css";
 
 // One shared, unlit decal. A narrow brass rim sits inside a soft falloff.

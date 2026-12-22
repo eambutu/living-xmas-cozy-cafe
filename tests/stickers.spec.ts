@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { stickerIds } from "../party/stickers";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
 const participants = (page: Page) => page.getByRole("button", { name: /^Participants/ });

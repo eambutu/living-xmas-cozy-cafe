@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { observeWorld, project } from "./world";
 
 test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });

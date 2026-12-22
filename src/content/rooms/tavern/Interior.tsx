@@ -3,7 +3,8 @@ import * as THREE from "three";
 import type { Vec3 } from "@sdk";
 import { Model, Scenery, usePainting } from "./model";
 import { bricks, parquet } from "./textiles";
-import { useCafeStyle } from "@sdk";
+import { FirstPersonOnly, useCafeStyle } from "@sdk";
+import { enclose } from "./ceiling";
 import { sprig, wreath } from "./decor";
 import { Sunlight } from "./Sunlight";
 import { OutdoorWinterScene } from "./OutdoorWinterScene";
@@ -12,6 +13,7 @@ import { bay, pillars, communal } from "./layout";
 // Keep the east doorway and the entire service wall on their original axes.
 const center = -4.2;
 const width = 24.4;
+const ceilingHeight = 5.96;
 const walnut = "#633826";
 const chestnut = "#965334";
 const bronze = "#a27342";
@@ -161,18 +163,20 @@ function architecture(m: Model) {
   }
   windows(m);
   doorway(m);
-  ivy(m, bay.left + 0.3, 5.483, -6.42);
-  ivy(m, 0.989, 3.863, -6.343);
-  ivy(m, 6.945, 3.854, -6.3);
+  for (const [x, y, z] of [[bay.left + 0.3, 5.483, -6.42], [0.989, 3.863, -6.343], [6.945, 3.854, -6.3]]) {
+    ivy(m, x, y, z);
+    m.add("box", walnut, [x, y - 0.21, -6.53], [0.62, 0.09, 0.95]);
+  }
   for (const x of pillars) m.add("box", walnut, [x, 3, -6.78], [0.24, 6, 0.26]);
   m.add("box", walnut, [center, 5.25, -6.8], [width, 0.3, 0.4]);
   if (m.style === "morning") {
     for (const x of [-14.57, -10.86, -6.41, -3.64, -1.38, 5.41, 7.02]) {
       const y = 3.83 + Math.sin(x * 7) * 0.34;
+      const scale = 1.29;
       m.group([x, y, -4.97], 0, () => {
-        for (const sign of [-1, 1]) m.rod(bronze, [0, 1.8, 0], [sign * 0.19, 0.05, 0], 0.012);
+        for (const sign of [-1, 1]) m.rod(bronze, [0, (ceilingHeight - y) / scale, 0], [sign * 0.19, 0.05, 0], 0.012);
         ivy(m, 0, 0, 0);
-      }, 1.29);
+      }, scale);
     }
   } else {
     garland(m, -16.2, 5.07, -5.95, 5, 0.63);
@@ -181,6 +185,45 @@ function architecture(m: Model) {
     garland(m, -1.6, 5.07, -5.95, 4.6, 0.61);
     garland(m, 3, 5.07, -5.95, 4.8, 0.87);
   }
+}
+
+export function readingWall(m: Model) {
+  const front = 14;
+  const paper = m.style === "morning" ? "#fff2ce" : m.style === "holiday" ? "#df9168" : "#f8be80";
+  enclose(m, { x: center, width, back: -7, front, height: ceilingHeight,
+    wall: "#e5af89", ceiling: "#bc8059", beam: walnut });
+  m.group([center, 0, front - 0.05], Math.PI, () => {
+    paneling(m, width);
+    m.add("box", walnut, [0, 4.6, 0.08], [width, 0.24, 0.24]);
+    // Alternate shoji screens and recessed book shelves across the reading nook.
+    for (let bay = -3; bay <= 3; bay++) {
+      const x = bay * 3.44;
+      m.add("box", walnut, [x, 2.78, 0.08], [3.24, 2.96, 0.2]);
+      m.add("box", chestnut, [x, 1.29, 0.18], [3.4, 0.14, 0.48]);
+      if (Math.abs(bay) % 2 === 1) {
+        const spines = ["#b74436", "#456663", "#d48b46", "#395166", "#859353", "#f2c98e"];
+        for (let row = 0; row < 4; row++) {
+          const y = 1.39 + row * 0.69;
+          m.add("box", chestnut, [x, y, 0.24], [3.1, 0.1, 0.38]);
+          for (let i = 0; i < 13; i++) {
+            const book = i + row * 5 + bay + 3;
+            const h = 0.38 + 0.05 * (book % 5);
+            m.add("box", spines[book % spines.length], [x + (i - 6) * 0.22, y + 0.05 + h / 2, 0.27],
+              [0.204, h, 0.26]);
+          }
+        }
+      } else {
+        m.add("glow", paper, [x, 2.78, 0.19], [3, 2.71, 0.04]);
+        for (let i = -2; i <= 2; i++) {
+          m.add("box", chestnut, [x + i * 0.5, 2.78, 0.23], [0.041, 2.75, 0.07]);
+        }
+        for (const y of [2.06, 3.31, 3.51]) m.add("box", walnut, [x, y, 0.24], [3, 0.06, 0.08]);
+      }
+    }
+    for (let i = -3.5; i <= 3.5; i++) {
+      m.add("box", walnut, [i * 3.44, 3, 0.1], [0.18, 6, 0.31]);
+    }
+  });
 }
 
 function pendants(m: Model) {
@@ -264,6 +307,9 @@ export function Interior() {
       <OutdoorWinterScene />
       <Sunlight />
       <Scenery build={architecture} />
+      <FirstPersonOnly>
+        <Scenery build={readingWall} shadows={false} />
+      </FirstPersonOnly>
       <Scenery build={pendants} overhead shadows={false} />
     </>
   );

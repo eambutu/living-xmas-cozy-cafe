@@ -14,7 +14,7 @@ import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, stationRoute, toWorld, walk } from "../src/core/floor";
 import { sortMail, transfers } from "../src/content/interactables/factory-floor/mail";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
@@ -1143,13 +1143,18 @@ test("factory pigeonholes require an explicit ready label, not just the default 
   expect(line.triage.map(t => t.key)).toContain("idea-63");
 });
 
-test("factory floor is walkable from spawn, with a clear stop at each machine", () => {
+test("factory floor leaves the former signpost clear and each machine reachable from spawn", () => {
   const room = ALL_ROOMS.find(room => room.slug === "basement")!;
   const items = ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug);
   const floor = buildFloor(room, items);
   expect(items.some(item => item.slug === "devin-console")).toBe(false);
   expect(canStand([4.43, 0, -0.66], floor)).toBe(true);
   const line = items.find(item => item.slug === "factory-floor")!;
+  const formerSign: [number, number, number] = [4.35, 0, -1.74];
+  expect(canStand(formerSign, floor)).toBe(true);
+  expect(stationRoute(room.spawnPosition, formerSign, floor)).not.toBeNull();
+  expect(Math.hypot(line.position[0] - formerSign[0], line.position[2] - formerSign[2]))
+    .toBeGreaterThan(line.interactionRadius!);
   expect(line.stations).toHaveLength(7);
   for (const station of line.stations!) {
     expect(canStand(toWorld(line.position, station.position), floor)).toBe(false);

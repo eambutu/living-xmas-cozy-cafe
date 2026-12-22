@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { fireLevel, stoke } from "../party/hearth";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { acceptOrders, haloOpacity, observeWorld, project, openRooms } from "./world";
 
 declare global {

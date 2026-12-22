@@ -1,6 +1,6 @@
-import { toWorld } from "./floor";
+import { toWorld } from "../../floor";
 import type { CandlePlacement, InteractableDefinition, RoomDefinition, Vec3 } from "@/sdk/types";
-import type { CandleAction, CandleId, CandleState } from "../../party/candles";
+import type { CandleAction, CandleId, CandleState } from "../../../../party/candles";
 
 export type CandleTarget = {
   action?: CandleAction;

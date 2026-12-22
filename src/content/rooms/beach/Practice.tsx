@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group, Vector3 } from "three";
 import {
-  paint, plushieName, plushieTurn, RoomPropTarget, useCozySfx, usePainting, useWorld,
+  FirstPersonOnly, paint, plushieName, plushieTurn, RoomPropTarget, useCozySfx, usePainting, useWorld,
   type BeachMatch, type CourtSide, type Vec3,
 } from "@sdk";
 import { NET_X, soloOpponent } from "./aim";
@@ -35,8 +35,8 @@ function PracticeSign({ enabled, active, toggle }: {
     <RoomPropTarget id="beach-practice" position={[-4, 0, 3.85]}
       label={enabled ? "Stop solo practice" : "Start solo practice"}
       cue={{ anchor: [0, 1.63, 0], radii: [0.76, 0.42] }} onInteract={toggle}>
-      <mesh position={[0, 0.45, 0]}>
-        <cylinderGeometry args={[0.08, 0.1, 0.9, 8]} />
+      <mesh position={[0, 0.32, 0.137]}>
+        <cylinderGeometry args={[0.08, 0.1, 0.64, 8]} />
         <meshStandardMaterial color="#965334" />
       </mesh>
       <group position={[0, 1, 0]} rotation={[-0.36, 0, 0]}>
@@ -48,6 +48,12 @@ function PracticeSign({ enabled, active, toggle }: {
           <planeGeometry args={[1.56, 0.68]} />
           <meshBasicMaterial map={face} />
         </mesh>
+        <FirstPersonOnly>
+          <mesh position-z={-0.072} rotation-y={Math.PI}>
+            <planeGeometry args={[1.56, 0.68]} />
+            <meshBasicMaterial map={face} />
+          </mesh>
+        </FirstPersonOnly>
       </group>
     </RoomPropTarget>
   );

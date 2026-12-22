@@ -20,6 +20,7 @@ import {
   persistRoomStateKey,
 } from "../storage";
 import {
+  BUMP_REACH,
   SERVER_SPIKE_TIMING_TOLERANCE_MS,
   SPIKE_WINDUP_MAX_MS,
   SPIKE_WINDUP_MS,
@@ -95,6 +96,7 @@ export function createNamespaceHandler(): NamespaceHandler {
   const beachJumps = new Map<string, number>();
   const beachSpikeWindups = new Map<string, number>();
   const beachLastSpikeAt = new Map<string, number>();
+  const beachServeTosses = new Map<string, { at: number; deadline: number; high: boolean }>();
   let beachBallUpdatedAt = 0;
 
   function registerNamespaceEventHook(hook: NamespaceEventHook) {
@@ -215,6 +217,18 @@ export function createNamespaceHandler(): NamespaceHandler {
             return "handled";
           }
         }
+        const isCourtJumpServe = Boolean(
+          msg.payload &&
+          typeof msg.payload === "object" &&
+          (msg.payload as { action?: unknown; jump?: unknown }).action === "serve" &&
+          (msg.payload as { jump?: unknown }).jump === true,
+        );
+        if (isCourtJumpServe) {
+          const jumpedAt = beachJumps.get(sender.id);
+          if (jumpedAt === undefined || now - jumpedAt > 950) {
+            return "handled";
+          }
+        }
         const next = courtAction(match, player, msg.payload, now);
         // Limit successful joins without delaying leaves, hits or other players.
         if (
@@ -246,6 +260,31 @@ export function createNamespaceHandler(): NamespaceHandler {
           beachSpikeWindups.delete(sender.id);
         }
       }
+      if (msg.event === "serveToss") {
+        if (!match?.ball || match.winner || match.ball.rally || serverId(match) !== sender.id) return "drop";
+        if (!msg.payload || typeof msg.payload !== "object") return "drop";
+        const { at, x, z, high } = msg.payload as Record<string, unknown>;
+        if (
+          typeof at !== "number" || !Number.isFinite(at) ||
+          typeof x !== "number" || !Number.isFinite(x) ||
+          typeof z !== "number" || !Number.isFinite(z) ||
+          typeof high !== "boolean"
+        ) return "drop";
+        const player = ctx.players.get(sender.id);
+        if (!player || player.seatId || courtSide(player.position) !== match.ball.lastSide) return "drop";
+        const [bx, , bz] = match.ball.origin;
+        if (Math.hypot(player.position[0] - bx, player.position[2] - bz) > BUMP_REACH) return "drop";
+        if (Math.abs(x - bx) > 0.1 || Math.abs(z - bz) > 0.1) return "drop";
+        const now = Date.now();
+        const prev = beachServeTosses.get(sender.id);
+        if (prev && prev.deadline === match.deadline && now - prev.at < 1100) {
+          // Allow only a single upgrade from standing toss to high toss during the same serve window.
+          if (!high || prev.high) return "drop";
+          beachServeTosses.set(sender.id, { at: prev.at, deadline: match.deadline, high: true });
+        } else {
+          beachServeTosses.set(sender.id, { at: now, deadline: match.deadline, high });
+        }
+      }
       if (msg.event === "spikeWindup") {
         if (match?.ball && (match.winner || !match.ball.rally)) return "drop";
         const at = msg.payload && typeof msg.payload === "object" ? (msg.payload as { at?: unknown }).at : undefined;
@@ -270,6 +309,7 @@ export function createNamespaceHandler(): NamespaceHandler {
       beachJumps.delete(connId);
       beachSpikeWindups.delete(connId);
       beachLastSpikeAt.delete(connId);
+      beachServeTosses.delete(connId);
     },
   });
 

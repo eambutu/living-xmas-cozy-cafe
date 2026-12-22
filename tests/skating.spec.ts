@@ -7,7 +7,7 @@ import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { buildFloor, canStand, MAX_FRAME, MOVE_SPEED } from "../src/core/floor";
 import { advanceStride, canSkateTrick, isSkating } from "../src/core/stride";
-import { useLocalPlayer } from "../src/core/useLocalPlayer";
+import { useLocalPlayer } from "../src/core/features/presence/useLocalPlayer";
 import type { RoomDefinition, Vec3 } from "../src/sdk/types";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
