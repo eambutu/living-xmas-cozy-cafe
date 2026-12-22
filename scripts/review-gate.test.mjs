@@ -431,10 +431,11 @@ test("allChecksGreen and canMergeWhenBlocked require green checks and in-repo PR
 
   assert.equal(allChecksGreen([], []), false);
   assert.equal(allChecksGreen([main, cozy], [okRun, skippedRun, selfRun]), true);
-  // Completed failed merge-train runs are never ignored by allChecksGreen.
+  // Prior cancelled/failed merge-train self-runs on the PR head do not block retries
+  // (actual ejections are tracked via failureMarkerForSha).
   assert.equal(
-    allChecksGreen([main, cozy], [okRun, { ...selfRun, status: "completed", conclusion: "failure" }]),
-    false,
+    allChecksGreen([main, cozy], [okRun, { ...selfRun, status: "completed", conclusion: "cancelled" }]),
+    true,
   );
   assert.equal(allChecksGreen([main, cozy, vercelAuth], [okRun]), true);
   // Latest status per context wins (older failed attempt superseded by newer success).

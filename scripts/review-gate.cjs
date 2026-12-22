@@ -100,11 +100,7 @@ const MERGE_TRAIN_JOBS = new Set([
 ]);
 
 function isMergeTrainSelfRun(run) {
-  return (
-    run?.app?.slug === "github-actions" &&
-    MERGE_TRAIN_JOBS.has(run.name) &&
-    run.status !== "completed"
-  );
+  return run?.app?.slug === "github-actions" && MERGE_TRAIN_JOBS.has(run.name);
 }
 
 function onlyVercelAuthFailure(statuses, runs) {
