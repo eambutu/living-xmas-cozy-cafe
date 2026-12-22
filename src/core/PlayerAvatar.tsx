@@ -18,6 +18,7 @@ import { useMovement } from "./features/movement/MovementProvider";
 import { EmoteMotion } from "./avatars/emotes";
 import { GUEST_SOUND_RADIUS } from "./soundEffects";
 import { useWorldContext } from "./WorldProvider";
+import { MicIcon } from "./voice/MicIcon";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
 import { TapButton } from "./TapButton";
@@ -32,6 +33,22 @@ import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sd
 const NAMEPLATE_HEIGHT = 2.68;
 export const SEAT_OFFSET = 0.26;
 export const SEATED_NAMEPLATE_HEIGHT = NAMEPLATE_HEIGHT - SEAT_OFFSET;
+
+function VoiceBadge({ muted, speaking }: { muted: boolean; speaking?: boolean }) {
+  const label = muted ? "Voice muted" : speaking ? "Speaking" : "On voice";
+  const colors = muted ? "bg-[#e5d8c4] text-[#683921]"
+    : speaking ? "bg-[#79ffe5] text-[#193e34]" : "bg-[#36624d] text-[#fff4d9]";
+  return (
+    <span role="img" aria-label={label} title={label} className={`flex items-center gap-0.5 rounded-full py-0.5 pr-2 pl-1 text-[11px] ${colors}`}>
+      {speaking && !muted ? (
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M2 7v2m3-5v8m3-10v12m3-9v6m3-4v2" />
+        </svg>
+      ) : <MicIcon muted={muted} />}
+      {muted ? "Muted" : "Voice"}
+    </span>
+  );
+}
 
 interface PlayerAvatarProps {
   player: PlayerState;
@@ -331,8 +348,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                   className="pointer-events-auto flex cursor-pointer items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none transition hover:border-[#fff3c8] hover:bg-[#573322] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fff4d9]"
                 >
                   <span className="max-w-[28vw] truncate">{player.name}</span>
-                  {player.voiceEnabled && player.voiceSpeaking && !voice.isPeerMuted(player.id) && (
-                    <span aria-label="Speaking" className="inline-block size-2 rounded-full bg-[#79ffe5] shadow-[0_0_6px_#79ffe5]" />
+                  {player.voiceEnabled && (
+                    <VoiceBadge muted={voice.isPeerMuted(player.id)} speaking={player.voiceSpeaking} />
                   )}
                   {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
                   {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}

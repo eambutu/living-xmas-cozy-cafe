@@ -1,6 +1,64 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { VOICE_HEARING_RADIUS, VOICE_MUTES_STORAGE_KEY } from "../src/core/voice/proximityVoice";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+test("nearby voice tip follows audible guests until dismissed by touch", async ({ page }) => {
+  const maple = {
+    id: "maple", name: "Maple", color: "#387779", hatColor: "#97435a",
+    position: [0, 0, 0.65], rotationY: 0, heldItem: null, role: null, joinedAt: 1,
+  };
+  const jun = {
+    ...maple, id: "jun", name: "Jun", color: "#b13d35", hatColor: "#ddaa58",
+    position: [1.5, 0, 0], voiceEnabled: true,
+  };
+  let room!: WebSocketRoute;
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify(["kai"])), VOICE_MUTES_STORAGE_KEY);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    room = socket;
+    socket.onMessage(raw => {
+      if (JSON.parse(String(raw)).type !== "join") return;
+      socket.send(JSON.stringify({
+        type: "welcome", selfId: maple.id, recentChat: [], roomState: {},
+        players: {
+          maple,
+          kai: { ...jun, id: "kai", name: "Kai", position: [-1.5, 0, 0], voiceSpeaking: true },
+          jun: { ...jun, position: [-VOICE_HEARING_RADIUS, 0, 0.65] },
+        },
+      }));
+    });
+  });
+  await page.goto("/?room=tavern&name=Maple", { waitUntil: "domcontentloaded" });
+  const tip = page.getByRole("tooltip").filter({ hasText: "Voice chat nearby" });
+  const tag = page.locator('[data-guest-nametag="jun"]');
+  await expect(page.getByRole("img", { name: "Voice muted" })).toBeVisible({ timeout: 35_000 });
+  await expect(tip).toBeHidden();
+  room.send(JSON.stringify({ type: "player_updated", player: jun }));
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await expect(tag.getByRole("img", { name: "On voice" })).toBeVisible();
+  const participants = page.getByRole("button", { name: /Participants/ });
+  await participants.tap();
+  await expect(tip).toBeHidden();
+  await participants.tap();
+  await expect(tip).toBeVisible();
+  const voiceState = (enabled: boolean, speaking: boolean) =>
+    room.send(JSON.stringify({ type: "voice_state", id: "jun", enabled, speaking }));
+  voiceState(false, false);
+  await expect(tag.getByRole("img")).toHaveCount(0);
+  await expect(tip).toBeHidden();
+  voiceState(true, true);
+  await expect(tag.getByRole("img", { name: "Speaking" })).toBeVisible();
+  await expect(tip).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("voice-mobile.png") });
+  const dismiss = page.getByRole("button", { name: "Dismiss voice tip" });
+  await expect(dismiss).toBeInViewport({ ratio: 1 });
+  await dismiss.tap();
+  await expect(tip).toBeHidden();
+  voiceState(true, false);
+  await expect(tag.getByRole("img", { name: "On voice" })).toBeVisible();
+  await expect(tip).toBeHidden();
+  await expect(page.getByTestId("voice-trigger")).toHaveAttribute("aria-expanded", "false");
+});
 
 test("mobile push-to-talk only sends while held and releases on interruption", async ({ page, context }) => {
   test.setTimeout(90_000);
