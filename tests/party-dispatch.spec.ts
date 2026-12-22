@@ -358,6 +358,37 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("only the rink referee can publish hockey, including late joins and disconnects", async () => {
+  const { ctx, broadcasts, storage } = createFakeRoomContext("skating-rink");
+  const dispatcher = createRoomDispatcher();
+  const { conn } = createFakeRoomConnection("pip");
+  const join = { type: "ns_event", namespace: ctx.roomName, event: "hockey", payload: "join" } as const;
+  await dispatcher.dispatch(ctx, conn, join);
+  expect(broadcasts).toHaveLength(0);
+  await dispatcher.dispatch(ctx, conn, { type: "join", name: "Pip", position: [0, 0, -1] });
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, conn, { type: "ns_state_set", namespace: ctx.roomName, key: "hockey", value: { score: 99 } });
+  await dispatcher.dispatch(ctx, conn, { ...join, payload: { action: "join", id: "other" } });
+  expect(broadcasts).toHaveLength(0);
+  await dispatcher.dispatch(ctx, conn, join);
+  expect(broadcasts).toHaveLength(1);
+  const welcome: WelcomeDraft = {
+    type: "welcome", selfId: "jun", players: {}, recentChat: [], roomState: {}, serverTime: Date.now(),
+  };
+  const restored = createRoomDispatcher();
+  for (const handler of restored.handlers) await handler.onStart?.(ctx);
+  for (const handler of restored.handlers) await handler.onAlarm?.(ctx, Date.now());
+  for (const handler of restored.handlers) handler.onWelcome?.(ctx, createFakeRoomConnection("jun").conn, welcome);
+  expect(welcome.roomState[ctx.roomName].hockey).toMatchObject({ teams: { Red: ["pip"], Blue: [] } });
+  for (const handler of restored.handlers) handler.onClose?.(ctx, conn.id, 1000);
+  expect(broadcasts.map(({ msg }) => msg)).toContainEqual(expect.objectContaining({
+    type: "ns_state_updated", namespace: ctx.roomName, key: "hockey", value: null,
+  }));
+  expect(ctx.roomState.get(ctx.roomName)?.hockey).toBeUndefined();
+  expect(storage.data.has("pickup-hockey")).toBe(false);
+  expect(storage.data.has(STORAGE_STATE_PREFIX + ctx.roomName + ":hockey")).toBe(false);
+});
+
 test("only nearby Town Square guests can trigger a shared snowman smooch", async () => {
   const smooch = { type: "ns_event", namespace: "town-square", event: "smooch", payload: null } as const;
   for (const room of ["tavern", "town-square"]) {

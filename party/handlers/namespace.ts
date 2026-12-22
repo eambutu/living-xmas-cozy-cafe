@@ -38,6 +38,7 @@ import {
 import { atCooler } from "../water-cooler";
 import { growDiscoBall } from "../disco-ball";
 import { snowman } from "../snowman";
+import { hockeyAction, hockeyDeadline, hockeyTick, leaveHockey, type Hockey } from "../hockey";
 import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
 
 const MAX_EVENT_BYTES = 4096;
@@ -94,6 +95,7 @@ export function createNamespaceHandler(): NamespaceHandler {
   const beachSpikeWindups = new Map<string, number>();
   const beachLastSpikeAt = new Map<string, number>();
   let beachBallUpdatedAt = 0;
+  let hockey: Hockey | null = null;
 
   function registerNamespaceEventHook(hook: NamespaceEventHook) {
     const list = eventHooks.get(hook.namespace);
@@ -147,6 +149,43 @@ export function createNamespaceHandler(): NamespaceHandler {
   }
 
   // Built-in room-scoped namespace hooks.
+  function updateHockey(ctx: RoomContext, next: Hockey | null) {
+    if (next === hockey) return;
+    hockey = next;
+    // Keep the referee through Durable Object hibernation, not beyond the last player.
+    if (next) void ctx.storage.put("pickup-hockey", next);
+    else void ctx.storage.delete("pickup-hockey");
+    ctx.syncAlarms();
+    ctx.broadcast({
+      type: "ns_state_updated", namespace: "skating-rink", key: "hockey",
+      value: next, senderId: "server", serverTime: Date.now(),
+    });
+  }
+
+  registerNamespaceEventHook({
+    namespace: "skating-rink",
+    afterSizeCheck(ctx, sender, msg) {
+      if (msg.event !== "hockey") return "continue";
+      const player = ctx.players.get(sender.id);
+      if (ctx.roomName !== "skating-rink" || !player) return "drop";
+      const next = hockeyAction(hockey, player, msg.payload, Date.now());
+      if (next !== hockey && msg.payload === "join" && !ctx.takeCooldown("hockey:" + sender.id, 1000)) return "drop";
+      updateHockey(ctx, next);
+      return "handled";
+    },
+    onClose(ctx, id) {
+      if (ctx.roomName !== "skating-rink") return;
+      ctx.clearCooldown("hockey:" + id);
+      updateHockey(ctx, leaveHockey(hockey, id));
+    },
+  });
+  registerNamespaceStateHook({
+    namespace: "skating-rink",
+    beforeRateLimit(_ctx, _sender, msg) {
+      return msg.key === "hockey" ? "handled" : "continue";
+    },
+  });
+
   registerNamespaceEventHook({
     namespace: "town-square",
     beforeBroadcast(ctx, sender, msg) {
@@ -483,7 +522,23 @@ export function createNamespaceHandler(): NamespaceHandler {
     types: ["ns_event", "ns_state_set"],
     registerNamespaceEventHook,
     registerNamespaceStateHook,
+    async onStart(ctx) {
+      if (ctx.roomName === "skating-rink") hockey = await ctx.storage.get<Hockey>("pickup-hockey") ?? null;
+    },
+    nextAlarmAt: () => hockeyDeadline(hockey),
+    onAlarm(ctx, now) {
+      if (!hockey) return;
+      // The initial alarm pass runs after the surviving room sockets are restored.
+      let next: Hockey | null = hockeyTick(hockey, now);
+      for (const id of [...hockey.teams.Red, ...hockey.teams.Blue]) {
+        if (!ctx.players.has(id)) next = leaveHockey(next, id);
+      }
+      updateHockey(ctx, next);
+    },
     onWelcome(ctx, _conn, welcome) {
+      if (ctx.roomName === "skating-rink") {
+        welcome.roomState["skating-rink"] = { ...welcome.roomState["skating-rink"], hockey };
+      }
       if (ctx.roomName === "beach") {
         welcome.roomState.beach = { ...welcome.roomState.beach, match };
       }
