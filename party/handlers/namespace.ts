@@ -140,7 +140,10 @@ export function createNamespaceHandler(deps?: { movement?: Pick<MovementHandler,
       senderId,
     });
     if (!next) return;
-    if (next.ball && !next.winner && !next.ball.rally && next.deadline !== previous?.deadline) {
+    if (
+      next.ball && !next.winner && !next.ball.rally &&
+      (!previous?.ball || previous.ball.rally || next.deadline !== previous.deadline)
+    ) {
       const srvId = serverId(next);
       if (!plushieName(srvId)) {
         const srvPlayer = ctx.players.get(srvId);
