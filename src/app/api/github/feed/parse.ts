@@ -269,29 +269,35 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
   };
 }
 
-function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
-  const { number, state, user, updated_at } = row;
-  const title = clean(row.title, 256);
-  const author = (record(user) && clean(user.login, 64)) || "ghost";
-  if (unsafe(title) || unsafe(author)) return null;
-  if (!title || typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
+function metadata(row: Record<string, unknown>): Pick<Change, "number" | "state" | "labels" | "updatedAt"> | null {
+  const { number, state, updated_at } = row;
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
       (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
     return null;
   }
-  const merged = kind === "pull" && state === "closed" && !!row.merged_at;
+  return {
+    number, state, updatedAt: new Date(updated_at).toISOString(),
+    labels: Array.isArray(row.labels)
+      ? row.labels.map(label => clean(record(label) ? label.name : label, 50)).filter(Boolean)
+      : [],
+  };
+}
+
+function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
+  const item = metadata(row);
+  const title = clean(row.title, 256);
+  const author = (record(row.user) && clean(row.user.login, 64)) || "ghost";
+  if (!item || !title || unsafe(title) || unsafe(author)) return null;
+  const merged = kind === "pull" && item.state === "closed" && !!row.merged_at;
   const mergedAt =
     merged && typeof row.merged_at === "string" && Number.isFinite(Date.parse(row.merged_at))
       ? new Date(row.merged_at).toISOString()
       : undefined;
   return {
-    number, title, state, merged,
+    ...item, title, merged,
     ...(mergedAt ? { mergedAt } : {}),
     author,
-    updatedAt: new Date(updated_at).toISOString(),
-    url: repoUrl + "/" + kind + "/" + number,
-    labels: Array.isArray(row.labels)
-      ? row.labels.map(label => clean(record(label) ? label.name : label, 50)).filter(Boolean)
-      : [],
+    url: repoUrl + "/" + kind + "/" + item.number,
   };
 }
 
@@ -415,7 +421,7 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
   const seen = new Set<number>();
   for (const row of rows) {
     if (!record(row) || "pull_request" in row) continue;
-    const item = parse(row, "issues");
+    const item = metadata(row);
     if (!item || seen.has(item.number)) continue;
     const labels = item.labels.map(label => label.toLowerCase());
     if (!labels.includes("intake") || labels.includes("invalid")) continue;
@@ -429,14 +435,15 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
     if (item.state !== "closed" || row.state_reason === "duplicate" || labels.includes("duplicate")) continue;
     if (row.state_reason === "not_planned" || labels.includes("wontfix")) {
       person.declined++;
-    } else if (row.state_reason === "completed" && labels.includes("roadmap") && !isTriage(item) && !unsafeVisitorText(item.title)) {
-      person.shipped.push({ number: item.number, title: item.title.replace(/^Visitor idea \([a-z-]+\) — /, "") });
+    } else if (row.state_reason === "completed" && labels.includes("roadmap") && !isTriage(item)) {
+      const title = clean(row.title, 256).replace(/^Visitor idea \([a-z-]+\) — /, "");
+      person.shipped.push({ number: item.number, title: title && !unsafePublicText(title) ? title : "Shipped idea" });
     }
   }
   return [...people.values()];
 }
 
-export function isTriage(item: Change) {
+export function isTriage(item: Pick<Change, "labels">) {
   return item.labels.some(label => label.toLowerCase() === "status:triage");
 }
 

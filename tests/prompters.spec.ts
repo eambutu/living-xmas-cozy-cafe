@@ -29,9 +29,20 @@ test("prompters count each named idea once and publish only reviewed shipments",
     intake(9, "Guest"), intake(10, "Click Here"),
     { ...intake(11), body: intake(11).body.replace("Visitor: Maple", "Visitor: Pine") },
     { ...intake(12), pull_request: {} },
-    { ...intake(13), title: "Buy now at https://example.com" },
     { ...intake(14), labels: ["roadmap"] },
   ])).toEqual([{ name: "Maple", ideas: 8, declined: 2, shipped: [{ number: 1, title: "Add a reading nook" }] }]);
+});
+
+test("screening public text doesn't lose counts or publish promotions", () => {
+  expect(parsePrompters([
+    { ...intake(1), state_reason: "not_planned", title: "Buy now at https://example.com" },
+    { ...intake(2), state_reason: "not_planned", user: { login: "free-crypto" } },
+    { ...intake(3), title: "Visitor idea (cozy) — Buy followers" },
+    { ...intake(4), title: "Visit https://example.com" },
+  ])).toEqual([{ name: "Maple", ideas: 4, declined: 2, shipped: [
+    { number: 3, title: "Shipped idea" },
+    { number: 4, title: "Shipped idea" },
+  ] }]);
 });
 
 test("prompters use a separate cached intake window without fallback rankings", async () => {
