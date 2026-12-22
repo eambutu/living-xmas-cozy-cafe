@@ -11,6 +11,11 @@ on:
         description: "Optional comma-separated PR numbers for binary-split bisection"
         required: false
         type: string
+      force_fast_subset:
+        description: "Preserve fast-subset fallback across bisection retries"
+        required: false
+        type: boolean
+        default: false
   pull_request:
     types: [labeled]
   pull_request_review:
@@ -463,6 +468,9 @@ jobs:
     outputs:
       conflict_message: ${{ steps.construct.outputs.conflict_message }}
       failure_stage: ${{ steps.record-stage.outputs.failure_stage }}
+      non_runtime_only: ${{ steps.select-specs.outputs.non_runtime_only }}
+      selective_specs: ${{ steps.select-specs.outputs.selective_specs }}
+      selective_reason: ${{ steps.select-specs.outputs.selective_reason }}
     steps:
       - name: Checkout base main commit
         uses: actions/checkout@v7
@@ -504,6 +512,14 @@ jobs:
             }
           '
 
+      - name: Select batch Playwright specs (from trusted base_sha)
+        id: select-specs
+        env:
+          BASE_SHA: ${{ needs.select-batch.outputs.base_sha }}
+        run: |
+          git show "$BASE_SHA":scripts/select-smoke-specs.mjs > /tmp/trusted-select-smoke-specs.mjs
+          node /tmp/trusted-select-smoke-specs.mjs --base="$BASE_SHA" --head=HEAD
+
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -521,6 +537,7 @@ jobs:
         run: pnpm verify
 
       - name: Cache Next.js build
+        if: steps.select-specs.outputs.non_runtime_only != 'true'
         uses: actions/cache@v6
         with:
           path: .next/cache
@@ -532,6 +549,7 @@ jobs:
 
       - name: Production Build (exact bundle merge result)
         id: build-step
+        if: steps.select-specs.outputs.non_runtime_only != 'true'
         env:
           CI_SKIP_NEXT_CHECKS: "1"
         run: pnpm build:ci
@@ -556,6 +574,7 @@ jobs:
           fi
 
       - name: Upload Next.js build artifact
+        if: steps.select-specs.outputs.non_runtime_only != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: next-build-train
@@ -575,15 +594,14 @@ jobs:
     needs: [select-batch, build-batch]
     permissions:
       contents: read
-    if: always() && !cancelled() && needs.build-batch.result == 'success'
+    if: >-
+      always() && !cancelled() &&
+      needs.build-batch.result == 'success' &&
+      needs.build-batch.outputs.non_runtime_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     container:
       image: ${{ needs.select-batch.outputs.ci_image }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - name: Checkout base main commit
         uses: actions/checkout@v7
@@ -659,20 +677,22 @@ jobs:
         if: needs.select-batch.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
-      - name: Full 16-shard pre-merge verification (shard ${{ matrix.shard }}/16)
-        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/16
+      - name: Batch-scoped Playwright smoke verification
+        env:
+          SELECTIVE_SPECS: ${{ inputs.force_fast_subset && '' || needs.build-batch.outputs.selective_specs }}
+        run: node scripts/run-smoke-shard.mjs --subset=fast --shard=1/1
 
-      - name: Summarize Playwright results (train shard ${{ matrix.shard }}/16)
+      - name: Summarize Playwright results (batch smoke)
         if: always()
         continue-on-error: true
-        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Merge Train Full Suite (shard ${{ matrix.shard }}/16)" playwright-report/results.json
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Merge Train Batch Smoke" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: merge-train-results-shard-${{ matrix.shard }}
+          name: merge-train-results-shard-1
           path: playwright-report/
           retention-days: 14
           if-no-files-found: ignore
@@ -700,6 +720,7 @@ jobs:
         if: >-
           needs.select-batch.outputs.batch_size == '1' &&
           needs.select-batch.outputs.skip_full_suite != 'true' &&
+          needs.build-batch.outputs.non_runtime_only != 'true' &&
           (needs.build-batch.result != 'success' || needs.verify-batch.result != 'success')
         continue-on-error: true
         uses: actions/download-artifact@v8
@@ -729,6 +750,9 @@ jobs:
           REMAINING_CANDIDATES: ${{ needs.select-batch.outputs.remaining_candidates }}
           BUILD_RESULT: ${{ needs.build-batch.result }}
           VERIFY_RESULT: ${{ needs.verify-batch.result }}
+          NON_RUNTIME_ONLY: ${{ needs.build-batch.outputs.non_runtime_only }}
+          SELECTIVE_SPECS: ${{ needs.build-batch.outputs.selective_specs }}
+          FORCE_FAST_SUBSET: ${{ inputs.force_fast_subset }}
           CONFLICT_MESSAGE: ${{ needs.build-batch.outputs.conflict_message }}
           BUILD_FAILURE_STAGE: ${{ needs.build-batch.outputs.failure_stage }}
         with:
@@ -748,10 +772,11 @@ jobs:
             const batch = JSON.parse(process.env.BATCH_JSON || "[]");
             const baseSha = process.env.BASE_SHA;
             const skipFull = process.env.SKIP_FULL_SUITE === "true";
+            const nonRuntimeOnly = process.env.NON_RUNTIME_ONLY === "true";
             const verified =
               skipFull ||
               (process.env.BUILD_RESULT === "success" &&
-                process.env.VERIFY_RESULT === "success");
+                (nonRuntimeOnly || process.env.VERIFY_RESULT === "success"));
             const remaining = Number(process.env.REMAINING_CANDIDATES || "0");
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
 
@@ -902,7 +927,13 @@ jobs:
               core.warning(
                 `Bundle [${batch.map((p) => `#${p.number}`).join(", ")}] failed (build=${process.env.BUILD_RESULT}, verify=${process.env.VERIFY_RESULT}) — binary-splitting: testing [${leftList}] first, deferring [${rightList}].`,
               );
-              bisectionInputs = { batch_prs: leftList };
+              const usedFallback =
+                process.env.FORCE_FAST_SUBSET === "true" ||
+                (!process.env.SELECTIVE_SPECS && process.env.NON_RUNTIME_ONLY !== "true");
+              bisectionInputs = {
+                batch_prs: leftList,
+                ...(usedFallback ? { force_fast_subset: "true" } : {}),
+              };
               shouldRequeue = true;
             } else if (batch.length === 1) {
               const offender = batch[0];

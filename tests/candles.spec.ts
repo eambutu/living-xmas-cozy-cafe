@@ -150,9 +150,11 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
       (child) => !child.getObjectByName("local-player") && child.getObjectByName("brass-lighter"),
     ), undefined, { timeout: 15_000 });
     const peerWick = peer.locator('[data-target="candle:east"]');
-    await hoverPoint(peer, [2.69, 1.42, 2.535]);
+    // Aim at the lower candle body so the nearby cocoa prompt never covers the wick.
+    const candleBase: [number, number, number] = [2.69, 1.12, 2.535];
+    await hoverPoint(peer, candleBase);
     await expect(peerWick).toHaveAccessibleName("Light candle");
-    await clickPoint(peer, [2.69, 1.42, 2.535]);
+    await clickPoint(peer, candleBase);
     await expect(wick).toHaveAccessibleName("Blow out candle", { timeout: 15_000 });
     await page.keyboard.press("e");
     await expect(peerWick).toHaveAccessibleName("Light candle");

@@ -344,8 +344,11 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
   await toast.getByRole("button", { name: "Open My Tasks" }).click();
   const dialog = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(dialog.getByRole("button", { name: "2 Declined" })).toBeVisible({ timeout: 20_000 });
-  await expect(dialog).toContainText(older.triageNote.snippet);
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await dialog.getByRole("button", { name: /#101.*Why it was closed/ }).click();
+  const reason = dialog.getByRole("blockquote");
+  await expect(reason).toBeVisible();
+  await expect(reason).toContainText(older.triageNote.snippet);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(toast).toHaveAttribute("data-notification-kind", "declined");
   await expect(toast).toContainText("Your idea #101 was declined");
   await expect(toast).toContainText(older.triageNote.snippet);
@@ -446,7 +449,7 @@ test("HUD parchment toast renders for needs_attention and completed ideas and pe
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("my-tasks-unread")).toHaveText(/1/);
   await expect(dialog).toContainText("Should the cocoa flight sit on the bar counter or fireplace table?");
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(toast).toHaveCount(0);
 
   // 4. Reloading does not re-fire already dismissed/seen toasts.

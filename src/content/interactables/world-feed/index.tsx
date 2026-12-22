@@ -3,16 +3,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuRule, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
+  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
   useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed, useCozySfx,
   useFactoryNotifications, useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
-  factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, pullStage, recentActivity, searchTokens, stages,
+  factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
 import { DeclineReasonLine } from "./DeclineReason";
 import { clipTitle } from "./SideMonitor";
+import { TaskRow, TaskSection } from "./TaskList";
 import "./board.css";
 
 // Share the guest's view between the DOM and Fiber roots.
@@ -100,30 +101,29 @@ function CommentComposer({
   return (
     <div className="factory-comment">
       {!open ? (
-        signedIn ? (
-          <div className="factory-comment-actions">
-            <button
-              type="button"
-              className="menu-key"
-              onClick={() => update(key, { open: true, error: "" })}
-            >
-              {label}
-            </button>
-            {postedUrl && (
-              <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
-                Comment posted ↗
-              </a>
-            )}
-          </div>
-        ) : (
+        <div className="factory-comment-actions">
           <button
             type="button"
-            className="factory-signin-link"
-            onClick={onSignIn}
+            className="factory-comment-trigger"
+            aria-label={signedIn ? label : "Sign in with GitHub to comment"}
+            title={signedIn ? label : "Sign in with GitHub to comment"}
+            onClick={signedIn ? () => update(key, { open: true, error: "" }) : onSignIn}
           >
-            Sign in with GitHub to comment
+            {signedIn ? (
+              <>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z" />
+                </svg>
+                {label !== "Comment" ? "#" + number : <span className="factory-verb">Comment</span>}
+              </>
+            ) : "Sign in"}
           </button>
-        )
+          {postedUrl && (
+            <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
+              Comment posted ↗
+            </a>
+          )}
+        </div>
       ) : (
         <form onSubmit={onSubmit}>
           <textarea
@@ -161,7 +161,7 @@ function CommentComposer({
   );
 }
 
-function Card({ item, activity, dependencies, linkedPulls, feed, auth }: {
+function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
   item: Change | RoadmapItem;
   activity?: { stage: Stage; updatedAt: number };
   dependencies: ReturnType<typeof factory>["dependencies"];
@@ -174,94 +174,62 @@ function Card({ item, activity, dependencies, linkedPulls, feed, auth }: {
   const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
   const commentTargets = auth.configured && !(issue ? sample : feed.samplePulls)
     ? [item, ...prs].filter(target => target.state === "open") : [];
-  const linkedIssues = !issue ? (item.linkedIssues ?? []) : [];
-  const heading = (
+  const pulls = issue ? prs : [item];
+  const metadata = (
     <>
-      <span className="flex items-center gap-2 font-mono text-xs font-bold">
-        #{item.number}
-        <span className="text-right font-sans">{issue ? item.area : "Pull request"}{!sample && " ↗"}</span>
-      </span>
-      <strong>{item.title}</strong>
+      {activity && activity.updatedAt > 0 && <> · <time dateTime={new Date(activity.updatedAt).toISOString()}>
+        {activityTime.format(activity.updatedAt)}
+      </time></>}
+      {issue && item.attentionQuestion && <b> · Needs input</b>}
+      {issue && item.status === "Declined" && <b> · Why it was closed</b>}
+      {pulls.some(pr => pr.state === "open" && pr.regressionAlert) && <b> · Possible regression</b>}
+      {pulls.map(pr => (
+        <span key={pr.number}> · {issue && "PR #" + pr.number + " · "}{pullLabel(pr)}
+          {pr.title !== item.title && " · " + pr.title}
+        </span>
+      ))}
+      {issue && item.requester && <span> · Requested by: {item.requester}</span>}
+      <span> · {sample ? "Sample issue" : "@" + item.author}</span>
+      {issue && !sample && item.state === "open" && !prs.length && (
+        <span> · {feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</span>
+      )}
     </>
   );
   return (
-    <article className="factory-ticket" data-stage={activity?.stage}>
-      <div className="factory-summary">
-        {activity && (
-          <div className="factory-activity menu-note">
-            <b>{activity.stage}</b>
-            {activity.updatedAt > 0 && <time dateTime={new Date(activity.updatedAt).toISOString()}>
-              {activityTime.format(activity.updatedAt)}
-            </time>}
-          </div>
+    <TaskRow item={item} stage={activity?.stage} sample={sample} linkedPulls={prs} metadata={metadata}>
+      <div className="factory-details menu-note">
+        {pulls.filter(pr => !pr.merged).map(pr => (
+          <a key={pr.number} className="underline" href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">
+            Checks for PR #{pr.number}
+          </a>
+        ))}
+        {issue && item.dependsOn.map(id => {
+          const state = dependencies.get(id);
+          const label = state === "done" ? "← #" + id + " done" : state === "waiting" ? "Waiting on #" + id : "Verify #" + id;
+          return sample ? <span key={id} data-dep={state}>{label}</span> : (
+            <a key={id} data-dep={state ?? "unknown"} href={repoUrl + "/issues/" + id}
+              target="_blank" rel="noopener noreferrer">{label}</a>
+          );
+        })}
+        {pulls.filter(pr => pr.state === "open" && pr.regressionAlert).map(pr => (
+          <p key={"reg-" + pr.number} className="text-[var(--berry)]">
+            Possible regression (PR #{pr.number}) · {pr.regressionAlert?.summary}{" "}
+            <a href={pr.url + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
+              Comment ↗
+            </a>
+          </p>
+        ))}
+        {issue && item.attentionQuestion && (
+          <p className="text-[var(--berry)]">
+            Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}
+            <a href={item.url + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
+              Reply ↗
+            </a>
+          </p>
         )}
-        {sample ? <div>{heading}</div> : (
-          <a href={item.url} target="_blank" rel="noopener noreferrer">{heading}</a>
-        )}
-        <p className="menu-note mt-1">{sample ? "Sample issue" : "@" + item.author}</p>
-        {issue && item.requester && <p className="menu-note mt-1 break-words">Requested by: {item.requester}</p>}
       </div>
-      {issue && !sample && item.state === "open" && !prs.length && (
-        <p className="menu-note mt-2">{feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</p>
-      )}
-      {prs.map(pr => (
-        <div key={pr.number} className="mt-2">
-          {pr.title !== item.title && <p className="menu-note">{pr.title}</p>}
-          <div className="flex flex-wrap items-center gap-1">
-            <a data-link="status" data-stage={pr.merged ? "Shipped" : pullStage(pr)}
-              href={pr.url} target="_blank" rel="noopener noreferrer">
-              PR #{pr.number} · {pullLabel(pr)} ↗
-            </a>
-            {!pr.merged && (
-              <a className="menu-note underline" aria-label={"Checks for PR #" + pr.number}
-                href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">Checks ↗</a>
-            )}
-          </div>
-        </div>
-      ))}
-      {issue && !!item.dependsOn.length && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {item.dependsOn.map(id => {
-            const state = dependencies.get(id);
-            const label = state === "done" ? "← #" + id + " done" : state === "waiting" ? "Waiting on #" + id : "Verify #" + id;
-            return sample ? <span key={id} data-dep={state}>{label}</span> : (
-              <a key={id} data-dep={state ?? "unknown"} href={repoUrl + "/issues/" + id}
-                target="_blank" rel="noopener noreferrer">{label}</a>
-            );
-          })}
-        </div>
-      )}
-      {!issue && (!item.merged || !!linkedIssues.length) && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {!item.merged && <a data-link="status" href={item.url + "/checks"} target="_blank" rel="noopener noreferrer">
-            {pullLabel(item)} ↗
-          </a>}
-          {linkedIssues.map(id => (
-            <a key={id} data-link="issue" href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">
-              #{id} ↗
-            </a>
-          ))}
-        </div>
-      )}
-      {!issue && item.state === "open" && item.regressionAlert && (
-        <p className="menu-note mt-2 break-words text-[var(--berry)]">
-          Possible regression · {item.regressionAlert.summary}{" "}
-          <a href={repoUrl + "/pull/" + item.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
-            Comment ↗
-          </a>
-        </p>
-      )}
-      {issue && prs.filter(pr => pr.state === "open" && pr.regressionAlert).map(pr => (
-        <p key={"reg-" + pr.number} className="menu-note mt-2 break-words text-[var(--berry)]">
-          Possible regression (PR #{pr.number}) · {pr.regressionAlert?.summary}{" "}
-          <a href={repoUrl + "/pull/" + pr.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
-            Comment ↗
-          </a>
-        </p>
-      ))}
       {issue && item.status === "Declined" && (
-        <details className="factory-decision" open>
-          <summary>Why it was closed</summary>
+        <div className="factory-details factory-decision">
           <DeclineReasonLine issue={item} />
           {item.triageNote ? (
             <blockquote>
@@ -272,15 +240,7 @@ function Card({ item, activity, dependencies, linkedPulls, feed, auth }: {
           <a href={item.triageNote?.url ?? item.url} target="_blank" rel="noopener noreferrer">
             View issue #{item.number} on GitHub ↗
           </a>
-        </details>
-      )}
-      {issue && item.attentionQuestion && (
-        <p className="menu-note mt-2 break-words text-[var(--berry)]">
-          Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}
-          <a href={repoUrl + "/issues/" + item.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
-            Reply ↗
-          </a>
-        </p>
+        </div>
       )}
       {!!commentTargets.length && (
         <div className="factory-comments">
@@ -298,7 +258,7 @@ function Card({ item, activity, dependencies, linkedPulls, feed, auth }: {
           ))}
         </div>
       )}
-    </article>
+    </TaskRow>
   );
 }
 
@@ -362,7 +322,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [query]);
   function ticket(item: Change | RoadmapItem, activity?: { stage: Stage; updatedAt: number }) {
-    return <Card key={item.number} item={item} activity={activity} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
+    return <Ticket key={item.number} item={item} activity={activity} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
   }
   const body = (
     <>
@@ -419,40 +379,27 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
             <p className="menu-aside mt-4">No bookmarks yet. Send /idea &lt;your idea&gt; in chat or use the Basement Idea Drop.</p>
           )}
           {mine && !focus && !!filteredMissing.length && (
-            <>
-              <MenuRule>{resolving ? "Checking status…" : "Status unknown · not in the current feed"}</MenuRule>
-              <div className="factory-cards">
-                {filteredMissing.map(id => (
-                  <article key={id} className="factory-ticket">
-                    <a href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">Issue #{id} ↗</a>
-                  </article>
-                ))}
-              </div>
-            </>
+            <TaskSection name={resolving ? "Checking status…" : "Status unknown · not in the current feed"} count={filteredMissing.length}>
+              {filteredMissing.map(id => (
+                <TaskRow key={id} item={{ number: id, title: "Issue #" + id, missing: true }} />
+              ))}
+            </TaskSection>
           )}
           {!mine && tab === "Recent activity" ? (
-            <>
-              <MenuRule>Latest issue and PR updates</MenuRule>
-              <div className="factory-cards">
-                {recentActivity(filteredLanes, linkedPulls, shown).map(row => ticket(row.item, row))}
-                {!shownCount && <p className="menu-aside">No tasks here</p>}
-              </div>
-            </>
+            <TaskSection name="Latest issue and PR updates" count={shownCount}>
+              {recentActivity(filteredLanes, linkedPulls, shown).map(row => ticket(row.item, row))}
+              {!shownCount && <p className="menu-aside">No tasks here</p>}
+            </TaskSection>
           ) : (!hasQuery || shownCount > 0) && (
             <div className="factory-lanes">
               {shown.map(stage => {
                 const items = filteredLanes[stage];
                 if (mine && !focus && !items.length) return null;
                 return (
-                  <section key={stage} data-stage={stage} data-empty={!items.length}>
-                    <header className="factory-stage-title">
-                      <h3>{stage}</h3>
-                      <p className="menu-note">{mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}</p>
-                    </header>
-                    <div className="factory-cards">
-                      {items.length ? items.map(item => ticket(item)) : <p className="menu-aside">No tasks here</p>}
-                    </div>
-                  </section>
+                  <TaskSection key={stage} name={stage} count={items.length}
+                    description={mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}>
+                    {items.length ? items.map(item => ticket(item)) : <p className="menu-aside">No tasks here</p>}
+                  </TaskSection>
                 );
               })}
             </div>

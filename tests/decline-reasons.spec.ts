@@ -72,11 +72,14 @@ test("the World Feed and Factory Health say why each declined idea was closed", 
   const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
   const ticket = (number: number) => sheet.getByRole("article").filter({ has: page.getByRole("link", { name: new RegExp("#" + number) }) });
 
-  await expect(ticket(71).locator("[data-decline-kind='superseded']")).toContainText("Superseded", { timeout: 45_000 });
+  await ticket(71).getByRole("button", { expanded: false }).click({ timeout: 45_000 });
+  await expect(ticket(71).locator("[data-decline-kind='superseded']")).toContainText("Superseded");
   await expect(ticket(71).getByRole("link", { name: "See #12 ↗" })).toHaveAttribute("href", `${repoUrl}/issues/12`);
   await expect(ticket(71)).toContainText("Superseded by #12, which adds the booth");
+  await ticket(72).getByRole("button", { expanded: false }).click();
   await expect(ticket(72).locator("[data-decline-kind='duplicate']")).toContainText("Another idea already covers this.");
   await expect(ticket(72)).toContainText("No closing note available here.");
+  await ticket(73).getByRole("button", { expanded: false }).click();
   await expect(ticket(73).locator("[data-decline-kind='rules']")).toContainText("Breaks a house rule");
   await page.screenshot({ path: test.info().outputPath("declined-reasons-feed.png") });
 
