@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import {
-  BUMP_REACH, JUMP_SERVE_SWING_MS, JUMP_SERVE_TOSS_MAX_MS, MAX_SIDE_TOUCHES, NET_X,
+  BUMP_HIT_REACH, BUMP_REACH, JUMP_SERVE_SWING_MS, JUMP_SERVE_TOSS_MAX_MS, MAX_SIDE_TOUCHES, NET_X,
   SERVE_TOSS_HOLD_MS, SERVE_TOSS_MS,
   beachMoveStart, courtSide, serverId, serveTossHeight, returnAnchor, type BeachMatch,
   RoomPropTarget,
@@ -228,8 +228,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const hitterWest = player[0] < NET_X;
     if (match?.ball ? onWest !== (standing === "west") : !bot && hitterWest !== onWest) return false;
     const [px, , pz] = player;
-    const dive = hit === "bump" && !bot && !match?.ball && !grounded && hitterWest === onWest && onCourt(selfPlayer) &&
-      canDive(Math.hypot(px - cur.x, pz - cur.z), cur.y, falling, now - lastDive.current);
+    const dive = hit === "bump" && !bot && !match?.ball && hitterWest === onWest && onCourt(selfPlayer) &&
+      canDive(Math.hypot(px - cur.x, pz - cur.z), cur.y, falling, now - lastDive.current, grounded ? BUMP_REACH : BUMP_HIT_REACH);
     const sameSide = hit === "bump" && shouldBumpSameSide({
       ball, settled: settled || !inAir || grounded, now, sendOver, bot, soloPractice: practice.active, inMatch: !!match?.ball,
     });

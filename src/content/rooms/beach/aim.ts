@@ -145,8 +145,9 @@ export function canDive(
   height: number,
   descending: boolean,
   sinceDiveMs: number,
+  minReach = BUMP_HIT_REACH,
 ) {
-  return distance > BUMP_HIT_REACH && distance <= DIVE_REACH &&
+  return distance > minReach && distance <= DIVE_REACH &&
     height <= 1.35 && descending && sinceDiveMs >= DIVE_COOLDOWN_MS;
 }
 
