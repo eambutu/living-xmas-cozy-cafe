@@ -186,7 +186,7 @@ function SnowmanEmblem() {
 
 export default defineRoom({
   slug: "town-square",
-  map: { Preview: SnowmanEmblem },
+  map: { x: 1, y: 0.5, Preview: SnowmanEmblem },
   title: "Snowy Town Square",
   description:
     "Stroll around the frozen pond, boop or smooch the snowman, visit the tennis court beside the bakery, or take the east gate to the skating rink.",

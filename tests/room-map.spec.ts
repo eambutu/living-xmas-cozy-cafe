@@ -38,6 +38,16 @@ test("the hearth keeps the center and colliding preferences use free places arou
   }
 });
 
+test("Town Square sits between the rink and court so neither trail runs through the other destination", () => {
+  const { destinations } = mapSlots(ALL_ROOMS);
+  const row = (slug: string) => destinations.find(({ room }) => room.slug === slug)!.y;
+  const rink = row("skating-rink");
+  const court = row("tennis");
+  const square = row("town-square");
+  expect(square).toBeGreaterThan(Math.min(rink, court));
+  expect(square).toBeLessThan(Math.max(rink, court));
+});
+
 test("the fallback hub ignores portals to unavailable rooms", () => {
   const rooms = ["arcade", "basement", "town-square", "skating-rink"].map(slug =>
     ALL_ROOMS.find(room => room.slug === slug)!);
@@ -75,7 +85,9 @@ async function expectCenteredMap(map: Locator) {
   for (const [i, box] of boxes.entries()) {
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     for (const other of boxes.slice(i + 1)) {
-      expect(box.right <= other.left || box.left >= other.right || box.bottom <= other.top || box.top >= other.bottom).toBeTruthy();
+      // The menu's focus outline extends 4px outside the button.
+      const gap = Math.max(other.left - box.right, box.left - other.right, other.top - box.bottom, box.top - other.bottom);
+      expect(gap).toBeGreaterThanOrEqual(4);
     }
   }
 }
@@ -169,6 +181,7 @@ test.describe("touch map", () => {
       if (label === "Close") {
         await expectRoomEmblems(map);
         await expectCenteredMap(map);
+        await expect(map.getByRole("button", { name: "Indoor Tennis Court" })).toBeInViewport({ ratio: 1 });
         await page.screenshot({ path: "smoke-screenshots/room-map-phone.png" });
       }
       await map.getByRole("button", { name: label }).tap();

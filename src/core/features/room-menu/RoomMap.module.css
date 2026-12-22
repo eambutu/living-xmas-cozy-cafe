@@ -21,6 +21,7 @@
   display: grid;
   position: relative;
   grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
   background: radial-gradient(ellipse closest-side, #e7b55147, transparent);
 }
 
@@ -110,7 +111,7 @@
 @container (width < 440px) {
   .sheet :global(.menu-masthead) { padding-block: 5px; }
   .sheet :global(.menu-paper) { padding-block: 5px 9px; }
-  .destination { padding-block: 1px; }
+  .destination { padding: 1px 0; }
   .destination strong { letter-spacing: -.025em; }
   .art { width: min(18cqi, 68px); }
   .destination[data-hub] .art { width: min(19cqi, 72px); }
