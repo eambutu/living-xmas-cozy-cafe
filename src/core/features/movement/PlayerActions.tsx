@@ -158,7 +158,7 @@ export function WalkStick() {
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
           <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
         </svg>
-        Sprint
+        <span data-sprint-label>Sprint</span>
       </button>
     </div>
   );

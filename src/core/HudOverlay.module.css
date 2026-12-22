@@ -96,7 +96,15 @@
     & [data-sprint-toggle] {
       position: static;
       flex-shrink: 0;
-      padding-inline: 0.625rem;
+      padding-inline: 0;
+    }
+
+    & [data-sprint-label] {
+      display: none;
+    }
+
+    &:has(.chat[data-chat-active]) [data-sprint-toggle] {
+      display: none;
     }
 
     & [data-walk-zone] {
