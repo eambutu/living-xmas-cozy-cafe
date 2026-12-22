@@ -20,14 +20,14 @@ export function createSnowballsHandler(): RoomFeatureHandler {
         const [x, , z] = player.position;
         if (player.snowball || !piles.some(([px, , pz]) => Math.hypot(px - x, pz - z) <= PILE_REACH)) return;
         player.snowball = "held";
-        ctx.flushPlayer(sender.id, true);
+        ctx.relayPlayer(sender.id, true);
         return;
       }
       if (!player.snowball) return;
       if (msg.type === "drop_snowball" || msg.type === "aim_snowball") {
         if (msg.type === "aim_snowball" && player.snowball !== "held") return;
         player.snowball = msg.type === "aim_snowball" ? "aiming" : undefined;
-        ctx.flushPlayer(sender.id, true);
+        ctx.relayPlayer(sender.id, true);
         return;
       }
       if (msg.type !== "throw_snowball" || player.snowball !== "aiming") return;

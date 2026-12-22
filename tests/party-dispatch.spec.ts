@@ -357,6 +357,23 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("rapid snowball pose changes share the normal player relay", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("town-square");
+  const { dispatch } = createRoomDispatcher();
+  const guest = createFakeRoomConnection("guest").conn;
+  await dispatch(ctx, guest, { type: "join", name: "Guest", position: [-0.9, 0, 1.6] });
+  broadcasts.length = 0;
+  for (const type of ["pickup_snowball", "aim_snowball", "drop_snowball", "pickup_snowball"] as const) {
+    await dispatch(ctx, guest, { type });
+  }
+  expect(broadcasts.length).toBeLessThan(4);
+  expect(ctx.hasPendingRelay(guest.id)).toBe(true);
+  ctx.flushPlayer(guest.id);
+  expect(broadcasts.at(-1)).toMatchObject({
+    msg: { type: "player_updated", player: { id: guest.id, snowball: "held" } }, exclude: undefined,
+  });
+});
+
 test("only a nearby pile arms a guest; aiming is required and dropping or opting out clears it", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("town-square");
   const { dispatch } = createRoomDispatcher();
