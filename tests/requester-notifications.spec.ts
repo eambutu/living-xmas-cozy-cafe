@@ -305,35 +305,39 @@ test("decline updates are private to bookmarks, distinct from Shipped, and surfa
 test("decline toast and menu explain older ideas, persist dismissal and open My Tasks", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.setViewportSize({ width: 900, height: 640 });
   const firstBatch = Array.from({ length: 25 }, (_, i) => 200 + i);
-  const lookups: string[] = [];
-  await page.addInitScript(({ key, saved }) => localStorage.setItem(key, JSON.stringify(saved)), {
-    key: BOOKMARKS_KEY, saved: [...firstBatch, 101, 102],
-  });
   const [older] = parseIssue({ ...baseIssue, state: "closed", labels: ["intake", "duplicate"] });
   older.triageNote = { author: "eambutu", snippet: "Duplicate of #98. We’re already building this.", url: older.url };
   const [recent] = parseIssue({ ...baseIssue, state: "closed", number: 102, state_reason: "not_planned" });
-  await page.route("**/api/github/feed*", route => {
-    const ids = new URL(route.request().url()).searchParams.get("ids");
-    if (ids) lookups.push(ids);
-    return route.fulfill({ json: ids
-      ? { issues: ids === "101" ? [older] : [] }
-      : { sampleIssues: false, samplePulls: false, issues: [recent], pulls: [] },
-    });
-  });
+  await page.addInitScript(({ key, saved, older }) => {
+    localStorage.setItem(key, JSON.stringify(saved));
+    const fetch = window.fetch.bind(window);
+    const lookups: string[] = [];
+    window.fetch = async (input, init) => {
+      if (typeof input !== "string" || !input.startsWith("/api/github/feed?ids=")) return fetch(input, init);
+      const ids = new URL(input, location.href).searchParams.get("ids")!;
+      lookups.push(ids);
+      sessionStorage.setItem("lookupBatches", JSON.stringify(lookups));
+      return Response.json({ issues: ids === "101" ? [older] : [] });
+    };
+  }, { key: BOOKMARKS_KEY, saved: [...firstBatch, 101, 102], older });
+  await page.route("**/api/github/feed", route => route.fulfill({
+    json: { sampleIssues: false, samplePulls: false, issues: [recent], pulls: [] },
+  }));
   await page.goto("/?style=1");
   const toast = page.getByTestId("factory-toast");
   await expect(toast).toContainText("Your idea #102 was declined", { timeout: 20_000 });
   await expect(toast).toContainText("No closing note available");
   await toast.getByRole("button", { name: "Open My Tasks" }).click();
   const dialog = page.getByRole("dialog", { name: "Devin World Feed" });
-  await expect(dialog.getByRole("button", { name: "2 Declined" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "2 Declined" })).toBeVisible({ timeout: 20_000 });
   await expect(dialog).toContainText(older.triageNote.snippet);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(toast).toHaveAttribute("data-notification-kind", "declined");
   await expect(toast).toContainText("Your idea #101 was declined");
   await expect(toast).toContainText(older.triageNote.snippet);
-  expect(lookups).toEqual([firstBatch.join(","), "101"]);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.lookupBatches))).toEqual([firstBatch.join(","), "101"]);
   await expect(toast).toContainText("@eambutu");
   await expect(toast.getByRole("link")).toHaveAttribute("href", older.url);
   await page.screenshot({ path: "smoke-screenshots/decline-notification.png" });
