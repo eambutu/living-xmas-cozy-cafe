@@ -466,7 +466,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
           id="beach-volleyball"
           label={rally > 1 ? `Bump volleyball (${rally})` : "Bump volleyball"}
           position={[anchorX, 0, anchorZ]}
-          interactionRadius={canHit && sameSideAnchor ? (match?.ball ? BUMP_REACH : 2.4) : 0}
+          interactionRadius={canHit && sameSideAnchor ? (match?.ball ? BUMP_HIT_REACH : 2.4) : 0}
           cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
           onInteract={() => hitBall("bump")}
         >
