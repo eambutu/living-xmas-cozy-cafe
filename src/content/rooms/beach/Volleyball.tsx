@@ -137,7 +137,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const now = serverNow();
     const at = beachMoveStart(payload.at, now);
     if (at === null || now - at > 1100) return;
-    remoteServeToss.current = { startedAt: at, origin: [payload.x, BALL_RADIUS, payload.z], high: payload.high, deadline: match.deadline };
+    const [bx, , bz] = match.ball.origin;
+    remoteServeToss.current = { startedAt: at, origin: [bx, BALL_RADIUS, bz], high: payload.high, deadline: match.deadline };
   });
 
   useRoomEvent<{ x: number; z: number; at: number }>("beach", "block", (payload, { senderId }) => {

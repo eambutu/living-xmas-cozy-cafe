@@ -254,6 +254,7 @@ export function createNamespaceHandler(): NamespaceHandler {
         if (!player || player.seatId || courtSide(player.position) !== match.ball.lastSide) return "drop";
         const [bx, , bz] = match.ball.origin;
         if (Math.hypot(player.position[0] - bx, player.position[2] - bz) > BUMP_REACH) return "drop";
+        if (Math.abs(x - bx) > 0.1 || Math.abs(z - bz) > 0.1) return "drop";
       }
       if (msg.event === "spikeWindup") {
         if (match?.ball && (match.winner || !match.ball.rally)) return "drop";
