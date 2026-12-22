@@ -547,13 +547,14 @@ function RoomTransportSession({
           break;
         case "player_joined":
           // The welcome is one-way. Refine its estimate using the midpoint
-          // of our join round trip so transit time doesn't shift every log.
-          if (welcomed && msg.player.id === selfIdRef.current) {
-            // A delayed echo can be much older than the advancing welcome
-            // estimate. Only refine UTC on a sub-second round trip.
+          // of our join round trip so transit time doesn't shift every log,
+          // and recover if initial shader compilation delayed welcome.
+          if (welcomed) {
             const received = performance.now();
-            if (received - joinStarted < 1000) {
+            if (msg.player.id === selfIdRef.current && received - joinStarted < 1000) {
               syncServerTime(msg.player.joinedAt, (joinStarted + received) / 2);
+            } else {
+              syncServerTime(msg.player.joinedAt, received);
             }
           }
           break;

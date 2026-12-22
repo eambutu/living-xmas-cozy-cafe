@@ -234,8 +234,23 @@ test("a faded E prompt frees its space for the hovered candle without losing its
   await page.clock.fastForward(16);
   await expect(book).toHaveCSS("pointer-events", "auto");
   expect(await promptsOverlap()).toBe(false);
-  await page.clock.resume();
-  await book.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
+  const finishFade = async () => {
+    await book.evaluate(el => new Promise<void>(resolve => {
+      if (getComputedStyle(el).pointerEvents === "none") {
+        resolve();
+        return;
+      }
+      const done = (event: TransitionEvent) => {
+        if (event.propertyName !== "pointer-events") return;
+        el.removeEventListener("transitionend", done);
+        resolve();
+      };
+      el.addEventListener("transitionend", done);
+      el.getAnimations().forEach(animation => animation.finish());
+    }));
+    await page.clock.fastForward(16);
+  };
+  await finishFade();
   await expect(book).toHaveCSS("opacity", "0");
   await expect(candle).toHaveCSS("opacity", "1");
   await expect.poll(promptsOverlap).toBe(true);
@@ -244,11 +259,14 @@ test("a faded E prompt frees its space for the hovered candle without losing its
     el.focus();
     return getComputedStyle(el).opacity;
   })).toBe("1");
+  await page.clock.fastForward(16);
   await expect.poll(promptsOverlap).toBe(false);
   await book.blur();
+  await finishFade();
   await expect(book).toHaveCSS("opacity", "0");
   await expect.poll(promptsOverlap).toBe(true);
   expect(await haloOpacity(page, "guestbook")).toBe(1);
+  await page.clock.resume();
   await page.keyboard.press("e");
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
 });
