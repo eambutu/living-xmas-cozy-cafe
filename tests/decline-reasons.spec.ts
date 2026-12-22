@@ -76,7 +76,7 @@ test("the World Feed and Factory Health say why each declined idea was closed", 
   await expect(ticket(71).getByRole("link", { name: "See #12 ↗" })).toHaveAttribute("href", `${repoUrl}/issues/12`);
   await expect(ticket(71)).toContainText("Superseded by #12, which adds the booth");
   await expect(ticket(72).locator("[data-decline-kind='duplicate']")).toContainText("Another idea already covers this.");
-  await expect(ticket(72)).toContainText("No closing note from a maintainer.");
+  await expect(ticket(72)).toContainText("No closing note available here.");
   await expect(ticket(73).locator("[data-decline-kind='rules']")).toContainText("Breaks a house rule");
   await page.screenshot({ path: test.info().outputPath("declined-reasons-feed.png") });
 
