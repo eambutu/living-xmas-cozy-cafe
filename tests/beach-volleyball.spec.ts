@@ -392,15 +392,15 @@ test("same-side bumps pop high on the hitter's court and net blocks stuff incomi
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 640 } });
 
-async function enter(page: Page, x: number, z: number) {
+async function enter(page: Page, x: number, z: number, heldItem: string | null = null) {
   await observeWorld(page, "volleyball");
-  await page.addInitScript(({ key, x, z }) => {
+  await page.addInitScript(({ key, x, z, heldItem }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "beach", position: [x, 0, z], rotationY: x === 0 ? -0.38 : -0.8, name: x === 0 ? "Pip" : "Jun",
       avatarId: "honey-bear",
-      color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
+      color: "#387779", hatColor: "#97435a", heldItem, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, x, z });
+  }, { key: RELOAD_SNAPSHOT_KEY, x, z, heldItem });
   await page.goto("/?room=beach");
   await page.waitForFunction(() => !!window.cafeScene);
 }
@@ -520,7 +520,7 @@ async function firstPersonPose(page: Page) {
 test("touch bump brings both paws into view and a jump returns to eye level", async ({ page }) => {
   await page.clock.install();
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
-  await enter(page, -1.8, -0.5);
+  await enter(page, -1.8, -0.5, "Hot Cocoa");
   await page.getByRole("button", { name: "Menu", exact: true }).tap();
   await page.getByRole("button", { name: "First-person view" }).tap();
   await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
