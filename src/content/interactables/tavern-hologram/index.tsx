@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { defineInteractable, useCozySfx, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
@@ -137,7 +138,7 @@ function selector(m: Model) {
   m.add("box", "#070f21", [-0.44, 1.22, 0.18], [0.11, 0.76, 0.04]);
 }
 
-function ModeSwitch({ mode, advance }: { mode: number; advance: () => void }) {
+function ModeSwitch({ mode, isNear, advance }: { mode: number; isNear: boolean; advance: () => void }) {
   const face = usePainting(useCallback(() => paint(320, 360, c => {
     c.fillStyle = "#142442";
     c.fillRect(0, 0, 320, 360);
@@ -155,6 +156,17 @@ function ModeSwitch({ mode, advance }: { mode: number; advance: () => void }) {
       advance();
     }}>
       <Scenery build={selector} />
+      {isNear && (
+        <Html position={[0, 2.12, 0]} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
+          <button
+            type="button"
+            className="sr-only focus:not-sr-only focus:pointer-events-auto focus:rounded-full focus:bg-[#fff6e4] focus:px-3 focus:py-2 focus:whitespace-nowrap focus:text-[#432619]"
+            onClick={advance}
+          >
+            Change stage: {modes[mode]}
+          </button>
+        </Html>
+      )}
       <mesh position={[0.14, 1.22, 0.18]}>
         <planeGeometry args={[0.88, 0.96]} />
         <meshBasicMaterial map={face} />
@@ -167,7 +179,7 @@ function ModeSwitch({ mode, advance }: { mode: number; advance: () => void }) {
   );
 }
 
-function Hologram({ isOpen, closeOverlay }: InteractableComponentProps) {
+function Hologram({ isOpen, isNear, closeOverlay }: InteractableComponentProps) {
   const [mode, setMode] = useState(0);
   const [selected, setSelected] = useState<number>();
   const { playHologram, playSwitchClick } = useCozySfx();
@@ -220,7 +232,7 @@ function Hologram({ isOpen, closeOverlay }: InteractableComponentProps) {
         <planeGeometry args={[2.64, 0.936]} />
         <meshBasicMaterial map={label} />
       </mesh>
-      <ModeSwitch mode={mode} advance={() => {
+      <ModeSwitch mode={mode} isNear={isNear} advance={() => {
         setMode(previous => (previous + 1) % modes.length);
         setSelected(undefined);
         playSwitchClick();

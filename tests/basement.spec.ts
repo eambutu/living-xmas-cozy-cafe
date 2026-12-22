@@ -833,6 +833,12 @@ test("the inspection shortcut cycles a nearby hologram", async ({ page }) => {
   const house = await project(page, [0, 1.65, -0.2]);
   await page.mouse.click(house.x, house.y);
   await page.waitForFunction(() => !!window.cafeScene.getObjectByName("projection:40"));
+  const stage = page.getByRole("button", { name: /Change stage:/ });
+  await stage.focus();
+  await page.keyboard.press("Enter");
+  await expect(stage).toHaveAccessibleName("Change stage: Building");
+  await page.keyboard.press("Space");
+  await expect(stage).toHaveAccessibleName("Change stage: Queued");
 });
 
 test("rapid console replies stay local after the first room celebration", async () => {
