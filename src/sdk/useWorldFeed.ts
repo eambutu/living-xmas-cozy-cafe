@@ -17,7 +17,9 @@ export async function confirmIntake(pulse: string, sender: string) {
   if (recentPulses.some(entry => entry.receipt === pulse)) return false;
   if (recentPulses.filter(entry => entry.sender === sender).length >= 3) return false;
   recentPulses.push({ sender, receipt: pulse, time: now });
-  return refresh(pulse);
+  const confirmed = await refresh(pulse);
+  if (confirmed && rankingListeners.size) void refreshRanking();
+  return confirmed;
 }
 
 async function refresh(pulse?: string) {
@@ -69,6 +71,7 @@ let rankingRequest: AbortController | undefined;
 const rankingListeners = new Set<() => void>();
 
 async function refreshRanking() {
+  rankingRequest?.abort();
   const controller = new AbortController();
   rankingRequest = controller;
   const timeout = window.setTimeout(() => controller.abort(), 8000);
