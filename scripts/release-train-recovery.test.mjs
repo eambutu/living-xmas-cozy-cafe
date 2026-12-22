@@ -627,6 +627,31 @@ test("recordInconclusiveIssue and formatRecoverySummary report all outcomes clea
     },
   });
   assert.equal(res.action, "created");
+
+  // Re-running on the same blocked candidate must NOT spam duplicate comments
+  const repeatComments = [];
+  const resRepeat = await recordInconclusiveIssue({
+    bisectResult: {
+      status: "inconclusive",
+      reason: "baseline_failed",
+      failingSpecs: ["tests/hud.spec.ts"],
+      tested: [],
+    },
+    runUrl: "https://github.com/org/repo/actions/runs/778",
+    candidateSha: "cand12345678",
+    prodSha: "prod12345678",
+    githubApi: {
+      listOpenIssues: async () => [
+        { number: 900, html_url: "https://github.com/org/repo/issues/900", body: created[0].body },
+      ],
+      createIssue: async () => {
+        throw new Error("Should not create duplicate issue");
+      },
+      commentOnIssue: async (num, body) => repeatComments.push({ num, body }),
+    },
+  });
+  assert.equal(resRepeat.action, "existing");
+  assert.equal(repeatComments.length, 0);
   assert.match(created[0].body, /inconclusive/i);
 
   const summary = formatRecoverySummary({

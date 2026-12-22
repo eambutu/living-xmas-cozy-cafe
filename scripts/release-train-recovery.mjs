@@ -777,6 +777,8 @@ export function createGitHubApi({ token, repo }) {
       ),
     createIssue: ({ title, body, labels }) =>
       request("POST", "/issues", { title, body, labels }),
+    listIssueComments: (issueNumber) =>
+      paginate(`/issues/${issueNumber}/comments`),
     commentOnIssue: (issueNumber, body) =>
       request("POST", `/issues/${issueNumber}/comments`, { body }),
     listOpenPulls: (head) =>
@@ -795,6 +797,23 @@ export function createGitHubApi({ token, repo }) {
           : `/actions/runs/${runId}/jobs?per_page=100`,
       ),
   };
+}
+
+async function alreadyNotedCandidate(existing, candidateSha, githubApi) {
+  const shortCand = String(candidateSha || "").slice(0, 8);
+  if (!shortCand) return false;
+  if (String(existing?.body || "").includes(shortCand)) return true;
+  if (typeof githubApi?.listIssueComments === "function" && existing?.number) {
+    try {
+      const comments = await githubApi.listIssueComments(existing.number);
+      if ((comments || []).some((c) => String(c?.body || "").includes(shortCand))) {
+        return true;
+      }
+    } catch {
+      // Fall through and post comment if listing comments fails
+    }
+  }
+  return false;
 }
 
 export async function recordFlakySpecIssues({
@@ -828,6 +847,10 @@ export async function recordFlakySpecIssues({
     );
 
     if (existing) {
+      if (await alreadyNotedCandidate(existing, candidateSha, githubApi)) {
+        recorded.push({ spec: specKey, action: "existing", issueNumber: existing.number, issueUrl: existing.html_url });
+        continue;
+      }
       const commentBody = [
         `Flaked again on release train run ${runUrl} at \`${candidateSha.slice(0, 8)}\` (failed Pass 1, passed Pass 2 rerun):`,
         "",
@@ -932,10 +955,12 @@ export async function openRevertPullRequest({
     (pr) => isSameRepoPr(pr) && (pr.head?.ref === branch || String(pr.body || "").includes(prMarker)),
   );
   if (existingPr) {
-    await githubApi.commentOnIssue(
-      existingPr.number,
-      `Release train failed again at \`${candidateSha.slice(0, 8)}\` and bisected to \`${shortSha}\`: ${runUrl}`,
-    );
+    if (!(await alreadyNotedCandidate(existingPr, candidateSha, githubApi))) {
+      await githubApi.commentOnIssue(
+        existingPr.number,
+        `Release train failed again at \`${candidateSha.slice(0, 8)}\` and bisected to \`${shortSha}\`: ${runUrl}`,
+      );
+    }
     return {
       status: "existing_pr",
       prNumber: existingPr.number,
@@ -997,15 +1022,25 @@ export async function openRevertPullRequest({
   const revertRes = gitExec(revertArgs);
   if (!revertRes.ok) {
     gitExec(["revert", "--abort"]);
-    await githubApi.commentOnIssue(
-      trackingIssue.number,
-      [
-        `Automatic \`git revert ${shortSha}\` encountered merge conflicts on \`${baseBranch}\` and was aborted cleanly.`,
-        `Failing run: ${runUrl}`,
-        "",
-        "Please revert or fix manually via a normal PR.",
-      ].join("\n"),
-    );
+    const conflictMarker = `conflict-${candidateSha.slice(0, 8)}`;
+    const alreadyNotedConflict =
+      existingIssue &&
+      typeof githubApi?.listIssueComments === "function" &&
+      (await githubApi.listIssueComments(trackingIssue.number).catch(() => [])).some((c) =>
+        String(c?.body || "").includes(conflictMarker),
+      );
+    if (!alreadyNotedConflict) {
+      await githubApi.commentOnIssue(
+        trackingIssue.number,
+        [
+          `<!-- ${conflictMarker} -->`,
+          `Automatic \`git revert ${shortSha}\` encountered merge conflicts on \`${baseBranch}\` at \`${candidateSha.slice(0, 8)}\` and was aborted cleanly.`,
+          `Failing run: ${runUrl}`,
+          "",
+          "Please revert or fix manually via a normal PR.",
+        ].join("\n"),
+      );
+    }
     return {
       status: "revert_conflict",
       issueNumber: trackingIssue.number,
@@ -1077,11 +1112,7 @@ export async function recordInconclusiveIssue({
   );
 
   if (existing) {
-    await githubApi.commentOnIssue(
-      existing.number,
-      `Bisection was again inconclusive (\`${bisectResult.reason}\`) on run ${runUrl}.`,
-    );
-    return { action: "commented", issueNumber: existing.number, issueUrl: existing.html_url };
+    return { action: "existing", issueNumber: existing.number, issueUrl: existing.html_url };
   }
 
   const body = [
