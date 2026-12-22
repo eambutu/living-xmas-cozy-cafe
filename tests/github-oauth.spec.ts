@@ -928,7 +928,7 @@ test("Idea Drop opened during cafe menu sign-out waits before sending", async ({
   await expect(page.getByRole("button", { name: "Signing out…" })).toBeDisabled();
   await menu.click();
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
-  await chat.fill("/idea Add a brass lantern to the bar");
+  await chat.fill("/change Add a brass lantern to the bar");
   await chat.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
   const send = dialog.getByRole("button", { name: /^Send/ });

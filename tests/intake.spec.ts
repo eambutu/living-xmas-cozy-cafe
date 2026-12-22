@@ -973,7 +973,7 @@ test("Idea Drop opens Factory on the submitted issue before the public feed refr
     requests.push(route.request().postDataJSON());
     return route.fulfill({ json: { mode: "created", number: 123, issueUrl: url, queued: true } });
   });
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   await button("Send request to factory").click();
   await button("View in Factory").click();
   await expect(dialog).toBeHidden();
@@ -1006,7 +1006,7 @@ test("Factory looks up an unsaved receipt without storing a shipped snapshot", a
   await page.route("**/api/github/intake", route => route.fulfill({ json: {
     mode: "created", number: 123, issueUrl: url, queued: true,
   } }));
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   await button("Send request to factory").click();
   await button("View in Factory").click();
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
@@ -1021,7 +1021,7 @@ test("Idea Drop keeps the GitHub link without offering a disabled Factory", asyn
   await page.route("**/api/github/intake", route => route.fulfill({ json: {
     mode: "created", number: 123, issueUrl: url, queued: true,
   } }));
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   await button("Send request to factory").click();
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await expect(button("View in Factory")).toHaveCount(0);
@@ -1039,7 +1039,7 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await page.route("**/api/github/intake", route => route.fulfill({ json: {
     mode: "created", number: 123, issueUrl: url, queued: true, author: "Guest", snippet: prompt,
   } }));
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   await button("Send request to factory").click();
   await expect(page.getByRole("status").filter({ hasText: "Queued for AI triage" })).toBeVisible();
   await button("Close").click();
@@ -1480,12 +1480,13 @@ test("Enter runs the highlighted command once and returns to chat after Escape",
   expect(broadcasts).toEqual([]);
 });
 
-test("clicking /idea opens a blank idea without posting or broadcasting", async ({ page }) => {
+test("clicking /change opens a blank idea without posting or broadcasting", async ({ page }) => {
   const { chat, broadcasts, dialog, requests } = await openChat(page);
   await chat.fill("/");
+  await expect(page.getByRole("option", { name: /\/idea/ })).toHaveCount(0);
   await expect(page.getByRole("option", { name: /\/triage/ })).toHaveCount(0);
   await chat.press("ArrowDown");
-  await page.getByRole("option", { name: /\/idea/ }).click();
+  await page.getByRole("option", { name: /\/change/ }).click();
   await expect(dialog.getByLabel("Your idea")).toHaveValue("");
   await expect(dialog.getByLabel("Your idea")).toBeFocused();
   await expect(dialog.getByRole("button", { name: "Send request to factory" })).toBeDisabled();
@@ -1513,7 +1514,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await expect(chat).toHaveAttribute("aria-activedescendant", (await factory.getAttribute("id"))!);
   await chat.press("ArrowUp");
   await chat.press("Tab");
-  await expect(chat).toHaveValue("/idea ");
+  await expect(chat).toHaveValue("/change ");
   await expect(chat).toBeFocused();
   await expect(nametag).toContainText("Typing an idea");
   await expect(dialog).toBeHidden();
@@ -1570,7 +1571,7 @@ test("empty chat shows a quiet command hint only on focus and preserves drafts",
   await expect(chat).toHaveValue("");
   await chat.fill("/");
   await chat.press("Tab");
-  await expect(chat).toHaveValue("/idea ");
+  await expect(chat).toHaveValue("/change ");
   await expect(chat).toBeFocused();
   await chat.fill("tea");
   await chat.press("/");
@@ -1594,7 +1595,7 @@ test.describe("touch chat commands", () => {
     await expect(chat).toHaveValue("");
     await expect(nametag).toContainText("Typing in chat…");
     await chat.fill("/");
-    await page.getByRole("option", { name: /\/idea/ }).tap();
+    await page.getByRole("option", { name: /\/change/ }).tap();
     const idea = dialog.getByLabel("Your idea");
     await expect(idea).toBeFocused();
     await expect(idea).toHaveValue("");
@@ -1656,7 +1657,7 @@ test("Tavern /factory opens the Basement pipeline privately and replaces an open
   await expect(board).toBeHidden();
   await expect(chat).not.toBeFocused();
 
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   await expect(dialog).toBeVisible();
   await send("/factory");
   await expect(board).toBeVisible();
@@ -1827,7 +1828,7 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await expect(chat).toHaveValue(full.slice(1));
   await send("hello");
   await expect.poll(() => broadcasts.length).toBe(1);
-  for (const text of ["/idea", "/idea short", "/idea\ufeffshort", "/idea " + "a".repeat(1501)]) {
+  for (const text of ["/change", "/change short", "/change\ufeffshort", "/change " + "a".repeat(1501)]) {
     await send(text);
     await expect(dialog.getByRole("alert")).toContainText("12–1500");
     await expect(button("Send request to factory")).toBeDisabled();
@@ -1835,59 +1836,63 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   }
   await chat.evaluate((input, idea) => {
     const clipboardData = new DataTransfer();
-    clipboardData.setData("text/plain", "/idea\r\n" + idea);
+    clipboardData.setData("text/plain", "/change\r\n" + idea);
     input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
   }, prompt);
-  await expect(chat).toHaveValue("/idea " + prompt);
+  await expect(chat).toHaveValue("/change " + prompt);
   await chat.press("Enter");
   await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
   await button("Close").click();
   const long = (prompt + " ").padEnd(1500, "a");
-  await send("  /IDEA\u200b   " + long.slice(0, 10) + "\u200b" + long.slice(10));
+  await send("  /CHANGE\u200b   " + long.slice(0, 10) + "\u200b" + long.slice(10));
   await expect(dialog.getByLabel("Your idea")).toHaveValue(long);
   await expect(dialog).toContainText("1500/1500");
   await expect(button("Send request to factory")).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(requests).toEqual([]);
-  await chat.fill("/ideaLater");
+  await chat.fill("/changeLater");
   const nametag = page.locator("[data-avatar-id]");
   await expect(nametag).toContainText("Typing in chat…");
   await chat.press("Enter");
   await expect(nametag).not.toContainText("Typing in chat…");
   await expect.poll(() => broadcasts).toEqual([
-    { type: "chat", text: "hello" }, { type: "chat", text: "/ideaLater" },
+    { type: "chat", text: "hello" }, { type: "chat", text: "/changeLater" },
   ]);
 });
 
-test("/triage stays hidden in the picker and works as an alias for /idea", async ({ page }) => {
+test("/idea and /triage stay hidden in the picker and work as aliases for /change", async ({ page }) => {
   const { chat, dialog, button, send, broadcasts, requests } = await openChat(page);
-  await chat.fill("/t");
-  await expect(page.getByRole("listbox")).toBeHidden();
-  await chat.fill("/triage");
-  await expect(page.getByRole("listbox")).toBeHidden();
-  await chat.press("Enter");
-  await expect(dialog.getByLabel("Your idea")).toHaveValue("");
-  await button("Close").click();
-  await chat.evaluate((input, idea) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData("text/plain", "/triage\r\n" + idea);
-    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  }, prompt);
-  await expect(chat).toHaveValue("/triage " + prompt);
-  await chat.press("Enter");
-  await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
-  await button("Close").click();
   const long = (prompt + " ").padEnd(1500, "a");
-  await send("  /TRIAGE\u200b   " + long.slice(0, 10) + "\u200b" + long.slice(10));
-  await expect(dialog.getByLabel("Your idea")).toHaveValue(long);
-  await expect(dialog).toContainText("1500/1500");
-  await expect(button("Send request to factory")).toBeEnabled();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  expect(requests).toEqual([]);
-  await send("/triageLater");
-  await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/triageLater" }]);
+  const expected: { type: "chat"; text: string }[] = [];
+  for (const alias of ["/idea", "/triage"]) {
+    await chat.fill(alias.slice(0, 2));
+    await expect(page.getByRole("listbox")).toBeHidden();
+    await chat.fill(alias);
+    await expect(page.getByRole("listbox")).toBeHidden();
+    await chat.press("Enter");
+    await expect(dialog.getByLabel("Your idea")).toHaveValue("");
+    await button("Close").click();
+    await chat.evaluate((input, { alias, idea }) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", `${alias}\r\n${idea}`);
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, { alias, idea: prompt });
+    await expect(chat).toHaveValue(`${alias} ${prompt}`);
+    await chat.press("Enter");
+    await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
+    await button("Close").click();
+    await send(`  ${alias.toUpperCase()}\u200b   ${long.slice(0, 10)}\u200b${long.slice(10)}`);
+    await expect(dialog.getByLabel("Your idea")).toHaveValue(long);
+    await expect(dialog).toContainText("1500/1500");
+    await expect(button("Send request to factory")).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(requests).toEqual([]);
+    await send(`${alias}Later`);
+    expected.push({ type: "chat", text: `${alias}Later` });
+    await expect.poll(() => broadcasts).toEqual(expected);
+  }
 });
 
 for (const hasTouch of [false, true]) {
@@ -1929,7 +1934,7 @@ for (const hasTouch of [false, true]) {
   });
 }
 
-test("/idea posts only the edited idea and offers a fresh request after creation", async ({ page }) => {
+test("/change posts only the edited idea and offers a fresh request after creation", async ({ page }) => {
   await page.route("**/api/auth/github/session", route => route.fulfill({ json: { configured: true, signedIn: false } }));
   await page.route("**/api/github/intake/upload", route => route.fulfill({ json: { enabled: false } }));
   const { dialog, button, send, broadcasts, requests, url } = await openChat(page);
@@ -1939,7 +1944,7 @@ test("/idea posts only the edited idea and offers a fresh request after creation
       mode: "created", number: 123, issueUrl: url, queued: true, author: "Guest", snippet: prompt,
     } });
   });
-  await send("/idea Fold paper cranes");
+  await send("/change Fold paper cranes");
   const idea = dialog.getByLabel("Your idea");
   await expect(idea).toHaveValue("Fold paper cranes");
   await expect(idea).toBeFocused();
@@ -1989,7 +1994,7 @@ test("Idea Drop shows the shortcut to send and start another idea without resubm
       mode: "created", number: 123, issueUrl: url, queued: true, author: "Guest", snippet: prompt,
     } });
   });
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   const submit = button("Send request to factory");
   const another = button("Submit another");
   const idea = dialog.getByLabel("Your idea");
@@ -2015,7 +2020,7 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
   const punctuation = ".,!?;:'\"/+-=%";
   await chat.pressSequentially(punctuation);
   await expect(chat).toHaveValue(punctuation);
-  await chat.fill("/idea");
+  await chat.fill("/change");
   await chat.press("Enter");
   await expect(idea).toBeFocused();
   await idea.press("Control+Enter");
@@ -2035,7 +2040,7 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
   expect(broadcasts).toEqual([]);
 });
 
-test("/idea previews one screenshot locally and uploads only on Send", async ({ page }) => {
+test("/change previews one screenshot locally and uploads only on Send", async ({ page }) => {
   test.setTimeout(90_000);
   await observeWorld(page);
   const screenshotUrl = "https://cafe.supabase.co/storage/v1/object/public/intake-screenshots/34be17f4-0232-4a14-9e12-53f980f3acd0.webp";
@@ -2053,7 +2058,7 @@ test("/idea previews one screenshot locally and uploads only on Send", async ({ 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(() => !!window.cafeCamera);
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   const preview = dialog.getByRole("img", { name: "Screenshot preview" });
   await expect(button("Capture view")).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: "smoke-screenshots/idea-attach.png" });
@@ -2108,7 +2113,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
   const { chat, dialog, button, send, broadcasts, requests, release, validation, retry, url } = await openChat(page);
   const invalid = "Add a link to example.com";
-  await send("/idea " + invalid);
+  await send("/change " + invalid);
   const submit = button("Send request to factory");
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText(validation, { timeout: 15_000 });
@@ -2164,7 +2169,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
       write.call(this, name, value);
     };
   }, bookmarks);
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   await submit.click();
   await expect(dialog.getByRole("status")).toContainText("Queued for AI triage");
   await expect(dialog.getByRole("status")).toContainText("bookmark failed");
@@ -2175,7 +2180,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await expect(board).toContainText("Not saved on this browser");
   await expect(board.getByRole("link", { name: /Issue #123/ })).toHaveAttribute("href", url);
   await board.getByRole("button", { name: "Close" }).click();
-  await send("/idea " + prompt);
+  await send("/change " + prompt);
   await submit.click();
   await expect(dialog.getByRole("status")).toContainText("not submitted");
   await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
@@ -2208,7 +2213,7 @@ for (const entry of ["chat", "Basement"]) {
     if (entry === "chat") {
       await page.goto("/");
       const chat = page.getByRole("textbox", { name: "Spatial chat" });
-      await chat.fill("/idea " + prompt);
+      await chat.fill("/change " + prompt);
       await chat.press("Enter");
     } else {
       await page.goto("/?open=idea-intake");
@@ -2244,7 +2249,7 @@ test.describe("mobile idea light", () => {
     await page.route("**/api/github/intake", route => route.fulfill({ json: {
       mode: "created", number: 123, issueUrl: url, queued: false, author: "Guest", snippet: prompt,
     } }));
-    await chat.fill("/idea " + prompt);
+    await chat.fill("/change " + prompt);
     await chat.press("Enter");
     await page.waitForFunction(() => !!window.cafeScene);
     const launch = await watchRender(page, "launch", scene => {

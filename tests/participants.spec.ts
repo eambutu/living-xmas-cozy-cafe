@@ -218,7 +218,7 @@ test("world guests, private delivery, unread badges and walks across and within 
     await expect.poll(() => moves.at(-1)?.seatId).toBeNull();
     moves.length = 0;
     const chat = page.getByRole("textbox", { name: "Spatial chat" });
-    await chat.fill("/idea Add a cozy chair beside the arcade.");
+    await chat.fill("/change Add a cozy chair beside the arcade.");
     await chat.press("Enter");
     const idea = page.getByRole("dialog", { name: "Prompt a Change" });
     await expect(idea).toBeVisible();

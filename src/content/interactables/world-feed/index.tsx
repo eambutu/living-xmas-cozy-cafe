@@ -414,7 +414,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
       ) : (
         <>
           {mine && !saved.length && (
-            <p className="menu-aside mt-4">No bookmarks yet. Send /idea &lt;your idea&gt; in chat or use the Basement Idea Drop.</p>
+            <p className="menu-aside mt-4">No bookmarks yet. Send /change &lt;idea&gt; in chat or use the Basement Idea Drop.</p>
           )}
           {mine && !focus && !!filteredMissing.length && (
             <>
