@@ -64,7 +64,8 @@ async function applyIntakeLabelsWithApp(
       },
     );
     if (auth.source === "app" && response.status === 401) invalidateInstallationToken(auth.token);
-    return response.ok;
+    if (!response.ok) return false;
+    return hasAllLabels(await response.json(), labels);
   } catch {
     return false;
   }

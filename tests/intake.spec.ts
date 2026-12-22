@@ -152,12 +152,12 @@ test("intake 3-tier classifier routes block, review, and allow verdicts cleanly"
     expect(reviewCreated).toMatchObject({ mode: "created", number: 321, queued: true });
     expect(sentPayloads[0]?.body.labels).toEqual(["intake", "status:triage", "review:needed"]);
 
-    // If GitHub drops review:needed (keeping only intake) and App repair fails, queued must be false.
+    // If GitHub drops review:needed and App repair returns 200 without review:needed, queued must still be false.
     globalThis.fetch = async (input, options) => {
       const url = String(input);
       const body = JSON.parse(String(options?.body ?? "{}"));
       sentPayloads.push({ url, body });
-      if (url.endsWith("/labels")) return Response.json({ message: "Forbidden" }, { status: 403 });
+      if (url.endsWith("/labels")) return Response.json([{ name: "intake" }], { status: 200 });
       return Response.json({ ...issue, number: 322, labels: [{ name: "intake" }] }, { status: 201 });
     };
     now += 100;
