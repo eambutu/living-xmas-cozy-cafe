@@ -612,6 +612,8 @@ export function LocalPlayerController() {
     const courtZoom = phoneCourt ? (size.height <= 420 ? 0.6 : 0.75) : 1;
     // A table close-up and a walking shot start with their own neutral framing.
     if (seat !== previousSeat.current) manualZoom.current = 1;
+    // Keep high sets in frame, but let guests widen the court view.
+    if (court) manualZoom.current = Math.min(1, manualZoom.current);
     const targetZoom = (canZoom && !paused ? manualZoom.current : 1) * courtZoom;
     if (camera.zoom !== targetZoom) {
       const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, Math.min(delta, 0.075));

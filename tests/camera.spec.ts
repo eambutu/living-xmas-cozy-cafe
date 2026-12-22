@@ -97,6 +97,18 @@ test("a trackpad pinch and drag recenter together on empty scenery", async ({ pa
   await page.waitForFunction((values) => values.at(-1) === 1 && Math.abs(window.cafeCamera.rotation.y) < 0.001, samples);
 });
 
+test("court zoom can widen the shot without cropping high sets", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, null, "beach");
+  const samples = await observeZoom(page);
+  await page.keyboard.press("-");
+  await page.waitForFunction((values) => values.at(-1)! < 0.9, samples);
+  await page.mouse.move(45, 115);
+  await page.mouse.wheel(0, -1600);
+  await page.waitForFunction((values) => values.at(-1) === 1, samples);
+  expect(await samples.evaluate((values) => Math.max(...values))).toBeLessThanOrEqual(1);
+});
+
 test("standing up eases zoom back to neutral and walking accepts clamped zoom", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
