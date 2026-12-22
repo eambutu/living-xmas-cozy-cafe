@@ -37,13 +37,22 @@ export function ChatBubble({ message, selfId, reactToChat }: BubbleProps) {
 
   useLayoutEffect(() => {
     const picker = panel.current;
-    if (!picker) return;
-    const rect = picker.getBoundingClientRect();
-    if (rect.top < 8) {
-      picker.style.bottom = "auto";
-      picker.style.top = "100%";
-    }
-    picker.style.marginLeft = Math.max(8 - rect.left, Math.min(0, window.innerWidth - rect.right - 8)) + "px";
+    const bubble = trigger.current;
+    if (!picker || !bubble) return;
+    // Drei projects the nameplate every frame, independently of React renders.
+    let frame: number;
+    const position = () => {
+      const rect = bubble.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const inset = picker.offsetWidth / 2 + 8;
+      const below = rect.top < picker.offsetHeight + 8;
+      picker.style.bottom = below ? "auto" : "100%";
+      picker.style.top = below ? "100%" : "auto";
+      picker.style.marginLeft = Math.max(inset - center, Math.min(0, window.innerWidth - inset - center)) + "px";
+      frame = requestAnimationFrame(position);
+    };
+    position();
+    return () => cancelAnimationFrame(frame);
   }, [open]);
 
   useEffect(() => {

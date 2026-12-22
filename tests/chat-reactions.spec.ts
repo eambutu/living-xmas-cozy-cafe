@@ -77,6 +77,9 @@ test.describe("mobile", () => {
       const picker = page.getByRole("group", { name: "Choose a reaction" });
       await expect(picker.getByRole("button")).toHaveCount(4);
       await expect(picker).toBeInViewport({ ratio: 1 });
+      maple.send(JSON.stringify({ type: "move", position: [-1.4, 0, 3], rotationY: 0 }));
+      await expect.poll(async () => (await trigger.boundingBox())?.x, { timeout: 15000 }).toBeLessThan(30);
+      await expect(picker).toBeInViewport({ ratio: 1 });
       const coffee = picker.getByRole("button", { name: "Coffee" });
       const target = await coffee.boundingBox();
       expect(target?.width).toBeGreaterThanOrEqual(44);
