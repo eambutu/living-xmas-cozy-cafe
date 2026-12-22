@@ -545,13 +545,9 @@ function BeachVolleyballRoom() {
         <planeGeometry args={[22.4, 31.4]} />
         <meshStandardMaterial map={sandTexture} roughness={0.95} />
       </mesh>
-      {/* Wet sand shoreline strips along north bay and east surf */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-0.6, -0.04, -7.85]} receiveShadow>
-        <planeGeometry args={[24.4, 1.5]} />
-        <meshStandardMaterial color="#b99368" roughness={0.78} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[10.1, -0.04, 8.2]} receiveShadow>
-        <planeGeometry args={[1.6, 31.4]} />
+      {/* Continuous wet sand below the full wave excursion, including corners. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-1.4, -0.04, 8.2]} receiveShadow>
+        <planeGeometry args={[25, 34]} />
         <meshStandardMaterial color="#b99368" roughness={0.78} />
       </mesh>
 

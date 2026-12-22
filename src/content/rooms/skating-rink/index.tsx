@@ -3,12 +3,12 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, falloff, Scenery, usePainting, WallLightSwitch, WinterSky } from "@sdk";
+import { defineRoom, falloff, FirstPersonOnly, Scenery, usePainting, WallLightSwitch, WinterSky } from "@sdk";
 import { TavernGate } from "../town-square/Gate";
 import { SkatingRinkLighting } from "./Lighting";
 import { colliders, DOOR, DOOR_YAW, seats, surfaces, SWITCH } from "./layout";
 import { SkateHire, SkaterEffects, useSkaters } from "./Rink";
-import { skatingRink, skatingRinkAccents, skatingRinkLights } from "./scenery";
+import { skatingRink, skatingRinkAccents, skatingRinkLights, squareLane } from "./scenery";
 
 const FLAKES = 1100;
 
@@ -41,9 +41,10 @@ function SkatingRinkRoom() {
   const skating = useSkaters();
   return (
     <>
-      <group position={[0, -6, -32]}>
-        <WinterSky width={150} height={40} />
-      </group>
+      <FirstPersonOnly fallback={<group position={[0, -6, -32]}><WinterSky width={150} height={40} /></group>}>
+        <WinterSky radius={60} />
+        <Scenery build={squareLane} outdoor shadows={false} />
+      </FirstPersonOnly>
       <Scenery build={skatingRink} outdoor />
       <Scenery build={skatingRinkLights} overhead shadows={false} />
       <Scenery build={skatingRinkAccents} shadows={false} />

@@ -6,6 +6,7 @@ import * as THREE from "three";
 import {
   defineRoom,
   falloff,
+  FirstPersonOnly,
   RoomPropTarget,
   Scenery,
   snowman,
@@ -18,7 +19,7 @@ import { TavernGate } from "./Gate";
 import { TownSquareLighting } from "./Lighting";
 import { Smooch } from "./Smooch";
 import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SWITCH } from "./layout";
-import { townSquare, townSquareAccents, townSquareLights } from "./scenery";
+import { tavernLane, townSquare, townSquareAccents, townSquareLights } from "./scenery";
 
 const SNOW = "#eef7ff";
 const COAL = "#2b2730";
@@ -140,9 +141,10 @@ function Snowfall() {
 function TownSquareRoom() {
   return (
     <>
-      <group position={[0, -6, -30]}>
-        <WinterSky width={140} height={40} />
-      </group>
+      <FirstPersonOnly fallback={<group position={[0, -6, -30]}><WinterSky width={140} height={40} /></group>}>
+        <WinterSky radius={60} />
+        <Scenery build={tavernLane} outdoor shadows={false} />
+      </FirstPersonOnly>
       <Scenery build={townSquare} outdoor />
       <Scenery build={townSquareLights} overhead shadows={false} />
       <Scenery build={townSquareAccents} shadows={false} />

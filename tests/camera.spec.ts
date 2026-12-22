@@ -129,6 +129,20 @@ test("F toggles first person once per press, hides only self and leaves chat alo
   await expect(page.locator("[data-avatar-id]")).toHaveCount(2);
 });
 
+test("the winter sky surrounds the player only in first person", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, null, "town-square");
+  const sky = () => page.evaluate(() => {
+    const mesh = window.cafeScene.getObjectByName("winter-sky") as import("three").Mesh;
+    return mesh?.geometry.type;
+  });
+  await expect.poll(sky).toBe("PlaneGeometry");
+  await page.keyboard.press("f");
+  await expect.poll(sky).toBe("SphereGeometry");
+  await page.keyboard.press("f");
+  await expect.poll(sky).toBe("PlaneGeometry");
+});
+
 test("a trackpad pinch and drag recenter together on empty scenery", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, "bistro-1", "arcade");
