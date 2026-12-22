@@ -89,8 +89,10 @@ export function attentionItems(feed: Feed) {
       else if (!dependencies.has(id)) reasons.push(`Verify #${id} (outside this feed)`);
     }
     const hold = holdReason(issue);
-    if (hold) reasons.push(hold);
-    else {
+    if (hold) {
+      reasons.push(hold);
+      if (hold !== "Needs input" && issue.attentionQuestion) reasons.push("Needs input");
+    } else {
       if (pendingTriage(issue)) reasons.push("Awaiting triage");
       if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) reasons.push("Review public question");
     }

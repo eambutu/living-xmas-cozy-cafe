@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { parseDecisionNote, parseIssue, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
+import { attentionSteps } from "../src/content/interactables/world-feed/attentionHelp";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -160,6 +161,36 @@ test("Factory attention separates dependencies, input requests, triage, and work
   ]);
   expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([42, 41]);
   expect(attentionItems({ ...feed, sampleIssues: true, samplePulls: true })).toEqual([]);
+});
+
+test("attentionSteps maps each reason to its owner and keeps requester questions visible on blocked items", () => {
+  const blockedWithQuestion = {
+    ...sampleFeed.issues[1],
+    number: 50,
+    dependsOn: [],
+    labels: ["roadmap", "status:blocked"],
+    attentionQuestion: { author: "eambutu", snippet: "Should this replace the lamp?", url: repoUrl + "/issues/50#issuecomment-1" },
+  };
+  const items = attentionItems({ sampleIssues: false, samplePulls: false, issues: [blockedWithQuestion], pulls: [] });
+  expect(items[0]?.reasons).toEqual(["Marked blocked", "Needs input"]);
+  expect(attentionSteps(items[0]!.reasons).map(step => step.owner)).toEqual(["Maintainer", "Requester"]);
+
+  expect(attentionSteps([
+    "Waiting for #572",
+    "Awaiting triage",
+    "Queued · PR data unavailable",
+    "Queued for a builder · no open PR in this feed",
+    "Fix checks on PR #600",
+    "Review public question",
+    "Unknown reason",
+  ])).toEqual([
+    { owner: "Factory", next: "Depends on #572 shipping first. Nothing for visitors to do." },
+    { owner: "Maintainer", next: "A maintainer decides whether to build it. Nothing for visitors to do." },
+    { owner: "Factory", next: "Live PR status is unavailable right now, so a builder may already be on this. Nothing for visitors to do." },
+    { owner: "Builder", next: "Accepted and waiting for a builder to pick it up." },
+    { owner: "Builder", next: "The builder updates PR #600. Nothing for visitors to do." },
+    { owner: "Requester", next: "The latest public note includes a question. If you suggested this, open it to see if it is for you." },
+  ]);
 });
 
 test.describe("Factory health dashboard on a narrow phone", () => {

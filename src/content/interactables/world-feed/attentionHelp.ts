@@ -15,7 +15,7 @@ const rules: { match: RegExp; help: (m: RegExpMatchArray) => AttentionHelp }[] =
   },
   {
     match: /^Waiting for #(\d+)$/i,
-    help: m => ({ owner: "Factory", next: `Starts once #${m[1]} ships. Nothing for visitors to do.` }),
+    help: m => ({ owner: "Factory", next: `Depends on #${m[1]} shipping first. Nothing for visitors to do.` }),
   },
   {
     match: /^Verify #(\d+) \(outside this feed\)$/i,
@@ -27,11 +27,11 @@ const rules: { match: RegExp; help: (m: RegExpMatchArray) => AttentionHelp }[] =
   },
   {
     match: /^(?:PR #\d+ )?needs input$/i,
-    help: () => ({ owner: "Requester", next: "A question is waiting on GitHub. If you suggested this, open it and reply." }),
+    help: () => ({ owner: "Requester", next: "More detail was requested on GitHub. If you suggested this, open it and check if a reply is needed." }),
   },
   {
     match: /^Review public question$/i,
-    help: () => ({ owner: "Requester", next: "The latest note asks something. If you suggested this, open it and answer." }),
+    help: () => ({ owner: "Requester", next: "The latest public note includes a question. If you suggested this, open it to see if it is for you." }),
   },
   {
     match: /^(?:Marked blocked|PR #\d+ marked blocked)$/i,
@@ -48,6 +48,10 @@ const rules: { match: RegExp; help: (m: RegExpMatchArray) => AttentionHelp }[] =
   {
     match: /^Review regression alert on PR #(\d+)$/i,
     help: m => ({ owner: "Maintainer", next: `A maintainer checks whether PR #${m[1]} broke something.` }),
+  },
+  {
+    match: /^Queued · PR data unavailable$/i,
+    help: () => ({ owner: "Factory", next: "Live PR status is unavailable right now, so a builder may already be on this. Nothing for visitors to do." }),
   },
   {
     match: /^Queued/i,
