@@ -76,7 +76,11 @@ export function EmoteBar() {
         aria-expanded={open}
         aria-controls="emote-bar"
         title="Emotes (1–9)"
-        onClick={() => setOpen(!open)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          setOpen(!open);
+          trigger.current?.focus();
+        }}
         className="grid size-9 cursor-pointer place-items-center rounded-full text-[#805234] transition hover:bg-[#f4e4ca] active:scale-95 aria-expanded:bg-[#325545] aria-expanded:text-[#fff6e4] motion-reduce:transition-none"
       >
         <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

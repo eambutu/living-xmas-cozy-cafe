@@ -103,7 +103,7 @@
       display: none;
     }
 
-    &:has(.chat[data-chat-active], .chat:focus-within) [data-sprint-toggle] {
+    &:has(.chat[data-chat-active], .chat :global(#emote-bar)) [data-sprint-toggle] {
       display: none;
     }
 
