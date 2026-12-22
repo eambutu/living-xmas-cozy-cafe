@@ -23,6 +23,7 @@ import { issueNumbers } from "../src/sdk/submitIdea";
 import { bookmarkSnapshotKey, parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { confirmIntake } from "../src/sdk/useWorldFeed";
 import { factory } from "../src/content/interactables/world-feed/factory";
+import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { connectToParty, observeWorld, project, openRooms } from "./world";
 
 const prompt = "Let guests fold paper cranes by the fireplace.";
@@ -976,6 +977,16 @@ test("declined visitor issues stay distinct from shipped tasks and cannot supply
   expect(mine.activeCount).toBe(0);
   expect(mine.missing).toEqual([]);
   expect(mine.dependencies.get(123)).not.toBe("done");
+});
+
+test("declined Factory and CI ideas stay in the pipeline but aren't optimizations", () => {
+  const issues = ["area:factory", "area:ci"].flatMap((label, index) =>
+    parseIssue({ ...issue, number: 200 + index, state: "closed", state_reason: "not_planned", labels: ["intake", label] })
+  );
+  const health = factoryHealth({ sampleIssues: false, samplePulls: false, issues, pulls: [] });
+  expect(health.pipeline).toContainEqual({ stage: "Declined", count: 2 });
+  expect(health.optimizations).toEqual([]);
+  expect(health.share).toBe("0%");
 });
 
 test("declines show the latest safe trusted reply, not an earlier question or visitor comment", () => {
