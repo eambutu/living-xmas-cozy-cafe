@@ -160,14 +160,19 @@ const green = (run) => (gate(run)?.conclusion ?? run.conclusion) === "success";
 const releaseGate = (run) => run.jobs?.find((job) => job.name === "promote");
 const isSkippedReleaseVerification = (run) => {
   if (!Array.isArray(run.jobs) || !run.jobs.length) return false;
+  const checkJob = run.jobs.find((job) => job.name === "check");
   const buildJob = run.jobs.find((job) => job.name === "build");
-  return buildJob?.conclusion === "skipped" && run.conclusion === "success";
+  return (
+    buildJob?.conclusion === "skipped" &&
+    checkJob?.conclusion !== "failure" &&
+    checkJob?.conclusion !== "timed_out"
+  );
 };
 const releaseGreen = (run) => {
-  if (isSkippedReleaseVerification(run)) return false;
+  if (!Array.isArray(run.jobs) || !run.jobs.length) return false;
+  const buildJob = run.jobs.find((job) => job.name === "build");
   const promoteJob = releaseGate(run);
-  if (promoteJob) return promoteJob.conclusion === "success";
-  return run.conclusion === "success";
+  return buildJob?.conclusion === "success" && promoteJob?.conclusion === "success";
 };
 const releaseTrainMain = (run) =>
   (run.event === "schedule" || run.event === "workflow_dispatch") &&
@@ -587,10 +592,10 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
   const next = { jobs: {}, reports: {}, visualReports: {}, prFiles: {} };
   const releaseRuns = [];
   let foundGreenRelease = false;
+  let releaseBudgetExhausted = false;
   for await (const page of pages(api, `${releaseTrainWorkflow}?branch=main`, "workflow_runs")) {
     for (const r of page) {
       if (!releaseTrainMain(r) || !["success", "failure", "timed_out"].includes(r.conclusion)) continue;
-      releaseRuns.push(r);
       const key = `${r.id}-${r.run_attempt}`;
       r.jobs = cache.jobs?.[key];
       if (!r.jobs && budget > 0) {
@@ -606,13 +611,18 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
           }),
         );
       }
-      if (r.jobs && r.status === "completed") next.jobs[key] = r.jobs;
+      if (!r.jobs) {
+        releaseBudgetExhausted = true;
+        break;
+      }
+      releaseRuns.push(r);
+      if (r.status === "completed") next.jobs[key] = r.jobs;
       if (releaseGreen(r)) {
         foundGreenRelease = true;
         break;
       }
     }
-    if (foundGreenRelease) break;
+    if (foundGreenRelease || releaseBudgetExhausted) break;
   }
   for (const pr of pulls.filter((p) => oldOpen(p, now))) {
     const matches = greenForPull(pr, pulls);

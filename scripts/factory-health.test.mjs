@@ -834,6 +834,30 @@ test("Factory health reads main status exclusively from release train runs, igno
   assert.ok(stillRed.main.redMinutes > 20);
   assert.ok(stillRed.alerts.includes("main red > 20m"));
 
+  // A no-op or skip_tests run that fails during PartyServer handling (build=skipped, check=success)
+  // does NOT mark main red, and an uncached run without jobs is never credited as green
+  const failedNoopPartykit = {
+    ...skippedNoopRelease,
+    id: 205,
+    conclusion: "failure",
+    jobs: [
+      { name: "check", status: "completed", conclusion: "success", completed_at: hoursAgo(0.19) },
+      { name: "build", status: "completed", conclusion: "skipped", completed_at: hoursAgo(0.19) },
+      { name: "promote", status: "completed", conclusion: "failure", completed_at: hoursAgo(0.18) },
+    ],
+  };
+  const greenDespiteFailedNoop = health({
+    now,
+    runs: [],
+    releaseRuns: [failedNoopPartykit, greenRelease],
+    pulls: [],
+  });
+  assert.equal(greenDespiteFailedNoop.main.redMinutes, 0);
+  assert.equal(greenDespiteFailedNoop.main.firstBadSha, undefined);
+
+  const uncachedNoop = { ...skippedNoopRelease, id: 206, jobs: undefined };
+  assert.equal(health({ now, runs: [], releaseRuns: [uncachedNoop], pulls: [] }).main.lastGreenAt, undefined);
+
   // Flake-recovered release train (overall conclusion=failure, promote=success) counts as green
   const recoveredRelease = {
     id: 204,
