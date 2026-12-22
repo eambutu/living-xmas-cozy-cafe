@@ -398,7 +398,7 @@ const groups = new Map<string, RoadmapItem["area"]>([
 ]);
 
 const advertising = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
-const requesterSpam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
+const requesterSpam = /\b(?:casino|crypto|bitcoin|btc|ethereum|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
 
 // Check the full visitor text before shortening it for the GitHub title.
 export function unsafeVisitorText(text: string) {

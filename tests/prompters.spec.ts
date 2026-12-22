@@ -91,6 +91,7 @@ test("github author fallback attributes signed-in humans, excludes bots, merges 
     { ...intake(113, "Guest"), user: { login: "Guest", type: "User" } },
     { ...intake(114, "Guest"), user: { login: "123456", type: "User" } },
     { ...intake(115, "Guest"), user: { login: "free-crypto", type: "User" } },
+    { ...intake(116, "Guest"), user: { login: "claim-your-bitcoin", type: "User" } },
   ])).toEqual([
     {
       name: "Phillip", ideas: 3, declined: 0,
