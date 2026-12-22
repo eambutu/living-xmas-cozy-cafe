@@ -64,24 +64,28 @@ export function getSharedShapeGeometry(shape: Shape): THREE.BufferGeometry {
   return geometry;
 }
 
-/**
- * Create a lightweight BufferGeometry wrapper with its own geometry.id so each
- * InstancedMesh keeps a stable WebGL VAO while sharing the cached GPU
- * BufferAttribute buffers (position/normal/uv/index) from getSharedShapeGeometry.
- */
-export function createSharedShapeGeometry(shape: Shape): THREE.BufferGeometry {
+function attachSharedShapeAttributes(geometry: THREE.BufferGeometry, shape: Shape) {
   const source = getSharedShapeGeometry(shape);
-  const geometry = new THREE.BufferGeometry();
   geometry.index = source.index;
   for (const [name, attr] of Object.entries(source.attributes)) {
     geometry.setAttribute(name, attr);
   }
   if (source.boundingBox) geometry.boundingBox = source.boundingBox.clone();
   if (source.boundingSphere) geometry.boundingSphere = source.boundingSphere.clone();
+}
+
+/**
+ * Create a lightweight BufferGeometry wrapper with its own geometry.id so each
+ * InstancedMesh keeps a stable WebGL VAO while sharing the cached GPU
+ * BufferAttribute buffers (position/normal/uv/index) from getSharedShapeGeometry.
+ */
+export function createSharedShapeGeometry(shape: Shape): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  attachSharedShapeAttributes(geometry, shape);
   return geometry;
 }
 
-function disposeSharedShapeGeometry(geometry: THREE.BufferGeometry) {
+export function disposeSharedShapeGeometry(geometry: THREE.BufferGeometry) {
   // Detach shared attributes before dispose so Three.js releases this batch's
   // VAO without deleting the cached vertex/index GPU buffers.
   geometry.index = null;
@@ -293,15 +297,20 @@ export function Scenery({ build, shadows = true, overhead = false, outdoor = fal
     [batches, style, overhead, outdoor],
   );
 
-  useEffect(
-    () => () =>
+  useEffect(() => {
+    // Re-attach shared attributes if React Strict Mode replayed cleanup on the same memoized batches.
+    batches.forEach(({ shape, batch }) => {
+      if (!batch.geometry.getAttribute("position")) {
+        attachSharedShapeAttributes(batch.geometry, shape);
+      }
+    });
+    return () =>
       batches.forEach(({ batch }) => {
         disposeSharedShapeGeometry(batch.geometry);
         batch.material.dispose();
         batch.dispose();
-      }),
-    [batches],
-  );
+      });
+  }, [batches]);
 
   return (
     <>

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   createSharedShapeGeometry,
+  disposeSharedShapeGeometry,
   getSharedShapeGeometry,
   hasAnimatedScenery,
   type Shape,
@@ -44,6 +45,12 @@ test("Scenery reuses cached unit BufferAttributes with unique VAO geometry IDs a
     expect(a.getAttribute("position")).toBe(first.getAttribute("position"));
     expect(b.getAttribute("position")).toBe(first.getAttribute("position"));
     expect(a.getIndex()).toBe(first.getIndex());
+
+    // Disposing one wrapper detaches its attributes without affecting the shared cache or siblings.
+    disposeSharedShapeGeometry(a);
+    expect(b.getAttribute("position")).toBe(first.getAttribute("position"));
+    expect(first.getAttribute("position").count).toBeGreaterThan(0);
+    disposeSharedShapeGeometry(b);
   }
   expect(triangleCount("ball")).toBeLessThanOrEqual(80);
   expect(triangleCount("bulb")).toBeLessThanOrEqual(36);
