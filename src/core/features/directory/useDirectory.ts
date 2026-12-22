@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
-import { SOCKET_BACKOFF } from "../../party/protocol";
-import type { DirectMessage, MessageBody, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
-import type { BlockTarget } from "./features/moderation/blockList";
-import type { usePings } from "./usePings";
+import { SOCKET_BACKOFF } from "../../../../party/protocol";
+import type { DirectMessage, MessageBody, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../../../party/protocol";
+import type { BlockTarget } from "../moderation/blockList";
+import type { usePings } from "../notifications/usePings";
 
 interface Entry extends WorldGuest {
   tappedAt?: number;

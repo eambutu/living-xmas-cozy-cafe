@@ -1,6 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { PlayerState, ServerMessage, SpatialChatMessage, WorldEvent } from "../party/protocol";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import {
   BLOCKED_GUESTS_STORAGE_KEY,
   MAX_BLOCKED_GUESTS,

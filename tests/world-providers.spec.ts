@@ -27,6 +27,7 @@ test("WorldProvider is a thin static composition of transport, focused feature p
     "MovementProvider",
     "FollowProvider",
     "InteractionsProvider",
+    "VoiceProvider",
     "WorldCompatBridge",
   ]) {
     expect(source).toContain(`<${provider}`);
@@ -50,6 +51,7 @@ test("each focused feature provider lives under src/core/features/ and exports i
     ["src/core/features/activities/ActivitiesProvider.tsx", "ActivitiesProvider", "useActivities"],
     ["src/core/features/tavern-props/TavernPropsProvider.tsx", "TavernPropsProvider", "useTavernProps"],
     ["src/core/features/interactions/InteractionsProvider.tsx", "InteractionsProvider", "useInteractions"],
+    ["src/core/features/voice/VoiceProvider.tsx", "VoiceProvider", "useVoice"],
   ] as const;
 
   for (const [file, providerName, hookName] of expectedProviders) {
@@ -73,11 +75,12 @@ test("migrated HUD components consume focused feature hooks instead of useWorldC
     "src/core/features/room-menu/RoomMenu.tsx",
     "src/core/features/servings/RecoveringServingBanner.tsx",
     "src/core/features/vinyl/NowPlaying.tsx",
-    "src/core/Participants.tsx",
-    "src/core/GuestCard.tsx",
-    "src/core/PlayerActions.tsx",
-    "src/core/EmoteBar.tsx",
-    "src/core/Mentions.tsx",
+    "src/core/features/directory/Participants.tsx",
+    "src/core/features/directory/GuestCard.tsx",
+    "src/core/features/movement/PlayerActions.tsx",
+    "src/core/features/emotes/EmoteBar.tsx",
+    "src/core/features/chat/Mentions.tsx",
+    "src/core/features/voice/VoiceControl.tsx",
     "src/core/WelcomeCard.tsx",
     "src/core/GuestGuide.tsx",
     "src/core/avatars/CharacterPicker.tsx",
@@ -103,6 +106,7 @@ test("WorldCompatBridge composes all focused hooks into WorldContext.Provider", 
     "useMovement",
     "useFollow",
     "useInteractions",
+    "useVoice",
   ]) {
     expect(source).toContain(`${hook}(`);
   }

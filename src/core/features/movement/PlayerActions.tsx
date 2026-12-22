@@ -1,26 +1,25 @@
 "use client";
 
-import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
+import { hudParchment, hudEnamel, hudPillAction } from "../../hudStyles";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { activities, hasSnowballs, type Activity } from "../../party/protocol";
-import { needsWorkspace, sharedCounter } from "../../party/servings";
-import { MAX_FRAME } from "./floor";
-import { propActionKeys } from "./interactions";
-import { useRoomTransport } from "./transport/RoomTransportContext";
-import { useActivities } from "./features/activities/ActivitiesProvider";
-import { useInteractions } from "./features/interactions/InteractionsProvider";
-import { useMovement } from "./features/movement/MovementProvider";
-import { usePresence } from "./features/presence/PresenceProvider";
-import { useServingsStore } from "./features/servings/ServingsProvider";
+import { activities, hasSnowballs, type Activity } from "../../../../party/protocol";
+import { needsWorkspace, sharedCounter } from "../../../../party/servings";
+import { MAX_FRAME } from "../../floor";
+import { propActionKeys } from "../../interactions";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useActivities } from "../activities/ActivitiesProvider";
+import { useInteractions } from "../interactions/InteractionsProvider";
+import { useMovement } from "./MovementProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { useServingsStore } from "../servings/ServingsProvider";
 
 const STICK_DEAD_ZONE = 8;
 const MAX_STICK_LEGS = 64;
 const STICK_MAX_TRAVEL = 36;
 const STICK_KNOB_TRAVEL = 30;
 
-export function hudMenuOpen(ignoreRoomMenu = false) {
-  const except = ignoreRoomMenu ? ':not([aria-controls="cafe-menu"])' : "";
-  return !!document.querySelector(`button[aria-expanded="true"]:not([data-chat-bubble])${except}, [role="dialog"], [role="menu"], [role="listbox"]`);
+export function hudMenuOpen() {
+  return !!document.querySelector('button[aria-expanded="true"]:not([data-chat-bubble]), [role="dialog"], [role="menu"], [role="listbox"]');
 }
 
 export function WalkStick() {
@@ -319,20 +318,24 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      const chatKey = key === "enter" || key === "/";
-      // A pointer-opened room menu leaves focus on the world. Focusing chat dismisses it.
-      const worldEnter = key === "enter" && e.target === document.body;
-      if ((chatKey || key === " " || key === "r") && hudMenuOpen(worldEnter)) return;
-      if (chatKey) {
-        if (
-          e.defaultPrevented ||
-          e.isComposing ||
-          (key === "enter" && e.shiftKey) ||
-          (key === "enter" && e.target instanceof HTMLElement &&
-            e.target.closest('button, a[href], summary, input, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]'))
-        ) return;
+      if (key === "enter") {
+        if (e.defaultPrevented || e.isComposing || e.shiftKey) return;
+        if (e.target instanceof HTMLElement && e.target.closest('form button[type="submit"], form input[type="submit"]')) return;
         e.preventDefault();
-        focusChat(key === "/");
+        focusChat(false);
+        return;
+      }
+      if (key === " " && e.target instanceof HTMLAnchorElement && e.target.href) {
+        if (e.defaultPrevented || e.isComposing) return;
+        e.preventDefault();
+        e.target.click();
+        return;
+      }
+      if ((key === "/" || key === " " || key === "r") && hudMenuOpen()) return;
+      if (key === "/") {
+        if (e.defaultPrevented || e.isComposing) return;
+        e.preventDefault();
+        focusChat(true);
         return;
       }
       const shortcut = key.toUpperCase();
@@ -358,8 +361,9 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
       } else if (key === " " && seatId) {
-        // Space activates the focused button, including Sip and Stand up.
-        if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
+        // Space activates the focused control, including Sip and Stand up.
+        if (e.target instanceof HTMLElement &&
+          e.target.closest('button, summary, input, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]')) return;
         stand();
       } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "c" && item) taste(item);

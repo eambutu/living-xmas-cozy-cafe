@@ -5,7 +5,7 @@ import type { PlayerState } from "../party/protocol";
 import { initialSettings, leaveOrder, occupiedWorkspace, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { ActivityPose } from "../src/core/avatars/activityPose";
-import { CoasterSlide } from "../src/core/coasterSlide";
+import { CoasterSlide } from "../src/core/features/servings/coasterSlide";
 import {
   ARM_LENGTH,
   LAP_REACH,
@@ -23,7 +23,7 @@ import {
 import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
 import { EmoteMotion } from "../src/core/avatars/emotes";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { sampleFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld } from "./world";
 
@@ -169,6 +169,24 @@ test("lap laptops clear the boots and ignore distant or off-axis coasters", () =
     for (const side of [-1, 1]) {
       const hand = side < 0 ? lap.left : lap.right;
       expect(hand.distanceTo(new THREE.Vector3(side * 0.3, 0.78, 0))).toBeLessThanOrEqual(LAP_REACH);
+    }
+  }
+});
+
+test("idea typing moves the phone and both paws forward together throughout a swipe", () => {
+  const seat = seats.find(s => s.id === "east-left")!;
+  const regular = new ActivityPose("phone", seat, seat.height - 0.26);
+  const idea = new ActivityPose("phone");
+  expect(regular.center.z).toBeCloseTo(0.49);
+  expect(idea.center.z - regular.center.z).toBeCloseTo(0.06);
+  for (const time of [0, 0.35, 0.7, 1.2, 1.86]) {
+    regular.update(time);
+    idea.update(time);
+    for (const side of [-1, 1]) {
+      const paw = side < 0 ? "left" : "right";
+      const shoulder = new THREE.Vector3(side * 0.3, 0.78, 0);
+      expect(idea[paw].distanceTo(shoulder)).toBeLessThan(ARM_LENGTH);
+      expect(idea[paw].z - regular[paw].z).toBeCloseTo(0.06);
     }
   }
 });
@@ -503,7 +521,7 @@ test("two guests see the drink slide before the laptop opens, every activity and
     await visit(peer, false);
     const lightSwitch = peer.locator('[data-target="light-switch"]');
     await expect(lightSwitch).toHaveAccessibleName("Turn off overhead lights", { timeout: 30_000 });
-    await lightSwitch.press("Enter");
+    await lightSwitch.press("Space");
     await expect(lightSwitch).toHaveAccessibleName("Turn on overhead lights", { timeout: 30_000 });
     await visit(page, true);
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
@@ -576,7 +594,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   room!.send(JSON.stringify({ type: "serving_changed", settings }));
   await expect(page.getByRole("button", { name: "Clear a side spot" })).toBeDisabled();
   const trigger = page.getByRole("button", { name: "Choose seated activity" });
-  await trigger.press("Enter");
+  await trigger.press("Space");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   const panel = page.getByRole("region", { name: "Activity choices" });
   await expect(panel.getByRole("button", { name: "Laptop" })).toBeDisabled();
@@ -584,7 +602,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
-  await trigger.press("Enter");
+  await trigger.press("Space");
   await expect(panel).toBeVisible();
   await page.mouse.click(5, 5);
   await expect(panel).toBeHidden();
@@ -592,7 +610,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await expect(panel.getByRole("button", { name: "Phone" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(panel.getByRole("button", { name: "Book" })).toBeFocused();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(trigger).toBeFocused();
   await expect(page.getByRole("button", { name: "Read Book" })).toBeEnabled();
@@ -603,7 +621,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await expect(trigger).toBeHidden();
 });
 
-test("Enter chats after clicking a seated action, but activates a tabbed action", async ({ page }) => {
+test("Enter chats even from a tabbed seated action, while Space activates it", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, true);
   const laptop = page.getByRole("button", { name: "Open Laptop" });
@@ -618,6 +636,11 @@ test("Enter chats after clicking a seated action, but activates a tabbed action"
   await page.keyboard.press("Shift+Tab");
   await expect(stand).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(stand).toBeVisible();
+
+  await stand.focus();
+  await page.keyboard.press("Space");
   await expect(stand).toBeHidden();
   await expect(chat).not.toBeFocused();
 });
@@ -743,7 +766,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
         await page.keyboard.press("ArrowUp");
         await page.keyboard.press("ArrowUp");
         await expect(book).toBeFocused();
-        await page.keyboard.press("Enter");
+        await page.keyboard.press("Space");
       }
       await expect(panel).toBeHidden();
       await waitForProp(page, "book");
@@ -803,20 +826,33 @@ test("Factory presence and chat share the guest's prop and nametag, not drafts",
     const selfTag = page.locator('[data-avatar-id="snow-fox"]');
     const peerTag = peer.locator("[data-guest-nametag]").filter({ hasText: "Jun" });
     const chat = page.getByRole("textbox", { name: "Spatial chat" });
-    await chat.fill("/idea paper cranes");
+    await chat.click();
+    await expect(chat).toHaveValue("");
+    await expect(selfTag).toContainText("Typing in chat…");
+    await expect(peerTag).toContainText("Typing in chat…");
+    await chat.fill("/idea");
     await expect(selfTag).toContainText("Typing an idea");
     await expect(peerTag).toContainText("Typing an idea", { timeout: 15_000 });
+    await chat.fill("/idea paper cranes");
     await chat.fill("/idea paper cranes by the window");
     await waitForProp(peer, "phone");
     await waitForProp(page, "phone");
     await page.screenshot({ path: "smoke-screenshots/typing-idea.png" });
     expect(frames.map(raw => JSON.parse(raw)).filter(msg => msg.type === "nametag_status"))
-      .toEqual([{ type: "nametag_status", status: "typing_idea" }]);
+      .toEqual([
+        { type: "nametag_status", status: "typing_chat" },
+        { type: "nametag_status", status: "typing_idea" },
+      ]);
     await chat.press("Enter");
     const idea = page.getByLabel("Your idea");
     await expect(idea).toBeFocused();
     await idea.clear();
     await expect(peerTag).not.toContainText("Typing an idea");
+    await idea.blur();
+    await idea.focus();
+    await expect(idea).toHaveValue("");
+    await expect(peerTag).toContainText("Typing an idea");
+    await waitForProp(peer, "phone");
     await idea.fill("More paper cranes");
     await expect(peerTag).toContainText("Typing an idea");
     await waitForProp(page, "phone");

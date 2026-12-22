@@ -5,7 +5,7 @@ import { Vector2, Vector3 } from "three";
 import type { ClientMessage } from "../party/protocol";
 import { buildFloor, canStand, MAX_FRAME, MOVE_SPEED } from "../src/core/floor";
 import { advanceStride, isSkating } from "../src/core/stride";
-import { useLocalPlayer } from "../src/core/useLocalPlayer";
+import { useLocalPlayer } from "../src/core/features/presence/useLocalPlayer";
 import type { RoomDefinition, Vec3 } from "../src/sdk/types";
 
 const room: RoomDefinition = {

@@ -6,7 +6,7 @@ import type {
   PlayerState,
   VoiceIceCandidate,
   VoiceSignalPayload,
-} from "../../../party/protocol";
+} from "../../../../party/protocol";
 import {
   VOICE_HEARING_RADIUS,
   VOICE_SILENCE_THRESHOLD,

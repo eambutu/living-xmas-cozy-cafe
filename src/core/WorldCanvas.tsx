@@ -14,7 +14,7 @@ import { directionalShadows, isCompactViewport } from "@/sdk/style";
 import { atmosphere, WorldClockContext, worldHour } from "@/sdk/worldClock";
 import { WorldTargets } from "./WorldTargets";
 import { SnowballPiles } from "./SnowballPiles";
-import type { ServingTarget } from "./servingTargets";
+import type { ServingTarget } from "./features/servings/servingTargets";
 import type { Target } from "./interactions";
 
 const invisibleHitMaterial = new MeshBasicMaterial({ visible: false });

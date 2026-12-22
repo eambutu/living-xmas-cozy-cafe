@@ -8,7 +8,7 @@ import { ThingsToTry } from "../../GuestGuide";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import { hudPill, hudPillAction } from "../../hudStyles";
-import { hudMenuOpen } from "../../PlayerActions";
+import { hudMenuOpen } from "../movement/PlayerActions";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
@@ -292,7 +292,7 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
       <dt>Comma / period</dt><dd>Turn your head left or right in first person</dd>
       <dt>C</dt><dd>Pick up, sip or eat</dd>
       <dt>R</dt><dd>Start or put away your seated activity</dd>
-      <dt>Space</dt><dd>Stand up</dd>
+      <dt>Space</dt><dd>Stand up or activate focused control</dd>
       <dt>/</dt><dd>Show chat commands</dd>
       <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
       <dt>1 – 9</dt><dd>Play an emote from the smile menu</dd>

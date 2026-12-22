@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { Order, PlayerState, Vec3 } from "../../party/protocol";
-import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../../party/protocol";
-import type { WorldContextValue } from "./WorldProvider";
-import type { Hearth } from "../../party/hearth";
+import type { Order, PlayerState, Vec3 } from "../../../../party/protocol";
+import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote } from "../../../../party/protocol";
+import type { WorldContextValue } from "../../WorldProvider";
+import type { Hearth } from "../../../../party/hearth";
 import type { Consumable, Seat } from "@/sdk/types";
-import { sharedCounter } from "../../party/servings";
-import type { BlockTarget } from "./features/moderation/blockList";
+import { sharedCounter } from "../../../../party/servings";
+import type { BlockTarget } from "../moderation/blockList";
 import { createSoundEffects } from "./soundEffects";
 
 export function guestDistance([x, , z]: Vec3, [gx, , gz]: Vec3) {

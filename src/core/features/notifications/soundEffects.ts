@@ -1,5 +1,5 @@
-import { fireLevel, LANDING_MS, type Hearth } from "../../party/hearth";
-import type { EmoteId } from "../../party/protocol";
+import { fireLevel, LANDING_MS, type Hearth } from "../../../../party/hearth";
+import type { EmoteId } from "../../../../party/protocol";
 
 export const GUEST_SOUND_RADIUS = 9;
 

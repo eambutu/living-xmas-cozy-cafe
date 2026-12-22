@@ -10,7 +10,7 @@ import {
   type ListeningPrefs,
 } from "@/sdk/vinyl/player";
 import { resolveSyncedPlayback } from "@/sdk/vinyl/playlist";
-import { useWorldContext } from "./WorldProvider";
+import { useWorldContext } from "../../WorldProvider";
 
 const preferenceKey = "cozy-cafe:vinyl:v1";
 const volumeKey = "cozy-cafe:music-volume";
