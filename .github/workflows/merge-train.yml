@@ -370,20 +370,16 @@ jobs:
 
             core.info(`Merge train finished — merged ${mergedCount} PR(s).`);
 
-            if (mergedCount > 0 && process.env.HAS_APP_TOKEN !== "true") {
-              const workflows = ["ci-guardrails.yml", "deploy-partykit.yml"];
-              if (ciImageChanged) workflows.push("build-ci-image.yml");
-              for (const workflow_id of workflows) {
-                try {
-                  await github.rest.actions.createWorkflowDispatch({
-                    owner,
-                    repo,
-                    workflow_id,
-                    ref: "main",
-                  });
-                  core.info(`Dispatched ${workflow_id} on main after GITHUB_TOKEN merge(s).`);
-                } catch (err) {
-                  core.warning(`Could not dispatch ${workflow_id}: ${err.message}`);
-                }
+            if (mergedCount > 0 && ciImageChanged && process.env.HAS_APP_TOKEN !== "true") {
+              try {
+                await github.rest.actions.createWorkflowDispatch({
+                  owner,
+                  repo,
+                  workflow_id: "build-ci-image.yml",
+                  ref: "main",
+                });
+                core.info("Dispatched build-ci-image.yml on main after GITHUB_TOKEN merge(s).");
+              } catch (err) {
+                core.warning(`Could not dispatch build-ci-image.yml: ${err.message}`);
               }
             }

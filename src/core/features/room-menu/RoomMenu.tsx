@@ -8,7 +8,7 @@ import { ThingsToTry } from "../../GuestGuide";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import { hudPill, hudPillAction } from "../../hudStyles";
-import { hudMenuOpen } from "../../PlayerActions";
+import { hudMenuOpen } from "../movement/PlayerActions";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";

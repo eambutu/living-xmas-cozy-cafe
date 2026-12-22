@@ -79,6 +79,10 @@ function Confirmation({ result, onAnother, openFactoryIssue }: {
 
 const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before trying again.";
 
+function normalizeIdea(text: string) {
+  return text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+}
+
 function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: InteractableOverlayProps) {
   const fromChat = section !== undefined;
   const [restoredDraft] = useState(() => (section === undefined ? consumeIdeaDraftForSignIn() : null));
@@ -87,7 +91,7 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
   const [result, setResult] = useState<Receipt>();
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [image, setImage] = useState<Blob>();
   const [screenshotUrl, setScreenshotUrl] = useState<string>();
@@ -102,12 +106,12 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
     return () => { currentRoom.current = null; };
   }, [roomSlug]);
   const { playSoftChime } = useCozySfx();
-  const normalized = prompt.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+  const normalized = normalizeIdea(prompt);
   const validLength = prompt.length <= MAX_IDEA_LENGTH && normalized.length >= 12 && normalized.length <= MAX_IDEA_LENGTH;
   const canSubmit = validLength && !sending && !preparing && !signingOut;
   const feedback = !validLength && draft !== undefined ? `Use 12–${MAX_IDEA_LENGTH} characters of plain text.` : error;
 
-  const editing = focused && !!normalized && !sending && !result;
+  const editing = typing && !sending && !result;
   useEffect(() => {
     if (!editing || !setEditingIdea) return;
     setEditingIdea(true);
@@ -173,9 +177,13 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
-            onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+            onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
             onKeyDown={onShortcut(submit)}
-            value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
+            value={prompt} disabled={sending} onChange={event => {
+              setDraft(event.target.value);
+              setTyping(!!normalizeIdea(event.target.value));
+              setError("");
+            }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
           <div className="mt-1 flex gap-2 text-sm">

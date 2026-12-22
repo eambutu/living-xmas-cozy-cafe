@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
 import type { ReactNode } from "react";
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
-import { TASTE_MS } from "../useLocalPlayer";
+import { TASTE_MS } from "../features/presence/useLocalPlayer";
 import { resolveAvatar } from "./catalog";
 import { Headphones, Laptop } from "./StudyKit";
 import type { EmoteMotion } from "./emotes";

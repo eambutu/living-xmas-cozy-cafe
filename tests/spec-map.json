@@ -1,0 +1,298 @@
+{
+  "$schema": "1:1 feature-to-spec ownership map for selective PR CI (#131, #132)",
+  "always": [
+    "smoke.spec.ts",
+    "floor.spec.ts",
+    "feature-scoping.spec.ts",
+    "world-providers.spec.ts",
+    "party-dispatch.spec.ts"
+  ],
+  "fallback": [
+    "src/core/transport/**",
+    "src/core/hud/HudShell.tsx",
+    "src/core/hud/slots.ts",
+    "src/core/WorldCanvas.tsx",
+    "src/core/WorldProvider.tsx",
+    "src/core/WorldCompatBridge.tsx",
+    "src/core/WorldContext.ts",
+    "src/core/LocalPlayerController.tsx",
+    "src/core/WorldTargets.tsx",
+    "src/core/interactions.ts",
+    "party/room.ts",
+    "party/world-server.ts",
+    "party/dispatch.ts",
+    "party/storage.ts",
+    "party/handlers/index.ts",
+    "party/protocol.ts",
+    "party/protocol/common.ts",
+    "party/protocol/world.ts",
+    "src/sdk/index.ts",
+    "src/sdk/types.ts",
+    "src/sdk/menu.css",
+    "tests/world.ts",
+    "tests/fixtures/**",
+    "tests/spec-map.json",
+    "playwright.config.ts",
+    "scripts/run-smoke-shard.mjs",
+    "package.json",
+    "pnpm-lock.yaml"
+  ],
+  "features": {
+    "chat": {
+      "paths": [
+        "src/core/features/chat/**",
+        "party/handlers/chat.ts",
+        "party/protocol/chat.ts",
+        "party/mentions.ts"
+      ],
+      "specs": [
+        "chat-reactions.spec.ts",
+        "intake.spec.ts",
+        "stickers.spec.ts",
+        "hud.spec.ts",
+        "notifications.spec.ts",
+        "weather.spec.ts"
+      ]
+    },
+    "stickers": {
+      "paths": [
+        "src/core/features/stickers/**",
+        "party/handlers/stickers.ts",
+        "party/protocol/stickers.ts",
+        "party/stickers.ts"
+      ],
+      "specs": [
+        "stickers.spec.ts",
+        "participants.spec.ts",
+        "hud.spec.ts"
+      ]
+    },
+    "emotes": {
+      "paths": [
+        "src/core/features/emotes/**",
+        "src/core/avatars/emotes.ts",
+        "src/core/avatars/EmoteBurst.tsx",
+        "party/handlers/emotes.ts",
+        "party/protocol/emotes.ts"
+      ],
+      "specs": [
+        "emotes.spec.ts",
+        "soundscape.spec.ts"
+      ]
+    },
+    "follow": {
+      "paths": [
+        "src/core/features/follow/**",
+        "party/handlers/world/follow.ts",
+        "party/protocol/follow.ts"
+      ],
+      "specs": [
+        "follow.spec.ts",
+        "participants.spec.ts"
+      ]
+    },
+    "directory": {
+      "paths": [
+        "src/core/features/directory/**",
+        "party/handlers/world/directory.ts",
+        "party/handlers/world/dm.ts",
+        "party/handlers/world/shoulder-tap.ts"
+      ],
+      "specs": [
+        "participants.spec.ts",
+        "presence.spec.ts",
+        "stickers.spec.ts"
+      ]
+    },
+    "servings": {
+      "paths": [
+        "src/core/features/servings/**",
+        "party/handlers/servings.ts",
+        "party/protocol/servings.ts",
+        "party/servings.ts",
+        "party/barista.ts"
+      ],
+      "specs": [
+        "serving.spec.ts",
+        "stations.spec.ts",
+        "tavern-authority.spec.ts"
+      ]
+    },
+    "activities": {
+      "paths": [
+        "src/core/features/activities/**",
+        "src/core/avatars/activityPose.ts",
+        "party/handlers/activities.ts",
+        "party/protocol/activities.ts"
+      ],
+      "specs": [
+        "activities.spec.ts"
+      ]
+    },
+    "movement": {
+      "paths": [
+        "src/core/features/movement/**",
+        "src/core/floor.ts",
+        "src/core/stride.ts",
+        "party/handlers/movement.ts",
+        "party/protocol/movement.ts",
+        "party/movement.ts"
+      ],
+      "specs": [
+        "floor.spec.ts",
+        "walking.spec.ts",
+        "trot.spec.ts",
+        "skating.spec.ts",
+        "mobile-controls.spec.ts",
+        "camera.spec.ts",
+        "snowman.spec.ts",
+        "tutorial.spec.ts"
+      ]
+    },
+    "presence": {
+      "paths": [
+        "src/core/features/presence/**",
+        "src/core/PlayerAvatar.tsx",
+        "src/core/avatars/**",
+        "party/handlers/presence.ts",
+        "party/protocol/presence.ts"
+      ],
+      "specs": [
+        "presence.spec.ts",
+        "welcome.spec.ts",
+        "avatars.spec.ts",
+        "outfits.spec.ts",
+        "camera.spec.ts",
+        "rate-limits.spec.ts"
+      ]
+    },
+    "tavern-props": {
+      "paths": [
+        "src/core/features/tavern-props/**",
+        "party/handlers/hearth.ts",
+        "party/handlers/candles.ts",
+        "party/protocol/hearth.ts",
+        "party/protocol/candles.ts",
+        "party/hearth.ts",
+        "party/candles.ts"
+      ],
+      "specs": [
+        "candles.spec.ts",
+        "lighting.spec.ts",
+        "interactions.spec.ts",
+        "room-state.spec.ts",
+        "soundscape.spec.ts"
+      ]
+    },
+    "interactions": {
+      "paths": [
+        "src/core/features/interactions/**"
+      ],
+      "specs": [
+        "interactions.spec.ts",
+        "stations.spec.ts",
+        "room-switch.spec.ts"
+      ]
+    },
+    "notifications": {
+      "paths": [
+        "src/core/features/notifications/**"
+      ],
+      "specs": [
+        "notifications.spec.ts",
+        "chimes.spec.ts",
+        "soundscape.spec.ts"
+      ]
+    },
+    "vinyl": {
+      "paths": [
+        "src/core/features/vinyl/**",
+        "src/sdk/vinyl/**"
+      ],
+      "specs": [
+        "vinyl.spec.ts",
+        "arcade-disco.spec.ts",
+        "soundscape.spec.ts"
+      ]
+    },
+    "room-menu": {
+      "paths": [
+        "src/core/features/room-menu/**"
+      ],
+      "specs": [
+        "world-clock.spec.ts",
+        "room-map.spec.ts",
+        "hud.spec.ts",
+        "room-switch.spec.ts"
+      ]
+    },
+    "world-clock": {
+      "paths": [
+        "src/sdk/worldClock.ts"
+      ],
+      "specs": [
+        "world-clock.spec.ts",
+        "hud.spec.ts",
+        "room-switch.spec.ts"
+      ]
+    },
+    "live-update": {
+      "paths": [
+        "src/core/features/live-update/**"
+      ],
+      "specs": [
+        "live-update.spec.ts"
+      ]
+    },
+    "voice": {
+      "paths": [
+        "src/core/features/voice/**",
+        "party/handlers/voice.ts",
+        "party/protocol/voice.ts"
+      ],
+      "specs": [
+        "voice.spec.ts",
+        "mobile-voice.spec.ts"
+      ]
+    },
+    "namespace": {
+      "paths": [
+        "party/handlers/namespace.ts",
+        "party/protocol/namespace.ts"
+      ],
+      "specs": [
+        "room-state.spec.ts",
+        "lighting.spec.ts",
+        "rate-limits.spec.ts"
+      ]
+    },
+    "snowballs": {
+      "paths": [
+        "party/handlers/snowballs.ts",
+        "party/protocol/snowballs.ts",
+        "src/core/SnowballButton.tsx",
+        "src/core/avatars/SnowballToss.tsx"
+      ],
+      "specs": [
+        "snowballs.spec.ts"
+      ]
+    },
+    "snowman": {
+      "paths": [
+        "party/snowman.ts"
+      ],
+      "specs": [
+        "snowman.spec.ts"
+      ]
+    },
+    "weather": {
+      "paths": [
+        "party/weather.ts",
+        "src/sdk/RoomWeather.tsx"
+      ],
+      "specs": [
+        "weather.spec.ts"
+      ]
+    }
+  }
+}

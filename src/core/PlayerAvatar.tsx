@@ -17,16 +17,16 @@ import { SnowballToss } from "./avatars/SnowballToss";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import { EmoteMotion } from "./avatars/emotes";
-import { GUEST_SOUND_RADIUS } from "./soundEffects";
+import { GUEST_SOUND_RADIUS } from "./features/notifications/soundEffects";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatBubble } from "./features/chat/ChatReactions";
 import { useChat } from "./features/chat/ChatProvider";
-import { MicIcon } from "./voice/MicIcon";
+import { MicIcon } from "./features/voice/MicIcon";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
-import { propPresses } from "./useLookAround";
+import { propPresses } from "./features/presence/useLookAround";
 import { isSkating } from "./stride";
 import { discoBeat, onDanceFloor } from "@/sdk/vinyl/disco";
 import { useDiscoSong } from "@/sdk/vinyl/player";
@@ -41,6 +41,24 @@ const nametagCues = {
   viewing_factory: { label: "Viewing the Factory", prop: "book" },
   typing_chat: { label: "Typing in chat…", prop: undefined },
 } as const;
+
+function VoiceBadge({ muted, speaking }: { muted: boolean; speaking?: boolean }) {
+  const label = muted ? "Voice muted" : speaking ? "Speaking" : "On voice";
+  const colors = muted ? "bg-[#e5d8c4] text-[#683921]"
+    : speaking ? "bg-[#79ffe5] text-[#193e34]" : "bg-[#36624d] text-[#fff4d9]";
+  return (
+    <span role="img" aria-label={label} title={label} className={`flex shrink-0 items-center gap-0.5 rounded-full py-0.5 pr-2 pl-1 text-[11px] ${colors}`}>
+      {speaking || muted ? <MicIcon muted={muted} /> : (
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="M3 16v-4a9 9 0 0 1 18 0v4" />
+          <rect x="3" y="13" width="5" height="8" rx="2" />
+          <rect x="16" y="13" width="5" height="8" rx="2" />
+        </svg>
+      )}
+      {muted ? "Muted" : "Voice"}
+    </span>
+  );
+}
 
 interface PlayerAvatarProps {
   player: PlayerState;
@@ -91,14 +109,6 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }, []);
   const cue = !player.away && player.nametagStatus ? nametagCues[player.nametagStatus] : undefined;
   const status = player.away ? "Away from tab" : cue?.label;
-  const speaking = isSelf
-    ? voice.enabled && voice.speaking
-    : player.voiceEnabled && player.voiceSpeaking && !voice.isPeerMuted(player.id);
-  const mic = speaking && (
-    <span role="img" aria-label="Speaking" className="shrink-0 text-[#79ffe5]">
-      <MicIcon />
-    </span>
-  );
   const statusBadge = status && (
     <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">{status}</span>
   );
@@ -143,6 +153,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
       if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
       court.windupSpike(payload.at, serverNow(), jumpedAt.current);
     });
+    const stopServeToss = subscribeNamespaceEvent("beach", "serveToss", (payload, { senderId }) => {
+      if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
+      court.tossServe(payload.at, serverNow());
+    });
     const stopJump = subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
       if (senderId !== player.id) return;
       const now = serverNow();
@@ -156,6 +170,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
       stopHit();
       stopBlock();
       stopWindup();
+      stopServeToss();
       motion.court = undefined;
     };
   }, [court, player.id, serverNow, subscribeNamespaceEvent, motion]);
@@ -343,7 +358,11 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
                 {bubble && <ChatBubble key={bubble.id} message={bubble} selfId={selfId} reactToChat={reactToChat} />}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
-                {mic}
+                {voice.enabled && voice.speaking && (
+                  <span role="img" aria-label="Speaking" className="shrink-0 text-[#79ffe5]">
+                    <MicIcon />
+                  </span>
+                )}
                 {statusBadge}
                 {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
                 {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
@@ -361,7 +380,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                   className="pointer-events-auto flex cursor-pointer items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none transition hover:border-[#fff3c8] hover:bg-[#573322] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fff4d9]"
                 >
                   <span className="max-w-[28vw] truncate">{player.name}</span>
-                  {mic}
+                  {player.voiceEnabled && (
+                    <VoiceBadge muted={voice.isPeerMuted(player.id)} speaking={player.voiceSpeaking} />
+                  )}
                   {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
                   {statusBadge}
                   {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}

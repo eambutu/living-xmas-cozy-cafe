@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, waitForParty, openRooms } from "./world";
 
 const participantsPill = (page: Page) => page.getByRole("button", { name: /^Participants/ });

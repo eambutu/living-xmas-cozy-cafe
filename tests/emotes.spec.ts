@@ -7,7 +7,7 @@ import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds } from "../pa
 import { EmoteMotion, emotes } from "../src/core/avatars/emotes";
 import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
 test("cheer hops twice, dance alternates feet and spin exits by the short arc", () => {

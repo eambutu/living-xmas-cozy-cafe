@@ -2,16 +2,16 @@
 
 import { useEffect, useRef } from "react";
 import { MenuAction } from "@/sdk/Menu";
-import { Portrait } from "./avatars/CharacterPicker";
-import { resolveAvatar } from "./avatars/catalog";
-import { TapButton } from "./TapButton";
-import { SnowballButton } from "./SnowballButton";
-import { useRoomTransport } from "./transport/RoomTransportContext";
-import { useDirectoryStore } from "./features/directory/DirectoryProvider";
-import { useFollow } from "./features/follow/FollowProvider";
-import { useMovement } from "./features/movement/MovementProvider";
-import { usePresence } from "./features/presence/PresenceProvider";
-import { useWorldContext } from "./WorldProvider";
+import { Portrait } from "../../avatars/CharacterPicker";
+import { resolveAvatar } from "../../avatars/catalog";
+import { TapButton } from "../../TapButton";
+import { SnowballButton } from "../../SnowballButton";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useDirectoryStore } from "./DirectoryProvider";
+import { useFollow } from "../follow/FollowProvider";
+import { useMovement } from "../movement/MovementProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { useVoice } from "../voice/VoiceProvider";
 
 export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void }) {
   const { selectedGuestId, setSelectedGuestId, directory } = useDirectoryStore();
@@ -19,7 +19,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const { roomSlug, rooms } = useRoomTransport();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
   const { locateGuest } = useMovement();
-  const { voice } = useWorldContext();
+  const voice = useVoice();
   const card = useRef<HTMLElement>(null);
 
   const online = !!directory.selfId;

@@ -1,5 +1,5 @@
-import { occupiedWorkspace, sharedCounter, traySlots, type Settings, type Transfer } from "../../party/servings";
-import { toWorld } from "./floor";
+import { occupiedWorkspace, sharedCounter, traySlots, type Settings, type Transfer } from "../../../../party/servings";
+import { toWorld } from "../../floor";
 import type { Consumable, InteractableDefinition, RoomDefinition, ServingLayout, PlayerState, Vec3 } from "@/sdk/types";
 
 export interface ServingTarget {
