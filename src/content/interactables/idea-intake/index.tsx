@@ -79,7 +79,7 @@ function Confirmation({ result, onAnother, openFactoryIssue }: {
 
 const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before trying again.";
 
-function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps) {
+function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: InteractableOverlayProps) {
   const fromChat = section !== undefined;
   const [restoredDraft] = useState(() => (section === undefined ? consumeIdeaDraftForSignIn() : null));
   const [draft, setDraft] = useState(section ?? (restoredDraft?.prompt || undefined));
@@ -87,6 +87,7 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
   const [result, setResult] = useState<Receipt>();
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [image, setImage] = useState<Blob>();
   const [screenshotUrl, setScreenshotUrl] = useState<string>();
@@ -95,16 +96,23 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
   const githubAuth = useGitHubAuth();
   const { signedIn, signingOut } = githubAuth;
   const privacyNote = `Ideas are public${signedIn ? " under your GitHub account" : ""}. Don’t include your name, email address or phone number.`;
-  const inBasement = useRef(false);
+  const currentRoom = useRef<string | null>(null);
   useLayoutEffect(() => {
-    inBasement.current = roomSlug === "basement";
-    return () => { inBasement.current = false; };
+    currentRoom.current = roomSlug;
+    return () => { currentRoom.current = null; };
   }, [roomSlug]);
   const { playSoftChime } = useCozySfx();
   const normalized = prompt.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
   const validLength = prompt.length <= MAX_IDEA_LENGTH && normalized.length >= 12 && normalized.length <= MAX_IDEA_LENGTH;
   const canSubmit = validLength && !sending && !preparing && !signingOut;
   const feedback = !validLength && draft !== undefined ? `Use 12–${MAX_IDEA_LENGTH} characters of plain text.` : error;
+
+  const editing = focused && !!normalized && !sending && !result;
+  useEffect(() => {
+    if (!editing || !setEditingIdea) return;
+    setEditingIdea(true);
+    return () => setEditingIdea(false);
+  }, [editing, setEditingIdea]);
 
   // Keep the receipt in reach until the bounded submit finishes.
   useEffect(() => {
@@ -134,8 +142,12 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
       setDraft(undefined);
       setImage(undefined);
       setScreenshotUrl(undefined);
-      if (!fromChat && inBasement.current && receipt.mode === "created" && receipt.queued) {
-        emit("pulse", { pulse: receipt.pulse });
+      if (receipt.mode === "created" && currentRoom.current === roomSlug) {
+        // Give the queue pulse priority under the shared room event limit.
+        if (!fromChat && roomSlug === "basement" && receipt.queued) {
+          emit("pulse", { pulse: receipt.pulse });
+        }
+        emit("wisp", null);
       }
       playSoftChime();
     } catch (reason) {
@@ -161,6 +173,7 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
+            onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
             onKeyDown={onShortcut(submit)}
             value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"

@@ -1,12 +1,14 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { InteractableDefinition } from "@/sdk/types";
 import { useVinyl } from "@/sdk/vinyl/player";
 import { useLiveVersion } from "../useLiveVersion";
+import { chatCommand } from "../Mentions";
 import { useDirectoryStore } from "../features/directory/DirectoryProvider";
 import { useInteractions } from "../features/interactions/InteractionsProvider";
+import { usePresence } from "../features/presence/PresenceProvider";
 import { useRoomTransport } from "../transport/RoomTransportContext";
 
 type LiveVersionState = ReturnType<typeof useLiveVersion>;
@@ -29,13 +31,16 @@ export interface HudUiContextValue {
   chatInput: string;
   setChatInput: React.Dispatch<React.SetStateAction<string>>;
   chatFieldRef: React.RefObject<HTMLInputElement | null>;
+  setEditingChat: (editing: boolean) => void;
+  setEditingIdea: (editing: boolean) => void;
   focusChat: (commands?: boolean) => void;
 }
 
 const HudUiContext = createContext<HudUiContextValue | null>(null);
 
 export function HudUiProvider({ children }: { children: React.ReactNode }) {
-  const { roomInteractables } = useRoomTransport();
+  const { roomInteractables, send } = useRoomTransport();
+  const { localPlayer, patchLocal } = usePresence();
   const {
     ideaIntake,
     worldFeed,
@@ -50,6 +55,8 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
   const [overlayGeneration, setOverlayGeneration] = useState(0);
   const [chatInput, setChatInput] = useState("");
   const chatFieldRef = useRef<HTMLInputElement>(null);
+  const [editingChat, setEditingChat] = useState(false);
+  const [editingIdea, setEditingIdea] = useState(false);
 
   const bumpOverlayGeneration = useCallback(() => {
     setOverlayGeneration((count) => count + 1);
@@ -82,6 +89,21 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
   );
   const overlayOpen = !!(activeInteractable?.Overlay || activePortalPrompt);
 
+  const command = useMemo(() => chatCommand(chatInput), [chatInput]);
+  const typingIdea = ideaIntake?.Overlay && (
+    (activeInteractable === ideaIntake && editingIdea) || (editingChat && !!command?.draft)
+  );
+  const typingChat = editingChat && !!chatInput.trim() && !command && chatInput.trim() !== "/";
+  const viewingFactory = worldFeed?.Overlay && activeInteractable === worldFeed;
+  const status = typingIdea ? "typing_idea" : typingChat ? "typing_chat" : viewingFactory ? "viewing_factory" : null;
+
+  useEffect(() => {
+    // Share transitions only, never draft text or individual keystrokes.
+    if ((localPlayer.current.nametagStatus ?? null) === status) return;
+    patchLocal({ nametagStatus: status });
+    send({ type: "nametag_status", status });
+  }, [localPlayer, patchLocal, send, status]);
+
   const value = useMemo<HudUiContextValue>(
     () => ({
       activeInteractable,
@@ -101,6 +123,8 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
       chatInput,
       setChatInput,
       chatFieldRef,
+      setEditingChat,
+      setEditingIdea,
       focusChat,
     }),
     [

@@ -36,6 +36,7 @@ import {
   type VolleyResult,
 } from "../volleyball";
 import { atCooler } from "../water-cooler";
+import { isCondition, WEATHER_KEY, weatherCooldown } from "../weather";
 import { growDiscoBall } from "../disco-ball";
 import { snowman } from "../snowman";
 import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
@@ -565,6 +566,8 @@ export function createNamespaceHandler(): NamespaceHandler {
       }
       const overhead = msg.namespace === ctx.roomName && msg.key === "overheadLightsOn";
       if (overhead && typeof msg.value !== "boolean") return;
+      const weather = msg.namespace === ctx.roomName && msg.key === WEATHER_KEY;
+      if (weather && !isCondition(msg.value)) return;
       if (!ctx.checkEventRateLimit(sender.id)) return;
       if (
         typeof msg.namespace !== "string" ||
@@ -628,12 +631,13 @@ export function createNamespaceHandler(): NamespaceHandler {
       // Guest data cannot crowd out the room's built-in controls.
       const discoBall = discoBallKey(ctx.roomName, msg.namespace);
       if (
-        !overhead && msg.key !== discoBall &&
+        !overhead && !weather && msg.key !== discoBall &&
         overQuota(
           namespaceUsage(
             existing,
             msg.key,
             msg.namespace === ctx.roomName ? "overheadLightsOn" : undefined,
+            msg.namespace === ctx.roomName ? WEATHER_KEY : undefined,
             discoBall,
           ),
           size,
@@ -654,6 +658,11 @@ export function createNamespaceHandler(): NamespaceHandler {
         const on = bucket.overheadLightsOn !== false;
         if (value === on || !ctx.takeCooldown("light-switch")) return;
       }
+      if (weather) {
+        const changedAt = Date.now();
+        if (weatherCooldown(bucket[WEATHER_KEY], changedAt)) return;
+        value = { condition: msg.value, changedAt };
+      }
       bucket[msg.key] = value;
       if (ctx.roomName === "beach" && msg.namespace === "beach" && msg.key === "volleyball") {
         const now = Date.now();
@@ -669,7 +678,7 @@ export function createNamespaceHandler(): NamespaceHandler {
         namespace: msg.namespace,
         key: msg.key,
         value,
-        senderId: sender.id,
+        senderId: weather ? "server" : sender.id,
       });
       await persistRoomStateKey(ctx.storage, msg.namespace, msg.key, value);
     },

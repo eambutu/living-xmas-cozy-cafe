@@ -1,17 +1,17 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineRoom,
-  falloff,
   FirstPersonOnly,
+  Precipitation,
   RoomPropTarget,
   Scenery,
   snowman,
   useCozySfx,
-  usePainting,
+  useEmitRoomEvent,
   WallLightSwitch,
   WinterSky,
 } from "@sdk";
@@ -26,6 +26,8 @@ const COAL = "#2b2730";
 
 function Snowman() {
   const { playSoftChime } = useCozySfx();
+  const emit = useEmitRoomEvent("town-square");
+  const lastSmooch = useRef(-Infinity);
   const body = useRef<THREE.Group>(null);
   const bumpedAt = useRef(-10);
   const clockTime = useRef(0);
@@ -41,17 +43,32 @@ function Snowman() {
   return (
     <RoomPropTarget
       id={snowman.id}
-      label="Boop the snowman"
+      label="Snowman"
       position={[snowman.x, 0, snowman.z]}
       interactionRadius={snowman.interactionRadius}
       cue={{ anchor: [0, 1.85, 0], radii: [0.6, 0.6] }}
-      onInteract={() => {
-        bumpedAt.current = clockTime.current;
-        playSoftChime();
-      }}
+      actions={[
+        {
+          label: "Boop",
+          onInteract: () => {
+            bumpedAt.current = clockTime.current;
+            playSoftChime();
+          },
+        },
+        {
+          label: "Smooch",
+          shortcut: "K",
+          onInteract: () => {
+            const now = performance.now();
+            if (now - lastSmooch.current < snowman.cooldownMs) return false;
+            lastSmooch.current = now;
+            emit("smooch", null);
+          },
+        },
+      ]}
     >
       <Smooch />
-      <group ref={body} rotation-y={-0.5}>
+      <group ref={body} name="snowman-body" rotation-y={-0.5}>
         <mesh position-y={0.36} castShadow receiveShadow>
           <sphereGeometry args={[0.42, 16, 12]} />
           <meshLambertMaterial color={SNOW} />
@@ -111,33 +128,6 @@ function Snowman() {
   );
 }
 
-const FLAKES = 900;
-
-function Snowfall() {
-  const mist = usePainting(falloff);
-  const attribute = useRef<THREE.BufferAttribute>(null);
-  const positions = useMemo(() => new Float32Array(FLAKES * 3), []);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    for (let i = 0; i < FLAKES; i++) {
-      const k = i * 3;
-      const fall = 0.35 + (i % 7) * 0.05;
-      positions[k] = ((i * 2.119) % 22) - 11 + 0.25 * Math.sin(t * 0.7 + i);
-      positions[k + 1] = 7.5 - ((i * 1.937 + t * fall) % 7.5);
-      positions[k + 2] = ((i * 3.271) % 18) - 9 + 0.15 * Math.cos(t * 0.5 + i);
-    }
-    if (attribute.current) attribute.current.needsUpdate = true;
-  });
-  return (
-    <points frustumCulled={false}>
-      <bufferGeometry>
-        <bufferAttribute ref={attribute} attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial map={mist} transparent opacity={0.9} size={0.14} depthWrite={false} />
-    </points>
-  );
-}
-
 function TownSquareRoom() {
   return (
     <>
@@ -150,7 +140,7 @@ function TownSquareRoom() {
       <Scenery build={townSquareAccents} shadows={false} />
       <WallLightSwitch position={SWITCH} />
       <Snowman />
-      <Snowfall />
+      <Precipitation snowy position={[0, 3.75, 0]} size={[22, 7.5, 18]} count={900} />
     </>
   );
 }

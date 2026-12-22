@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { defineInteractable, useCozySfx, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
+import { defineInteractable, useCozySfx, useWorld, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
 import { paint, Scenery, usePainting, type Model } from "../../rooms/tavern/model";
+import { emptyMessage, modes, reels } from "./reels";
 
-const modes = ["Architecture", "Live Activity", "Blueprint Pulse"];
 const accents = ["#68f8ff", "#ffc066", "#ad91ff"];
+const houseZ = -0.2;
+const switchOffset = { x: 2.06, z: -0.34 };
 
 function projector(m: Model) {
   m.shadow(0, 0, 4.2, 4.2);
@@ -98,7 +101,8 @@ function Diorama({ mode }: { mode: number }) {
         <mesh geometry={shell}>
           <meshBasicMaterial color={accent} transparent opacity={mode === 2 ? 0.08 : 0.29} depthWrite={false} />
         </mesh>
-        <lineSegments geometry={edges}>
+        {/* Three's default line hit radius extends a meter past the house, over the switch. */}
+        <lineSegments geometry={edges} raycast={() => null}>
           <lineBasicMaterial color={accent} transparent opacity={0.93} depthWrite={false} />
         </lineSegments>
         {mode !== 2 && <Scenery build={windows} />}
@@ -127,29 +131,102 @@ function Diorama({ mode }: { mode: number }) {
   );
 }
 
-function Hologram({ isOpen, closeOverlay }: InteractableComponentProps) {
+function selector(m: Model) {
+  m.shadow(0, 0, 1.25, 0.92);
+  m.add("drum", "#324764", [0, 0.12, 0], [0.49, 0.23, 0.49]);
+  m.add("drum", "#c68846", [0, 0.48, 0], [0.105, 0.7, 0.105]);
+  m.add("cushion", "#b67a40", [0, 1.22, 0], [1.33, 1.14, 0.28]);
+  m.add("box", "#142442", [0, 1.22, 0.14], [1.23, 1.03, 0.06]);
+  m.add("box", "#070f21", [-0.44, 1.22, 0.18], [0.11, 0.76, 0.04]);
+}
+
+function ModeSwitch({ mode, isNear, advance }: { mode: number; isNear: boolean; advance: () => void }) {
+  const { selfPlayer: { position: [x, , z] } } = useWorld();
+  const besideSwitch = Math.hypot(x - switchOffset.x, z - houseZ - switchOffset.z) <= 1.6;
+  const face = usePainting(useCallback(() => paint(320, 360, c => {
+    c.fillStyle = "#142442";
+    c.fillRect(0, 0, 320, 360);
+    c.font = "bold 60px monospace";
+    c.textAlign = "center";
+    modes.forEach((label, i) => {
+      c.fillStyle = i === mode ? accents[i] : "#b2c2d9";
+      c.fillText(label, 160, 80 + 120 * i, 310);
+    });
+  }), [mode]));
+  return (
+    <group position={[switchOffset.x, 0, switchOffset.z]} rotation-y={-0.18} name="hologram-switch" onClick={event => {
+      if (!(event.nativeEvent.target instanceof HTMLCanvasElement)) return;
+      event.stopPropagation();
+      advance();
+    }}>
+      <Scenery build={selector} />
+      {(isNear || besideSwitch) && (
+        <Html
+          center
+          zIndexRange={[5, 4]}
+          style={{ pointerEvents: "none" }}
+          calculatePosition={(_, __, { width, height }) => [width / 2, height * 0.6]}
+        >
+          <button
+            type="button"
+            className="sr-only focus:not-sr-only focus:pointer-events-auto focus:rounded-full focus:bg-[#fff6e4] focus:px-3 focus:py-2 focus:whitespace-nowrap focus:text-[#432619]"
+            onClick={advance}
+          >
+            Change stage: {modes[mode]}
+          </button>
+        </Html>
+      )}
+      <mesh position={[0.14, 1.22, 0.18]}>
+        <planeGeometry args={[0.88, 0.96]} />
+        <meshBasicMaterial map={face} />
+      </mesh>
+      <mesh position={[-0.44, 1.54 - mode * 0.32, 0.26]}>
+        <sphereGeometry args={[0.132, 12, 8]} />
+        <meshStandardMaterial color={accents[mode]} emissive={accents[mode]} emissiveIntensity={0.5} />
+      </mesh>
+    </group>
+  );
+}
+
+function Hologram({ isOpen, isNear, closeOverlay }: InteractableComponentProps) {
   const [mode, setMode] = useState(0);
-  const { playHologram } = useCozySfx();
-  const { pulls, samplePulls } = useWorldFeed();
+  const [selected, setSelected] = useState<number>();
+  const { playHologram, playSwitchClick } = useCozySfx();
+  const feed = useWorldFeed();
+  const items = useMemo(() => reels(feed), [feed])[mode];
+  const index = Math.max(0, items.findIndex(item => item.number === selected));
+  const item = items[index];
   const pressed = useRef(false);
   useEffect(() => {
     if (isOpen && !pressed.current) {
-      setMode(previous => (previous + 1) % modes.length);
+      if (items.length) setSelected(items[(index + 1) % items.length].number);
       playHologram();
       closeOverlay();
     }
     pressed.current = isOpen;
-  }, [isOpen, closeOverlay, playHologram]);
+  }, [isOpen, closeOverlay, playHologram, items, index]);
 
-  const label = usePainting(useCallback(() => paint(512, 96, c => {
+  const label = usePainting(useCallback(() => paint(880, 312, c => {
     c.fillStyle = "#09152b";
-    c.fillRect(0, 0, 512, 96);
+    c.fillRect(0, 0, 880, 312);
+    c.strokeStyle = accents[mode];
+    c.lineWidth = 5;
+    c.strokeRect(6, 6, 868, 300);
     c.fillStyle = accents[mode];
     c.textAlign = "center";
-    c.font = "bold 47px monospace";
-    const title = mode === 1 && samplePulls ? "ARCHIVE" : modes[mode].toUpperCase();
-    c.fillText(title + (mode === 1 ? " #" + pulls[0].number : ""), 256, 65, 462);
-  }), [mode, pulls, samplePulls]));
+    c.font = "bold 55px monospace";
+    const progress = item ? "  " + (index + 1) + "/" + items.length : "";
+    const archive = item && !("area" in item) && feed.samplePulls;
+    c.fillText(modes[mode].toUpperCase() + (archive ? " · ARCHIVE" : "") + progress, 440, 74, 810);
+    c.fillStyle = "#ffe3a6";
+    c.font = "bold 72px monospace";
+    const heading = item ? ("area" in item ? "Issue #" : "PR #") + item.number : emptyMessage(feed, modes[mode]);
+    c.fillText(heading, 440, 167, 810);
+    c.fillStyle = "#fff8ea";
+    c.font = "bold 58px sans-serif";
+    const title = Array.from(item?.title.replace(/^Visitor idea \([^)]+\) — /, "") ?? "Try another stage");
+    c.fillText(title.length > 34 ? title.slice(0, 33).join("") + "…" : title.join(""), 440, 255, 808);
+  }), [mode, index, item, items.length, feed]));
 
   return (
     <group name={"hologram:" + modes[mode]}>
@@ -161,10 +238,15 @@ function Hologram({ isOpen, closeOverlay }: InteractableComponentProps) {
           <meshBasicMaterial color={accents[mode]} />
         </mesh>
       ))}
-      <mesh position={[0, 0.691, 1.435]} rotation-x={-0.4}>
-        <planeGeometry args={[1.74, 0.333]} />
+      <mesh name={"projection:" + (item?.number ?? "empty")} position={[0, 0.78, 1.54]} rotation-x={-0.4}>
+        <planeGeometry args={[2.64, 0.936]} />
         <meshBasicMaterial map={label} />
       </mesh>
+      <ModeSwitch mode={mode} isNear={isNear} advance={() => {
+        setMode(previous => (previous + 1) % modes.length);
+        setSelected(undefined);
+        playSwitchClick();
+      }} />
     </group>
   );
 }
@@ -173,11 +255,11 @@ export default defineInteractable({
   slug: "tavern-hologram",
   roomSlug: "basement",
   title: "Holographic Tavern",
-  hint: "Inspect the Tavern hologram.",
-  promptLabel: "Cycle inspection",
-  position: [0, 0, -0.2],
+  hint: "Tap the house for the next issue or PR. Use the switch on the right to change stages.",
+  promptLabel: "Next issue or PR",
+  position: [0, 0, houseZ],
   interactionRadius: 2.7,
-  cue: { anchor: [0, 1.1, 1.42], radii: [1.63, 1.63] },
-  obstacles: [{ x: 0, z: 0, radius: 1.5 }],
+  cue: { anchor: [0, 3, 0], radii: [1.63, 1.63] },
+  obstacles: [{ x: 0, z: 0, radius: 1.5 }, { ...switchOffset, radius: 0.54 }],
   Component: Hologram,
 });

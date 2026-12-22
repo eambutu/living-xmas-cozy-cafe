@@ -70,6 +70,7 @@ export function useLocalPlayer(
     const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
     patchLocal({
       id: "local-guest",
+      snowball: undefined,
       wispsAt: undefined,
       walking: false,
       gait: "walk",
@@ -273,6 +274,7 @@ export function useLocalPlayer(
     const origin = stepping ? mat.position : lastStanding.current;
     send({
       type: "join", wispAgeMs, gait: current.current.gait, away: current.current.away,
+      nametagStatus: current.current.nametagStatus,
       preferredActivity: current.current.preferredActivity, snowballsOff: current.current.snowballsOff,
       name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role,
     });

@@ -228,6 +228,19 @@ test("storage persistence helpers hydrate valid data and garbage-collect stale r
   expect(storage.data.has(`${STORAGE_STATE_PREFIX}tavern:note`)).toBe(false);
 });
 
+test("weather hydration keeps cooldowns but discards old values with location fields", async () => {
+  const storage = createMemoryStorage();
+  const weather = { condition: "rain", changedAt: Date.now() };
+  await persistRoomStateKey(storage, "tavern", "roomWeather", weather);
+  await persistRoomStateKey(storage, "guestbook", "roomWeather", "custom");
+  const restored = await loadRoomState(storage, "tavern");
+  expect(restored.get("tavern")?.roomWeather).toEqual(weather);
+  expect(restored.get("guestbook")?.roomWeather).toBe("custom");
+  await persistRoomStateKey(storage, "tavern", "roomWeather", { ...weather, latitude: 42 });
+  expect((await loadRoomState(storage, "tavern")).get("tavern")).toBeUndefined();
+  expect(storage.data.has(`${STORAGE_STATE_PREFIX}tavern:roomWeather`)).toBe(false);
+});
+
 test("world handlers manage follow, shoulder-tap, and dm state and cleanup", () => {
   const ctx = createFakeWorldContext();
   const aliceGuest: WorldGuest = {
@@ -358,6 +371,54 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("rapid snowball pose changes share the normal player relay", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("town-square");
+  const { dispatch } = createRoomDispatcher();
+  const guest = createFakeRoomConnection("guest").conn;
+  await dispatch(ctx, guest, { type: "join", name: "Guest", position: [-0.9, 0, 1.6] });
+  broadcasts.length = 0;
+  for (const type of ["pickup_snowball", "aim_snowball", "drop_snowball", "pickup_snowball"] as const) {
+    await dispatch(ctx, guest, { type });
+  }
+  expect(broadcasts.length).toBeLessThan(4);
+  expect(ctx.hasPendingRelay(guest.id)).toBe(true);
+  ctx.flushPlayer(guest.id);
+  expect(broadcasts.at(-1)).toMatchObject({
+    msg: { type: "player_updated", player: { id: guest.id, snowball: "held" } }, exclude: undefined,
+  });
+});
+
+test("only a nearby pile arms a guest; aiming is required and dropping or opting out clears it", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("town-square");
+  const { dispatch } = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+  await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 5] });
+  await dispatch(ctx, bob, { type: "join", name: "Bob", position: [0, 0, 1] });
+  const player = ctx.players.get(alice.id)!;
+  const toss = { type: "throw_snowball", targetId: bob.id } as const;
+  await dispatch(ctx, alice, { type: "pickup_snowball" });
+  await dispatch(ctx, alice, { type: "aim_snowball" });
+  expect(player.snowball).toBeUndefined();
+  await dispatch(ctx, alice, toss);
+  player.position = [-0.9, 0, 1.6];
+  await dispatch(ctx, alice, { type: "pickup_snowball" });
+  await dispatch(ctx, alice, toss);
+  expect(player.snowball).toBe("held");
+  player.position = [0, 0, 5];
+  await dispatch(ctx, alice, { type: "aim_snowball" });
+  expect(player.snowball).toBe("aiming");
+  await dispatch(ctx, alice, { type: "drop_snowball" });
+  await dispatch(ctx, alice, toss);
+  expect(player.snowball).toBeUndefined();
+  player.position = [-0.9, 0, 1.6];
+  await dispatch(ctx, alice, { type: "pickup_snowball" });
+  await dispatch(ctx, alice, { type: "update_profile", snowballsOff: true });
+  await dispatch(ctx, alice, { type: "pickup_snowball" });
+  expect(player.snowball).toBeUndefined();
+  expect(broadcasts.some(({ msg }) => msg.type === "snowball")).toBe(false);
+});
+
 test("only nearby Town Square guests can trigger a shared snowman smooch", async () => {
   const smooch = { type: "ns_event", namespace: "town-square", event: "smooch", payload: null } as const;
   for (const room of ["tavern", "town-square"]) {
@@ -425,20 +486,30 @@ test("snowballs use room positions, broadcast once and independently limit throw
   const { dispatch } = createRoomDispatcher();
   const guests = ["alice", "bob", "jun"].map((id) => createFakeRoomConnection(id).conn);
   for (const [i, conn] of guests.entries()) {
-    await dispatch(ctx, conn, { type: "join", name: conn.id, position: [i, 0, 1] });
+    await dispatch(ctx, conn, { type: "join", name: conn.id, position: [0 - i, 0, 1] });
   }
   const [alice, bob, jun] = guests;
-  const before = structuredClone(ctx.players);
+  const ready = async (conn: RoomConnection) => {
+    await dispatch(ctx, conn, { type: "pickup_snowball" });
+    await dispatch(ctx, conn, { type: "aim_snowball" });
+    expect(ctx.players.get(conn.id)?.snowball).toBe("aiming");
+  };
+  for (const guest of guests) await ready(guest);
+  const throws = () => broadcasts.filter(({ msg }) => msg.type === "snowball");
   broadcasts.length = 0;
   await dispatch(ctx, alice, { type: "throw_snowball", targetId: bob.id, senderId: jun.id, from: [9, 9, 9] } as ClientMessage);
+  expect(ctx.players.get(alice.id)?.snowball).toBeUndefined();
+  await ready(alice);
   await dispatch(ctx, alice, { type: "throw_snowball", targetId: jun.id });
   await dispatch(ctx, jun, { type: "throw_snowball", targetId: bob.id });
-  expect(broadcasts).toEqual([{ msg: {
+  expect(throws()).toEqual([{ msg: {
     type: "snowball", senderId: alice.id, targetId: bob.id, from: [0, 0, 1], at: expect.any(Number),
   } }]);
   await dispatch(ctx, bob, { type: "throw_snowball", targetId: alice.id });
-  expect(broadcasts).toHaveLength(2);
-  expect(ctx.players).toEqual(before);
+  expect(throws()).toHaveLength(2);
+  expect(ctx.players.get(jun.id)?.snowball).toBe("aiming");
+  expect(ctx.players.get(alice.id)?.snowball).toBe("aiming");
+  expect(ctx.players.get(bob.id)?.snowball).toBeUndefined();
 });
 
 test("snowballs respect snowy rooms, membership, distance and saved or live opt-outs", async () => {
@@ -451,10 +522,15 @@ test("snowballs respect snowy rooms, membership, distance and saved or live opt-
     const throws = () => broadcasts.filter(({ msg }) => msg.type === "snowball");
     await dispatch(ctx, bob, { type: "join", name: "Bob", position: [0, 0, 1] });
     await dispatch(ctx, alice, toss);
-    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 2], snowballsOff: true });
+    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 5.4], snowballsOff: true });
+    await dispatch(ctx, alice, { type: "pickup_snowball" });
+    expect(ctx.players.get(alice.id)?.snowball).toBeUndefined();
     await dispatch(ctx, bob, { ...toss, targetId: alice.id });
     await dispatch(ctx, alice, toss);
     await dispatch(ctx, alice, { type: "update_profile", snowballsOff: false });
+    await dispatch(ctx, alice, { type: "pickup_snowball" });
+    await dispatch(ctx, alice, { type: "aim_snowball" });
+    expect(ctx.players.get(alice.id)?.snowball).toBe(room === "skating-rink" ? "aiming" : undefined);
     await dispatch(ctx, alice, { ...toss, targetId: alice.id });
     await dispatch(ctx, alice, { ...toss, targetId: "missing" });
     await dispatch(ctx, bob, { type: "update_profile", snowballsOff: true });
@@ -548,6 +624,44 @@ test("namespace handler enforces shared rate limit before emote cooldown and del
   expect(broadcasts.length).toBe(beforeProtected);
 });
 
+test("Factory presence accepts only known cues and leaves seated activities intact", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext();
+  const dispatcher = createRoomDispatcher();
+  const { conn } = createFakeRoomConnection("alice");
+  await dispatcher.dispatch(ctx, conn, { type: "join", name: "Alice", nametagStatus: "viewing_factory" });
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ type: "player_joined", player: { nametagStatus: "viewing_factory" } });
+  const player = ctx.players.get("alice")!;
+  player.seatId = "east-left";
+  player.activity = "journal";
+  broadcasts.length = 0;
+  for (const status of ["viewing_factory", "private draft", {}, undefined]) {
+    await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status });
+  }
+  expect(broadcasts).toHaveLength(0);
+  expect(player.nametagStatus).toBe("viewing_factory");
+  for (const status of ["typing_chat", "viewing_factory", "typing_chat", "typing_idea"]) {
+    await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status, draft: "private draft" });
+  }
+  expect(player.nametagStatus).toBe("viewing_factory");
+  expect(broadcasts).toHaveLength(0);
+  await expect.poll(() => broadcasts.length).toBe(1);
+  expect(broadcasts.at(-1)).toMatchObject({
+    msg: { type: "player_updated", player: { nametagStatus: "typing_idea", activity: "journal" } },
+    exclude: ["alice"],
+  });
+  expect(JSON.stringify(broadcasts)).not.toContain("private draft");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "typing_chat" });
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: null });
+  if (ctx.hasPendingRelay("alice")) ctx.flushPlayer("alice");
+  expect(player.nametagStatus).toBeNull();
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "viewing_factory" });
+  await expect.poll(() => player.nametagStatus).toBe("viewing_factory");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: null });
+  if (ctx.hasPendingRelay("alice")) ctx.flushPlayer("alice");
+  expect(broadcasts).toHaveLength(4);
+  expect(player).toMatchObject({ nametagStatus: null, seatId: "east-left", activity: "journal" });
+});
+
 test("chat reactions belong to joined guests and survive room history reloads", async () => {
   const { ctx, broadcasts, storage } = createFakeRoomContext();
   const dispatcher = createRoomDispatcher();
@@ -595,6 +709,7 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
     "join",
     "freshen_up",
     "away",
+    "nametag_status",
     "look",
     "update_profile",
     "move",

@@ -118,7 +118,11 @@ test("voice is off by default, never prompts mic before opt-in, and persists per
 
   // Intercept WebSocket to inject a second guest and verify no voice frames are sent before opt-in.
   const sentFrames: Record<string, unknown>[] = [];
+  let setSpeaking: (speaking: boolean) => void;
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    setSpeaking = speaking => socket.send(JSON.stringify({
+      type: "voice_state", id: "peer-jun", enabled: true, speaking,
+    }));
     socket.onMessage((raw) => {
       try {
         const msg = JSON.parse(String(raw)) as Record<string, unknown>;
@@ -153,18 +157,39 @@ test("voice is off by default, never prompts mic before opt-in, and persists per
   await expect(trigger).toBeVisible({ timeout: 35_000 });
 
   // 1. Off by default: zero mic requests, zero voice frames sent.
+  const tip = page.getByRole("tooltip").filter({ hasText: "Voice chat nearby" });
+  await expect(tip).toBeVisible();
+  await expect(trigger).toHaveAccessibleDescription(/Tap the mic to join in/);
+  await expect(page.getByRole("img", { name: "On voice" })).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: test.info().outputPath("voice-desktop.png") });
   const beforeStats = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number; stoppedTracks: number } }).__voiceStats());
   expect(beforeStats.micCalls).toBe(0);
   expect(sentFrames.some((f) => f.type === "voice_state" || f.type === "voice_signal")).toBe(false);
 
+  await test.step("Jun's nametag shows a microphone only while speaking", async () => {
+    const nametag = page.locator("[data-guest-nametag]").filter({ hasText: "Jun" });
+    await expect(nametag).toHaveCount(1, { timeout: 30_000 });
+    const mic = nametag.getByRole("img", { name: "Speaking" });
+    await expect(mic).toHaveCount(0);
+    setSpeaking(true);
+    await expect(mic.locator("svg")).toHaveCount(1);
+    await page.screenshot({ path: "smoke-screenshots/speaking.png" });
+    setSpeaking(false);
+    await expect(mic).toHaveCount(0);
+  });
+
   // 2. Opting in requests mic permission and enables controls; leaving stops mic tracks.
   await trigger.click();
+  await expect(tip).toBeHidden();
   await page.getByRole("button", { name: "Join Voice" }).click();
   await expect(page.getByRole("button", { name: "Leave voice" })).toBeVisible();
   const afterJoin = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number; stoppedTracks: number } }).__voiceStats());
   expect(afterJoin.micCalls).toBe(1);
 
   await page.getByRole("button", { name: "Leave voice" }).click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(tip).toBeHidden();
   const afterLeave = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number; stoppedTracks: number } }).__voiceStats());
   expect(afterLeave.stoppedTracks).toBeGreaterThanOrEqual(1);
 
