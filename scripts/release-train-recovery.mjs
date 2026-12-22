@@ -648,29 +648,45 @@ export function createGitHubApi({ token, repo }) {
     return data;
   }
 
+  async function paginate(apiPath, { perPage = 100, maxPages = 10 } = {}) {
+    const items = [];
+    const sep = apiPath.includes("?") ? "&" : "?";
+    for (let page = 1; page <= maxPages; page += 1) {
+      const pageItems = await request("GET", `${apiPath}${sep}per_page=${perPage}&page=${page}`);
+      if (!Array.isArray(pageItems) || pageItems.length === 0) break;
+      items.push(...pageItems);
+      if (pageItems.length < perPage) break;
+    }
+    return items;
+  }
+
   return {
     listOpenIssues: (labels = "", perPage = 100) =>
-      request(
-        "GET",
+      paginate(
         labels
-          ? `/issues?state=open&labels=${encodeURIComponent(labels)}&per_page=${perPage}`
-          : `/issues?state=open&per_page=${perPage}`,
+          ? `/issues?state=open&labels=${encodeURIComponent(labels)}`
+          : "/issues?state=open",
+        { perPage },
       ),
     createIssue: ({ title, body, labels }) =>
       request("POST", "/issues", { title, body, labels }),
     commentOnIssue: (issueNumber, body) =>
       request("POST", `/issues/${issueNumber}/comments`, { body }),
     listOpenPulls: (head) =>
-      request(
-        "GET",
+      paginate(
         head
           ? `/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}`
-          : "/pulls?state=open&per_page=100",
+          : "/pulls?state=open",
       ),
     createPull: ({ title, body, head, base }) =>
       request("POST", "/pulls", { title, body, head, base }),
-    listRunJobs: (runId) =>
-      request("GET", `/actions/runs/${runId}/jobs?per_page=100`),
+    listRunJobs: (runId, attempt = null) =>
+      request(
+        "GET",
+        attempt
+          ? `/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`
+          : `/actions/runs/${runId}/jobs?per_page=100`,
+      ),
   };
 }
 
@@ -760,6 +776,18 @@ export async function recordFlakySpecIssues({
   return recorded;
 }
 
+export function formatRevertIssueTitle(shortSha, failingSpecs) {
+  const specs = Array.isArray(failingSpecs) ? failingSpecs.filter(Boolean) : [];
+  let specSummary = "release train";
+  if (specs.length > 0) {
+    const shown = specs.slice(0, 2).join(", ");
+    const remaining = specs.length - 2;
+    specSummary = remaining > 0 ? `${shown} (+${remaining} more)` : shown;
+  }
+  const raw = `Revert ${shortSha}: release train failure in ${specSummary}`;
+  return raw.length > 240 ? `${raw.slice(0, 237)}...` : raw;
+}
+
 export async function openRevertPullRequest({
   culpritSha,
   culpritSubject,
@@ -768,6 +796,7 @@ export async function openRevertPullRequest({
   tested,
   runUrl,
   candidateSha,
+  repo = "",
   baseBranch = "main",
   repoRoot = DEFAULT_REPO_ROOT,
   gitExec = (args) => runCommand("git", args, { cwd: repoRoot }),
@@ -777,11 +806,23 @@ export async function openRevertPullRequest({
   const branch = `revert/release-train-${shortSha}`;
   const prMarker = `<!-- release-train-revert: ${culpritSha} -->`;
   const issueMarker = `<!-- release-train-regression: ${culpritSha} -->`;
+  const expectedRepo = String(repo || "").trim().toLowerCase();
 
-  // 1. Reuse existing open revert PR if one already exists
-  const existingPrs = await githubApi.listOpenPulls();
+  // 1. Reuse existing open same-repo revert PR if one already exists (never trust fork PRs)
+  const isSameRepoPr = (pr) => {
+    const headRepo = String(pr.head?.repo?.full_name || "").trim().toLowerCase();
+    const baseRepo = String(pr.base?.repo?.full_name || "").trim().toLowerCase();
+    if (expectedRepo) {
+      return headRepo === expectedRepo;
+    }
+    if (headRepo && baseRepo) {
+      return headRepo === baseRepo;
+    }
+    return true;
+  };
+  const existingPrs = await githubApi.listOpenPulls(branch);
   const existingPr = (existingPrs || []).find(
-    (pr) => pr.head?.ref === branch || String(pr.body || "").includes(prMarker),
+    (pr) => isSameRepoPr(pr) && (pr.head?.ref === branch || String(pr.body || "").includes(prMarker)),
   );
   if (existingPr) {
     await githubApi.commentOnIssue(
@@ -817,7 +858,7 @@ export async function openRevertPullRequest({
     ].join("\n");
 
     trackingIssue = await githubApi.createIssue({
-      title: `Revert ${shortSha}: release train failure in ${failingSpecs.join(", ")}`,
+      title: formatRevertIssueTitle(shortSha, failingSpecs),
       body: issueBody,
       labels: ["roadmap", "area:factory", "status:in-progress"],
     });
@@ -1214,6 +1255,7 @@ async function main() {
           tested: bisectResult.tested,
           runUrl,
           candidateSha,
+          repo: process.env.GITHUB_REPOSITORY || "",
           baseBranch,
           repoRoot,
           githubApi: api,

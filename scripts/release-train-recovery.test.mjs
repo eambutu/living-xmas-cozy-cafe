@@ -10,6 +10,7 @@ import {
   extractShardConclusionsFromJobs,
   findQuarantineMatch,
   formatRecoverySummary,
+  formatRevertIssueTitle,
   loadQuarantineManifest,
   openRevertPullRequest,
   recordFlakySpecIssues,
@@ -486,6 +487,53 @@ test("openRevertPullRequest aborts cleanly on merge conflict and deduplicates ex
   assert.equal(dedupeRes.status, "existing_pr");
   assert.equal(dedupeRes.prNumber, 811);
   assert.equal(existingComments.length, 1);
+
+  // Fork PR with matching branch/marker must NOT suppress automated same-repo revert PR
+  const forkSuppressedPulls = [];
+  const forkRes = await openRevertPullRequest({
+    culpritSha: "bad9999999999999",
+    culpritSubject: "Regression",
+    lastGoodSha: "good111111111111",
+    failingSpecs: Array.from({ length: 20 }, (_, i) => `tests/very-long-spec-name-${i}.spec.ts`),
+    tested: [],
+    runUrl: "https://github.com/org/repo/actions/runs/557",
+    candidateSha: "cand999999999999",
+    repo: "org/repo",
+    gitExec: (args) => {
+      if (args[0] === "rev-list") return { ok: true, stdout: "bad99999 parent1", stderr: "" };
+      return { ok: true, stdout: "", stderr: "" };
+    },
+    githubApi: {
+      listOpenPulls: async () => [
+        {
+          number: 999,
+          html_url: "https://github.com/org/repo/pull/999",
+          head: { ref: "revert/release-train-bad99999", repo: { full_name: "attacker/repo" } },
+          base: { repo: { full_name: "org/repo" } },
+          body: "<!-- release-train-revert: bad9999999999999 -->",
+        },
+      ],
+      listOpenIssues: async () => [],
+      createIssue: async (payload) => {
+        assert.ok(payload.title.length <= 240, `Issue title too long: ${payload.title.length}`);
+        return { number: 812, html_url: "https://github.com/org/repo/issues/812" };
+      },
+      createPull: async (payload) => {
+        forkSuppressedPulls.push(payload);
+        return { number: 813, html_url: "https://github.com/org/repo/pull/813" };
+      },
+      commentOnIssue: async () => {},
+    },
+  });
+  assert.equal(forkRes.status, "opened_pr");
+  assert.equal(forkSuppressedPulls.length, 1);
+
+  const longTitle = formatRevertIssueTitle(
+    "deadbeef",
+    Array.from({ length: 30 }, (_, i) => `tests/spec-${i}.spec.ts`),
+  );
+  assert.ok(longTitle.length <= 240);
+  assert.match(longTitle, /\+28 more/);
 });
 
 test("recordInconclusiveIssue and formatRecoverySummary report all outcomes clearly", async () => {
