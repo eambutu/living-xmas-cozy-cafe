@@ -3,8 +3,7 @@ import { useThree } from "@react-three/fiber";
 import { MathUtils, Vector2 } from "three";
 import type { Vec3 } from "@/sdk/types";
 
-// The seated shot already fits the table and guest. Keep the lens between
-// roughly 44° for the room and 19° for the place setting (27° at rest).
+// Magnify the current shot without moving the camera through scenery.
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.4;
 const ZOOM_STEP = 1.12;

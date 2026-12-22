@@ -97,7 +97,8 @@ test("a trackpad pinch and drag recenter together on empty scenery", async ({ pa
   await page.waitForFunction((values) => values.at(-1) === 1 && Math.abs(window.cafeCamera.rotation.y) < 0.001, samples);
 });
 
-test("standing up eases zoom back to neutral and walking ignores zoom inputs", async ({ page }) => {
+test("standing up eases zoom back to neutral and walking accepts clamped zoom", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, "east-right");
   const samples = await observeZoom(page);
@@ -116,13 +117,20 @@ test("standing up eases zoom back to neutral and walking ignores zoom inputs", a
   expect(await samples.evaluate((values) => values.splice(0).some((v) => v > 1.01 && v < 1.11))).toBe(true);
   await page.mouse.move(45, 115);
   await page.mouse.wheel(0, 600);
-  await page.keyboard.press("-");
+  await page.waitForFunction((values) => values.at(-1) === 0.6, samples);
+  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const prevented = await canvas.evaluate((el) => !el.dispatchEvent(new WheelEvent("wheel", {
+    deltaY: -12, ctrlKey: true, bubbles: true, cancelable: true,
+  })));
+  expect(prevented).toBe(true);
+  await page.waitForFunction((values) => Math.abs(values.at(-1)! - 0.672) < 0.001, samples);
   await page.keyboard.down("s");
-  await page.mouse.wheel(0, -600);
-  await page.keyboard.press("=");
-  await page.waitForFunction((values) => values.length >= 6, samples);
+  await page.mouse.wheel(0, -1600);
+  await page.waitForFunction((values) => values.at(-1) === 1.4, samples);
   await page.keyboard.up("s");
-  expect(await samples.evaluate((values) => values.every((v) => v === 1))).toBe(true);
+  await page.keyboard.press("-");
+  await page.waitForFunction((values) => Math.abs(values.at(-1)! - 1.25) < 0.001, samples);
+  expect(await samples.evaluate((values) => values.every((v) => v >= 0.5999 && v <= 1.4001))).toBe(true);
 });
 
 test("scrolling the menu and chat or typing shortcuts leaves the seated camera alone", async ({ page }) => {
@@ -277,7 +285,8 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  test("two canvas touches zoom at the table without turning or using the walk stick", async ({ page, context }) => {
+  test("two canvas touches zoom seated or standing without involving the walk stick", async ({ page, context }) => {
+    test.setTimeout(90_000);
     await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
     await visit(page, "east-right");
     const samples = await observeZoom(page);
@@ -313,15 +322,18 @@ test.describe("touch", () => {
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [dragged, pair(90)[1]] });
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [dragged, pair(90)[0]] });
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeHidden();
-    await expect(surface).toHaveCSS("touch-action", "pinch-zoom");
+    await expect(surface).toHaveCSS("touch-action", "none");
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.waitForFunction((values) => values.at(-1) === 1, samples);
     await samples.evaluate((values) => values.splice(0));
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(90) });
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(140) });
+    await page.waitForFunction((values) => values.at(-1) === 1.4, samples);
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(30) });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForFunction((values) => values.length >= 3, samples);
-    expect(await samples.evaluate((values) => values.every((v) => v === 1))).toBe(true);
+    await page.waitForFunction((values) => values.at(-1) === 0.6, samples);
+    expect(await samples.evaluate((values) => values.every((v) => v >= 0.5999 && v <= 1.4001))).toBe(true);
+    await expect(page.getByRole("button", { name: /Stand up/ })).toBeHidden();
   });
 
   test("only empty scenery pans, and walking with the stick recenters", async ({ page, context }) => {

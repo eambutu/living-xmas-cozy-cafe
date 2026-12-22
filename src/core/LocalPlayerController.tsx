@@ -133,7 +133,7 @@ export function LocalPlayerController() {
   const pauseGuestTravel = paused && (activeInteractableSlug !== "idea-intake" || !!activePortalPrompt);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
+  const canZoom = selfPlayer.order?.phase !== "preparing";
   const [walkHint, setWalkHint] = useState<Vec3 | null>(null);
   useEffect(() => {
     if (!walkHint) return;
@@ -610,6 +610,8 @@ export function LocalPlayerController() {
     const phoneCourt = court && size.width < 640;
     // Leave headroom for high sets above the phone controls.
     const courtZoom = phoneCourt ? (size.height <= 420 ? 0.6 : 0.75) : 1;
+    // A table close-up and a walking shot start with their own neutral framing.
+    if (seat !== previousSeat.current) manualZoom.current = 1;
     const targetZoom = (canZoom && !paused ? manualZoom.current : 1) * courtZoom;
     if (camera.zoom !== targetZoom) {
       const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, Math.min(delta, 0.075));
