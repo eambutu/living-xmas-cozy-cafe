@@ -522,10 +522,11 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (declined || triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (!declined && (item.state !== "open" || (!triage && !labels.includes("intake")))) return [];
-    if (declined && promotionalDecisionText(item.title)) return [];
     if (triage || declined ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
-    return [{ ...item, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
+    // Ideas about blocking ads can mention coupon codes too. Keep the decision, not the flagged title.
+    const title = declined && promotionalDecisionText(item.title) ? "Declined idea" : item.title;
+    return [{ ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
   }
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();

@@ -967,8 +967,9 @@ test("declined visitor issues stay distinct from shipped tasks and cannot supply
   expect(parseIssue({ ...closed, labels: [], state_reason: "not_planned" })).toEqual([]);
   expect(parseIssue({ ...closed, labels: ["duplicate"] })[0].status).toBe("Declined");
   expect(parseIssue({ ...closed, title: "Shop now", state_reason: "not_planned" })).toEqual([]);
-  for (const title of ["Sponsored by Acme.", "Use coupon-code WINTER."]) {
-    expect(parseIssue({ ...closed, labels: ["intake"], title, state_reason: "not_planned" })).toEqual([]);
+  for (const title of ["Sponsored by Acme.", "Use coupon-code WINTER.", "Add a coupon code spam filter to the tavern chat"]) {
+    const [screened] = parseIssue({ ...closed, labels: ["intake"], title, state_reason: "not_planned" });
+    expect(screened).toMatchObject({ number: closed.number, title: "Declined idea", status: "Declined" });
   }
   const feed = { sampleIssues: false, samplePulls: false, issues: [declined, completed], pulls: [] };
   for (const tab of ["All", "Roadmap"] as const) {
