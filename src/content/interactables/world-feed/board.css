@@ -15,13 +15,80 @@
 
 .factory-tools {
   display: grid;
-  grid-template-columns: minmax(320px, 400px) 1fr auto;
+  grid-template-columns: minmax(386px, 480px) 1fr auto;
   align-items: center;
   gap: 16px;
 }
 
-.factory-tools .menu-tabs { grid-template-columns: .65fr .7fr 1.1fr 1fr 1.45fr; }
-.factory-tools .menu-tabs button { padding-inline: 2px; }
+.factory-tools .menu-tabs { grid-template-columns: .65fr .7fr 1.1fr 1fr 1.25fr 1.45fr; }
+.factory-tools .menu-tabs button { padding-inline: 2px; min-height: 44px; }
+
+.factory-prompters {
+  max-width: 800px;
+  margin: 22px auto 0;
+  padding-top: 14px;
+  border-top: 3px double var(--brass);
+}
+.factory-prompters h3 { font: 680 26px var(--display); color: var(--pine); }
+.prompter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, clamp(60px, 14cqi, 120px)) 22px;
+  align-items: center;
+  width: 100%;
+  text-align: center;
+}
+.prompter-grid[role="group"] {
+  margin-top: 10px;
+  color: var(--cocoa);
+  font-size: 13px;
+  font-weight: 700;
+}
+.prompter-grid[role="group"] > span { text-align: left; }
+.prompter-grid button { min-height: 44px; white-space: nowrap; }
+.prompter-grid button[aria-pressed="true"] { color: var(--berry); box-shadow: inset 0 -3px; }
+.factory-prompters li { border-top: 1px solid var(--hairline); }
+button.prompter-grid { min-height: 54px; padding-block: 6px; font: 500 15px var(--font-mono); }
+button.prompter-grid:hover, button.prompter-grid[aria-expanded="true"] { background: #bd8d361c; }
+.prompter-grid strong { display: flex; align-items: center; gap: 12px; text-align: left; font: 650 18px var(--display); }
+.prompter-grid strong b {
+  flex: none;
+  width: 30px;
+  text-align: center;
+  font: 600 14px/30px var(--font-mono);
+  color: var(--cocoa);
+  border-radius: 50%;
+}
+.factory-prompters li:nth-child(-n+3) strong b {
+  color: var(--walnut);
+  background: #e6ba72;
+  border: 3px double #865421;
+  line-height: 24px;
+}
+.factory-prompters li:nth-child(2) strong b { background: #d7dfdd; border-color: #62716d; }
+.factory-prompters li:nth-child(3) strong b { background: #e9b493; border-color: #95492e; }
+.prompter-grid [data-ranked="true"] { color: var(--berry); font-weight: bold; }
+button.prompter-grid::after { content: "⌄"; font: bold 19px/1 sans-serif; color: var(--pine); }
+button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
+.prompter-shipped { background: #fffaf0a8; padding: 6px 14px; }
+.prompter-shipped a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--pine);
+}
+.prompter-shipped a + a { border-top: 1px solid var(--hairline); }
+.prompter-shipped a:hover bdi { text-decoration: underline; }
+.prompter-shipped b { font: bold 13px var(--font-mono); }
+
+@container (width < 480px) {
+  .factory-tools .menu-tabs { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .prompter-grid { grid-template-columns: minmax(0, 1fr) 46px 59px 64px 16px; }
+  .prompter-grid[role="group"] { font-size: 11px; }
+  .prompter-grid strong { font-size: 15px; gap: 4px; }
+  .prompter-grid strong b { width: 24px; font-size: 12px; }
+  .factory-prompters li:nth-child(-n+3) strong b { line-height: 18px; }
+}
 
 .factory-condition {
   display: flex;
@@ -37,9 +104,11 @@
 .factory-condition[data-condition="Needs Attention"] strong { color: var(--berry); }
 .factory-condition[data-condition="Unavailable"] strong { color: var(--cocoa); }
 
+.factory-health > .menu-tabs { max-width: 400px; margin-top: 12px; }
+.factory-health .menu-row { overflow-wrap: anywhere; }
 .factory-health dl, .factory-health-columns {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   margin-top: 12px;
   gap: 8px;
 }
@@ -79,7 +148,6 @@
 @container (width < 610px) {
   .factory-health-columns { grid-template-columns: 1fr; }
   .factory-health dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .factory-health dl > div:last-child { grid-column: 1 / -1; }
 }
 @container (width < 350px) {
   .factory-tools .menu-tabs button { font-size: 10px; }

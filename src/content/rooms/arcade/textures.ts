@@ -221,15 +221,6 @@ export function createWinterAlleyTexture(): THREE.CanvasTexture {
       c.fillStyle = glow;
       c.fillRect(lx - r, ly - r, r * 2, r * 2);
     }
-
-    // Gentle snow specks
-    const rand = createPrng(33);
-    c.fillStyle = "#f0f9ffbb";
-    for (let i = 0; i < 140; i++) {
-      c.beginPath();
-      c.arc(rand() * 512, rand() * 340, 1 + rand() * 2.2, 0, Math.PI * 2);
-      c.fill();
-    }
   });
 }
 
