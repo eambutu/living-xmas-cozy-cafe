@@ -919,6 +919,9 @@ test("declines show the latest safe trusted reply, not an earlier question or vi
     author: closingReply.user.login, snippet: "Duplicate of #288. We’re already building this.", url,
   });
   expect(parseTriageNote(comments.slice(2), url)).toBeUndefined();
+  expect(parseTriageNote([comments[0]], url)).toBeUndefined();
+  expect(parseTriageNote([closingReply, { ...comments[0], updated_at: "2026-12-21T16:00:00Z" }], url))
+    .toEqual(parseTriageNote([closingReply], url));
   const note = parseTriageNote([{
     ...closingReply, author_association: "OWNER", user: { login: "maintainer" }, body: "Cozy ".repeat(80),
   }], url);

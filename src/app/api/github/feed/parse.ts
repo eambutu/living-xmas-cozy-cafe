@@ -126,8 +126,8 @@ function* trustedComments(comments: unknown) {
 }
 
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
-  // Unlike clarification requests, an older question must not outrank the closing reply.
   for (const { author, full } of trustedComments(comments)) {
+    if (full.includes("?")) continue;
     return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
   }
 }
