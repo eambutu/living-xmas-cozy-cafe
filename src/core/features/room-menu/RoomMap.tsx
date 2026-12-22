@@ -27,8 +27,11 @@ function orbit(count: number): Point[] {
 }
 
 export function mapSlots(rooms: RoomDefinition[]) {
-  const hub = rooms.find(room => room.slug === "tavern") ?? rooms.reduce((best, room) =>
-    (room.portals?.length ?? 0) > (best.portals?.length ?? 0) ? room : best, rooms[0]);
+  const pending = new Map(rooms.map(room => [room.slug, room]));
+  const connections = (room: RoomDefinition) => room.portals?.filter(({ targetRoomSlug }) =>
+    targetRoomSlug !== room.slug && pending.has(targetRoomSlug)).length ?? 0;
+  const hub = pending.get("tavern") ?? rooms.reduce((best, room) =>
+    connections(room) > connections(best) ? room : best, rooms[0]);
   const points = orbit(Math.max(0, rooms.length - 1));
   const edge = Math.max(0, ...points.map(([, y]) => Math.abs(y)));
   const height = 2 * edge + 4;
@@ -41,7 +44,6 @@ export function mapSlots(rooms: RoomDefinition[]) {
   }
 
   // Walk each portal branch together so linked destinations sit side by side.
-  const pending = new Map(rooms.map(room => [room.slug, room]));
   const ordered: RoomDefinition[] = [];
   function visit(room?: RoomDefinition) {
     if (!room || !pending.delete(room.slug)) return;

@@ -28,8 +28,13 @@ test("the hearth keeps the center and colliding preferences use free places arou
       }
     }
   }
-  const { destinations } = mapSlots(ALL_ROOMS.filter(room => room !== tavern));
-  expect(destinations[0].room.portals?.length).toBe(Math.max(...destinations.map(p => p.room.portals?.length ?? 0)));
+});
+
+test("the fallback hub ignores portals to unavailable rooms", () => {
+  const rooms = ["arcade", "basement", "town-square", "skating-rink"].map(slug =>
+    ALL_ROOMS.find(room => room.slug === slug)!);
+  const { destinations } = mapSlots(rooms);
+  expect(destinations[0].room.slug).toBe("town-square");
 });
 
 async function expectCenteredMap(map: Locator) {
