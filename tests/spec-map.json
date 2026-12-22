@@ -47,6 +47,7 @@
       ],
       "specs": [
         "chat-reactions.spec.ts",
+        "intake.spec.ts",
         "stickers.spec.ts",
         "hud.spec.ts",
         "notifications.spec.ts"
@@ -143,7 +144,8 @@
         "skating.spec.ts",
         "mobile-controls.spec.ts",
         "camera.spec.ts",
-        "snowman.spec.ts"
+        "snowman.spec.ts",
+        "tutorial.spec.ts"
       ]
     },
     "presence": {
@@ -156,6 +158,7 @@
       ],
       "specs": [
         "presence.spec.ts",
+        "welcome.spec.ts",
         "avatars.spec.ts",
         "outfits.spec.ts",
         "camera.spec.ts",
