@@ -30,6 +30,8 @@ test("a defender can intercept a shot before the line, then score once and face 
   expect(puckAt(hit.shot, 200).x).toBeGreaterThan(0);
   expect(hockeyAction(hit, red, "shoot", 120)).toBe(hit);
   const save = hockeyAction(hit, blue, "shoot", 200)!;
+  expect(hockeyAction(save, red, "shoot", 300)).toBe(save);
+  expect(hockeyAction(save, guest("pip", -2.2), "shoot", 600)).not.toBe(save);
   const deadline = goalAt(save.shot!);
   expect(deadline).toBeGreaterThan(goalAt(hit.shot!));
   expect(hockeyTick(save, deadline - 1)).toBe(save);

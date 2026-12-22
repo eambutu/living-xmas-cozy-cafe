@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import type { Group } from "three";
 import {
-  GOAL_HALF_WIDTH, PUCK_RADIUS, RINK, SHOT_COOLDOWN_MS, TouchPad, hockeyAim, hockeyTeam, onHockeyIce, puckAt,
+  GOAL_HALF_WIDTH, PUCK_RADIUS, RINK, TouchPad, hockeyAim, hockeyCooling, hockeyTeam, onHockeyIce, puckAt,
   useCozySfx, useEmitRoomEvent, useGameInput, useRoomLiveState, useWorld, type Hockey, type HockeyTeam,
 } from "@sdk";
 
@@ -73,7 +73,7 @@ export function PickupHockey() {
     puck.current.position.set(pos.x, 0, pos.z);
     marker.current?.setAttribute("cx", String(pos.x * 10));
     marker.current?.setAttribute("cy", String(pos.z * 10));
-    const cooling = game.shot?.by === selfId && now - game.shot.at < SHOT_COOLDOWN_MS;
+    const cooling = hockeyCooling(game.shot, selfId, now);
     const aim = team && !game.goal && !cooling ? hockeyAim(selfPlayer, team, pos) : null;
     if (!!aim !== ready) setReady(!!aim);
     arrow.current.visible = !!aim;

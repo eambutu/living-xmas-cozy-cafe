@@ -3,7 +3,7 @@ import type { PlayerState } from "./protocol";
 export const RINK = { x: 0, z: -1.6, w: 14, d: 8 } as const;
 export const GOAL_HALF_WIDTH = 1;
 export const PUCK_RADIUS = 0.18;
-export const SHOT_COOLDOWN_MS = 500;
+const SHOT_COOLDOWN_MS = 500;
 const end = RINK.w / 2 - PUCK_RADIUS;
 const rail = RINK.d / 2 - PUCK_RADIUS;
 const range = 12;
@@ -11,7 +11,7 @@ const slideMs = 3000;
 
 export type HockeyTeam = "Red" | "Blue";
 type Point = { x: number; z: number };
-type Shot = Point & { dx: number; dz: number; at: number; by: string };
+type Shot = Point & { dx: number; dz: number; at: number; cooldowns: Record<string, number> };
 export interface Hockey {
   teams: Record<HockeyTeam, string[]>;
   score: Record<HockeyTeam, number>;
@@ -21,6 +21,10 @@ export interface Hockey {
 
 export function hockeyTeam(game: Hockey, id: string) {
   return game.teams.Red.includes(id) ? "Red" : game.teams.Blue.includes(id) ? "Blue" : null;
+}
+
+export function hockeyCooling(shot: Shot | null, id: string, now: number) {
+  return now < (shot?.cooldowns[id] ?? 0);
 }
 
 export function leaveHockey(game: Hockey | null, id: string) {
@@ -100,9 +104,14 @@ export function hockeyAction(game: Hockey | null, player: Guest, action: unknown
     return { ...current, teams: { ...teams, [side]: [...teams[side], id] } };
   }
   if (!game || !team || action !== "shoot" || game.goal) return game;
-  if (game.shot && (now >= goalAt(game.shot) ||
-    (game.shot.by === id && now - game.shot.at < SHOT_COOLDOWN_MS))) return game;
+  if (game.shot && (now >= goalAt(game.shot) || hockeyCooling(game.shot, id, now))) return game;
   const puck = puckAt(game.shot, now);
   const aim = hockeyAim(player, team, puck);
-  return aim ? { ...game, shot: { ...puck, ...aim, at: now, by: id } } : game;
+  if (!aim) return game;
+  // An interception changes the trajectory, not the previous shooter's recovery.
+  const cooldowns = { [id]: now + SHOT_COOLDOWN_MS };
+  for (const [other, until] of Object.entries(game.shot?.cooldowns ?? {})) {
+    if (until > now) cooldowns[other] = until;
+  }
+  return { ...game, shot: { ...puck, ...aim, at: now, cooldowns } };
 }
