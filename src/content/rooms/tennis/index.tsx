@@ -2,6 +2,7 @@
 
 import { defineRoom, FirstPersonOnly, paint, Scenery, usePainting, WallLightSwitch, type Model } from "@sdk";
 import { Match } from "./Match";
+import { rackFootprint } from "./Equipment";
 
 const benches = [-3.65, 3.65];
 const wood = "#6d3827";
@@ -184,12 +185,13 @@ function Preview() {
 export default defineRoom({
   slug: "tennis", title: "Indoor Tennis Court",
   description: "Play a singles or doubles tiebreak under the timber beams at Frost Pine Tennis Club.",
-  hint: "Join from either end. Serve by the baseline, let serves bounce once, then volley or return before the second bounce.",
+  hint: "Grab gear by the West bench or join from either end. Serve by the baseline, let serves bounce once, then volley or return before the second bounce.",
   map: { x: 0.85, y: 1, Preview },
   spawnPosition: [-3.9, 0, 0],
   bounds: { minX: -7.6, maxX: 7.6, minZ: -5.9, maxZ: 5.85 },
   skyColor: "#364565", ambientColor: "#ffe7cf",
   colliders: [
+    rackFootprint,
     { x: 0, z: 0, width: 0.09, depth: 7.2 },
     ...[-3.6, 3.6].map(z => ({ x: 0, z, radius: 0.17 })),
     ...benches.map(x => ({ x, z: -5.42, width: 3, depth: 0.86 })),

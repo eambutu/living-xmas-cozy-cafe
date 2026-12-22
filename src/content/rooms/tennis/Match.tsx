@@ -9,69 +9,11 @@ import {
   tennisTeam, tennisTurn, useCozySfx, useEmitRoomEvent, useGameInput, useRoomLiveState, useWorld,
   type CourtSide, type Tennis, type Vec3,
 } from "@sdk";
+import { Ball, color, Equipment, Racket } from "./Equipment";
 
 const sides = ["west", "east"] as const;
 const label = { west: "West", east: "East" };
-const color = { west: "#ff8d68", east: "#72f6e1" };
 const key = "min-h-11 min-w-11 cursor-pointer rounded-xl px-2.5 bg-[#ffefcf] text-[#482c1e] hover:bg-white disabled:cursor-default disabled:opacity-60";
-
-function Racket({ side }: { side: CourtSide }) {
-  return <group name={"tennis-racket-" + side}>
-    <mesh position-y={0.23}>
-      <cylinderGeometry args={[0.042, 0.052, 0.46, 8]} />
-      <meshStandardMaterial color="#552d21" />
-    </mesh>
-    <mesh position-y={0.03}>
-      <cylinderGeometry args={[0.057, 0.057, 0.06, 8]} />
-      <meshBasicMaterial color={color[side]} />
-    </mesh>
-    <group position-y={0.81} scale-y={1.25}>
-      <mesh>
-        <torusGeometry args={[0.28, 0.035, 6, 24]} />
-        <meshBasicMaterial color={color[side]} />
-      </mesh>
-      {[0, Math.PI / 2].map(angle => (
-        <group key={angle} rotation-z={angle}>
-          {[-0.12, 0, 0.12].map(offset => (
-            <mesh key={offset} position-x={offset}>
-              <boxGeometry args={[0.014, 2 * Math.sqrt(0.28 ** 2 - offset ** 2), 0.014]} />
-              <meshBasicMaterial color="#ffedc4" />
-            </mesh>
-          ))}
-        </group>
-      ))}
-    </group>
-  </group>;
-}
-
-function Ball() {
-  return <mesh name="tennis-ball">
-    <sphereGeometry args={[TENNIS.radius, 16, 12]} />
-    <meshBasicMaterial color="#e7ff46" />
-    {[-1, 1].map(sign => (
-      <mesh key={sign} position-x={sign * 0.09} rotation-y={Math.PI / 2}>
-        <torusGeometry args={[0.12, 0.009, 5, 20]} />
-        <meshBasicMaterial color="#fffbe1" />
-      </mesh>
-    ))}
-  </mesh>;
-}
-
-function CourtsideKit() {
-  return <group name="tennis-kit" position={[-5.05, 0, -2.95]} scale={1.12}>
-    <mesh rotation-x={-Math.PI / 2} position-y={0.018}>
-      <ringGeometry args={[0.48, 0.51, 28]} />
-      <meshBasicMaterial color="#ffe2a3" />
-    </mesh>
-    {sides.map(side => {
-      const sign = side === "west" ? 1 : -1;
-      return <group key={side} position={[sign * 0.085, 0.025, sign * 0.06]} rotation-z={sign * 0.54}>
-        <Racket side={side} />
-      </group>;
-    })}
-    <group position={[-0.28, TENNIS.radius, 0.24]} rotation-z={0.6}><Ball /></group>
-  </group>;
-}
 
 function PlayerRacket({ side, lastSwing }: { side: CourtSide; lastSwing: number }) {
   const pivot = useRef<Group>(null);
@@ -154,7 +96,7 @@ export function Match() {
     if (cue !== next) setCue(next);
   });
 
-  if (!connected || !selfPlayer.name) return <CourtsideKit />;
+  if (!connected || !selfPlayer.name) return <Equipment game={null} playing={false} />;
   const playerName = (id: string) => id === selfId ? "You" : id === TENNIS.bot ? "Maple" : players[id]?.name.slice(0, 12) || "Guest";
   const position = (id: string, side: CourtSide) =>
     id === TENNIS.bot ? maplePosition(side) : id === selfId ? selfPlayer.position : players[id]?.position;
@@ -179,28 +121,30 @@ export function Match() {
     serving ? playerName(server) + " to serve" : turn ? label[turn] + " to return" : "";
 
   return <>
-    {!inPlay && <CourtsideKit />}
-    {game && sides.map(side => game.teams[side].map(id => {
-      const p = position(id, side);
-      if (!p) return null;
-      return <group key={id} position={p}>
-        {id === TENNIS.bot && <group rotation-y={side === "west" ? 1.3 : -1.3}>
-          <DancingPlush avatarId="honey-bear" color="#cc8547" hatColor="#b13d35" />
-        </group>}
-        <PlayerRacket side={side} lastSwing={id === selfId ? swing.at : game.shot?.hitter === id ? game.shot.start : -Infinity} />
-      </group>;
-    }))}
-    {inPlay && <>
-      <group ref={ball}><Ball /></group>
-      <mesh ref={shadow} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[0.19, 20]} />
-        <meshBasicMaterial transparent opacity={0.52} color="#1a1c24" depthWrite={false} />
-      </mesh>
-      {game.shot && active && <mesh rotation-x={-Math.PI / 2} position={[game.shot.target[0], 0.018, game.shot.target[2]]}>
-        <ringGeometry args={[0.31, 0.36, 24]} />
-        <meshBasicMaterial color="#f8f790" />
-      </mesh>}
-    </>}
+    <Equipment game={game} playing={!!team || !!inPlay} />
+    <group name="tennis-match">
+      {game && sides.map(side => game.teams[side].map(id => {
+        const p = position(id, side);
+        if (!p) return null;
+        return <group key={id} position={p}>
+          {id === TENNIS.bot && <group rotation-y={side === "west" ? 1.3 : -1.3}>
+            <DancingPlush avatarId="honey-bear" color="#cc8547" hatColor="#b13d35" />
+          </group>}
+          <PlayerRacket side={side} lastSwing={id === selfId ? swing.at : game.shot?.hitter === id ? game.shot.start : -Infinity} />
+        </group>;
+      }))}
+      {inPlay && <>
+        <group ref={ball}><Ball /></group>
+        <mesh ref={shadow} rotation-x={-Math.PI / 2}>
+          <circleGeometry args={[0.19, 20]} />
+          <meshBasicMaterial transparent opacity={0.52} color="#1a1c24" depthWrite={false} />
+        </mesh>
+        {game.shot && active && <mesh rotation-x={-Math.PI / 2} position={[game.shot.target[0], 0.018, game.shot.target[2]]}>
+          <ringGeometry args={[0.31, 0.36, 24]} />
+          <meshBasicMaterial color="#f8f790" />
+        </mesh>}
+      </>}
+    </group>
     <Html fullscreen onOcclude={() => {}} calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
       <div role="region" aria-label="Tennis" data-court-dock data-guide={tips}
@@ -270,7 +214,7 @@ export function Match() {
             [@media(max-height:480px)]:static [@media(max-height:480px)]:translate-x-0 [@media(max-height:480px)]:p-1 [@media(max-height:480px)]:flex-1
             [@media(max-height:480px)]:max-h-[max(4rem,100dvh-10rem-var(--tutorial-offset,0px)-env(safe-area-inset-top)-env(safe-area-inset-bottom))]">
           <h3 className="mb-2 border-b border-[#dcb97c] pb-1 font-serif text-base font-bold text-[#245444] [@media(max-height:480px)]:hidden">How to play</h3>
-          <p><strong>Move</strong> onto either side with WASD or the joystick. Join to equip your racket.</p>
+          <p><strong>Move</strong> with WASD or the joystick. Grab a racket and ball from the wall by the West bench, or join on either side to equip automatically.</p>
           <p className="my-2"><strong>Free play</strong> with Maple has no score. For Singles or Doubles, join opposite sides with friends. First to 7, win by 2.</p>
           <p><strong>Serve from the baseline.</strong> Stand by the yellow ball. Tap Serve or Drive (H) to hit straight, or Wide (J) to aim across court.</p>
           <p className="mt-2"><strong>Let serves bounce once.</strong> Follow the yellow marker. Swing on “Return now!” or “Volley now!” before the second bounce.</p>
