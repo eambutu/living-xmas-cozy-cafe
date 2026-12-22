@@ -310,6 +310,17 @@ describe("triageIssueWithDuplicates", () => {
     });
     assert.equal(allowResult.verdict, "allow");
     assert.deepEqual(allowResult.signals, []);
+
+    const dupReviewResult = triageIssueWithDuplicates({
+      action: "opened",
+      title: "Add a vinyl record player jukebox with guest audio file uploads",
+      body: "Let guests upload custom audio files to spin on a vintage turntable.",
+      catalog,
+    });
+    assert.equal(dupReviewResult.flaggedDuplicate, true);
+    assert.equal(dupReviewResult.classification.verdict, "review");
+    assert.ok(dupReviewResult.labels.includes("duplicate"));
+    assert.ok(dupReviewResult.labels.includes("review:needed"));
   });
 });
 

@@ -486,6 +486,12 @@ export function triageIssueWithDuplicates({
   const labels = [];
   if (isVisitor && !existing.has("intake")) labels.push("intake");
   if (!existing.has("duplicate")) labels.push("duplicate");
+  if (
+    (classification.verdict === "review" || baseLabels.includes("review:needed")) &&
+    !existing.has("review:needed")
+  ) {
+    labels.push("review:needed");
+  }
 
   return {
     labels: labels.filter((label) => ALLOWED_LABELS.has(label)),
