@@ -1,6 +1,10 @@
 export const repository = "eambutu/living-xmas-cozy-cafe";
 export const repoUrl = "https://github.com/" + repository;
 
+export function regressionRevision(headSha: string, updatedAt: string) {
+  return "Merge check: " + headSha + " at " + updatedAt;
+}
+
 // Keep in sync with the merge train's REGRESSION_OBJECTION_RE in scripts/review-gate.cjs.
 export const regressionObjection =
   /\b(?:do\s*not\s*merge|don'?t\s*merge|hold\s+off|wait\s+to\s+merge|please\s+(?:don'?t|do\s+not|fix|keep|restore|revert|wait|hold)|breaks?|broken|needs?\s+(?:changes?|fix(?:es|ing)?)|request(?:ing)?\s+changes?)\b/i;

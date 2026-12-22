@@ -1,4 +1,4 @@
-import { repository, repoUrl } from "@/sdk/worldFeed";
+import { regressionRevision, repository, repoUrl } from "@/sdk/worldFeed";
 import { parseRegressionAlert, prReviewComments } from "../feed/parse";
 import {
   GITHUB_API_VERSION,
@@ -149,6 +149,10 @@ export async function POST(request: Request) {
       if (!comments) return withCookie(error(502, "Unable to check the latest merge notice."), resolved.refreshedCookie);
       const alert = parseRegressionAlert(comments, payload.headSha);
       if (!alert || alert.updatedAt !== payload.alertUpdatedAt) return stale();
+      // The alert can change between this read and GitHub accepting the comment.
+      const suffix = "\n\n" + regressionRevision(alert.headSha, alert.updatedAt);
+      if (!payload.body.endsWith(suffix)) payload.body += suffix;
+      if (payload.body.length > MAX_COMMENT_LENGTH) return withCookie(error(400, "Please shorten your note."), resolved.refreshedCookie);
     }
 
     const commentResponse = await fetch(

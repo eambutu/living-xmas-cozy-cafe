@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { regressionObjection, repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { regressionObjection, regressionRevision, repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -239,6 +239,9 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
     const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
     const time = Date.parse(rawTime);
     if (!Number.isFinite(time) || time <= alertedAt) continue;
+    const revision = entry.body.match(/^Merge check: [^\r\n]+$/gm)?.at(-1);
+    if (revision && revision !== regressionRevision(headSha, new Date(latest.time).toISOString())
+      && !(time <= latest.time && revision === latest.payload.reviewedRevision)) continue;
     const isBot = record(entry.user) && entry.user.type === "Bot";
     if (isBot) continue;
     const login = record(entry.user) ? clean(entry.user.login, 64).toLowerCase() : "";

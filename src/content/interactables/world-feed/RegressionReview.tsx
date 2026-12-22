@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   consumeReviewDraftForSignIn, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuRule, MenuTabs,
-  normalizeCommentText, postGitHubComment, regressionObjection, repoUrl, saveReviewDraftForSignIn,
+  normalizeCommentText, postGitHubComment, regressionObjection, regressionRevision, repoUrl, saveReviewDraftForSignIn,
   type Change, type GitHubCommentReceipt, type RegressionAlert, type useGitHubAuth,
 } from "@sdk";
 
@@ -27,7 +27,8 @@ export function RegressionReview({ pull, alert, auth }: {
   const unlisted = login && !alert.affectedContributors.some(name => name.toLowerCase() === login.toLowerCase());
   const prefix = choice ? replies[choice] : "";
   const normalized = normalizeCommentText(note);
-  const body = [prefix, normalized].filter(Boolean).join("\n\n");
+  const revision = regressionRevision(alert.headSha, alert.updatedAt);
+  const body = [prefix, normalized, revision].filter(Boolean).join("\n\n");
   const conflicting = choice === "approve" && regressionObjection.test(normalized.replace(/[‘’]/g, "'"));
   const missingReason = choice === "object" && !/\p{L}/u.test(normalized);
   const valid = choice && !conflicting && !missingReason && body.length <= MAX_GITHUB_COMMENT_LENGTH;
@@ -111,7 +112,7 @@ export function RegressionReview({ pull, alert, auth }: {
               <label>
                 {choice === "object" ? "What should be fixed? (required)" : "Note (optional)"}
                 <textarea rows={2} disabled={sending} value={note}
-                  maxLength={MAX_GITHUB_COMMENT_LENGTH - Math.max(replies.approve.length, replies.object.length) - 2}
+                  maxLength={MAX_GITHUB_COMMENT_LENGTH - Math.max(replies.approve.length, replies.object.length) - revision.length - 4}
                   onChange={event => { setNote(event.target.value); setError(""); }} />
               </label>
               {conflicting && <p role="alert">This reads as an objection. Reword your note or choose Object.</p>}

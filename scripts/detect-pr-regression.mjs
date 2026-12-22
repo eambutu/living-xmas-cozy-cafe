@@ -624,7 +624,9 @@ export async function syncPrCommentAndLabel({ repository, prNumber, headSha, hit
     if (satisfied && previous.payload.headSha !== headSha) {
       // Update the existing marker without a new mention. Keep evaluating actual
       // replies since the original alert, including any subsequent objection.
-      const marker = regressionMarker({ ...previous.payload, headSha, alertedAt: previous.alertedAt });
+      const marker = regressionMarker({
+        ...previous.payload, headSha, alertedAt: previous.alertedAt, reviewedRevision: previous.reviewedRevision,
+      });
       await githubRequest(`repos/${repository}/issues/comments/${existing.id}`, token, {
         method: "PATCH",
         body: { body: marker + "\nRegression check satisfied for the previously flagged work." },

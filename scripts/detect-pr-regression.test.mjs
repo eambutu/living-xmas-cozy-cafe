@@ -28,7 +28,8 @@ test("a satisfied check stays silent on reruns and pushes, but new affected work
     body: formatRegressionComment(payload, [hit]),
   };
   const approval = {
-    user: { type: "User", login: "foriskuang" }, updated_at: "2026-12-21T10:05:00Z", body: "Safe to merge.",
+    user: { type: "User", login: "foriskuang" }, updated_at: "2026-12-21T10:05:00Z",
+    body: "Safe to merge.\n\nMerge check: old at 2026-12-21T10:00:00.000Z",
   };
   const comments = [alert, approval];
   const writes = [];

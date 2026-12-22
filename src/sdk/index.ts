@@ -54,7 +54,7 @@ export {
   type SavedIdeaDraft,
 } from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
-export { areas, regressionObjection, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
+export { areas, regressionObjection, regressionRevision, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
   useFactoryNotifications,
   type FactoryNotification,

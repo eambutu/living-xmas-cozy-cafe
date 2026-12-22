@@ -733,5 +733,10 @@ for (const choice of ["Approve", "Object"]) {
     ];
     expect(Boolean(regressionBlocker(comments, alert.headSha))).toBe(choice === "Object");
     expect(Boolean(parseRegressionAlert(comments, alert.headSha))).toBe(choice === "Object");
+    expect(posts[1].body).toContain("Merge check: " + alert.headSha + " at " + alert.updatedAt);
+    // The reply arrived after a new alert was issued on the same head.
+    comments[0].updated_at = "2026-12-21T11:04:00Z";
+    expect(regressionBlocker(comments, alert.headSha)).toMatch(/unresolved/);
+    expect(parseRegressionAlert(comments, alert.headSha)).toBeDefined();
   });
 }

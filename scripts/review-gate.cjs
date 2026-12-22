@@ -214,16 +214,24 @@ function regressionCheck(comments, headRefOid) {
     if (isBotComment(comment)) continue;
     const time = commentTimestamp(comment);
     if (!Number.isFinite(time) || time <= alertedAt) continue;
+    // Café replies identify the reviewed alert. Plain GitHub replies remain valid.
+    const revision = comment.body.match(/^Merge check: [^\r\n]+$/gm)?.at(-1);
+    const current = "Merge check: " + latestAlert.payload.headSha + " at " + new Date(latestAlert.time).toISOString();
+    if (revision && revision !== current &&
+        !(time <= latestAlert.time && revision === latestAlert.payload.reviewedRevision)) continue;
     const assoc = comment.authorAssociation || comment.author_association || "";
     const login = commentAuthorLogin(comment).toLowerCase();
     const authorized = TRUSTED_ASSOCIATIONS.has(assoc) || Boolean(login && affectedContributors.has(login));
     if (!authorized) continue;
     if (!latestResponse || time >= latestResponse.time) {
-      latestResponse = { time, id: comment.id, objection: isRegressionObjection(comment.body) };
+      latestResponse = { time, id: comment.id, revision, objection: isRegressionObjection(comment.body) };
     }
   }
 
-  return { ...latestAlert, alertedAt, responseId: latestResponse?.id, resolved: latestResponse?.objection === false, objection: latestResponse?.objection };
+  return {
+    ...latestAlert, alertedAt, responseId: latestResponse?.id, reviewedRevision: latestResponse?.revision,
+    resolved: latestResponse?.objection === false, objection: latestResponse?.objection,
+  };
 }
 
 function regressionBlocker(comments, headRefOid) {

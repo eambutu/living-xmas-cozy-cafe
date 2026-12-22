@@ -545,7 +545,7 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
     expect((await sendComment({ ...reply, alertUpdatedAt: "2026-12-21T10:00:00.000Z" })).status).toBe(409);
     expect(postedBody).toBe("Love this cozy detail!");
     expect((await sendComment(reply)).status).toBe(201);
-    expect(postedBody).toBe(reply.body);
+    expect(postedBody).toBe(reply.body + "\n\nMerge check: " + reply.headSha + " at " + reply.alertUpdatedAt);
 
     // Rate limit enforces MAX_PER_IP_WINDOW per IP.
     for (let i = 2; i <= MAX_PER_IP_WINDOW; i++) {
