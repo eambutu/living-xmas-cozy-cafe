@@ -559,28 +559,36 @@ test("the scoreboard opens match setup and both guests see seven points, a remat
     await expect(west).toContainText("West serve: You");
     await expect(start).toHaveCount(0);
     const controls = west.getByRole("group", { name: "Volleyball controls" });
-    for (const name of ["Bump · H", "Send over · G"]) {
-      await expect(controls.getByRole("button", { name })).toBeEnabled();
-      await expect(east.getByRole("button", { name })).toBeDisabled();
-    }
+    await expect(controls.getByRole("button", { name: "Serve · H" })).toBeEnabled();
+    await expect(controls.getByRole("button", { name: "Bump · H" })).toHaveCount(0);
+    await expect(east.getByRole("button", { name: "Bump · H" })).toBeDisabled();
+    await expect(east.getByRole("button", { name: "Serve · H" })).toHaveCount(0);
     for (const name of ["Jump", "Block"]) {
       await expect(controls.getByRole("button", { name })).toBeEnabled();
       await expect(east.getByRole("button", { name })).toBeEnabled();
     }
-    // Set and Spike unlock once the rally is in flight (disabled on initial serve).
-    for (const name of ["Set", "Spike"]) {
+    // Set, Spike, and Send over unlock once the rally is in flight (disabled on initial serve).
+    for (const name of ["Set", "Spike", "Send over · G"]) {
       await expect(controls.getByRole("button", { name })).toBeDisabled();
       await expect(east.getByRole("button", { name })).toBeDisabled();
     }
+    // Only H / Serve serves: E (bump prop target), G (send over), and J (set) must not serve.
+    await expect(page.getByRole("button", { name: "Serve volleyball" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Bump volleyball" })).toHaveCount(0);
     await page.keyboard.press("j");
+    await page.keyboard.press("g");
+    await page.keyboard.press("e");
+    // Allow any accidental server round-trip to arrive before confirming the serve did not start.
+    await page.waitForTimeout(300);
+    await expect(west).toContainText("West 0 · 0 East · Rally 0");
+    await expect(west).toContainText("West serve: You");
     const saved = page.waitForResponse(response =>
       response.url().endsWith("/api/state/beach/volleyball-records") &&
       response.request().method() === "PUT" && response.ok(), { timeout: 60_000 });
     for (let point = 1; point <= 7; point++) {
-      await expect(page.getByRole("button", { name: "Serve volleyball" })).toHaveAttribute("aria-keyshortcuts", "E");
-      if (point === 1) await page.keyboard.press("h");
-      else if (point === 2) await controls.getByRole("button", { name: "Bump · H" }).click();
-      else await page.keyboard.press("e");
+      await expect(controls.getByRole("button", { name: "Serve · H" })).toBeEnabled();
+      if (point === 2) await controls.getByRole("button", { name: "Serve · H" }).click();
+      else await page.keyboard.press("h");
       for (const board of [west, east]) {
         await expect(board).toContainText(`West ${point} · 0 East`, { timeout: 10_000 });
       }
@@ -613,18 +621,37 @@ test.describe("phone", () => {
     });
     try {
       const court = await visit(page, worker.port, false, -3.8);
-      await expect(court).toHaveCount(0);
+      const controls = court.getByRole("group", { name: "Volleyball controls" });
+      const details = court.getByRole("group", { name: "Match details" });
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(controls.locator("button:disabled")).toHaveCount(6);
+      const tips = court.getByRole("button", { name: "Volleyball tips" });
+      await tips.tap();
+      await expect(tips).toHaveAttribute("aria-pressed", "false");
       await page.screenshot({ path: "smoke-screenshots/volleyball-offcourt.png" });
       await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
-      await expect(court).toContainText("Step inside the court lines");
+      await expect(details).toContainText("Step inside the court lines");
       await expect(court.getByRole("button", { name: "Join West" })).toHaveCount(0);
       await court.getByRole("button", { name: "Close" }).tap();
-      await expect(court).toHaveCount(0);
+      await expect(details).toHaveCount(0);
+      await expect(controls).toBeVisible();
       await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
-      await expect(court).toContainText("Step inside the court lines");
+      await expect(details).toContainText("Step inside the court lines");
       await page.keyboard.down("ArrowDown");
       await expect(court.getByRole("button", { name: "Join West" })).toBeVisible();
       await page.keyboard.up("ArrowDown");
+      await expect(controls.getByRole("button", { name: "Jump" })).toBeEnabled();
+      await court.getByRole("button", { name: "Close" }).tap();
+
+      const cdp = await page.context().newCDPSession(page);
+      const stick = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
+      const x = stick.x + stick.width / 2, y = stick.y + stick.height / 2;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 36 }] });
+      await expect(controls.locator("button:disabled")).toHaveCount(6);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(tips).toHaveAttribute("aria-pressed", "false");
     } finally {
       await worker.stop();
     }
@@ -649,6 +676,14 @@ test.describe("phone", () => {
       await court.getByRole("button", { name: "Fill with AI" }).tap();
       await expect(court.getByRole("status")).toContainText("West serve: You");
       await expect(start).toHaveCount(0);
+      const serveBtn = court.getByRole("button", { name: "Serve · H" });
+      await expect(serveBtn).toBeEnabled();
+      await expect(serveBtn).toBeVisible();
+      expect((await serveBtn.innerText()).trim()).toBe("Serve");
+      await expect(court.getByRole("button", { name: "Send over · G" })).toBeDisabled();
+      await serveBtn.tap();
+      await expect(court.getByRole("status")).toContainText("Rally 1");
+      await expect(court.getByRole("button", { name: "Bump · H" })).toBeVisible();
       await court.getByRole("button", { name: "Leave" }).tap();
       await expect(start).toBeVisible();
     } finally {
@@ -700,7 +735,7 @@ test("solo doubles: a spectator sees the same plushies, rally, win and disconnec
     }
     const moved = await watchRender(other, "jog", scene =>
       (scene.getObjectByName("bear:east:0")?.position.z ?? -2) > -1);
-    await page.keyboard.press("e");
+    await page.keyboard.press("h");
     await moved();
     await Promise.all([west, spectator].map(async board => {
       await expect(board).toContainText("East serve: Cocoa Bot", { timeout: 12_000 });

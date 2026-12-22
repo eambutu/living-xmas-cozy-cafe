@@ -25,14 +25,14 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
 });
 
-async function visit(page: Page, position: Vec3, cocoa = false) {
-  await page.addInitScript(({ key, position, cocoa }) => {
+async function visit(page: Page, position: Vec3, cocoa = false, roomSlug = "tavern") {
+  await page.addInitScript(({ key, position, cocoa, roomSlug }) => {
     sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position, rotationY: 0, name: "Maple",
+      roomSlug, position, rotationY: 0, name: "Maple",
       color: "#387779", hatColor: "#97435a", avatarId: "honey-bear",
       heldItem: cocoa ? "Hot Cocoa" : null, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, position, cocoa });
+  }, { key: RELOAD_SNAPSHOT_KEY, position, cocoa, roomSlug });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
   return page.getByTestId("world-canvas");
@@ -77,6 +77,41 @@ async function stepAxisIntoRange(
   return waitAxisSettled(page, axis);
 }
 
+// Freeze the native transitions past halfway, before a slow WebGL frame can finish them.
+function pauseNextIdleFade() {
+  const observer = new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      if (!(target instanceof HTMLButtonElement) || !target.hasAttribute("data-idle")) continue;
+      observer.disconnect();
+      for (const animation of target.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 150;
+      }
+    }
+  });
+  observer.observe(document, { subtree: true, attributeFilter: ["data-idle"] });
+}
+
+for (const input of ["mouse", "touch"]) {
+  test.describe(`Idea Drop with ${input}`, () => {
+    test.use({ hasTouch: input === "touch" });
+
+    test("the prompt still opens the form late in the idle fade", async ({ page }) => {
+      await page.addInitScript(pauseNextIdleFade);
+      const world = await visit(page, [-3.34, 0, -0.74], false, "basement");
+      const prompt = world.getByRole("button", { name: "Prompt a Change" });
+      await expect(prompt).toHaveAttribute("data-idle", { timeout: 25_000 });
+      const opacity = await prompt.evaluate(el => Number(getComputedStyle(el).opacity));
+      expect(opacity).toBeGreaterThan(0);
+      expect(opacity).toBeLessThan(1);
+      await expect(prompt).toHaveCSS("pointer-events", "auto");
+      if (input === "touch") await prompt.tap();
+      else await prompt.click();
+      await expect(page.getByRole("dialog", { name: "Prompt a Change" })).toBeVisible();
+    });
+  });
+}
+
 test("idle prompts fade after seven seconds but keep the halo and E, and return on hover or movement", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 450 });
   await page.clock.install();
@@ -92,6 +127,10 @@ test("idle prompts fade after seven seconds but keep the halo and E, and return 
   await page.clock.fastForward(7000);
   await opacity("0");
   await expect(pet).toHaveCSS("pointer-events", "none");
+  expect(await pet.evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2) instanceof HTMLCanvasElement;
+  })).toBe(true);
   await page.screenshot({ path: "smoke-screenshots/idle-halo.png" });
 
   await canvas.hover({ position: await project(page, [-8.3, 0.38, 7.05]) });
@@ -180,6 +219,7 @@ test("a faded E prompt frees its space for the hovered candle without losing its
   await canvas.hover({ position: await project(page, [-5.2, 1.14, 10.49]) });
   await expect(candle).toHaveAttribute("aria-keyshortcuts", "Q");
   await expect(book).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.clock.fastForward(16); // Let SceneLabels place the newly hovered prompt.
   const promptsOverlap = async () => {
     const primary = await book.boundingBox();
     const hovered = await candle.boundingBox();
@@ -188,18 +228,27 @@ test("a faded E prompt frees its space for the hovered candle without losing its
       primary.y < hovered.y + hovered.height && hovered.y < primary.y + primary.height;
   };
   await expect.poll(promptsOverlap).toBe(false);
+  await page.evaluate(pauseNextIdleFade);
   await page.clock.fastForward(7000);
+  await expect(book).toHaveAttribute("data-idle");
+  await page.clock.fastForward(16);
+  await expect(book).toHaveCSS("pointer-events", "auto");
+  expect(await promptsOverlap()).toBe(false);
+  await page.clock.resume();
+  await book.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
   await expect(book).toHaveCSS("opacity", "0");
   await expect(candle).toHaveCSS("opacity", "1");
   await expect.poll(promptsOverlap).toBe(true);
-  await book.focus();
-  await expect(book).toHaveCSS("opacity", "1");
+  // A quick focus/blur must start a full fade, not reverse a partial reveal.
+  expect(await book.evaluate(el => {
+    el.focus();
+    return getComputedStyle(el).opacity;
+  })).toBe("1");
   await expect.poll(promptsOverlap).toBe(false);
   await book.blur();
   await expect(book).toHaveCSS("opacity", "0");
   await expect.poll(promptsOverlap).toBe(true);
   expect(await haloOpacity(page, "guestbook")).toBe(1);
-  await page.clock.resume();
   await page.keyboard.press("e");
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
 });

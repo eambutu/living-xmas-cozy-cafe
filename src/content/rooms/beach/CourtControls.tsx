@@ -3,7 +3,8 @@
 import { TouchPad, useGameInput } from "@sdk";
 
 const allKeys = { h: "bump", g: "send", l: "block", " ": "jump", j: "set", k: "spike" };
-const globalCourtActions = ["bump", "send", "set", "spike", "block"];
+const serveKeys = { h: "serve", g: "send", l: "block", " ": "jump", j: "set", k: "spike" };
+const globalCourtActions = ["serve", "bump", "send", "set", "spike", "block"];
 const allGlobalCourtActions = [...globalCourtActions, "jump"];
 
 function actionLabel(action: string, key: string, detail?: string) {
@@ -16,16 +17,16 @@ function actionLabel(action: string, key: string, detail?: string) {
   );
 }
 
-export function CourtControls({ scopeRef, scored, rally, showTips, canHit, canBlock, panelOpen, onAction }: {
-  scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; rally: number; showTips: boolean;
+export function CourtControls({ scopeRef, scored, serving = false, rally, showTips, canHit, canBlock, panelOpen, onAction }: {
+  scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; serving?: boolean; rally: number; showTips: boolean;
   canHit: boolean; canBlock: boolean; panelOpen: boolean; onAction: (action: string) => void;
 }) {
-  const canSetOrSpike = canHit && (!scored || rally > 0);
+  const canInRallyHit = canHit && (!scored || rally > 0);
   const canAct = canHit || canBlock;
   const input = useGameInput({
     enabled: canAct, directions: "none", scopeRef,
     globalActions: panelOpen ? globalCourtActions : allGlobalCourtActions,
-    actionKeys: allKeys, onAction,
+    actionKeys: serving ? serveKeys : allKeys, onAction,
   });
   return (
     <div
@@ -36,17 +37,23 @@ export function CourtControls({ scopeRef, scored, rally, showTips, canHit, canBl
       onClick={(event) => event.stopPropagation()}
     >
       <TouchPad className="my-0!" label="Volleyball controls" input={input} layout="none" actions={[
-        {
-          id: "bump", label: actionLabel("Bump", "H", scored ? "" : " / dive"),
-          ariaLabel: scored ? "Bump · H" : "Bump / dive · H", disabled: !canHit,
-        },
+        serving
+          ? { id: "serve", label: actionLabel("Serve", "H"), ariaLabel: "Serve · H", disabled: !canHit }
+          : {
+            id: "bump", label: actionLabel("Bump", "H", scored ? "" : " / dive"),
+            ariaLabel: scored ? "Bump · H" : "Bump / dive · H", disabled: !canHit,
+          },
         { id: "jump", label: actionLabel("Jump", "Space"), ariaLabel: "Jump", disabled: !canBlock },
-        { id: "set", label: actionLabel("Set", "J"), ariaLabel: "Set", disabled: !canSetOrSpike },
-        { id: "spike", label: actionLabel("Spike", "K"), ariaLabel: "Spike", disabled: !canSetOrSpike },
-        { id: "send", label: actionLabel("Send", "G", " over"), ariaLabel: "Send over · G", disabled: !canHit },
+        { id: "set", label: actionLabel("Set", "J"), ariaLabel: "Set", disabled: !canInRallyHit },
+        { id: "spike", label: actionLabel("Spike", "K"), ariaLabel: "Spike", disabled: !canInRallyHit },
+        { id: "send", label: actionLabel("Send", "G", " over"), ariaLabel: "Send over · G", disabled: !canInRallyHit },
         { id: "block", label: actionLabel("Block", "L"), ariaLabel: "Block", disabled: !canBlock },
       ]} />
-      {!scored && <p id="volleyball-tips" hidden={!showTips} className="mt-1 [@media(max-height:500px)]:hidden">Set, jump by the net to spike or block</p>}
+      {!scored && (
+        <p id="volleyball-tips" hidden={!showTips} className="mt-1 [@media(max-height:500px)]:hidden">
+          {canAct ? "Set, jump by the net to spike or block" : "Step inside the court lines to play"}
+        </p>
+      )}
     </div>
   );
 }

@@ -11,6 +11,16 @@
     transition: opacity 200ms ease-out, transform 200ms ease-out, background-color 150ms;
   }
 
+  .prompt[data-idle] {
+    /* Reveal focus immediately: reversing a partial fade-in would shorten
+       only the opacity transition. Also hide instantly without discrete support. */
+    transition: none;
+  }
+
+  .prompt[data-idle]:not(:focus-visible) {
+    transition: opacity 200ms ease-out, pointer-events 200ms step-end allow-discrete;
+  }
+
   .prompt[aria-hidden="true"] {
     transform: translateY(3px);
   }

@@ -40,7 +40,7 @@ export function LocalPlayerController() {
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
   const { camera, size } = useThree();
-  const { firstPerson } = useMovement();
+  const { firstPerson, pendingHeadTurns } = useMovement();
   const heading = useRef(0);
   const wasWalking = useRef(false);
   const camTarget = useMemo(() => new THREE.Vector3(), []);
@@ -78,7 +78,7 @@ export function LocalPlayerController() {
     };
   }, [camera, firstPerson]);
 
-  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, firstPerson, {
+  const { pan: look, zoom: manualZoom, resetLook, turnHead } = useLookAround(paused, canZoom, firstPerson, {
     seatId: seat?.id,
     floorSpot,
     onHint,
@@ -137,6 +137,8 @@ export function LocalPlayerController() {
     }
     // The avatar faces +Z, the camera faces -Z. Keep the view independent
     // of travel direction so strafing or backing up never spins the camera.
+    if (firstPerson && !paused && pendingHeadTurns.current) turnHead(pendingHeadTurns.current);
+    pendingHeadTurns.current = 0;
     const yawFromEyes = heading.current + Math.PI - look.x * Math.PI;
     const walkYaw = firstPerson ? yawFromEyes : undefined;
     const input = readInput(walkYaw);
