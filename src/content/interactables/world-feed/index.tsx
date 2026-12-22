@@ -299,7 +299,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const [contributor, setContributor] = useState(section === "mine" || section === "my-tasks" || issue > 0 ? "mine" : "all");
   const mine = contributor === "mine";
   const people = contributors(feed);
-  const person = contributor.startsWith("user:") ? contributor.slice(5) : undefined;
+  const person = mine || contributor === "all" ? undefined : contributor;
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
@@ -456,7 +456,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
               <option value="all">All contributors</option>
               <option value="mine">Mine ({activeCount} active)</option>
               {person && !people.some(([key]) => key === person) && <option value={contributor}>{person}</option>}
-              {people.map(([key, name]) => <option key={key} value={"user:" + key}>{name}</option>)}
+              {people.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </select>
           </div>
           <label>View

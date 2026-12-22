@@ -39,32 +39,32 @@ export function pullLabel(pull: Change) {
   return checkLabels[pull.checks ?? "unknown"];
 }
 
-function names(item: Change | RoadmapItem, linkedPulls?: Map<number, Change[]>, githubOnly = false) {
-  const values = [item.author];
-  if ("area" in item) {
-    const [name, , contact] = item.requester?.split(" · ") ?? [];
-    // A visitor display name is not proof of a GitHub identity.
-    if (!githubOnly && name) values.push(name);
-    if (contact?.startsWith("GitHub ")) values.push(contact.slice(7));
-    for (const pr of linkedPulls?.get(item.number) ?? []) values.push(pr.author);
+function names(item: Change | RoadmapItem, linkedPulls?: Map<number, Change[]>) {
+  const values = new Map<string, string>();
+  function add(kind: "github" | "visitor" | "contact", raw: string) {
+    const name = raw.trim().replace(/^@/, "").replace(/\s+/g, " ").normalize();
+    if (!name || (kind !== "github" && /^guest$/i.test(name))) return;
+    values.set(kind + ":" + name.toLowerCase(), kind === "github" ? "@" + name : name + " (" + kind + ")");
   }
-  return values.map(value => value.trim().replace(/^@/, "").replace(/\s+/g, " ").normalize())
-    .filter(value => value && (githubOnly || !/^guest$/i.test(value)));
+  add("github", item.author);
+  if ("area" in item) {
+    for (const pr of linkedPulls?.get(item.number) ?? []) add("github", pr.author);
+    // Both the name and the optional contact are self-reported, not GitHub authorship.
+    const [name, , contact] = item.requester?.split(" · ") ?? [];
+    if (name) add("visitor", name);
+    if (contact?.startsWith("GitHub ")) add("contact", contact.slice(7));
+  }
+  return values;
 }
 
 export function contributors(feed: Feed) {
   const unique = new Map<string, string>();
   for (const item of [...(feed.sampleIssues ? [] : feed.issues), ...feed.pulls]) {
-    for (const name of names(item)) {
-      const key = name.toLowerCase();
+    for (const [key, name] of names(item)) {
       if (!unique.has(key)) unique.set(key, name);
     }
   }
-  return [...unique].sort(([a], [b]) => a.localeCompare(b));
-}
-
-function contributed(item: Change | RoadmapItem, key?: string, linkedPulls?: Map<number, Change[]>, githubOnly = false) {
-  return !!key && names(item, linkedPulls, githubOnly).some(name => name.toLowerCase() === key);
+  return [...unique].sort(([, a], [, b]) => a.localeCompare(b));
 }
 
 export function factory(
@@ -76,7 +76,7 @@ export function factory(
   login?: string,
 ) {
   const mine = view === "My Tasks";
-  const user = login?.toLowerCase();
+  const user = login && "github:" + login.toLowerCase();
   const missing = new Set(saved);
   let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
@@ -140,7 +140,7 @@ export function factory(
   }
   for (const issue of feed.issues) {
     const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
-    const personal = bookmarked || (!feed.sampleIssues && contributed(issue, user, linkedPulls, true));
+    const personal = bookmarked || (!feed.sampleIssues && user && names(issue, linkedPulls).has(user));
     if (personal && issue.state === "open") activeCount++;
     if (view === "PRs" || (view === "Roadmap" && issue.state === "closed")) continue;
     if (!mine || personal) placeIssue(issue);
@@ -156,7 +156,7 @@ export function factory(
   if (view === "Board" || view === "PRs" || mine) {
     for (const pull of feed.pulls) {
       if (represented.has(pull.number)) continue;
-      const personal = !feed.samplePulls && contributed(pull, user, undefined, true);
+      const personal = !feed.samplePulls && user && names(pull).has(user);
       if (mine && !personal) continue;
       // A resolved bookmark owns this PR in Mine even when the public board lists it separately.
       if (personal && pull.state === "open" && !resolvedPulls.has(pull.number)) activeCount++;
@@ -239,7 +239,7 @@ export function filterLanes(
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
       (!area || matchesArea(item, area))
-      && (!options.contributor || contributed(item, options.contributor, linkedPulls))
+      && (!options.contributor || names(item, linkedPulls).has(options.contributor))
       && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
     );
   }

@@ -11,8 +11,8 @@ const garden = { ...sampleFeed.issues[0], title: "Garden lanterns", area: "Rooms
 const contributorFeed: WorldFeed = {
   sampleIssues: false, samplePulls: false,
   issues: [
-    { ...garden, requester: "Pine · tavern · GitHub maple · abcdef00" },
-    { ...garden, number: 102, author: "Maple", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
+    { ...garden, author: "Maple", requester: "Pine · tavern · GitHub Ivy · abcdef00" },
+    { ...garden, number: 102, author: "maple", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
     { ...garden, number: 103, title: "Warm the cider", area: "Social", requester: "Guest · tavern · abcdef01" },
   ],
   pulls: [
@@ -22,9 +22,11 @@ const contributorFeed: WorldFeed = {
 };
 
 test("contributors include requester handles, authors and linked builders without duplicate tasks", () => {
-  expect(contributors(contributorFeed).map(([key]) => key)).toEqual(["cedar", "ivy", "maple", "pine"]);
+  expect(contributors(contributorFeed).map(([key]) => key).sort()).toEqual([
+    "contact:ivy", "github:cedar", "github:ivy", "github:maple", "visitor:pine",
+  ]);
   const { lanes, linkedPulls } = factory(contributorFeed);
-  for (const contributor of ["cedar", "pine"]) {
+  for (const contributor of ["github:cedar", "visitor:pine", "contact:ivy"]) {
     expect(filterLanes(lanes, { contributor, linkedPulls })["Open PR"]).toEqual([contributorFeed.issues[0]]);
   }
   const mine = factory(contributorFeed, "My Tasks", [101, 103, 999], [], "MaPlE");
@@ -37,6 +39,18 @@ test("contributors include requester handles, authors and linked builders withou
   for (const view of ["Board", "My Tasks"] as const) {
     expect(factory({ ...contributorFeed, issues: [] }, view, [101], [garden], "Cedar").activeCount).toBe(1);
   }
+});
+
+test("matching visitor names and contacts never claim another GitHub user's tasks", () => {
+  const visitor = { ...garden, number: 105, author: "Birch", requester: "IVY · tavern · GitHub Ivy · abcdef02" };
+  const feed = { ...contributorFeed, issues: [garden, visitor], pulls: [] };
+  const { lanes } = factory(feed);
+  expect(factory(feed, "My Tasks", [], [], "ivy").lanes.Queued).toEqual([garden]);
+  expect(filterLanes(lanes, { contributor: "github:ivy" }).Queued).toEqual([garden]);
+  for (const contributor of ["visitor:ivy", "contact:ivy"]) {
+    expect(filterLanes(lanes, { contributor }).Queued).toEqual([visitor]);
+  }
+  expect(factory(feed, "My Tasks", [105], [], "ivy").activeCount).toBe(2);
 });
 
 test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
@@ -750,12 +764,12 @@ for (const mobile of [false, true]) {
       await expect(sheet.getByRole("button", { name: /^(All issues|Recent activity|My Tasks)/ })).toHaveCount(0);
       await expect(person).toHaveValue("all");
       await expect(view).toHaveValue("Group by stage");
-      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "Cedar", "Ivy", "maple", "Pine"]);
+      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "@Cedar", "@Ivy", "@Maple", "Ivy (contact)", "Pine (visitor)"]);
       for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      await person.selectOption("user:cedar");
+      await person.selectOption("github:cedar");
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Garden lanterns");
-      await person.selectOption("user:maple");
+      await person.selectOption("github:maple");
       await expect(rows).toHaveCount(2);
       await expect(rows.first()).toContainText("Winter lanterns");
       await view.selectOption("Sort by recent activity");
@@ -768,7 +782,7 @@ for (const mobile of [false, true]) {
       await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Winter lanterns");
-      await person.selectOption("user:ivy");
+      await person.selectOption("github:ivy");
       await expect(rows).toHaveCount(0);
       await person.selectOption("mine");
       await expect(rows).toHaveCount(1);
