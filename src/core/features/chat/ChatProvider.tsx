@@ -112,10 +112,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         message.senderId !== listener.id &&
         (isBlockedRef.current({ visitorId: message.senderVisitorId, id: message.senderId }) ||
           isBlockedRef.current(sender));
+      if (senderBlocked) return;
       const speaker = sender?.position ?? message.position;
       const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
       if (message.kind === "action" && message.senderId !== listener.id && !audible) return;
-      if (welcomed && !senderBlocked && message.senderId !== listener.id && message.kind !== "action") {
+      if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
         if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
         else if (audible) {
           ping("chat", message.senderName);
