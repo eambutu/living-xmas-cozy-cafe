@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { notifyDeployment } from "./deployments";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -19,6 +20,7 @@ export function useLiveVersion(): {
   dismissUpdate: () => void;
 } {
   const initialVersionRef = useRef<string | null>(null);
+  const lastVersionRef = useRef<string | null>(null);
   const dismissedVersionRef = useRef<string | null>(null);
   const lastCheckAtRef = useRef<number>(0);
   const [updateNotice, setUpdateNotice] = useState<LiveUpdateNotice | null>(
@@ -59,15 +61,21 @@ export function useLiveVersion(): {
             ? data.commitMessage.trim()
             : "";
 
-        if (!version) return;
+        if (!version || !active || controller.signal.aborted) return;
 
         if (initialVersionRef.current === null) {
           initialVersionRef.current = version;
+          lastVersionRef.current = version;
           return;
         }
 
         if (version === "dev") {
           return;
+        }
+
+        if (version !== lastVersionRef.current) {
+          lastVersionRef.current = version;
+          notifyDeployment();
         }
 
         if (version === initialVersionRef.current) {
