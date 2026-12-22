@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, paint, Precipitation, Scenery, usePainting, useRoomLighting, useRoomWeather, type Model } from "@sdk";
+import { defineRoom, paint, Scenery, usePainting, useRoomLighting, useRoomWeather, type Model } from "@sdk";
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
 import { consoleDesk, pods } from "./Pods";
@@ -123,7 +123,6 @@ function Basement() {
       <VaultGlow />
       <Deck />
       <PipelinePlaque />
-      <Precipitation position={[0, 2.4, -5.48]} size={[8, 3.6, 0]} count={180} />
       <Scenery build={shell} shadows={false} />
       <Servers />
     </>
