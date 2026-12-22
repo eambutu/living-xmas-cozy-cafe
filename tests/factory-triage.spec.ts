@@ -130,6 +130,9 @@ test("Factory triage distinguishes product waits from activity updates and condi
     "Waiting for approval from the build lead.",
     "Waiting for approval by the test coordinator before launch.",
     "Waiting for final approval from the owner of the design system.",
+    "Holding for the build lead.",
+    "On hold until CI passes and owner sign-off.",
+    "On hold until CI passes. Owner sign-off required.",
     "Awaiting input validation tests before merging.",
     "Waiting for approval before launch is no longer required.",
     "Holding a playtest tomorrow.",
@@ -146,9 +149,9 @@ test("Factory triage distinguishes product waits from activity updates and condi
     status: "In Progress" as const, dependsOn: [], triageNote: { author: "Factory", snippet, url: repoUrl },
   }));
   const feed = { ...sampleFeed, sampleIssues: false, issues, pulls: [] };
-  expect(triageSummary(feed).Held).toEqual(issues.slice(0, 7));
-  expect(triageSummary(feed).Accepted).toEqual(issues.slice(7));
-  expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 7));
+  expect(triageSummary(feed).Held).toEqual(issues.slice(0, 10));
+  expect(triageSummary(feed).Accepted).toEqual(issues.slice(10));
+  expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 10));
 });
 
 test("Factory attention includes only human-needed items and excludes agent-handled work", () => {
