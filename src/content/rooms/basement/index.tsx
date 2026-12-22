@@ -9,7 +9,7 @@ import { Deck } from "./Deck";
 import { DiscoBall } from "./DiscoBall";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
-import { lineZ, origin } from "../../interactables/factory-floor/mail";
+import { origin } from "../../interactables/factory-floor/mail";
 import { workshop } from "../../interactables/factory-floor/workshop";
 
 function shell(m: Model) {
@@ -127,7 +127,7 @@ function Basement() {
       <VaultGlow />
       <Deck />
       <DiscoBall />
-      <group position={[origin[0], 0, origin[2] + lineZ]}>
+      <group position={origin}>
         <Scenery build={workshop} shadows={false} />
       </group>
       <PipelinePlaque />
