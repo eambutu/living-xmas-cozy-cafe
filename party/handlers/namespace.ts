@@ -12,6 +12,7 @@ import {
   MAX_STATE_BYTES,
   NAMESPACE_RE,
   STATE_NAMESPACES,
+  discoBallKey,
   jsonByteLength,
   namespaceUsage,
   overQuota,
@@ -611,14 +612,16 @@ export function createNamespaceHandler(): NamespaceHandler {
         return;
       }
       const existing = bucket ?? {};
-      // The room's boolean light switch is exempt so guest data can't disable it.
+      // Guest data cannot crowd out the room's built-in controls.
+      const discoBall = discoBallKey(ctx.roomName, msg.namespace);
       if (
-        !overhead &&
+        !overhead && msg.key !== discoBall &&
         overQuota(
           namespaceUsage(
             existing,
             msg.key,
             msg.namespace === ctx.roomName ? "overheadLightsOn" : undefined,
+            discoBall,
           ),
           size,
         )

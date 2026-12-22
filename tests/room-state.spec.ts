@@ -7,21 +7,17 @@ import { discoPopTime, discoRadius, growDiscoBall, readDiscoBall } from "../part
 
 let worker: Unstable_DevWorker;
 
-function startWorker() {
-  return unstable_dev("party/room.ts", {
+test.beforeAll(async () => {
+  worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
-}
-
-test.beforeAll(async () => {
-  worker = await startWorker();
 });
 
 test.afterAll(() => worker?.stop());
 
-async function open(room: string, port = worker.port) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/parties/cozy-room-server/${room}`);
+async function open(room: string) {
+  const socket = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/${room}`);
   const messages: ServerMessage[] = [];
   const welcome = new Promise<{ message: ServerMessage; bytes: number }>((resolve) => {
     socket.addEventListener("message", (event) => {
@@ -66,10 +62,8 @@ test("basement disco ball compounds every tap, pops at the cap and expires from 
 });
 
 test("basement disco ball serializes simultaneous taps and shares the snapshot with late arrivals", async () => {
-  // The light-switch quota test needs an empty basement namespace.
-  const isolated = await startWorker();
-  const a = await open("basement", isolated.port);
-  const b = await open("basement", isolated.port);
+  const a = await open("basement");
+  const b = await open("basement");
   const tap = { type: "ns_state_set", namespace: "basement", key: "discoBall", value: "grow" } as const;
   const updates = (messages: ServerMessage[]) => messages.flatMap(m =>
     m.type === "ns_state_updated" && m.key === tap.key ? [m.value] : []);
@@ -85,13 +79,12 @@ test("basement disco ball serializes simultaneous taps and shares the snapshot w
       await expect.poll(() => updates(guest.messages)).toMatchObject([{ clicks: 1 }, { clicks: 2 }]);
     }
     expect(updates(a.messages)).toEqual(updates(b.messages));
-    const late = await open("basement", isolated.port);
+    const late = await open("basement");
     late.socket.close();
     expect(late.welcome.message).toMatchObject({ roomState: { basement: { discoBall: updates(a.messages)[1] } } });
   } finally {
     a.socket.close();
     b.socket.close();
-    await isolated.stop();
   }
 });
 
@@ -199,7 +192,7 @@ test("live state accepts only joined guests and registered namespaces within per
   alice.socket.close();
 });
 
-test("the light switch doesn't count toward its room's key quota", async () => {
+test("the light switch and disco ball work independently of the room's guest key quota", async () => {
   test.setTimeout(30_000);
   const guest = await open("basement");
   const full = () => guest.messages.filter((m) => m.type === "error" && m.code === "NAMESPACE_FULL").length;
@@ -211,6 +204,8 @@ test("the light switch doesn't count toward its room's key quota", async () => {
     if (i % 14 === 13) await sleep(1100);
   }
   await expect.poll(full).toBe(1);
+  guest.send({ type: "ns_state_set", namespace: "basement", key: "discoBall", value: "grow" });
+  await expect.poll(() => guest.messages.some(m => m.type === "ns_state_updated" && m.key === "discoBall")).toBe(true);
   const updated = guest.messages.filter((m) => m.type === "ns_state_updated").map((m) => m.type === "ns_state_updated" && m.key);
   expect(updated).toContain("overheadLightsOn");
   expect(updated).toContain("k31");
