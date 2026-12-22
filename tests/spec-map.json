@@ -178,6 +178,7 @@
       "specs": [
         "presence.spec.ts",
         "welcome.spec.ts",
+        "last-room.spec.ts",
         "avatars.spec.ts",
         "outfits.spec.ts",
         "camera.spec.ts",

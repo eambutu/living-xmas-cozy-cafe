@@ -40,6 +40,7 @@ import { useTutorial } from "../../useTutorial";
 import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { readGuestProfile, writeGuestProfile, type StoredGuestProfile } from "./guestProfile";
+import { readLastRoom, writeLastRoom } from "./lastRoom";
 
 export interface ServingBridge {
   pending?: React.RefObject<string | null>;
@@ -342,6 +343,11 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     });
   }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff, soundMuted, hideWisps]);
 
+  useEffect(() => {
+    if (!roomReady || !room) return;
+    writeLastRoom(room.slug);
+  }, [roomReady, room]);
+
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
   const enterRoom = useCallback(
@@ -389,7 +395,8 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     const target = allInteractables.find(
       (item) => item.slug === (params.get("open") ?? params.get("interactable")),
     );
-    const slug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
+    const slug =
+      target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug ?? readLastRoom();
     const destination = rooms.find((candidate) => candidate.slug === slug) ?? defaultRoom;
     enterRoom(destination, snapshot);
     if (snapshot && profile.current) {
