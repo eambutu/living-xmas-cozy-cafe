@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Vector2, Vector3 } from "three";
 import { TRICK_MS, type ClientMessage, type PlayerState } from "../party/protocol";
 import { EmoteMotion } from "../src/core/avatars/emotes";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { buildFloor, canStand, MAX_FRAME, MOVE_SPEED } from "../src/core/floor";
 import { advanceStride, canSkateTrick, isSkating } from "../src/core/stride";
 import { useLocalPlayer } from "../src/core/features/presence/useLocalPlayer";

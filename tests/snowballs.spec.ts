@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { hoverPoint, observeWorld, project } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
