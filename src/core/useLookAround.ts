@@ -126,7 +126,9 @@ export function useLookAround(
       if (!sceneTarget(event.target) || (event.button !== 0 && event.button !== 2)) return;
       // The menu dismisses on pointerdown, before Fiber sees the click.
       // Give that whole gesture to the menu, even if it ends back on a prop.
-      consumeClick = menuOpen();
+      consumeClick = event.pointerType === "touch"
+        ? document.querySelector('[aria-expanded="true"]') !== null
+        : menuOpen();
       if (consumeClick) {
         emptyTap = undefined;
         return;
