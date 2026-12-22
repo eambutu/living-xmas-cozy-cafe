@@ -28,9 +28,13 @@ export function RegressionReview({ pull, alert, auth }: {
   const body = [prefix, normalized].filter(Boolean).join("\n\n");
   const conflicting = choice === "approve" && regressionObjection.test(normalized.replace(/[‘’]/g, "'"));
   const valid = choice && !conflicting && body.length <= MAX_GITHUB_COMMENT_LENGTH && (choice === "approve" || !!normalized);
+  const mentionsFile = alert.files.some(file => {
+    const name = file.split("/").pop();
+    return normalized.includes(file) || (name?.includes(".") && normalized.includes(name));
+  });
 
   async function post() {
-    if (!valid || !auth.signedIn || sending) return;
+    if (!valid || mentionsFile || !auth.signedIn || sending) return;
     setSending(true);
     setError("");
     try {
@@ -103,11 +107,14 @@ export function RegressionReview({ pull, alert, auth }: {
                   onChange={event => { setNote(event.target.value); setError(""); }} />
               </label>
               {conflicting && <p role="alert">This reads as an objection. Reword your note or choose Object.</p>}
+              {mentionsFile && auth.signedIn && (
+                <p role="alert">In-game comments can’t include file paths or filenames. Describe the behavior instead, or copy your reply to GitHub.</p>
+              )}
               <p className="menu-note mt-2">Public comment on PR #{pull.number}{auth.user && " as @" + auth.user.login}</p>
               <p className="my-2 select-text whitespace-pre-wrap rounded bg-[#fffaf0] p-2">{body}</p>
               {error && <p role="alert" className="text-[var(--berry)]">{error}</p>}
               {auth.signedIn && (
-                <MenuAction disabled={!valid || sending} onClick={() => void post()}>
+                <MenuAction disabled={!valid || mentionsFile || sending} onClick={() => void post()}>
                   {sending ? "Posting…" : choice === "approve" ? "Post approval" : "Post objection"}
                 </MenuAction>
               )}

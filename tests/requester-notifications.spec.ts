@@ -694,6 +694,10 @@ for (const choice of ["Approve", "Object"]) {
       }
     }
     await expect(post).toBeDisabled();
+    await note.fill("Restore the spike in src/core/volleyball.ts");
+    await expect(dialog.getByRole("alert")).toContainText("file paths or filenames");
+    await expect(post).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Copy reply" })).toBeEnabled();
     const message = choice === "Approve" ? "The spike works." : "Restore the spike.";
     await note.fill(message);
     expect(posts).toHaveLength(0);
