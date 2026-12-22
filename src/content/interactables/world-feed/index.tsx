@@ -59,6 +59,14 @@ const Forms = createContext<{
 function CommentForms({ children }: { children: React.ReactNode }) {
   const [forms, setForms] = useState<Record<string, CommentForm>>({});
   const [posted, setPosted] = useState<Record<number, FeedComment[]>>({});
+  const acknowledge = useCallback((number: number, comments: FeedComment[]) => {
+    const ids = new Set(comments.map(comment => comment.id));
+    setPosted(current => {
+      const previews = current[number] ?? [];
+      const remaining = previews.filter(comment => !ids.has(comment.id));
+      return remaining.length === previews.length ? current : { ...current, [number]: remaining };
+    });
+  }, []);
   function addComment(number: number, comment: FeedComment) {
     setPosted(current => ({ ...current, [number]: [comment, ...(current[number] ?? [])] }));
   }
@@ -67,7 +75,7 @@ function CommentForms({ children }: { children: React.ReactNode }) {
   }
   return (
     <Forms.Provider value={{ forms, update, addComment }}>
-      <PostedComments.Provider value={posted}>{children}</PostedComments.Provider>
+      <PostedComments.Provider value={{ posted, acknowledge }}>{children}</PostedComments.Provider>
     </Forms.Provider>
   );
 }

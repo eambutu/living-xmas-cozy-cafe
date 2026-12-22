@@ -1,11 +1,15 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { readFeedComments, type FeedComment } from "@sdk";
 
-export const PostedComments = createContext<Record<number, FeedComment[]>>({});
+export const PostedComments = createContext<{
+  posted: Record<number, FeedComment[]>;
+  acknowledge: (number: number, comments: FeedComment[]) => void;
+}>({ posted: {}, acknowledge: () => {} });
 export const ShowThread = createContext<(number: number) => void>(() => {});
 
 function Thread({ number }: { number: number }) {
-  const posted = useContext(PostedComments)[number] ?? [];
+  const { posted, acknowledge } = useContext(PostedComments);
+  const previews = posted[number];
   const [comments, setComments] = useState<FeedComment[]>([]);
   const [page, setPage] = useState(1);
   const [hidden, setHidden] = useState(false);
@@ -24,9 +28,13 @@ function Thread({ number }: { number: number }) {
     return () => controller.abort();
   }, [number, page]);
 
-  // A confirmed post may already be in a response that was in flight.
+  // Once GitHub has served a reply, don't resurrect its preview after edits or deletion.
+  useEffect(() => {
+    if (previews?.length && comments.length) acknowledge(number, comments);
+  }, [acknowledge, comments, number, previews]);
+
   const synced = new Map(comments.map(comment => [comment.id, comment]));
-  const visible = [...posted.filter(comment => !synced.has(comment.id)), ...synced.values()];
+  const visible = [...(previews ?? []).filter(comment => !synced.has(comment.id)), ...synced.values()];
   return (
     <div aria-live="polite">
       {visible.length > 0 && (
