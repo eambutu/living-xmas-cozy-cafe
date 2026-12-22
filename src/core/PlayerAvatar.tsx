@@ -71,7 +71,7 @@ interface PlayerAvatarProps {
 }
 
 export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark }: PlayerAvatarProps) {
-  const { firstPerson } = useMovement();
+  const { firstPerson, localCourt } = useMovement();
   const hidden = isSelf && firstPerson;
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
@@ -158,7 +158,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   const puffs = useRef<THREE.Group>(null);
   const jumpedAt = useRef(-Infinity);
-  const court = useMemo(() => roomSlug === "beach" ? new CourtPose() : undefined, [roomSlug]);
+  const court = useMemo(() => localCourt && (isSelf ? localCourt : new CourtPose()), [isSelf, localCourt]);
   useEffect(() => {
     if (!court) return;
     const stopHit = subscribeNamespaceEvent("beach", "bump", (payload, { senderId }) => {
@@ -258,7 +258,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
         if (hidden) camera.position.y += hop;
       }
       const playing = onCourt && !transitioning && !prop && (hidden || !poseSource.heldItem) && lighterSpark === undefined;
-      court.update(time, playing);
+      court.update(time, playing, hidden);
       // Keep the same stride radius between hits without shortening unrelated emotes.
       motion.court = playing && (court.weight || !motion.emote.pose.weight) ? court : undefined;
     }
