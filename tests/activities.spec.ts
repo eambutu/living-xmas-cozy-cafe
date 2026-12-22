@@ -675,8 +675,9 @@ test.describe("landscape chat with player actions", () => {
     await chat.tap();
     await page.getByRole("button", { name: "Expand chat" }).tap();
     await expect(page.getByRole("log", { name: "Nearby spatial chat" })).toBeInViewport({ ratio: 1 });
-    await page.getByRole("button", { name: /Sip Hot Cocoa/ }).tap({ trial: true });
-    await page.getByRole("button", { name: "Collapse chat" }).tap();
+    const sip = page.getByRole("button", { name: /Sip Hot Cocoa/ });
+    await sip.click();
+    await expect(sip).toHaveAccessibleName(/2 sips left/);
   });
 
   test("expanded history leaves both seated actions tappable", async ({ page }) => {

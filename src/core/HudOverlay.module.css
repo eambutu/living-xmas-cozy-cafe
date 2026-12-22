@@ -8,11 +8,16 @@
 
 /* Let the action row take its actual height in short landscape windows. */
 @media (width < 40rem) and (height < 22rem) {
-  aside:has(~ .controls [data-chat-active]) {
+  :has(> .controls [data-chat-active]) > aside {
     display: none;
   }
 
-  :global(body:not(:has([data-court-dock]))) .controls:has([data-chat-active]) {
+  /* The center overlay and controls share one column, never an implicit second one. */
+  :has(> .controls) > * {
+    grid-column: 1;
+  }
+
+  :global(body:not(:has([data-court-dock]))) .controls {
     grid-row: 2 / -1;
     min-height: 0;
     grid-template-rows: minmax(0, 1fr) auto auto;
@@ -23,18 +28,19 @@
 
     & [data-player-actions] {
       grid-row: 2;
+      align-self: end;
     }
 
-    & .chat {
+    & .chat[data-chat-active] {
       display: contents;
     }
 
-    & .chat > form {
+    & .chat[data-chat-active] > form {
       grid-column: 1 / -1;
       grid-row: 3;
     }
 
-    & .chat > div {
+    & .chat[data-chat-active] > div {
       position: relative;
       inset: auto;
       grid-column: 2;
