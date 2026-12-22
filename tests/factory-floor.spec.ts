@@ -288,13 +288,48 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
   expect((await advance(900)).loader).toBeGreaterThan(-0.94);
   version = "new-build";
   await advance(30_000);
-  await expect.poll(async () => (await advance(100)).thrust).toBe(true);
+  await expect.poll(async () => (await advance(400)).thrust, { timeout: 15_000 }).toBe(true);
   const ascending = await advance(1800);
   expect(ascending.y).toBeGreaterThan(2);
   expect(ascending).toMatchObject({ loading: false, loaded: true });
   expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false });
   await advance(30_000);
   expect((await advance(1000)).thrust).toBe(false);
+});
+
+test("a deployment during a transfer waits for the parcel to reach the hatch", async ({ page }) => {
+  test.setTimeout(90_000);
+  let deploy!: () => void;
+  const release = new Promise<void>(resolve => { deploy = resolve; });
+  let version = "initial";
+  await page.route("**/api/version", async route => {
+    if (version === "shipping") await release;
+    await route.fulfill({ json: { version, commitMessage: version } });
+  });
+  await page.clock.install();
+  const feed = factoryFeed();
+  feed.pulls.pop();
+  await visitFactory(page, feed, [34, 0, 1.1]);
+  await pauseBeforeWalking(page);
+  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
+  version = "shipping";
+  await page.clock.fastForward(60_000);
+  await expect.poll(async () => {
+    await page.clock.fastForward(100);
+    return page.evaluate(() => !!window.cafeScene.getObjectByName("incoming:review"));
+  }).toBe(true);
+  deploy();
+  await expect(page.getByRole("status").getByTitle("shipping")).toBeVisible();
+  const advance = async (ms: number) => {
+    await page.clock.fastForward(ms);
+    return page.evaluate(() => {
+      const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
+      return { thrust: ship.getObjectByName("exhaust")!.visible, cargo: ship.getObjectByName("cargo")!.visible };
+    });
+  };
+  expect(await advance(1200)).toEqual({ thrust: false, cargo: false });
+  expect(await advance(2300)).toEqual({ thrust: false, cargo: false });
+  await expect.poll(() => advance(400), { timeout: 15_000 }).toEqual({ thrust: true, cargo: true });
 });
 
 test("a new deployment still shows the notice without launching under reduced motion", async ({ page }) => {

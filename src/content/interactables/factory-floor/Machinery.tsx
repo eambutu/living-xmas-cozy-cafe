@@ -105,7 +105,11 @@ function Launch({ reduced, loader, work }: MachineCycle) {
   const jet = useRef<Group>(null!);
   useFrame(({ clock }) => {
     const now = clock.elapsedTime;
-    if (seen.current !== revision) {
+    // Dock mounts the parcel at dispatch, before it reaches the hatch.
+    const load = Math.min(1, Math.max(0, (work.current % 4.5 - 0.4) / 1.4));
+    const loaded = !!loader.current && (reduced || load === 1);
+    const launch = seen.current !== revision && (!loader.current || loaded);
+    if (launch) {
       seen.current = revision;
       start.current = now;
     }
@@ -118,10 +122,8 @@ function Launch({ reduced, loader, work }: MachineCycle) {
     ship.current.visible = ship.current.scale.x > 0;
     jet.current.visible = flying;
     jet.current.scale.y = 0.33 + ascent + Math.sin(now * 12) * 0.07;
-    // Dock positions the incoming parcel first. Hand it off at the hatch
-    // and keep the conveyor clear until the next ship is on the pad.
-    const load = Math.min(1, Math.max(0, (work.current % 4.5 - 0.4) / 1.4));
-    cargo.current.visible = !!loader.current && (reduced || flying || load === 1);
+    // A new ticket on the pad cannot change the cargo already in flight.
+    if (launch || !flying) cargo.current.visible = loaded;
     if (loader.current) {
       const parcel = loader.current;
       parcel.position.set(-0.94 + load * 1.98, 0.12 + load * 0.76, load * 0.62);
