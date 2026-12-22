@@ -2,11 +2,11 @@
 
 import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
 import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { activities, type Activity } from "../../party/protocol";
+import { activities, TRICK_MS, type Activity, type SkateTrick } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
 import { canSkateTrick } from "./stride";
-import { skateTricks, TRICK_MS, type SkateTrick } from "./avatars/emotes";
+import { skateTricks } from "./avatars/emotes";
 import { propActionKeys } from "./interactions";
 import { useRoomTransport } from "./transport/RoomTransportContext";
 import { useActivities } from "./features/activities/ActivitiesProvider";
@@ -278,6 +278,7 @@ function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | 
   );
 }
 
+// Leave room for network jitter between server-side cooldowns.
 const TRICK_COOLDOWN_MS = TRICK_MS + 150;
 
 function SkateActions() {

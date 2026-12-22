@@ -1,4 +1,4 @@
-import type { EmoteId } from "../../../party/protocol";
+import { TRICK_MS, type EmoteId, type SkateTrick } from "../../../party/protocol/emotes";
 
 type Expression = "wink" | "sparkle" | "smile" | "sleepy" | "heart" | "squint";
 
@@ -27,9 +27,7 @@ export const skateTricks = [
   { id: "spin", label: "Spin", key: "Z" },
   { id: "jump", label: "Jump", key: "X" },
   { id: "axel", label: "Axel", key: "G" },
-] as const;
-export type SkateTrick = typeof skateTricks[number]["id"];
-export const TRICK_MS = 1500;
+] as const satisfies readonly { id: SkateTrick; label: string; key: string }[];
 
 function ease(t: number) {
   const x = Math.max(0, Math.min(1, t));
