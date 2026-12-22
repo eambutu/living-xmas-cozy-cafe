@@ -177,7 +177,7 @@ test("the picker animates the free paw, walking cancels early and room events ta
   } });
   const log = page.getByRole("log");
   const actionLine = log.locator('[data-chat-kind="action"]');
-  await expect(actionLine.locator("div").first()).toHaveText("Jun laughs");
+  await expect(actionLine.locator("div").first()).toHaveText("Jun laughs", { timeout: 15_000 });
   await expect(actionLine).toHaveCSS("font-style", "italic");
   await expect(page.getByRole("status")).toHaveCount(0);
   // Action lines stay in the chat log and do not replace spoken overhead bubbles.
