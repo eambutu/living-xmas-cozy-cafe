@@ -51,6 +51,7 @@ export {
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
+  cleanIdeaTitle,
   useFactoryNotifications,
   type FactoryNotification,
   type FactoryNotificationKind,

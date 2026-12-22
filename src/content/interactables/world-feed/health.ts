@@ -100,6 +100,8 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
     ...condition(health, open, passed, checked, recentCi),
     reportAge, rate, rateDetail, hasMergeData, hasMergeTimes, buckets, peak: Math.max(1, ...buckets),
     queue: minutes(health?.queueMinutes), queueDetail,
+    merge: minutes(health?.mergeMinutes),
+    mergeDetail: health?.mergeMinutes != null ? rateDetail : health ? "No merge samples" : "Report unavailable",
     red: minutes(health?.redMinutes), redDetail,
     passed, checked, ci, ciDetail, open: open.length,
     pipelineTitle, pipeline, busiest: Math.max(1, ...pipeline.map(lane => lane.count)),

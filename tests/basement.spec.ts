@@ -8,6 +8,7 @@ import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -338,14 +339,18 @@ test("factory pulse accepts bot metrics up to 24h old and drops free text", () =
   const freshAt = new Date(now - 5 * 60_000).toISOString();
   const threeHoursAgo = new Date(now - 3 * 60 * 60_000).toISOString();
   const expiredAt = new Date(now - 25 * 60 * 60_000).toISOString();
-  const row = (p50: unknown, generatedAt = freshAt) => ({
+  const row = (p50: unknown, generatedAt = freshAt, mergeMinutes?: unknown) => ({
     title: "Factory health", state: "open", user: { login: "github-actions[bot]" },
     body: ["<!-- factory-health:start -->", "```json", JSON.stringify({
       generatedAt, main: { redMinutes: 0 }, alerts: ["untrusted"],
-      windows: { "2h": { queueMinutes: { p50 }, mergesPerHour: 3 } },
+      windows: { "2h": { queueMinutes: { p50 }, mergesPerHour: 3, mergeMinutes } },
     }), "```", "<!-- factory-health:end -->"].join("\n"),
   });
   expect(parseHealth(row(2), now)).toEqual({ queueMinutes: 2, mergesPerHour: 3, redMinutes: 0, generatedAt: freshAt });
+  expect(parseHealth(row(2, freshAt, 12.5), now)?.mergeMinutes).toBe(12.5);
+  for (const invalid of [null, -1, "12.5"]) {
+    expect(parseHealth(row(2, freshAt, invalid), now)).not.toHaveProperty("mergeMinutes");
+  }
   expect(parseHealth(row(0.12, threeHoursAgo), now)).toEqual({
     queueMinutes: 0.12, mergesPerHour: 3, redMinutes: 0, generatedAt: threeHoursAgo,
   });
@@ -420,8 +425,15 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
         }
         return Response.json(Array.from({ length: 30 }, (_, i) => ({
           number: 500 + i, state: "open", title: `Task ${i}`, updated_at: nowIso,
-          labels: ["roadmap", "area:factory"], user: { login: "Cedar" },
+          labels: i ? ["roadmap", "area:factory"] : ["intake", "status:triage"], user: { login: "Cedar" },
+          comments: i ? 0 : 2,
         })));
+      }
+      if (url.pathname.endsWith("/issues/500/comments")) {
+        return Response.json([
+          { user: { login: "guest" }, updated_at: nowIso, body: "Untrusted update" },
+          { user: { login: "eambutu" }, author_association: "OWNER", updated_at: nowIso, body: "Waiting on an owner decision." },
+        ]);
       }
       if (url.pathname.endsWith("/pulls")) {
         return Response.json([{
@@ -452,6 +464,9 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.health).toEqual({ queueMinutes: 0.25, mergesPerHour: 6.5, redMinutes: 0, generatedAt: nowIso });
     expect(feed.recentCi).toEqual({ passed: 1, completed: 2 });
     expect(feed.pulls[0].checks).toBe("running");
+    expect(feed.issues[0].triageNote?.snippet).toBe("Waiting on an owner decision.");
+    expect(feed.issues[0].attentionQuestion).toBeUndefined();
+    expect(triageSummary(feed).Held.map(issue => issue.number)).toEqual([500]);
   } finally {
     feedCache.until = 0;
     clearInstallationTokenCache();
@@ -587,6 +602,119 @@ test("E takes the basement hatch to the upstairs mat and back", async ({ page })
     await page.waitForFunction(slug => !!window.cafeScene.getObjectByName("players:" + slug), slug);
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
   }
+});
+
+test("Factory triage counts visitor decisions and orders declines by closure, not edits", () => {
+  const idea = {
+    title: "Winter lights", labels: ["intake"], state: "open", updated_at: "2026-12-20T13:00:00Z",
+  };
+  const declined = [1, 4, 2, 3].map(number => ({
+    ...parseIssue({ ...idea, number, labels: ["roadmap", "intake"], state: "closed", closed_at: "2026-12-20T0" + number + ":00:00Z" })[0],
+    status: "Declined" as const,
+  }));
+  const issues = [
+    ...declined,
+    ...parseIssue({ ...idea, number: 5 }),
+    ...parseIssue({ ...idea, number: 6, labels: ["intake", "roadmap", "status:ready"] }),
+    ...parseIssue({ ...idea, number: 7, labels: ["intake", "roadmap"], state: "closed", state_reason: "completed" }),
+    ...parseIssue({ ...idea, number: 8, labels: ["area:factory"] }),
+    ...parseIssue({ ...idea, number: 9, labels: ["intake", "status:in-progress", "status:triage", "status:blocked"] }),
+  ];
+  const feed = { ...sampleFeed, sampleIssues: false, issues };
+  const groups = triageSummary(feed);
+  expect(groups.Pending.map(item => item.number)).toEqual([5]);
+  expect(groups.Accepted.map(item => item.number)).toEqual([6, 7]);
+  expect(groups.Held.map(item => item.number)).toEqual([9]);
+  expect(groups.Declined.map(item => item.number)).toEqual([4, 3, 2, 1]);
+  expect(triageSummary({ ...feed, issues: [] }).Declined).toEqual([]);
+  expect(triageSummary({ ...feed, sampleIssues: true })).toEqual({ Held: [], Pending: [], Accepted: [], Declined: [] });
+});
+
+test("Factory attention separates dependencies, input requests, triage, and work queued for a builder", () => {
+  const task = { ...sampleFeed.issues[1], dependsOn: [], labels: ["roadmap", "status:ready"] };
+  const feed: WorldFeed = {
+    sampleIssues: false, samplePulls: false,
+    issues: [
+      { ...task, number: 10, dependsOn: [11, 12, 13, 99] },
+      { ...task, number: 11, status: "In Progress" },
+      { ...task, number: 12, status: "Shipped", state: "closed" },
+      { ...task, number: 13, status: "Declined", state: "closed" },
+      { ...task, number: 14, status: "intake", labels: ["status:triage"] },
+      { ...task, number: 15, labels: ["question"] },
+      { ...task, number: 16 },
+      { ...task, number: 17 },
+      { ...task, number: 18 },
+    ],
+    pulls: [
+      { ...sampleFeed.pulls[0], state: "open", merged: false, linkedIssues: [17], checks: "passed" },
+      { ...sampleFeed.pulls[1], state: "open", merged: false, linkedIssues: [18], checks: "failed" },
+    ],
+  };
+  expect(attentionItems(feed).map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
+    [10, ["Waiting for #11", "Dependency #13 was declined", "Verify #99 (outside this feed)"]],
+    [14, ["Awaiting triage"]],
+    [15, ["Needs input"]],
+    [16, ["Queued for a builder · no open PR in this feed"]],
+    [18, ["Fix checks on PR #42"]],
+  ]);
+  expect(attentionItems({ ...feed, sampleIssues: true })).toEqual([]);
+});
+
+test.describe("Factory health dashboard on a narrow phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 660 } });
+
+  test("switches from metrics to product triage notes and attention reasons", async ({ page }) => {
+    const url = repoUrl + "/issues/40";
+    const feed: WorldFeed = {
+      sampleIssues: false, samplePulls: false, pulls: [],
+      health: { queueMinutes: 0.5, mergeMinutes: 12.5, mergesPerHour: 4, redMinutes: 0 },
+      issues: [{
+        ...sampleFeed.issues[0], number: 40, url, title: "Visitor idea (general) — Paper lanterns",
+        labels: ["intake", "duplicate"], state: "closed", status: "Declined",
+        triageNote: { author: "Tavern Factory", snippet: "Already planned for the garden.", url },
+      }, {
+        ...sampleFeed.issues[1], number: 41, url: repoUrl + "/issues/41", title: "Plant a rose garden",
+        labels: ["intake", "status:triage"], status: "intake", dependsOn: [],
+        triageNote: { author: "Tavern Factory", snippet: "Waiting for an owner decision on location.", url: repoUrl + "/issues/41" },
+      }, {
+        ...sampleFeed.issues[1], number: 43, url: repoUrl + "/issues/43", title: "Snowy path",
+        labels: ["intake", "roadmap", "status:ready"], dependsOn: [],
+        triageNote: { author: "Tavern Factory", snippet: "Fits the snowy garden theme.", url: repoUrl + "/issues/43" },
+      }, {
+        ...sampleFeed.issues[1], number: 44, url: repoUrl + "/issues/44", title: "An extra bench",
+        labels: ["status:triage"], status: "intake", dependsOn: [],
+      }],
+    };
+    await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+    await page.goto("/?open=world-feed");
+    const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+    await sheet.getByRole("button", { name: "Health", exact: true }).tap();
+    const metrics = sheet.getByRole("region", { name: "Factory health" });
+    await expect(metrics).toContainText(/Merges \/ hr\s*4\.0/);
+    await expect(metrics).toContainText(/Median queue\s*0\.5m/);
+    await expect(metrics).toContainText(/Median PR to merge\s*12\.5m/);
+    await metrics.getByRole("button", { name: "Triage" }).tap();
+    for (const name of ["Held", "Declined", "Accepted", "Pending"]) {
+      await expect(metrics.getByRole("heading", { name: name + " · 1" })).toBeVisible();
+    }
+    await expect(metrics.getByRole("link", { name: /Snowy path/ })).toContainText("Fits the snowy garden theme.");
+    const idea = metrics.getByRole("link", { name: /Paper lanterns/ });
+    await expect(idea).toHaveAttribute("href", url);
+    await expect(idea).toContainText("Tavern Factory: Already planned for the garden.");
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: "smoke-screenshots/factory-triage-phone.png" });
+    await page.setViewportSize({ width: 1280, height: 880 });
+    await page.screenshot({ path: "smoke-screenshots/factory-triage.png" });
+    await sheet.getByRole("button", { name: "Attention" }).tap();
+    const held = sheet.getByRole("link", { name: /Plant a rose garden/ });
+    await expect(held).toContainText("Triage on hold");
+    await expect(held).toContainText("Waiting for an owner decision on location.");
+    await expect(idea).toBeHidden();
+    await expect(metrics.getByRole("link", { name: /Snowy path/ })).toContainText("Queued for a builder");
+    await page.screenshot({ path: "smoke-screenshots/factory-attention.png" });
+    await metrics.getByRole("button", { name: "Metrics" }).tap();
+    await expect(metrics).toContainText(/Median PR to merge\s*12\.5m/);
+  });
 });
 
 test("wall, holo inspection, console Easter eggs and a pod respond to clicks", async ({ page }) => {

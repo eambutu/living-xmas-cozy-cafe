@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNote, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -118,9 +118,9 @@ async function roadmap(token: string | null) {
       if (item.state !== "open" || !commentCounts.has(item.number)) continue;
       if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
       else if (isTriage(item)) proposals.push(item);
-      else if (item.requester || item.status === "intake") requesterOpen.push(item);
+      else if (item.requester || item.status === "intake" || item.labels.includes("intake")) requesterOpen.push(item);
     }
-    const candidates = [...labeled, ...requesterOpen, ...proposals].slice(0, 8);
+    const candidates = [...labeled, ...proposals, ...requesterOpen].slice(0, 8);
     await Promise.all(candidates.map(async item => {
       const count = commentCounts.get(item.number) ?? 1;
       const lastPage = Math.max(1, Math.ceil(count / 30));
@@ -129,6 +129,8 @@ async function roadmap(token: string | null) {
       const hasLabel = item.labels.some(label => needsAttentionLabel.test(label));
       const question = parseTrustedQuestion(comments, !hasLabel);
       if (question) item.attentionQuestion = question;
+      // A public hold or acceptance note need not be a question.
+      else item.triageNote = parseTriageNote(comments, item.url);
     }));
   }
   return { health, issues: [...items.values()] };
