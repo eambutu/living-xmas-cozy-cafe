@@ -107,6 +107,7 @@ test("F toggles first person once per press, hides only self and leaves chat alo
   await expect(chat).toHaveValue("f");
   await chat.press("Escape");
   await page.keyboard.press("Control+f");
+  await page.keyboard.press("Shift+F");
   expect(await view()).toEqual(initial);
 
   await page.keyboard.down("f");

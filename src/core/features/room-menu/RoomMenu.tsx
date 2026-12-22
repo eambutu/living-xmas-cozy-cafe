@@ -51,7 +51,7 @@ export function RoomMenu() {
   useEffect(() => {
     function toggleView(event: KeyboardEvent) {
       if (event.key.toLowerCase() !== "f" || event.repeat || event.defaultPrevented || event.isComposing ||
-        event.altKey || event.metaKey || event.ctrlKey || overlayOpen || hudMenuOpen()) return;
+        event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || overlayOpen || hudMenuOpen()) return;
       if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=log]")) return;
       event.preventDefault();
       toggleFirstPerson();
