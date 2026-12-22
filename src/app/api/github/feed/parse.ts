@@ -308,7 +308,7 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
   return {
     ...item, title, merged,
     ...(mergedAt ? { mergedAt } : {}),
-    ...(kind === "issues" && state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
+    ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
       ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
     author,
     url: repoUrl + "/" + kind + "/" + item.number,
