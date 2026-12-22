@@ -24,9 +24,9 @@ const PATH_SPEC_RULES = [
   { pattern: /^party\/volleyball\.ts$|^src\/content\/rooms\/beach\/|^src\/sdk\/beachCourt\.ts$/, specs: ["volleyball.spec.ts", "beach-volleyball.spec.ts", "floor.spec.ts"] },
   { pattern: /^party\/handlers\/voice\.ts$|^src\/core\/(?:voice\/|VoiceControl\.tsx$)/, specs: ["voice.spec.ts"] },
   { pattern: /^party\/handlers\/snowballs\.ts$|^src\/core\/Snowball/, specs: ["snowballs.spec.ts"] },
-  { pattern: /^party\/weather\.ts$|^src\/sdk\/RoomWeather\.tsx$/, specs: ["weather.spec.ts", "room-state.spec.ts"] },
+  { pattern: /^party\/weather\.ts$|^src\/sdk\/RoomWeather\.tsx$|^src\/core\/features\/chat\/(?:localWeather|useWeatherCommand)\.ts$/, specs: ["weather.spec.ts", "room-state.spec.ts"] },
   { pattern: /^scripts\/summarize-playwright-results\.mjs$/, specs: ["playwright-summary.spec.ts"] },
-  { pattern: /^party\/water-cooler\.ts$|^src\/content\/interactables\/water-cooler\//, specs: ["water-cooler.spec.ts"] },
+  { pattern: /^party\/water-cooler\.ts$|^src\/content\/interactables\/water-cooler\//, specs: ["water-cooler.spec.ts", "room-state.spec.ts"] },
   { pattern: /^party\/snowman\.ts$/, specs: ["snowman.spec.ts"] },
   { pattern: /^party\/cafe-cat\.ts$|^src\/core\/useCafeCat\.ts$/, specs: ["cafe-cat.spec.ts"] },
   { pattern: /^party\/(?:handlers\/)?stickers\.ts$|^src\/core\/Sticker/, specs: ["stickers.spec.ts"] },
@@ -58,7 +58,7 @@ export function isNonRuntimeOnly(changedFiles) {
   return files.every((file) => NON_RUNTIME_RE.test(file) && !RUNTIME_IMPACTING_SCRIPTS.has(file));
 }
 
-export function selectSmokeSpecs({ changedFiles, availableSpecs, maxSpecs = 6 }) {
+export function selectSmokeSpecs({ changedFiles, availableSpecs, maxSpecs = 8 }) {
   const files = changedFiles.map(normalizePath).filter(Boolean);
   const available = new Set(availableSpecs.map((s) => normalizePath(s).replace(/^tests\//, "")));
 
