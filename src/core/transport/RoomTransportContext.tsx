@@ -604,7 +604,6 @@ function RoomTransportSession({
           }
           break;
         case "ns_event": {
-          syncServerTime(msg.timestamp);
           // Avatar cues play immediately. A late echo could restart a finished gesture.
           if (msg.senderId === selfIdRef.current && immediateAvatarCue(msg.namespace, msg.event)) {
             break;
