@@ -2,8 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Color, Group, InstancedMesh, Matrix4, Path, Sprite, Vector2 } from "three";
 import { confirmIntake, falloff, paint, Scenery, usePainting, useRoomEvent, type Model, type Vec3 } from "@sdk";
-import { intakeTrace } from "../../rooms/basement/Deck";
-import { ideaDrop } from "../../rooms/basement/Pods";
+import { ideaDrop, intakeTrace } from "../../rooms/basement/Deck";
 
 export const position: Vec3 = [ideaDrop.x, 0, ideaDrop.z];
 const path = new Path(intakeTrace.map(([u, v]) => new Vector2(-u - ideaDrop.x, v - ideaDrop.z)));
@@ -12,7 +11,6 @@ function postbox(m: Model) {
   m.shadow(0, 0, 1.8, 1.8);
   m.add("drum", "#142741", [0, 0.09, 0], [0.58, 0.18, 0.58]);
   m.add("drum", "#ac6838", [0, 0.2, 0], [0.51, 0.1, 0.51]);
-  // Keep the sign visible and clickable over the cloud pod's headrest.
   m.add("drum", "#165061", [0, 0.86, 0], [0.41, 1.3, 0.41]);
   m.add("cushion", "#b66931", [0, 1.81, 0], [1.14, 0.75, 0.8]);
   m.add("cushion", "#183c4b", [0, 1.83, 0.11], [1.04, 0.6, 0.66]);

@@ -7,9 +7,8 @@ import {
   LOOK_INTERVAL_MS,
   guestName,
   headLook,
-  type HeadLook,
 } from "../protocol/common";
-import { FRESHEN_COOLDOWN_MS, wispStartAt, type PlayerState } from "../protocol/presence";
+import { FRESHEN_COOLDOWN_MS, wispStartAt, type NametagStatus, type PlayerState } from "../protocol/presence";
 import type { Order } from "../protocol/servings";
 import {
   COUNTER_CLOSED_CODE,
@@ -23,6 +22,11 @@ import type { MovementHandler } from "./movement";
 import type { ServingsHandler } from "./servings";
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const NAMETAG_INTERVAL_MS = 500;
+
+function isNametagStatus(value: unknown): value is NametagStatus {
+  return value === "typing_idea" || value === "viewing_factory" || value === "typing_chat";
+}
 
 function sanitizeName(name: unknown): string {
   return guestName(name) || "Guest";
@@ -67,20 +71,40 @@ export function createPresenceHandler(deps: {
   movement: MovementHandler;
 }): RoomFeatureHandler {
   const { servings, movement } = deps;
-  const pendingLooks = new Map<string, { timer: ReturnType<typeof setTimeout>; pose: HeadLook }>();
+  const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; apply: () => void }>();
 
-  function clearPendingLook(id: string) {
-    const pending = pendingLooks.get(id);
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    pendingLooks.delete(id);
+  // Keep rapid changes out of movement and welcome snapshots until the interval elapses.
+  function coalesce(key: string, interval: number, apply: () => void) {
+    const queued = pending.get(key);
+    if (queued) {
+      queued.apply = apply;
+      return;
+    }
+    const timer = setTimeout(() => {
+      const latest = pending.get(key);
+      pending.delete(key);
+      latest?.apply();
+    }, interval);
+    pending.set(key, { timer, apply });
+  }
+
+  function cancel(key: string) {
+    const queued = pending.get(key);
+    if (!queued) return;
+    clearTimeout(queued.timer);
+    pending.delete(key);
+  }
+
+  function clearPendingPresence(id: string) {
+    cancel("look:" + id);
+    cancel("nametag:" + id);
   }
 
   return {
     name: "presence",
-    types: ["ping", "join", "away", "look", "update_profile", "freshen_up"],
+    types: ["ping", "join", "away", "nametag_status", "look", "update_profile", "freshen_up"],
     onClose(ctx, connId) {
-      clearPendingLook(connId);
+      clearPendingPresence(connId);
       ctx.clearCooldown("away:" + connId);
       ctx.clearCooldown("join:" + connId);
       ctx.clearCooldown("freshen:" + connId);
@@ -128,8 +152,9 @@ export function createPresenceHandler(deps: {
             snowballsOff: msg.snowballsOff === true || undefined,
             // Only a fresh connection can seed presence from its join snapshot.
             away: previous?.away ?? (msg.away === true),
+            nametagStatus: isNametagStatus(msg.nametagStatus) ? msg.nametagStatus : null,
           };
-          clearPendingLook(sender.id);
+          clearPendingPresence(sender.id);
           // player_joined carries the full snapshot.
           ctx.clearPendingRelay(sender.id, false);
           ctx.players.set(sender.id, player);
@@ -158,33 +183,40 @@ export function createPresenceHandler(deps: {
           return;
         }
 
+        case "nametag_status": {
+          const player = ctx.players.get(sender.id);
+          const { status } = msg;
+          if (!player || (status !== null && !isNametagStatus(status))) return;
+          const key = "nametag:" + sender.id;
+          if (!pending.has(key) && player.nametagStatus === status) return;
+          const apply = () => {
+            if (ctx.players.get(sender.id) !== player || player.nametagStatus === status) return;
+            player.nametagStatus = status;
+            ctx.relayPlayer(sender.id, false);
+          };
+          // Clear immediately, but keep an existing window open across reversals.
+          if (status === null) apply();
+          if (status !== null || pending.has(key)) coalesce(key, NAMETAG_INTERVAL_MS, apply);
+          return;
+        }
+
         case "look": {
           const player = ctx.players.get(sender.id);
           if (!player || !Number.isFinite(msg.headYaw) || !Number.isFinite(msg.headPitch)) return;
           const look = headLook(msg.headYaw, msg.headPitch);
-          // Keep pending poses out of player_updated and welcome snapshots
-          // until the relay interval elapses, even if the player moves.
-          const pending = pendingLooks.get(sender.id);
-          if (pending) {
-            pending.pose = look;
+          const key = "look:" + sender.id;
+          if (!pending.has(key) && look.headYaw === (player.headYaw ?? 0) && look.headPitch === (player.headPitch ?? 0)) {
             return;
           }
-          if (look.headYaw === (player.headYaw ?? 0) && look.headPitch === (player.headPitch ?? 0)) {
-            return;
-          }
-          const timer = setTimeout(() => {
-            const entry = pendingLooks.get(sender.id);
-            pendingLooks.delete(sender.id);
+          coalesce(key, LOOK_INTERVAL_MS, () => {
             const current = ctx.players.get(sender.id);
-            if (!current || !entry) return;
-            const { pose } = entry;
-            if (pose.headYaw === (current.headYaw ?? 0) && pose.headPitch === (current.headPitch ?? 0)) {
+            if (!current) return;
+            if (look.headYaw === (current.headYaw ?? 0) && look.headPitch === (current.headPitch ?? 0)) {
               return;
             }
-            Object.assign(current, pose);
-            ctx.broadcast({ type: "look", id: current.id, ...pose }, [current.id]);
-          }, LOOK_INTERVAL_MS);
-          pendingLooks.set(sender.id, { timer, pose: look });
+            Object.assign(current, look);
+            ctx.broadcast({ type: "look", id: current.id, ...look }, [current.id]);
+          });
           return;
         }
 

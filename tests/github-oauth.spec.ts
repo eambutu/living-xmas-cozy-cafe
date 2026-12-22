@@ -23,6 +23,8 @@ import { MAX_PER_IP_WINDOW } from "../src/app/api/github/intake/guard";
 import { POST as commentPost } from "../src/app/api/github/comment/route";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
+import { signOutOfGitHub } from "../src/sdk/githubAuth";
+import { submitIdea } from "../src/sdk/submitIdea";
 
 const TEST_SECRET = "test-session-secret-0123456789abcdef";
 const TEST_ENV = {
@@ -532,6 +534,13 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
 });
 
 test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in, sign-out, and PR comment composer when configured", async ({ page }) => {
+  test.setTimeout(90_000);
+  async function openOverlay(slug: "idea-intake" | "world-feed") {
+    await page.goto("/?open=" + slug);
+    const name = slug === "idea-intake" ? "Prompt a Change" : "Devin World Feed";
+    await expect(page.getByRole("dialog", { name })).toBeVisible({ timeout: 15_000 });
+  }
+
   const openPullFeed = {
     ...sampleFeed,
     source: "live" as const,
@@ -559,34 +568,33 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
   );
   await page.route("**/api/github/feed", route => route.fulfill({ json: openPullFeed }));
 
-  await page.goto("/?open=idea-intake");
-  await expect(page.getByRole("dialog", { name: "Prompt a Change" })).toBeVisible();
+  await openOverlay("idea-intake");
   await expect(page.getByTestId("idea-github-auth")).toHaveCount(0);
 
-  await page.goto("/?open=world-feed");
-  await expect(page.getByRole("dialog", { name: "Devin World Feed" })).toBeVisible();
+  await openOverlay("world-feed");
   await expect(page.getByTestId("world-feed-github-auth")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toHaveCount(0);
 
-  // 2. Configured & signed out: shows bot posting notice + Sign in with GitHub.
+  // 2. Configured & signed out: one optional sign-in action.
   await page.unroute("**/api/auth/github/session");
   await page.route("**/api/auth/github/session", route =>
     route.fulfill({ json: { configured: true, signedIn: false } }),
   );
 
-  await page.goto("/?open=idea-intake");
+  await openOverlay("idea-intake");
   const ideaAuth = page.getByTestId("idea-github-auth");
   await expect(ideaAuth).toBeVisible();
-  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(ideaAuth).toContainText("(optional)");
+  await expect(ideaAuth).not.toContainText(/Posting as|cozy-tavern-bot/);
   await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
 
-  await page.goto("/?open=world-feed");
+  await openOverlay("world-feed");
   const feedAuth = page.getByTestId("world-feed-github-auth");
   await expect(feedAuth).toBeVisible();
   await expect(feedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toBeVisible();
 
-  // 3. Configured & signed in: shows @handle, comment composer on open PR, and sign-out.
+  // 3. Signed in: no badges, comments still work, and only the cafe menu has sign-out.
   let postedComment: { number: number; body: string } | null = null;
   let loggedOut = false;
   await page.unroute("**/api/auth/github/session");
@@ -616,22 +624,26 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
     await route.fulfill({ json: { ok: true } });
   });
 
-  await page.goto("/?open=idea-intake");
-  await expect(page.getByTestId("idea-github-auth")).toContainText("Signed in as @maple-dev");
-  await expect(page.getByTestId("idea-github-auth").getByRole("button", { name: "Sign out" })).toBeVisible();
+  await openOverlay("idea-intake");
+  await expect(page.getByRole("dialog")).toContainText("public under your GitHub account");
+  await expect(ideaAuth).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Sign out/ })).toHaveCount(0);
 
-  await page.goto("/?open=world-feed");
-  const signedInFeedAuth = page.getByTestId("world-feed-github-auth");
-  await expect(signedInFeedAuth).toContainText("Signed in as @maple-dev");
+  await openOverlay("world-feed");
   await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(feedAuth).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Sign out/ })).toHaveCount(0);
   await page.getByLabel("Comment on #512").fill("This lantern glow looks super cozy!");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByRole("link", { name: /Comment posted/ })).toBeVisible();
   expect(postedComment).toEqual({ number: 512, body: "This lantern glow looks super cozy!" });
 
-  await signedInFeedAuth.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const signOut = page.getByRole("region", { name: "Cafe menu" }).getByRole("button", { name: "Sign out of GitHub" });
+  await signOut.click();
+  await expect(feedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
   expect(loggedOut).toBe(true);
-  await expect(signedInFeedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+  await expect(signOut).toHaveCount(0);
 });
 
 test("comment route screens promotional spam and rejects /merge commands", async () => {
@@ -717,7 +729,7 @@ test("comment route screens promotional spam and rejects /merge commands", async
   }
 });
 
-test("intake honors anonymous Use Guest mode and signals cleared expired sessions", async () => {
+test("intake honors anonymous submissions and signals cleared expired sessions", async () => {
   const saved = saveOAuthEnv();
   const originalFetch = globalThis.fetch;
   try {
@@ -799,7 +811,134 @@ test("intake honors anonymous Use Guest mode and signals cleared expired session
   }
 });
 
-test("UI preserves comment draft on 401, keeps signed-in on failed logout, and preserves Idea Drop draft", async ({ page }) => {
+test("sign-out waits for a pending screenshot and its signed-in idea request", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  const screenshotUrl = "https://cafe.test/screenshot.webp";
+  const prompt = "Add a lantern by the door";
+  let uploaded = "";
+  try {
+    globalThis.fetch = async (input, init) => {
+      calls.push(String(input));
+      if (input === "/api/github/intake/upload") return Response.json({ url: screenshotUrl });
+      if (input === "/api/github/intake") {
+        expect(JSON.parse(String(init?.body))).toEqual({ prompt, anonymous: false, screenshotUrl });
+        return Response.json({ mode: "prefill", fallbackUrl: repoUrl + "/issues/new" });
+      }
+      return Response.json({ ok: true });
+    };
+    const sending = submitIdea({ prompt, anonymous: false }, {
+      image: new Blob(), onUploaded: url => { uploaded = url; },
+    });
+    const logout = signOutOfGitHub();
+    await Promise.all([sending, logout]);
+    expect(uploaded).toBe(screenshotUrl);
+    expect(calls).toEqual(["/api/github/intake/upload", "/api/github/intake", "/api/auth/github/logout"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("signed-in contributors see regression alerts without a typed handle or bookmarked issue", async ({ page }) => {
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn: true, user: { login: "maple-dev" } },
+  }));
+  const updatedAt = "2026-12-21T11:00:00.000Z";
+  await page.route("**/api/github/feed", route => route.fulfill({
+    json: {
+      ...sampleFeed, samplePulls: false, sampleIssues: false, issues: [],
+      pulls: [{
+        number: 610, title: "Cozy lanterns", state: "open", merged: false,
+        author: "guest", updatedAt, url: repoUrl + "/pull/610", labels: ["needs-regression-check"],
+        regressionAlert: {
+          headSha: "abcdef1234567890", affectedPrs: [365], affectedIssues: [],
+          affectedContributors: ["maple-dev"], files: [], summary: "Check the lanterns.", updatedAt,
+        },
+      }],
+    },
+  }));
+  await page.goto("/");
+  await expect(page.getByTestId("factory-toast")).toHaveAttribute("data-notification-kind", "pr_regression", { timeout: 20_000 });
+});
+
+test("Idea Drop preserves the prompt through GitHub sign-in and returns to anonymous posting on sign-out", async ({ page }) => {
+  let signedIn = false;
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn, user: signedIn ? { login: "maple-dev" } : undefined },
+  }));
+  await page.route("**/api/auth/github/login?*", route => {
+    signedIn = true;
+    const returnTo = new URL(route.request().url()).searchParams.get("returnTo");
+    expect(returnTo).toBe("/?open=idea-intake");
+    return route.fulfill({ status: 302, headers: { Location: "/?open=idea-intake" } });
+  });
+  let finishLogout!: () => void;
+  const pendingLogout = new Promise<void>(resolve => { finishLogout = resolve; });
+  await page.route("**/api/auth/github/logout", async route => {
+    await pendingLogout;
+    signedIn = false;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/github/intake", route => route.fulfill({
+    json: { mode: "created", number: 777, issueUrl: `${repoUrl}/issues/777`, queued: true, author: "Guest" },
+  }));
+
+  await page.goto("/?open=idea-intake");
+  const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+  const prompt = "Add a glowing snow globe on the counter";
+  const idea = dialog.getByLabel("Your idea");
+  const signIn = dialog.getByRole("button", { name: "Sign in with GitHub" });
+  await idea.fill(prompt);
+  await signIn.click();
+  await expect(dialog).toContainText("public under your GitHub account");
+  await expect(dialog).not.toContainText("@maple-dev");
+  await expect(idea).toHaveValue(prompt);
+  await idea.fill("short");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog).toContainText("public under your GitHub account");
+  await idea.fill(prompt);
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  await page.getByRole("button", { name: "Sign out of GitHub" }).click();
+  const send = dialog.getByRole("button", { name: /^Send/ });
+  await expect(send).toBeDisabled();
+  finishLogout();
+  await expect(signIn).toBeVisible();
+  await menu.click();
+  await expect(idea).toHaveValue(prompt);
+  const request = page.waitForRequest("**/api/github/intake");
+  await send.click();
+  expect((await request).postDataJSON()).toEqual({ prompt, anonymous: true });
+});
+
+test("Idea Drop opened during cafe menu sign-out waits before sending", async ({ page }) => {
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn: true, user: { login: "maple-dev" } },
+  }));
+  let finishLogout!: () => void;
+  const pending = new Promise<void>(resolve => { finishLogout = resolve; });
+  await page.route("**/api/auth/github/logout", async route => {
+    await pending;
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  await page.getByRole("button", { name: "Sign out of GitHub" }).click();
+  await expect(page.getByRole("button", { name: "Signing out…" })).toBeDisabled();
+  await menu.click();
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("/idea Add a brass lantern to the bar");
+  await chat.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+  const send = dialog.getByRole("button", { name: /^Send/ });
+  await expect(send).toBeDisabled();
+  finishLogout();
+  await expect(dialog.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+  await expect(send).toBeEnabled();
+});
+
+test("UI preserves comment draft on 401, keeps signed-in on failed logout, and clears expired Idea Drop sessions", async ({ page }) => {
   await page.route("**/api/github/feed", route =>
     route.fulfill({
       json: {
@@ -847,12 +986,14 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and p
   );
 
   await page.goto("/?open=world-feed");
-  const feedAuth = page.getByTestId("world-feed-github-auth");
-  await expect(feedAuth).toContainText("Signed in as @maple-dev");
-
   // Failed logout must not falsely show signed-out state.
-  await feedAuth.getByRole("button", { name: "Sign out" }).click();
-  await expect(feedAuth).toContainText("Signed in as @maple-dev");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  const signOut = page.getByRole("button", { name: "Sign out of GitHub" });
+  await signOut.click();
+  await expect(page.getByRole("region", { name: "Cafe menu" }).getByRole("alert")).toContainText("Couldn’t sign out");
+  await expect(signOut).toBeEnabled();
+  await menu.click();
 
   // 401 during comment submit preserves the composer draft and shows the error + Sign in action.
   await page.getByRole("button", { name: "Comment", exact: true }).click();
@@ -863,7 +1004,7 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and p
   await expect(commentBox).toHaveValue("Keep this draft safe if my session expires!");
   await expect(page.getByRole("dialog", { name: "Devin World Feed" }).getByRole("alert")).toContainText("Your GitHub session expired");
 
-  // Idea Drop: Use Guest updates attribution label, sends anonymous: true, and syncs cleared session header.
+  // An expired session falls back to a guest post and clears the signed-in state.
   const intakeBodies: Array<Record<string, unknown>> = [];
   await page.route("**/api/github/intake", async route => {
     intakeBodies.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -883,15 +1024,13 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and p
 
   await page.goto("/?open=idea-intake");
   const ideaAuth = page.getByTestId("idea-github-auth");
-  await expect(ideaAuth).toContainText("Posting as @maple-dev");
-  await page.getByRole("checkbox", { name: "Use Guest" }).check();
-  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(page.getByRole("dialog")).toContainText("public under your GitHub account");
   await page.getByLabel("Your idea").fill("Add a glowing snow globe on the counter");
   await page.getByRole("button", { name: /^Send/ }).click();
   await expect(page.getByRole("status")).toContainText("Queued for AI triage");
-  expect(intakeBodies[0]?.anonymous).toBe(true);
+  expect(intakeBodies).toEqual([{ prompt: "Add a glowing snow globe on the counter", anonymous: false }]);
   await page.getByRole("button", { name: /Submit another/ }).click();
-  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(ideaAuth).not.toContainText("@maple-dev");
   await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
 });
 
