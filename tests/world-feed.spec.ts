@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { wallActivity } from "../src/content/interactables/world-feed/activity";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
@@ -92,6 +93,67 @@ test("Factory counts completed tasks once and keeps standalone merges and partia
     expect(result.lanes["Open PR"]).toEqual([]);
     expect(result.linkedPulls.get(10)).toEqual([merged, followUp]);
   }
+});
+
+function activityFeed(): WorldFeed {
+  const at = (minute: number) => "2026-12-20T18:" + minute + ":00Z";
+  const row = { state: "open", labels: ["area:rooms"], updated_at: at(59) };
+  const issues = [
+    { ...row, number: 42, title: "Hang lanterns on the snowy path", state: "closed", closed_at: at(48) },
+    { ...row, number: 43, title: "Add window seats to the reading nook" },
+    { ...row, number: 44, title: "Light the observatory at dusk", labels: ["area:rooms", "status:in-progress"] },
+    { ...row, number: 45, title: "Send a postcard to a friend", labels: ["area:social", "status:ready"] },
+    { ...row, number: 46, title: "An unrelated comment" },
+  ].flatMap(parseIssue);
+  issues[2].stageChanges = [{ stage: "Building", at: at(45) }, { stage: "Queued", at: at(33) }];
+  issues[3].stageChanges = [{ stage: "Queued", at: at(52) }, { stage: "Queued", at: at(55) }];
+  const [pull] = parsePull({ ...row, number: 47, title: "Add seats", body: "Closes #43", created_at: at(40) });
+  return { sampleIssues: false, samplePulls: false, issues, pulls: [
+    { ...pull, checks: "passed", checksStartedAt: at(42), checksCompletedAt: at(50) },
+  ] };
+}
+
+test("TV keeps four actual stage changes, not edits, duplicate labels or linked PR cards", () => {
+  const feed = activityFeed();
+  const events = () => wallActivity(feed).rows.map(row => [row.item.number, row.stage]);
+  expect(events()).toEqual([[45, "Queued"], [43, "Ready / In Review"], [42, "Shipped"], [44, "Building"]]);
+  feed.issues[4].updatedAt = "2026-12-21T00:00:00Z";
+  feed.issues = [feed.issues[1], feed.issues[4]];
+  expect(events()).toEqual([[43, "Ready / In Review"], [43, "Checks pending"], [43, "Open PR"]]);
+  feed.issues[0] = { ...feed.issues[0], state: "closed", status: "Shipped", closedAt: "2026-12-20T18:38:00Z" };
+  expect(events()).toEqual([[43, "Shipped"]]);
+  feed.issues.shift();
+  feed.pulls = [];
+  expect(events()).toEqual([]);
+  expect(wallActivity(sampleFeed).rows).toHaveLength(4);
+});
+
+test("the curved TV paints four stage changes and all counts instead of mode tabs", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.route("**/api/github/feed", route => route.fulfill({ json: activityFeed() }));
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (text === "Factory activity") this.canvas.dataset.feed = "";
+      if (this.canvas.dataset.feed !== undefined) this.canvas.dataset.feed += text + "\n";
+      draw.call(this, text, ...args);
+    };
+  });
+  await visit(page, "basement", [1.6, 0, -1]);
+  const screen = () => page.evaluate(() => {
+    const wall = window.cafeScene.getObjectByName("world-feed-display") as
+      import("three").Mesh<import("three").BufferGeometry, import("three").MeshBasicMaterial>;
+    return (wall?.material.map?.image as HTMLCanvasElement | undefined)?.dataset.feed ?? "";
+  });
+  await expect.poll(screen).toContain("Issue #45");
+  const lines = (await screen()).split("\n");
+  expect(lines.filter(line => line.startsWith("→"))).toEqual(["→ Queued", "→ Ready / In Review", "→ Shipped", "→ Building"]);
+  expect(lines.slice(2, 12)).toEqual(["0 Intake", "0 Blocked", "2 Queued", "1 Building", "0 Open PR",
+    "0 Pending", "0 Needs Fix", "1 In Review", "1 Shipped", "0 Declined"]);
+  expect(lines).not.toContain("All issues");
+  expect(lines).not.toContain("Recent activity");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.screenshot({ path: "smoke-screenshots/factory-activity.png" });
 });
 
 test("Factory recent activity orders tasks across stages by the newest issue or PR update", () => {

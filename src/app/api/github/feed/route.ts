@@ -1,6 +1,6 @@
 import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { addStageChanges, isTriage, needsAttentionLabel, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -139,6 +139,11 @@ async function roadmap(token: string | null) {
       break;
     }
   }
+  // One optional read per cached window, sharing the roadmap deadline. Keep
+  // the public quota for the two lists even when authentication fails.
+  const events = activeToken && items.size
+    ? github("issues/events?per_page=100", signal, undefined, activeToken).then(res => res.data).catch(() => null)
+    : null;
   if (authenticated && !health && truncated) {
     const fallback = await list(
       "issues?state=open&creator=github-actions%5Bbot%5D&per_page=10&sort=updated&direction=desc",
@@ -181,6 +186,7 @@ async function roadmap(token: string | null) {
     });
     await Promise.all([...notes, ...questions]);
   }
+  addStageChanges(items, await events);
   return { health, issues: [...items.values()] };
 }
 

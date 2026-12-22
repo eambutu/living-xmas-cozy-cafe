@@ -346,6 +346,8 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
       : undefined;
   return {
     ...item, title, merged,
+    ...(typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at))
+      ? { createdAt: new Date(row.created_at).toISOString() } : {}),
     ...(mergedAt ? { mergedAt } : {}),
     ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
       ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
@@ -387,9 +389,26 @@ export function parsePull(row: unknown): Change[] {
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
+// Only project lifecycle labels onto already-screened issues. Never publish
+// the event's nested issue, actor, or arbitrary label text.
+export function addStageChanges(items: Map<number, RoadmapItem>, events: unknown) {
+  if (!Array.isArray(events)) return;
+  for (const event of events) {
+    if (!record(event) || event.event !== "labeled" || !record(event.issue) ||
+        typeof event.issue.number !== "number" || !record(event.label) || typeof event.label.name !== "string" ||
+        typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) continue;
+    const item = items.get(event.issue.number);
+    if (!item) continue;
+    const label = event.label.name.toLowerCase();
+    const stage = label === "intake" || label === "status:triage" ? "Intake"
+      : label === "status:ready" ? "Queued" : label === "status:in-progress" ? "Building" : null;
+    if (stage) (item.stageChanges ??= []).push({ stage, at: new Date(event.created_at).toISOString() });
+  }
+}
+
 // Only CI Guardrails for this PR and this exact head can indicate readiness.
 // GitHub returns newest runs first; never fall through a cancellation to older green CI.
-export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts"> {
+export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts" | "checksStartedAt" | "checksCompletedAt"> {
   if (!record(row) || !record(row.head) || typeof row.head.sha !== "string" || !row.head.sha) {
     return { checks: "unknown" };
   }
@@ -415,17 +434,20 @@ export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: u
   const age = typeof run.updated_at === "string" ? Date.now() - Date.parse(run.updated_at) : NaN;
   if (!Number.isFinite(age) || age < 0) return { conflicts, checks: "unknown" };
   if (age >= 24 * 60 * 60_000) return { conflicts, checks: "stale" };
+  const checksStartedAt = typeof run.created_at === "string" && Number.isFinite(Date.parse(run.created_at))
+    ? new Date(run.created_at).toISOString() : undefined;
   if (run.status === "completed") {
+    const times = { checksStartedAt, checksCompletedAt: String(run.updated_at) };
     // A closed sibling may be outside the pull window. Never infer green.
     if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length) {
-      return { conflicts, checks: current && detail.mergeable === true ? "passed" : "merge-unconfirmed" };
+      return { ...times, conflicts, checks: current && detail.mergeable === true ? "passed" : "merge-unconfirmed" };
     }
-    if (run.conclusion === "failure" || run.conclusion === "timed_out") return { conflicts, checks: "failed" };
+    if (run.conclusion === "failure" || run.conclusion === "timed_out") return { ...times, conflicts, checks: "failed" };
     if (run.conclusion === "cancelled") return { conflicts, checks: "cancelled" };
   } else if (run.status === "in_progress") {
-    return { conflicts, checks: "running" };
+    return { checksStartedAt, conflicts, checks: "running" };
   } else if (["queued", "waiting", "pending", "requested"].includes(String(run.status))) {
-    return { conflicts, checks: "pending" };
+    return { checksStartedAt, conflicts, checks: "pending" };
   }
   return { conflicts, checks: "unknown" };
 }

@@ -20,8 +20,11 @@ export interface Change {
   title: string;
   state: "open" | "closed";
   merged: boolean;
+  createdAt?: string;
   mergedAt?: string;
   closedAt?: string;
+  checksStartedAt?: string;
+  checksCompletedAt?: string;
   author: string;
   updatedAt: string;
   url: string;
@@ -41,6 +44,7 @@ export interface AttentionQuestion {
 }
 
 export interface RoadmapItem extends Change {
+  stageChanges?: { stage: "Intake" | "Queued" | "Building"; at: string }[];
   requester?: string;
   attentionQuestion?: AttentionQuestion;
   triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };
@@ -76,7 +80,7 @@ export interface WorldFeed {
 
 function archived(number: number, title: string, updatedAt: string): Change {
   return {
-    number, title, state: "closed", merged: true, updatedAt, author: "devin-ai-integration[bot]",
+    number, title, state: "closed", merged: true, mergedAt: updatedAt, updatedAt, author: "devin-ai-integration[bot]",
     url: repoUrl + "/pull/" + number, labels: [],
   };
 }

@@ -222,6 +222,16 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
       }
       const authHeader = new Headers(init?.headers).get("Authorization");
       expect(authHeader).toBe("Bearer ghs_feed_read_token");
+      if (url.pathname.endsWith("/issues/events")) {
+        const event = { event: "labeled", issue: { number: 501, body: "Not for display" }, created_at: nowIso };
+        return Response.json([
+          { ...event, label: { name: "status:ready" } },
+          { ...event, label: { name: "area:factory" } },
+          { ...event, label: { name: "intake" }, created_at: "invalid" },
+          { ...event, event: "unlabeled", label: { name: "status:triage" } },
+          { ...event, issue: { number: 999 }, label: { name: "status:in-progress" } },
+        ]);
+      }
       if (url.pathname.endsWith("/issues")) {
         if (url.searchParams.get("creator") === "github-actions[bot]") {
           sawCreatorFallback = true;
@@ -269,7 +279,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
       if (url.pathname.includes("/actions/workflows/ci-guardrails.yml/runs")) {
         return Response.json({
           workflow_runs: [
-            { status: "in_progress", conclusion: null, head_sha: "abc123", updated_at: nowIso, pull_requests: [{ number: 400 }] },
+            { status: "in_progress", conclusion: null, head_sha: "abc123", created_at: nowIso, updated_at: nowIso, pull_requests: [{ number: 400 }] },
             { status: "completed", conclusion: "success", head_sha: "prev1", updated_at: nowIso, pull_requests: [{ number: 399 }] },
             { status: "completed", conclusion: "failure", head_sha: "prev2", updated_at: nowIso, pull_requests: [{ number: 398 }] },
           ],
@@ -285,6 +295,8 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.health).toEqual({ queueMinutes: 0.25, mergesPerHour: 6.5, redMinutes: 0, generatedAt: nowIso });
     expect(feed.recentCi).toEqual({ passed: 1, completed: 2 });
     expect(feed.pulls[0].checks).toBe("running");
+    expect(feed.pulls[0].checksStartedAt).toBe(nowIso);
+    expect(feed.issues.flatMap(item => item.stageChanges ?? [])).toEqual([{ stage: "Queued", at: nowIso }]);
     expect(feed.issues[0].triageNote?.snippet).toBe("Waiting on an owner decision.");
     expect(feed.issues[0].attentionQuestion).toBeUndefined();
     expect(feed.issues[1].attentionQuestion?.snippet).toBe("Which garden?");
@@ -350,6 +362,7 @@ test("a full page of PRs does not hide the public roadmap", async () => {
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    if (url.pathname.endsWith("/issues/events")) return new Response(null, { status: 403 });
     const size = Number(url.searchParams.get("per_page"));
     const page = Number(url.searchParams.get("page"));
     sizes.push(size);
