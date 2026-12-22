@@ -103,15 +103,25 @@ export function validateQuarantineManifest(
     }
 
     let test = null;
+    let testValid = true;
     if (raw.test !== undefined && raw.test !== null) {
       if (typeof raw.test !== "string" || !raw.test.trim()) {
         errors.push(`${prefix}.test, when provided, must be a non-empty string.`);
+        testValid = false;
       } else {
         test = raw.test.trim();
       }
     }
 
-    if (SPEC_PATH_RE.test(spec) && OWNER_RE.test(owner) && expiresAt && Number.isSafeInteger(issue) && issue > 0 && reason) {
+    if (
+      SPEC_PATH_RE.test(spec) &&
+      OWNER_RE.test(owner) &&
+      expiresAt &&
+      Number.isSafeInteger(issue) &&
+      issue > 0 &&
+      reason &&
+      testValid
+    ) {
       entries.push({
         spec,
         test,
@@ -1264,6 +1274,7 @@ async function main() {
   if (!quarantine.valid) {
     console.warn("[release-train-recovery] Quarantine manifest invalid, ignoring entries:", quarantine.errors);
   }
+  const activeQuarantineEntries = quarantine.valid ? quarantine.entries : [];
 
   if (command === "triage-pass1") {
     const pass1Dir = path.resolve(flags["pass1-dir"] || "artifacts/pass1");
@@ -1288,7 +1299,7 @@ async function main() {
       pass1Reports,
       shardTotal,
       jobConclusions,
-      quarantineEntries: quarantine.entries,
+      quarantineEntries: activeQuarantineEntries,
     });
 
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
@@ -1333,7 +1344,7 @@ async function main() {
       pass1Triage,
       pass2Reports,
       rerunJobConclusions,
-      quarantineEntries: quarantine.entries,
+      quarantineEntries: activeQuarantineEntries,
     });
 
     let flakyIssues = [];
