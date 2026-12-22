@@ -8,10 +8,10 @@ import {
   type InteractableOverlayProps, type Model, type Station,
 } from "@sdk";
 import { feedSource } from "../world-feed/factory";
-import { dockStock, origin, lineZ, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
-import { bench, boxColor, rack, robotArm, robotHead, signpost } from "./workshop";
+import { dockStock, origin, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
+import { bench, boxColor, rack, robotArm, robotHead } from "./workshop";
 
-function Plaque({ label, count }: { label: string; count?: number }) {
+function Plaque({ label, count }: { label: string; count: number }) {
   const face = usePainting(useCallback(() => paint(512, 144, c => {
     c.fillStyle = "#153938";
     c.fillRect(0, 0, 512, 144);
@@ -21,20 +21,18 @@ function Plaque({ label, count }: { label: string; count?: number }) {
     c.fillStyle = "#fff0be";
     c.textAlign = "center";
     c.font = "bold 72px Georgia, serif";
-    c.fillText(label, count === undefined ? 256 : 211, 96, count === undefined ? 458 : 360);
-    if (count !== undefined) {
-      c.fillStyle = count ? "#ffdb89" : "#66887d";
-      c.beginPath();
-      c.arc(448, 72, 41, 0, 2 * Math.PI);
-      c.fill();
-      c.fillStyle = "#132d32";
-      c.font = "bold 56px sans-serif";
-      c.fillText(String(count), 448, 92, 70);
-    }
+    c.fillText(label, 211, 96, 360);
+    c.fillStyle = count ? "#ffdb89" : "#66887d";
+    c.beginPath();
+    c.arc(448, 72, 41, 0, 2 * Math.PI);
+    c.fill();
+    c.fillStyle = "#132d32";
+    c.font = "bold 56px sans-serif";
+    c.fillText(String(count), 448, 92, 70);
   }), [label, count]));
   return (
     <mesh>
-      <planeGeometry args={count === undefined ? [2.31, 0.7] : [1.92, 0.54]} />
+      <planeGeometry args={[1.92, 0.54]} />
       <meshBasicMaterial map={face} />
     </mesh>
   );
@@ -212,12 +210,7 @@ function Dispatch() {
     return () => window.clearTimeout(timer);
   }, [activeKey]);
 
-  return (
-    <>
-      <Scenery build={signpost} shadows={false} />
-      <group position={[0, 1.76, 0.16]}><Plaque label="Factory →" /></group>
-    </>
-  );
+  return null;
 }
 
 function Manifest({ section, onClose }: InteractableOverlayProps) {
@@ -258,8 +251,8 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
 
 const stations: Station[] = stops.map(({ id, name }, index) => ({
   id, section: id, label: "Inspect " + name,
-  position: [stationX(index), 0, lineZ],
-  approach: [stationX(index), 0, lineZ + 2.4],
+  position: [stationX(index), 0, 0],
+  approach: [stationX(index), 0, 2.4],
   interactionRadius: 2.85,
   cue: { anchor: [0, 4.16, -0.5], radii: [1.04, 1.4] },
   Component: () => <Counter index={index} />,
@@ -272,12 +265,9 @@ export default defineInteractable({
   promptLabel: "Browse factory",
   hint: "Tap a robot or box to inspect its loading dock.",
   position: origin,
-  interactionRadius: 2.1,
-  cue: { anchor: [0, 2.65, 0], radii: [1.14, 0.52] },
-  colliders: [
-    { x: 0, z: 0, radius: 0.45 },
-    { x: stationX(3), z: lineZ - 0.7, width: span, depth: 4.44 },
-  ],
+  // Keep the parent prompt inside the bench so only stations offer interactions.
+  interactionRadius: 1,
+  colliders: [{ x: 0, z: -0.7, width: span, depth: 4.44 }],
   Component: Dispatch,
   stations,
   Overlay: Manifest,

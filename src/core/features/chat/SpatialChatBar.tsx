@@ -9,10 +9,12 @@ import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
 import { useChat } from "./ChatProvider";
-import { ChatReactions } from "./ChatReactions";
+import { ReactionCounts } from "./ChatReactions";
+import { useWeatherCommand } from "./useWeatherCommand";
 
 export function SpatialChatBar() {
   const { activeRoom } = useRoomTransport();
+  const weather = useWeatherCommand();
   const {
     ideaIntake,
     worldFeed,
@@ -48,19 +50,27 @@ export function SpatialChatBar() {
   }, [setEditingChat]);
   useEffect(() => stopTyping, [stopTyping]);
 
-  function editChat(text: string) {
-    setChatInput(text);
+  function startTyping(text: string) {
     setEditingChat(true);
     // Reset on input even when the length limit kept the draft unchanged.
     window.clearTimeout(idleTimer.current);
-    if (text.trim() && !chatCommand(text)) {
+    if (!chatCommand(text)) {
       idleTimer.current = window.setTimeout(stopTyping, 5000);
     }
   }
 
+  function editChat(text: string) {
+    setChatInput(text);
+    if (text.trim()) startTyping(text);
+    else stopTyping();
+  }
+
   const submitChat = (text: string) => {
     const command = chatCommand(text);
-    if (command) {
+    if (command?.target === "weather") {
+      void weather.run(command.valid);
+      setChatInput("");
+    } else if (command) {
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
       const submitting = !!document.querySelector('[data-overlay] [aria-busy="true"]');
@@ -97,13 +107,13 @@ export function SpatialChatBar() {
       <div
         // Let messages sit beside the 280px picker when there is room,
         // so they clear the top bar on short landscape phones.
-        className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:bg-[#fff6e4]/95 group-data-chat-active:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
+        className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:bg-[#fff6e4]/95 group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
       >
         <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-data-chat-active:flex">
           <span>Nearby · {hearingRadius}m</span>
           <span id="chat-command-tip" className="font-normal text-[#866a52] group-has-[input[aria-controls]]:hidden">Type / for commands</span>
         </div>
-        {spatialChat.length > 0 && (
+        {spatialChat.length > 0 && (!overlayOpen || expanded) && (
           <div
             ref={chatLog}
             role="log"
@@ -130,14 +140,20 @@ export function SpatialChatBar() {
                       <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
                     </>
                   ) : (
-                    <ChatReactions message={m}>
+                    <>
                       <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
                       <ChatText message={m} />
-                    </ChatReactions>
+                      <ReactionCounts message={m} />
+                    </>
                   )}
                 </div>
               );
             })}
+          </div>
+        )}
+        {weather.notice && !expanded && (
+          <div role="status" className="w-fit shrink-0 rounded-2xl bg-[#fff6e4] px-3 py-2 font-semibold text-[#325545]">
+            {weather.notice}
           </div>
         )}
       </div>
@@ -153,7 +169,7 @@ export function SpatialChatBar() {
           <HudSlot slot="chat-composer" />
         </div>
         <ChatField field={chatFieldRef} value={chatInput} onChange={editChat}
-          onFocus={() => { setEditingChat(!!chatCommand(chatInput)?.draft); showLatest(); }}
+          onFocus={() => { startTyping(chatInput); showLatest(); }}
           onBlur={stopTyping} onRunCommand={submitChat} />
         {!chatInput && (
           <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">

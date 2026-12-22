@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, paint, Scenery, usePainting, useRoomLighting, type Model } from "@sdk";
+import { defineRoom, paint, Scenery, usePainting, useRoomLighting, useRoomWeather, type Model } from "@sdk";
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
 import { DiscoBall } from "./DiscoBall";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
-import { lineZ, origin } from "../../interactables/factory-floor/mail";
+import { origin } from "../../interactables/factory-floor/mail";
 import { workshop } from "../../interactables/factory-floor/workshop";
 
 function shell(m: Model) {
@@ -83,6 +83,8 @@ function PipelinePlaque() {
 const warm = new THREE.Color("#fff1d7");
 const cool = new THREE.Color("#658dff");
 function LabLights() {
+  const weather = useRoomWeather();
+  const tint = { clear: "#fff1cc", cloudy: "#9faec9", rain: "#78afff", snow: "#e2fcff" };
   const { power } = useRoomLighting();
   const sky = useRef<THREE.HemisphereLight>(null!);
   const key = useRef<THREE.DirectionalLight>(null!);
@@ -97,7 +99,7 @@ function LabLights() {
   });
   return (
     <>
-      <hemisphereLight ref={sky} color="#d8eaff" groundColor="#aa91d0" />
+      <hemisphereLight ref={sky} color={weather ? tint[weather] : "#d8eaff"} groundColor="#aa91d0" />
       <directionalLight name="vault-light" ref={key} position={[-4, 9, 6]} />
       <pointLight position={[0, 2.21, 0.37]} color="#45e5ff" intensity={12} distance={6} />
       <pointLight position={[4, 2.86, 1.82]} color="#ff9962" intensity={9} distance={6} />
@@ -125,7 +127,7 @@ function Basement() {
       <VaultGlow />
       <Deck />
       <DiscoBall />
-      <group position={[origin[0], 0, origin[2] + lineZ]}>
+      <group position={origin}>
         <Scenery build={workshop} shadows={false} />
       </group>
       <PipelinePlaque />
@@ -138,7 +140,7 @@ function Basement() {
 export default defineRoom({
   slug: "basement",
   title: "Devin Cloud Basement",
-  hint: "Follow the brass arrows to the factory on the right.",
+  hint: "Visit the factory on the right to see what’s being built.",
   description: "Share a suggestion at the Idea Drop, inspect the tavern hologram and follow work from the World Feed through the factory.",
   customLighting: true,
   skyColor: "#10182f",

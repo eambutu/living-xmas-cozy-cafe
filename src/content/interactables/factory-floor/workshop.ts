@@ -11,14 +11,13 @@ const steel = "#34465a";
 
 // The runner, string lights and planked back wall are scenery, not hit targets.
 export function workshop(m: Model) {
-  const center = stationX(3);
-  m.add("box", walnut, [center, 3.2, -2.64], [span, 6.4, 0.3]);
+  m.add("box", walnut, [0, 3.2, -2.64], [span, 6.4, 0.3]);
   for (let i = 0; i < 42; i++) {
     m.add("box", i % 3 ? "#53312b" : "#603831", [stationX(0) - 0.9 + i * 0.36, 3, -2.45], [0.348, 6, 0.12]);
   }
   for (const y of [0.2, 3.98, 5.74]) {
-    m.add("box", oak, [center, y, -2.36], [span, 0.18, 0.25]);
-    m.add("glow", brass, [center, y - 0.08, -2.22], [span, 0.028, 0.04]);
+    m.add("box", oak, [0, y, -2.36], [span, 0.18, 0.25]);
+    m.add("glow", brass, [0, y - 0.08, -2.22], [span, 0.028, 0.04]);
   }
   stops.forEach((_, i) => {
     const x = stationX(i);
@@ -30,14 +29,10 @@ export function workshop(m: Model) {
       m.lamp([left, height(j / 6) - 0.1, -1.94], 0.076, 0.64);
     }
   });
-  m.add("box", "#782c38", [center, 0.012, 3.4], [span, 0.022, 3.1]);
+  m.add("box", "#782c38", [0, 0.012, 3.4], [span, 0.022, 3.1]);
   for (const side of [-1, 1]) {
     for (const edge of [1.26, 1.4]) {
-      m.add("box", brass, [center, 0.028, 3.4 + edge * side], [span, 0.01, 0.044]);
-    }
-    for (let i = 0; i < 5; i++) {
-      const x = -0.8 + i * 0.85;
-      m.add("glow", brass, [x, 0.025, 3.4 + side * 0.2], [0.13, 0.012, 0.58], [0, -side * 0.78, 0]);
+      m.add("box", brass, [0, 0.028, 3.4 + edge * side], [span, 0.01, 0.044]);
     }
   }
   for (let i = 0; i < 14; i++) {
@@ -45,15 +40,6 @@ export function workshop(m: Model) {
     m.add("box", "#c17a48", [x, 0.03, 3.4], [0.46, 0.01, 0.46], [0, Math.PI / 4, 0]);
     m.add("box", "#872e38", [x, 0.04, 3.4], [0.25, 0.01, 0.25], [0, Math.PI / 4, 0]);
   }
-}
-
-export function signpost(m: Model) {
-  m.shadow(0, 0, 2, 1);
-  m.add("drum", walnut, [0, 0.09, 0], [0.46, 0.18, 0.46]);
-  m.add("drum", brass, [0, 0.2, 0], [0.35, 0.12, 0.35]);
-  m.add("drum", oak, [0, 1.15, 0], [0.13, 2, 0.13]);
-  m.add("cushion", brass, [0, 1.76, 0], [2.46, 0.85, 0.3]);
-  m.lamp([0, 2.32, 0], 0.16);
 }
 
 export function bench(m: Model, id: Stop) {

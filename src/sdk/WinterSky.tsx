@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Color, type ShaderMaterial } from "three";
 import { useWorldClock } from "./worldClock";
+import { useRoomWeather } from "./RoomWeather";
 
 const night = new Color("#101943");
 const blue = new Color("#3297e4");
@@ -11,6 +12,7 @@ const amber = new Color("#ed734d");
 const peach = new Color("#ffcc83");
 const mist = new Color("#d4efff");
 const navy = new Color("#454c8b");
+const overcast = new Color("#8899a8");
 
 // One sky plane for both windows. Draw the halo and a sparse grid of
 // independently twinkling stars in the same pass as the horizon gradient.
@@ -38,6 +40,7 @@ const fragmentShader = `
 
 export function WinterSky({ width, height }: { width: number; height: number }) {
   const world = useWorldClock();
+  const weather = useRoomWeather();
   const material = useRef<ShaderMaterial>(null!);
   const initial = useMemo(() => ({
     sky: { value: new Color() },
@@ -54,6 +57,12 @@ export function WinterSky({ width, height }: { width: number; height: number }) 
     uniforms.horizon.value.copy(navy).lerp(mist, daylight).lerp(rose, dawn).lerp(peach, golden);
     uniforms.sunHeight.value = 0.63 - 0.09 * (dawn + golden);
     uniforms.starLight.value = stars;
+    if (weather === "cloudy" || weather === "rain") {
+      uniforms.sky.value.lerp(overcast, 0.35 + 0.5 * daylight);
+      uniforms.horizon.value.lerp(overcast, 0.6);
+      uniforms.sunHeight.value = -1;
+      uniforms.starLight.value = 0;
+    }
     uniforms.elapsed.value = clock.elapsedTime;
   });
   return (

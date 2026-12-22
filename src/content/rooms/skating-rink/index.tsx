@@ -1,41 +1,11 @@
 "use client";
 
-import { useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
-import * as THREE from "three";
-import { defineRoom, falloff, Scenery, usePainting, WallLightSwitch, WinterSky } from "@sdk";
+import { defineRoom, Precipitation, Scenery, WallLightSwitch, WinterSky } from "@sdk";
 import { TavernGate } from "../town-square/Gate";
 import { SkatingRinkLighting } from "./Lighting";
 import { colliders, DOOR, DOOR_YAW, seats, surfaces, SWITCH } from "./layout";
 import { SkateHire, SkaterEffects, useSkaters } from "./Rink";
 import { skatingRink, skatingRinkAccents, skatingRinkLights } from "./scenery";
-
-const FLAKES = 1100;
-
-function Snowfall() {
-  const mist = usePainting(falloff);
-  const attribute = useRef<THREE.BufferAttribute>(null);
-  const positions = useMemo(() => new Float32Array(FLAKES * 3), []);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    for (let i = 0; i < FLAKES; i++) {
-      const k = i * 3;
-      const fall = 0.35 + (i % 7) * 0.05;
-      positions[k] = ((i * 2.119) % 26) - 13 + 0.25 * Math.sin(t * 0.7 + i);
-      positions[k + 1] = 7.5 - ((i * 1.937 + t * fall) % 7.5);
-      positions[k + 2] = ((i * 3.271) % 20) - 10 + 0.15 * Math.cos(t * 0.5 + i);
-    }
-    if (attribute.current) attribute.current.needsUpdate = true;
-  });
-  return (
-    <points frustumCulled={false}>
-      <bufferGeometry>
-        <bufferAttribute ref={attribute} attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial map={mist} transparent opacity={0.9} size={0.14} depthWrite={false} />
-    </points>
-  );
-}
 
 function SkatingRinkRoom() {
   const skating = useSkaters();
@@ -50,7 +20,7 @@ function SkatingRinkRoom() {
       <WallLightSwitch position={SWITCH} />
       <SkateHire {...skating} />
       <SkaterEffects skaters={skating.skaters} />
-      <Snowfall />
+      <Precipitation snowy position={[0, 3.75, 0]} size={[26, 7.5, 20]} count={1100} />
     </>
   );
 }

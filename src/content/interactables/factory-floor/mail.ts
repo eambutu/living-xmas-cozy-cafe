@@ -12,12 +12,10 @@ export const stops = [
 ] as const;
 
 export type Stop = typeof stops[number]["id"];
-export const origin: Vec3 = [4.35, 0, -1.74];
+export const origin: Vec3 = [15.48, 0, -2.84];
 export const spacing = 2.16;
-export const firstX = 4.65;
-export const lineZ = -1.1;
 export const span = spacing * stops.length;
-export const stationX = (index: number) => firstX + index * spacing;
+export const stationX = (index: number) => (index - (stops.length - 1) / 2) * spacing;
 
 export type Ticket = { key: string; item: Change; kind: "Idea" | "PR"; detail: string };
 type Line = Record<Stop, Ticket[]>;

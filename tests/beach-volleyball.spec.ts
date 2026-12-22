@@ -399,15 +399,15 @@ test("same-side bumps pop high on the hitter's court and net blocks stuff incomi
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 640 } });
 
-async function enter(page: Page, x: number, z: number) {
+async function enter(page: Page, x: number, z: number, heldItem: string | null = null) {
   await observeWorld(page, "volleyball");
-  await page.addInitScript(({ key, x, z }) => {
+  await page.addInitScript(({ key, x, z, heldItem }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "beach", position: [x, 0, z], rotationY: x === 0 ? -0.38 : -0.8, name: x === 0 ? "Pip" : "Jun",
       avatarId: "honey-bear",
-      color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
+      color: "#387779", hatColor: "#97435a", heldItem, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, x, z });
+  }, { key: RELOAD_SNAPSHOT_KEY, x, z, heldItem });
   await page.goto("/?room=beach");
   await page.waitForFunction(() => !!window.cafeScene);
 }
@@ -504,7 +504,48 @@ test("short phones keep court actions clear of the walk zone", async ({ page }) 
   expect(emotes.x + emotes.width).toBeLessThan((await log.boundingBox())!.x);
 });
 
+async function firstPersonPose(page: Page) {
+  return page.evaluate(() => {
+    const arms = window.cafeScene.getObjectByName("first-person-court-arms")!;
+    const actor = window.cafeScene.getObjectByName("local-player")!;
+    const camera = window.cafeCamera;
+    const paws = ["left-paw", "right-paw"].map(name => {
+      const paw = arms.getObjectByName(name)!;
+      const point = paw.getWorldPosition(paw.position.clone()).project(camera);
+      return Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) < 1;
+    });
+    return {
+      height: camera.position.y,
+      hop: actor.getObjectByName("pose")!.position.y,
+      body: actor.visible,
+      arms: arms.visible,
+      paws,
+    };
+  });
+}
+
+test("touch bump brings both paws into view and a jump returns to eye level", async ({ page }) => {
+  await page.clock.install();
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
+  await enter(page, -1.8, -0.5, "Hot Cocoa");
+  await page.getByRole("button", { name: "Menu", exact: true }).tap();
+  await page.getByRole("button", { name: "First-person view" }).tap();
+  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await pauseBeforeWalking(page);
+  const controls = page.getByRole("group", { name: "Volleyball controls" });
+  await controls.getByRole("button", { name: /Bump/ }).tap();
+  await page.clock.fastForward(225);
+  expect(await firstPersonPose(page)).toMatchObject({ body: false, arms: true, paws: [true, true] });
+  await page.screenshot({ path: "smoke-screenshots/first-person-bump.png" });
+  await controls.getByRole("button", { name: "Jump" }).tap();
+  await page.clock.fastForward(400);
+  expect(await firstPersonPose(page)).toMatchObject({ height: expect.closeTo(2.5), hop: expect.closeTo(1), arms: false });
+  await page.clock.fastForward(500);
+  expect(await firstPersonPose(page)).toMatchObject({ height: 1.5, hop: 0, arms: false });
+});
+
 test("a quick set, jump and spike connects once after wind-up and set cooldown", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
   await page.clock.install();
   const hits: string[] = [];
   const windups: number[] = [];
@@ -528,12 +569,18 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   });
   await enter(page, 0, 0.3);
   await expect(page.getByRole("button", { name: "Spike" })).toBeVisible();
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
   await pauseBeforeWalking(page);
   await page.keyboard.press("j");
   await expect.poll(() => hits).toEqual(["set"]);
   await page.clock.fastForward(100);
   await page.keyboard.press("Space");
   await page.clock.fastForward(180);
+  const set = await firstPersonPose(page);
+  expect(set).toMatchObject({ body: false, arms: true, paws: [true, true] });
+  expect(set.height).toBeCloseTo(1.5 + set.hop);
+  await page.screenshot({ path: "smoke-screenshots/first-person-set.png" });
   await page.keyboard.press("k");
   await expect.poll(() => windups).toHaveLength(1);
   // Not yet connected during the wind-up / set cooldown window.
@@ -541,13 +588,21 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   expect(hits).toEqual(["set"]);
   await page.clock.fastForward(40);
   await expect.poll(() => hits).toEqual(["set", "spike"]);
-  await page.clock.fastForward(300);
+  await page.clock.fastForward(185);
+  expect(await firstPersonPose(page)).toMatchObject({ body: false, arms: true, paws: [expect.any(Boolean), true] });
+  await page.screenshot({ path: "smoke-screenshots/first-person-spike.png" });
+  await page.clock.fastForward(115);
   const x = await page.evaluate(() => {
     const ball = window.cafeScene.getObjectByName("volleyball")!;
     return ball.getWorldPosition(ball.position.clone()).x;
   });
   expect(x).toBeGreaterThan(1);
   expect(hits).toHaveLength(2);
+  await page.clock.fastForward(500);
+  expect(await firstPersonPose(page)).toMatchObject({ height: 1.5, arms: false });
+  await page.keyboard.press("f");
+  await page.clock.fastForward(50);
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("first-person-court-arms"))).toBe(false);
 });
 
 test("two guests share the hop, set, spike, resting spot, bump, dive and block over PartyServer", async ({ page, context }) => {
