@@ -1,5 +1,6 @@
 import type { MessageBody } from "./chat";
 import type { FollowWorldEvent, FollowWorldRequest } from "./follow";
+import type { ModerationWorldEvent, ModerationWorldRequest } from "./moderation";
 import type { PlayerState } from "./presence";
 
 // The world socket spans room changes. Only the room-local playerId changes
@@ -27,12 +28,14 @@ export type WorldRequest =
   | WorldTicket
   | { type: "shoulder_tap"; recipientId: string }
   | FollowWorldRequest
+  | ModerationWorldRequest
   | ({ type: "dm"; recipientId: string } & MessageBody);
 
 export type WorldEvent =
   | { type: "shoulder_tap"; senderName: string; senderId: string; recipientId: string }
   | FollowWorldEvent
-  | { type: "directory"; selfId: string; guests: WorldGuest[] }
+  | ModerationWorldEvent
+  | { type: "directory"; selfId: string; guests: WorldGuest[]; communityMuted?: string[] }
   | { type: "present"; guest: WorldGuest }
   | { type: "left"; id: string }
   | { type: "dm"; message: DirectMessage }

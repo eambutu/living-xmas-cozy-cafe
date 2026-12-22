@@ -24,6 +24,7 @@ export * from "./protocol/namespace";
 export * from "./protocol/stickers";
 export * from "./protocol/emotes";
 export * from "./protocol/follow";
+export * from "./protocol/moderation";
 export * from "./protocol/voice";
 export * from "./protocol/world";
 

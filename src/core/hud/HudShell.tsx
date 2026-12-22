@@ -47,7 +47,7 @@ function HudGrid() {
       )}
       <HudSlot slot="status-banner" />
 
-      <div className={`row-start-3 my-2 flex min-h-0 items-center justify-center ${overlayOpen ? "pointer-coarse:mb-0" : ""}`}>
+      <div className={`${styles.centerOverlay} row-start-3 my-2 flex min-h-0 items-center justify-center ${overlayOpen ? "pointer-coarse:mb-0" : ""}`}>
         <HudSlot slot="center-overlay" />
       </div>
 

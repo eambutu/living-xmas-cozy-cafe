@@ -23,16 +23,26 @@ function withCookies(response: Response, cookies: string[], sessionCleared = fal
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function hasIntakeLabel(labels: unknown): boolean {
-  return (
-    Array.isArray(labels) &&
-    labels.some(
-      (label: { name?: string } | string) => (typeof label === "string" ? label : label?.name) === "intake",
-    )
-  );
+function labelNames(labels: unknown): Set<string> {
+  if (!Array.isArray(labels)) return new Set();
+  const names = new Set<string>();
+  for (const label of labels as ({ name?: string } | string)[]) {
+    const name = typeof label === "string" ? label : label?.name;
+    if (typeof name === "string" && name) names.add(name.toLowerCase());
+  }
+  return names;
 }
 
-async function applyIntakeLabelWithApp(issueNumber: number, timeoutMs: number): Promise<boolean> {
+function hasAllLabels(labels: unknown, required: readonly string[]): boolean {
+  const present = labelNames(labels);
+  return required.every(label => present.has(label.toLowerCase()));
+}
+
+async function applyIntakeLabelsWithApp(
+  issueNumber: number,
+  labels: readonly string[],
+  timeoutMs: number,
+): Promise<boolean> {
   if (timeoutMs <= 0) return false;
   const auth = await resolveIntakeAuth();
   if (!auth) return false;
@@ -48,13 +58,14 @@ async function applyIntakeLabelWithApp(issueNumber: number, timeoutMs: number): 
           "User-Agent": "living-xmas-cozy-cafe",
           "X-GitHub-Api-Version": GITHUB_API_VERSION,
         },
-        body: JSON.stringify({ labels: ["intake"] }),
+        body: JSON.stringify({ labels }),
         signal: AbortSignal.timeout(timeoutMs),
         redirect: "error",
       },
     );
     if (auth.source === "app" && response.status === 401) invalidateInstallationToken(auth.token);
-    return response.ok;
+    if (!response.ok) return false;
+    return hasAllLabels(await response.json(), labels);
   } catch {
     return false;
   }
@@ -75,6 +86,8 @@ export async function POST(request: Request) {
     );
   }
   const idea = parsed.idea;
+  const issueLabels =
+    parsed.verdict === "review" ? ["intake", "status:triage", "review:needed"] : ["intake"];
   const wait = retryAfter(request.headers);
   if (wait) return error(429, "The idea tube is full. Try again in " + Math.ceil(wait / 60) + " min.", {
     "Retry-After": String(wait),
@@ -105,7 +118,7 @@ export async function POST(request: Request) {
   let sessionCleared = false;
 
   function prefill() {
-    const params = new URLSearchParams({ labels: "intake", title, body });
+    const params = new URLSearchParams({ labels: issueLabels.join(","), title, body });
     const base = repoUrl + "/issues/new?";
     // A 1,500-character CJK prompt can exceed 13 KiB after URL encoding.
     if ((base + params).length > 8000) {
@@ -145,17 +158,22 @@ export async function POST(request: Request) {
             "User-Agent": "living-xmas-cozy-cafe",
             "X-GitHub-Api-Version": GITHUB_API_VERSION,
           },
-          body: JSON.stringify({ title, body, labels: ["intake"] }),
+          body: JSON.stringify({ title, body, labels: issueLabels }),
           signal: AbortSignal.timeout(userRemaining),
           redirect: "error",
         });
         if (userResponse.ok) {
           const issue = await userResponse.json();
           if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
-            let queued = hasIntakeLabel(issue.labels);
-            if (!queued) {
-              queued = await applyIntakeLabelWithApp(issue.number, Math.min(2500, deadline - Date.now()));
+            let labelsApplied = hasAllLabels(issue.labels, issueLabels);
+            if (!labelsApplied) {
+              labelsApplied = await applyIntakeLabelsWithApp(
+                issue.number,
+                issueLabels,
+                Math.min(2500, deadline - Date.now()),
+              );
             }
+            const queued = labelsApplied;
             if (queued) {
               feedCache.until = 0;
               feedCache.prompters = undefined;
@@ -216,7 +234,7 @@ export async function POST(request: Request) {
         "User-Agent": "living-xmas-cozy-cafe",
         "X-GitHub-Api-Version": GITHUB_API_VERSION,
       },
-      body: JSON.stringify({ title, body, labels: ["intake"] }),
+      body: JSON.stringify({ title, body, labels: issueLabels }),
       signal: AbortSignal.timeout(remaining),
       redirect: "error",
     });
@@ -227,8 +245,16 @@ export async function POST(request: Request) {
     if (response.ok) {
       const issue = await response.json();
       if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
-        // GitHub can create an issue but silently drop its labels.
-        const queued = hasIntakeLabel(issue.labels);
+        // GitHub can create an issue but silently drop its labels; verify all required labels and repair with the App token when needed.
+        let labelsApplied = hasAllLabels(issue.labels, issueLabels);
+        if (!labelsApplied) {
+          labelsApplied = await applyIntakeLabelsWithApp(
+            issue.number,
+            issueLabels,
+            Math.min(2500, deadline - Date.now()),
+          );
+        }
+        const queued = labelsApplied;
         if (queued) {
           feedCache.until = 0;
           feedCache.prompters = undefined;

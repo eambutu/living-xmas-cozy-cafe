@@ -138,9 +138,12 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
   }
 }
 
+const courtesyOnly = /^(?:hi|hello|(?:thanks|thank you)(?: so much)?(?: for (?:sharing|(?:the|your|this) (?:suggestion|idea|feedback|proposal)))?)[.!]*$/i;
+
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
   // Match GitHub's page order. Editing an earlier reply doesn't make it the closing comment.
   for (const { author, full } of trustedComments(comments, "closing")) {
+    if (courtesyOnly.test(full)) continue;
     // A question mentioning a duplicate isn't itself a decision.
     if (full.includes("?")) {
       const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));

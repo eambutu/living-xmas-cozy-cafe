@@ -115,7 +115,9 @@ function createFakeWorldContext(): WorldContext {
     },
     getRoomProfile: async () => null,
     onGuestJoined: () => {},
+    onGuestUpdated: () => {},
     removeGuest: () => {},
+    syncAlarms: () => {},
   };
 }
 

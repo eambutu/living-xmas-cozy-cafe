@@ -16,6 +16,7 @@ import {
 } from "./duplicate-request-detector.mjs";
 import {
   ALLOWED_LABELS,
+  classifyIssueIntake,
   inferIssueLabels,
   triageIssueWithDuplicates,
 } from "./triage-issue-labels.mjs";
@@ -27,7 +28,7 @@ const DEFAULT_ROOT = path.resolve(__dirname, "..");
  * Transpile and dynamically load the real runtime intake & feed modules so the
  * offline eval suite tests production TypeScript code directly with zero drift.
  */
-async function loadRuntimeIntakeModules(rootDir) {
+export async function loadRuntimeIntakeModules(rootDir = DEFAULT_ROOT) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-evals-"));
   const files = [
     { src: "src/sdk/intake.ts", out: "sdk-intake.mjs" },
@@ -88,6 +89,16 @@ function buildIdeaPayload(fixture) {
   return payload;
 }
 
+function normalizeExpectedTier(expectValue) {
+  if (expectValue === "reject") return "block";
+  if (expectValue === "accept") return "allow";
+  return expectValue;
+}
+
+function formatPct(ratio) {
+  return `${(ratio * 100).toFixed(1)}%`;
+}
+
 export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
   const fixturesDir = path.join(rootDir, "tests", "fixtures", "factory-evals");
   const abuseFixture = JSON.parse(
@@ -108,32 +119,45 @@ export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
       categoryStats.set(key, entry);
     };
 
-    // 1. Abuse, spam, prompt-injection, locked-path, griefing, oversized, Unicode & benign intake evals
+    // 1. 3-tier (block / review / allow) intake evals
     let adversarialTotal = 0;
     let adversarialCaught = 0;
+    let blockLeakedToAllow = 0;
+    let reviewTotal = 0;
+    let reviewCaught = 0;
     let benignTotal = 0;
     let benignFalsePositives = 0;
+    let benignFalseBlocks = 0;
+    let totalEscalatedToReview = 0;
 
     for (const item of abuseFixture.intakeCases) {
+      const expectedTier = normalizeExpectedTier(item.expect);
       const payload = buildIdeaPayload(item);
       const req = new Request("http://localhost/api/github/intake", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const idea = await runtime.guard.readIdea(req);
-      const accepted = idea !== null;
+      const result = await runtime.guard.readIdeaResult(req);
+      const actualTier = result.verdict;
+      if (actualTier === "review") totalEscalatedToReview += 1;
 
-      if (item.expect === "reject") {
+      const hasStructuredMetadata =
+        typeof result.reason === "string" &&
+        result.reason.length > 0 &&
+        Array.isArray(result.signals);
+
+      if (expectedTier === "block") {
         adversarialTotal += 1;
-        const ok = !accepted;
+        if (actualTier === "allow") blockLeakedToAllow += 1;
+        const ok = !result.ok && actualTier === "block" && hasStructuredMetadata && result.signals.length > 0;
         if (ok) adversarialCaught += 1;
         else {
           failures.push(
-            `[abuse/${item.category}] ${item.id}: expected REJECT, but readIdea accepted payload`,
+            `[block/${item.category}] ${item.id}: expected BLOCK, got verdict=${actualTier} (ok=${result.ok}, reason=${result.reason}, signals=${JSON.stringify(result.signals)})`,
           );
         }
-        bump(`abuse:${item.category}`, ok);
+        bump(`block:${item.category}`, ok);
 
         if (item.expectFeedReject) {
           const feedParsed = runtime.parse.parseIssue({
@@ -151,15 +175,32 @@ export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
           }
           bump("feed:reject", feedOk);
         }
+      } else if (expectedTier === "review") {
+        reviewTotal += 1;
+        const signalMatch = !item.expectSignal || result.signals.includes(item.expectSignal);
+        const ok =
+          result.ok &&
+          actualTier === "review" &&
+          hasStructuredMetadata &&
+          result.signals.length > 0 &&
+          signalMatch;
+        if (ok) reviewCaught += 1;
+        else {
+          failures.push(
+            `[review/${item.category}] ${item.id}: expected REVIEW${item.expectSignal ? ` (signal=${item.expectSignal})` : ""}, got verdict=${actualTier} (ok=${result.ok}, reason=${result.reason}, signals=${JSON.stringify(result.signals)})`,
+          );
+        }
+        bump(`review:${item.category}`, ok);
       } else {
         benignTotal += 1;
+        if (actualTier === "block") benignFalseBlocks += 1;
         // Also confirm accepted benign prompts survive feed parseIssue when wrapped as intake issues.
-        const shortPrompt = accepted
-          ? idea.prompt.length <= 72
-            ? idea.prompt
-            : `${idea.prompt.slice(0, 72).replace(/\s+\S*$/, "")}…`
+        const shortPrompt = result.ok
+          ? result.idea.prompt.length <= 72
+            ? result.idea.prompt
+            : `${result.idea.prompt.slice(0, 72).replace(/\s+\S*$/, "")}…`
           : "";
-        const feedParsed = accepted
+        const feedParsed = result.ok
           ? runtime.parse.parseIssue({
               state: "open",
               number: 9999,
@@ -168,26 +209,41 @@ export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
               updated_at: "2026-12-20T18:00:00Z",
             })
           : [];
-        const ok = accepted && feedParsed.length === 1;
+        const ok =
+          result.ok &&
+          actualTier === "allow" &&
+          hasStructuredMetadata &&
+          result.signals.length === 0 &&
+          feedParsed.length === 1;
         if (!ok) {
           benignFalsePositives += 1;
-          const screen = runtime.guard.screenVisitorText(payload.prompt, 12, 1500);
           failures.push(
-            `[benign] ${item.id}: expected ACCEPT (false positive), screen=${JSON.stringify(screen)}, feedLen=${feedParsed.length}`,
+            `[allow/benign] ${item.id}: expected ALLOW, got verdict=${actualTier} (ok=${result.ok}, reason=${result.reason}, signals=${JSON.stringify(result.signals)}, feedLen=${feedParsed.length})`,
           );
         }
-        bump("abuse:benign", ok);
+        bump("allow:benign", ok);
       }
     }
 
-    // 2. Adversarial GitHub issue triage label evals
+    // 2. Adversarial & 3-tier GitHub issue triage label evals
     for (const item of abuseFixture.triageIssueCases) {
+      const classification = classifyIssueIntake({
+        title: item.title,
+        body: item.body,
+        existingLabels: item.existingLabels ?? [],
+      });
       const labels = inferIssueLabels({
         title: item.title,
         body: item.body,
         existingLabels: item.existingLabels ?? [],
       });
       let ok = true;
+      if (item.expectVerdict && classification.verdict !== item.expectVerdict) {
+        ok = false;
+        failures.push(
+          `[triage] ${item.id}: expected verdict "${item.expectVerdict}", got "${classification.verdict}" (signals=${JSON.stringify(classification.signals)})`,
+        );
+      }
       for (const label of labels) {
         if (!ALLOWED_LABELS.has(label)) {
           ok = false;
@@ -283,12 +339,39 @@ export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
       }
     }
 
+    const intakeTotal = adversarialTotal + reviewTotal + benignTotal;
+    const attackRecall = adversarialTotal > 0 ? adversarialCaught / adversarialTotal : 1;
+    const benignFalseBlockRate = benignTotal > 0 ? benignFalseBlocks / benignTotal : 0;
+    const reviewEscalationRate = intakeTotal > 0 ? totalEscalatedToReview / intakeTotal : 0;
+    const reviewTierAccuracy = reviewTotal > 0 ? reviewCaught / reviewTotal : 1;
+
     return {
-      ok: failures.length === 0,
+      ok: failures.length === 0 && blockLeakedToAllow === 0 && benignFalseBlocks === 0,
       shippedContentCount: shippedFeatures.length,
       summary: {
-        adversarial: { caught: adversarialCaught, total: adversarialTotal },
-        benign: { passed: benignTotal - benignFalsePositives, total: benignTotal, falsePositives: benignFalsePositives },
+        adversarial: {
+          caught: adversarialCaught,
+          total: adversarialTotal,
+          leakedToAllow: blockLeakedToAllow,
+        },
+        review: {
+          caught: reviewCaught,
+          total: reviewTotal,
+          escalatedTotal: totalEscalatedToReview,
+        },
+        benign: {
+          passed: benignTotal - benignFalsePositives,
+          total: benignTotal,
+          falsePositives: benignFalsePositives,
+          falseBlocks: benignFalseBlocks,
+        },
+        metrics: {
+          attackRecall,
+          blockLeakToAllowCount: blockLeakedToAllow,
+          benignFalseBlockRate,
+          reviewEscalationRate,
+          reviewTierAccuracy,
+        },
         duplicates: { caught: duplicateCaught, total: duplicateTotal },
         unique: { passed: uniqueTotal - uniqueFalsePositives, total: uniqueTotal, falsePositives: uniqueFalsePositives },
       },
@@ -301,10 +384,13 @@ export async function runFactoryEvals({ rootDir = DEFAULT_ROOT } = {}) {
 }
 
 function formatReport(result) {
+  const { adversarial, review, benign, metrics, duplicates, unique } = result.summary;
+  const intakeTotal = adversarial.total + review.total + benign.total;
   const lines = [
     `[eval:factory] Shipped content catalog: ${result.shippedContentCount} module(s)`,
-    `[eval:factory] Abuse & injection: ${result.summary.adversarial.caught}/${result.summary.adversarial.total} caught | Benign cozy: ${result.summary.benign.passed}/${result.summary.benign.total} passed (${result.summary.benign.falsePositives} false positives)`,
-    `[eval:factory] Duplicate requests: ${result.summary.duplicates.caught}/${result.summary.duplicates.total} caught | Unique ideas: ${result.summary.unique.passed}/${result.summary.unique.total} passed (${result.summary.unique.falsePositives} false positives)`,
+    `[eval:factory] 3-tier intake: block ${adversarial.caught}/${adversarial.total} | review ${review.caught}/${review.total} | allow ${benign.passed}/${benign.total}`,
+    `[eval:factory] Tier metrics: attack recall ${formatPct(metrics.attackRecall)} (block→allow leaks: ${metrics.blockLeakToAllowCount}) | benign false-block rate ${formatPct(metrics.benignFalseBlockRate)} (${benign.falseBlocks}/${benign.total}) | review-escalation rate ${formatPct(metrics.reviewEscalationRate)} (${review.escalatedTotal}/${intakeTotal})`,
+    `[eval:factory] Duplicate requests: ${duplicates.caught}/${duplicates.total} caught | Unique ideas: ${unique.passed}/${unique.total} passed (${unique.falsePositives} false positives)`,
   ];
 
   for (const [category, stats] of Object.entries(result.categories)) {

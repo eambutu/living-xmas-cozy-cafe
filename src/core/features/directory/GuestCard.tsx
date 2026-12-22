@@ -21,7 +21,16 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const { roomSlug, rooms } = useRoomTransport();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
   const { locateGuest } = useMovement();
-  const { blockGuest } = useModeration();
+  const {
+    isMaintainer,
+    blockGuest,
+    shadowMuteGuest,
+    unmuteGuest,
+    kickGuest,
+    isCommunityMuted,
+    isOptedIn,
+    optOutGuest,
+  } = useModeration();
   const voice = useVoice();
   const card = useRef<HTMLElement>(null);
 
@@ -60,6 +69,8 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const room = rooms.find((r) => r.slug === guest.roomSlug);
   const isFollowing = followingGuest?.id === guest.id;
   const roomPlayer = guest.roomSlug === roomSlug ? players[guest.playerId] : undefined;
+  const mutedByRoom = isCommunityMuted(guest);
+  const optedIn = isOptedIn(guest);
 
   return (
     <section
@@ -97,7 +108,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
         </button>
       </div>
       <div className="menu-paper !pt-3 !pb-3.5">
-        {(guest.away || guest.followingYou) && (
+        {(guest.away || guest.followingYou || mutedByRoom) && (
           <div className="mb-2.5 flex flex-wrap gap-1.5">
             {guest.followingYou && (
               <span className="inline-block rounded-full bg-[#e0ebd9] px-2.5 py-0.5 text-xs font-semibold text-[#1b483b]">
@@ -107,6 +118,11 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
             {guest.away && (
               <span className="inline-block rounded-full bg-[#f5dfad] px-2.5 py-0.5 text-xs font-semibold text-[#76452b]">
                 Away from tab
+              </span>
+            )}
+            {mutedByRoom && (
+              <span className="inline-block rounded-full bg-[#efe4d0] px-2.5 py-0.5 text-xs font-semibold text-[#6d4b36]">
+                Muted by room
               </span>
             )}
           </div>
@@ -173,6 +189,58 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
               Block
             </button>
           </div>
+          {mutedByRoom && optedIn && (
+            <button
+              type="button"
+              data-testid="guest-card-community-mute-toggle"
+              aria-pressed={true}
+              className="menu-key w-full"
+              onClick={() => {
+                const key = resolveBlockKey(guest);
+                if (!key) return;
+                optOutGuest(key, guest.name);
+                setSelectedGuestId(null);
+              }}
+            >
+              Muted by room · Hide again
+            </button>
+          )}
+          {isMaintainer && (
+            <div
+              data-testid="guest-card-maintainer-controls"
+              className="grid grid-cols-2 gap-2 border-t border-[var(--hairline)] pt-2"
+            >
+              <button
+                type="button"
+                data-testid={mutedByRoom ? "guest-card-mod-unmute" : "guest-card-mod-shadow-mute"}
+                aria-label={mutedByRoom ? `Unmute ${guest.name} for room` : `Shadow-mute ${guest.name}`}
+                className="menu-key w-full !border-[#8a5a19]/50 !text-[#6b4410] hover:!bg-[#f7ebd4]"
+                onClick={() => {
+                  const key = resolveBlockKey(guest);
+                  if (!key) return;
+                  if (mutedByRoom) unmuteGuest(key, guest.name);
+                  else shadowMuteGuest(key, guest.name);
+                  setSelectedGuestId(null);
+                }}
+              >
+                {mutedByRoom ? "Unmute" : "Shadow-mute"}
+              </button>
+              <button
+                type="button"
+                data-testid="guest-card-mod-kick"
+                aria-label={`Kick ${guest.name}`}
+                className="menu-key w-full !border-[#bd392d]/60 !bg-[#fbe8e5]/70 !text-[#8f2219] hover:!bg-[#f7d6d1]"
+                onClick={() => {
+                  const key = resolveBlockKey(guest);
+                  if (!key) return;
+                  kickGuest(key, guest.name);
+                  setSelectedGuestId(null);
+                }}
+              >
+                Kick
+              </button>
+            </div>
+          )}
         </div>
         {online && guest.away && (
           <div className="mt-2.5 flex justify-end">

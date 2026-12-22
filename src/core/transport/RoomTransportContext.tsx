@@ -15,6 +15,7 @@ import {
   EMOTE_EVENT,
   EMOTE_NAMESPACE,
   HEARTBEAT_INTERVAL_MS,
+  KICKED_CLOSE_CODE,
   PROP_COOLDOWN_MS,
   ROOM_SWITCH_CODE,
   SOCKET_BACKOFF,
@@ -75,7 +76,7 @@ export interface RoomTransport {
     handler: (msg: Extract<ServerMessage, { type: T }>) => void,
   ) => () => void;
   subscribeOpen: (handler: () => void) => () => void;
-  subscribeClose: (handler: (welcomed: boolean) => void) => () => void;
+  subscribeClose: (handler: (welcomed: boolean, code?: number) => void) => () => void;
   subscribeRoomEnter: (handler: (destination: RoomDefinition) => void) => () => void;
   enterTransportRoom: (destination: RoomDefinition) => void;
   setConnectEnabled: (enabled: boolean) => void;
@@ -346,7 +347,7 @@ function RoomTransportSession({
     Map<ServerMessage["type"], Set<(msg: ServerMessage) => void>>
   >(new Map());
   const openListenersRef = useRef<Set<() => void>>(new Set());
-  const closeListenersRef = useRef<Set<(welcomed: boolean) => void>>(new Set());
+  const closeListenersRef = useRef<Set<(welcomed: boolean, code?: number) => void>>(new Set());
   const roomEnterListenersRef = useRef<Set<(destination: RoomDefinition) => void>>(new Set());
   const hooksRef = useRef<RoomTransportHooks>({});
 
@@ -428,7 +429,7 @@ function RoomTransportSession({
   }, []);
 
   const subscribeClose = useCallback(
-    (handler: (welcomed: boolean) => void) => {
+    (handler: (welcomed: boolean, code?: number) => void) => {
       closeListenersRef.current.add(handler);
       return () => {
         closeListenersRef.current.delete(handler);
@@ -502,14 +503,17 @@ function RoomTransportSession({
       }
     });
 
-    sock.addEventListener("close", () => {
+    sock.addEventListener("close", (event) => {
       if (socketRef.current !== sock) return;
+      if (event.code === KICKED_CLOSE_CODE) {
+        sock.close(1000);
+      }
       setTicket(null);
       setConnected(false);
       const wasWelcomed = welcomed;
       welcomed = false;
       for (const listener of closeListenersRef.current) {
-        listener(wasWelcomed);
+        listener(wasWelcomed, event.code);
       }
     });
 

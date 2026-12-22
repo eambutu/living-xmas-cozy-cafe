@@ -1,5 +1,7 @@
 export const BLOCKED_GUESTS_STORAGE_KEY = "cozy-cafe:blocked-guests:v1";
+export const OPTED_IN_GUESTS_STORAGE_KEY = "cozy-cafe:moderation-opt-in:v1";
 export const MAX_BLOCKED_GUESTS = 200;
+export const MAX_COMMUNITY_MUTED_IDS = 500;
 
 export interface BlockedGuestEntry {
   id: string;
@@ -146,5 +148,71 @@ export function isKeyBlocked(
   if (id && blockedIds.has(id)) return true;
   const playerId = cleanId(target.playerId);
   if (playerId && blockedIds.has(playerId)) return true;
+  return false;
+}
+
+export function sanitizeIdList(raw: unknown, maxItems = MAX_BLOCKED_GUESTS): string[] {
+  if (!Array.isArray(raw)) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const id = cleanId(item);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+    if (ids.length >= maxItems) break;
+  }
+  return ids;
+}
+
+export function loadOptedInIds(storage?: Pick<Storage, "getItem">): string[] {
+  const store = storage ?? getDefaultStorage();
+  if (!store) return [];
+  try {
+    const raw = store.getItem(OPTED_IN_GUESTS_STORAGE_KEY);
+    if (!raw) return [];
+    return sanitizeIdList(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function saveOptedInIds(
+  ids: readonly string[],
+  storage?: Pick<Storage, "setItem">,
+): void {
+  const store = storage ?? getDefaultStorage();
+  if (!store) return;
+  try {
+    store.setItem(
+      OPTED_IN_GUESTS_STORAGE_KEY,
+      JSON.stringify(ids.slice(0, MAX_BLOCKED_GUESTS)),
+    );
+  } catch {
+    // Ignore storage quota / private browsing errors
+  }
+}
+
+export function addOptedInId(current: readonly string[], visitorId: string): string[] {
+  const id = cleanId(visitorId);
+  if (!id) return [...current];
+  return [id, ...current.filter((entry) => entry !== id)].slice(0, MAX_BLOCKED_GUESTS);
+}
+
+export function removeOptedInId(current: readonly string[], visitorId: string): string[] {
+  const id = cleanId(visitorId);
+  if (!id) return [...current];
+  if (!current.includes(id)) return [...current];
+  return current.filter((entry) => entry !== id);
+}
+
+export function isTargetEffectivelyBlocked(
+  personalBlockedIds: ReadonlySet<string>,
+  communityMutedIds: ReadonlySet<string>,
+  optedInIds: ReadonlySet<string>,
+  target: BlockTarget,
+): boolean {
+  if (isKeyBlocked(personalBlockedIds, target)) return true;
+  if (isKeyBlocked(communityMutedIds, target) && !isKeyBlocked(optedInIds, target)) return true;
   return false;
 }

@@ -151,6 +151,34 @@ test.describe("Rink controls", () => {
     await page.clock.fastForward(200);
     await page.keyboard.press("g");
     await expect.poll(() => sent).toEqual(["spin", "axel", "jump", "axel"]);
+    await page.clock.fastForward(TRICK_MS + 200);
+    await expect(page.getByRole("button", { name: "Join hockey" })).toBeVisible();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await page.getByRole("textbox", { name: "Spatial chat" }).focus();
+      const expand = page.getByRole("button", { name: "Expand chat" });
+      await expect(expand).toBeInViewport({ ratio: 1 });
+      await expand.tap();
+      for (const name of ["Spin", "Jump", "Axel"]) {
+        await controls.getByRole("button", { name }).tap({ trial: true, timeout: 3000 });
+      }
+      const collapse = page.getByRole("button", { name: "Collapse chat" });
+      await expect(collapse).toBeInViewport({ ratio: 1 });
+      await collapse.tap();
+    }
+    await page.setViewportSize({ width: 500, height: 640 });
+    await page.getByRole("button", { name: "Emotes", exact: true }).tap();
+    const picker = page.getByRole("group", { name: "Choose an emote" });
+    await expect(picker).toBeVisible();
+    socket.send(JSON.stringify({ type: "chat", message: {
+      id: "rink", senderId: "jun", senderName: "Jun", text: "Nice spin!", position: [0, 0, 2.3],
+      timestamp: await page.evaluate(() => Date.now()),
+    } }));
+    const log = page.getByRole("log", { name: "Nearby spatial chat" });
+    await expect(log).toContainText("Nice spin!");
+    const box = (await picker.boundingBox())!;
+    expect((await log.boundingBox())!.x).toBeGreaterThan(box.x + box.width);
+    expect((await log.boundingBox())!.width).toBeGreaterThan(50);
   });
 });
 

@@ -108,7 +108,21 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
   const { roomSlug, rooms, connected } = useRoomTransport();
   const { locateGuest } = useMovement();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
-  const { blockedGuests, blockGuest, unblockGuest, isBlocked } = useModeration();
+  const {
+    blockedGuests,
+    isMaintainer,
+    blockGuest,
+    unblockGuest,
+    optInGuest,
+    optOutGuest,
+    shadowMuteGuest,
+    unmuteGuest,
+    kickGuest,
+    isBlocked,
+    isPersonallyBlocked,
+    isCommunityMuted,
+    isOptedIn,
+  } = useModeration();
   const voice = useVoice();
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -118,6 +132,13 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
     ...player, roomSlug, playerId: player.id, messages: [], unread: false,
   }));
   const guests = allGuests.filter((guest) => guest.id === selfKey || !isBlocked(guest));
+  const communityMutedHiddenGuests = allGuests.filter(
+    (guest) =>
+      guest.id !== selfKey &&
+      !isPersonallyBlocked(guest) &&
+      isCommunityMuted(guest) &&
+      !isOptedIn(guest),
+  );
   const peer = directory.guests.find((guest) => guest.id === thread && !isBlocked(guest));
   const unread = guests.some((guest) => guest.unread);
   const count = guests.length;
@@ -198,6 +219,8 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                   const self = guest.id === (directory.selfId ?? selfId);
                   const room = rooms.find((room) => room.slug === guest.roomSlug);
                   const isFollowing = followingGuest?.id === guest.id;
+                  const guestKey = resolveBlockKey(guest) ?? guest.id;
+                  const mutedByRoom = !self && isCommunityMuted(guest);
                   return (
                     <li key={guest.id} className="menu-row flex-wrap">
                       <div className="grid shrink-0 place-items-center rounded-full border-2 bg-[#fff4d9]" style={{ borderColor: guest.color }}>
@@ -209,6 +232,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                         <div className="flex flex-wrap gap-1">
                           {guest.followingYou && <span className="inline-block rounded-full bg-[#e0ebd9] px-2 py-0.5 text-xs font-semibold text-[#1b483b]">Following you</span>}
                           {guest.away && <span className="inline-block rounded-full bg-[#f5dfad] px-2 py-0.5 text-xs font-semibold text-[#76452b]">Away from tab</span>}
+                          {mutedByRoom && <span className="inline-block rounded-full bg-[#efe4d0] px-2 py-0.5 text-xs font-semibold text-[#6d4b36]">Muted by room</span>}
                         </div>
                       </div>
                       {!self && (
@@ -247,6 +271,18 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                             <SnowballButton target={players[guest.playerId]} close={close} />
                           )}
                           {online && guest.away && <TapButton guest={guest} directory={directory} />}
+                          {mutedByRoom && (
+                            <button
+                              type="button"
+                              data-testid={`opt-out-guest-${guestKey}`}
+                              aria-label={`Muted by room · Hide ${guest.name} again`}
+                              aria-pressed={true}
+                              className="menu-key"
+                              onClick={() => optOutGuest(guestKey, guest.name)}
+                            >
+                              Hide again
+                            </button>
+                          )}
                           <button
                             type="button"
                             data-testid={`participant-block-${guest.id}`}
@@ -259,12 +295,100 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                           >
                             Block
                           </button>
+                          {isMaintainer && (
+                            <>
+                              <button
+                                type="button"
+                                data-testid={
+                                  mutedByRoom
+                                    ? `participant-mod-unmute-${guestKey}`
+                                    : `participant-mod-shadow-mute-${guestKey}`
+                                }
+                                aria-label={
+                                  mutedByRoom
+                                    ? `Unmute ${guest.name} for room`
+                                    : `Shadow-mute ${guest.name}`
+                                }
+                                className="menu-key !border-[#8a5a19]/50 !text-[#6b4410] hover:!bg-[#f7ebd4]"
+                                onClick={() => {
+                                  if (mutedByRoom) unmuteGuest(guestKey, guest.name);
+                                  else shadowMuteGuest(guestKey, guest.name);
+                                }}
+                              >
+                                {mutedByRoom ? "Unmute" : "Shadow-mute"}
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`participant-mod-kick-${guestKey}`}
+                                aria-label={`Kick ${guest.name}`}
+                                className="menu-key !border-[#bd392d]/60 !bg-[#fbe8e5]/70 !text-[#8f2219] hover:!bg-[#f7d6d1]"
+                                onClick={() => kickGuest(guestKey, guest.name)}
+                              >
+                                Kick
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                     </li>
                   );
                 })}
               </ul>
+              {communityMutedHiddenGuests.length > 0 && (
+                <>
+                  <MenuRule>Muted by room (<span className="font-mono">{communityMutedHiddenGuests.length}</span>)</MenuRule>
+                  <ul aria-label="Muted by room" data-testid="community-muted-guests-list">
+                    {communityMutedHiddenGuests.map((guest) => {
+                      const guestKey = resolveBlockKey(guest) ?? guest.id;
+                      const room = rooms.find((item) => item.slug === guest.roomSlug);
+                      return (
+                        <li key={guest.id} className="menu-row flex-wrap">
+                          <div className="min-w-36 flex-1">
+                            <strong className="text-base">{guest.name}</strong>
+                            <p className="menu-note">
+                              Muted by room{room ? ` · ${room.title}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:justify-end">
+                            <button
+                              type="button"
+                              data-testid={`opt-in-guest-${guestKey}`}
+                              aria-label={`Muted by room · Opt in to show ${guest.name}`}
+                              aria-pressed={false}
+                              className="menu-key shrink-0"
+                              onClick={() => optInGuest(guestKey, guest.name)}
+                            >
+                              Opt in to show
+                            </button>
+                            {isMaintainer && (
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid={`muted-mod-unmute-${guestKey}`}
+                                  aria-label={`Unmute ${guest.name} for room`}
+                                  className="menu-key shrink-0 !border-[#8a5a19]/50 !text-[#6b4410] hover:!bg-[#f7ebd4]"
+                                  onClick={() => unmuteGuest(guestKey, guest.name)}
+                                >
+                                  Unmute
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`muted-mod-kick-${guestKey}`}
+                                  aria-label={`Kick ${guest.name}`}
+                                  className="menu-key shrink-0 !border-[#bd392d]/60 !bg-[#fbe8e5]/70 !text-[#8f2219] hover:!bg-[#f7d6d1]"
+                                  onClick={() => kickGuest(guestKey, guest.name)}
+                                >
+                                  Kick
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
               {blockedGuests.length > 0 && (
                 <>
                   <MenuRule>Blocked (<span className="font-mono">{blockedGuests.length}</span>)</MenuRule>

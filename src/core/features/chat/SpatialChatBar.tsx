@@ -40,13 +40,42 @@ export function SpatialChatBar() {
   } = useHudUi();
 
   const chatLog = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const lastMessage = spatialChat.at(-1)?.id;
+  const [view, setView] = useState<"idle" | "compact" | "expanded">("idle");
+  const expanded = view === "expanded";
+  const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
+  const messages = expanded ? spatialChat : spatialChat.slice(-12);
+  const reading = useRef<{ row: Element; offset: number }[]>([]);
+  const messageIds = messages.map(message => message.id).join(",");
+
+  function rememberPosition(log: HTMLDivElement) {
+    reading.current = [];
+    if (log.scrollHeight - log.clientHeight - log.scrollTop < 2) return;
+    const { top, bottom } = log.getBoundingClientRect();
+    for (const row of log.children) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.top >= bottom) break;
+      if (bounds.bottom > top) reading.current.push({ row, offset: bounds.top - top });
+    }
+  }
+
   function showLatest() {
     const log = chatLog.current;
     if (log) log.scrollTop = log.scrollHeight;
   }
-  useLayoutEffect(showLatest, [lastMessage, expanded]);
+  useLayoutEffect(() => {
+    reading.current = [];
+    showLatest();
+  }, [view]);
+  useLayoutEffect(() => {
+    const log = chatLog.current;
+    if (!log || !reading.current.length) return showLatest();
+    // A guest walking out of earshot can remove several rows, including the first visible one.
+    const anchor = reading.current.find(({ row }) => log.contains(row));
+    if (anchor) {
+      log.scrollTop += anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+    }
+    rememberPosition(log);
+  }, [messageIds]);
 
   const idleTimer = useRef<number | undefined>(undefined);
   const stopTyping = useCallback(() => {
@@ -93,43 +122,127 @@ export function SpatialChatBar() {
       setActiveInteractableSlug(target.slug, command.section ?? command.draft);
       setChatInput("");
     } else if (text.trim()) {
-      if (text.trim() !== "/") sendChat(text);
       setChatInput("");
+      if (text.trim() !== "/") {
+        sendChat(text);
+        if (expanded) {
+          chatFieldRef.current?.focus();
+          stopTyping();
+          return;
+        }
+      }
     }
     chatFieldRef.current?.blur();
-    setExpanded(false);
+    setView("idle");
   };
 
   return (
     <div
-      data-chat-active={expanded || undefined}
-      onFocus={(event) => setExpanded(!!event.target.closest(".chat-focus"))}
+      data-chat-active={view !== "idle" || undefined}
+      onFocus={(event) => {
+        if (!event.target.closest(".chat-focus")) setView("idle");
+        else if (view === "idle") setView("compact");
+      }}
       onBlur={(event) => {
         // Keep the next control visible while focus moves from the input to the log.
-        if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+        if (!event.currentTarget.contains(event.relatedTarget)) setView("idle");
       }}
       className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submitChat(chatInput);
+        }}
+        title={`Spatial Chat (within ${hearingRadius}m)`}
+        className="@container pointer-events-auto relative z-10 flex items-center gap-2 rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
+      >
+        <div key={activeRoom.slug} className="flex shrink-0 items-center">
+          <HudSlot slot="chat-composer" />
+        </div>
+        <ChatField field={chatFieldRef} value={chatInput} onChange={editChat}
+          onFocus={() => {
+            startTyping(chatInput);
+            if (!expanded) showLatest();
+          }}
+          onBlur={stopTyping} onRunCommand={submitChat} />
+        {!chatInput && (
+          <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
+            Chat
+          </span>
+        )}
+        {!chatInput && !overlayOpen && <span ref={setTalkSlot} className="contents" />}
+        {chatInput && (
+          <button
+            type="submit"
+            aria-label="Send"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => event.stopPropagation()}
+            className="chat-focus grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
+          >
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 3 3 10l8 3 3 8zM11 13 21 3" />
+            </svg>
+          </button>
+        )}
+      </form>
       <div
+        data-compact={!expanded || undefined}
         // Let messages sit beside the 280px picker when there is room,
         // so they clear the top bar on short landscape phones.
-        className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:bg-[#fff6e4]/95 group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
+        className={`absolute inset-x-0 bottom-full ${expanded
+          ? `${styles.expandedChat} sm:w-[min(30rem,65vw)] bg-[#fff6e4] shadow-xl`
+          : "max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95"} flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
       >
-        <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-data-chat-active:flex">
-          <span>Nearby · {hearingRadius}m</span>
-          <span id="chat-command-tip" className="font-normal text-[#866a52] group-has-[input[aria-controls]]:hidden">Type / for commands</span>
+        <div className={`@container hidden shrink-0 items-center justify-end gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : ""}`}>
+          <div className="flex flex-1 flex-wrap items-baseline justify-between gap-x-1 @max-[8rem]:hidden">
+            <span className={expanded ? "text-sm font-bold" : ""}>Nearby · {hearingRadius}m</span>
+            <span id="chat-command-tip" className="font-normal text-[#866a52] group-has-[input[aria-controls]]:hidden">Type / for commands</span>
+          </div>
+          <button
+            type="button"
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            aria-controls={messages.length || expanded ? "chat-history" : undefined}
+            className={`chat-focus -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-[#325545] focus-visible:outline-offset-[-2px] ${expanded ? "bg-[#f4e4ca] hover:bg-[#eed5af]" : "-mt-1 hover:bg-[#f4e4ca]"}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.stopPropagation();
+              event.currentTarget.focus();
+              setView(expanded ? "compact" : "expanded");
+            }}
+          >
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d={expanded ? "M21 9h-6V3m0 6 6-6M3 15h6v6m0-6-6 6" : "M15 3h6v6m0-6-7 7M9 21H3v-6m0 6 7-7"} />
+            </svg>
+          </button>
         </div>
-        {spatialChat.length > 0 && (!overlayOpen || expanded) && (
+        {(messages.length > 0 || expanded) && (!overlayOpen || view !== "idle") && (
           <div
+            id="chat-history"
             ref={chatLog}
             role="log"
+            onScroll={(event) => {
+              if (expanded) rememberPosition(event.currentTarget);
+            }}
             tabIndex={0}
             onKeyDown={(event) => {
               if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
             }}
             aria-label="Nearby spatial chat"
-            className="chat-focus flex flex-col gap-1 overflow-hidden group-data-chat-active:overflow-y-auto"
+            className={`chat-focus flex flex-col gap-1 overflow-hidden overscroll-contain group-data-chat-active:overflow-y-auto ${expanded ? "text-sm" : ""}`}
           >
-            {spatialChat.slice(-12).map((m, i, messages) => {
+            {!messages.length && <span className="py-3 text-center text-[#866a52]">No nearby messages</span>}
+            {messages.map((m, i) => {
               const age = nowTick - m.timestamp;
               const recent = i >= messages.length - 2 && age < 9000;
               const action = m.kind === "action";
@@ -174,54 +287,12 @@ export function SpatialChatBar() {
             })}
           </div>
         )}
-        {weather.notice && !expanded && (
+        {weather.notice && view === "idle" && (
           <div role="status" className="w-fit shrink-0 rounded-2xl bg-[#fff6e4] px-3 py-2 font-semibold text-[#325545]">
             {weather.notice}
           </div>
         )}
       </div>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          submitChat(chatInput);
-        }}
-        title={`Spatial Chat (within ${hearingRadius}m)`}
-        className="@container pointer-events-auto relative flex items-center gap-2 rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur focus-within:ring-2 focus-within:ring-[#e4b579]"
-      >
-        <div key={activeRoom.slug} className="flex shrink-0 items-center">
-          <HudSlot slot="chat-composer" />
-        </div>
-        <ChatField field={chatFieldRef} value={chatInput} onChange={editChat}
-          onFocus={() => { startTyping(chatInput); showLatest(); }}
-          onBlur={stopTyping} onRunCommand={submitChat} />
-        {!chatInput && (
-          <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
-            Chat
-          </span>
-        )}
-        {!chatInput && !overlayOpen && <span ref={setTalkSlot} className="contents" />}
-        {chatInput && (
-          <button
-            type="submit"
-            aria-label="Send"
-            className="chat-focus grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
-          >
-            <svg
-              aria-hidden="true"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 3 3 10l8 3 3 8zM11 13 21 3" />
-            </svg>
-          </button>
-        )}
-      </form>
     </div>
   );
 }

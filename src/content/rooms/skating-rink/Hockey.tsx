@@ -132,8 +132,7 @@ export function PickupHockey() {
             onPointerDown={event => event.stopPropagation()}
             className="pointer-events-auto absolute left-1/2 flex w-max max-w-[98vw]
               -translate-x-1/2 items-center gap-1 rounded-[1.25rem] border-2 border-[#e5bd79] bg-linear-to-b from-[#36624d] to-[#193e34]
-              p-1 text-center text-xs font-bold text-[#fff4d9] shadow-md top-[calc(5rem+env(safe-area-inset-top))]
-              [body:has(aside[aria-label='Tavern_tutorial'])_&]:max-sm:top-[calc(11rem+env(safe-area-inset-top))]
+              p-1 text-center text-xs font-bold text-[#fff4d9] shadow-md top-[calc(5rem+var(--tutorial-offset,0px)+env(safe-area-inset-top))]
               sm:[@media(min-height:540px)]:top-auto sm:[@media(min-height:540px)]:bottom-[calc(5rem+env(safe-area-inset-bottom))]">
             {game && (
               <>
@@ -172,8 +171,13 @@ export function PickupHockey() {
             )}
             <button type="button" aria-label={team ? "Leave hockey" : "Join hockey"}
               className="min-h-11 min-w-11 cursor-pointer rounded-2xl px-2 hover:bg-white/15"
+              // Keep the dock still until click: blurring chat can restore the tutorial above it.
+              onMouseDown={event => event.preventDefault()}
               onClick={event => {
-                if (event.detail) event.currentTarget.blur();
+                if (event.detail) {
+                  event.currentTarget.focus({ preventScroll: true });
+                  event.currentTarget.blur();
+                }
                 emit("hockey", team ? "leave" : "join");
               }}>
               {team ? "Leave" : "Join hockey"}

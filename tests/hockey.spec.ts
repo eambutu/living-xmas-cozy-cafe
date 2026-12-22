@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { RINK, goalAt, hockeyAction, hockeyTick, leaveHockey, puckAt } from "../party/hockey";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, project, waitForParty } from "./world";
 
 function guest(id: string, x: number, z = 0) {

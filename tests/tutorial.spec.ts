@@ -65,6 +65,18 @@ test("active tours follow progress and skip in another tab", async ({ page, cont
 test.describe("touch", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
+  test("short landscape chat keeps the composer visible during the tutorial", async ({ page }) => {
+    const guide = await arrive(page);
+    await page.setViewportSize({ width: 480, height: 320 });
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
+    await chat.tap();
+    await page.getByRole("button", { name: "Expand chat" }).tap();
+    await expect(chat).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Collapse chat" }).tap();
+    await page.keyboard.press("Escape");
+    await expect(guide).toBeVisible();
+  });
+
   test("skip survives reload and a replay accepts floor taps", async ({ page }) => {
     const guide = await arrive(page);
     const skip = guide.getByRole("button", { name: "Skip" });

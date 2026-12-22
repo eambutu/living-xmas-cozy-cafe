@@ -13,6 +13,7 @@ export interface RoomState {
   player?: PlayerState;
   carried?: boolean;
   seen: number;
+  ipHash?: string;
   readyAt?: number;
   returnAt?: number;
 }
@@ -44,6 +45,7 @@ export interface RoomContext {
   storage: DurableObjectStorage;
   killSwitch?: KillSwitchEnv;
   notifyWorldClosed: (token: string, switching: boolean) => void;
+  isKicked?: (visitorId?: string, conn?: RoomConnection) => Promise<boolean>;
 }
 
 export interface FeatureHandler<
@@ -174,6 +176,9 @@ export interface WorldState {
   id: string;
   revision: number;
   nextSync: number;
+  connectedAt?: number;
+  ipHash?: string;
+  hasClientIp?: boolean;
   token?: string;
   checking?: string;
   pending?: WorldTicket;
@@ -197,7 +202,12 @@ export interface WorldContext {
     token: string,
   ) => Promise<Omit<WorldGuest, "id" | "roomSlug" | "playerId"> | null>;
   onGuestJoined: (id: string, socket: WorldConnection) => void;
+  onGuestUpdated: (id: string, socket: WorldConnection) => void;
   removeGuest: (socket: WorldConnection) => void;
+  syncAlarms: () => void;
+  moderationSecret?: () => string | null;
+  isKicked?: (visitorId?: string, ipHash?: string) => boolean;
+  kickRoomPlayer?: (roomSlug: string, playerId: string, token?: string) => Promise<void> | void;
 }
 
 export interface WorldFeatureHandler extends FeatureHandler<WorldContext, WorldConnection, WorldRequest> {
@@ -205,8 +215,10 @@ export interface WorldFeatureHandler extends FeatureHandler<WorldContext, WorldC
   onStart?: (ctx: WorldContext) => Promise<void> | void;
   onRestore?: (ctx: WorldContext, socket: WorldConnection, state: WorldState) => void;
   onGuestJoined?: (ctx: WorldContext, id: string, socket: WorldConnection) => void;
+  onGuestUpdated?: (ctx: WorldContext, id: string, socket: WorldConnection) => void;
   onGuestRemoved?: (ctx: WorldContext, id: string, state: WorldState | null) => void;
   onAlarm?: (ctx: WorldContext, now: number) => Promise<void> | void;
+  nextAlarmAt?: () => number | undefined;
 }
 
 export interface AnyFeatureHandler {

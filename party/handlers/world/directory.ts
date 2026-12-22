@@ -1,5 +1,6 @@
 import type { WorldConnection, WorldContext, WorldFeatureHandler } from "../../dispatch";
 import { ROOM_JOIN_TIMEOUT_MS } from "../../protocol/common";
+import { KICKED_CLOSE_CODE, KICKED_CLOSE_REASON } from "../../protocol/moderation";
 import type { WorldGuest, WorldTicket } from "../../protocol/world";
 import { KEY_RE, KNOWN_ROOMS } from "../../storage";
 
@@ -9,7 +10,7 @@ export interface DirectoryHandler extends WorldFeatureHandler {
 }
 
 export function createDirectoryHandler(): DirectoryHandler {
-  let alarmAt: number | undefined;
+  let nextSwitchDeadline: number | undefined;
 
   function expireSwitches(ctx: WorldContext) {
     let next = Infinity;
@@ -23,9 +24,8 @@ export function createDirectoryHandler(): DirectoryHandler {
         next = Math.min(next, deadline);
       }
     }
-    if (next === (alarmAt ?? Infinity)) return;
-    alarmAt = Number.isFinite(next) ? next : undefined;
-    return alarmAt ? ctx.storage.setAlarm(alarmAt) : ctx.storage.deleteAlarm();
+    nextSwitchDeadline = Number.isFinite(next) ? next : undefined;
+    ctx.syncAlarms();
   }
 
   async function syncProfile(ctx: WorldContext, socket: WorldConnection, ticket: WorldTicket) {
@@ -53,11 +53,28 @@ export function createDirectoryHandler(): DirectoryHandler {
     }
     // Only the room can vouch for a player. A later room switch or close
     // supersedes a lookup that's still in flight.
-    const id = state?.id ?? crypto.randomUUID();
+    const id = state?.id || crypto.randomUUID();
     const revision = (state?.revision ?? 0) + 1;
     socket.setState({ ...state, id, revision, nextSync: now + 300, pending: undefined, checking: token });
     const profile = await ctx.getRoomProfile(roomSlug, playerId, token);
     if (!profile || socket.state?.revision !== revision || socket.readyState !== WebSocket.OPEN) return;
+    if (
+      ctx.isKicked?.(
+        profile.visitorId,
+        socket.state?.hasClientIp !== false ? socket.state?.ipHash : undefined,
+      )
+    ) {
+      ctx.removeGuest(socket);
+      socket.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+      if (ctx.kickRoomPlayer) {
+        try {
+          await ctx.kickRoomPlayer(roomSlug, playerId, token);
+        } catch {
+          // Ignore if the room socket already closed.
+        }
+      }
+      return;
+    }
     // Claim the verified room connection atomically after the RPC. Two
     // concurrent registrations must never get separate IDs for one visit.
     for (const peer of ctx.sockets.values()) {
@@ -82,12 +99,14 @@ export function createDirectoryHandler(): DirectoryHandler {
     ctx.publish({ type: "present", guest });
     if (!ctx.sockets.has(id)) {
       ctx.sockets.set(id, socket);
-      ctx.onGuestJoined(id, socket);
       ctx.send(socket, {
         type: "directory",
         selfId: id,
         guests: [...ctx.guests.values()],
       });
+      ctx.onGuestJoined(id, socket);
+    } else if (existing?.roomSlug !== guest.roomSlug || existing?.visitorId !== guest.visitorId) {
+      ctx.onGuestUpdated(id, socket);
     }
   }
 
@@ -95,13 +114,15 @@ export function createDirectoryHandler(): DirectoryHandler {
     name: "directory",
     types: ["presence"],
     allowUnauthenticated: true,
+    nextAlarmAt() {
+      return nextSwitchDeadline;
+    },
     async onStart(ctx) {
-      alarmAt = await ctx.storage.getAlarm() ?? undefined;
-      return expireSwitches(ctx);
+      expireSwitches(ctx);
     },
     onAlarm(ctx) {
-      alarmAt = undefined;
-      return expireSwitches(ctx);
+      nextSwitchDeadline = undefined;
+      expireSwitches(ctx);
     },
     expireSwitches,
     roomClosed(ctx, token, switching) {

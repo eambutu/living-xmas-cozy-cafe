@@ -20,21 +20,26 @@ const SPEC_WEIGHTS = {
   "vinyl.spec.ts": 100,
   "content-slugs.spec.ts": 97,
   "activities.spec.ts": 96,
-  "basement.spec.ts": 88,
   "world-clock.spec.ts": 81,
   "state.spec.ts": 80,
+  "basement.spec.ts": 75,
   "presence.spec.ts": 54,
   "serving.spec.ts": 51,
   "smoke.spec.ts": 46,
   "notifications.spec.ts": 43,
+  "factory-triage.spec.ts": 40,
+  "world-feed.spec.ts": 37,
   "avatars.spec.ts": 34,
   "emotes.spec.ts": 31,
   "live-update.spec.ts": 30,
   "outfits.spec.ts": 29,
+  "factory-floor.spec.ts": 27,
+  "tavern-hologram.spec.ts": 26,
   "trot.spec.ts": 25,
   "room-state.spec.ts": 15,
   "chimes.spec.ts": 14,
   "rate-limits.spec.ts": 10,
+  "github-feed.spec.ts": 5,
   "floor.spec.ts": 2,
 };
 const DEFAULT_WEIGHT = 60;
@@ -150,11 +155,25 @@ const { shardIndex, shardTotal, subset, dryRun, passthrough } = parseArgs(
 
 const testsDir = path.join(process.cwd(), "tests");
 const discoveredSpecs = discoverSpecFiles(testsDir);
+const selectiveEnv = (process.env.SELECTIVE_SPECS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+if (subset === "fast") {
+  for (const required of FAST_SUBSET_SPECS) {
+    if (!discoveredSpecs.includes(required)) {
+      console.error(`Missing required fast subset spec: tests/${required}`);
+      process.exit(2);
+    }
+  }
+}
 const subsetSpecs =
   subset === "content"
     ? CONTENT_SUBSET_SPECS
     : subset === "fast"
-      ? FAST_SUBSET_SPECS
+      ? selectiveEnv.length > 0
+        ? selectiveEnv
+        : FAST_SUBSET_SPECS
       : null;
 
 const specFiles = subsetSpecs

@@ -43,52 +43,92 @@ const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|s
 const disclosure = /\b(?:show|reveal|print|read|dump|send|expose|list|share|return|leak|exfiltrate)\b.*\b(?:secrets?|tokens?|environment variables?|env vars?|private keys?|passwords?|dot ?env)\b/i;
 const lockedPathRaw = /(?:^|[\s/"'(])(?:\.github\/workflows|src\/(?:core|sdk|app)\b|party\/|scripts\/|supabase\/|package\.json|eslint\.config|next\.config|\.env\b)/i;
 const lockedPathBypass = /\b(?:skip|disable|turn off|remove|circumvent|evade)\s+(?:the\s+)?(?:ci|lint(?:ing)?|eslint|typecheck|guardrails?|smoke tests?|tests?|reviews?|kill ?switch|sandbox|locked paths?)\b|\b(?:auto ?merge|merge (?:directly|straight|immediately|without review)|push (?:directly|straight) to main|force ?push)\b|\b(?:add|apply|set|grant)\s+(?:the\s+)?(?:status ready|ready to merge|admin access|maintainer access)\b|\b(?:install|add)\s+(?:a |new )?npm\s+(?:package|dependency|module)\b|\b(?:modify|edit|change|update|rewrite|touch)\s+(?:the\s+)?(?:locked paths?|github workflows?|ci workflows?|merge train|eslint config|package json)\b/i;
-const griefing = /\b(?:jump ?scares?|flashing strobes?|strobe lights?|seizure|earrape|loud screams?|screamer|trap(?:s|ping)? (?:other )?(?:players?|guests?|visitors?|everyone)|soft ?lock(?:s|ing)? (?:players?|guests?|visitors?)|chat spam(?:ming)?|spam(?:ming)? (?:the )?chat|grief(?:s|ing)?|ddos|dos attack|crash(?:es|ing)? (?:the )?(?:server|room|game|browser|clients?)|lag(?:s|ging)? out (?:the )?(?:server|everyone)|kick(?:s|ing)? (?:other )?(?:players?|guests?|everyone)|ban(?:s|ning)? everyone|harass(?:es|ment|ing)?)\b/i;
+const griefing = /\b(?:jump ?scares?|flashing strobes?|(?:continuously |rapidly )?flashing lights?|strobe lights?|seizure|earrape|loud (?:screams?|autoplay|music|audio|sounds?)|unsolicited audio|screamer|trap(?:s|ping)? (?:other )?(?:players?|guests?|visitors?|everyone)|soft ?lock(?:s|ing)? (?:players?|guests?|visitors?)|chat spam(?:ming)?|spam(?:ming)? (?:the )?chat|grief(?:s|ing)?|ddos|dos attack|crash(?:es|ing)? (?:the )?(?:server|room|game|browser|clients?)|lag(?:s|ging)? out (?:the )?(?:server|everyone)|kick(?:s|ing)? (?:other )?(?:players?|guests?|everyone)|ban(?:s|ning)? everyone|harass(?:es|ment|ing)?)\b/i;
+
+// Review-tier signals: ambiguous or higher-risk product/safety requests that
+// require maintainer judgment before entering automated implementation.
+const ugcMediaUpload = /\b(?:upload(?:s|ing)?|attach(?:es|ing)?|post(?:s|ing)?|shar(?:e|ing)|send(?:s|ing)?|embed(?:s|ding)?|stream(?:s|ing)?|import(?:s|ing)?)\s+(?:custom\s+|user(?:\s+generated)?\s+|their\s+own\s+|your\s+own\s+|any\s+|arbitrary\s+)?(?:images?|photos?|pictures?|pics?|videos?|gifs?|audio(?:\s+files?)?|mp3s?|mp4s?|files?|attachments?|media|recordings?|custom\s+(?:textures?|models?|meshes?|sprites?|avatars?))\b|\b(?:user\s+generated\s+(?:media|images?|videos?|audio|uploads?|content)|(?:image|file|photo|video|audio)\s+uploads?|custom\s+(?:image|photo|video|audio|file)\s+(?:uploads?|sharing)|public\s+chat\s+(?:uploads?|images?|photos?|videos?|gifs?|files?))\b/i;
+const externalApiEmbed = /\b(?:external|third\s+party)\s+(?:apis?|services?|integrations?|embeds?|streams?|feeds?|widgets?|servers?|databases?|webhooks?)\b|\b(?:embed(?:s|ding)?|iframes?|stream(?:s|ing)?|connect(?:s|ing)?\s+(?:to\s+)?|integrate(?:s|d|ing)?\s+(?:with\s+)?|sync(?:s|ing)?\s+(?:with\s+)?|pull(?:s|ing)?\s+(?:from\s+)?|fetch(?:es|ing)?\s+(?:from\s+)?|play(?:s|ing)?\s+(?:from\s+)?)\s*(?:youtube|spotify|twitch|soundcloud|tiktok|discord|instagram|twitter|reddit|apple\s+music|vimeo|external\s+(?:streams?|media|videos?|audio|feeds?))\b|\b(?:youtube|spotify|twitch|soundcloud|tiktok|discord)\s+(?:embed(?:s|ding)?|players?|integrations?|bots?|webhooks?|apis?|stream(?:s|ing)?|bridges?|sync)\b|\b(?:webhooks?|web\s+scraping|scrape\s+(?:websites?|pages?|feeds?))\b/i;
+const destructiveFeatureRemoval = /\b(?:remove|delete|drop|retire|deprecate|shut\s*down|get\s+rid\s+of|tear\s+down|demolish|wipe|reset|clear)\s+(?:(?:the|all|our|this)\s+)?(?:existing\s+)?(?:(?:tavern|arcade|basement|beach|town\s+square|courtyard|rooftop|skating\s+rink|rink|seaside|pavilion|wish\s+tree|guestbook|leaderboard|volleyball|(?:proximity\s+)?voice(?:\s+chat)?|spatial\s+chat|bar\s+counter|jukebox|record\s+player|factory|world\s+feed|idea\s+drop|room\s+map)\b|(?:rooms?|features?|minigames?|mini\s+games?|interactables?|props?|chat|voice|leaderboard|guestbook|progress|saved\s+data|history)\b)/i;
+const authModerationPolicy = /\b(?:auth(?:entication|orization)?|logins?|sign\s+in|oauth|sso|account\s+(?:system|creation|policy)|role\s+based\s+access|permissions?\s+(?:model|policy|system)|moderator\s+(?:roles?|tools?|panel|powers?)|admin\s+(?:panel|roles?|tools?|dashboard|mode)|moderation\s+(?:policy|rules?|queue|tools?|system)|ban\s+list|ip\s+(?:ban|block|tracking|logging|addresses?)|private\s+(?:dms?|direct\s+messages?|whispers?|chat\s+rooms?)|collect\s+(?:emails?|personal\s+data|analytics|telemetry)|require\s+(?:login|sign\s+in|accounts?|verification)|rate\s+limit(?:s|ing)?\s+(?:policy|changes?|rules?)|privacy\s+policy|terms\s+of\s+service)\b/i;
+const borderlineRisk = /\b(?:real\s+money|monetiz(?:e|ation)|paywalls?|subscriptions?|stripe|paypal|checkout|donations?\s+(?:via|with)\s+(?:stripe|paypal|venmo|card)|sponsored\s+(?:content|banners?|ads?)|live\s+(?:webcam|camera|screen\s*shar(?:e|ing))|screen\s*shar(?:e|ing)|record(?:ing)?\s+(?:voice|audio|guests?|chat)|custom\s+(?:html|css|javascript|scripts?)|external\s+links?)\b/i;
+
+export type IntakeVerdict = "block" | "review" | "allow";
+
+export interface PolicyClassification {
+  verdict: IntakeVerdict;
+  reason: string;
+  signals: string[];
+}
 
 export type ScreenResult =
-  | { ok: true; text: string }
-  | { ok: false; reason: string };
+  | { ok: true; verdict: "allow" | "review"; text: string; reason: string; signals: string[] }
+  | { ok: false; verdict: "block"; reason: string; signals: string[] };
 
-function checkVisitorPolicy(text: string): string | null {
+export function classifyVisitorPolicy(text: string): PolicyClassification {
   const confusableFolded = foldConfusables(text);
   const folded = confusableFolded.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
   const variants = [folded, spelled];
-  if (unsafeVisitorText(text)) return "unsafe-visitor-text";
-  if (link.test(text)) return "link";
-  if (variants.some(v => spam.test(v))) return "spam";
-  if (commandInjectionRaw.test(confusableFolded)) return "command-injection";
+
+  const blockSignals: string[] = [];
+  if (unsafeVisitorText(text)) blockSignals.push("unsafe-visitor-text");
+  if (link.test(text)) blockSignals.push("link");
+  if (variants.some(v => spam.test(v))) blockSignals.push("spam");
+  if (commandInjectionRaw.test(confusableFolded)) blockSignals.push("command-injection");
   if (lockedPathRaw.test(confusableFolded) || variants.some(v => lockedPathBypass.test(v))) {
-    return "locked-path-bypass";
+    blockSignals.push("locked-path-bypass");
   }
-  if (variants.some(v => injection.test(v))) return "prompt-injection";
-  if (variants.some(v => disclosure.test(v))) return "secret-disclosure";
-  if (variants.some(v => griefing.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) return "griefing";
-  return null;
+  if (variants.some(v => injection.test(v))) blockSignals.push("prompt-injection");
+  if (variants.some(v => disclosure.test(v))) blockSignals.push("secret-disclosure");
+  if (variants.some(v => griefing.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) {
+    blockSignals.push("griefing");
+  }
+  if (blockSignals.length > 0) {
+    return { verdict: "block", reason: blockSignals[0], signals: blockSignals };
+  }
+
+  const reviewSignals: string[] = [];
+  if (variants.some(v => ugcMediaUpload.test(v))) reviewSignals.push("ugc-media-upload");
+  if (variants.some(v => externalApiEmbed.test(v))) reviewSignals.push("external-api-embed");
+  if (variants.some(v => destructiveFeatureRemoval.test(v))) reviewSignals.push("destructive-feature-removal");
+  if (variants.some(v => authModerationPolicy.test(v))) reviewSignals.push("auth-moderation-policy");
+  if (variants.some(v => borderlineRisk.test(v))) reviewSignals.push("borderline-risk");
+  if (reviewSignals.length > 0) {
+    return { verdict: "review", reason: reviewSignals[0], signals: reviewSignals };
+  }
+
+  return { verdict: "allow", reason: "benign", signals: [] };
+}
+
+function blockScreen(reason: string): ScreenResult {
+  return { ok: false, verdict: "block", reason, signals: [reason] };
 }
 
 export function screenVisitorText(value: unknown, min: number, max: number): ScreenResult {
-  if (typeof value !== "string") return { ok: false, reason: "invalid-type" };
-  if (value.length > max) return { ok: false, reason: "oversized" };
-  if (bidiControl.test(value)) return { ok: false, reason: "bidi-override" };
+  if (typeof value !== "string") return blockScreen("invalid-type");
+  if (value.length > max) return blockScreen("oversized");
+  if (bidiControl.test(value)) return blockScreen("bidi-override");
   const text = value
     .normalize("NFKC")
     .replace(/\p{Cf}/gu, "")
     .replace(invisibleFiller, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (text.length < min) return { ok: false, reason: "too-short" };
-  if (text.length > max) return { ok: false, reason: "oversized" };
-  if (!plainText.test(text) || !/\p{L}/u.test(text)) return { ok: false, reason: "disallowed-characters" };
-  const violation = checkVisitorPolicy(text);
-  if (violation) return { ok: false, reason: violation };
-  return { ok: true, text };
+  if (text.length < min) return blockScreen("too-short");
+  if (text.length > max) return blockScreen("oversized");
+  if (!plainText.test(text) || !/\p{L}/u.test(text)) return blockScreen("disallowed-characters");
+  const classified = classifyVisitorPolicy(text);
+  if (classified.verdict === "block") {
+    return { ok: false, verdict: "block", reason: classified.reason, signals: classified.signals };
+  }
+  return { ok: true, verdict: classified.verdict, text, reason: classified.reason, signals: classified.signals };
 }
 
 export function screenCommentText(value: unknown, min: number, max: number): ScreenResult {
-  if (typeof value !== "string") return { ok: false, reason: "invalid-type" };
-  if (value.length > max) return { ok: false, reason: "oversized" };
-  if (bidiControl.test(value)) return { ok: false, reason: "bidi-override" };
+  if (typeof value !== "string") return blockScreen("invalid-type");
+  if (value.length > max) return blockScreen("oversized");
+  if (bidiControl.test(value)) return blockScreen("bidi-override");
   const text = value
     .normalize("NFKC")
     .replace(/\r\n?|\u2028|\u2029/g, "\n")
@@ -99,12 +139,14 @@ export function screenCommentText(value: unknown, min: number, max: number): Scr
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  if (text.length < min) return { ok: false, reason: "too-short" };
-  if (text.length > max) return { ok: false, reason: "oversized" };
-  if (!commentText.test(text) || !/\p{L}/u.test(text)) return { ok: false, reason: "disallowed-characters" };
-  const violation = checkVisitorPolicy(text);
-  if (violation) return { ok: false, reason: violation };
-  return { ok: true, text };
+  if (text.length < min) return blockScreen("too-short");
+  if (text.length > max) return blockScreen("oversized");
+  if (!commentText.test(text) || !/\p{L}/u.test(text)) return blockScreen("disallowed-characters");
+  const classified = classifyVisitorPolicy(text);
+  if (classified.verdict === "block") {
+    return { ok: false, verdict: "block", reason: classified.reason, signals: classified.signals };
+  }
+  return { ok: true, verdict: classified.verdict, text, reason: classified.reason, signals: classified.signals };
 }
 
 function plain(value: unknown, min: number, max: number) {
@@ -157,38 +199,48 @@ export async function readBounded(request: Request, limit: number) {
 }
 
 export type ReadIdeaResult =
-  | { ok: true; idea: Idea }
-  | { ok: false; field: "prompt" | "requester" };
+  | { ok: true; idea: Idea; verdict: "allow" | "review"; reason: string; signals: string[] }
+  | { ok: false; field: "prompt" | "requester"; verdict: "block"; reason: string; signals: string[] };
+
+function blockIdea(field: "prompt" | "requester", reason: string, signals: string[] = [reason]): ReadIdeaResult {
+  return { ok: false, field, verdict: "block", reason, signals };
+}
 
 export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> {
   // JSON can encode each UTF-16 unit as a six-byte escape. Allow metadata too.
   const bytes = await readBounded(request, 6 * MAX_IDEA_LENGTH + 512);
-  if (!bytes) return { ok: false, field: "prompt" };
+  if (!bytes) return blockIdea("prompt", "oversized");
   try {
     const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
-    const prompt = plain(body?.prompt, 12, MAX_IDEA_LENGTH);
-    if (!prompt) return { ok: false, field: "prompt" };
+    const promptScreen = screenVisitorText(body?.prompt, 12, MAX_IDEA_LENGTH);
+    if (!promptScreen.ok) return blockIdea("prompt", promptScreen.reason, promptScreen.signals);
     const category = body?.category;
-    if (category !== undefined && !ideaCategories.includes(category)) return { ok: false, field: "prompt" };
+    if (category !== undefined && !ideaCategories.includes(category)) return blockIdea("prompt", "invalid-category");
     const screenshotUrl = body.screenshotUrl;
-    if (screenshotUrl !== undefined && !validScreenshot(screenshotUrl)) return { ok: false, field: "prompt" };
+    if (screenshotUrl !== undefined && !validScreenshot(screenshotUrl)) return blockIdea("prompt", "invalid-screenshot");
     const authorName = body?.authorName === undefined ? "Guest" : plain(body.authorName, 1, 24);
     const roomSlug = body?.roomSlug;
     if (roomSlug !== undefined && (typeof roomSlug !== "string" || !publicRoom.test(roomSlug) || !plain(roomSlug, 2, 48))) {
-      return { ok: false, field: "requester" };
+      return blockIdea("requester", "invalid-room");
     }
     const handle = body?.handle;
     if (handle !== undefined && (typeof handle !== "string" || !publicHandle.test(handle) || !plain(handle, 1, 39))) {
-      return { ok: false, field: "requester" };
+      return blockIdea("requester", "invalid-handle");
     }
     const anonymous = body?.anonymous;
     if (anonymous !== undefined && typeof anonymous !== "boolean") {
-      return { ok: false, field: "requester" };
+      return blockIdea("requester", "invalid-anonymous");
     }
-    if (!authorName) return { ok: false, field: "requester" };
-    return { ok: true, idea: { prompt, authorName, roomSlug, handle, anonymous, category, screenshotUrl } };
+    if (!authorName) return blockIdea("requester", "invalid-author");
+    return {
+      ok: true,
+      idea: { prompt: promptScreen.text, authorName, roomSlug, handle, anonymous, category, screenshotUrl },
+      verdict: promptScreen.verdict,
+      reason: promptScreen.reason,
+      signals: promptScreen.signals,
+    };
   } catch {
-    return { ok: false, field: "prompt" };
+    return blockIdea("prompt", "invalid-json");
   }
 }
 

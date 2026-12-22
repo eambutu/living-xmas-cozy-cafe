@@ -72,9 +72,14 @@ export interface WorldContextValue {
   voice: ProximityVoiceState;
   blockedGuests: ModerationContextValue["blockedGuests"];
   blockedIds: ModerationContextValue["blockedIds"];
+  communityMutedIds: ModerationContextValue["communityMutedIds"];
   blockGuest: ModerationContextValue["blockGuest"];
   unblockGuest: ModerationContextValue["unblockGuest"];
+  optInGuest: ModerationContextValue["optInGuest"];
+  optOutGuest: ModerationContextValue["optOutGuest"];
   isBlocked: ModerationContextValue["isBlocked"];
+  isCommunityMuted: ModerationContextValue["isCommunityMuted"];
+  isOptedIn: ModerationContextValue["isOptedIn"];
   notifications: ReturnType<typeof useBrowserNotifications>["notifications"];
   playSfx: (sound: CozySound) => void;
   stopEmoteSound: (senderId: string) => void;
@@ -183,9 +188,14 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
       voice,
       blockedGuests: moderation.blockedGuests,
       blockedIds: moderation.blockedIds,
+      communityMutedIds: moderation.communityMutedIds,
       blockGuest: moderation.blockGuest,
       unblockGuest: moderation.unblockGuest,
+      optInGuest: moderation.optInGuest,
+      optOutGuest: moderation.optOutGuest,
       isBlocked: moderation.isBlocked,
+      isCommunityMuted: moderation.isCommunityMuted,
+      isOptedIn: moderation.isOptedIn,
       notifications: notifications.notifications,
       playSfx: notifications.playSfx,
       stopEmoteSound: notifications.stopEmoteSound,

@@ -30,6 +30,7 @@
     "src/sdk/types.ts",
     "src/sdk/menu.css",
     "tests/world.ts",
+    "tests/basement-helpers.ts",
     "tests/fixtures/**",
     "tests/spec-map.json",
     "playwright.config.ts",
@@ -102,6 +103,21 @@
         "participants.spec.ts",
         "presence.spec.ts",
         "stickers.spec.ts"
+      ]
+    },
+    "moderation": {
+      "paths": [
+        "src/core/features/moderation/**",
+        "src/app/api/auth/github/mod-token/**",
+        "party/handlers/world/moderation.ts",
+        "party/protocol/moderation.ts",
+        "party/moderation-token.ts"
+      ],
+      "specs": [
+        "guest-block.spec.ts",
+        "community-mute.spec.ts",
+        "maintainer-moderation.spec.ts",
+        "participants.spec.ts"
       ]
     },
     "servings": {
@@ -258,6 +274,7 @@
     "namespace": {
       "paths": [
         "party/handlers/namespace.ts",
+        "party/handlers/generated-namespaces.ts",
         "party/protocol/namespace.ts"
       ],
       "specs": [
@@ -292,6 +309,52 @@
       ],
       "specs": [
         "weather.spec.ts"
+      ]
+    },
+    "github-feed": {
+      "paths": [
+        "src/app/api/github/feed/**"
+      ],
+      "specs": [
+        "github-feed.spec.ts",
+        "world-feed.spec.ts",
+        "factory-triage.spec.ts",
+        "factory-health.spec.ts"
+      ]
+    },
+    "world-feed": {
+      "paths": [
+        "src/content/interactables/world-feed/**"
+      ],
+      "specs": [
+        "world-feed.spec.ts",
+        "factory-triage.spec.ts",
+        "factory-health.spec.ts"
+      ]
+    },
+    "factory-floor": {
+      "paths": [
+        "src/content/interactables/factory-floor/**"
+      ],
+      "specs": [
+        "factory-floor.spec.ts"
+      ]
+    },
+    "tavern-hologram": {
+      "paths": [
+        "src/content/interactables/tavern-hologram/**"
+      ],
+      "specs": [
+        "tavern-hologram.spec.ts"
+      ]
+    },
+    "basement": {
+      "paths": [
+        "src/content/rooms/basement/**"
+      ],
+      "specs": [
+        "basement.spec.ts",
+        "factory-triage.spec.ts"
       ]
     }
   }
