@@ -159,13 +159,13 @@ export async function signOutOfGitHub(): Promise<boolean> {
 export async function postGitHubComment(
   number: number,
   body: string,
-  headSha?: string,
+  review?: { headSha: string; updatedAt: string },
 ): Promise<GitHubCommentReceipt> {
   const run = async (): Promise<GitHubCommentReceipt> => {
     const response = await fetch("/api/github/comment", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ number, body, headSha }),
+      body: JSON.stringify({ number, body, headSha: review?.headSha, alertUpdatedAt: review?.updatedAt }),
       signal: AbortSignal.timeout(12_000),
     });
     const data = (await response.json()) as Partial<GitHubCommentReceipt> & { error?: string };
@@ -190,6 +190,7 @@ const REVIEW_DRAFT_KEY = "cozy-cafe:github-signin-review-draft:v1";
 interface ReviewDraft {
   number: number;
   headSha: string;
+  alertUpdatedAt: string;
   choice: "approve" | "object";
   note: string;
 }
@@ -202,13 +203,13 @@ export function saveReviewDraftForSignIn(draft: ReviewDraft) {
   }
 }
 
-export function consumeReviewDraftForSignIn(number: number, headSha: string): ReviewDraft | undefined {
+export function consumeReviewDraftForSignIn(number: number, headSha: string, alertUpdatedAt: string): ReviewDraft | undefined {
   try {
     const raw = window.sessionStorage.getItem(REVIEW_DRAFT_KEY);
     if (!raw) return;
     window.sessionStorage.removeItem(REVIEW_DRAFT_KEY);
     const draft = JSON.parse(raw) as ReviewDraft;
-    if (draft.number === number && draft.headSha === headSha
+    if (draft.number === number && draft.headSha === headSha && draft.alertUpdatedAt === alertUpdatedAt
       && (draft.choice === "approve" || draft.choice === "object")
       && typeof draft.note === "string" && draft.note.length <= MAX_GITHUB_COMMENT_LENGTH) return draft;
   } catch {

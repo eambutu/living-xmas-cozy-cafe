@@ -1,4 +1,5 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
+import { parseRegressionAlert } from "../feed/parse";
 import {
   GITHUB_API_VERSION,
   clearSessionCookie,
@@ -26,7 +27,7 @@ function withCookie(response: Response, cookie?: string) {
 
 async function readCommentPayload(
   request: Request,
-): Promise<{ number: number; body: string; headSha?: string } | null> {
+): Promise<{ number: number; body: string; headSha?: string; alertUpdatedAt?: string } | null> {
   const bytes = await readBounded(request, 6 * MAX_COMMENT_LENGTH + 256);
   if (!bytes) return null;
   try {
@@ -34,15 +35,18 @@ async function readCommentPayload(
       number?: unknown;
       body?: unknown;
       headSha?: unknown;
+      alertUpdatedAt?: unknown;
     };
     const number = parsed?.number;
     if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
     const screened = screenCommentText(parsed?.body, MIN_COMMENT_LENGTH, MAX_COMMENT_LENGTH);
     if (!screened.ok) return null;
     if (mergeCommand.test(screened.text)) return null;
-    const headSha = parsed.headSha;
-    if (headSha !== undefined && (typeof headSha !== "string" || !/^[a-f0-9]{7,40}$/i.test(headSha))) return null;
-    return { number, body: screened.text, headSha };
+    const { headSha, alertUpdatedAt } = parsed;
+    if (headSha === undefined && alertUpdatedAt === undefined) return { number, body: screened.text };
+    if (typeof headSha !== "string" || !/^[a-f0-9]{7,40}$/i.test(headSha)
+      || typeof alertUpdatedAt !== "string" || !Number.isFinite(Date.parse(alertUpdatedAt))) return null;
+    return { number, body: screened.text, headSha, alertUpdatedAt };
   } catch {
     return null;
   }
@@ -120,7 +124,7 @@ export async function POST(request: Request) {
         resolved.refreshedCookie,
       );
     }
-    const target = (await targetResponse.json()) as { state?: unknown; head?: { sha?: string }; draft?: boolean };
+    const target = (await targetResponse.json()) as { state?: unknown; head?: { sha?: string }; draft?: boolean; comments?: number };
     if (target?.state !== "open") {
       return withCookie(
         error(409, "Only open issues and pull requests can receive comments."),
@@ -128,11 +132,21 @@ export async function POST(request: Request) {
       );
     }
 
-    if (payload.headSha && (target.draft || target.head?.sha !== payload.headSha)) {
-      return withCookie(
-        error(409, "This PR changed. Review the latest changes before responding."),
+    if (payload.headSha) {
+      const stale = () => withCookie(
+        error(409, "This PR or merge check changed. Review the latest changes before responding."),
         resolved.refreshedCookie,
       );
+      if (target.draft || target.head?.sha !== payload.headSha || !target.comments) return stale();
+      // Match the live feed's trusted alert, including edits that kept the same head.
+      const page = Math.ceil(target.comments / 100);
+      const comments = await fetch(
+        `https://api.github.com/repos/${repository}/issues/${payload.number}/comments?per_page=100&page=${page}`,
+        { headers: authHeaders, signal: AbortSignal.timeout(COMMENT_TIMEOUT_MS), redirect: "error", cache: "no-store" },
+      );
+      if (!comments.ok) return withCookie(error(502, "Unable to check the latest merge notice."), resolved.refreshedCookie);
+      const alert = parseRegressionAlert(await comments.json(), payload.headSha);
+      if (!alert || alert.updatedAt !== payload.alertUpdatedAt) return stale();
     }
 
     const commentResponse = await fetch(

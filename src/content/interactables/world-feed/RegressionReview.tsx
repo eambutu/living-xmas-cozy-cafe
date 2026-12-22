@@ -15,7 +15,7 @@ export function RegressionReview({ pull, alert, auth }: {
   alert: RegressionAlert;
   auth: ReturnType<typeof useGitHubAuth>;
 }) {
-  const [draft] = useState(() => consumeReviewDraftForSignIn(pull.number, alert.headSha));
+  const [draft] = useState(() => consumeReviewDraftForSignIn(pull.number, alert.headSha, alert.updatedAt));
   const [choice, setChoice] = useState<keyof typeof replies | undefined>(draft?.choice);
   const [note, setNote] = useState(draft?.note ?? "");
   const [sending, setSending] = useState(false);
@@ -40,7 +40,7 @@ export function RegressionReview({ pull, alert, auth }: {
     setSending(true);
     setError("");
     try {
-      setReceipt(await postGitHubComment(pull.number, body, alert.headSha));
+      setReceipt(await postGitHubComment(pull.number, body, alert));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not confirm your reply. Check GitHub before retrying.");
     } finally {
@@ -91,7 +91,7 @@ export function RegressionReview({ pull, alert, auth }: {
           </p>
           {auth.configured && !auth.signedIn && (
             <button type="button" className="factory-signin-link mb-2" onClick={() => {
-              if (choice) saveReviewDraftForSignIn({ number: pull.number, headSha: alert.headSha, choice, note });
+              if (choice) saveReviewDraftForSignIn({ number: pull.number, headSha: alert.headSha, alertUpdatedAt: alert.updatedAt, choice, note });
               auth.signIn("/?open=world-feed&review=" + pull.number);
             }}>
               Sign in with GitHub to reply here, or prepare a reply below

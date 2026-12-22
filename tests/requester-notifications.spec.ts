@@ -708,7 +708,7 @@ for (const choice of ["Approve", "Object"]) {
     await post.click();
     await expect(dialog.getByRole("link", { name: /View comment/ })).toHaveAttribute("href", url);
     expect(posts).toHaveLength(2);
-    expect(posts[1]).toMatchObject({ number: 610, headSha: alert.headSha, body: expect.stringContaining(message) });
+    expect(posts[1]).toMatchObject({ number: 610, headSha: alert.headSha, alertUpdatedAt: alert.updatedAt, body: expect.stringContaining(message) });
     const screened = screenCommentText(posts[1].body, 2, 1000);
     expect(screened).toEqual({ ok: true, text: posts[1].body });
     const comments = [
