@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
   areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuRule, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
@@ -8,15 +8,16 @@ import {
   useFactoryNotifications, useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
-  factory, feedSource, filterLanes, matchesMissingIssue, matchesSearch, pullLabel, pullStage, searchTokens, stages,
+  factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, pullStage, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
 import { clipTitle } from "./SideMonitor";
 import "./board.css";
 
 // Share the guest's view between the DOM and Fiber roots.
-const tabs = ["All", "PRs", "Roadmap"] as const;
-let selected: typeof tabs[number] = "All";
+const tabs = ["All issues", "Recent activity"] as const;
+const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+let selected: typeof tabs[number] = "All issues";
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -27,7 +28,7 @@ function select(tab: typeof selected) {
   listeners.forEach(update => update());
 }
 function useTab() {
-  return useSyncExternalStore(subscribe, () => selected, () => "All" as const);
+  return useSyncExternalStore(subscribe, () => selected, () => tabs[0]);
 }
 
 const descriptions: Record<Stage, string> = {
@@ -39,43 +40,59 @@ const descriptions: Record<Stage, string> = {
   "Checks pending": "Checks queued or running",
   "Needs Fix": "Failed checks or merge conflicts",
   "Ready / In Review": "Checks passed · awaiting review or merge",
-  Shipped: "Merged pull requests",
+  Shipped: "Completed issues and merged pull requests",
   Declined: "Closed in triage, including duplicates",
 };
 
+const emptyForm = { open: false, body: "", sending: false, error: "", postedUrl: "" };
+type CommentForm = typeof emptyForm;
+const Forms = createContext<{
+  forms: Record<string, CommentForm>;
+  update: (key: string, patch: Partial<CommentForm>) => void;
+} | null>(null);
+
+// Rows remount when switching between stage sections and chronological order.
+function CommentForms({ children }: { children: React.ReactNode }) {
+  const [forms, setForms] = useState<Record<string, CommentForm>>({});
+  function update(key: string, patch: Partial<CommentForm>) {
+    setForms(current => ({ ...current, [key]: { ...(current[key] ?? emptyForm), ...patch } }));
+  }
+  return <Forms.Provider value={{ forms, update }}>{children}</Forms.Provider>;
+}
+
 function CommentComposer({
+  row,
   number,
+  label = "Comment",
+  showSignIn,
   signedIn,
   signingOut,
   onSignIn,
 }: {
+  row: number;
   number: number;
+  label?: string;
+  showSignIn: boolean;
   signedIn: boolean;
   signingOut?: boolean;
   onSignIn: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [body, setBody] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
-  const [postedUrl, setPostedUrl] = useState("");
+  const { forms, update } = useContext(Forms)!;
+  const key = row + ":" + number;
+  const { open, body, sending, error, postedUrl } = forms[key] ?? emptyForm;
   const trimmed = body.trim();
   const valid = trimmed.length >= 2 && body.length <= MAX_GITHUB_COMMENT_LENGTH;
+  if (!open && !signedIn && !showSignIn) return null;
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (sending || !valid || !signedIn || signingOut) return;
-    setSending(true);
-    setError("");
+    update(key, { sending: true, error: "" });
     try {
       const result = await postGitHubComment(number, trimmed);
-      setBody("");
-      setOpen(false);
-      setPostedUrl(result.url);
+      update(key, { ...emptyForm, postedUrl: result.url });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to post comment right now.");
-    } finally {
-      setSending(false);
+      update(key, { sending: false, error: reason instanceof Error ? reason.message : "Unable to post comment right now." });
     }
   }
 
@@ -87,12 +104,9 @@ function CommentComposer({
             <button
               type="button"
               className="menu-key"
-              onClick={() => {
-                setOpen(true);
-                setError("");
-              }}
+              onClick={() => update(key, { open: true, error: "" })}
             >
-              Comment
+              {label}
             </button>
             {postedUrl && (
               <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
@@ -118,10 +132,7 @@ function CommentComposer({
             disabled={sending}
             placeholder="Your comment…"
             value={body}
-            onChange={event => {
-              setBody(event.target.value);
-              setError("");
-            }}
+            onChange={event => update(key, { body: event.target.value, error: "" })}
           />
           {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
           <div className="factory-comment-actions">
@@ -138,10 +149,7 @@ function CommentComposer({
               type="button"
               className="menu-key"
               disabled={sending}
-              onClick={() => {
-                setOpen(false);
-                setError("");
-              }}
+              onClick={() => update(key, { open: false, error: "" })}
             >
               Cancel
             </button>
@@ -152,8 +160,9 @@ function CommentComposer({
   );
 }
 
-function Card({ item, dependencies, linkedPulls, feed, auth }: {
+function Card({ item, activity, dependencies, linkedPulls, feed, auth }: {
   item: Change | RoadmapItem;
+  activity?: { stage: Stage; updatedAt: number };
   dependencies: ReturnType<typeof factory>["dependencies"];
   linkedPulls: ReturnType<typeof factory>["linkedPulls"];
   feed: Feed;
@@ -161,12 +170,13 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
 }) {
   const issue = "area" in item;
   const sample = issue && feed.sampleIssues;
-  const commentable = auth.configured && (issue ? !sample && item.state === "open" : !feed.samplePulls && !item.merged);
   const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
+  const commentTargets = auth.configured && !(issue ? sample : feed.samplePulls)
+    ? [item, ...prs].filter(target => target.state === "open") : [];
   const linkedIssues = !issue ? (item.linkedIssues ?? []) : [];
   const heading = (
     <>
-      <span className="flex items-center justify-between gap-1 font-mono text-xs font-bold">
+      <span className="flex items-center gap-2 font-mono text-xs font-bold">
         #{item.number}
         <span className="text-right font-sans">{issue ? item.area : "Pull request"}{!sample && " ↗"}</span>
       </span>
@@ -174,21 +184,42 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
     </>
   );
   return (
-    <article className="factory-ticket">
-      {sample ? <div>{heading}</div> : (
-        <a href={item.url} target="_blank" rel="noopener noreferrer">{heading}</a>
-      )}
+    <article className="factory-ticket" data-stage={activity?.stage}>
+      <div className="factory-summary">
+        {activity && (
+          <div className="factory-activity menu-note">
+            <b>{activity.stage}</b>
+            {activity.updatedAt > 0 && <time dateTime={new Date(activity.updatedAt).toISOString()}>
+              {activityTime.format(activity.updatedAt)}
+            </time>}
+          </div>
+        )}
+        {sample ? <div>{heading}</div> : (
+          <a href={item.url} target="_blank" rel="noopener noreferrer">{heading}</a>
+        )}
+        <p className="menu-note mt-1">{sample ? "Sample issue" : "@" + item.author}</p>
+        {issue && item.requester && <p className="menu-note mt-1 break-words">Requested by: {item.requester}</p>}
+      </div>
       {issue && !sample && item.state === "open" && !prs.length && (
         <p className="menu-note mt-2">{feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</p>
       )}
-      {issue && (!!item.dependsOn.length || !!prs.length) && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {prs.map(pr => (
-            <a key={pr.number} data-link="status" data-stage={pr.merged ? "Shipped" : pullStage(pr)}
+      {prs.map(pr => (
+        <div key={pr.number} className="mt-2">
+          {pr.title !== item.title && <p className="menu-note">{pr.title}</p>}
+          <div className="flex flex-wrap items-center gap-1">
+            <a data-link="status" data-stage={pr.merged ? "Shipped" : pullStage(pr)}
               href={pr.url} target="_blank" rel="noopener noreferrer">
               PR #{pr.number} · {pullLabel(pr)} ↗
             </a>
-          ))}
+            {!pr.merged && (
+              <a className="menu-note underline" aria-label={"Checks for PR #" + pr.number}
+                href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">Checks ↗</a>
+            )}
+          </div>
+        </div>
+      ))}
+      {issue && !!item.dependsOn.length && (
+        <div className="mt-2 flex flex-wrap gap-1">
           {item.dependsOn.map(id => {
             const state = dependencies.get(id);
             const label = state === "done" ? "← #" + id + " done" : state === "waiting" ? "Waiting on #" + id : "Verify #" + id;
@@ -249,15 +280,21 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
           </a>
         </p>
       )}
-      {issue && item.requester && <p className="menu-note mt-2 break-words">Requested by: {item.requester}</p>}
-      <p className="menu-note mt-2">{sample ? "Sample issue" : "@" + item.author}</p>
-      {commentable && (
-        <CommentComposer
-          number={item.number}
-          signedIn={auth.signedIn}
-          signingOut={auth.signingOut}
-          onSignIn={() => auth.signIn("/?open=world-feed")}
-        />
+      {!!commentTargets.length && (
+        <div className="factory-comments">
+          {commentTargets.map((target, index) => (
+            <CommentComposer
+              key={target.number}
+              row={item.number}
+              showSignIn={index === 0}
+              number={target.number}
+              label={prs.length ? "Comment on " + ("area" in target ? "issue" : "PR") + " #" + target.number : undefined}
+              signedIn={auth.signedIn}
+              signingOut={auth.signingOut}
+              onSignIn={() => auth.signIn("/?open=world-feed")}
+            />
+          ))}
+        </div>
       )}
     </article>
   );
@@ -280,7 +317,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
-    mine ? "My Tasks" : tab,
+    mine ? "My Tasks" : "Board",
     saved,
     resolved,
   );
@@ -289,20 +326,15 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const searchRef = useRef<HTMLInputElement>(null);
   const latest = feed.pulls[0];
   const shown: readonly Stage[] = focus ? [focus] : stages;
+  const availableAreas = mine ? [] : areas.filter(name =>
+    stages.some(stage => lanes[stage].some(item => matchesArea(item, name))));
   const hasQuery = searchTokens(query).length > 0;
   const filteredLanes = filterLanes(lanes, { query, area, linkedPulls, receiptNumber });
-  const closed = feed.issues.filter(item =>
-    item.status === "Shipped"
-    && (!area || item.area === area)
-    && matchesSearch(item, query, linkedPulls),
-  );
   const filteredMissing = missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
-  const shownOpenCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
-  const shownClosedCount = !mine && tab === "Roadmap" && !focus ? closed.length : 0;
+  const shownCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
-  const totalVisible = shownOpenCount + shownClosedCount + shownMissingCount;
+  const totalVisible = shownCount + shownMissingCount;
   const totalAcrossStages = stages.reduce((sum, stage) => sum + filteredLanes[stage].length, 0)
-    + (!mine && tab === "Roadmap" ? closed.length : 0)
     + (mine ? filteredMissing.length : 0);
   function clearSearch() {
     setQuery("");
@@ -327,8 +359,8 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [query]);
-  function ticket(item: Change | RoadmapItem) {
-    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
+  function ticket(item: Change | RoadmapItem, activity?: { stage: Stage; updatedAt: number }) {
+    return <Card key={item.number} item={item} activity={activity} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
   }
   const body = (
     <>
@@ -337,7 +369,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           ref={searchRef}
           type="search"
           aria-label="Search factory tasks"
-          placeholder="Search tasks, #number, area, or author…"
+          placeholder="Search issues and PRs by title, #number or author…"
           value={query}
           autoComplete="off"
           autoCapitalize="off"
@@ -365,9 +397,9 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           </button>
         ))}
       </div>
-      {!mine && tab === "Roadmap" && (
-        <div className="factory-areas" role="group" aria-label="Filter roadmap by area">
-          {areas.filter(name => feed.issues.some(item => item.area === name)).map(name => (
+      {!!availableAreas.length && (
+        <div className="factory-areas" role="group" aria-label="Filter tasks by area">
+          {availableAreas.map(name => (
             <h3 key={name}>
               <button aria-pressed={area === name} onClick={() => setArea(area === name ? undefined : name)}>{name}</button>
             </h3>
@@ -396,28 +428,32 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
               </div>
             </>
           )}
-          {(!hasQuery || shownOpenCount > 0) && (
+          {!mine && tab === "Recent activity" ? (
+            <>
+              <MenuRule>Latest issue and PR updates</MenuRule>
+              <div className="factory-cards">
+                {recentActivity(filteredLanes, linkedPulls, shown).map(row => ticket(row.item, row))}
+                {!shownCount && <p className="menu-aside">No tasks here</p>}
+              </div>
+            </>
+          ) : (!hasQuery || shownCount > 0) && (
             <div className="factory-lanes">
               {shown.map(stage => {
                 const items = filteredLanes[stage];
                 if (mine && !focus && !items.length) return null;
                 return (
                   <section key={stage} data-stage={stage} data-empty={!items.length}>
-                    <h3>{stage}</h3>
-                    <p className="menu-note">{mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}</p>
+                    <header className="factory-stage-title">
+                      <h3>{stage}</h3>
+                      <p className="menu-note">{mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}</p>
+                    </header>
                     <div className="factory-cards">
-                      {items.length ? items.map(ticket) : <p className="menu-aside">No tasks here</p>}
+                      {items.length ? items.map(item => ticket(item)) : <p className="menu-aside">No tasks here</p>}
                     </div>
                   </section>
                 );
               })}
             </div>
-          )}
-          {!mine && tab === "Roadmap" && !focus && !!closed.length && (
-            <>
-              <MenuRule>Completed issues</MenuRule>
-              <div className="factory-cards">{closed.map(ticket)}</div>
-            </>
           )}
         </>
       )}
@@ -428,7 +464,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
       <div className="factory-tools">
         <MenuTabs label="World feed">
           {([...tabs, "My Tasks"] as const).map(name => (
-            <button key={name} aria-pressed={mine ? name === "My Tasks" : !focus && tab === name} onClick={() => {
+            <button key={name} aria-pressed={mine ? name === "My Tasks" : tab === name} onClick={() => {
               setMine(name === "My Tasks");
               if (name !== "My Tasks") select(name);
               setFocus(undefined);
@@ -464,7 +500,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           </button>
         </div>
       )}
-      {body}
+      <CommentForms>{body}</CommentForms>
     </MenuSheet>
   );
 }
@@ -474,7 +510,7 @@ const arc = 0.96;
 const width = 1728;
 const height = 600;
 const tabX = 820;
-const tabWidth = 864 / tabs.length;
+const tabWidth = (width - tabX - 44) / tabs.length;
 
 function display(feed: Feed, tab: typeof selected, page: number) {
   const texture = paint(width, height, c => {
@@ -505,12 +541,13 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.fillText(name, x + tabWidth / 2 - 6, 94, tabWidth - 32);
     });
     c.textAlign = "left";
-    const { lanes, dependencies } = factory(feed, tab);
+    const { lanes, dependencies, linkedPulls } = factory(feed);
     // Show one entry per active stage first. Guests with reduced motion
     // stay on this first page, even when the intake lane has many items.
-    const items = stages.flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
-      .sort((a, b) => a.index - b.index);
-    const start = page * 3 % Math.max(1, items.length);
+    const items = tab === "Recent activity" ? recentActivity(lanes, linkedPulls)
+      : stages.flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
+        .sort((a, b) => a.index - b.index);
+    const start = (page % Math.max(1, Math.ceil(items.length / 3))) * 3;
     c.font = "bold 30px sans-serif";
     stages.forEach((stage, index) => {
       const column = (width - 110) / stages.length;
@@ -519,8 +556,9 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.fillText(lanes[stage].length + " " + label, 58 + index * column, 190, column - 12);
     });
     if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);
-    for (let i = 0; i < Math.min(3, items.length); i++) {
-      const { item, stage } = items[(start + i) % items.length];
+    for (let i = 0; i < 3 && start + i < items.length; i++) {
+      const row = items[start + i];
+      const { item, stage } = row;
       const y = 216 + i * 125;
       c.fillStyle = "#90c2ff44";
       c.fillRect(52, y, width - 104, 3);
@@ -535,9 +573,12 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.font = "32px monospace";
       c.fillStyle = "#9dddf7";
       const detail = "area" in item
-        ? item.area + (item.requester ? "   Requested by: " + item.requester : "") + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
-        : "@" + item.author;
-      c.fillText(detail, 350, y + 89, 1290);
+        ? item.area + (linkedPulls.get(item.number) ?? []).map(pr => "   PR #" + pr.number).join("")
+          + (item.requester ? "   Requested by: " + item.requester : "")
+          + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
+        : "PR   @" + item.author;
+      const time = "updatedAt" in row && row.updatedAt > 0 ? activityTime.format(row.updatedAt) + "   " : "";
+      c.fillText(time + detail, 350, y + 89, 1290);
     }
   });
   // View the inside of a cylinder, reading left to right.
@@ -552,10 +593,11 @@ function Wall() {
   const tab = useTab();
   const [page, setPage] = useState(0);
   useEffect(() => {
+    setPage(0);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => setPage(previous => previous + 1), 7200);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [tab]);
   const screen = usePainting(useCallback(() => display(feed, tab, page), [feed, tab, page]));
   return (
     <group position={[0, 2.57, radius]}>

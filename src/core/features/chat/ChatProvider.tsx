@@ -14,6 +14,7 @@ import { removeGuestReactions, setChatReaction, type ChatEmoji } from "../../../
 import { isStickerId, stickerLabels, type StickerId } from "../../../../party/stickers";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
 
@@ -61,6 +62,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     subscribeRoomEnter,
   } = useRoomTransport();
   const { ping, notify } = useNotifications();
+  const { isBlocked, isBlockedRef } = useModeration();
   const {
     selfId,
     selfPlayer,
@@ -105,7 +107,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       recentIds.add(message.id);
       if (recentIds.size > 30) recentIds.delete(recentIds.values().next().value!);
       const listener = localPlayer.current;
-      const speaker = presentRef.current.get(message.senderId)?.position ?? message.position;
+      const sender = presentRef.current.get(message.senderId);
+      const senderBlocked =
+        message.senderId !== listener.id &&
+        (isBlockedRef.current({ visitorId: message.senderVisitorId, id: message.senderId }) ||
+          isBlockedRef.current(sender));
+      if (senderBlocked) return;
+      const speaker = sender?.position ?? message.position;
       const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
       if (message.kind === "action" && message.senderId !== listener.id && !audible) return;
       if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
@@ -135,7 +143,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       unsubReaction();
       unsubLeft();
     };
-  }, [roomReady, room, subscribeClose, subscribeMessage, localPlayer, presentRef, ping, notify]);
+  }, [roomReady, room, subscribeClose, subscribeMessage, localPlayer, presentRef, ping, notify, isBlockedRef]);
 
   const sendChat = useCallback(
     (message: string | { stickerId: StickerId }) => {
@@ -171,20 +179,38 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       : m));
   }, [sendSocket, selfId]);
 
-  // Annotate chat with 3D spatial distance & clarity
+  // Annotate chat with 3D spatial distance & clarity, hiding blocked guests and their reactions.
   const spatialChat: SpatialChatEntry[] = useMemo(() => {
     return rawChat
+      .filter((m) => {
+        if (m.senderId === selfId) return true;
+        if (isBlocked({ visitorId: m.senderVisitorId, id: m.senderId })) return false;
+        if (isBlocked(players[m.senderId])) return false;
+        return true;
+      })
       .map((m) => {
         const senderPos = players[m.senderId]?.position ?? m.position;
         const dist = distance3D(selfPlayer.position, senderPos);
+        let reactions = m.reactions;
+        if (reactions) {
+          const entries = Object.entries(reactions).filter(
+            ([reactorId]) => reactorId === selfId || !isBlocked(players[reactorId] ?? reactorId),
+          );
+          reactions = entries.length === Object.keys(reactions).length
+            ? reactions
+            : entries.length > 0
+              ? Object.fromEntries(entries)
+              : undefined;
+        }
         return {
           ...m,
+          reactions,
           distance: dist,
           clarity: m.mentionedIds?.includes(selfId) ? 1 : chatClarity(dist),
         };
       })
       .filter((m) => m.clarity > AUDIBILITY_THRESHOLD || m.senderId === selfId);
-  }, [rawChat, players, selfPlayer.position, selfId]);
+  }, [rawChat, players, selfPlayer.position, selfId, isBlocked]);
 
   // Latest bubble per player (expires after 8s)
   const [nowTick, setNowTick] = useState(() => Date.now());

@@ -273,7 +273,7 @@ export function useLocalPlayer(
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
     send({
-      type: "join", wispAgeMs, gait: current.current.gait, away: current.current.away,
+      type: "join", visitorId: current.current.visitorId, wispAgeMs, gait: current.current.gait, away: current.current.away,
       nametagStatus: current.current.nametagStatus,
       preferredActivity: current.current.preferredActivity, snowballsOff: current.current.snowballsOff,
       name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role,

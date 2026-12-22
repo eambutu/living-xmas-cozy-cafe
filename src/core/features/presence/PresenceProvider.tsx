@@ -35,6 +35,7 @@ import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useLocalPlayer } from "./useLocalPlayer";
 import { useTutorial } from "../../useTutorial";
+import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { readGuestProfile, writeGuestProfile, type StoredGuestProfile } from "./guestProfile";
 
@@ -112,6 +113,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     registerHooks,
   } = useRoomTransport();
   const { soundMuted, setSoundMuted, soundsRef, notify, notice } = useNotifications();
+  const { isBlockedRef } = useModeration();
 
   const tutorial = useTutorial();
   const { resume, complete } = tutorial;
@@ -276,7 +278,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
   // and before enterRoom restores any one-shot reload snapshot or joins.
   useEffect(() => {
     const guest = (profile.current ??= readGuestProfile());
-    patchLocal(guest.appearance);
+    patchLocal({ ...guest.appearance, visitorId: guest.visitorId });
     setSoundMuted(guest.soundMuted ?? false);
     setHideWisps(guest.hideWisps);
   }, [patchLocal, setSoundMuted]);
@@ -502,7 +504,12 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
         if (msg.type === "player_updated" && patch.snowball === "held") soundsRef.current?.play("brass");
         if (Object.keys(patch).length > 0) patchLocal(patch);
       } else {
-        if (welcomed && msg.type === "player_joined" && !presentRef.current.has(msg.player.id)) {
+        if (
+          welcomed &&
+          msg.type === "player_joined" &&
+          !presentRef.current.has(msg.player.id) &&
+          !isBlockedRef.current(msg.player)
+        ) {
           soundsRef.current?.play("arrival");
           notify("room", `${msg.player.name} arrived in ${room.title}`);
         }
@@ -593,6 +600,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     soundsRef,
     notify,
     notice,
+    isBlockedRef,
   ]);
 
   const value = useMemo<PresenceContextValue>(

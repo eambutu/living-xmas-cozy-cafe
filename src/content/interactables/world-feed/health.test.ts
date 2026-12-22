@@ -48,6 +48,13 @@ check(
 );
 
 const issue: RoadmapItem = { ...pull(6), area: "Factory", status: "Queued", dependsOn: [], updatedAt: merges[2].updatedAt };
+const completed: RoadmapItem = { ...issue, state: "closed", status: "Shipped" };
+const completedOnly = factoryHealth({ ...base, issues: [completed] }, now);
+check(!completedOnly.hasMergeData && completedOnly.pipeline.some(lane => lane.stage === "Shipped" && lane.count === 1),
+  "Completed issues count as shipped tasks without implying any merge data");
+const linkedMerges = factoryHealth({ ...base, issues: [completed], pulls: merges.map(pr => ({ ...pr, linkedIssues: [6] })) }, now);
+check(linkedMerges.pipelineTitle === "Task pipeline" && linkedMerges.pipeline.find(lane => lane.stage === "Shipped")?.count === 1,
+  "Multiple merges for one issue ship one task");
 const mixed = { ...base, issues: [issue], pulls: [
   { ...pull(7), linkedIssues: [6] }, { ...pull(8), labels: ["area:factory"] }, pull(9),
 ] };

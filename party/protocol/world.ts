@@ -4,7 +4,7 @@ import type { PlayerState } from "./presence";
 
 // The world socket spans room changes. Only the room-local playerId changes
 // at a doorway, so a private thread can follow its guest across rooms.
-export interface WorldGuest extends Pick<PlayerState, "id" | "name" | "avatarId" | "color" | "hatColor" | "away"> {
+export interface WorldGuest extends Pick<PlayerState, "id" | "visitorId" | "name" | "avatarId" | "color" | "hatColor" | "away"> {
   roomSlug: string;
   playerId: string;
 }

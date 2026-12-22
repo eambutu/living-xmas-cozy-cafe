@@ -17,6 +17,7 @@ test("WorldProvider is a thin static composition of transport, focused feature p
   for (const provider of [
     "RoomTransportProvider",
     "NotificationsProvider",
+    "ModerationProvider",
     "DirectoryProvider",
     "PresenceProvider",
     "ServingsProvider",
@@ -39,6 +40,7 @@ test("WorldProvider is a thin static composition of transport, focused feature p
 
 test("each focused feature provider lives under src/core/features/ and exports its provider and hook", () => {
   const expectedProviders = [
+    ["src/core/features/moderation/ModerationProvider.tsx", "ModerationProvider", "useModeration"],
     ["src/core/features/directory/DirectoryProvider.tsx", "DirectoryProvider", "useDirectoryStore"],
     ["src/core/features/presence/PresenceProvider.tsx", "PresenceProvider", "usePresence"],
     ["src/core/features/notifications/NotificationsProvider.tsx", "NotificationsProvider", "useNotifications"],

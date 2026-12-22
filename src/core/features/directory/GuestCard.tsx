@@ -9,6 +9,8 @@ import { SnowballButton } from "../../SnowballButton";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "./DirectoryProvider";
 import { useFollow } from "../follow/FollowProvider";
+import { resolveBlockKey } from "../moderation/blockList";
+import { useModeration } from "../moderation/ModerationProvider";
 import { useMovement } from "../movement/MovementProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useVoice } from "../voice/VoiceProvider";
@@ -19,6 +21,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const { roomSlug, rooms } = useRoomTransport();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
   const { locateGuest } = useMovement();
+  const { blockGuest } = useModeration();
   const voice = useVoice();
   const card = useRef<HTMLElement>(null);
 
@@ -147,14 +150,29 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
         </div>
         <div className="mt-2 grid gap-2">
           <SnowballButton target={roomPlayer} close={() => setSelectedGuestId(null)} />
-          <button
-            type="button"
-            className={`w-full ${voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}`}
-            aria-pressed={voice.isPeerMuted(guest.playerId)}
-            onClick={() => voice.toggleMutePeer(guest.playerId)}
-          >
-            {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className={`w-full ${voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}`}
+              aria-pressed={voice.isPeerMuted(guest.playerId)}
+              onClick={() => voice.toggleMutePeer(guest.playerId)}
+            >
+              {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
+            </button>
+            <button
+              type="button"
+              data-testid="guest-card-block"
+              aria-label={`Block ${guest.name}`}
+              className="menu-key w-full !border-[#bd392d]/45 !text-[#9a2b22] hover:!bg-[#fbe8e5]"
+              onClick={() => {
+                const key = resolveBlockKey(guest);
+                if (key) blockGuest(key, guest.name);
+                setSelectedGuestId(null);
+              }}
+            >
+              Block
+            </button>
+          </div>
         </div>
         {online && guest.away && (
           <div className="mt-2.5 flex justify-end">

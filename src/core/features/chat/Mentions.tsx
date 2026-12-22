@@ -5,6 +5,7 @@ import { MAX_IDEA_LENGTH } from "@/sdk/intake";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { foldName, mentionStarts, resolveMentions } from "../../../../party/mentions";
 import { useInteractions } from "../interactions/InteractionsProvider";
+import { useModeration } from "../moderation/ModerationProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { Sticker } from "../stickers/Sticker";
 
@@ -84,6 +85,7 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
   onRunCommand: (command: string) => void;
 }) {
   const { players, selfId } = usePresence();
+  const { isBlocked } = useModeration();
   const interactions = useInteractions();
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -91,7 +93,8 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
   const before = value.slice(0, caret);
   const at = Array.from(before.matchAll(mentionStarts)).at(-1)?.index ?? -1;
   const query = foldName(before.slice(at + 1));
-  const guests = Object.values(players);
+  const allGuests = Object.values(players);
+  const guests = allGuests.filter((guest) => guest.id === selfId || !isBlocked(guest));
   const isCommand = value.startsWith("/") && caret === value.length && !/\s/.test(value);
   const exact = isCommand ? !!chatCommand(value) : guests.some((guest) => foldName(guest.name) === query);
   const suffix = value.slice(caret).trimStart();
@@ -122,7 +125,7 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
       // A longer name on either side can absorb the selected mention.
       while (leading.length + token.length + trailing.length + suffix.length <= 180) {
         const prefix = leading + token + trailing;
-        const span = resolveMentions(prefix + suffix, guests)?.mentions.find(
+        const span = resolveMentions(prefix + suffix, allGuests)?.mentions.find(
           ({ start }) => start === leading.length,
         );
         if (!span) {

@@ -3,12 +3,14 @@
 import React, {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useState,
 } from "react";
 import { getPartyHost, useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectory } from "./useDirectory";
+import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 
 export interface DirectoryContextValue {
@@ -30,8 +32,15 @@ export function useDirectoryStore(): DirectoryContextValue {
 export function DirectoryProvider({ children }: { children: React.ReactNode }) {
   const { ticket, subscribeRoomEnter } = useRoomTransport();
   const { ping, notice } = useNotifications();
-  const directory = useDirectory(getPartyHost(), ticket, ping, notice);
+  const { isBlocked, isBlockedRef } = useModeration();
+  const directory = useDirectory(getPartyHost(), ticket, ping, notice, isBlockedRef);
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedGuestId) return;
+    const guest = directory.guests.find((g) => g.id === selectedGuestId);
+    if (isBlocked(guest ?? selectedGuestId)) setSelectedGuestId(null);
+  }, [directory.guests, isBlocked, selectedGuestId]);
 
   useLayoutEffect(() => {
     return subscribeRoomEnter(() => {

@@ -27,6 +27,7 @@ export type MessageBody =
 export type SpatialChatMessage = MessageBody & {
   id: string;
   senderId: string;
+  senderVisitorId?: string;
   senderName: string;
   position: Vec3;
   timestamp: number;

@@ -42,6 +42,7 @@ export function createEmotesHook(): NamespaceEventHook {
           const actionMsg: SpatialChatMessage = {
             id: crypto.randomUUID(),
             senderId: sender.id,
+            ...(player.visitorId ? { senderVisitorId: player.visitorId } : {}),
             senderName: player.name,
             text: actionText,
             position: [...player.position] as Vec3,
