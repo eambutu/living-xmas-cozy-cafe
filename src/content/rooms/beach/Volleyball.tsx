@@ -82,7 +82,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const freeBall = useMemo(() => sanitizeBallState(rawBall, receivedAt), [rawBall, receivedAt]);
   const ball = match?.ball ?? freeBall;
   const standing = playSide(selfPlayer.position);
-  const serveKey = match?.ball && !match.winner && !match.ball.rally && serverId(match) === selfId
+  const serveKey = match?.ball && !match.winner && !match.ball.rally && !selfPlayer.seatId && serverId(match) === selfId
     ? `${match.deadline}:${match.score.west}:${match.score.east}:${match.serving}:${match.rotation[match.serving]}`
     : null;
   const placedServeKey = useRef<string | null>(null);

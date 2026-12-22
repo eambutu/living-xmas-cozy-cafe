@@ -147,11 +147,10 @@ export function createNamespaceHandler(deps?: { movement?: Pick<MovementHandler,
       const srvId = serverId(next);
       if (!plushieName(srvId)) {
         const srvPlayer = ctx.players.get(srvId);
-        if (srvPlayer) {
+        if (srvPlayer && !srvPlayer.seatId) {
           const spot = serveSpot(next.serving, next.rotation[next.serving], next.size);
           srvPlayer.position = spot;
           srvPlayer.rotationY = next.serving === "west" ? Math.PI / 2 : -Math.PI / 2;
-          srvPlayer.seatId = null;
           srvPlayer.walking = false;
           srvPlayer.sprinting = false;
           srvPlayer.coasting = false;
