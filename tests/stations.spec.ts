@@ -12,7 +12,7 @@ import {
   transfer,
   traySlots,
 } from "../party/servings";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, haloOpacity, observeWorld, project, watchRender, openRooms } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;

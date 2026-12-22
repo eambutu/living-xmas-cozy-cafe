@@ -5,7 +5,7 @@ import type { PlayerState } from "../party/protocol";
 import { initialSettings, leaveOrder, occupiedWorkspace, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { ActivityPose } from "../src/core/avatars/activityPose";
-import { CoasterSlide } from "../src/core/coasterSlide";
+import { CoasterSlide } from "../src/core/features/servings/coasterSlide";
 import {
   ARM_LENGTH,
   LAP_REACH,
@@ -23,7 +23,7 @@ import {
 import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
 import { EmoteMotion } from "../src/core/avatars/emotes";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { sampleFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld } from "./world";
 

@@ -1,8 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CoasterSlide } from "./coasterSlide";
 import type { RoomDefinition } from "@/sdk/types";
-import type { ClientMessage, PlayerState, ProfilePatch, ServerMessage } from "../../party/protocol";
-import { handoffSlot, initialSettings, transfer, type Settings, type Transfer } from "../../party/servings";
+import type { ClientMessage, PlayerState, ProfilePatch, ServerMessage } from "../../../../party/protocol";
+import { handoffSlot, initialSettings, transfer, type Settings, type Transfer } from "../../../../party/servings";
 
 type ServingMessage = Extract<ServerMessage, { type: "serving_changed" | "serving_denied" }>;
 

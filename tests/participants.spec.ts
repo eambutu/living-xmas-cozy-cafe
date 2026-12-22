@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage, type WorldEvent } from "../party/protocol";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
 const pill = (page: Page) => page.getByRole("button", { name: /^Participants/ });

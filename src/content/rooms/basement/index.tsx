@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, paint, Scenery, usePainting, useRoomLighting, useRoomWeather, type Model } from "@sdk";
+import { defineRoom, FirstPersonOnly, paint, Scenery, usePainting, useRoomLighting, useRoomWeather, type Model } from "@sdk";
+import { enclose } from "../tavern/ceiling";
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
 import { DiscoBall } from "./DiscoBall";
@@ -57,6 +58,36 @@ function shell(m: Model) {
       m.lamp([0, 2.58, 0], 0.121);
     });
   }
+}
+
+export function vaultWall(m: Model) {
+  const front = 7.5;
+  enclose(m, { x: 8, width: 31, back: -5.96, front, height: 6.94,
+    wall: "#162540", ceiling: "#243452", beam: "#101b33" });
+  m.add("box", "#be8140", [-2.92, 6.83, 1.85], [0.54, 0.24, 0.54]);
+  m.group([8, 0, front], Math.PI, () => {
+    for (const y of [0.2, 3.92]) {
+      m.add("box", "#14203b", [0, y, 0.12], [31, 0.35, 0.26]);
+      m.add("glow", "#ffb960", [0, y, 0.26], [31, 0.054, 0.04]);
+    }
+    // Return air grilles and cable trays span both halves of the server hall.
+    for (let i = -5; i <= 5; i++) {
+      const x = i * 3;
+      m.add("box", "#334460", [x, 3.47, 0.09], [0.24, 6.94, 0.22]);
+      m.add("glow", "#679bdb", [x, 2.1, 0.21], [0.054, 2.7, 0.03]);
+      if (i === 5) break;
+      m.add("box", "#415671", [x + 1.5, 2.08, 0.08], [2.24, 2.55, 0.22]);
+      m.add("box", "#10182f", [x + 1.5, 2.08, 0.2], [2.05, 2.34, 0.06]);
+      for (let j = 0; j < 9; j++) {
+        m.add("box", "#293e5d", [x + 1.5, 1.08 + j * 0.21, 0.24], [2, 0.12, 0.15], [0.3, 0, 0]);
+      }
+      for (let j = 0; j < 3; j++) {
+        m.add("glow", j === (i + 5) % 3 ? "#ffb960" : "#47c9da", [x + 0.74 + j * 0.25, 3, 0.25], [0.16, 0.065, 0.04]);
+      }
+      m.add("box", "#536986", [x + 1.5, 5.11, 0.23], [0.12, 1.1, 0.48]);
+    }
+    for (const y of [4.86, 5.31]) m.rod("#a35d42", [-15.5, y, 0.24], [15.5, y, 0.24], 0.15);
+  });
 }
 
 function pipeline() {
@@ -132,6 +163,9 @@ function Basement() {
       </group>
       <PipelinePlaque />
       <Scenery build={shell} shadows={false} />
+      <FirstPersonOnly>
+        <Scenery build={vaultWall} shadows={false} />
+      </FirstPersonOnly>
       <Servers />
     </>
   );

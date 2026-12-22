@@ -12,6 +12,7 @@ import { ChatProvider } from "./features/chat/ChatProvider";
 import { MovementProvider } from "./features/movement/MovementProvider";
 import { FollowProvider } from "./features/follow/FollowProvider";
 import { InteractionsProvider } from "./features/interactions/InteractionsProvider";
+import { VoiceProvider } from "./features/voice/VoiceProvider";
 import { WorldCompatBridge } from "./WorldCompatBridge";
 
 export { useWorldContext } from "./WorldContext";
@@ -36,7 +37,9 @@ export function WorldProvider({
                     <MovementProvider>
                       <FollowProvider>
                         <InteractionsProvider>
-                          <WorldCompatBridge>{children}</WorldCompatBridge>
+                          <VoiceProvider>
+                            <WorldCompatBridge>{children}</WorldCompatBridge>
+                          </VoiceProvider>
                         </InteractionsProvider>
                       </FollowProvider>
                     </MovementProvider>

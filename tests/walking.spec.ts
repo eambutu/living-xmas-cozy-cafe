@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { pauseBeforeWalking, observeWorld } from "./world";
 
 async function visit(page: Page, position: number[]) {

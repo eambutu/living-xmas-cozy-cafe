@@ -45,8 +45,9 @@ function Confetti() {
   );
 }
 
-export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onAction }: {
-  match: BeachMatch | null; rally: number; sideTouches?: number; canHit: boolean; canBlock: boolean; onAction?: (action: string) => void;
+export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onAction, onHoldChange }: {
+  match: BeachMatch | null; rally: number; sideTouches?: number; canHit: boolean; canBlock: boolean;
+  onAction?: (action: string) => void; onHoldChange?: (action: string, held: boolean) => void;
 }) {
   const scopeRef = useRef<HTMLDivElement>(null);
   const tips = useCourtTips();
@@ -171,6 +172,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
               canBlock={canBlock}
               panelOpen={panel !== null}
               onAction={onAction}
+              onHoldChange={onHoldChange}
             />
           )}
           {match?.winner && <Confetti />}
@@ -184,7 +186,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
             <p className="font-normal">
               {!connected ? "Connect to the room to play a match." :
                 active && !team ? "Match in progress. Watch the score here until the court is free." :
-                active ? "Press H to serve; bump, set, or spike to return." :
+                active ? "Tap H to serve, or hold H + Space for a jump serve; bump, set, or spike to return." :
                 !standing ? "Step inside the court lines to play a match." :
                 <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
             </p>

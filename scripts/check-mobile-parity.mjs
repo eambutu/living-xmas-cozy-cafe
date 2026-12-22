@@ -69,8 +69,8 @@ const A11Y_ONLY_METHODS = new Set([
 // Core files whose keyboard handlers have their touch/pointer analog in a
 // dedicated companion UI component rather than in the same file.
 export const CORE_TOUCH_COMPANIONS = Object.freeze({
-  "src/core/LocalPlayerController.tsx": "src/core/PlayerActions.tsx",
-  "src/core/voice/useProximityVoice.ts": "src/core/VoiceControl.tsx",
+  "src/core/features/movement/useKeyboardWalk.ts": "src/core/features/movement/PlayerActions.tsx",
+  "src/core/features/voice/useProximityVoice.ts": "src/core/features/voice/VoiceControl.tsx",
 });
 
 export function parseSource(filePath, code = fs.readFileSync(filePath, "utf8")) {

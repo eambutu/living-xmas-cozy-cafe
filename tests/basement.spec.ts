@@ -16,7 +16,7 @@ import { buildFloor, canStand, doorwayArrival, stationRoute, toWorld, walk } fro
 import { dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
 import { boxColor, rack } from "../src/content/interactables/factory-floor/workshop";
 import { Model } from "../src/sdk/model";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty, watchRender } from "./world";
 

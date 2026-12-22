@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { chatEmojis, MAX_CHAT_REACTIONS } from "../../../../party/protocol/chat";
-import { ChatText } from "../../Mentions";
+import { ChatText } from "./Mentions";
 import type { ChatContextValue } from "./ChatProvider";
 
 const labels = { "❤️": "Heart", "😂": "Laugh", "❄️": "Snowflake", "☕": "Coffee" };

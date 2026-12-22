@@ -1,12 +1,12 @@
-import { hudParchment } from "./hudStyles";
+import { hudParchment } from "../../hudStyles";
 import { useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { MAX_IDEA_LENGTH } from "@/sdk/intake";
 import type { SpatialChatEntry } from "@/sdk/types";
-import { foldName, mentionStarts, resolveMentions } from "../../party/mentions";
-import { useInteractions } from "./features/interactions/InteractionsProvider";
-import { usePresence } from "./features/presence/PresenceProvider";
-import { Sticker } from "./Sticker";
+import { foldName, mentionStarts, resolveMentions } from "../../../../party/mentions";
+import { useInteractions } from "../interactions/InteractionsProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { Sticker } from "../stickers/Sticker";
 
 export function ChatText({ message: { text, mentions, stickerId }, stickerSize }: {
   message: SpatialChatEntry;

@@ -1,4 +1,4 @@
-import { stickerLabels, type StickerId } from "../../party/stickers";
+import { stickerLabels, type StickerId } from "../../../../party/stickers";
 
 const ink = "#553021";
 const cream = "#fff6da";

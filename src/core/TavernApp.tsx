@@ -4,7 +4,7 @@ import React from "react";
 import { WorldProvider } from "./WorldProvider";
 import { WorldCanvas } from "./WorldCanvas";
 import { HudOverlay } from "./HudOverlay";
-import { VinylPlayer } from "./VinylPlayer";
+import { VinylPlayer } from "./features/vinyl/VinylPlayer";
 import { CafeStyleContext, cafeStyles, scheduledStyle } from "@/sdk/style";
 import { parseWorldTime } from "@/sdk/worldClock";
 

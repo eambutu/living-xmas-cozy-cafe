@@ -4,7 +4,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { createOuting } from "../src/content/interactables/cafe-cat/outing";
 import { catRoute } from "../src/core/useCafeCat";
 import { buildFloor, canStand } from "../src/core/floor";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
 const tavern = ALL_ROOMS.find(room => room.slug === "tavern")!;

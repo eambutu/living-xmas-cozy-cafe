@@ -19,7 +19,7 @@ import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../../../party/h
 import { sharedCounter } from "../../../../party/servings";
 import { HearthContext } from "@/sdk/style";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
-import { useTavernAudio } from "../../useTavernAudio";
+import { useTavernAudio } from "../notifications/useTavernAudio";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useServingsStore } from "../servings/ServingsProvider";
