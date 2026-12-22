@@ -280,8 +280,9 @@ function consumeLookupBudget(authenticated: boolean, background: boolean): boole
   return true;
 }
 
-async function lookupIssues(ids: number[], background: boolean): Promise<RoadmapItem[]> {
+async function lookupIssues(ids: number[], background: boolean) {
   const now = Date.now();
+  const retryIds = new Set<number>();
   const resolved = new Map<number, RoadmapItem>();
   const pending: Promise<void>[] = [];
   const toFetch: number[] = [];
@@ -330,6 +331,7 @@ async function lookupIssues(ids: number[], background: boolean): Promise<Roadmap
         const id = toFetch[nextIndex++];
         const settle = deferred.get(id)!;
         if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken, background)) {
+          retryIds.add(id);
           feedCache.issues.delete(id);
           settle(null);
           continue;
@@ -343,6 +345,7 @@ async function lookupIssues(ids: number[], background: boolean): Promise<Roadmap
             if (activeToken && status === 401) {
               activeToken = null;
               if (!consumeLookupBudget(false, background)) {
+                retryIds.add(id);
                 feedCache.issues.delete(id);
                 settle(null);
                 continue;
@@ -357,13 +360,20 @@ async function lookupIssues(ids: number[], background: boolean): Promise<Roadmap
           const count = commentCount(result.data);
           if (item?.status === "Declined" && count && activeToken) {
             try {
-              await addTriageNote(item, count, signal, activeToken, () => !rateLimited && consumeLookupBudget(true, background));
+              await addTriageNote(item, count, signal, activeToken, () => {
+                if (!rateLimited && consumeLookupBudget(true, background)) return true;
+                retryIds.add(id);
+                return false;
+              });
             } catch (error) {
+              retryIds.add(id);
               const status = (error as { status?: number } | null)?.status;
               if (status === 403 || status === 429) rateLimited = true;
             }
           }
-          if (item?.state === "closed") {
+          if (retryIds.has(id)) {
+            feedCache.issues.delete(id);
+          } else if (item?.state === "closed") {
             const entry = feedCache.issues.get(id);
             if (entry) entry.until = Date.now() + closedIssueTtl;
           }
@@ -381,7 +391,8 @@ async function lookupIssues(ids: number[], background: boolean): Promise<Roadmap
   }
 
   await Promise.all(pending);
-  return [...resolved.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const issues = [...resolved.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return background && retryIds.size ? { issues, retryIds: [...retryIds] } : { issues };
 }
 
 async function loadPrompters() {
@@ -396,7 +407,7 @@ export async function GET(request: Request) {
   if (idsParam !== null) {
     const ids = parseLookupIds(idsParam);
     if (!ids) return Response.json({ error: "Invalid ids parameter" }, { status: 400 });
-    return Response.json({ issues: await lookupIssues(ids, request.headers.get("x-bookmark-lookup") === "background") });
+    return Response.json(await lookupIssues(ids, request.headers.get("x-bookmark-lookup") === "background"));
   }
   // Fetch only when the leaderboard is opened, not on every world feed poll.
   if (params.get("prompters") === "1") {
