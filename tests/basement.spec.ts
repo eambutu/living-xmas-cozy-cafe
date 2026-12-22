@@ -453,7 +453,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
         return Response.json(Array.from({ length: 30 }, (_, i) => ({
           number: 500 + i, state: "open", title: `Task ${i}`, updated_at: nowIso,
           labels: i === 0 ? ["intake", "status:triage"] : i === 1 ? ["roadmap", "status:blocked"] : ["roadmap", "area:factory"],
-          user: { login: "Cedar" }, comments: i < 2 ? 2 : 0,
+          user: { login: "Cedar" }, comments: i < 2 ? 2 : i === 2 ? 1 : 0,
         })));
       }
       if (url.pathname.endsWith("/issues/500/comments")) {
@@ -468,6 +468,11 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
           { ...owner, updated_at: "2026-01-01T00:00:00Z", body: "Which garden?" },
           { ...owner, updated_at: nowIso, body: "Waiting on the winter garden." },
         ]);
+      }
+      if (url.pathname.endsWith("/issues/502/comments")) {
+        return Response.json([{
+          user: { login: "eambutu" }, author_association: "OWNER", updated_at: nowIso, body: "Which path?",
+        }]);
       }
       if (url.pathname.endsWith("/pulls")) {
         return Response.json([{
@@ -502,6 +507,8 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.issues[0].attentionQuestion).toBeUndefined();
     expect(feed.issues[1].attentionQuestion?.snippet).toBe("Which garden?");
     expect(feed.issues[1].triageNote?.snippet).toBe("Waiting on the winter garden.");
+    expect(feed.issues[2].triageNote?.snippet).toBe("Which path?");
+    expect(feed.issues[2].attentionQuestion).toBeUndefined();
     expect(triageSummary(feed).Held.map(issue => issue.number)).toEqual([500, 501]);
   } finally {
     feedCache.until = 0;

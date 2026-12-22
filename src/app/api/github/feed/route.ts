@@ -128,10 +128,10 @@ async function roadmap(token: string | null) {
       const lastPage = Math.max(1, Math.ceil(count / 30));
       const commentsPath = `issues/${item.number}/comments?per_page=30&page=${lastPage}`;
       const comments = await github(commentsPath, signal, undefined, activeToken).then(res => res.data).catch(() => null);
-      const hasLabel = item.labels.some(label => needsAttentionLabel.test(label));
-      const question = parseTrustedQuestion(comments, !hasLabel);
-      if (question) item.attentionQuestion = question;
       item.triageNote = parseOpenTriageNote(comments, item.url);
+      if (decisions.includes(item)) return;
+      const question = parseTrustedQuestion(comments, !labeled.includes(item));
+      if (question) item.attentionQuestion = question;
     }));
   }
   return { health, issues: [...items.values()] };
