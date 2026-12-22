@@ -189,11 +189,23 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await phone.screenshot({ path: "smoke-screenshots/tennis-landscape.png" });
     await tips.tap({ timeout: 10_000 });
     await expect(guide).toBeHidden();
+    await phone.setViewportSize({ width: 480, height: 270 });
+    await tips.tap({ timeout: 10_000 });
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await phone.screenshot({ path: "smoke-screenshots/tennis-compact.png" });
+    await tips.tap({ timeout: 10_000 });
+    await expect(guide).toBeHidden();
+    await phone.screenshot({ path: "smoke-screenshots/tennis-compact-start.png" });
     await start.tap({ timeout: 10_000 });
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
     await tips.tap();
     await expect(guide).toBeInViewport({ ratio: 1 });
-    await dock.getByRole("button", { name: "Wide" }).tap({ timeout: 10_000 });
+    await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve");
+    await expect(dock.getByTestId("tennis-cue")).toBeInViewport({ ratio: 1 });
+    await phone.screenshot({ path: "smoke-screenshots/tennis-compact-serve.png" });
+    const wide = dock.getByRole("button", { name: "Wide" });
+    await expect(wide).toHaveAttribute("data-mode", "hold");
+    await wide.tap({ timeout: 10_000 });
     await expect(guide).toBeHidden();
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 1");
   } finally {
