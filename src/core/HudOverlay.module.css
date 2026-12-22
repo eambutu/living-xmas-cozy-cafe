@@ -12,9 +12,13 @@
     display: none;
   }
 
-  /* The controls span the center row, but open dialogs must receive taps first. */
-  .centerOverlay {
+  /* The controls span the guide and center rows without adding another column. */
+  :has(> .controls) > * {
     grid-column: 1;
+  }
+
+  /* Open dialogs must receive taps before the walk stick. */
+  .centerOverlay {
     z-index: 20;
 
     & > [role="dialog"] {
@@ -23,7 +27,6 @@
   }
 
   :global(body:not(:has([data-court-dock]))) .controls {
-    grid-column: 1;
     grid-row: 2 / -1;
     min-height: 0;
     grid-template-rows: minmax(0, 1fr) auto auto;
