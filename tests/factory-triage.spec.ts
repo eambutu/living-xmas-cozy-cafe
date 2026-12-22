@@ -171,8 +171,32 @@ test("attentionSteps maps each reason to its owner and keeps requester questions
     labels: ["roadmap", "status:blocked"],
     attentionQuestion: { author: "eambutu", snippet: "Should this replace the lamp?", url: repoUrl + "/issues/50#issuecomment-1" },
   };
-  const items = attentionItems({ sampleIssues: false, samplePulls: false, issues: [blockedWithQuestion], pulls: [] });
-  expect(items[0]?.reasons).toEqual(["Marked blocked", "Needs input"]);
+  const blockedWithStatement = {
+    ...sampleFeed.issues[1],
+    number: 51,
+    dependsOn: [],
+    labels: ["roadmap", "status:blocked"],
+    attentionQuestion: { author: "eambutu", snippet: "Paused until the upstream shader lands.", url: repoUrl + "/issues/51#issuecomment-1" },
+  };
+  const requesterHold = {
+    ...sampleFeed.issues[1],
+    number: 52,
+    dependsOn: [],
+    labels: ["roadmap"],
+    status: "In Progress" as const,
+    triageNote: { author: "eambutu", snippet: "Waiting for input from the requester before starting.", url: repoUrl + "/issues/52" },
+  };
+  const items = attentionItems({
+    sampleIssues: false,
+    samplePulls: false,
+    issues: [blockedWithQuestion, blockedWithStatement, requesterHold],
+    pulls: [],
+  });
+  expect(items.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
+    [50, ["Marked blocked", "Needs input"]],
+    [51, ["Marked blocked"]],
+    [52, ["Needs input"]],
+  ]);
   expect(attentionSteps(items[0]!.reasons).map(step => step.owner)).toEqual(["Maintainer", "Requester"]);
 
   expect(attentionSteps([
@@ -186,8 +210,7 @@ test("attentionSteps maps each reason to its owner and keeps requester questions
   ])).toEqual([
     { owner: "Factory", next: "Depends on #572 shipping first. Nothing for visitors to do." },
     { owner: "Maintainer", next: "A maintainer decides whether to build it. Nothing for visitors to do." },
-    { owner: "Factory", next: "Live PR status is unavailable right now, so a builder may already be on this. Nothing for visitors to do." },
-    { owner: "Builder", next: "Accepted and waiting for a builder to pick it up." },
+    { owner: "Builder", next: "Accepted with no linked PR in this feed yet; waiting for a builder to pick it up." },
     { owner: "Builder", next: "The builder updates PR #600. Nothing for visitors to do." },
     { owner: "Requester", next: "The latest public note includes a question. If you suggested this, open it to see if it is for you." },
   ]);

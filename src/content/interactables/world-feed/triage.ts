@@ -9,7 +9,12 @@ function holdReason(issue: RoadmapItem) {
   if (issue.attentionQuestion || labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {
     return "Needs input";
   }
-  if (publicHold(issue.triageNote?.snippet ?? "")) return "Triage on hold";
+  if (publicHold(issue.triageNote?.snippet ?? "")) {
+    if (/\b(?:from|by) (?:the )?(?:requester|suggester|visitor|submitter|author)\b/i.test(issue.triageNote?.snippet ?? "")) {
+      return "Needs input";
+    }
+    return "Triage on hold";
+  }
 }
 
 const statusPrefix = /^(?:(?:we(?:['’]re| are)|this is|it is) )?(?:(?:still|currently|now) )?/i;
@@ -91,7 +96,7 @@ export function attentionItems(feed: Feed) {
     const hold = holdReason(issue);
     if (hold) {
       reasons.push(hold);
-      if (hold !== "Needs input" && issue.attentionQuestion) reasons.push("Needs input");
+      if (hold !== "Needs input" && issue.attentionQuestion?.snippet.includes("?")) reasons.push("Needs input");
     } else {
       if (pendingTriage(issue)) reasons.push("Awaiting triage");
       if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) reasons.push("Review public question");

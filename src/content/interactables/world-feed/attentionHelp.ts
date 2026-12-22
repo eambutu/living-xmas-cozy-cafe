@@ -50,12 +50,8 @@ const rules: { match: RegExp; help: (m: RegExpMatchArray) => AttentionHelp }[] =
     help: m => ({ owner: "Maintainer", next: `A maintainer checks whether PR #${m[1]} broke something.` }),
   },
   {
-    match: /^Queued · PR data unavailable$/i,
-    help: () => ({ owner: "Factory", next: "Live PR status is unavailable right now, so a builder may already be on this. Nothing for visitors to do." }),
-  },
-  {
-    match: /^Queued/i,
-    help: () => ({ owner: "Builder", next: "Accepted and waiting for a builder to pick it up." }),
+    match: /^Queued for a builder\b/i,
+    help: () => ({ owner: "Builder", next: "Accepted with no linked PR in this feed yet; waiting for a builder to pick it up." }),
   },
 ];
 
