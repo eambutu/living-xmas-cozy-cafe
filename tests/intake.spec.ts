@@ -20,6 +20,7 @@ import { parseIssue } from "../src/app/api/github/feed/parse";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 import { issueNumbers } from "../src/sdk/submitIdea";
+import { bookmarkSnapshotKey, parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { confirmIntake } from "../src/sdk/useWorldFeed";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { connectToParty, observeWorld, project, openRooms } from "./world";
@@ -840,7 +841,7 @@ test("My Tasks uses only bookmarked live issues and retains board dependencies a
 test("My Tasks keeps only the confirmed issue number after reload outside the feed", async ({ page }) => {
   test.setTimeout(90_000);
   let issues = parseIssue({ ...issue, title: "Fold paper cranes" });
-  await page.route("**/api/github/feed", route => route.fulfill({ json: {
+  await page.route("**/api/github/feed*", route => route.fulfill({ json: {
     sampleIssues: false, samplePulls: false, issues, pulls: [],
   } }));
   const { send, button, broadcasts, url } = await openChat(page);
@@ -869,6 +870,184 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await expect(board).not.toContainText(prompt);
   await page.screenshot({ path: "smoke-screenshots/my-tasks-unknown.png" });
   expect(broadcasts).toEqual([]);
+});
+
+test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and caches lookups", async () => {
+  const originalFetch = globalThis.fetch;
+  const savedToken = process.env.GITHUB_TOKEN;
+  try {
+    process.env.GITHUB_TOKEN = "test-token";
+    feedCache.until = 0;
+    feedCache.result = undefined;
+    feedCache.issues.clear();
+    feedCache.lookupWindowStart = 0;
+    feedCache.lookupCount = 0;
+
+    for (const bad of ["", "abc", "0", "-5", "1.5", "01", "1,,2", Array.from({ length: 26 }, (_, i) => i + 1).join(",")]) {
+      const res = await GET(new Request("http://localhost/api/github/feed?ids=" + encodeURIComponent(bad)));
+      expect(res.status).toBe(400);
+    }
+
+    const calls: string[] = [];
+    globalThis.fetch = async input => {
+      const pathname = new URL(String(input)).pathname;
+      calls.push(pathname);
+      if (pathname.endsWith("/issues/260")) {
+        return Response.json({
+          number: 260, state: "closed", title: "Add fireplace poker",
+          labels: [{ name: "roadmap" }, { name: "area:rooms" }],
+          user: { login: "eambutu" }, updated_at: "2026-12-19T12:00:00Z",
+        });
+      }
+      if (pathname.endsWith("/issues/261")) {
+        return Response.json({
+          number: 261, state: "closed", state_reason: "not_planned", title: "Declined idea",
+          labels: [{ name: "roadmap" }], updated_at: "2026-12-19T12:00:00Z",
+        });
+      }
+      if (pathname.endsWith("/issues/262")) {
+        return Response.json({
+          number: 262, state: "open", title: "Not a real issue", pull_request: {},
+          labels: [{ name: "roadmap" }], updated_at: "2026-12-19T12:00:00Z",
+        });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const first = await GET(new Request("http://localhost/api/github/feed?ids=260,261,262,999,260"));
+    expect(first.status).toBe(200);
+    const body = await first.json() as { issues: ReturnType<typeof parseIssue> };
+    expect(body.issues).toHaveLength(1);
+    expect(body.issues[0]).toMatchObject({
+      number: 260, title: "Add fireplace poker", state: "closed", status: "Shipped", area: "Rooms",
+    });
+    expect(calls).toHaveLength(4);
+
+    // Repeat lookup uses the per-issue cache without hitting GitHub again.
+    const second = await GET(new Request("http://localhost/api/github/feed?ids=260,999"));
+    expect(second.status).toBe(200);
+    expect((await second.json() as { issues: unknown[] }).issues).toHaveLength(1);
+    expect(calls).toHaveLength(4);
+  } finally {
+    feedCache.until = 0;
+    feedCache.result = undefined;
+    feedCache.issues.clear();
+    feedCache.lookupWindowStart = 0;
+    feedCache.lookupCount = 0;
+    globalThis.fetch = originalFetch;
+    if (savedToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = savedToken;
+  }
+});
+
+test("parseBookmarkSnapshots and factory resolve older bookmarked issues only for My Tasks", () => {
+  expect(parseBookmarkSnapshots("bad").size).toBe(0);
+  const validRaw = JSON.stringify({
+    260: {
+      number: 260, title: "Add fireplace poker", state: "closed", status: "Shipped",
+      area: "Rooms", url: repoUrl + "/issues/260", updatedAt: "2026-12-19T12:00:00Z", author: "eambutu",
+    },
+    261: {
+      number: 261, title: "Open should not be cached", state: "open", status: "Queued",
+      area: "Rooms", url: repoUrl + "/issues/261", updatedAt: "2026-12-19T12:00:00Z", author: "eambutu",
+    },
+    262: {
+      number: 262, title: "Bad url", state: "closed", status: "Shipped",
+      area: "Rooms", url: "https://example.com/262", updatedAt: "2026-12-19T12:00:00Z", author: "eambutu",
+    },
+  });
+  const parsed = parseBookmarkSnapshots(validRaw);
+  expect([...parsed.keys()]).toEqual([260]);
+  const shipped = parsed.get(260)!;
+  const openOlder = parseIssue({
+    number: 262, state: "open", title: "Wave to neighbors",
+    labels: [{ name: "roadmap" }, { name: "area:social" }],
+    user: { login: "eambutu" }, updated_at: "2026-12-19T13:00:00Z",
+  })[0];
+  const liveFeed = { ...sampleFeed, sampleIssues: false, samplePulls: false, issues: [], pulls: [] };
+  const myTasks = factory(liveFeed, "My Tasks", [260, 262, 999], [shipped, openOlder]);
+  expect(myTasks.lanes.Shipped).toEqual([shipped]);
+  expect(myTasks.lanes.Queued).toEqual([openOlder]);
+  expect(myTasks.activeCount).toBe(1);
+  expect(myTasks.missing).toEqual([999]);
+
+  // Main feed tabs stay scoped to the live feed window and never let bookmarks alter public dependencies.
+  const dependent = parseIssue({
+    number: 263, state: "open", title: "Needs fireplace poker", body: "Depends on #260",
+    labels: [{ name: "roadmap" }, { name: "area:rooms" }],
+    user: { login: "eambutu" }, updated_at: "2026-12-19T14:00:00Z",
+  })[0];
+  const allTab = factory({ ...liveFeed, issues: [dependent] }, "All", [260, 262, 999], [shipped, openOlder]);
+  expect(allTab.lanes.Shipped).toEqual([]);
+  expect(allTab.lanes.Queued).toEqual([]);
+  expect(allTab.lanes.Blocked).toEqual([dependent]);
+  expect(allTab.activeCount).toBe(1);
+});
+
+test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped snapshots across reloads", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  const recent = parseIssue({
+    number: 300, state: "open", title: "Recent feed item",
+    labels: [{ name: "roadmap" }, { name: "area:factory" }],
+    user: { login: "eambutu" }, updated_at: "2026-12-20T18:00:00Z",
+  });
+  const olderShipped = parseIssue({
+    number: 260, state: "closed", title: "Add fireplace poker",
+    labels: [{ name: "roadmap" }, { name: "area:rooms" }],
+    user: { login: "eambutu" }, updated_at: "2026-12-18T12:00:00Z",
+  });
+  const olderOpen = parseIssue({
+    number: 262, state: "open", title: "Wave to neighbors",
+    labels: [{ name: "roadmap" }, { name: "area:social" }],
+    user: { login: "eambutu" }, updated_at: "2026-12-18T13:00:00Z",
+  });
+
+  let lookupAvailable = true;
+  const requestedIds: string[] = [];
+  await page.route("**/api/github/feed*", route => {
+    const ids = new URL(route.request().url()).searchParams.get("ids");
+    if (ids !== null) {
+      requestedIds.push(ids);
+      if (!lookupAvailable) return route.fulfill({ status: 503, json: { error: "Rate limited" } });
+      const wanted = new Set(ids.split(",").map(Number));
+      const matched = [...olderShipped, ...olderOpen].filter(item => wanted.has(item.number));
+      return route.fulfill({ json: { issues: matched } });
+    }
+    return route.fulfill({ json: { sampleIssues: false, samplePulls: false, issues: recent, pulls: [] } });
+  });
+
+  await page.addInitScript(key => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, "[260,262,999]");
+  }, bookmarks);
+
+  await page.goto("/?open=world-feed");
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board.getByRole("button", { name: /My Tasks.*1/ })).toBeVisible();
+  await board.getByRole("button", { name: /My Tasks/ }).click();
+
+  await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible();
+  await expect(board.getByRole("button", { name: "1 Queued" })).toBeVisible();
+  await expect(board.getByRole("link", { name: /#260.*Add fireplace poker/ })).toHaveAttribute("href", repoUrl + "/issues/260");
+  await expect(board.getByRole("link", { name: /#262.*Wave to neighbors/ })).toHaveAttribute("href", repoUrl + "/issues/262");
+  await expect(board).toContainText("Status unknown · not in the current feed");
+  await expect(board.getByRole("link", { name: /Issue #999/ })).toHaveAttribute("href", repoUrl + "/issues/999");
+  expect(requestedIds).toEqual(["260,262,999"]);
+
+  const cached = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "{}"), bookmarkSnapshotKey);
+  expect(Object.keys(cached)).toEqual(["260"]);
+  expect(cached["260"]).toMatchObject({ number: 260, title: "Add fireplace poker", status: "Shipped", area: "Rooms" });
+
+  // After reload with lookup unavailable, the cached Shipped snapshot stays resolved without re-querying #260.
+  lookupAvailable = false;
+  requestedIds.length = 0;
+  await page.reload();
+  await board.getByRole("button", { name: /My Tasks/ }).click();
+  await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible();
+  await expect(board.getByRole("link", { name: /#260.*Add fireplace poker/ })).toBeVisible();
+  await expect(board.getByRole("link", { name: /Issue #262/ })).toBeVisible();
+  await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
+  expect(requestedIds).toEqual(["262,999"]);
 });
 
 test("Enter runs the highlighted command once and returns to chat after Escape", async ({ page }) => {

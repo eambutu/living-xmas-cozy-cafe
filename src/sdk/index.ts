@@ -31,8 +31,23 @@ export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
+export { useBookmarkedIssues } from "./useBookmarkedIssues";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
+export {
+  consumeIdeaDraftForSignIn,
+  MAX_GITHUB_COMMENT_LENGTH,
+  postGitHubComment,
+  refreshGitHubSession,
+  saveIdeaDraftForSignIn,
+  signInWithGitHub,
+  signOutOfGitHub,
+  useGitHubAuth,
+  type GitHubAuthSnapshot,
+  type GitHubCommentReceipt,
+  type GitHubUser,
+  type SavedIdeaDraft,
+} from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {

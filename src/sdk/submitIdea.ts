@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { clearCachedGitHubSession, trackGitHubAuthRequest } from "./githubAuth";
 import { publicHandle, type Idea, type Receipt } from "./intake";
 
 const bookmarkKey = "cozy-cafe:submitted-issues:v1";
@@ -100,12 +101,17 @@ async function bookmark(number: number) {
 }
 
 export async function submitIdea(idea: Idea): Promise<Receipt> {
-  const response = await fetch("/api/github/intake", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(idea),
-    signal: AbortSignal.timeout(12_000),
-  });
+  const response = await trackGitHubAuthRequest(
+    fetch("/api/github/intake", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(idea),
+      signal: AbortSignal.timeout(12_000),
+    }),
+  );
+  if (response.headers.get("x-github-session-cleared") === "1") {
+    clearCachedGitHubSession();
+  }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
   if (result.mode === "created") {

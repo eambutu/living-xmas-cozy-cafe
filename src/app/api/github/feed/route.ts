@@ -1,10 +1,16 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
-import { feedCache } from "./cache";
+import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
+const shippedIssueTtl = 10 * 60_000;
+const maxLookupIds = 25;
+const maxCachedIssues = 500;
+const lookupConcurrency = 5;
+const maxAuthLookupsPerMinute = 60;
+const maxPublicLookupsPerMinute = 15;
 
 async function github(path: string, signal = AbortSignal.timeout(5000), publicPath?: string, token?: string | null) {
   const fallbackToken = process.env.GITHUB_TOKEN?.trim() || null;
@@ -33,7 +39,11 @@ async function github(path: string, signal = AbortSignal.timeout(5000), publicPa
     activeToken = null;
     response = await request();
   }
-  if (!response.ok) throw new Error("Feed unavailable");
+  if (!response.ok) {
+    const error = new Error("Feed unavailable") as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
   const data: unknown = await response.json();
   return { data, authenticated, token: activeToken };
 }
@@ -194,7 +204,146 @@ async function load(): Promise<WorldFeed> {
   };
 }
 
+function parseLookupIds(raw: string): number[] | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(",");
+  if (parts.length > maxLookupIds) return null;
+  const unique = new Set<number>();
+  for (const part of parts) {
+    const token = part.trim();
+    if (!/^[1-9]\d{0,8}$/.test(token)) return null;
+    const id = Number(token);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    unique.add(id);
+  }
+  return unique.size ? [...unique] : null;
+}
+
+function setCachedIssue(id: number, entry: CachedIssue) {
+  feedCache.issues.delete(id);
+  feedCache.issues.set(id, entry);
+  while (feedCache.issues.size > maxCachedIssues) {
+    const oldest = feedCache.issues.keys().next().value;
+    if (oldest === undefined) break;
+    feedCache.issues.delete(oldest);
+  }
+}
+
+function consumeLookupBudget(authenticated: boolean): boolean {
+  const now = Date.now();
+  if (now - feedCache.lookupWindowStart >= ttl) {
+    feedCache.lookupWindowStart = now;
+    feedCache.lookupCount = 0;
+  }
+  const limit = authenticated ? maxAuthLookupsPerMinute : maxPublicLookupsPerMinute;
+  if (feedCache.lookupCount >= limit) return false;
+  feedCache.lookupCount++;
+  return true;
+}
+
+async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
+  const now = Date.now();
+  const resolved = new Map<number, RoadmapItem>();
+  const pending: Promise<void>[] = [];
+  const toFetch: number[] = [];
+
+  if (feedCache.result && feedCache.until > now) {
+    const current = await feedCache.result.catch(() => null);
+    if (current && !current.sampleIssues) {
+      const byId = new Map(current.issues.map(item => [item.number, item]));
+      for (const id of ids) {
+        const hit = byId.get(id);
+        if (hit) resolved.set(id, hit);
+      }
+    }
+  }
+
+  for (const id of ids) {
+    if (resolved.has(id)) continue;
+    const cached = feedCache.issues.get(id);
+    if (cached && cached.until > now) {
+      pending.push(cached.result.then(item => { if (item) resolved.set(id, item); }));
+    } else {
+      toFetch.push(id);
+    }
+  }
+
+  if (toFetch.length) {
+    const tokenPromise = resolveFeedToken();
+    const signal = AbortSignal.timeout(5000);
+    let rateLimited = false;
+    let nextIndex = 0;
+    const deferred = new Map<number, (item: RoadmapItem | null) => void>();
+
+    // Register cache entries up front so concurrent callers coalesce onto one lookup.
+    for (const id of toFetch) {
+      let settle!: (item: RoadmapItem | null) => void;
+      const result = new Promise<RoadmapItem | null>(resolve => { settle = resolve; });
+      deferred.set(id, settle);
+      setCachedIssue(id, { until: now + ttl, result });
+      pending.push(result.then(item => { if (item) resolved.set(id, item); }));
+    }
+
+    const worker = async () => {
+      const token = await tokenPromise;
+      let activeToken = token;
+      while (nextIndex < toFetch.length) {
+        const id = toFetch[nextIndex++];
+        const settle = deferred.get(id)!;
+        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken)) {
+          feedCache.issues.delete(id);
+          settle(null);
+          continue;
+        }
+        try {
+          let result;
+          try {
+            result = await github("issues/" + id, signal, undefined, activeToken);
+          } catch (error) {
+            const status = (error as { status?: number } | null)?.status;
+            if (activeToken && status === 401) {
+              activeToken = null;
+              if (!consumeLookupBudget(false)) {
+                feedCache.issues.delete(id);
+                settle(null);
+                continue;
+              }
+              result = await github("issues/" + id, signal, undefined, null);
+            } else {
+              throw error;
+            }
+          }
+          activeToken = result.token;
+          const item = parseIssue(result.data)[0] ?? null;
+          if (item?.state === "closed") {
+            const entry = feedCache.issues.get(id);
+            if (entry) entry.until = Date.now() + shippedIssueTtl;
+          }
+          settle(item);
+        } catch (error) {
+          const status = (error as { status?: number } | null)?.status;
+          if (status === 403 || status === 429) rateLimited = true;
+          settle(null);
+        }
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(lookupConcurrency, toFetch.length) }, worker);
+    await Promise.all(workers);
+  }
+
+  await Promise.all(pending);
+  return [...resolved.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 export async function GET(request: Request) {
+  const idsParam = new URL(request.url).searchParams.get("ids");
+  if (idsParam !== null) {
+    const ids = parseLookupIds(idsParam);
+    if (!ids) return Response.json({ error: "Invalid ids parameter" }, { status: 400 });
+    return Response.json({ issues: await lookupIssues(ids) });
+  }
   const receipt = request.headers.get("x-intake-pulse");
   if (receipt != null) {
     const issued = verifyPulse(receipt);

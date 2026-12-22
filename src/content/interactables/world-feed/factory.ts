@@ -39,7 +39,12 @@ export function pullLabel(pull: Change) {
   return checkLabels[pull.checks ?? "unknown"];
 }
 
-export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" = "All", saved: number[] = []) {
+export function factory(
+  feed: Feed,
+  tab: "All" | "Roadmap" | "PRs" | "My Tasks" = "All",
+  saved: number[] = [],
+  resolved: RoadmapItem[] = [],
+) {
   const mine = tab === "My Tasks";
   const missing = new Set(saved);
   let activeCount = 0;
@@ -52,6 +57,13 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" 
   const dependencies = new Map<number, "waiting" | "done">();
   for (const issue of feed.issues) {
     dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
+  }
+  if (mine && !feed.sampleIssues) {
+    for (const issue of resolved) {
+      if (!dependencies.has(issue.number)) {
+        dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
+      }
+    }
   }
   const linkedPulls = new Map<number, Change[]>();
   for (const pull of feed.pulls) {
@@ -69,14 +81,7 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" 
   }
   let hasHolds = false;
   const represented = new Set<number>();
-  for (const issue of feed.issues) {
-    const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
-    if (bookmarked && issue.state === "open") activeCount++;
-    if (mine) {
-      if (!bookmarked) continue;
-      if (issue.state === "closed") lanes.Shipped.push(issue);
-    }
-    if (issue.state === "closed" || tab === "PRs") continue;
+  function placeOpenIssue(issue: RoadmapItem) {
     const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
     if (blocked) hasHolds = true;
     const open = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
@@ -87,10 +92,31 @@ export function factory(feed: Feed, tab: "All" | "Roadmap" | "PRs" | "My Tasks" 
       const states = open.map(pullStage);
       const stage = active.find(name => states.includes(name))!;
       lanes[stage].push(issue);
-    } else if (issue.status === "intake") lanes.Intake.push(issue);
+      return;
+    }
+    if (issue.status === "intake") lanes.Intake.push(issue);
     else if (blocked) lanes.Blocked.push(issue);
     else if (issue.status === "In Progress") lanes.Building.push(issue);
     else lanes.Queued.push(issue);
+  }
+  for (const issue of feed.issues) {
+    const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
+    if (bookmarked && issue.state === "open") activeCount++;
+    if (mine) {
+      if (!bookmarked) continue;
+      if (issue.state === "closed") lanes.Shipped.push(issue);
+    }
+    if (issue.state === "closed" || tab === "PRs") continue;
+    placeOpenIssue(issue);
+  }
+  if (!feed.sampleIssues) {
+    for (const issue of resolved) {
+      if (!missing.delete(issue.number)) continue;
+      if (issue.state === "open") activeCount++;
+      if (!mine) continue;
+      if (issue.state === "closed") lanes.Shipped.push(issue);
+      else placeOpenIssue(issue);
+    }
   }
   if (!mine && tab !== "Roadmap") {
     for (const pull of feed.pulls) {
