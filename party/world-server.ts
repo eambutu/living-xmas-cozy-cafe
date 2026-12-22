@@ -1,4 +1,4 @@
-import { Server, getServerByName, type WSMessage } from "partyserver";
+import { Server, getServerByName, type ConnectionContext, type WSMessage } from "partyserver";
 import {
   createDispatcher,
   heartbeat,
@@ -10,6 +10,13 @@ import {
 import { createDirectoryHandler } from "./handlers/world/directory";
 import { createDmHandler } from "./handlers/world/dm";
 import { createFollowHandler } from "./handlers/world/follow";
+import {
+  STORAGE_MODERATION_SALT_KEY,
+  createModerationHandler,
+  extractClientIp,
+  generateIpSalt,
+  hashClientIp,
+} from "./handlers/world/moderation";
 import { createShoulderTapHandler } from "./handlers/world/shoulder-tap";
 import type { WorldEvent, WorldGuest, WorldRequest } from "./protocol/world";
 import type { Env } from "./room";
@@ -21,15 +28,44 @@ export class WorldServer extends Server<Env> {
 
   private guests = new Map<string, WorldGuest>();
   private sockets = new Map<string, WorldConnection>();
+  private alarmAt?: number;
+  private ipSalt?: string;
   private directory = createDirectoryHandler();
+  private moderation = createModerationHandler();
   private dispatcher = createDispatcher([
     this.directory,
     createDmHandler(),
     createFollowHandler(),
     createShoulderTapHandler(),
+    this.moderation,
   ]);
 
   private _worldContext?: WorldContext;
+
+  private async getIpSalt(): Promise<string> {
+    if (this.ipSalt) return this.ipSalt;
+    const stored = await this.ctx.storage.get<string>(STORAGE_MODERATION_SALT_KEY);
+    if (typeof stored === "string" && stored.length >= 16) {
+      this.ipSalt = stored;
+      return stored;
+    }
+    const created = generateIpSalt();
+    this.ipSalt = created;
+    await this.ctx.storage.put(STORAGE_MODERATION_SALT_KEY, created);
+    return created;
+  }
+
+  private syncAlarms() {
+    let next = Infinity;
+    for (const handler of this.dispatcher.handlers) {
+      const at = handler.nextAlarmAt?.();
+      if (at !== undefined && at < next) next = at;
+    }
+    if (next === (this.alarmAt ?? Infinity)) return;
+    this.alarmAt = Number.isFinite(next) ? next : undefined;
+    if (this.alarmAt) void this.ctx.storage.setAlarm(this.alarmAt);
+    else void this.ctx.storage.deleteAlarm();
+  }
 
   private getWorldContext(): WorldContext {
     if (!this._worldContext) {
@@ -52,7 +88,14 @@ export class WorldServer extends Server<Env> {
             handler.onGuestJoined?.(ctx, id, socket);
           }
         },
+        onGuestUpdated: (id, socket) => {
+          const ctx = this.getWorldContext();
+          for (const handler of this.dispatcher.handlers) {
+            handler.onGuestUpdated?.(ctx, id, socket);
+          }
+        },
         removeGuest: (socket) => this.removeGuest(socket),
+        syncAlarms: () => this.syncAlarms(),
       };
     }
     return this._worldContext;
@@ -67,6 +110,8 @@ export class WorldServer extends Server<Env> {
 
   async onStart() {
     this.ctx.setWebSocketAutoResponse(heartbeat());
+    this.alarmAt = (await this.ctx.storage.getAlarm()) ?? undefined;
+    await this.getIpSalt();
     const ctx = this.getWorldContext();
     for (const socket of this.getConnections<WorldState>()) {
       const state = socket.state;
@@ -81,6 +126,19 @@ export class WorldServer extends Server<Env> {
     for (const handler of this.dispatcher.handlers) {
       await handler.onStart?.(ctx);
     }
+    this.syncAlarms();
+  }
+
+  async onConnect(socket: WorldConnection, ctx: ConnectionContext) {
+    const salt = await this.getIpSalt();
+    const ipHash = await hashClientIp(extractClientIp(ctx.request), salt);
+    const existing = socket.state;
+    socket.setState({
+      ...(existing ?? { id: crypto.randomUUID(), revision: 0, nextSync: 0 }),
+      id: existing?.id || crypto.randomUUID(),
+      connectedAt: existing?.connectedAt ?? Date.now(),
+      ipHash,
+    });
   }
 
   private removeGuest(socket: WorldConnection) {
@@ -109,11 +167,13 @@ export class WorldServer extends Server<Env> {
   }
 
   async onAlarm() {
+    this.alarmAt = undefined;
     const ctx = this.getWorldContext();
     const now = Date.now();
     for (const handler of this.dispatcher.handlers) {
       await handler.onAlarm?.(ctx, now);
     }
+    this.syncAlarms();
   }
 
   roomClosed(token: string, switching: boolean) {

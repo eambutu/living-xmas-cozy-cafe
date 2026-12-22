@@ -21,7 +21,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const { roomSlug, rooms } = useRoomTransport();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
   const { locateGuest } = useMovement();
-  const { blockGuest } = useModeration();
+  const { blockGuest, isCommunityMuted, isOptedIn, optInGuest, optOutGuest } = useModeration();
   const voice = useVoice();
   const card = useRef<HTMLElement>(null);
 
@@ -60,6 +60,8 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const room = rooms.find((r) => r.slug === guest.roomSlug);
   const isFollowing = followingGuest?.id === guest.id;
   const roomPlayer = guest.roomSlug === roomSlug ? players[guest.playerId] : undefined;
+  const mutedByRoom = isCommunityMuted(guest);
+  const optedIn = isOptedIn(guest);
 
   return (
     <section
@@ -97,7 +99,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
         </button>
       </div>
       <div className="menu-paper !pt-3 !pb-3.5">
-        {(guest.away || guest.followingYou) && (
+        {(guest.away || guest.followingYou || mutedByRoom) && (
           <div className="mb-2.5 flex flex-wrap gap-1.5">
             {guest.followingYou && (
               <span className="inline-block rounded-full bg-[#e0ebd9] px-2.5 py-0.5 text-xs font-semibold text-[#1b483b]">
@@ -107,6 +109,11 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
             {guest.away && (
               <span className="inline-block rounded-full bg-[#f5dfad] px-2.5 py-0.5 text-xs font-semibold text-[#76452b]">
                 Away from tab
+              </span>
+            )}
+            {mutedByRoom && (
+              <span className="inline-block rounded-full bg-[#efe4d0] px-2.5 py-0.5 text-xs font-semibold text-[#6d4b36]">
+                Muted by room
               </span>
             )}
           </div>
@@ -173,6 +180,26 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
               Block
             </button>
           </div>
+          {mutedByRoom && (
+            <button
+              type="button"
+              data-testid="guest-card-community-mute-toggle"
+              aria-pressed={optedIn}
+              className="menu-key w-full"
+              onClick={() => {
+                const key = resolveBlockKey(guest);
+                if (!key) return;
+                if (optedIn) {
+                  optOutGuest(key, guest.name);
+                  setSelectedGuestId(null);
+                } else {
+                  optInGuest(key, guest.name);
+                }
+              }}
+            >
+              {optedIn ? "Muted by room · Hide again" : "Muted by room · Opt in to show"}
+            </button>
+          )}
         </div>
         {online && guest.away && (
           <div className="mt-2.5 flex justify-end">

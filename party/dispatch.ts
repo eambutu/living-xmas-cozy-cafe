@@ -174,6 +174,8 @@ export interface WorldState {
   id: string;
   revision: number;
   nextSync: number;
+  connectedAt?: number;
+  ipHash?: string;
   token?: string;
   checking?: string;
   pending?: WorldTicket;
@@ -197,7 +199,9 @@ export interface WorldContext {
     token: string,
   ) => Promise<Omit<WorldGuest, "id" | "roomSlug" | "playerId"> | null>;
   onGuestJoined: (id: string, socket: WorldConnection) => void;
+  onGuestUpdated: (id: string, socket: WorldConnection) => void;
   removeGuest: (socket: WorldConnection) => void;
+  syncAlarms: () => void;
 }
 
 export interface WorldFeatureHandler extends FeatureHandler<WorldContext, WorldConnection, WorldRequest> {
@@ -205,8 +209,10 @@ export interface WorldFeatureHandler extends FeatureHandler<WorldContext, WorldC
   onStart?: (ctx: WorldContext) => Promise<void> | void;
   onRestore?: (ctx: WorldContext, socket: WorldConnection, state: WorldState) => void;
   onGuestJoined?: (ctx: WorldContext, id: string, socket: WorldConnection) => void;
+  onGuestUpdated?: (ctx: WorldContext, id: string, socket: WorldConnection) => void;
   onGuestRemoved?: (ctx: WorldContext, id: string, state: WorldState | null) => void;
   onAlarm?: (ctx: WorldContext, now: number) => Promise<void> | void;
+  nextAlarmAt?: () => number | undefined;
 }
 
 export interface AnyFeatureHandler {

@@ -104,6 +104,18 @@
         "stickers.spec.ts"
       ]
     },
+    "moderation": {
+      "paths": [
+        "src/core/features/moderation/**",
+        "party/handlers/world/moderation.ts",
+        "party/protocol/moderation.ts"
+      ],
+      "specs": [
+        "guest-block.spec.ts",
+        "community-mute.spec.ts",
+        "participants.spec.ts"
+      ]
+    },
     "servings": {
       "paths": [
         "src/core/features/servings/**",

@@ -32,9 +32,26 @@ export function useDirectoryStore(): DirectoryContextValue {
 export function DirectoryProvider({ children }: { children: React.ReactNode }) {
   const { ticket, subscribeRoomEnter } = useRoomTransport();
   const { ping, notice } = useNotifications();
-  const { isBlocked, isBlockedRef } = useModeration();
-  const directory = useDirectory(getPartyHost(), ticket, ping, notice, isBlockedRef);
+  const {
+    isBlocked,
+    isBlockedRef,
+    syncCommunityMuted,
+    registerWorldModerationSender,
+  } = useModeration();
+  const directory = useDirectory(
+    getPartyHost(),
+    ticket,
+    ping,
+    notice,
+    isBlockedRef,
+    syncCommunityMuted,
+  );
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
+
+  useEffect(() => {
+    registerWorldModerationSender(directory.sendModeration);
+    return () => registerWorldModerationSender(null);
+  }, [directory.sendModeration, registerWorldModerationSender]);
 
   useEffect(() => {
     if (!selectedGuestId) return;
