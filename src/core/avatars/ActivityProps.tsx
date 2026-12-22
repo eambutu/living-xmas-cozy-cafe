@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { Scenery, falloff, type Model } from "@/sdk/model";
 import { paint, usePainting } from "@/sdk/painting";
 import { OverheadPower } from "@/sdk/style";
+import { propPresses } from "../features/presence/useLookAround";
 import type { ActivityPose } from "./activityPose";
 
 const brass = "#ecb458";
@@ -142,12 +143,15 @@ function fountainPen(m: Model) {
 }
 
 function frameLaptop(prop: THREE.Group, camera: THREE.Camera, open: number, width: number, height: number) {
-  // Reserve more space below the keyboard for stacked touch controls.
-  const clearance = width < 640 ? 300 : 160;
-  const drop = THREE.MathUtils.clamp(1 - 2 * clearance / height, 0, 0.44);
+  // Short phones collapse the seated controls into the space above chat.
+  const clearance = width >= 640 ? 160 : height < 352 ? 170 : 300;
+  const keyboardY = THREE.MathUtils.clamp(height - clearance, 100, height * 0.72);
+  const drop = 2 * keyboardY / height - 1;
   const projection = camera.projectionMatrix.elements;
   const depth = 0.2;
-  const scale = depth / Math.max(0.7 * projection[0], 0.94 * projection[5]);
+  // Fit the open lid (0.62 units above the base) below the room bar.
+  const lidLimit = 0.62 * height / (2 * (keyboardY - 60));
+  const scale = depth / Math.max(0.7 * projection[0], Math.max(0.94, lidLimit) * projection[5]);
   prop.position.set(0, -drop * depth / projection[5], -depth)
     .applyQuaternion(camera.quaternion).add(camera.position);
   prop.quaternion.copy(camera.quaternion);
@@ -190,7 +194,10 @@ export function ActivityProps({ pose, firstPersonLaptop }: { pose: ActivityPose;
   const model = (
     <group
       ref={prop} name={"activity:" + activity} visible={false}
-      onPointerDown={firstPersonLaptop ? stopAtLaptop : undefined}
+      onPointerDown={firstPersonLaptop ? (event) => {
+        propPresses.add(event.nativeEvent);
+        event.stopPropagation();
+      } : undefined}
       onPointerOver={firstPersonLaptop ? stopAtLaptop : undefined}
       onClick={firstPersonLaptop ? stopAtLaptop : undefined}
     >

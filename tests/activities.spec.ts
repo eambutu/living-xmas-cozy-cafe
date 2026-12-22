@@ -514,8 +514,27 @@ for (const mobile of [false, true]) {
         await button("Turn head right").tap();
         await page.waitForFunction(yaw => window.cafeCamera.rotation.y !== yaw, yaw);
         await expectFirstPersonLaptop(page);
+        await page.setViewportSize({ width: 390, height: 270 });
+        const menu = await button("Menu").boundingBox();
+        await page.waitForFunction(top => {
+          const camera = window.cafeCamera;
+          const laptop = window.cafeScene.getObjectByName("activity:laptop")!;
+          const lid = laptop.getObjectByName("laptop-lid")!;
+          const back = lid.localToWorld(lid.position.clone().set(0, 0.51, 0)).project(camera);
+          const front = laptop.localToWorld(laptop.position.clone().set(0, 0, -0.255)).project(camera);
+          const controls = document.querySelector("[data-player-actions]")!.getBoundingClientRect();
+          return (1 - back.y) * innerHeight / 2 > top && (1 - front.y) * innerHeight / 2 < controls.top;
+        }, menu!.y + menu!.height);
+        await page.screenshot({ path: "smoke-screenshots/first-person-laptop-short.png" });
         await button("Put Away").tap();
       } else {
+        const yaw = await page.evaluate(() => window.cafeCamera.rotation.y);
+        await button("Turn head right").click();
+        await page.waitForFunction(yaw => window.cafeCamera.rotation.y !== yaw, yaw);
+        await page.getByTestId("world-canvas").locator("canvas").dblclick();
+        await page.evaluate(() => new Promise<void>(done =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        expect(await page.evaluate(() => window.cafeCamera.rotation.y)).not.toBe(yaw);
         await page.keyboard.press("f");
         await waitForProp(page, "laptop");
         await expectSeatedPose(page, "laptop");
