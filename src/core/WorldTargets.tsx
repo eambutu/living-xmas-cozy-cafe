@@ -266,7 +266,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     roomSlug, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk, connected,
   } = useWorldContext();
   const { hasSnowballTarget, activeSnowball } = useActivities();
-  const snowball = !!(connected && !selfPlayer.snowballsOff && !selfPlayer.away && activeSnowball);
+  const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away ? activeSnowball : undefined;
   const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);

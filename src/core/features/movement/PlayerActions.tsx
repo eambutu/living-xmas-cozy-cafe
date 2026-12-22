@@ -415,8 +415,8 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   const { heldConsumable: item, canCollect, collectOrder, canServeClosedBar } = useServingsStore();
   const { disabledSlugs, emitNamespaceEvent, connected, roomSlug, serverNow, send } = useRoomTransport();
   const snowAction = useRef<HTMLButtonElement>(null);
-  const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away && activeSnowball;
-  const snowOwnsKey = snowballOwnsInteractKey(!!snowball, hasSnowballTarget, primary);
+  const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away ? activeSnowball : undefined;
+  const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const target = snowballTarget ? players[snowballTarget] : undefined;
   const cooling = snowballs.some((ball) => ball.senderId === selfPlayer.id || ball.targetId === snowballTarget);
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
