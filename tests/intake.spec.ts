@@ -912,6 +912,7 @@ test("Idea Drop keeps the GitHub link without offering a disabled Factory", asyn
   await button("Send request to factory").click();
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await expect(button("View in Factory")).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toContainText("bookmarked on this browser");
   await expect(dialog.getByRole("status")).not.toContainText("/factory");
 });
 
@@ -1526,6 +1527,36 @@ test("/triage stays hidden in the picker and works as an alias for /idea", async
   await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "/triageLater" }]);
 });
 
+for (const hasTouch of [false, true]) {
+  test.describe(`Idea Drop layout on ${hasTouch ? "mobile" : "desktop"}`, () => {
+    test.use({ hasTouch, viewport: hasTouch ? { width: 320, height: 640 } : { width: 1280, height: 800 } });
+
+    test("the counter and form stay put through digit and validation changes", async ({ page }) => {
+      await page.route("**/api/github/intake/upload", route => route.fulfill({ json: { enabled: true } }));
+      await page.route("**/api/auth/github/session", route => route.fulfill({ json: {
+        configured: true, signedIn: hasTouch, user: hasTouch ? { login: "maple-dev" } : undefined,
+      } }));
+      await page.goto("/?open=idea-intake");
+      const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+      const idea = dialog.getByLabel("Your idea");
+      const count = dialog.locator("#idea-count");
+      const submit = dialog.getByRole("button", { name: "Send request to factory" });
+      await expect(dialog.getByRole("button", { name: "Attach image" })).toBeVisible();
+      await expect(dialog).toContainText(hasTouch ? "under your GitHub account" : "Sign in with GitHub");
+      await page.evaluate(() => document.fonts.ready);
+      const layout = () => Promise.all([dialog, idea, count, submit].map(control => control.boundingBox()));
+      const initial = await layout();
+      for (const length of [9, 10, 11, 12, 99, 100, 999, 1000, 1500, 0]) {
+        await idea.fill("a".repeat(length));
+        await expect(idea).toHaveAccessibleDescription(`${length}/1500`);
+        await expect(dialog.getByRole("alert")).toHaveCount(length < 12 ? 1 : 0);
+        expect(await layout(), `${length} characters`).toEqual(initial);
+      }
+      await expectFit(page);
+    });
+  });
+}
+
 test("/idea posts only the edited idea and offers a fresh request after creation", async ({ page }) => {
   await page.route("**/api/auth/github/session", route => route.fulfill({ json: { configured: true, signedIn: false } }));
   await page.route("**/api/github/intake/upload", route => route.fulfill({ json: { enabled: false } }));
@@ -1558,7 +1589,8 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   await expect(idea).toHaveAccessibleDescription("1500/1500");
   expect(requests).toEqual([]);
   await Promise.all([page.waitForResponse("**/api/github/intake"), submit.click()]);
-  await expect(dialog.getByRole("status")).toContainText("/factory mine");
+  await expect(dialog.getByRole("status")).toHaveText("Queued for AI triage.");
+  await expect(button("View in Factory")).toBeVisible();
   await expect(typing).toHaveCount(0);
   const link = dialog.getByRole("link", { name: /View issue #123/ });
   await expect(link).toHaveAttribute("href", url);
@@ -1747,9 +1779,8 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await expect.poll(() => page.evaluate(async key =>
     (await navigator.locks.query()).pending?.some(lock => lock.name === key), bookmarks)).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event("finish-save")));
-  await expect(dialog.getByRole("status")).toContainText("not queued");
+  await expect(dialog.getByRole("status")).toHaveText("Issue created, not queued.");
   await expect(button("View in Factory")).toBeVisible();
-  await expect(dialog.getByRole("status")).toContainText("/factory mine");
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123,456]");
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await page.keyboard.press("Escape");
