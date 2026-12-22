@@ -339,7 +339,7 @@ function scorePoint(game: Tennis, side: Side) {
 }
 
 function mapleAction(shot: Shot | null): SwingAction {
-  if (!shot) return "drive";
+  if (!shot) return "wide";
   if (shot.type === "drop") return shot.rally % 2 === 0 ? "slice" : "drop";
   const pick = Math.floor(shot.rally / 2) % 4;
   return pick === 0 ? "wide" : pick === 1 ? "slice" : pick === 2 ? "drop" : "topspin";
