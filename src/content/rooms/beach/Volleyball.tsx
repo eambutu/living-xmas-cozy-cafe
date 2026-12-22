@@ -82,7 +82,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const freeBall = useMemo(() => sanitizeBallState(rawBall, receivedAt), [rawBall, receivedAt]);
   const ball = match?.ball ?? freeBall;
   const standing = playSide(selfPlayer.position);
-  const serveKey = match?.ball && !match.winner && !match.ball.rally && !selfPlayer.seatId && serverId(match) === selfId
+  const serveKey = match?.ball && !match.winner && !match.ball.rally && serverId(match) === selfId
     ? `${match.deadline}:${match.score.west}:${match.score.east}:${match.serving}:${match.rotation[match.serving]}`
     : null;
   const placedServeKey = useRef<string | null>(null);
@@ -94,9 +94,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     }
     if (placedServeKey.current === serveKey) return;
     placedServeKey.current = serveKey;
+    if (selfPlayer.seatId) return;
     const spot = serveSpot(match.serving, match.rotation[match.serving], match.size);
     placeAtServe(spot, match.serving === "west" ? Math.PI / 2 : -Math.PI / 2);
-  }, [serveKey, match, placeAtServe]);
+  }, [serveKey, match, selfPlayer.seatId, placeAtServe]);
   useEffect(() => {
     const inActiveMatch = !!match?.ball && (match.teams.west.includes(selfId) || match.teams.east.includes(selfId));
     if (wasInMatch.current && !inActiveMatch) {
