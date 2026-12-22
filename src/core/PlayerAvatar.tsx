@@ -213,8 +213,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const distance = gap * follow;
     actor.position.lerp(target, follow);
     const dancing = song && !prop && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
-    motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined,
-      !transitioning && canSkateTrick(poseSource, floor));
+    // A remote step onto the ice can reach presence a frame before the avatar props.
+    const trickEligible = roomSlug === "skating-rink" && !transitioning &&
+      canSkateTrick(isSelf ? poseSource : presentRef.current.get(player.id) ?? player, floor);
+    motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined, trickEligible);
     if (burst && !motion.emote.active) setBurst(null);
     const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));

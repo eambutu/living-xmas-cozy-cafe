@@ -73,7 +73,8 @@ test.describe("Rink controls", () => {
     const sent: unknown[] = [];
     await page.routeWebSocket("**/parties/cozy-room-server/**", (room) => {
       socket = room;
-      room.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} }));
+      const atGate = { ...jun, position: [0, 0, 2.5] };
+      room.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun: atGate }, recentChat: [], roomState: {} }));
       room.onMessage((raw) => {
         const msg: ClientMessage = JSON.parse(String(raw));
         if (msg.type === "ns_event" && msg.namespace === "skating-rink" && msg.event === "trick") sent.push(msg.payload);
@@ -108,6 +109,7 @@ test.describe("Rink controls", () => {
     await page.clock.fastForward(1200);
     const event = { type: "ns_event", namespace: "skating-rink", event: "trick", timestamp: await page.evaluate(() => Date.now()) };
     socket.send(JSON.stringify({ ...event, senderId: "me", payload: "spin" }));
+    socket.send(JSON.stringify({ type: "player_updated", player: { ...jun, position: [0, 0, 2.3] } }));
     socket.send(JSON.stringify({ ...event, senderId: "jun", payload: "jump" }));
     await page.clock.fastForward(750);
     expect((await pose("jun")).lift).toBeGreaterThan(0.8);
