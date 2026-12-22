@@ -27,7 +27,7 @@ export function useWeatherCommand() {
     const update = subscribeMessage("ns_state_updated", msg => {
       if (msg.namespace === room && msg.key === WEATHER_KEY && isRoomWeather(msg.value)) {
         // A different guest can win the race while permission is pending.
-        finish(`Room weather: ${msg.value.condition} · Open-Meteo`);
+        finish(`Room weather: ${msg.value.condition}`);
       }
     });
     return () => {

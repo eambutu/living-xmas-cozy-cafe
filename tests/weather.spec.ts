@@ -83,5 +83,6 @@ test("weather stays private, changes the window only on room confirmation and co
   await expect(status.filter({ hasText: "Try /weather again" })).toBeVisible();
   expect(await calls()).toBe(3);
   update("clear");
+  await expect(status.filter({ hasText: "Room weather" })).toHaveText("Room weather: clear");
   await expect.poll(precipitation).toEqual([]);
 });
