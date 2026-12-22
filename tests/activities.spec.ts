@@ -371,17 +371,17 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
   }
 });
 
-async function visit(page: Page, seated: boolean, seatId = "east-left") {
+async function visit(page: Page, seated: boolean, seatId = "east-left", heldItem: string | null = null) {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, seated, seatId }) => {
+  await page.addInitScript(({ key, seated, seatId, heldItem }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position: seated ? [4.25, 0, 0.85] : [0.32, 0, -5.47],
       seatId: seated ? seatId : null, rotationY: 0, name: seated ? "Maple" : "Jun",
       color: "#387779", hatColor: "#b33732", avatarId: seated ? "honey-bear" : "snow-fox",
-      heldItem: null, savedAt: Date.now(),
+      heldItem, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, seated, seatId });
+  }, { key: RELOAD_SNAPSHOT_KEY, seated, seatId, heldItem });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -662,8 +662,22 @@ test("the latest seated choice across tabs wins even with delayed room replies",
   expect(await readProfile()).toEqual({ ...newer, preferredActivity: "book" });
 });
 
-test.describe("landscape chat while seated", () => {
+test.describe("landscape chat with player actions", () => {
   test.use({ viewport: { width: 390, height: 320 }, hasTouch: true, isMobile: true });
+
+  test("a single sip action leaves the history in view", async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 220 });
+    await page.routeWebSocket("**/parties/**", socket => socket.close());
+    await visit(page, false, undefined, "Hot Cocoa");
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
+    await chat.fill("Cheers!");
+    await chat.press("Enter");
+    await chat.tap();
+    await page.getByRole("button", { name: "Expand chat" }).tap();
+    await expect(page.getByRole("log", { name: "Nearby spatial chat" })).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: /Sip Hot Cocoa/ }).tap({ trial: true });
+    await page.getByRole("button", { name: "Collapse chat" }).tap();
+  });
 
   test("expanded history leaves both seated actions tappable", async ({ page }) => {
     await page.routeWebSocket("**/parties/**", socket => socket.close());
