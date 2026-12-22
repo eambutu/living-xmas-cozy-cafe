@@ -10,6 +10,7 @@ import {
   type FactoryNotification,
   type RegressionFactoryNotification,
 } from "@/sdk/factoryNotifications";
+import { declineCopy } from "@/sdk/declineReason";
 import { repoUrl, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { useDirectoryStore } from "./features/directory/DirectoryProvider";
 import { useInteractions } from "./features/interactions/InteractionsProvider";
@@ -90,6 +91,12 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
         </span>
         <span className="menu-note ml-2">#{issue.number}</span>
         <span className="line-clamp-2">{cleanIdeaTitle(issue.title)}</span>
+        {declined && issue.declineReason && (
+          <span className="menu-note block" data-decline-kind={issue.declineReason.kind}>
+            {declineCopy[issue.declineReason.kind].title}
+            {issue.declineReason.ref && issue.declineReason.ref !== issue.number ? ` · #${issue.declineReason.ref}` : ""}
+          </span>
+        )}
         {!shipped && note && (
           <span className="menu-note mt-0.5 line-clamp-2 block wrap-anywhere">
             “{note.snippet}” — @{note.author}

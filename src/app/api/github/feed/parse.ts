@@ -1,5 +1,6 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { classifyDecline } from "@/sdk/declineReason";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -529,7 +530,11 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
     // Ideas about blocking ads can mention coupon codes too. Keep the decision, not the flagged title.
     const title = declined && promotionalDecisionText(item.title) ? "Declined idea" : item.title;
-    return [{ ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
+    const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
+    return [{
+      ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...(declineReason ? { declineReason } : {}),
+    }];
   }
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();

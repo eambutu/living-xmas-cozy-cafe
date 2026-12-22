@@ -1,5 +1,6 @@
 import { cleanIdeaTitle, MenuRule, type Change, type RoadmapItem } from "@sdk";
 import type { Feed } from "./factory";
+import { DeclineReasonLine } from "./DeclineReason";
 import { attentionItems, triageSummary } from "./triage";
 
 function IssueRow({ issue, reasons }: { issue: Change | RoadmapItem; reasons?: string[] }) {
@@ -10,6 +11,9 @@ function IssueRow({ issue, reasons }: { issue: Change | RoadmapItem; reasons?: s
         <span className="mr-2 font-mono text-xs text-[var(--berry)]">#{issue.number}</span>
         <strong>{cleanIdeaTitle(issue.title)}</strong>
         {reasons && <span className="mt-1 block text-xs font-semibold text-[var(--berry)]">{reasons.join(" · ")}</span>}
+        {"area" in issue && issue.status === "Declined" && (
+          <span className="mt-1 block text-xs"><DeclineReasonLine issue={issue} compact /></span>
+        )}
         {note ? <span className="menu-note mt-1 block">{note.author}: {note.snippet}</span>
           : !reasons && <span className="menu-aside block">No public note in this feed.</span>}
       </span>

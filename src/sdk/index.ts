@@ -56,6 +56,7 @@ export {
   type SavedIdeaDraft,
 } from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
+export { classifyDecline, declineCopy, declineKinds, type DeclineKind, type DeclineReason } from "./declineReason";
 export { areas, repoUrl, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
   cleanIdeaTitle,

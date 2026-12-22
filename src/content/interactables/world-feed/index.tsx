@@ -11,6 +11,7 @@ import {
   factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, pullStage, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
+import { DeclineReasonLine } from "./DeclineReason";
 import { clipTitle } from "./SideMonitor";
 import "./board.css";
 
@@ -261,12 +262,13 @@ function Card({ item, activity, dependencies, linkedPulls, feed, auth }: {
       {issue && item.status === "Declined" && (
         <details className="factory-decision" open>
           <summary>Why it was closed</summary>
+          <DeclineReasonLine issue={item} />
           {item.triageNote ? (
             <blockquote>
               “{item.triageNote.snippet}”
               <footer>— @{item.triageNote.author}</footer>
             </blockquote>
-          ) : <p>No closing note available here.</p>}
+          ) : <p>{item.declineReason ? "No closing note from a maintainer." : "No closing note available here."}</p>}
           <a href={item.triageNote?.url ?? item.url} target="_blank" rel="noopener noreferrer">
             View issue #{item.number} on GitHub ↗
           </a>
