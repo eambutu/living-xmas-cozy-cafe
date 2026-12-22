@@ -981,6 +981,7 @@ export function Play({
             className="menu-tab"
             aria-pressed={boardTab === "scores"}
             onClick={() => {
+              if (boardTab === "scores") return;
               setBoardTab("scores");
               void board.refresh();
             }}
@@ -992,6 +993,7 @@ export function Play({
             className="menu-tab"
             aria-pressed={boardTab === "wins"}
             onClick={() => {
+              if (boardTab === "wins") return;
               setBoardTab("wins");
               void winsBoard.refresh();
             }}
