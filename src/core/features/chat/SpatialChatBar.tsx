@@ -9,7 +9,7 @@ import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
 import { useChat } from "./ChatProvider";
-import { ChatReactions } from "./ChatReactions";
+import { ReactionCounts } from "./ChatReactions";
 
 export function SpatialChatBar() {
   const { activeRoom } = useRoomTransport();
@@ -112,10 +112,11 @@ export function SpatialChatBar() {
                       <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
                     </>
                   ) : (
-                    <ChatReactions message={m}>
+                    <>
                       <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
                       <ChatText message={m} />
-                    </ChatReactions>
+                      <ReactionCounts message={m} />
+                    </>
                   )}
                 </div>
               );
