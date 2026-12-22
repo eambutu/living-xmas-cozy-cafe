@@ -1018,6 +1018,7 @@ export function useProximityVoice({
       if (!enabledRef.current || from === selfId) return;
       if (signal.type === "offer" && signal.sdp) {
         const existing = peersRef.current.get(from);
+        let preservedIce: VoiceIceCandidate[] = [];
         if (existing) {
           const connState = existing.pc.connectionState;
           if (connState === "connected") {
@@ -1033,8 +1034,10 @@ export function useProximityVoice({
               // Impolite peer keeps its own outgoing offer so crossed retries do not cancel each other.
               return;
             }
+            preservedIce = existing.pendingIce.slice();
             closePeer(from);
           } else if (connState === "failed" || connState === "disconnected" || connState === "closed") {
+            preservedIce = existing.pendingIce.slice();
             closePeer(from);
           } else if (existing.pc.remoteDescription) {
             // Ignore duplicate offers while an initial non-failed negotiation is already underway.
@@ -1043,6 +1046,11 @@ export function useProximityVoice({
         }
         const entry = getOrCreatePeer(from);
         if (!entry) return;
+        for (const candidate of preservedIce) {
+          if (entry.pendingIce.length < 64) {
+            entry.pendingIce.push(candidate);
+          }
+        }
         void entry.pc
           .setRemoteDescription({ type: "offer", sdp: signal.sdp })
           .then(() => {
