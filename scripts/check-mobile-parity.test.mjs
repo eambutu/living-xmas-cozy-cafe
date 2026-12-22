@@ -364,6 +364,31 @@ test("checkCoreMobileParity rejects keyboard-only core feature and accepts touch
   }
 });
 
+test("accepts cross-file TouchPad even when the hook's file renders an unrelated TouchPad", () => {
+  const errors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/multi/index.tsx": `
+        import { useGameInput, TouchPad } from "@sdk";
+        export function useRemoteControls() {
+          const remote = useGameInput({ directions: "horizontal", actionKeys: { Space: "jump" } });
+          return remote;
+        }
+        export function LocalGame() {
+          const local = useGameInput({ directions: "four-way", actionKeys: {} });
+          return <TouchPad input={local} layout="four-way" />;
+        }
+      `,
+      "src/content/interactables/multi/RemotePad.tsx": `
+        import { TouchPad } from "@sdk";
+        export function RemotePad({ input }: { input: any }) {
+          return <TouchPad input={input} layout="horizontal" actions={[{ id: "jump", label: "Jump" }]} />;
+        }
+      `,
+    }),
+  );
+  assert.deepEqual(errors, []);
+});
+
 test("live repository passes mobile parity checks", () => {
   const result = checkRepoMobileParity(process.cwd());
   assert.deepEqual(result.errors, []);

@@ -708,13 +708,16 @@ function layoutCoversDirections(layout, directionsMode) {
 
 function checkGameInputTouchPadParity(allGameInputs, allTouchPads, errors) {
   for (const call of allGameInputs) {
-    // Prefer TouchPads in the same file explicitly bound via `input={varName}`
+    // Prefer TouchPads in the same file explicitly bound via `input={varName}`;
+    // if none match in the same file, fall back to TouchPads in other files of the module
+    // (e.g. a helper hook in a file that also renders an unrelated pad).
     const sameFilePads = allTouchPads.filter((tp) => tp.relFile === call.relFile);
+    const otherFilePads = allTouchPads.filter((tp) => tp.relFile !== call.relFile);
     let matchedPads;
     if (call.bindingName && sameFilePads.some((tp) => tp.inputName !== null)) {
-      matchedPads = sameFilePads.filter((tp) => tp.inputName === call.bindingName);
+      const boundInSameFile = sameFilePads.filter((tp) => tp.inputName === call.bindingName);
+      matchedPads = boundInSameFile.length > 0 ? boundInSameFile : otherFilePads;
     } else if (call.bindingName && sameFilePads.length === 0) {
-      // Cross-file helper hook (e.g. useControls() returning useGameInput)
       matchedPads = allTouchPads;
     } else {
       matchedPads = allTouchPads;
