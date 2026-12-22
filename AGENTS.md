@@ -89,9 +89,9 @@ Start from the [room example](./DESIGN.md#new-room-default-checklist) and the Ba
 * [ ] Choose clear `bounds` and a safe `spawnPosition`. Match every cabinet, chair, table and other solid furnishing with a `colliders` footprint.
 * [ ] Provide a `seats` entry with cushion height, `rotationY` and `lookTarget` for every stool, chair and bench place. Test sitting and standing.
 * [ ] Add a return portal targeting `tavern`. Check the Tavern has a matching door targeting your slug and leave both mats clear for automatic walk-through. Coordinate a missing outbound door with the Tavern maintainer.
-* [ ] Wrap interactive decor in `RoomPropTarget`. Try E nearby, Q on hover and direct clicks. Use `useCozySfx` for feedback and try the muted state.
+* [ ] Wrap interactive decor in `RoomPropTarget`. Try E nearby, Q on hover and direct clicks/taps. Use `useCozySfx` for feedback and try the muted state.
 * [ ] Mount `WallLightSwitch` within reach and drive custom fixtures with `useRoomLighting().power`. Keep paths readable with the switch off.
-* [ ] Use the shared Kissaten primitives for any menu overlay.
+* [ ] Use the shared Kissaten primitives for any menu overlay, and verify every new interactive feature has a touch/mobile analog (tap targets, buttons, or `useGameInput()` + `<TouchPad>`).
 
 ### Scene conventions
 
@@ -99,6 +99,15 @@ Start from the [room example](./DESIGN.md#new-room-default-checklist) and the Ba
 * **Procedural Low-Poly First**: Build 3D props with Three.js / React Three Fiber primitives (`boxGeometry`, `cylinderGeometry`, `coneGeometry`, `sphereGeometry`, etc.). Do not rely on external CDN URLs or large binary assets.
 * **Performance Budget**: Keep rooms lightweight (< 3 dynamic `pointLight`s per room, reasonable mesh counts, clean up any timers/listeners).
 * **Cozy Winter Spirit**: Warm lighting, playful interactions, welcoming vibe. No jump scares, flashing strobes, loud/unsolicited audio, NSFW content, ads, or griefing mechanics (trapping players, chat spam).
+
+### Mobile & Touch Parity (Factory Rule — Enforced by CI)
+
+Every new interactive feature—rooms, interactables, overlays, minigames, HUD controls, and core mechanics—must ship with a touch/mobile analog. Keyboard-only interactions are rejected by `pnpm test:mobile-parity` / `pnpm test:content` (`pnpm verify`):
+
+* **3D world props**: Use `defineInteractable` or `<RoomPropTarget>` so click/tap and anchored prompt buttons work automatically alongside E and Q.
+* **Minigames & action keys**: Pair `useGameInput()` with `<TouchPad>` from `@sdk` (matching enabled directions and actions) instead of hand-rolling raw `window`/`document` `keydown`/`keyup` listeners or keyboard-only JSX `onKeyDown` handlers.
+* **Overlays & forms**: Use `MenuSheet`, `MenuAction`, `MenuTabs`, and native `<button>`/`<input>` controls with touch-sized targets (`>= 44px`). Raw keyboard listeners are only allowed for `Escape` dismissal/clearing or paired pointer/touch gesture unlocks.
+* **Core / HUD mechanics (`src/core/`)**: Any new keyboard shortcut or key listener must ship with a visible touch/pointer trigger in the same component (or a registered touch companion) and mobile/touch test coverage.
 
 ## 4. Hard Security Rules (Enforced by ESLint + CI)
 
@@ -135,6 +144,6 @@ pnpm screenshot:content --room=<your-slug> --interactable=<your-slug>
 
 ## 6. Test Reliability & Maintenance
 
-* **Core / feature PRs** (`src/core/`, `party/`, `src/sdk/`, `src/app/`): MUST update or add focused Playwright or unit tests covering the new or changed behavior. Never silence or delete failing assertions just to make CI green—understand and fix the root cause, or update the expectation thoughtfully to reflect an intentional UX change.
+* **Core / feature PRs** (`src/core/`, `party/`, `src/sdk/`, `src/app/`): MUST update or add focused Playwright or unit tests covering the new or changed behavior—including touch/mobile interaction paths for any new interactive feature. Never silence or delete failing assertions just to make CI green—understand and fix the root cause, or update the expectation thoughtfully to reflect an intentional UX change.
 * **Selector hygiene**: Always prefer `getByRole`, `getByLabel`, or `data-testid` over bare `getByText(...)` so adding new rooms or interactables never triggers Playwright strict-mode collisions.
 * **Community content PRs** (`src/content/**`): Automatically validated by `pnpm test:content` + WebGL smoke boot; do not edit `tests/` (locked path).

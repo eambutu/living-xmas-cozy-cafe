@@ -45,6 +45,7 @@ body:
       placeholder: |
         - [ ] Clear spawn point and colliders for solid furniture
         - [ ] Works with click/tap, E, and Q hover cue
+        - [ ] Every interaction has a touch/mobile analog (tap targets, buttons, or TouchPad)
         - [ ] Passes `pnpm verify` and `pnpm build`
     validations:
       required: false
