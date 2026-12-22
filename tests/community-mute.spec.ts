@@ -374,9 +374,24 @@ test.describe("community mute server moderation", () => {
     await handler.handle(ctx, bob.socket, { type: "block_guest", visitorId: "vis-troll" });
     expect(handler.getCommunityMutedFor("vis-alice")).toEqual(["vis-troll"]);
 
-    // Spoofed visitorId from a different IP cannot withdraw Alice's vote
+    // Spoofed visitorId from a different IP cannot withdraw or overwrite Alice's vote
     await handler.handle(ctx, spoofedAlice.socket, { type: "unblock_guest", visitorId: "vis-troll" });
     expect(handler.getCommunityMutedFor("vis-alice")).toEqual(["vis-troll"]);
+    await handler.handle(ctx, spoofedAlice.socket, { type: "block_guest", visitorId: "vis-troll" });
+    const aliceVote = handler.getActiveVotes("vis-troll").find((v) => v.blockerVisitorId === "vis-alice");
+    expect(aliceVote?.ipHash).toBe("ip-alice");
+
+    // Recently departed guest remains a valid block target (e.g. blocked from nearby chat)
+    const departed = addGuestToWorld(ctx, "w-departed", "vis-departed", "Departed", {
+      connectedAt: 0,
+      ipHash: "ip-departed",
+    });
+    handler.onGuestJoined?.(ctx, "w-departed", departed.socket);
+    ctx.guests.delete("w-departed");
+    ctx.sockets.delete("w-departed");
+    handler.onGuestRemoved?.(ctx, "w-departed", departed.socket.state);
+    await handler.handle(ctx, alice.socket, { type: "block_guest", visitorId: "vis-departed" });
+    expect(handler.getActiveVotes("vis-departed")).toHaveLength(1);
 
     // Fabricated target visitorId not present in directory is ignored
     await handler.handle(ctx, alice.socket, { type: "block_guest", visitorId: "vis-nonexistent" });

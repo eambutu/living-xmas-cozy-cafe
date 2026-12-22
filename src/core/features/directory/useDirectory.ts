@@ -41,6 +41,7 @@ export function useDirectory(
   const [guests, setGuests] = useState<Entry[]>([]);
   const enabled = !!ticket;
   const latest = useRef<WorldTicket | null>(null);
+  const pendingModeration = useRef<Map<string, ModerationWorldRequest>>(new Map());
 
   // Publish only profile, presence and room changes, never movement or room chat.
   useEffect(() => {
@@ -98,6 +99,12 @@ export function useDirectory(
           setGuests(update.guests.map(entry));
           if (Array.isArray(update.communityMuted)) {
             onCommunityMutes?.(update.communityMuted, meVisitorId);
+          }
+          if (pendingModeration.current.size > 0 && world.readyState === WebSocket.OPEN) {
+            for (const queued of pendingModeration.current.values()) {
+              send(world, queued);
+            }
+            pendingModeration.current.clear();
           }
           break;
         case "present":
@@ -177,8 +184,16 @@ export function useDirectory(
   }, []);
 
   const sendModeration = useCallback((request: ModerationWorldRequest) => {
-    if (socket.current?.readyState !== WebSocket.OPEN) return;
-    send(socket.current, request);
+    if (socket.current?.readyState === WebSocket.OPEN) {
+      pendingModeration.current.delete(request.visitorId);
+      send(socket.current, request);
+      return;
+    }
+    if (pendingModeration.current.size >= 50 && !pendingModeration.current.has(request.visitorId)) {
+      const oldestKey = pendingModeration.current.keys().next().value;
+      if (oldestKey) pendingModeration.current.delete(oldestKey);
+    }
+    pendingModeration.current.set(request.visitorId, request);
   }, []);
 
   function sendDM(recipientId: string, body: MessageBody) {

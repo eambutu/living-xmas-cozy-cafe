@@ -12,6 +12,7 @@ export const STORAGE_MODERATION_SALT_KEY = "moderation:ip_salt";
 export const MAX_TRACKED_TARGETS = 500;
 export const MAX_VOTES_PER_TARGET = 50;
 const MAX_VOTES_PER_IP_PER_TARGET = 3;
+const MAX_RECENTLY_SEEN_VISITORS = 1000;
 const RATE_LIMIT_WINDOW_MS = 10_000;
 const MAX_EVENTS_PER_WINDOW = 8;
 
@@ -152,7 +153,29 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
 
   const votesByTarget = new Map<string, BlockVote[]>();
   const eventTimestampsByKey = new Map<string, number[]>();
+  const recentlySeenVisitors = new Map<string, number>();
   let mutedTargets = new Set<string>();
+
+  function noteSeenVisitor(visitorId: string | undefined, currentTime: number) {
+    const cleaned = sanitizeVisitorId(visitorId);
+    if (!cleaned) return;
+    recentlySeenVisitors.set(cleaned, currentTime);
+    if (recentlySeenVisitors.size > MAX_RECENTLY_SEEN_VISITORS) {
+      let oldestKey: string | null = null;
+      let oldestTs = Infinity;
+      for (const [id, ts] of recentlySeenVisitors) {
+        if (currentTime - ts >= decayMs) {
+          recentlySeenVisitors.delete(id);
+        } else if (ts < oldestTs) {
+          oldestTs = ts;
+          oldestKey = id;
+        }
+      }
+      if (recentlySeenVisitors.size > MAX_RECENTLY_SEEN_VISITORS && oldestKey) {
+        recentlySeenVisitors.delete(oldestKey);
+      }
+    }
+  }
 
   function isRateLimited(key: string, currentTime: number): boolean {
     const cutoff = currentTime - RATE_LIMIT_WINDOW_MS;
@@ -172,11 +195,13 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
     return false;
   }
 
-  function isKnownTarget(ctx: WorldContext, targetVisitorId: string): boolean {
+  function isKnownTarget(ctx: WorldContext, targetVisitorId: string, currentTime: number): boolean {
     if (votesByTarget.has(targetVisitorId)) return true;
     for (const guest of ctx.guests.values()) {
       if (guest.visitorId === targetVisitorId) return true;
     }
+    const seenAt = recentlySeenVisitors.get(targetVisitorId);
+    if (seenAt !== undefined && currentTime - seenAt < decayMs) return true;
     return false;
   }
 
@@ -320,8 +345,13 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
         }
       }
     },
+    onRestore(_ctx, _socket, state) {
+      noteSeenVisitor(state.guest?.visitorId, now());
+    },
     onGuestJoined(ctx, id, socket) {
-      const pruned = pruneExpired(now());
+      const currentTime = now();
+      noteSeenVisitor(socket.state?.guest?.visitorId, currentTime);
+      const pruned = pruneExpired(currentTime);
       if (pruned) {
         void persistVotes(ctx);
         ctx.syncAlarms();
@@ -332,16 +362,20 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
         ctx.send(socket, { type: "community_mutes", visitorIds: visible });
       }
     },
-    onGuestUpdated(ctx) {
-      const pruned = pruneExpired(now());
+    onGuestUpdated(ctx, _id, socket) {
+      const currentTime = now();
+      noteSeenVisitor(socket.state?.guest?.visitorId, currentTime);
+      const pruned = pruneExpired(currentTime);
       if (pruned) {
         void persistVotes(ctx);
         ctx.syncAlarms();
       }
       recomputeAndBroadcast(ctx);
     },
-    onGuestRemoved(ctx, id) {
-      const pruned = pruneExpired(now());
+    onGuestRemoved(ctx, id, state) {
+      const currentTime = now();
+      noteSeenVisitor(state?.guest?.visitorId, currentTime);
+      const pruned = pruneExpired(currentTime);
       if (pruned) {
         void persistVotes(ctx);
         ctx.syncAlarms();
@@ -373,7 +407,7 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
           typeof connectedAt !== "number" ||
           !Number.isFinite(connectedAt) ||
           currentTime - connectedAt < minPresenceMs ||
-          !isKnownTarget(ctx, targetVisitorId)
+          !isKnownTarget(ctx, targetVisitorId, currentTime)
         ) {
           if (pruned) {
             await persistVotes(ctx);
@@ -383,8 +417,17 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
           return;
         }
         const ipHash = senderIpHash;
-        evictOldestTargetIfNeeded(targetVisitorId);
         const existing = votesByTarget.get(targetVisitorId) ?? [];
+        const existingForBlocker = existing.find((vote) => vote.blockerVisitorId === blockerVisitorId);
+        if (existingForBlocker?.ipHash && existingForBlocker.ipHash !== ipHash) {
+          if (pruned) {
+            await persistVotes(ctx);
+            ctx.syncAlarms();
+            recomputeAndBroadcast(ctx);
+          }
+          return;
+        }
+        evictOldestTargetIfNeeded(targetVisitorId);
         const nextVotes = existing.filter((vote) => vote.blockerVisitorId !== blockerVisitorId);
         if (ipHash) {
           let sameIpCount = 0;
