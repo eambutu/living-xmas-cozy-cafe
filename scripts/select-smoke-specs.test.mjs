@@ -53,7 +53,7 @@ test("selectSmokeSpecs maps party-only edits without requiring WebGL smoke.spec.
     availableSpecs: AVAILABLE,
   });
   assert.equal(res.reason, "selective");
-  assert.deepEqual(res.specs, ["beach-volleyball.spec.ts", "volleyball.spec.ts"]);
+  assert.deepEqual(res.specs, ["beach-volleyball.spec.ts", "floor.spec.ts", "volleyball.spec.ts"]);
 
   const weather = selectSmokeSpecs({
     changedFiles: ["party/weather.ts"],

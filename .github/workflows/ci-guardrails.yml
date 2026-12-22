@@ -470,7 +470,7 @@ jobs:
             echo "Non-runtime/docs-only PR — build and WebGL smoke shards skipped (covered by fast-checks)."
             exit 0
           fi
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             echo "Draft PR — build and WebGL smoke shards skipped until ready for review."
             exit 0
           fi

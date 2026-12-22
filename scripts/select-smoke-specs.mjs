@@ -21,7 +21,7 @@ const BROAD_RUNTIME_RE =
   /^(?:package\.json|pnpm-lock\.yaml|next\.config\.|playwright\.config\.|src\/core\/(?:WorldProvider|WorldContext|TavernApp|WorldCanvas|LocalPlayerController)\.)/;
 
 const PATH_SPEC_RULES = [
-  { pattern: /^party\/volleyball\.ts$|^src\/content\/rooms\/beach\/|^src\/sdk\/beachCourt\.ts$/, specs: ["volleyball.spec.ts", "beach-volleyball.spec.ts"] },
+  { pattern: /^party\/volleyball\.ts$|^src\/content\/rooms\/beach\/|^src\/sdk\/beachCourt\.ts$/, specs: ["volleyball.spec.ts", "beach-volleyball.spec.ts", "floor.spec.ts"] },
   { pattern: /^party\/handlers\/voice\.ts$|^src\/core\/(?:voice\/|VoiceControl\.tsx$)/, specs: ["voice.spec.ts"] },
   { pattern: /^party\/handlers\/snowballs\.ts$|^src\/core\/Snowball/, specs: ["snowballs.spec.ts"] },
   { pattern: /^party\/weather\.ts$|^src\/sdk\/RoomWeather\.tsx$/, specs: ["weather.spec.ts", "room-state.spec.ts"] },
@@ -34,7 +34,7 @@ const PATH_SPEC_RULES = [
   { pattern: /^party\/handlers\/chat\.ts$|^src\/core\/features\/chat\//, specs: ["chat-reactions.spec.ts"] },
   { pattern: /^party\/kill-switch\.ts$/, specs: ["kill-switch.spec.ts"] },
   { pattern: /^party\/(?:dispatch\.ts$|handlers\/)/, specs: ["party-dispatch.spec.ts", "room-state.spec.ts", "rate-limits.spec.ts"] },
-  { pattern: /^src\/content\/rooms\/skating-rink\//, specs: ["skating.spec.ts"] },
+  { pattern: /^src\/content\/rooms\/skating-rink\//, specs: ["skating.spec.ts", "floor.spec.ts"] },
   { pattern: /^src\/app\/api\/github\/intake\/|^src\/content\/interactables\/idea-intake\/|^src\/sdk\/(?:intake|submitIdea)/, specs: ["intake.spec.ts"] },
   { pattern: /^src\/app\/api\/github\/feed\/|^src\/content\/interactables\/(?:world-feed|factory-floor)\/|^src\/content\/rooms\/basement\//, specs: ["basement.spec.ts"] },
   { pattern: /^src\/app\/api\/state\/|^src\/sdk\/usePersistentState\.ts$/, specs: ["state.spec.ts"] },
