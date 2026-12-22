@@ -1,7 +1,7 @@
 name: Factory health
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/15 * * * *'
   workflow_run:
     workflows: ["CI Guardrails"]
     types: [completed]

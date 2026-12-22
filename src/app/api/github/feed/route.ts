@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNote, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { isTriage, needsAttentionLabel, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNote, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -137,6 +137,7 @@ async function roadmap(token: string | null) {
     const labeled: RoadmapItem[] = [];
     const requesterOpen: RoadmapItem[] = [];
     const proposals: RoadmapItem[] = [];
+    const decisions: RoadmapItem[] = [];
     for (const item of items.values()) {
       const count = commentCounts.get(item.number);
       if (!count) continue;
@@ -144,19 +145,22 @@ async function roadmap(token: string | null) {
         notes.push(addTriageNote(item, count, signal, activeToken).catch(() => {}));
         continue;
       }
-      if (item.state !== "open") continue;
-      if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
+      if (item.state === "closed") {
+        if (item.requester || item.labels.some(label => /^(intake|roadmap)$/i.test(label))) decisions.push(item);
+      } else if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
       else if (isTriage(item)) proposals.push(item);
       else if (item.requester || item.status === "intake") requesterOpen.push(item);
+      else if (item.labels.some(label => /^(intake|roadmap)$/i.test(label))) decisions.push(item);
     }
-    const candidates = [...labeled, ...requesterOpen, ...proposals].slice(0, 8);
+    const candidates = [...labeled, ...requesterOpen, ...proposals, ...decisions].slice(0, 8);
     const questions = candidates.map(async item => {
       const count = commentCounts.get(item.number) ?? 1;
       const lastPage = Math.max(1, Math.ceil(count / 30));
       const commentsPath = `issues/${item.number}/comments?per_page=30&page=${lastPage}`;
       const comments = await github(commentsPath, signal, undefined, activeToken).then(res => res.data).catch(() => null);
-      const hasLabel = item.labels.some(label => needsAttentionLabel.test(label));
-      const question = parseTrustedQuestion(comments, !hasLabel);
+      item.triageNote = parseDecisionNote(comments, item);
+      if (decisions.includes(item)) return;
+      const question = parseTrustedQuestion(comments, !labeled.includes(item));
       if (question) item.attentionQuestion = question;
     });
     await Promise.all([...notes, ...questions]);

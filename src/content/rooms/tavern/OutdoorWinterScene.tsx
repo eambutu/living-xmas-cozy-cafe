@@ -2,8 +2,8 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Vec3 } from "@sdk";
-import { falloff, Model, Scenery, usePainting } from "./model";
-import { WinterSky, useWorldClock } from "@sdk";
+import { Model, Scenery } from "./model";
+import { Precipitation, WinterSky, useWorldClock } from "@sdk";
 
 import { bay } from "./layout";
 
@@ -196,37 +196,12 @@ function Sky() {
   );
 }
 
-function Snowfall() {
-  const mist = usePainting(falloff);
-  const snow = useRef<THREE.BufferAttribute>(null);
-  const positions = useMemo(() => new Float32Array(780 * 3), []);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    for (let i = 0; i < positions.length; i += 3) {
-      // Only x and y drift. Every flake stays at least half a meter beyond the wall.
-      const depth = 0.5 + (i * 0.763 % 11);
-      positions[i] = (i * 2.119 % 19) - 10.5 + 0.2 * Math.sin(t * 0.71 + i);
-      positions[i + 1] = 5.6 - depth * 0.16 - ((i * 2.381 + t * (0.25 + (i % 7) * 0.046)) % 6.7);
-      positions[i + 2] = -depth;
-    }
-    if (snow.current) snow.current.needsUpdate = true;
-  });
-  return (
-    <points frustumCulled={false}>
-      <bufferGeometry>
-        <bufferAttribute ref={snow} attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial map={mist} transparent opacity={0.95} size={0.156} depthWrite={false} />
-    </points>
-  );
-}
-
 export function OutdoorWinterScene() {
   return (
     <group position={[bay.x, 0, -7]}>
       <Sky />
       <Scenery build={village} shadows={false} outdoor />
-      <Snowfall />
+      <Precipitation snowy position={[-1, 2, -6]} size={[19, 6.7, 11]} count={780} />
     </group>
   );
 }
