@@ -129,9 +129,10 @@ export function createPresenceHandler(deps: {
           );
           if (!previous) movement.initStride(sender.id);
           const visitorId =
-            typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
+            previous?.visitorId ??
+            (typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
               ? msg.visitorId
-              : previous?.visitorId;
+              : undefined);
           const player: PlayerState = {
             id: sender.id,
             ...(visitorId ? { visitorId } : {}),
