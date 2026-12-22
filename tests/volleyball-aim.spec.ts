@@ -105,7 +105,7 @@ test("bumping a low incoming ball extends reach for a high save, not a second di
   await page.goto("/?room=beach");
   await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("halo:beach-volleyball"));
   await pauseBeforeWalking(page);
-  for (const [z, time, expected] of [[-1.5, 1450, 1], [-1.6, 1450, 1], [-1.7, 2000, 2]]) {
+  for (const [z, time, expected] of [[-1.5, 1450, 1], [-1.6, 1450, 1], [-1.7, 1450, 2]]) {
     const launchedAt = await page.evaluate(() => Date.now());
     send({
       type: "ns_state_updated", namespace: "beach", key: "volleyball",
@@ -133,7 +133,10 @@ test("bumping a low incoming ball extends reach for a high save, not a second di
       flightDuration: 1.55, launchedAt, lastSide: "west", rally: 2,
     },
   });
-  await page.clock.fastForward(1100);
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectByName("halo:beach-volleyball")?.parent?.position.z,
+  )).toBe(0);
+  await page.clock.fastForward(1400);
   await page.keyboard.press("g");
   await page.clock.fastForward(100);
   await expect.poll(() => shots.length).toBe(3);

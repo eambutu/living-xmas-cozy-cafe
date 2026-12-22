@@ -45,16 +45,17 @@ export function SpatialChatBar() {
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
   const reading = useRef<{ row: Element; offset: number }[]>([]);
+  const settlingScroll = useRef(false);
   const messageIds = messages.map(message => message.id).join(",");
 
-  function rememberPosition(log: HTMLDivElement) {
+  function rememberPosition(log: HTMLDivElement, drift = 0) {
     reading.current = [];
     if (log.scrollHeight - log.clientHeight - log.scrollTop < 2) return;
     const { top, bottom } = log.getBoundingClientRect();
     for (const row of log.children) {
       const bounds = row.getBoundingClientRect();
       if (bounds.top >= bottom) break;
-      if (bounds.bottom > top) reading.current.push({ row, offset: bounds.top - top });
+      if (bounds.bottom > top) reading.current.push({ row, offset: bounds.top - top - drift });
     }
   }
 
@@ -64,6 +65,7 @@ export function SpatialChatBar() {
   }
   useLayoutEffect(() => {
     reading.current = [];
+    settlingScroll.current = false;
     showLatest();
   }, [view]);
   useLayoutEffect(() => {
@@ -72,7 +74,13 @@ export function SpatialChatBar() {
     // A guest walking out of earshot can remove several rows, including the first visible one.
     const anchor = reading.current.find(({ row }) => log.contains(row));
     if (anchor) {
-      log.scrollTop += anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      const target = log.scrollTop + anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      const before = log.scrollTop;
+      log.scrollTop = Math.round(target);
+      if (log.scrollTop !== before) settlingScroll.current = true;
+      const drift = anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      rememberPosition(log, drift);
+      return;
     }
     rememberPosition(log);
   }, [messageIds]);
@@ -232,6 +240,10 @@ export function SpatialChatBar() {
             ref={chatLog}
             role="log"
             onScroll={(event) => {
+              if (settlingScroll.current) {
+                settlingScroll.current = false;
+                return;
+              }
               if (expanded) rememberPosition(event.currentTarget);
             }}
             tabIndex={0}

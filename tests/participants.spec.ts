@@ -153,8 +153,10 @@ test("world guests, private delivery, unread badges and walks across and within 
     });
     const notes = () => page.evaluate(() => (window as Window & { notes: number[] }).notes);
     await page.setViewportSize({ width: 390, height: 640 });
-    await visit(page, worker.port, "Maple", "honey-bear", "tavern");
-    await visit(jun, worker.port, "Jun", "snow-fox", "arcade");
+    await Promise.all([
+      visit(page, worker.port, "Maple", "honey-bear", "tavern"),
+      visit(jun, worker.port, "Jun", "snow-fox", "arcade"),
+    ]);
     for (const guest of [page, jun]) await expect(pill(guest)).toHaveAccessibleName(/2 guests in world/);
     await pill(page).click();
     await expect(row(page, "Maple")).toContainText("(you)");

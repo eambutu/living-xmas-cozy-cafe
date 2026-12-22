@@ -114,7 +114,8 @@ test("high sets stay put; spikes clear the tape both ways and stop inside the li
   for (const side of [-1, 1]) {
     const x = 1 + side * 1.25;
     pos.set(x, 3, 3.2);
-    const spike = launchBall("spike", pass, pos, [x, 0, 3.2], true, 2000, 1000)!;
+    const sidePass = { ...pass, lastSide: side === -1 ? "west" as const : "east" as const };
+    const spike = launchBall("spike", sidePass, pos, [x, 0, 3.2], true, 2000, 1000)!;
     expect(spike.velocity[1]).toBeLessThan(0);
     expect(spike.flightDuration).toBeLessThan(0.65);
     sampleBallPosition(spike, (1 - x) / spike.velocity[0], pos);
@@ -144,7 +145,8 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
   // 1. Off-net spikes up to SPIKE_NET_DIST (2.8m) connect and clear the net tape cleanly; beyond misses.
   for (const side of [-1, 1]) {
     const x = 1 + side * SPIKE_NET_DIST;
-    const sweet = launchBall("spike", pass, new Vector3(x, 2.9, 0.2), [x, 0, 0], true, 2000, 1000)!;
+    const sidePass = { ...pass, lastSide: side === -1 ? "west" as const : "east" as const };
+    const sweet = launchBall("spike", sidePass, new Vector3(x, 2.9, 0.2), [x, 0, 0], true, 2000, 1000)!;
     expect(sweet).not.toBeNull();
     expect(sweet.flightDuration).toBeGreaterThan(0.58);
     expect(sweet.velocity[1]).toBeLessThan(0);
@@ -154,7 +156,7 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
 
     // Beyond SPIKE_NET_DIST misses.
     const tooFarX = 1 + side * (SPIKE_NET_DIST + 0.15);
-    expect(launchBall("spike", pass, new Vector3(tooFarX, 2.9, 0), [tooFarX, 0, 0], true, 2000, 1000)).toBeNull();
+    expect(launchBall("spike", sidePass, new Vector3(tooFarX, 2.9, 0), [tooFarX, 0, 0], true, 2000, 1000)).toBeNull();
   }
 
   // 2. Mistimed spikes: too low (< 2.15m) drives into the net mesh and rebounds short on hitter's side;
@@ -162,8 +164,9 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
   for (const side of [-1, 1]) {
     const x = 1 + side * 1.4;
     const hitterSide = side === -1 ? "west" : "east";
+    const sidePass = { ...pass, lastSide: hitterSide as "west" | "east" };
     const lowSpike = launchBall(
-      "spike", pass, new Vector3(x, SPIKE_SWEET_MIN_HEIGHT - 0.2, 0.1), [x, 0, 0], true, 2000, 1000,
+      "spike", sidePass, new Vector3(x, SPIKE_SWEET_MIN_HEIGHT - 0.2, 0.1), [x, 0, 0], true, 2000, 1000,
     )!;
     expect(lowSpike).not.toBeNull();
     expect(netImpact(lowSpike)?.kind).toBe("mesh");
@@ -172,7 +175,7 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
     expect(Math.abs(pos.x - 1)).toBeLessThanOrEqual(2);
 
     const highSpike = launchBall(
-      "spike", pass, new Vector3(x, SPIKE_SWEET_MAX_HEIGHT + 0.35, 0.1), [x, 0, 0], true, 2000, 1000,
+      "spike", sidePass, new Vector3(x, SPIKE_SWEET_MAX_HEIGHT + 0.35, 0.1), [x, 0, 0], true, 2000, 1000,
     )!;
     expect(highSpike).not.toBeNull();
     const safeHigh = sanitizeBallState(highSpike, 2000);
@@ -191,7 +194,8 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
   expect(launchBall("bump", pass, eastBall, westPlayer, false, 2000, 1000, { target: [-2, 0], dive: false, bot: true })).not.toBeNull();
 
   // Net block still intercepts an incoming attack crossing NET_X.
-  const incoming = launchBall("spike", pass, new Vector3(2.0, 2.9, 0), [2.0, 0, 0], true, 2000, 1000)!;
+  const eastPass = { ...pass, lastSide: "east" as const };
+  const incoming = launchBall("spike", eastPass, new Vector3(2.0, 2.9, 0), [2.0, 0, 0], true, 2000, 1000)!;
   expect(canBlockBall(incoming, new Vector3(1.2, 2.6, 0), [0.3, 0, 0], 2200, 1000)).toBe(true);
   expect(blockBall(incoming, new Vector3(1.2, 2.6, 0), [0.3, 0, 0], 2200, 1000)).not.toBeNull();
 });
@@ -375,7 +379,8 @@ test("same-side bumps pop high on the hitter's court and net blocks stuff incomi
     const oppSign = blockerWest ? 1 : -1;
     const attackStart = 1 + oppSign * 1.1;
     const attackPos = new Vector3(attackStart, 3.1, 0.5);
-    const spike = launchBall("spike", pass, attackPos, [attackStart, 0, 0.5], true, 2000, 1000)!;
+    const attackPass = { ...pass, lastSide: oppSign < 0 ? "west" as const : "east" as const };
+    const spike = launchBall("spike", attackPass, attackPos, [attackStart, 0, 0.5], true, 2000, 1000)!;
     const crossTime = (1 - spike.origin[0]) / spike.velocity[0];
     const atNet = new Vector3();
     sampleBallPosition(spike, crossTime, atNet);
@@ -752,6 +757,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     // real-time hop, wind-up, and flight timers stay in sync under software WebGL.
     await step(1600);
     await page.keyboard.press("j");
+    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 2");
     await Promise.all(guests.map(tab => tab.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
     }, start + 2700)));
@@ -766,7 +772,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }, start + 3000);
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-      return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }, start + 3000);
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
     await step(3130);
@@ -839,8 +845,9 @@ test.describe("desktop sand controls", () => {
     const jump = controls.getByRole("button", { name: "Jump" });
     await expect(jump).toBeEnabled();
     await page.keyboard.down("a");
-    await expect(jump).toBeDisabled();
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -4.7);
     await page.keyboard.up("a");
+    await expect(jump).toBeDisabled();
     await expect(controls.locator("button:disabled")).toHaveCount(6);
     await expect(dock).toContainText("Step inside the court lines");
     await page.screenshot({ path: "smoke-screenshots/volleyball-sand-desktop.png" });
@@ -848,7 +855,10 @@ test.describe("desktop sand controls", () => {
     await expect(dock).toHaveCount(0);
     await page.keyboard.up("a");
     await page.keyboard.down("d");
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -7.0);
+    await page.keyboard.up("d");
     await expect(jump).toBeDisabled();
+    await page.keyboard.down("d");
     await expect(jump).toBeEnabled();
     await page.keyboard.up("d");
   });

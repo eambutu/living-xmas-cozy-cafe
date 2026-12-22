@@ -454,6 +454,7 @@ test("Enter toggles chat focus even from focused buttons and world prompts, whil
   await page.keyboard.down("s");
   await page.waitForFunction((z) => window.cafeScene.getObjectByName("local-player")!.position.z > z + 0.15, zBefore);
   await page.keyboard.up("s");
+  await stepAxisIntoRange(page, "z", 6.8, 7.35, { negative: "w", positive: "s" });
   // Escape still blurs chat without sending.
   await page.keyboard.press("Enter");
   await expect(chat).toBeFocused();
