@@ -57,7 +57,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
-  const { snowballs } = useActivities();
+  const { snowballs, snowballTarget } = useActivities();
   const { reactToChat } = useChat();
   const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
@@ -300,6 +300,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
         ))}
       </group>
       <group ref={root} name={isSelf ? "local-player" : player.id} visible={!hidden} position={start.current} rotation-y={facing.current}>
+        {snowballTarget === player.id && (
+          <mesh name="snowball-target" position-y={0.05} rotation-x={-Math.PI / 2} raycast={() => null}>
+            <ringGeometry args={[0.53, 0.59, 32]} />
+            <meshBasicMaterial color="#ffce70" toneMapped={false} />
+          </mesh>
+        )}
         <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[0.456, 32]} />
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
@@ -333,6 +339,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           <CharacterModel
             firstPersonCourt={hidden && !!court}
             motion={motion}
+            snowball={player.snowball}
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}
