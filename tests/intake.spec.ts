@@ -187,6 +187,7 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     expect((await (await GET(request)).json()).issues).toEqual([...tasks.flatMap(parseIssue), ...parseIssue(issue)]);
 
     const proposals = ideas.map(row => ({ ...row, labels: ["roadmap", "Status:Triage"], comments: 1 }));
+    proposals[29].labels.push("status:needs-input");
     const lookups: string[] = [];
     globalThis.fetch = async input => {
       const url = new URL(String(input));
@@ -197,7 +198,8 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...proposals.flatMap(parseIssue), ...parseIssue(issue)]);
     expect(lookups).toHaveLength(8);
-    expect(lookups[0]).toMatch(/\/issues\/123\/comments$/);
+    expect(lookups[0]).toMatch(/\/issues\/30\/comments$/);
+    expect(lookups[1]).toMatch(/\/issues\/123\/comments$/);
 
     expect(MAX_PER_IP_WINDOW).toBe(9);
     expect(MAX_PER_HOUR).toBe(45);

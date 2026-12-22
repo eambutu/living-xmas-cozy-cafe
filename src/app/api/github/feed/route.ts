@@ -106,8 +106,8 @@ async function roadmap(token: string | null) {
     const proposals: RoadmapItem[] = [];
     for (const item of items.values()) {
       if (item.state !== "open" || !commentCounts.has(item.number)) continue;
-      if (isTriage(item)) proposals.push(item);
-      else if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
+      if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
+      else if (isTriage(item)) proposals.push(item);
       else if (item.requester || item.status === "intake") requesterOpen.push(item);
     }
     const candidates = [...labeled, ...requesterOpen, ...proposals].slice(0, 8);
