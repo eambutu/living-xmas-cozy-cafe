@@ -248,7 +248,8 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>, backgrou
       notifyLookup();
     }
 
-    if (!batchOk || retryIds.size) break;
+    // Even after quota runs out, later batches can hit the server's cache.
+    if (!batchOk) break;
   }
 }
 

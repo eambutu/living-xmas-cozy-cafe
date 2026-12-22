@@ -323,8 +323,8 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
       const mode = new Headers(init?.headers).get("x-bookmark-lookup") ?? "interactive";
       lookups.push(mode + ":" + ids);
       sessionStorage.setItem("lookupBatches", JSON.stringify(lookups));
-      if (firstVisit && mode === "background") {
-        await scan;
+      if (ids.startsWith("200,") && mode === "background") {
+        if (firstVisit) await scan;
         return Response.json({ issues: [], retryIds: [200] });
       }
       if (ids === "101") {
