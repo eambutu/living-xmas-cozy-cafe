@@ -22,11 +22,13 @@ export function triageSummary(feed: Feed) {
   if (feed.sampleIssues) return groups;
   for (const issue of feed.issues) {
     const labels = issue.labels.map(label => label.toLowerCase());
-    if (issue.status !== "intake" && !issue.requester && !labels.includes("intake")) continue;
+    if (issue.status !== "intake" && issue.status !== "Declined" && !issue.requester &&
+        !labels.includes("intake") && !labels.includes("roadmap")) continue;
     if (issue.status === "Declined") groups.Declined.push(issue);
     else if (holdReason(issue)) groups.Held.push(issue);
     else if (issue.status === "intake" || labels.includes("status:triage")) groups.Pending.push(issue);
-    else groups.Accepted.push(issue);
+    else if (issue.status === "Shipped" || issue.status === "In Progress" || labels.includes("status:ready")) groups.Accepted.push(issue);
+    else groups.Pending.push(issue);
   }
   // Follow closure order, not later edits to the discussion.
   groups.Declined.sort((a, b) => (b.closedAt ?? b.updatedAt).localeCompare(a.closedAt ?? a.updatedAt));

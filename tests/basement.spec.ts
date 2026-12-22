@@ -619,11 +619,13 @@ test("Factory triage counts visitor decisions and orders declines by closure, no
     ...parseIssue({ ...idea, number: 7, labels: ["intake", "roadmap"], state: "closed", state_reason: "completed" }),
     ...parseIssue({ ...idea, number: 8, labels: ["area:factory"] }),
     ...parseIssue({ ...idea, number: 9, labels: ["intake", "status:in-progress", "status:triage", "status:blocked"] }),
+    ...parseIssue({ ...idea, number: 10, labels: ["roadmap", "status:ready"] }),
+    ...parseIssue({ ...idea, number: 11, labels: ["roadmap", "status:triage"] }),
   ];
   const feed = { ...sampleFeed, sampleIssues: false, issues };
   const groups = triageSummary(feed);
-  expect(groups.Pending.map(item => item.number)).toEqual([5]);
-  expect(groups.Accepted.map(item => item.number)).toEqual([6, 7]);
+  expect(groups.Pending.map(item => item.number)).toEqual([5, 11]);
+  expect(groups.Accepted.map(item => item.number)).toEqual([6, 7, 10]);
   expect(groups.Held.map(item => item.number)).toEqual([9]);
   expect(groups.Declined.map(item => item.number)).toEqual([4, 3, 2, 1]);
   expect(triageSummary({ ...feed, issues: [] }).Declined).toEqual([]);
