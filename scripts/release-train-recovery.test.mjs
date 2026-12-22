@@ -276,6 +276,27 @@ test("evaluateRerun classifies flaky passes on rerun, active quarantine, expired
   assert.equal(evalRunnerErr.recovered, false);
   assert.equal(evalRunnerErr.blockingFailures.length, 1);
   assert.equal(evalRunnerErr.blockingFailures[0].runnerCrash, true);
+  // Quarantined test must NOT be sent to bisection via fallbackSpecs on runner error
+  assert.deepEqual(evalRunnerErr.failingSpecs, []);
+
+  // Case 4b: Rerun job timed_out after uploading only quarantined failures must NOT be marked recovered
+  const evalTimedOut = evaluateRerun({
+    pass1Triage: p1Quar,
+    pass2Reports: new Map([
+      [
+        1,
+        makeSummary({
+          failedTests: [{ file: "vinyl.spec.ts", title: "spins record", error: "Audio" }],
+        }),
+      ],
+    ]),
+    rerunJobConclusions: { 1: "timed_out" },
+    quarantineEntries,
+    now,
+  });
+  assert.equal(evalTimedOut.recovered, false);
+  assert.equal(evalTimedOut.blockingFailures.length, 1);
+  assert.deepEqual(evalTimedOut.failingSpecs, []);
 
   // Case 5: Skipped test on rerun must NOT be recorded as flaky (passed on rerun)
   const evalSkipped = evaluateRerun({

@@ -399,10 +399,15 @@ export function evaluateRerun({
       }
     }
 
-    // Runner errors or crashes without per-test failures are NEVER masked by quarantine
-    if (pass2RunnerErrors.length > 0 || pass2FailedTests.length === 0) {
+    // Runner errors, abnormal job conclusions (e.g. timed_out/cancelled), or crashes without per-test failures are NEVER masked by quarantine
+    const pass2AbnormalConclusion =
+      pass2Conclusion !== null && pass2Conclusion !== "success" && pass2Conclusion !== "failure";
+    if (pass2RunnerErrors.length > 0 || pass2FailedTests.length === 0 || pass2AbnormalConclusion) {
+      const nonQuarantinedPass1 = (pass1.failedTests || []).filter(
+        (f) => !findQuarantineMatch(f, quarantineEntries, { now })?.active,
+      );
       const fallbackSpecs = [
-        ...new Set((pass1.failedTests || []).map((f) => normalizeSpecPath(f.file)).filter(Boolean)),
+        ...new Set(nonQuarantinedPass1.map((f) => normalizeSpecPath(f.file)).filter(Boolean)),
       ];
       blockingFailures.push({
         shard,
@@ -856,7 +861,7 @@ export async function recordFlakySpecIssues({
     const body = [
       marker,
       `Detected a flaky spec on release train run ${runUrl} at \`${candidateSha.slice(0, 8)}\`.`,
-      "The shard failed on Pass 1 and passed on the automatic single rerun (Pass 2).",
+      "The test failed on Pass 1 and passed on the automatic single rerun (Pass 2).",
       "",
       `- **Spec**: \`${specKey}\``,
       `- **Suggested owner**: ${defaultOwner}`,
