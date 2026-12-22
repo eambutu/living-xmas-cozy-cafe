@@ -82,6 +82,13 @@ export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, 
           ))}
         </div>
       )}
+      {expanded && !sample && "area" in item && item.status === "intake" && (
+        <div className="factory-details menu-note">
+          <a className="underline" href={item.url} target="_blank" rel="noopener noreferrer">
+            View issue #{item.number} on GitHub ↗
+          </a>
+        </div>
+      )}
       {children}
     </article>
   );
