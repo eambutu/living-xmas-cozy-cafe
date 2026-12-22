@@ -794,7 +794,7 @@ export function createGitHubApi({ token, repo }) {
         "GET",
         attempt
           ? `/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`
-          : `/actions/runs/${runId}/jobs?per_page=100`,
+          : `/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
       ),
   };
 }
@@ -1259,10 +1259,9 @@ async function main() {
         token: process.env.GITHUB_TOKEN,
         repo: process.env.GITHUB_REPOSITORY,
       });
-      const data = await api.listRunJobs(
-        process.env.GITHUB_RUN_ID,
-        process.env.GITHUB_RUN_ATTEMPT || null,
-      );
+      // Query filter=latest (not /attempts/{attempt}) so shards that already passed on an
+      // earlier attempt during "Re-run failed jobs" still show conclusion=success and are not re-queued.
+      const data = await api.listRunJobs(process.env.GITHUB_RUN_ID);
       jobConclusions = extractShardConclusionsFromJobs(data.jobs, "full-suite");
     }
 
