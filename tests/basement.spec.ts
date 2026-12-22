@@ -780,19 +780,22 @@ test("Factory triage distinguishes product waits from activity updates and condi
     "Waiting for final approval.",
     "Waiting for approval of the new room.",
     "On hold. If QA approves, the hold is lifted.",
+    "Waiting for approval from the build lead.",
+    "Waiting for approval by the test coordinator before launch.",
     "Awaiting input validation tests before merging.",
     "Holding a playtest tomorrow.",
     "On hold initially, but we’re no longer on hold.",
     "Waiting for final approval from the CI bot.",
+    "Waiting for final approval from the build pipeline.",
   ];
   const issues = notes.map((snippet, number) => ({
     ...sampleFeed.issues[0], number: number + 1, labels: ["roadmap"], state: "open" as const,
     status: "In Progress" as const, dependsOn: [], triageNote: { author: "Factory", snippet, url: repoUrl },
   }));
   const feed = { ...sampleFeed, sampleIssues: false, issues, pulls: [] };
-  expect(triageSummary(feed).Held).toEqual(issues.slice(0, 4));
-  expect(triageSummary(feed).Accepted).toEqual(issues.slice(4));
-  expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 4));
+  expect(triageSummary(feed).Held).toEqual(issues.slice(0, 6));
+  expect(triageSummary(feed).Accepted).toEqual(issues.slice(6));
+  expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 6));
 });
 
 test("Factory attention separates dependencies, input requests, triage, and work queued for a builder", () => {
