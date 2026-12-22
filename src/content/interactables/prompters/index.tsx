@@ -1,5 +1,9 @@
-import { useState } from "react";
-import { repoUrl, usePrompters, type Prompter } from "@sdk";
+"use client";
+
+import { useCallback, useState } from "react";
+import { defineInteractable, MenuSheet, repoUrl, usePrompters, type InteractableOverlayProps, type Prompter } from "@sdk";
+import { clipTitle, monitorPlacement, SideMonitor } from "../world-feed/SideMonitor";
+import "../world-feed/board.css";
 
 const metrics = ["Ideas", "Shipped", "Declined"] as const;
 type Metric = typeof metrics[number];
@@ -9,16 +13,56 @@ function count(person: Prompter, metric: Metric) {
   return metric === "Ideas" ? person.ideas : person.declined;
 }
 
-export function Prompters() {
+function rank(people: Prompter[], sort: Metric) {
+  return people.slice().sort((a, b) =>
+    count(b, sort) - count(a, sort) || b.ideas - a.ideas || a.name.localeCompare(b.name, "en"),
+  );
+}
+
+function PrompterMonitor() {
+  const people = usePrompters();
+  const draw = useCallback((c: CanvasRenderingContext2D) => {
+    c.fillStyle = "#e2d8ff";
+    c.font = "bold 36px sans-serif";
+    if (!people?.length) {
+      c.fillText(people === undefined ? "Counting ideas…" : people === null ? "Rankings unavailable" : "No named submissions yet", 32, 230, 536);
+      return;
+    }
+    c.fillText("RANK", 32, 190);
+    c.textAlign = "right";
+    c.fillText("IDEAS", 568, 190);
+    rank(people, "Ideas").slice(0, 5).forEach((person, i) => {
+      const y = 263 + i * 102;
+      c.fillStyle = "#948de535";
+      c.fillRect(32, y - 52, 536, 88);
+      c.fillStyle = ["#ffda83", "#e0edff", "#ffb590"][i] ?? "#c9b4ff";
+      c.beginPath();
+      c.arc(76, y - 8, 30, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = "#07192d";
+      c.textAlign = "center";
+      c.font = "bold 42px monospace";
+      c.fillText(String(i + 1), 76, y + 7);
+      c.textAlign = "left";
+      c.font = "bold 51px sans-serif";
+      c.fillStyle = "#ecfaff";
+      c.fillText(clipTitle(c, person.name, 305), 124, y + 8);
+      c.textAlign = "right";
+      c.fillStyle = "#ffda83";
+      c.font = "bold 54px monospace";
+      c.fillText(String(person.ideas), 550, y + 8);
+    });
+  }, [people]);
+  return <SideMonitor side={1} title="Top Prompters" draw={draw} />;
+}
+
+function Prompters() {
   const people = usePrompters();
   const [sort, setSort] = useState<Metric>("Ideas");
   const [expanded, setExpanded] = useState<string>();
-  const ranked = (people ?? []).slice().sort((a, b) =>
-    count(b, sort) - count(a, sort) || b.ideas - a.ideas || a.name.localeCompare(b.name, "en"),
-  );
+  const ranked = rank(people ?? [], sort);
   return (
     <section className="factory-prompters" aria-label="Top prompters">
-      <h3>Top prompters</h3>
       <p className="menu-note">Recent submissions (up to 1,000) by public display name or GitHub author. Select a name to see shipped ideas.</p>
       {!ranked.length ? (
         <p className="menu-aside mt-5" role="status">
@@ -67,3 +111,21 @@ export function Prompters() {
     </section>
   );
 }
+
+function Leaderboard({ onClose }: InteractableOverlayProps) {
+  return (
+    <MenuSheet title="Top Prompters" eyebrow="Idea Drop · Leaderboard" onClose={onClose}>
+      <Prompters />
+    </MenuSheet>
+  );
+}
+
+export default defineInteractable({
+  slug: "prompters",
+  roomSlug: "basement",
+  title: "Top Prompters",
+  promptLabel: "View top prompters",
+  ...monitorPlacement(1),
+  Component: PrompterMonitor,
+  Overlay: Leaderboard,
+});

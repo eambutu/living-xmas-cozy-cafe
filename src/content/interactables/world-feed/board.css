@@ -3,13 +3,18 @@
   margin-inline: auto;
 }
 
-[data-overlay="world-feed"] .menu-masthead {
+[data-overlay="factory-health"], [data-overlay="prompters"] {
+  max-width: 820px;
+  margin-inline: auto;
+}
+
+:is([data-overlay="world-feed"], [data-overlay="factory-health"], [data-overlay="prompters"]) .menu-masthead {
   grid-template-columns: 66px 1fr auto;
   gap: 14px;
   padding-left: 20px;
 }
 
-[data-overlay="world-feed"] .menu-paper {
+:is([data-overlay="world-feed"], [data-overlay="factory-health"], [data-overlay="prompters"]) .menu-paper {
   padding-inline: clamp(10px, 2cqi, 22px);
 }
 
@@ -20,16 +25,9 @@
   gap: 16px;
 }
 
-.factory-tools .menu-tabs { grid-template-columns: .65fr .7fr 1.1fr 1fr 1.25fr 1.45fr; }
+.factory-tools .menu-tabs { grid-template-columns: .65fr .7fr 1.1fr 1.45fr; }
 .factory-tools .menu-tabs button { padding-inline: 2px; min-height: 44px; }
 
-.factory-prompters {
-  max-width: 800px;
-  margin: 22px auto 0;
-  padding-top: 14px;
-  border-top: 3px double var(--brass);
-}
-.factory-prompters h3 { font: 680 26px var(--display); color: var(--pine); }
 .prompter-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(3, clamp(60px, 14cqi, 120px)) 22px;
@@ -82,7 +80,7 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .prompter-shipped b { font: bold 13px var(--font-mono); }
 
 @container (width < 480px) {
-  .factory-tools .menu-tabs { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .factory-tools .menu-tabs { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .prompter-grid { grid-template-columns: minmax(0, 1fr) 46px 59px 64px 16px; }
   .prompter-grid[role="group"] { font-size: 11px; }
   .prompter-grid strong { font-size: 15px; gap: 4px; }

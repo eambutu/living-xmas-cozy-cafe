@@ -26,6 +26,11 @@ for (const target of targets) {
       });
       // Standalone Next.js has no room server. Intercept only the local Party sockets.
       await page.routeWebSocket("**:1999/parties/**", () => {});
+      // The always-visible leaderboard has no offline archive. Exercise its
+      // empty state without depending on GitHub's public rate limit.
+      if (room === "basement") {
+        await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: [] }));
+      }
       await observeWorld(page);
       await page.goto(item ? "/?open=" + slug + suffix : "/?room=" + slug);
       const canvas = page.getByTestId("world-canvas").locator("canvas");

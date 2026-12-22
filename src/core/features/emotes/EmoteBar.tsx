@@ -23,7 +23,7 @@ const icons: Record<EmoteId, string> = {
 export function EmoteBar() {
   const { emitNamespaceEvent } = useRoomTransport();
   const { activeInteractableSlug, activePortalPrompt } = useInteractions();
-  const { tutorial: { complete } } = usePresence();
+  const { tutorial: { complete }, selfPlayer, freshenUp } = usePresence();
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -110,6 +110,25 @@ export function EmoteBar() {
               <kbd aria-hidden="true" className="ml-auto font-mono text-[10px] text-[#886645] pointer-coarse:hidden">{i + 1}</kbd>
             </button>
           ))}
+          <button
+            type="button"
+            title="Clear your wisps for everyone"
+            disabled={selfPlayer.wispsAt === undefined}
+            onClick={() => {
+              freshenUp();
+              setOpen(false);
+              trigger.current?.focus();
+            }}
+            className="col-span-full mt-1 flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#e0eddd] text-xs font-semibold text-[#325545] hover:bg-[#cfe4cb] focus-visible:outline-2 focus-visible:outline-[#a27342] active:bg-[#bfd9ba] disabled:cursor-default disabled:opacity-60"
+          >
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <rect x="2" y="11" width="20" height="10" rx="5" fill="#fff6e4" />
+              <path d="M6 15q.5-1 2-1h5" />
+              <circle cx="9" cy="6" r="2" fill="#fff6e4" />
+              <circle cx="16.5" cy="4" r="2.5" fill="#fff6e4" />
+            </svg>
+            Freshen up
+          </button>
         </div>
       )}
     </div>

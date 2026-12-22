@@ -417,7 +417,7 @@ export async function GET(request: Request) {
       feedCache.prompters = undefined;
     }
   }
-  // Fetch only when the leaderboard is opened, not on every world feed poll.
+  // The basement leaderboard has a separate intake window from the World Feed.
   if (params.get("prompters") === "1") {
     if (!feedCache.prompters || feedCache.prompters.until <= Date.now()) {
       feedCache.prompters = { until: Date.now() + promptersTtl, result: loadPrompters().catch(() => null) };
