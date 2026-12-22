@@ -224,6 +224,14 @@ run("inferIssueLabels adds and respects review:needed and never auto-promotes to
     }).verdict,
     "review",
   );
+
+  // If GitHub dropped review:needed on an intake issue, triage restores status:triage + review:needed.
+  const repairedIntake = inferIssueLabels({
+    title: "Visitor idea (social) — Upload custom photos in public chat",
+    body: "Allow guests to upload custom photos directly into public chat.",
+    existingLabels: ["intake"],
+  });
+  assert.deepEqual(repairedIntake, ["status:triage", "review:needed"]);
 });
 
 run("issue-triage workflow enforces least-privilege permissions and avoids shell interpolation", () => {

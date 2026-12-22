@@ -33,10 +33,6 @@ function labelNames(labels: unknown): Set<string> {
   return names;
 }
 
-function hasIntakeLabel(labels: unknown): boolean {
-  return labelNames(labels).has("intake");
-}
-
 function hasAllLabels(labels: unknown, required: readonly string[]): boolean {
   const present = labelNames(labels);
   return required.every(label => present.has(label.toLowerCase()));
@@ -176,7 +172,7 @@ export async function POST(request: Request) {
                 Math.min(2500, deadline - Date.now()),
               );
             }
-            const queued = labelsApplied || hasIntakeLabel(issue.labels);
+            const queued = labelsApplied;
             if (queued) {
               feedCache.until = 0;
               feedCache.prompters = undefined;
@@ -248,8 +244,16 @@ export async function POST(request: Request) {
     if (response.ok) {
       const issue = await response.json();
       if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
-        // GitHub can create an issue but silently drop its labels.
-        const queued = hasIntakeLabel(issue.labels);
+        // GitHub can create an issue but silently drop its labels; verify all required labels and repair with the App token when needed.
+        let labelsApplied = hasAllLabels(issue.labels, issueLabels);
+        if (!labelsApplied) {
+          labelsApplied = await applyIntakeLabelsWithApp(
+            issue.number,
+            issueLabels,
+            Math.min(2500, deadline - Date.now()),
+          );
+        }
+        const queued = labelsApplied;
         if (queued) {
           feedCache.until = 0;
           feedCache.prompters = undefined;

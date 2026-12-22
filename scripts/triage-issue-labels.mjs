@@ -348,20 +348,42 @@ function hasVisitorMarker({ title, body }) {
 
 export function inferIssueLabels({ title = "", body = "", existingLabels = [], action = "opened", eventIssue } = {}) {
   const existing = normalizeExistingLabels(existingLabels);
-  if (existing.has("intake") || existing.has("duplicate")) return [];
+  if (existing.has("duplicate")) return [];
 
   const hasStatus = [...existing].some((label) => label.startsWith("status:"));
   const hasArea = [...existing].some((label) => label.startsWith("area:"));
+  const classification = classifyIssueIntake({ title, body, existingLabels });
+
+  if (existing.has("intake")) {
+    // Restore missing review hold labels on unscreened intake issues if GitHub dropped them at creation.
+    if (
+      !existing.has("roadmap") &&
+      !hasArea &&
+      !existing.has("review:needed") &&
+      (classification.verdict === "review" ||
+        (classification.verdict === "block" &&
+          !(classification.signals.length === 1 && classification.signals[0] === "spam")))
+    ) {
+      const missing = [];
+      if (!hasStatus) missing.push("status:triage");
+      missing.push("review:needed");
+      return missing.filter((label) => ALLOWED_LABELS.has(label));
+    }
+    return [];
+  }
+
   // A quick edit can remove the original markers before the workflow fetches the issue.
   if (hasVisitorMarker({ title, body }) || (eventIssue && hasVisitorMarker(eventIssue))) {
     // Area alone puts an issue on the roadmap. Leave screened work untouched.
-    return existing.has("roadmap") || hasStatus || hasArea ? [] : ["intake"];
+    if (existing.has("roadmap") || hasStatus || hasArea) return [];
+    if (classification.verdict === "review") {
+      return ["intake", "status:triage", "review:needed"].filter((label) => !existing.has(label));
+    }
+    return ["intake"];
   }
   // Edits can repair intake, never restart ordinary roadmap triage.
   if (action !== "opened") return [];
 
-  // Classify GitHub-filed issues into the shared 3-tier taxonomy (block / review / allow).
-  const classification = classifyIssueIntake({ title, body, existingLabels });
   const bugReport = existing.has("bug") || isBugReport(title, body);
 
   // Hold blocked submissions (retail solicitations, injection, griefing, bypasses) out of roadmap triage.
