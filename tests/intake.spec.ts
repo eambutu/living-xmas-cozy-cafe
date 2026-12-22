@@ -152,15 +152,18 @@ test("intake 3-tier classifier routes block, review, and allow verdicts cleanly"
     expect(reviewCreated).toMatchObject({ mode: "created", number: 321, queued: true });
     expect(sentPayloads[0]?.body.labels).toEqual(["intake", "status:triage", "review:needed"]);
 
-    // If GitHub drops review:needed (keeping only intake) and App repair is unavailable, queued must be false.
+    // If GitHub drops review:needed (keeping only intake) and App repair fails, queued must be false.
     globalThis.fetch = async (input, options) => {
+      const url = String(input);
       const body = JSON.parse(String(options?.body ?? "{}"));
-      sentPayloads.push({ url: String(input), body });
+      sentPayloads.push({ url, body });
+      if (url.endsWith("/labels")) return Response.json({ message: "Forbidden" }, { status: 403 });
       return Response.json({ ...issue, number: 322, labels: [{ name: "intake" }] }, { status: 201 });
     };
     now += 100;
     const droppedReview = await (await submit({ prompt: reviewPrompt, category: "social" }, "192.0.2.85")).json();
     expect(droppedReview).toMatchObject({ mode: "created", number: 322, queued: false });
+    expect(sentPayloads.some(p => p.url.endsWith("/issues/322/labels") && p.body.labels?.includes("review:needed"))).toBe(true);
 
     // Restore full-label echo for allow-tier check.
     globalThis.fetch = async (input, options) => {
@@ -179,7 +182,7 @@ test("intake 3-tier classifier routes block, review, and allow verdicts cleanly"
     now += 100;
     const allowCreated = await (await submit({ prompt: allowPrompt, category: "cozy" }, "192.0.2.84")).json();
     expect(allowCreated).toMatchObject({ mode: "created", number: 321, queued: true });
-    expect(sentPayloads[2]?.body.labels).toEqual(["intake"]);
+    expect(sentPayloads[sentPayloads.length - 1]?.body.labels).toEqual(["intake"]);
   } finally {
     globalThis.fetch = originalFetch;
     Date.now = originalNow;
