@@ -92,11 +92,11 @@ function Dock({ index, ticket, offset, reduced }: {
     const now = clock.elapsedTime;
     start.current ??= now;
     const elapsed = now - start.current;
-    // Slide onto the front rollers to pass occupied docks, then pull in.
+    // Depart on the front rollers: the origin may already have a replacement.
     const travel = offset && !reduced ? 2.8 : 0;
     const t = travel ? Math.min(1, elapsed / travel) : 1;
-    const slide = Math.max(0, Math.min(1, (t - 0.18) / 0.64));
-    const out = Math.min(1, t / 0.18, (1 - t) / 0.18);
+    const slide = Math.min(1, t / 0.82);
+    const out = Math.min(1, (1 - t) / 0.18);
     carrier.current.position.set(offset * (1 - slide), 1.49, 0.78 + out * 0.69);
 
     // Keep the gripper clear until the numbered box is in its bay.

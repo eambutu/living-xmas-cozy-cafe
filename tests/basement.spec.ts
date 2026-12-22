@@ -901,17 +901,20 @@ test("factory robots receive a moving idea on a real stage change and idle at em
       const dock = window.cafeScene.getObjectByName("dock:building")!;
       return {
         x: dock.getObjectByName("parcel:idea-63")?.parent?.position.x,
+        z: dock.getObjectByName("parcel:idea-63")?.parent?.position.z,
         arm: dock.getObjectByName("arm:building")!.rotation.x,
       };
     });
   };
   await expect.poll(async () => (await advance(100)).x, { timeout: 15_000 }).toBeLessThan(-2);
+  const front = await advance(16);
   const crossing = await advance(1300);
   expect(crossing.x).toBeGreaterThan(-2);
   expect(crossing.x).toBeLessThan(0);
   expect(crossing.arm).toBe(0);
   const arrived = await advance(2100);
   expect(arrived.x).toBeCloseTo(0);
+  expect(front.z! - arrived.z!).toBeGreaterThan(0.65);
   expect(arrived.arm).toBeGreaterThan(0.1);
   expect(await page.evaluate(() => window.cafeScene.getObjectByName("arm:ready")!.rotation.x)).toBe(0);
 });
