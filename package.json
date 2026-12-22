@@ -17,6 +17,7 @@
     "test:mobile-parity": "node scripts/check-mobile-parity.mjs && node --test scripts/check-mobile-parity.test.mjs",
     "test:worker-imports": "node scripts/check-worker-imports.mjs",
     "test:deploy-check": "node --test scripts/check-partykit-deploy-needed.test.mjs",
+    "test:full-regression-check": "node --test scripts/check-full-regression-needed.test.mjs",
     "test:release-train-recovery": "node --test scripts/release-train-recovery.test.mjs",
     "test:vercel-ignore": "node --test scripts/vercel-ignore-build.test.mjs",
     "test:holdout-scenarios": "node --test scripts/holdout-scenarios.test.mjs",

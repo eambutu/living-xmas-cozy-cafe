@@ -38,14 +38,22 @@ jobs:
       - name: Checkout main
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Pin candidate main SHA vs production
         id: inspect
         run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::release-train.yml may only run on refs/heads/main (got ${GITHUB_REF:-<unset>})."
+            exit 1
+          fi
           MAIN_SHA=$(git rev-parse HEAD)
-          git fetch origin production 2>/dev/null || true
+          git fetch origin main production 2>/dev/null || true
+          if ! git merge-base --is-ancestor "$MAIN_SHA" origin/main; then
+            echo "::error::Candidate SHA ($MAIN_SHA) is not an ancestor of origin/main; refusing promotion."
+            exit 1
+          fi
           PROD_SHA=$(git rev-parse --verify origin/production 2>/dev/null || echo "")
 
           if [ -n "$PROD_SHA" ] && ! git merge-base --is-ancestor "$PROD_SHA" "$MAIN_SHA"; then
@@ -496,62 +504,69 @@ jobs:
           fi
           node scripts/check-partykit-deploy-needed.mjs
 
-      - name: Dispatch PartyServer deploy and main CI as needed
+      - name: Dispatch PartyServer deploy as needed
+        if: steps.check-partykit.outputs.should_deploy == 'true'
         uses: actions/github-script@v7
         env:
           PROMOTED_SHA: ${{ steps.promote.outputs.sha }}
-          MAIN_CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
-          SHOULD_DEPLOY_PARTYKIT: ${{ steps.check-partykit.outputs.should_deploy }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
             const { owner, repo } = context.repo;
             const prodSha = process.env.PROMOTED_SHA;
-            const mainSha = process.env.MAIN_CANDIDATE_SHA;
 
-            if (process.env.SHOULD_DEPLOY_PARTYKIT === "true") {
-              const { data: deployRuns } = await github.rest.actions.listWorkflowRuns({
+            const { data: deployRuns } = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: "deploy-partykit.yml",
+              branch: "production",
+              head_sha: prodSha,
+              per_page: 5,
+            });
+            const activeRun = (deployRuns.workflow_runs || []).some((r) =>
+              ["queued", "in_progress", "requested", "waiting", "pending"].includes(r.status),
+            );
+            if (activeRun) {
+              core.info(`deploy-partykit.yml is already active for production@${prodSha} — skipping duplicate dispatch.`);
+            } else {
+              await github.rest.actions.createWorkflowDispatch({
                 owner,
                 repo,
                 workflow_id: "deploy-partykit.yml",
-                branch: "production",
-                head_sha: prodSha,
-                per_page: 5,
+                ref: "production",
               });
-              const activeRun = (deployRuns.workflow_runs || []).some((r) =>
-                ["queued", "in_progress", "requested", "waiting", "pending"].includes(r.status),
-              );
-              if (activeRun) {
-                core.info(`deploy-partykit.yml is already active for production@${prodSha} — skipping duplicate dispatch.`);
-              } else {
-                await github.rest.actions.createWorkflowDispatch({
-                  owner,
-                  repo,
-                  workflow_id: "deploy-partykit.yml",
-                  ref: "production",
-                });
-                core.info(`Dispatched deploy-partykit.yml on production for ${prodSha}.`);
-              }
+              core.info(`Dispatched deploy-partykit.yml on production for ${prodSha}.`);
             }
 
-            const { data } = await github.rest.actions.listWorkflowRuns({
+      - name: Dispatch main CI Guardrails for skip_tests hotfix
+        if: inputs.skip_tests == true && steps.promote.outputs.promoted == 'true'
+        uses: actions/github-script@v7
+        env:
+          MAIN_SHA: ${{ needs.check.outputs.sha }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const mainSha = process.env.MAIN_SHA;
+
+            const { data: ciRuns } = await github.rest.actions.listWorkflowRuns({
               owner,
               repo,
               workflow_id: "ci-guardrails.yml",
               branch: "main",
               head_sha: mainSha,
-              per_page: 1,
+              per_page: 5,
             });
-            if ((data.total_count || 0) === 0) {
+            if ((ciRuns.workflow_runs || []).length === 0) {
               await github.rest.actions.createWorkflowDispatch({
                 owner,
                 repo,
                 workflow_id: "ci-guardrails.yml",
                 ref: "main",
               });
-              core.info(`Dispatched ci-guardrails.yml on main for ${mainSha}.`);
+              core.info(`Dispatched ci-guardrails.yml on main for skip_tests hotfix ${mainSha}.`);
             } else {
-              core.info(`ci-guardrails.yml already ran for main@${mainSha} — skipping duplicate dispatch.`);
+              core.info(`ci-guardrails.yml already exists for main@${mainSha} — skipping dispatch.`);
             }
 
       - name: Fail job if candidate verification failed

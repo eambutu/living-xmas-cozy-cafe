@@ -76,6 +76,10 @@ async function main() {
       "--test",
       "scripts/check-partykit-deploy-needed.test.mjs",
     ]),
+    runStep("test:full-regression-check", process.execPath, [
+      "--test",
+      "scripts/check-full-regression-needed.test.mjs",
+    ]),
     runStep("test:release-train-recovery", process.execPath, [
       "--test",
       "scripts/release-train-recovery.test.mjs",

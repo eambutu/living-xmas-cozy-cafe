@@ -682,36 +682,42 @@ test("shouldThrottleRun throttles workflow_run within 10 minutes and bypasses wo
 });
 
 test("Main red marks stale main CI as unknown when merges landed >60m ago without a subsequent main run", () => {
-  const oldGreenPush = {
+  const oldGreenRelease = {
     id: 10,
     status: "completed",
-    event: "push",
+    event: "schedule",
     head_branch: "main",
+    head_sha: "old-green",
     conclusion: "success",
     created_at: hoursAgo(9),
     updated_at: hoursAgo(8.9),
-    jobs: [],
+    jobs: [
+      { name: "build", status: "completed", conclusion: "success", completed_at: hoursAgo(8.95) },
+      { name: "promote", status: "completed", conclusion: "success", completed_at: hoursAgo(8.9) },
+    ],
   };
 
-  // Quiet period: 9h old green main push with NO merges since -> still verified green (0)
-  const quiet = health({ now, runs: [oldGreenPush], pulls: [] });
+  // Quiet period: 9h old green release train with NO merges since -> still verified green (0)
+  const quiet = health({ now, runs: [], releaseRuns: [oldGreenRelease], pulls: [] });
   assert.equal(quiet.main.redMinutes, 0);
   assert.equal(quiet.main.stale, undefined);
 
   // Recent merge (< 60m ago) awaiting release train -> still green (0)
   const recentMerge = health({
     now,
-    runs: [oldGreenPush],
+    runs: [],
+    releaseRuns: [oldGreenRelease],
     pulls: [{ number: 501, state: "closed", created_at: hoursAgo(1), merged_at: hoursAgo(0.5), base: { ref: "main" } }],
   });
   assert.equal(recentMerge.main.redMinutes, 0);
   assert.equal(recentMerge.main.stale, undefined);
 
-  // Merges landed > 60m ago with no main CI run since -> Main red becomes null + stale note
+  // Merges landed > 60m ago with no release train verification since -> Main red becomes null + stale note
   assert.equal(DEFAULT_STALE_MAIN_CI_MINUTES, 60);
   const stale = health({
     now,
-    runs: [oldGreenPush],
+    runs: [],
+    releaseRuns: [oldGreenRelease],
     pulls: [
       { number: 502, state: "closed", created_at: hoursAgo(3), merged_at: hoursAgo(2), base: { ref: "main" } },
       { number: 503, state: "closed", created_at: hoursAgo(1), merged_at: hoursAgo(0.25), base: { ref: "main" } },
@@ -728,17 +734,23 @@ test("Main red marks stale main CI as unknown when merges landed >60m ago withou
     unverifiedMerges: 2,
   });
 
-  // A newer workflow_dispatch green run on main clears the stale state
+  // A newer workflow_dispatch green release train run on main clears the stale state
   const freshDispatch = {
-    ...oldGreenPush,
+    ...oldGreenRelease,
     id: 11,
     event: "workflow_dispatch",
+    head_sha: "fresh-green",
     created_at: hoursAgo(0.2),
     updated_at: hoursAgo(0.1),
+    jobs: [
+      { name: "build", status: "completed", conclusion: "success", completed_at: hoursAgo(0.15) },
+      { name: "promote", status: "completed", conclusion: "success", completed_at: hoursAgo(0.1) },
+    ],
   };
   const verified = health({
     now,
-    runs: [oldGreenPush, freshDispatch],
+    runs: [],
+    releaseRuns: [oldGreenRelease, freshDispatch],
     pulls: [
       { number: 502, state: "closed", created_at: hoursAgo(3), merged_at: hoursAgo(2), base: { ref: "main" } },
       { number: 503, state: "closed", created_at: hoursAgo(1), merged_at: hoursAgo(0.25), base: { ref: "main" } },
@@ -748,15 +760,176 @@ test("Main red marks stale main CI as unknown when merges landed >60m ago withou
   assert.equal(verified.main.stale, undefined);
 });
 
-test("factory-health.yml triggers on Merge Train completions and passes GITHUB_EVENT_NAME", () => {
+test("Factory health reads main status exclusively from release train runs, ignores skipped no-ops, and credits flake-recovered promote", async () => {
+  const ciGuardrailsMainFailure = {
+    id: 901,
+    status: "completed",
+    event: "push",
+    head_branch: "main",
+    head_sha: "ci-bad",
+    conclusion: "failure",
+    created_at: hoursAgo(1),
+    updated_at: hoursAgo(0.9),
+    jobs: [{ name: "build-and-smoke", status: "completed", conclusion: "failure", completed_at: hoursAgo(0.9) }],
+  };
+  const greenRelease = {
+    id: 201,
+    status: "completed",
+    event: "schedule",
+    head_branch: "main",
+    head_sha: "rel-good",
+    conclusion: "success",
+    created_at: hoursAgo(1.5),
+    updated_at: hoursAgo(1.3),
+    jobs: [
+      { name: "build", status: "completed", conclusion: "success", completed_at: hoursAgo(1.45) },
+      { name: "promote", status: "completed", conclusion: "success", completed_at: hoursAgo(1.3) },
+    ],
+  };
+  const failedRelease = {
+    id: 202,
+    status: "completed",
+    event: "workflow_dispatch",
+    head_branch: "main",
+    head_sha: "rel-bad",
+    conclusion: "failure",
+    created_at: hoursAgo(0.6),
+    updated_at: hoursAgo(0.4),
+    jobs: [
+      { name: "build", status: "completed", conclusion: "success", completed_at: hoursAgo(0.55) },
+      { name: "promote", status: "completed", conclusion: "failure", completed_at: hoursAgo(0.4) },
+    ],
+  };
+  const skippedNoopRelease = {
+    id: 203,
+    status: "completed",
+    event: "schedule",
+    head_branch: "main",
+    head_sha: "rel-bad",
+    conclusion: "success",
+    created_at: hoursAgo(0.2),
+    updated_at: hoursAgo(0.18),
+    jobs: [
+      { name: "check", status: "completed", conclusion: "success", completed_at: hoursAgo(0.19) },
+      { name: "build", status: "completed", conclusion: "skipped", completed_at: hoursAgo(0.19) },
+      { name: "promote", status: "completed", conclusion: "success", completed_at: hoursAgo(0.18) },
+    ],
+  };
+
+  // CI Guardrails failure on main does not make main red when release train is green
+  const greenOnly = health({ now, runs: [ciGuardrailsMainFailure], releaseRuns: [greenRelease], pulls: [] });
+  assert.equal(greenOnly.main.redMinutes, 0);
+  assert.equal(greenOnly.main.lastGreenAt, hoursAgo(1.3));
+  assert.equal(greenOnly.main.firstBadSha, undefined);
+
+  // Skipped no-op release train run does NOT mask a preceding failed release train run
+  const stillRed = health({
+    now,
+    runs: [],
+    releaseRuns: [skippedNoopRelease, failedRelease, greenRelease],
+    pulls: [],
+  });
+  assert.equal(stillRed.main.lastGreenAt, hoursAgo(1.3));
+  assert.equal(stillRed.main.firstBadSha, "rel-bad");
+  assert.ok(stillRed.main.redMinutes > 20);
+  assert.ok(stillRed.alerts.includes("main red > 20m"));
+
+  // A no-op or skip_tests run that fails during PartyServer handling (build=skipped, check=success)
+  // does NOT mark main red, and an uncached run without jobs is never credited as green
+  const failedNoopPartykit = {
+    ...skippedNoopRelease,
+    id: 205,
+    conclusion: "failure",
+    jobs: [
+      { name: "check", status: "completed", conclusion: "success", completed_at: hoursAgo(0.19) },
+      { name: "build", status: "completed", conclusion: "skipped", completed_at: hoursAgo(0.19) },
+      { name: "promote", status: "completed", conclusion: "failure", completed_at: hoursAgo(0.18) },
+    ],
+  };
+  const greenDespiteFailedNoop = health({
+    now,
+    runs: [],
+    releaseRuns: [failedNoopPartykit, greenRelease],
+    pulls: [],
+  });
+  assert.equal(greenDespiteFailedNoop.main.redMinutes, 0);
+  assert.equal(greenDespiteFailedNoop.main.firstBadSha, undefined);
+
+  const uncachedNoop = { ...skippedNoopRelease, id: 206, jobs: undefined };
+  assert.equal(health({ now, runs: [], releaseRuns: [uncachedNoop], pulls: [] }).main.lastGreenAt, undefined);
+
+  // Flake-recovered release train (overall conclusion=failure, promote=success) counts as green
+  const recoveredRelease = {
+    id: 204,
+    status: "completed",
+    event: "workflow_dispatch",
+    head_branch: "main",
+    head_sha: "rel-recovered",
+    conclusion: "failure",
+    created_at: hoursAgo(0.15),
+    updated_at: hoursAgo(0.05),
+    jobs: [
+      { name: "build", status: "completed", conclusion: "success", completed_at: hoursAgo(0.12) },
+      { name: "full-suite (1)", status: "completed", conclusion: "failure", completed_at: hoursAgo(0.09) },
+      { name: "recover", status: "completed", conclusion: "success", completed_at: hoursAgo(0.06) },
+      { name: "promote", status: "completed", conclusion: "success", completed_at: hoursAgo(0.05) },
+    ],
+  };
+  const recovered = health({
+    now,
+    runs: [],
+    releaseRuns: [recoveredRelease, failedRelease, greenRelease],
+    pulls: [],
+  });
+  assert.equal(recovered.main.redMinutes, 0);
+  assert.equal(recovered.main.lastGreenAt, hoursAgo(0.05));
+  assert.equal(recovered.main.firstBadSha, undefined);
+  assert.ok(!recovered.alerts.includes("main red > 20m"));
+
+  // collect() reads release-train.yml runs for main status, skips no-op runs, and caches jobs
+  const seenPaths = [];
+  const api = async (path) => {
+    seenPaths.push(path);
+    if (path.startsWith("pulls")) return [];
+    if (path.startsWith("actions/workflows/ci-guardrails.yml/runs")) return { workflow_runs: [] };
+    if (path.startsWith("actions/workflows/release-train.yml/runs")) {
+      return {
+        workflow_runs: [
+          { ...skippedNoopRelease, run_attempt: 1, jobs: undefined },
+          { ...failedRelease, run_attempt: 1, jobs: undefined },
+          { ...greenRelease, run_attempt: 1, jobs: undefined },
+        ],
+      };
+    }
+    if (path.startsWith("actions/runs/203/jobs")) return { jobs: skippedNoopRelease.jobs };
+    if (path.startsWith("actions/runs/202/jobs")) return { jobs: failedRelease.jobs };
+    if (path.startsWith("actions/runs/201/jobs")) return { jobs: greenRelease.jobs };
+    if (path.startsWith("actions/artifacts")) return { artifacts: [] };
+    throw new Error(`Unexpected API path: ${path}`);
+  };
+  const { report, next } = await collect(api, now, {}, 20);
+  assert.equal(report.main.lastGreenAt, hoursAgo(1.3));
+  assert.equal(report.main.firstBadSha, "rel-bad");
+  assert.ok(report.alerts.includes("main red > 20m"));
+  assert.ok(!seenPaths.some((p) => p.includes("ci-guardrails.yml/runs?branch=main")));
+  assert.ok(next.jobs["201-1"]);
+  assert.ok(next.jobs["202-1"]);
+  assert.ok(next.jobs["203-1"]);
+});
+
+test("factory-health.yml triggers on Merge Train and Production Release Train completions and passes GITHUB_EVENT_NAME", () => {
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const workflowText = readFileSync(join(repoRoot, ".github", "workflows", "factory-health.yml"), "utf8");
   const mergeTrainText = readFileSync(join(repoRoot, ".github", "workflows", "merge-train.yml"), "utf8");
+  const releaseTrainText = readFileSync(join(repoRoot, ".github", "workflows", "release-train.yml"), "utf8");
 
   const mergeTrainName = mergeTrainText.match(/^name:\s*(.+)$/m)?.[1]?.trim();
+  const releaseTrainName = releaseTrainText.match(/^name:\s*(.+)$/m)?.[1]?.trim();
   assert.equal(mergeTrainName, "Merge Train");
-  assert.match(workflowText, /workflows:\s*\["CI Guardrails",\s*"Merge Train"\]/);
+  assert.equal(releaseTrainName, "Production Release Train");
+  assert.match(workflowText, /workflows:\s*\["CI Guardrails",\s*"Merge Train",\s*"Production Release Train"\]/);
   assert.match(workflowText, /github\.event\.workflow_run\.name == 'Merge Train'/);
+  assert.match(workflowText, /github\.event\.workflow_run\.name == 'Production Release Train'/);
   assert.match(workflowText, /github\.event\.workflow_run\.conclusion == 'success'/);
   assert.match(workflowText, /github\.event\.workflow_run\.repository\.full_name == github\.repository/);
   assert.match(workflowText, /GITHUB_EVENT_NAME:\s*\$\{\{\s*github\.event_name\s*\}\}/);
