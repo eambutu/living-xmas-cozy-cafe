@@ -201,6 +201,7 @@
       ],
       "specs": [
         "vinyl.spec.ts",
+        "arcade-disco.spec.ts",
         "soundscape.spec.ts"
       ]
     },
@@ -210,6 +211,7 @@
       ],
       "specs": [
         "world-clock.spec.ts",
+        "room-map.spec.ts",
         "hud.spec.ts",
         "room-switch.spec.ts"
       ]
@@ -239,7 +241,8 @@
         "party/protocol/voice.ts"
       ],
       "specs": [
-        "voice.spec.ts"
+        "voice.spec.ts",
+        "mobile-voice.spec.ts"
       ]
     },
     "namespace": {
