@@ -830,6 +830,7 @@ test("Cafe menu shows only live completions and explicit questions for this brow
   await expect(links.first()).toHaveAccessibleName(/Needs your input.*#42.*gingerbread workshop/);
   await expect(links.first()).toHaveAttribute("href", repoUrl + "/issues/42");
   await expect(links.last()).toHaveAccessibleName(/Needs your input.*#45/);
+  await links.last().scrollIntoViewIfNeeded();
   await expect(menu).toHaveAccessibleDescription(/1 Factory update$/);
   await page.screenshot({ path: "smoke-screenshots/cafe-updates.png" });
   await page.setViewportSize({ width: 390, height: 844 });
