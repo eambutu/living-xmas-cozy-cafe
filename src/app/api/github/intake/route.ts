@@ -126,7 +126,7 @@ export async function POST(request: Request) {
   // Keep token exchange + issue creation within submitIdea's 12s client timeout.
   const deadline = Date.now() + 9000;
 
-  // Prefer the signed-in guest's GitHub App user-to-server token unless they chose Use Guest.
+  // Anonymous submissions must not use a GitHub session cookie.
   const resolvedUser = idea.anonymous ? { status: "none" as const } : await resolveValidUserSession(request);
   if (resolvedUser.status === "invalid") {
     cookiesToSet.push(clearSessionCookie(request));

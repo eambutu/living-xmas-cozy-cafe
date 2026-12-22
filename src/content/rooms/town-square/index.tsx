@@ -10,6 +10,7 @@ import {
   Scenery,
   snowman,
   useCozySfx,
+  useEmitRoomEvent,
   WallLightSwitch,
   WinterSky,
 } from "@sdk";
@@ -24,6 +25,8 @@ const COAL = "#2b2730";
 
 function Snowman() {
   const { playSoftChime } = useCozySfx();
+  const emit = useEmitRoomEvent("town-square");
+  const lastSmooch = useRef(-Infinity);
   const body = useRef<THREE.Group>(null);
   const bumpedAt = useRef(-10);
   const clockTime = useRef(0);
@@ -39,17 +42,32 @@ function Snowman() {
   return (
     <RoomPropTarget
       id={snowman.id}
-      label="Boop the snowman"
+      label="Snowman"
       position={[snowman.x, 0, snowman.z]}
       interactionRadius={snowman.interactionRadius}
       cue={{ anchor: [0, 1.85, 0], radii: [0.6, 0.6] }}
-      onInteract={() => {
-        bumpedAt.current = clockTime.current;
-        playSoftChime();
-      }}
+      actions={[
+        {
+          label: "Boop",
+          onInteract: () => {
+            bumpedAt.current = clockTime.current;
+            playSoftChime();
+          },
+        },
+        {
+          label: "Smooch",
+          shortcut: "K",
+          onInteract: () => {
+            const now = performance.now();
+            if (now - lastSmooch.current < snowman.cooldownMs) return false;
+            lastSmooch.current = now;
+            emit("smooch", null);
+          },
+        },
+      ]}
     >
       <Smooch />
-      <group ref={body} rotation-y={-0.5}>
+      <group ref={body} name="snowman-body" rotation-y={-0.5}>
         <mesh position-y={0.36} castShadow receiveShadow>
           <sphereGeometry args={[0.42, 16, 12]} />
           <meshLambertMaterial color={SNOW} />

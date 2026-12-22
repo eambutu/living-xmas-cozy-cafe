@@ -75,11 +75,12 @@ function commandDraft(value: string, name: string) {
   if (!text || /^[\s\p{Cf}]/u.test(text)) return text.replace(/\p{Cf}/gu, "").trim();
 }
 
-export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
+export function ChatField({ field, value, onChange, onFocus, onBlur, onRunCommand }: {
   field: RefObject<HTMLInputElement | null>;
   value: string;
   onChange: (value: string) => void;
   onFocus: () => void;
+  onBlur: () => void;
   onRunCommand: (command: string) => void;
 }) {
   const { players, selfId } = usePresence();
@@ -194,7 +195,7 @@ export function ChatField({ field, value, onChange, onFocus, onRunCommand }: {
             setSelected(0);
           }
         }}
-        onBlur={() => setCaret(0)}
+        onBlur={() => { setCaret(0); onBlur(); }}
         value={value}
         onPaste={(event) => {
           // A single-line input can discard the only separator after a private command.

@@ -15,7 +15,7 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
     const face = new Vector3();
     const update = () => {
       if (!pose.current) return;
-      const actions = Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-target]"));
+      const actions = Array.from(container.querySelectorAll<HTMLElement>("[data-target]"));
       if (!actions.length) return;
       const view = container.getBoundingClientRect();
       const hudPad = controls[0]?.parentElement ? getComputedStyle(controls[0].parentElement) : null;
@@ -41,8 +41,8 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
       }
 
       // Place the primary action first so hovering a neighbor doesn't shift it.
-      const priority = (button: HTMLButtonElement) => {
-        const key = button.getAttribute("aria-keyshortcuts");
+      const priority = (button: HTMLElement) => {
+        const key = button.getAttribute("aria-keyshortcuts") ?? button.querySelector("button")?.getAttribute("aria-keyshortcuts");
         return key === "E" ? 2 : key === "Q" ? 1 : 0;
       };
       actions.sort((a, b) => priority(b) - priority(a));

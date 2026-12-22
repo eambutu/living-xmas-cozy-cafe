@@ -31,7 +31,7 @@ export {
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";
-export { discoPopTime, discoRadius, readDiscoBall } from "../../party/disco-ball";
+export { MAX_CLICKS as DISCO_MAX_CLICKS, discoPopTime, discoRadius, readDiscoBall } from "../../party/disco-ball";
 export { snowman } from "../../party/snowman";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
@@ -59,7 +59,7 @@ export {
   type FactoryNotification,
   type FactoryNotificationKind,
 } from "./factoryNotifications";
-export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
+export { RoomPropTarget, type RoomPropAction, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
