@@ -967,6 +967,10 @@ test("declined visitor issues stay distinct from shipped tasks and cannot supply
   expect(parseIssue({ ...closed, labels: [], state_reason: "not_planned" })).toEqual([]);
   expect(parseIssue({ ...closed, labels: ["duplicate"] })[0].status).toBe("Declined");
   expect(parseIssue({ ...closed, title: "Shop now", state_reason: "not_planned" })).toEqual([]);
+  for (const title of ["Sponsored by Acme.", "Use coupon-code WINTER.", "Add a coupon code spam filter to the tavern chat"]) {
+    const [screened] = parseIssue({ ...closed, labels: ["intake"], title, state_reason: "not_planned" });
+    expect(screened).toMatchObject({ number: closed.number, title: "Declined idea", status: "Declined" });
+  }
   const feed = { sampleIssues: false, samplePulls: false, issues: [declined, completed], pulls: [] };
   for (const tab of ["All", "Roadmap"] as const) {
     const { lanes } = factory(feed, tab);
@@ -2131,7 +2135,7 @@ test.describe("mobile idea light", () => {
     });
     const peak = await watchRender(page, "peak", (scene, camera) => {
       const light = scene.getObjectByName("idea-light");
-      if (!light?.visible || light.position.y < 2.7) return false;
+      if (!light?.visible || light.position.y < 2.7 || light.scale.x < 1.2 * light.scale.y) return false;
       const point = light.position.clone().project(camera);
       return Math.abs(point.x) < 1 && point.y > 0 && point.y < 1;
     });
@@ -2264,10 +2268,18 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       const sender = scene.getObjectByName("idea-wisp")?.parent;
       const light = sender?.getObjectByName("idea-light");
       return !!sender?.getObjectByName("activity:phone") && !sender.getObjectByName("local-player") &&
-        !!light?.visible && light.position.y > 2.5;
+        !!light?.visible && light.position.y > 2;
     });
+    const globeImpacts = await Promise.all(guests.map(guest => watchRender(guest, "disco impact", scene => {
+      const globe = scene.getObjectByName("basement-disco-ball");
+      const ring = scene.getObjectByName("idea-impact");
+      if (!globe || !ring?.visible || ring.scale.x <= globe.scale.x) return false;
+      const center = globe.getWorldPosition(globe.position.clone());
+      return ring.position.distanceTo(center) < 0.01 && !scene.getObjectByName("disco-growth")?.visible;
+    })));
     await Promise.all([
       remoteLight(),
+      ...globeImpacts.map(watch => watch()),
       watchPulse(page).then(() => page.screenshot({ path: "smoke-screenshots/intake-pulse.png" })),
       watchPulse(mobile),
       page.getByRole("button", { name: "Send request to factory" }).click(),

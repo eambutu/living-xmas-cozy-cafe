@@ -413,7 +413,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </Html>}
         </group>
       </group>
-      {ideaWisp > 0 && <IdeaWisp key={ideaWisp} actor={root} floor={floor} onDone={() => setIdeaWisp(0)} />}
+      {ideaWisp > 0 && (
+        <IdeaWisp key={ideaWisp} actor={root} floor={floor} basement={roomSlug === "basement"} onDone={() => setIdeaWisp(0)} />
+      )}
     </group>
   );
 }

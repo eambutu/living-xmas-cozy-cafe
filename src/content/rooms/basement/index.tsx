@@ -8,7 +8,6 @@ import { enclose } from "../tavern/ceiling";
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
 import { DiscoBall } from "./DiscoBall";
-import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
 import { origin } from "../../interactables/factory-floor/mail";
 import { workshop } from "../../interactables/factory-floor/workshop";
@@ -166,7 +165,6 @@ function Basement() {
       <FirstPersonOnly>
         <Scenery build={vaultWall} shadows={false} />
       </FirstPersonOnly>
-      <Servers />
     </>
   );
 }
@@ -182,7 +180,6 @@ export default defineRoom({
   bounds: { minX: -6.54, maxX: 22.54, minZ: -4.84, maxZ: 5.28 },
   colliders: [
     { x: -6.88, z: 0.06, width: 1.13, depth: 0.68, rotationY: 1.02 },
-    ...racks,
     ...[-5.29, 5.29].map(x => ({ x, z: 2.69, radius: 0.65 })),
   ],
   portals: [{

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { sampleFeed, type Prompter, type WorldFeed } from "./worldFeed";
 
 let feed = sampleFeed;
@@ -17,7 +17,9 @@ export async function confirmIntake(pulse: string, sender: string) {
   if (recentPulses.some(entry => entry.receipt === pulse)) return false;
   if (recentPulses.filter(entry => entry.sender === sender).length >= 3) return false;
   recentPulses.push({ sender, receipt: pulse, time: now });
-  return refresh(pulse);
+  const confirmed = await refresh(pulse);
+  if (confirmed && rankingListeners.size) void refreshRanking();
+  return confirmed;
 }
 
 async function refresh(pulse?: string) {
@@ -62,31 +64,50 @@ export function useWorldFeed(enabled = true) {
   return useSyncExternalStore(enabled ? subscribe : skipSubscription, enabled ? () => feed : archive, archive);
 }
 
-export function usePrompters() {
-  const [people, setPeople] = useState<Prompter[] | null>();
-  useEffect(() => {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => {
-      controller.abort();
-      setPeople(null);
-    }, 8000);
-    async function load() {
-      try {
-        const response = await fetch("/api/github/feed?prompters=1", { signal: controller.signal });
-        if (!response.ok) throw new Error("Leaderboard unavailable");
-        const data = await response.json();
-        if (!controller.signal.aborted) setPeople(Array.isArray(data) ? data : null);
-      } catch {
-        if (!controller.signal.aborted) setPeople(null);
-      } finally {
-        window.clearTimeout(timeout);
-      }
+// The room display and its menu share the same five-minute intake window.
+let people: Prompter[] | null | undefined;
+let rankingTimer: number | undefined;
+let rankingRequest: AbortController | undefined;
+const rankingListeners = new Set<() => void>();
+
+async function refreshRanking() {
+  rankingRequest?.abort();
+  const controller = new AbortController();
+  rankingRequest = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  let next: Prompter[] | null = null;
+  try {
+    const response = await fetch("/api/github/feed?prompters=1", { signal: controller.signal });
+    const data = response.ok ? await response.json() : null;
+    if (Array.isArray(data)) next = data;
+  } catch {
+    // Never substitute sample rankings.
+  } finally {
+    window.clearTimeout(timeout);
+  }
+  if (rankingRequest !== controller) return;
+  rankingRequest = undefined;
+  people = next;
+  rankingListeners.forEach(notify => notify());
+}
+
+function subscribeRanking(notify: () => void) {
+  rankingListeners.add(notify);
+  if (rankingListeners.size === 1) {
+    void refreshRanking();
+    rankingTimer = window.setInterval(refreshRanking, 300_000);
+  }
+  return () => {
+    rankingListeners.delete(notify);
+    if (!rankingListeners.size) {
+      window.clearInterval(rankingTimer);
+      rankingRequest?.abort();
+      rankingRequest = undefined;
+      people = undefined;
     }
-    void load();
-    return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, []);
-  return people;
+  };
+}
+
+export function usePrompters() {
+  return useSyncExternalStore(subscribeRanking, () => people, () => undefined);
 }
