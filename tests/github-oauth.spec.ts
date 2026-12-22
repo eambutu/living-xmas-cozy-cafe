@@ -952,9 +952,10 @@ test("OAuth degrades gracefully when the configured GitHub App is private (404 o
     expect(publicLogin.status).toBe(302);
     expect(publicLogin.headers.get("location")).toContain("https://github.com/login/oauth/authorize");
 
-    // Still detects a private app even when GITHUB_APP_INSTALLATION_ID is omitted.
+    // Still detects a private app when GITHUB_APP_INSTALLATION_ID is omitted and the key is base64-encoded.
     clearOAuthAvailabilityCache();
     delete process.env.GITHUB_APP_INSTALLATION_ID;
+    process.env.GITHUB_APP_PRIVATE_KEY = Buffer.from(pem, "utf8").toString("base64");
     appPublic = false;
     const withoutInstallId = await sessionGet(new Request("https://cozytavern.club/api/auth/github/session"));
     expect(await withoutInstallId.json()).toEqual({

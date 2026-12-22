@@ -1,5 +1,5 @@
-import { createHash, createPrivateKey, type KeyObject } from "node:crypto";
-import { createAppJwt } from "@/app/api/github/intake/auth";
+import { createHash, type KeyObject } from "node:crypto";
+import { createAppJwt, parsePrivateKey } from "@/app/api/github/intake/auth";
 import { GITHUB_API_VERSION } from "./session";
 
 const PUBLIC_TTL_MS = 10 * 60_000;
@@ -23,15 +23,11 @@ export function clearOAuthAvailabilityCache() {
 function readAppSigningConfig(): { appId: string; privateKey: KeyObject; cacheKey: string } | null {
   const appId = process.env.GITHUB_APP_ID?.trim() ?? "";
   const rawKey = process.env.GITHUB_APP_PRIVATE_KEY?.trim() ?? "";
-  if (!appId || !/^\d+$/.test(appId) || !rawKey) return null;
-  const pem = rawKey.includes("\\n") ? rawKey.replace(/\\n/g, "\n") : rawKey;
-  try {
-    const privateKey = createPrivateKey(pem);
-    const keyHash = createHash("sha256").update(pem).digest("hex").slice(0, 16);
-    return { appId, privateKey, cacheKey: `${appId}:${keyHash}` };
-  } catch {
-    return null;
-  }
+  if (!appId || !/^[A-Za-z0-9._-]+$/.test(appId) || !rawKey) return null;
+  const parsed = parsePrivateKey(rawKey);
+  if (!parsed) return null;
+  const keyHash = createHash("sha256").update(parsed.canonicalPem).digest("hex").slice(0, 16);
+  return { appId, privateKey: parsed.key, cacheKey: `${appId}:${keyHash}` };
 }
 
 /**
