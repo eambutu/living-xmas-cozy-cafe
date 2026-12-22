@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   BUMP_REACH, MAX_SIDE_TOUCHES, NET_X, beachMoveStart, courtSide, serverId, returnAnchor, type BeachMatch,
@@ -59,6 +59,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const [rawBall, setBall] = useRoomLiveState<VolleyballState>("beach", "volleyball", INITIAL_BALL);
   const [snapshot] = useRoomLiveState<BeachMatch | null>("beach", "match", null);
   const court = useBeachCourt();
+  const camera = useThree((state) => state.camera);
   const { serverNow } = court;
   const { selfId, selfPlayer, players, connected } = useWorld();
   const match = connected ? snapshot : null;
@@ -201,11 +202,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const sameSide = hit === "bump" && shouldBumpSameSide({
       ball, settled: settled || !inAir || grounded, now, sendOver, bot, soloPractice: practice.active, inMatch: !!match?.ball,
     });
+    const walkYaw = court.firstPerson ? camera.rotation.y : 0;
     const target = bot
       ? returnTarget(onWest, player)
       : sameSide
-        ? sameSideBumpTarget(hitterWest, selfPlayer, findTeammate(selfPlayer, players, match), aimKeys.current)
-        : aimTarget(hitterWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current);
+        ? sameSideBumpTarget(hitterWest, selfPlayer, findTeammate(selfPlayer, players, match), aimKeys.current, walkYaw)
+        : aimTarget(hitterWest, selfPlayer, !!match?.ball && !ball.rally, aimKeys.current, walkYaw);
     const next = launchBall(hit, ball, cur, player, court.airborne(), now, lastHit.current, {
       target, dive, bot, inMatch: !!match?.ball,
     });

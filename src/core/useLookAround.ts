@@ -20,6 +20,7 @@ export const propPresses = new WeakSet<PointerEvent>();
 export function useLookAround(
   disabled: boolean,
   canZoom: boolean,
+  firstPerson: boolean,
   handlers: {
     floorSpot: (event: PointerEvent) => Vec3 | undefined;
     onHint: (spot: Vec3) => void;
@@ -157,8 +158,9 @@ export function useLookAround(
       if (!start.current || (origin.pointerType === "touch" && propPresses.has(origin))) return;
       if (menuOpen()) return cancel();
       // Drag the scenery under the pointer. Scale travel with the viewport.
-      pan.set(start.current.x - dx / (canvas.clientWidth * 0.52), start.current.y - dy / (canvas.clientHeight * 0.55))
-        .clampScalar(-1, 1);
+      pan.set(start.current.x - dx / (canvas.clientWidth * 0.52), start.current.y - dy / (canvas.clientHeight * 0.55));
+      if (firstPerson) pan.y = MathUtils.clamp(pan.y, -1, 1);
+      else pan.clampScalar(-1, 1);
     }
     function up(event: PointerEvent) {
       // Lifting either finger ends the gesture. The other cannot become a drag.
@@ -238,7 +240,7 @@ export function useLookAround(
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
-  }, [canvas, surface, disabled, pan, canZoom]);
+  }, [canvas, surface, disabled, pan, canZoom, firstPerson]);
 
   return { pan, zoom, resetLook };
 }
