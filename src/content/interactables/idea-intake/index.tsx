@@ -2,9 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
-  consumeIdeaDraftForSignIn, defineInteractable, publicHandle, ideaValidationMessage, requesterValidationMessage,
-  MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet, refreshGitHubSession, saveIdeaDraftForSignIn,
-  submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
+  consumeIdeaDraftForSignIn, defineInteractable, ideaValidationMessage, requesterValidationMessage,
+  MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet, saveIdeaDraftForSignIn,
+  submitIdea, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
 import { Screenshot } from "./Screenshot";
@@ -77,7 +77,6 @@ function Confirmation({ result, onAnother, openFactoryIssue }: {
   );
 }
 
-const privacyNote = "Ideas are public. Don’t include your name, email address or phone number.";
 const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before trying again.";
 
 function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps) {
@@ -92,13 +91,10 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
   const [image, setImage] = useState<Blob>();
   const [screenshotUrl, setScreenshotUrl] = useState<string>();
   const emit = useEmitRoomEvent("idea-intake");
-  const { roomSlug, selfPlayer } = useWorld();
+  const { roomSlug } = useWorld();
   const githubAuth = useGitHubAuth();
-  const [anonymous, setAnonymous] = useState(restoredDraft?.anonymous ?? false);
-  const [handle, setHandle] = useState(restoredDraft?.handle ?? "");
-  const display = selfPlayer.name.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N} .’'-]/gu, "").trim().slice(0, 24);
-  const authorName = anonymous || !/\p{L}/u.test(display) ? "Guest" : display;
-  const validHandle = !handle || publicHandle.test(handle);
+  const { signedIn, signingOut } = githubAuth;
+  const privacyNote = `Ideas are public${signedIn ? " under your GitHub account" : ""}. Don’t include your name, email address or phone number.`;
   const currentRoom = useRef<string | null>(null);
   useLayoutEffect(() => {
     currentRoom.current = roomSlug;
@@ -107,6 +103,7 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
   const { playSoftChime } = useCozySfx();
   const normalized = prompt.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
   const validLength = prompt.length <= MAX_IDEA_LENGTH && normalized.length >= 12 && normalized.length <= MAX_IDEA_LENGTH;
+  const canSubmit = validLength && !sending && !preparing && !signingOut;
   const feedback = !validLength && draft !== undefined ? `Use 12–${MAX_IDEA_LENGTH} characters of plain text.` : error;
 
   // Keep the receipt in reach until the bounded submit finishes.
@@ -120,26 +117,20 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
   }, [sending]);
 
   async function submit() {
-    if (sending || preparing || !validLength || !validHandle) return;
+    if (!canSubmit) return;
     setSending(true);
     setError("");
     let url = screenshotUrl;
     try {
-      if (image && !url) {
-        url = await uploadIntakeScreenshot(image);
-        setScreenshotUrl(url);
-      }
-      const resolvedAuth = anonymous && githubAuth.loading ? await refreshGitHubSession() : githubAuth;
       const receipt = await submitIdea({
         prompt: prompt.trim(),
-        screenshotUrl: url,
-        authorName,
-        roomSlug,
-        handle: handle || undefined,
-        anonymous: anonymous && resolvedAuth.signedIn ? true : undefined,
+        screenshotUrl,
+        anonymous: !signedIn,
+      }, image && {
+        image,
+        onUploaded: value => { url = value; setScreenshotUrl(value); },
       });
       setResult(receipt);
-      setHandle("");
       setDraft(undefined);
       setImage(undefined);
       setScreenshotUrl(undefined);
@@ -172,71 +163,31 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
       {result ? <Confirmation result={result} openFactoryIssue={openFactoryIssue} onAnother={() => setResult(undefined)} /> : (
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
-          {githubAuth.configured && (
-            <div data-testid="idea-github-auth" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#b08a56]/60 bg-[#fffaf0] px-2.5 py-1.5 text-sm">
-              {githubAuth.signedIn && githubAuth.user ? (
-                <>
-                  <span>
-                    Signed in as <strong>@{githubAuth.user.login}</strong> ·{" "}
-                    {anonymous
-                      ? (githubAuth.botIntakeConfigured !== false ? "Posting as cozy-tavern-bot" : "Opens a GitHub issue draft")
-                      : `Posting as @${githubAuth.user.login}`}
-                  </span>
-                  <button
-                    type="button"
-                    className="menu-key"
-                    disabled={sending}
-                    onClick={() => void githubAuth.signOut()}
-                  >
-                    Sign out
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="menu-note">
-                    {githubAuth.botIntakeConfigured !== false ? "Posting as cozy-tavern-bot" : "Opens a GitHub issue draft"}
-                  </span>
-                  <button
-                    type="button"
-                    className="menu-key"
-                    disabled={sending}
-                    onClick={() => {
-                      saveIdeaDraftForSignIn({ prompt, handle, anonymous });
-                      githubAuth.signIn("/?open=idea-intake");
-                    }}
-                  >
-                    Sign in with GitHub
-                  </button>
-                </>
-              )}
-            </div>
-          )}
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
             onKeyDown={onShortcut(submit)}
             value={prompt} disabled={sending} onChange={event => { setDraft(event.target.value); setError(""); }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
           <div className="mt-1 flex gap-2 text-sm">
-            {feedback ? <p role="alert" className="text-[#912f27]">{feedback}</p>
-              : <span className="menu-note">{privacyNote}</span>}
+            <div>
+              {feedback && <p role="alert" className="text-[#912f27]">{feedback}</p>}
+              {(!feedback || signedIn) && <span className="menu-note">{privacyNote}</span>}
+            </div>
             <span id="idea-count" className="menu-note ml-auto shrink-0 whitespace-nowrap tabular-nums">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
-          <label className="mt-2 block text-sm">
-            <input type="checkbox" checked={anonymous} disabled={sending} onChange={event => {
-              setAnonymous(event.target.checked);
-              setHandle("");
-            }} /> Use Guest · Posting as {authorName} from {roomSlug}
-          </label>
-          {!anonymous && <label className="mt-2 block text-sm">
-            Public GitHub handle (optional)
-            <input value={handle} disabled={sending} autoComplete="off" aria-invalid={!validHandle}
-              onChange={event => setHandle(event.target.value.trim().replace(/^@/, ""))}
-              className="block w-full rounded border border-[#b08a56] bg-[#fffaf0] px-2 py-1 text-base" />
-            {!validHandle && <span role="alert">Use letters, numbers and single hyphens between them.</span>}
-          </label>}
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
-          <MenuAction onClick={submit} disabled={sending || preparing || !validLength || !validHandle}
+          {githubAuth.configured && !signedIn && (
+            <div data-testid="idea-github-auth" className="menu-note mt-2 flex flex-wrap items-center justify-center gap-x-2">
+              <button type="button" className="min-h-10 underline underline-offset-2" disabled={sending || preparing}
+                onClick={() => {
+                  saveIdeaDraftForSignIn({ prompt });
+                  githubAuth.signIn("/?open=idea-intake");
+                }}>Sign in with GitHub</button>
+              <span>(optional)</span>
+            </div>
+          )}
+          <MenuAction onClick={submit} disabled={!canSubmit}
             className={`mt-3 ${actionLayout}`}
             aria-keyshortcuts={shortcuts} onKeyDown={onShortcut(submit)}
             aria-describedby={image ? "image-notice" : undefined}
