@@ -325,16 +325,20 @@ test("Sprint toggle stays clear of the beach volleyball dock on compact 390x320 
     await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
     const sprint = page.getByRole("button", { name: "Sprint" });
     const dock = page.locator("[data-court-dock]");
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
     await expect(sprint).toBeVisible();
     await expect(dock).toBeVisible();
+    await expect(chat).toBeVisible();
     const sprintBox = (await sprint.boundingBox())!;
     const dockBox = (await dock.boundingBox())!;
-    const overlaps =
-      sprintBox.x < dockBox.x + dockBox.width &&
-      sprintBox.x + sprintBox.width > dockBox.x &&
-      sprintBox.y < dockBox.y + dockBox.height &&
-      sprintBox.y + sprintBox.height > dockBox.y;
-    expect(overlaps).toBe(false);
+    const chatBox = (await chat.boundingBox())!;
+    const boxesOverlap = (a: typeof sprintBox, b: typeof sprintBox) =>
+      a.x < b.x + b.width &&
+      a.x + a.width > b.x &&
+      a.y < b.y + b.height &&
+      a.y + a.height > b.y;
+    expect(boxesOverlap(sprintBox, dockBox)).toBe(false);
+    expect(boxesOverlap(sprintBox, chatBox)).toBe(false);
   } finally {
     await context.close();
   }
