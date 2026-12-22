@@ -68,7 +68,7 @@ const hexSha = /^[0-9a-f]{7,40}$/i;
 const safeRepoPath = /^[a-zA-Z0-9._/@-]+$/;
 export const regressionCheckLabel = /^needs-regression-check$/i;
 
-function stripCommentMarkdown(body: string): string {
+function stripEmbeds(body: string): string {
   return body
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -76,6 +76,11 @@ function stripCommentMarkdown(body: string): string {
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/~~~[\s\S]*?~~~/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/<img\b[^>]*>/gi, " ");
+}
+
+function stripCommentMarkdown(body: string): string {
+  return body
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/<[^>]+>/g, " ")
     .replace(/^\s*>.*$/gm, " ")
@@ -83,7 +88,7 @@ function stripCommentMarkdown(body: string): string {
 }
 
 function stripQuestionMarkdown(body: string): string {
-  return stripCommentMarkdown(body).replace(/[*_`~]/g, "");
+  return stripCommentMarkdown(stripEmbeds(body)).replace(/[*_`~]/g, "");
 }
 
 function unsafePublicText(text: string): boolean {
@@ -113,10 +118,11 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
 export function parseComment(row: unknown) {
   if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
       row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || automatedBoilerplate.test(row.body)) return [];
-  // Check destinations before Markdown cleanup leaves only their link labels.
-  if (unsafePublicText(row.body)) return [];
+  // Images disappear entirely. Screen remaining links before dropping destinations.
+  const source = stripEmbeds(row.body);
+  if (unsafePublicText(source)) return [];
   const author = clean(row.user.login, 64);
-  const body = clean(stripCommentMarkdown(row.body), 8000);
+  const body = clean(stripCommentMarkdown(source), 8000);
   const plain = body.replace(/[*_`~]/g, "");
   if (!author || !plain.trim() || unsafePublicText(author)) return [];
   for (const text of [body, plain]) {

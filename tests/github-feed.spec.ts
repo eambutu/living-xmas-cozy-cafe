@@ -1,12 +1,22 @@
 import { expect, test } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
-import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
+import { parseComment, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
+
+test("discussion replies keep the explanation without rendering screenshot attachments", () => {
+  const row = { id: 10, user: { login: "Ash" } };
+  for (const image of ["![Screenshot](https://github.com/user-attachments/assets/example)", '<img src="https://example.org/photo.png">']) {
+    expect(parseComment({ ...row, body: "The path is clear now. " + image })).toEqual([
+      { id: 10, author: "Ash", body: "The path is clear now." },
+    ]);
+    expect(parseComment({ ...row, body: image })).toEqual([]);
+  }
+});
 
 test("public discussion pages coalesce, screen replies and share the bounded lookup window", async () => {
   const original = globalThis.fetch;
