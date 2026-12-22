@@ -867,6 +867,33 @@ test("Idea Drop preserves the prompt through GitHub sign-in and returns to anony
   expect((await request).postDataJSON()).toEqual({ prompt, anonymous: true });
 });
 
+test("Idea Drop waits for sign-out started in World Feed before sending", async ({ page }) => {
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn: true, user: { login: "maple-dev" } },
+  }));
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  let finishLogout!: () => void;
+  const pending = new Promise<void>(resolve => { finishLogout = resolve; });
+  await page.route("**/api/auth/github/logout", async route => {
+    await pending;
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/?open=world-feed");
+  const feed = page.getByRole("dialog", { name: "Devin World Feed" });
+  await feed.getByRole("button", { name: "Sign out" }).click();
+  await feed.getByRole("button", { name: "Close", exact: true }).click();
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("/idea Add a brass lantern to the bar");
+  await chat.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+  const send = dialog.getByRole("button", { name: /^Send/ });
+  await expect(dialog.getByRole("button", { name: "Signing out…" })).toBeVisible();
+  await expect(send).toBeDisabled();
+  finishLogout();
+  await expect(dialog.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+  await expect(send).toBeEnabled();
+});
+
 test("UI preserves comment draft on 401, keeps signed-in on failed logout, and clears expired Idea Drop sessions", async ({ page }) => {
   await page.route("**/api/github/feed", route =>
     route.fulfill({

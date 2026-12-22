@@ -82,7 +82,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const { roomSlug } = useWorld();
   const githubAuth = useGitHubAuth();
   const login = githubAuth.signedIn && githubAuth.user?.login;
-  const [signingOut, setSigningOut] = useState(false);
+  const { signingOut } = githubAuth;
   const inBasement = useRef(false);
   useLayoutEffect(() => {
     inBasement.current = roomSlug === "basement";
@@ -105,9 +105,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   }, [sending]);
 
   async function signOut() {
-    setSigningOut(true);
     const success = await githubAuth.signOut();
-    setSigningOut(false);
     setError(success ? "" : "Couldn’t sign out. Your GitHub account is still connected.");
   }
 

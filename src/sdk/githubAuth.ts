@@ -13,6 +13,7 @@ export interface GitHubAuthSnapshot {
   loading: boolean;
   configured: boolean;
   signedIn: boolean;
+  signingOut?: boolean;
   botIntakeConfigured?: boolean;
   user?: GitHubUser;
 }
@@ -55,7 +56,7 @@ export function clearCachedGitHubSession() {
 }
 
 function emit(next: GitHubAuthSnapshot) {
-  snapshot = next;
+  snapshot = { ...next, signingOut: Boolean(signingOut) };
   listeners.forEach(listener => listener());
 }
 
@@ -152,8 +153,10 @@ export async function signOutOfGitHub(): Promise<boolean> {
       return false;
     } finally {
       signingOut = null;
+      emit(snapshot);
     }
   })();
+  emit(snapshot);
   return signingOut;
 }
 
