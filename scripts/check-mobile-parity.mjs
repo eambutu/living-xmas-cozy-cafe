@@ -405,13 +405,14 @@ export function isEscapeOnlyHandler(expr, sourceFile) {
  * keys (WASD / Arrows / Shift) — e.g. observing aim direction alongside the
  * walk controller + mobile joystick in a module that also ships <TouchPad>.
  */
-function isWalkObservationOnlyHandler(expr, sourceFile) {
+function isWalkObservationOnlyHandler(expr, sourceFile, eventName) {
   const fn = unwrapFunctionNode(expr, sourceFile);
   if (!fn || !fn.body) return false;
 
   let sawWalkArrayOrCheck = false;
   let sawOtherKey = false;
-  let sawSetMutator = false;
+  let sawKeyDelete = false;
+  let sawNonDeleteCall = false;
 
   function visit(node) {
     if (sawOtherKey) return;
@@ -438,13 +439,21 @@ function isWalkObservationOnlyHandler(expr, sourceFile) {
       }
     }
 
-    // Recognize `keys.delete(event.key.toLowerCase())` paired with a Set ref
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      (node.expression.name.text === "delete" || node.expression.name.text === "add")
-    ) {
-      sawSetMutator = true;
+    // Track pure `keys.delete(event.key.toLowerCase())` cleanup on keyup
+    if (ts.isCallExpression(node)) {
+      if (
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "delete"
+      ) {
+        sawKeyDelete = true;
+      } else if (
+        !(
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === "toLowerCase"
+        )
+      ) {
+        sawNonDeleteCall = true;
+      }
     }
 
     if (ts.isBinaryExpression(node)) {
@@ -474,7 +483,9 @@ function isWalkObservationOnlyHandler(expr, sourceFile) {
   }
 
   visit(fn.body);
-  return !sawOtherKey && (sawWalkArrayOrCheck || sawSetMutator);
+  if (sawOtherKey) return false;
+  if (sawWalkArrayOrCheck) return true;
+  return eventName === "keyup" && sawKeyDelete && !sawNonDeleteCall;
 }
 
 /**
@@ -721,7 +732,7 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
           eventName,
           handlerName,
           escapeOnly: isEscapeOnlyHandler(handlerArg, sourceFile),
-          walkObservationOnly: isWalkObservationOnlyHandler(handlerArg, sourceFile),
+          walkObservationOnly: isWalkObservationOnlyHandler(handlerArg, sourceFile, eventName),
         });
       } else if (eventName && POINTER_TOUCH_EVENTS.has(eventName)) {
         globalPointerListeners.push({
