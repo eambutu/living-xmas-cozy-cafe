@@ -1061,6 +1061,11 @@ export function useProximityVoice({
         }
       }
     }
+    for (const peerId of Array.from(wasBlockedPeersRef.current)) {
+      if (!players[peerId]?.voiceEnabled) {
+        wasBlockedPeersRef.current.delete(peerId);
+      }
+    }
   }, [blockedIds, closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, selfId, selfPlayer.voiceEnabled, sendMessage]);
 
   // Handle incoming unicast WebRTC signals from PartyServer.
