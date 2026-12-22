@@ -788,15 +788,15 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("first-person-court-arms"))).toBe(false);
 });
 
-test("two guests share the hop, set, spike, resting spot, bump, dive and block over PartyServer", async ({ page, context }) => {
+test("two guests share the hop, set, spike, resting spot, bump, dive and block over PartyServer", async ({ page, browser, baseURL }) => {
   test.setTimeout(120_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
+  const peerContext = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 1280, height: 800 } });
   try {
-    const peer = await context.newPage();
-    await peer.setViewportSize({ width: 1280, height: 800 });
+    const peer = await peerContext.newPage();
     const guests = [page, peer];
     const junX = 5.2;
     for (const [i, tab] of guests.entries()) {
@@ -912,14 +912,16 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       performance.now = () => time - performance.timeOrigin;
     }, start + 2750);
     await page.keyboard.press("k");
-    await page.waitForTimeout(240);
-    await peer.evaluate(time => {
-      performance.now = () => time - performance.timeOrigin;
-    }, start + 3000);
-    await page.evaluate(time => {
-      performance.now = () => time - performance.timeOrigin;
-      return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    }, start + 3000);
+    await page.waitForTimeout(220);
+    await Promise.all([
+      peer.evaluate(time => {
+        performance.now = () => time - performance.timeOrigin;
+      }, start + 3000),
+      page.evaluate(time => {
+        performance.now = () => time - performance.timeOrigin;
+        return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      }, start + 3000),
+    ]);
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3", { timeout: 15_000 });
     await step(3130);
     for (const tab of guests) {
@@ -976,6 +978,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-block.png" });
   } finally {
+    await peerContext.close();
     await worker.stop();
   }
 });
