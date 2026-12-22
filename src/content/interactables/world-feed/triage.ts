@@ -18,7 +18,7 @@ function holdReason(issue: RoadmapItem) {
 
 function pendingTriage(issue: RoadmapItem) {
   return issue.status === "intake" || issue.labels.some(label => label.toLowerCase() === "status:triage") ||
-    (issue.status === "Queued" && !issue.labels.some(label => label.toLowerCase() === "status:ready"));
+    (issue.status === "Queued" && !issue.labels.some(label => /^status:(ready|queued)$/i.test(label)));
 }
 
 export function triageSummary(feed: Feed) {

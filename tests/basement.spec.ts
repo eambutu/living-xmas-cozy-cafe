@@ -703,6 +703,7 @@ test("Factory attention separates dependencies, input requests, triage, and work
       { ...task, number: 16 },
       { ...task, number: 17 },
       { ...task, number: 18 },
+      { ...task, number: 19, labels: ["roadmap", "status:queued"] },
     ],
     pulls: [
       { ...sampleFeed.pulls[0], state: "open", merged: false, linkedIssues: [17], checks: "passed" },
@@ -716,6 +717,7 @@ test("Factory attention separates dependencies, input requests, triage, and work
     [15, ["Needs input"]],
     [16, ["Queued for a builder · no open PR in this feed"]],
     [18, ["Fix checks on PR #42"]],
+    [19, ["Queued for a builder · no open PR in this feed"]],
     [41, ["Resolve conflicts on PR #41"]],
   ]);
   expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([42, 41]);
