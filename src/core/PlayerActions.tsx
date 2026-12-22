@@ -18,9 +18,8 @@ const MAX_STICK_LEGS = 64;
 const STICK_MAX_TRAVEL = 36;
 const STICK_KNOB_TRAVEL = 30;
 
-export function hudMenuOpen(ignoreRoomMenu = false) {
-  const except = ignoreRoomMenu ? ':not([aria-controls="cafe-menu"])' : "";
-  return !!document.querySelector(`button[aria-expanded="true"]${except}, [role="dialog"], [role="menu"], [role="listbox"]`);
+export function hudMenuOpen() {
+  return !!document.querySelector('button[aria-expanded="true"], [role="dialog"], [role="menu"], [role="listbox"]');
 }
 
 export function WalkStick() {
@@ -323,20 +322,23 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      const chatKey = key === "enter" || key === "/";
-      // A pointer-opened room menu leaves focus on the world. Focusing chat dismisses it.
-      const worldEnter = key === "enter" && e.target === document.body;
-      if ((chatKey || key === " " || key === "r") && hudMenuOpen(worldEnter)) return;
-      if (chatKey) {
-        if (
-          e.defaultPrevented ||
-          e.isComposing ||
-          (key === "enter" && e.shiftKey) ||
-          (key === "enter" && e.target instanceof HTMLElement &&
-            e.target.closest('button, a[href], summary, input, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]'))
-        ) return;
+      if (key === "enter") {
+        if (e.defaultPrevented || e.isComposing || e.shiftKey) return;
         e.preventDefault();
-        focusChat(key === "/");
+        focusChat(false);
+        return;
+      }
+      if (key === " " && e.target instanceof HTMLAnchorElement && e.target.href) {
+        if (e.defaultPrevented || e.isComposing) return;
+        e.preventDefault();
+        e.target.click();
+        return;
+      }
+      if ((key === "/" || key === " " || key === "r") && hudMenuOpen()) return;
+      if (key === "/") {
+        if (e.defaultPrevented || e.isComposing) return;
+        e.preventDefault();
+        focusChat(true);
         return;
       }
       if ((key === "e" && primary) || key === "q") {
@@ -353,8 +355,9 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
       } else if (key === " " && seatId) {
-        // Space activates the focused button, including Sip and Stand up.
-        if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
+        // Space activates the focused control, including Sip and Stand up.
+        if (e.target instanceof HTMLElement &&
+          e.target.closest('button, summary, input, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]')) return;
         stand();
       } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "f" && item) taste(item);

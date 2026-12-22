@@ -61,8 +61,8 @@ test("the café map lists available destinations, describes them and travels by 
   await page.keyboard.press("Escape");
   await expect(map).toBeHidden();
   await expect(menu).toBeFocused();
-  await menu.press("Enter");
-  await page.getByRole("button", { name: "Map", exact: true }).press("Enter");
+  await menu.press("Space");
+  await page.getByRole("button", { name: "Map", exact: true }).press("Space");
   await expect(map.getByRole("button", { name: "Room list" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(destinations.getByRole("button").first()).toBeFocused();
@@ -71,8 +71,8 @@ test("the café map lists available destinations, describes them and travels by 
   await expect(map.locator("#map-description-tavern")).toBeVisible();
   await map.getByRole("button", { name: "Room list" }).click();
   await expect(page.getByRole("navigation", { name: "Switch room" }).getByRole("button", { name: arcade.title })).toBeFocused();
-  await page.getByRole("button", { name: "Map", exact: true }).press("Enter");
-  await tavern.press("Enter");
+  await page.getByRole("button", { name: "Map", exact: true }).press("Space");
+  await tavern.press("Space");
   await expect(map).toBeHidden();
   await expect(page.getByTestId("world-canvas")).toHaveAttribute("data-room-slug", "tavern", { timeout: 15_000 });
 });

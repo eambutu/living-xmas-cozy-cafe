@@ -259,7 +259,7 @@ test("walk through both doors, joining on the return mat and stepping into each 
 
   await page.keyboard.press("e");
   await checkArrival(arcade, arcadeMat, 1);
-  await page.getByRole("button", { name: "Enter Back to Tavern" }).press("Enter");
+  await page.getByRole("button", { name: "Enter Back to Tavern" }).press("Space");
   await checkArrival(tavern, tavernMat, 2);
   expect(errors).toEqual([]);
 });

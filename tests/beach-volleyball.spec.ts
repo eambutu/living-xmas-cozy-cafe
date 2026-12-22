@@ -455,7 +455,7 @@ test("volleyball tips collapse locally without hiding the controls", async ({ pa
   await dock.getByRole("button", { name: "Bump / dive · H" }).tap();
   await expect(dock).toContainText("Rally 1");
   await page.setViewportSize({ width: 1152, height: 600 });
-  await toggle.press("Enter");
+  await toggle.press("Space");
   await expect(tips).toBeVisible();
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -764,13 +764,17 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await expect(records).toHaveAttribute("aria-expanded", "false");
   await records.focus();
   await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(records).toHaveAttribute("aria-expanded", "false");
+  await records.focus();
+  await page.keyboard.press("Space");
   await expect(records).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(records).toBeFocused();
   await page.keyboard.down("h");
   await expect(page.getByRole("button", { name: "Bump / dive · H" })).toHaveAttribute("data-pressed", "true");
   await page.keyboard.up("h");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
   await expect(records).toHaveAttribute("aria-expanded", "true");
   await records.click();
   await expect(records).not.toBeFocused();

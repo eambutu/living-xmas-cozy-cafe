@@ -502,7 +502,7 @@ test("two guests see the drink slide before the laptop opens, every activity and
     await visit(peer, false);
     const lightSwitch = peer.locator('[data-target="light-switch"]');
     await expect(lightSwitch).toHaveAccessibleName("Turn off overhead lights", { timeout: 30_000 });
-    await lightSwitch.press("Enter");
+    await lightSwitch.press("Space");
     await expect(lightSwitch).toHaveAccessibleName("Turn on overhead lights", { timeout: 30_000 });
     await visit(page, true);
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
@@ -575,7 +575,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   room!.send(JSON.stringify({ type: "serving_changed", settings }));
   await expect(page.getByRole("button", { name: "Clear a side spot" })).toBeDisabled();
   const trigger = page.getByRole("button", { name: "Choose seated activity" });
-  await trigger.press("Enter");
+  await trigger.press("Space");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   const panel = page.getByRole("region", { name: "Activity choices" });
   await expect(panel.getByRole("button", { name: "Laptop" })).toBeDisabled();
@@ -583,7 +583,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
-  await trigger.press("Enter");
+  await trigger.press("Space");
   await expect(panel).toBeVisible();
   await page.mouse.click(5, 5);
   await expect(panel).toBeHidden();
@@ -591,7 +591,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await expect(panel.getByRole("button", { name: "Phone" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(panel.getByRole("button", { name: "Book" })).toBeFocused();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(trigger).toBeFocused();
   await expect(page.getByRole("button", { name: "Read Book" })).toBeEnabled();
@@ -602,7 +602,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await expect(trigger).toBeHidden();
 });
 
-test("Enter chats after clicking a seated action, but activates a tabbed action", async ({ page }) => {
+test("Enter chats even from a tabbed seated action, while Space activates it", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, true);
   const laptop = page.getByRole("button", { name: "Open Laptop" });
@@ -617,6 +617,11 @@ test("Enter chats after clicking a seated action, but activates a tabbed action"
   await page.keyboard.press("Shift+Tab");
   await expect(stand).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(stand).toBeVisible();
+
+  await stand.focus();
+  await page.keyboard.press("Space");
   await expect(stand).toBeHidden();
   await expect(chat).not.toBeFocused();
 });
@@ -742,7 +747,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
         await page.keyboard.press("ArrowUp");
         await page.keyboard.press("ArrowUp");
         await expect(book).toBeFocused();
-        await page.keyboard.press("Enter");
+        await page.keyboard.press("Space");
       }
       await expect(panel).toBeHidden();
       await waitForProp(page, "book");

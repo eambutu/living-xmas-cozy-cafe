@@ -71,7 +71,7 @@ function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState,
       onPointerCancel={endPointer}
       onLostPointerCapture={endPointer}
       onKeyDown={(event) => {
-        if (event.key !== " " && event.key !== "Enter") return;
+        if (event.key !== " ") return;
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat || hold.current !== null) return;
@@ -110,9 +110,11 @@ export function VoiceControl() {
       }
     }
     document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
     document.addEventListener("keydown", escape);
     return () => {
       document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
       document.removeEventListener("keydown", escape);
       setPttActive(false);
     };
