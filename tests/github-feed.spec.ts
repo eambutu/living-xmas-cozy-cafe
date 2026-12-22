@@ -37,7 +37,11 @@ test("public discussion pages coalesce, screen replies and share the bounded loo
     }
     expect(calls).toEqual([`https://api.github.com/repos/${repository}/issues/642/comments?per_page=20&page=2`]);
     feedCache.lookupCount = 60;
+    const cached = feedCache.comments.get("642:2")!;
+    for (let i = 1; i < 64; i++) feedCache.comments.set(i + ":1", cached);
     expect((await read("642")).status).toBe(503);
+    expect(feedCache.comments.has("642:1")).toBe(false);
+    expect((await read("642&page=2")).status).toBe(200);
     expect(calls).toHaveLength(1);
   } finally {
     globalThis.fetch = original;
@@ -245,6 +249,24 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     process.env.GITHUB_APP_PRIVATE_KEY = pem;
     clearInstallationTokenCache();
     feedCache.until = 0;
+
+    const { lookupCount, lookupWindowStart } = feedCache;
+    try {
+      feedCache.lookupCount = 29;
+      feedCache.lookupWindowStart = Date.now();
+      let exchanges = 0;
+      globalThis.fetch = async () => {
+        exchanges++;
+        return new Response(null, { status: 503 });
+      };
+      for (const number of [777, 778]) {
+        expect((await GET(new Request("https://cafe.test/api/github/feed?comments=" + number))).status).toBe(503);
+      }
+      expect(exchanges).toBe(1);
+    } finally {
+      feedCache.comments.clear();
+      Object.assign(feedCache, { lookupCount, lookupWindowStart });
+    }
 
     let tokenPermissions: Record<string, string> | undefined;
     let sawCreatorFallback = false;
