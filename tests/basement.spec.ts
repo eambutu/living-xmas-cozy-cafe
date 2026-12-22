@@ -806,8 +806,11 @@ test("factory parcels follow the same issue and PR through linked work and merge
   const drafts = sortMail(feed);
   expect(drafts.building.map(t => t.key)).toEqual(["idea-63", "idea-64", "pr-65"]);
   expect(transfers(start, drafts)).toMatchObject([{ from: 2, to: 3 }, { from: 4, to: 3 }]);
+  const pending = transfers(start, drafts);
+  expect(transfers(drafts, sortMail(feed), pending)).toEqual(pending);
   feed.pulls[0].draft = false;
   const review = sortMail(feed);
+  expect(transfers(drafts, review, pending)).toEqual(transfers(drafts, review));
   expect(review.review.map(t => t.key)).toEqual(["idea-63", "pr-65"]);
   Object.assign(feed.pulls[0], { merged: true, state: "closed" });
   Object.assign(feed.issues[2], { state: "closed", status: "Shipped" });

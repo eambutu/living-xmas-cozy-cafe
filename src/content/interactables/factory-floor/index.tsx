@@ -119,17 +119,25 @@ function Counter({ index }: { index: number }) {
   // Give arrivals the belt first, then cycle through the whole rack.
   // Only travel between machines on a real change of stage.
   useEffect(() => {
-    const incoming = transfers(previous.current, line).filter(move => move.to === index);
+    const before = previous.current;
     previous.current = line;
-    setArrivals(incoming);
-    if (incoming.length) setPage(0);
-    if (mail.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setInterval(() => setPage(value => value + 1), 4700 + index * 180);
-    return () => window.clearInterval(timer);
-  }, [index, line, mail.length]);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    setArrivals(pending => transfers(before, line, pending).filter(move => move.to === index));
+  }, [index, line]);
 
-  const arrival = arrivals[page];
-  const ticket = arrival?.ticket ?? mail[page % mail.length];
+  const arrival = arrivals[0];
+  const activeKey = arrival?.ticket.key;
+  const rotate = mail.length > 1;
+  useEffect(() => {
+    if ((!activeKey && !rotate) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => {
+      if (activeKey) setArrivals(queue => queue.slice(1));
+      else setPage(value => value + 1);
+    }, 4700 + index * 180);
+    return () => window.clearInterval(timer);
+  }, [activeKey, index, rotate]);
+
+  const ticket = arrival?.ticket ?? (mail.length ? mail[page % mail.length] : undefined);
   return (
     <>
       <Scenery build={build} shadows={false} />

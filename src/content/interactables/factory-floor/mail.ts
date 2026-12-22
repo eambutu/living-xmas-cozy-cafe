@@ -59,11 +59,17 @@ export function sortMail(feed: Feed): Line {
   return line;
 }
 
-export function transfers(before: Line, after: Line) {
+type Transfer = { ticket: Ticket; from: number; to: number };
+
+export function transfers(before: Line, after: Line, pending: Transfer[] = []): Transfer[] {
   const origins = new Map<string, number>();
   stops.forEach(({ id }, i) => before[id].forEach(ticket => origins.set(ticket.key, i)));
-  return stops.flatMap(({ id }, to) => after[id].flatMap(ticket => {
+  const remaining = pending.flatMap(move => {
+    const ticket = after[stops[move.to].id].find(item => item.key === move.ticket.key);
+    return ticket ? [{ ...move, ticket }] : [];
+  });
+  return remaining.concat(stops.flatMap(({ id }, to) => after[id].flatMap(ticket => {
     const from = origins.get(ticket.key);
     return from === undefined || from === to ? [] : [{ ticket, from, to }];
-  }));
+  })));
 }
