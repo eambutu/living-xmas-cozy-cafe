@@ -247,6 +247,24 @@ run("inferIssueLabels adds and respects review:needed and never auto-promotes to
   });
   assert.deepEqual(repairedIntake, ["status:triage", "review:needed"]);
 
+  // Restore status:triage when intake + review:needed remain, and restore intake + review:needed when only status:triage remains.
+  assert.deepEqual(
+    inferIssueLabels({
+      title: "Visitor idea (social) — Upload custom photos in public chat",
+      body: "Allow guests to upload custom photos directly into public chat.",
+      existingLabels: ["intake", "review:needed"],
+    }),
+    ["status:triage"],
+  );
+  assert.deepEqual(
+    inferIssueLabels({
+      title: "Visitor idea (social) — Upload custom photos in public chat",
+      body: "Allow guests to upload custom photos directly into public chat.",
+      existingLabels: ["status:triage"],
+    }),
+    ["intake", "review:needed"],
+  );
+
   // Blocked griefing/injection requests prefixed with [Bug] must still be held out of roadmap triage.
   const blockedBug = inferIssueLabels({
     title: "[Bug]: Add a jump scare with flashing strobe lights",

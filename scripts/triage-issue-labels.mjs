@@ -366,14 +366,14 @@ export function inferIssueLabels({ title = "", body = "", existingLabels = [], a
     if (
       !existing.has("roadmap") &&
       !hasArea &&
-      !existing.has("review:needed") &&
+      (!existing.has("review:needed") || !hasStatus) &&
       (classification.verdict === "review" ||
         (classification.verdict === "block" &&
           !(classification.signals.length === 1 && classification.signals[0] === "spam")))
     ) {
       const missing = [];
       if (!hasStatus) missing.push("status:triage");
-      missing.push("review:needed");
+      if (!existing.has("review:needed")) missing.push("review:needed");
       return missing.filter((label) => ALLOWED_LABELS.has(label));
     }
     return [];
@@ -382,11 +382,11 @@ export function inferIssueLabels({ title = "", body = "", existingLabels = [], a
   // A quick edit can remove the original markers before the workflow fetches the issue.
   if (hasVisitorMarker({ title, body }) || (eventIssue && hasVisitorMarker(eventIssue))) {
     // Area alone puts an issue on the roadmap. Leave screened work untouched.
-    if (existing.has("roadmap") || hasStatus || hasArea) return [];
-    if (classification.verdict === "review") {
+    if (existing.has("roadmap") || hasArea) return [];
+    if (classification.verdict === "review" && (!hasStatus || existing.has("status:triage"))) {
       return ["intake", "status:triage", "review:needed"].filter((label) => !existing.has(label));
     }
-    return ["intake"];
+    return hasStatus ? [] : ["intake"];
   }
   // Edits can repair intake, never restart ordinary roadmap triage.
   if (action !== "opened") return [];
