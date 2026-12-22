@@ -1034,6 +1034,7 @@ test("the feed bounds and caches decline notes without displacing open issues", 
     feedCache.until = 0;
     const declined = Array.from({ length: 10 }, (_, index) => ({
       ...issue, number: 200 + index, state: "closed", state_reason: "not_planned", comments: 1,
+      closed_at: index === 9 ? "2026-12-19T00:00:00Z" : "2026-12-01T00:00:00Z",
     }));
     const calls: string[] = [];
     globalThis.fetch = async input => {
@@ -1051,6 +1052,8 @@ test("the feed bounds and caches decline notes without displacing open issues", 
     expect(issues[0]).toMatchObject({ number: 200, status: "Declined", triageNote: { author: closingReply.user.login } });
     expect(issues[1]).toMatchObject({ number: 201, status: "Declined" });
     expect(issues[1].triageNote).toBeUndefined();
+    expect(issues.filter(item => item.status === "Declined").map(item => item.number))
+      .toEqual([200, 201, 202, 203, 204, 209]);
     expect(issues.at(-1)?.status).toBe("intake");
     await GET(request);
     await GET(new Request(request.url + "?ids=200"));
