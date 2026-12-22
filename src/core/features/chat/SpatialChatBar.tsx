@@ -121,7 +121,6 @@ export function SpatialChatBar() {
       if (text.trim() !== "/") {
         sendChat(text);
         if (expanded) {
-          reading.current = [];
           chatFieldRef.current?.focus();
           stopTyping();
           return;

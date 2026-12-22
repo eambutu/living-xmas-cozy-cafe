@@ -80,7 +80,12 @@ for (const touch of [false, true]) {
         }));
         socket.onMessage(raw => {
           const frame = JSON.parse(String(raw));
-          if (frame.type === "chat") sendMessage(frame.text);
+          if (frame.type === "chat") {
+            if (frame.text === "Too soon!") {
+              socket.send(JSON.stringify({ type: "error", code: "RATE_LIMITED", message: "Slow down" }));
+              sendMessage("The kettle is warm.");
+            } else sendMessage(frame.text);
+          }
           if (frame.type !== "join") return;
           const recentChat = [
             { ...message("Out of earshot", -1), position: [50, 0, 0] },
@@ -145,7 +150,12 @@ for (const touch of [false, true]) {
         return row.getBoundingClientRect().top;
       });
       await expect(rows.first()).not.toBeInViewport();
-      sendMessage("The kettle is warm.");
+      if (touch) sendMessage("The kettle is warm.");
+      else {
+        await field.fill("Too soon!");
+        await field.press("Enter");
+        await field.fill("Count me in!");
+      }
       await expect(rows.last()).toContainText("The kettle is warm.");
       await expect(rows.nth(3)).toContainText(conversation[4]);
       expect(Math.abs((await rows.nth(3).boundingBox())!.y - top)).toBeLessThan(1);
