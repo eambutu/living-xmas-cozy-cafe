@@ -209,8 +209,8 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
   );
 }
 
-function PropMenu({ target, actions, quiet, interact, ownsKey }: {
-  ownsKey: boolean;
+function PropMenu({ target, actions, quiet, interact, primaryShortcut }: {
+  primaryShortcut?: "E" | "Q";
   target: Extract<Target, { kind: "prop" }>;
   actions: PropActions;
   quiet: boolean;
@@ -236,9 +236,9 @@ function PropMenu({ target, actions, quiet, interact, ownsKey }: {
         onWheel={(event) => event.stopPropagation()}
         className="max-h-[45dvh] divide-y divide-[#e5bd79]/60 overflow-y-auto overscroll-contain bg-[#fff6e4] text-[#452d21]"
       >
-        {[{ ...first, shortcut: ownsKey ? "E" : undefined }, ...rest].map(({ label, shortcut, onInteract }, index) => (
+        {[{ ...first, shortcut: primaryShortcut }, ...rest].map(({ label, shortcut, onInteract }, index) => (
           <button
-            key={shortcut ?? "E"}
+            key={index === 0 ? "primary" : shortcut}
             type="button"
             aria-keyshortcuts={shortcut}
             onClick={(event) => {
@@ -389,7 +389,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
         {highlight}
         {lit && target === primary && actions && target.kind === "prop" ? (
           <Html position={anchor} zIndexRange={[5, 4]} style={{ pointerEvents: "none", transform: "translate(-50%, calc(-100% - 8px))" }}>
-            <PropMenu target={target} actions={actions} quiet={quiet} interact={interact} ownsKey={ownsKey} />
+            <PropMenu target={target} actions={actions} quiet={quiet} interact={interact} primaryShortcut={shortcut} />
           </Html>
         ) : lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { observeWorld, project } from "./world";
+import { hoverPoint, observeWorld, project } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -81,6 +81,25 @@ test("tap to pick up, aim, throw, see the shared flight and splat, and keep the 
   await expect(play).not.toBeChecked();
   await expect(toss).toHaveCount(0);
   await expect(pile).toHaveCount(0);
+});
+
+test("hovering a nearby snowman offers Q for Boop while E aims", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript((key) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "town-square", position: [5.25, 0, -1.55], rotationY: 0,
+      name: "Maple", color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
+    }));
+  }, RELOAD_SNAPSHOT_KEY);
+  await snowyRoom(page, "town-square");
+  await expect(page.getByRole("button", { name: "Pick up snowball" })).toBeVisible();
+  await page.keyboard.press("e");
+  const boop = page.getByRole("button", { name: "Boop" });
+  await expect(boop).toBeVisible();
+  await hoverPoint(page, [6.2, 1.37, -2.7]);
+  await expect(boop).toHaveAttribute("aria-keyshortcuts", "Q");
+  await expect(page.getByRole("button", { name: "Smooch" })).toHaveAttribute("aria-keyshortcuts", "K");
+  await expect(page.getByRole("button", { name: "Aim snowball" })).toHaveAttribute("aria-keyshortcuts", "E");
 });
 
 test("the pickup chime waits for a confirmed snowball", async ({ page }) => {
