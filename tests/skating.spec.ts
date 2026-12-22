@@ -151,6 +151,17 @@ test.describe("Rink controls", () => {
     await page.clock.fastForward(200);
     await page.keyboard.press("g");
     await expect.poll(() => sent).toEqual(["spin", "axel", "jump", "axel"]);
+    await page.clock.fastForward(TRICK_MS + 200);
+    await expect(page.getByRole("button", { name: "Join hockey" })).toBeVisible();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await page.getByRole("textbox", { name: "Spatial chat" }).focus();
+      await page.getByRole("button", { name: "Expand chat" }).tap({ timeout: 5000 });
+      for (const name of ["Spin", "Jump", "Axel"]) {
+        await controls.getByRole("button", { name }).tap({ trial: true, timeout: 3000 });
+      }
+      await page.getByRole("button", { name: "Collapse chat" }).tap({ timeout: 5000 });
+    }
   });
 });
 

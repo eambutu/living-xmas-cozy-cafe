@@ -122,11 +122,24 @@
 @media (width < 40rem), (height < 540px) {
   :global(body:has([data-room-slug="skating-rink"] [data-court-dock])) .controls .expandedChat {
     --gap: var(--chat-gap, 0.5rem);
-    max-height: max(48px, 100dvh - 15rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: max(48px, 100dvh - 15rem - var(--tutorial-offset, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 
     @media (width < 40rem) {
       width: 100%;
     }
+  }
+}
+
+@media (width < 40rem) {
+  /* The hockey dock moves from 5rem to 11rem during the tour. */
+  aside[aria-label="Tavern tutorial"] ~ .controls {
+    --tutorial-offset: 6rem;
+  }
+
+  /* The trick buttons occupy the right edge, opposite the walk stick. */
+  .controls:has([aria-label="Skating tricks"]) .chat > div {
+    right: auto;
+    max-width: calc(100% - 4.75rem);
   }
 }
 
