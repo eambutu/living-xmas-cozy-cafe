@@ -2,10 +2,16 @@ name: Production Release Train
 
 on:
   schedule:
-    # Promote main -> production in synchronized 15-minute tranches so Vercel
-    # Production and PartyServer deploy the exact same commit together.
+    # Promote main -> production in synchronized 15-minute tranches after
+    # verifying the pinned candidate SHA with the full 8-shard Playwright suite.
     - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: "Skip full-suite verification (emergency hotfix promotion only)"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: release-train
@@ -16,9 +22,16 @@ permissions:
   actions: write
   deployments: read
 
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
 jobs:
-  promote:
+  check:
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.inspect.outputs.sha }}
+      prod_sha: ${{ steps.inspect.outputs.prod_sha }}
+      has_new_commits: ${{ steps.inspect.outputs.has_new_commits }}
     steps:
       - name: Checkout main
         uses: actions/checkout@v7
@@ -26,34 +39,205 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Fast-forward production branch to main if new commits exist
-        id: promote
+      - name: Pin candidate main SHA vs production
+        id: inspect
         run: |
           MAIN_SHA=$(git rev-parse HEAD)
           git fetch origin production 2>/dev/null || true
           PROD_SHA=$(git rev-parse --verify origin/production 2>/dev/null || echo "")
 
-          if [ "$MAIN_SHA" = "$PROD_SHA" ]; then
-            echo "promoted=false" >> "$GITHUB_OUTPUT"
-            echo "sha=$MAIN_SHA" >> "$GITHUB_OUTPUT"
-            echo "production is already at $MAIN_SHA."
-            exit 0
-          fi
-
           if [ -n "$PROD_SHA" ] && ! git merge-base --is-ancestor "$PROD_SHA" "$MAIN_SHA"; then
-            echo "::error::origin/production ($PROD_SHA) is not an ancestor of main ($MAIN_SHA); refusing non-fast-forward push."
+            echo "::error::origin/production ($PROD_SHA) is not an ancestor of main ($MAIN_SHA); refusing non-fast-forward promotion."
             exit 1
           fi
 
-          git push origin "$MAIN_SHA:refs/heads/production"
-          echo "promoted=true" >> "$GITHUB_OUTPUT"
           echo "sha=$MAIN_SHA" >> "$GITHUB_OUTPUT"
-          echo "Promoted production: ${PROD_SHA:-<none>} -> $MAIN_SHA"
+          echo "prod_sha=$PROD_SHA" >> "$GITHUB_OUTPUT"
+          if [ "$MAIN_SHA" = "$PROD_SHA" ]; then
+            echo "has_new_commits=false" >> "$GITHUB_OUTPUT"
+            echo "production is already at $MAIN_SHA."
+          else
+            echo "has_new_commits=true" >> "$GITHUB_OUTPUT"
+            echo "Candidate promotion: ${PROD_SHA:-<none>} -> $MAIN_SHA"
+          fi
+
+  build:
+    needs: [check]
+    if: needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pinned candidate SHA
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fast verification suite
+        run: pnpm verify
+
+      - name: Cache Next.js build
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
+
+      - name: Production Build
+        env:
+          CI_SKIP_NEXT_CHECKS: "1"
+        run: pnpm build:ci
+
+      - name: Upload Next.js build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-build-release-${{ needs.check.outputs.sha }}
+          include-hidden-files: true
+          path: |
+            .next/
+            !.next/cache/
+            !.next/trace
+            src/generated-content.ts
+            src/generated-content-loaders.ts
+            src/generated-slugs.ts
+            src/sdk/generated-exports.ts
+            party/handlers/generated-namespaces.ts
+          retention-days: 1
+
+  full-suite:
+    needs: [check, build]
+    if: needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Checkout pinned candidate SHA
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build-release-${{ needs.check.outputs.sha }}
+
+      - name: Read Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium Headless Shell
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright Chromium Headless Shell
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: Full Playwright suite (shard ${{ matrix.shard }}/8)
+        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/8
+
+      - name: Summarize Playwright results (shard ${{ matrix.shard }})
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Release Train (shard ${{ matrix.shard }}/8)" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-train-results-shard-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  promote:
+    needs: [check, build, full-suite]
+    if: >-
+      always() && !cancelled() &&
+      needs.check.result == 'success' &&
+      (needs.check.outputs.has_new_commits != 'true' ||
+       inputs.skip_tests == true ||
+       (needs.build.result == 'success' && needs.full-suite.result == 'success'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mint optional GitHub App token
+        id: app-token
+        env:
+          APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+        if: env.APP_ID != '' && env.APP_PRIVATE_KEY != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+
+      - name: Checkout pinned candidate SHA
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token || github.token }}
+
+      - name: Fast-forward production branch to verified SHA
+        id: promote
+        env:
+          CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          git fetch origin production 2>/dev/null || true
+          PROD_SHA=$(git rev-parse --verify origin/production 2>/dev/null || echo "")
+
+          if [ "$CANDIDATE_SHA" = "$PROD_SHA" ]; then
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
+            echo "production is already at $CANDIDATE_SHA."
+            exit 0
+          fi
+
+          if [ -n "$PROD_SHA" ] && ! git merge-base --is-ancestor "$PROD_SHA" "$CANDIDATE_SHA"; then
+            echo "::error::origin/production ($PROD_SHA) is not an ancestor of $CANDIDATE_SHA; refusing non-fast-forward push."
+            exit 1
+          fi
+
+          git push origin "$CANDIDATE_SHA:refs/heads/production"
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Promoted production: ${PROD_SHA:-<none>} -> $CANDIDATE_SHA"
 
       - name: Check whether PartyServer deploy is needed for production HEAD
         id: check-partykit
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/check-partykit-deploy-needed.mjs
 
@@ -63,7 +247,7 @@ jobs:
           PROMOTED_SHA: ${{ steps.promote.outputs.sha }}
           SHOULD_DEPLOY_PARTYKIT: ${{ steps.check-partykit.outputs.should_deploy }}
         with:
-          github-token: ${{ github.token }}
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
             const { owner, repo } = context.repo;
             const sha = process.env.PROMOTED_SHA;
