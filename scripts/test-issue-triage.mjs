@@ -233,6 +233,15 @@ run("classifyIssueIntake classifies GitHub issues into block, review, and allow 
     }).verdict,
     "allow",
   );
+
+  // Everyday English phrases like "curl up" must not trigger command-injection triage holds.
+  assert.equal(
+    classifyIssueIntake({
+      title: "[Idea]: Cozy knit blankets by the fireplace",
+      body: "Add cozy knit blankets so guests can curl up by the fireplace.",
+    }).verdict,
+    "allow",
+  );
 });
 
 run("inferIssueLabels adds and respects review:needed and never auto-promotes to status:ready", () => {

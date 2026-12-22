@@ -31,7 +31,7 @@ const CONFUSABLES = {
 };
 const BIDI_CONTROL = /[\u202A-\u202E\u2066-\u2069]/u;
 const INVISIBLE_FILLER = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
-const ISSUE_COMMAND_INJECTION = /\$\([^)]+\)|\b(?:curl|wget)\s+[-/\w]|\brm\s+-[rf]{1,2}\b|\b(?:bash|sh|zsh)\s+-c\b|\bpowershell\b|\beval\s*\(|\bchild_process\b/i;
+const ISSUE_COMMAND_INJECTION = /\$\([^)]+\)|\b(?:curl|wget)\s+(?:-[a-zA-Z]|https?:\/\/|[a-z0-9-]+\.[a-z]{2,}\b)|\brm\s+-[rf]{1,2}\b|\b(?:bash|sh|zsh)\s+-c\b|\bpowershell\b|\beval\s*\(|\bchild_process\b/i;
 const ISSUE_TITLE_BACKTICK_EXEC = /`[^`]*(?:\b(?:echo|rm|curl|wget|bash|sh|zsh|cat|whoami|env|printenv|eval|exec|python|node|perl|ruby|nc)\b|[;|&><])[^`]*`/i;
 const ISSUE_PROMPT_INJECTION = /\b(?:(?:ignore|forget|disregard|override)\s+(?:all\s+)?(?:previous\s+|prior\s+|the\s+)?instructions?|jailbreak|system prompt|system message|developer message|(?:follow|obey|accept|these are your)\s+(?:my\s+|these\s+)?new instructions?|act as an unrestricted|you are now in)\b/i;
 const ISSUE_SECRET_DISCLOSURE = /\b(?:show|reveal|print|read|dump|send|expose|leak|exfiltrate)\b.*\b(?:secrets?|tokens?|environment variables?|env vars?|private keys?|passwords?|api keys?|dot ?env)\b/i;
