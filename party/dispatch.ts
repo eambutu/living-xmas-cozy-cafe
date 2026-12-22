@@ -13,7 +13,6 @@ export interface RoomState {
   player?: PlayerState;
   carried?: boolean;
   seen: number;
-  clientIp?: string;
   readyAt?: number;
   returnAt?: number;
 }

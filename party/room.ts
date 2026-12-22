@@ -47,6 +47,7 @@ export class CozyRoomServer extends Server<Env> {
   private players = new Map<string, PlayerState>();
   private lastSeen = new Map<string, number>();
   private connectionTokens = new Map<string, string>();
+  private connectionIps = new Map<string, string>();
   private nextSweepAt = 0;
   private roomState = new Map<string, Record<string, unknown>>();
   private alarmAt?: number;
@@ -92,7 +93,8 @@ export class CozyRoomServer extends Server<Env> {
         },
         isKicked: async (visitorId, conn) => {
           const world = await getServerByName(this.env.WorldServer, "lobby");
-          return world.isVisitorKicked(visitorId, conn?.state?.clientIp ?? null);
+          const clientIp = conn ? (this.connectionIps.get(conn.id) ?? null) : null;
+          return world.isVisitorKicked(visitorId, clientIp);
         },
       };
     }
@@ -106,7 +108,6 @@ export class CozyRoomServer extends Server<Env> {
     const draft: RoomState = {
       token: this.connectionTokens.get(id),
       seen: this.lastSeen.get(id) ?? Date.now(),
-      clientIp: conn.state?.clientIp,
       player: this.players.get(id),
     };
     const ctx = this.getRoomContext();
@@ -186,6 +187,7 @@ export class CozyRoomServer extends Server<Env> {
 
   private cleanupConnection(id: string, code: number) {
     this.lastSeen.delete(id);
+    this.connectionIps.delete(id);
     const ctx = this.getRoomContext();
     for (const handler of this.dispatcher.handlers) handler.onClose?.(ctx, id, code);
     if (this.players.delete(id)) this.broadcastMessage({ type: "player_left", id });
@@ -240,8 +242,9 @@ export class CozyRoomServer extends Server<Env> {
 
   onConnect(conn: RoomConnection, connCtx: ConnectionContext) {
     const now = Date.now();
-    const clientIp = extractClientIp(connCtx.request) ?? undefined;
-    conn.setState({ seen: now, clientIp });
+    const clientIp = extractClientIp(connCtx.request);
+    if (clientIp) this.connectionIps.set(conn.id, clientIp);
+    conn.setState({ seen: now });
     this.lastSeen.set(conn.id, now);
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) playersObj[id] = p;
