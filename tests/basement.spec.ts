@@ -801,6 +801,18 @@ test("hologram reels show recent work first, skipping triage, unmerged closures 
 
 test.describe("house hologram on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("keyboard focus stays visible even when the physical switch is offscreen", async ({ page }) => {
+    await visit(page, "basement", [-1.95, 0, 1.25]);
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 30_000 });
+    const point = await project(page, [2.06, 1.22, -0.34]);
+    expect(point.x).toBeGreaterThan(390);
+    const stage = page.getByRole("button", { name: /Change stage:/ });
+    await stage.focus();
+    await expect(stage).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    await expect(stage).toHaveAccessibleName("Change stage: Building");
+  });
+
   test("tap the switch to choose a reel and the house to cycle it", async ({ page }) => {
     test.setTimeout(100_000);
     await page.route("**/api/github/feed", route => route.fulfill({ json: projectionFeed() }));

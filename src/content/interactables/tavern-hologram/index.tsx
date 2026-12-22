@@ -157,7 +157,12 @@ function ModeSwitch({ mode, isNear, advance }: { mode: number; isNear: boolean; 
     }}>
       <Scenery build={selector} />
       {isNear && (
-        <Html position={[0, 2.12, 0]} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
+        <Html
+          center
+          zIndexRange={[5, 4]}
+          style={{ pointerEvents: "none" }}
+          calculatePosition={(_, __, { width, height }) => [width / 2, Math.max(100, height * 0.25)]}
+        >
           <button
             type="button"
             className="sr-only focus:not-sr-only focus:pointer-events-auto focus:rounded-full focus:bg-[#fff6e4] focus:px-3 focus:py-2 focus:whitespace-nowrap focus:text-[#432619]"
