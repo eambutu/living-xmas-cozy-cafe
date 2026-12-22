@@ -240,11 +240,6 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
     const target = motion.court ? reach.copy(hand) : hand;
     motion.court?.apply(side, target, shoulder.current);
     solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
-    if (firstPersonCourt) {
-      // Keep the contact pose, but extend the sleeve out of the bottom of the frame.
-      shoulder.current.set(side * 0.55, 0, 0);
-      elbowPoint.lerpVectors(shoulder.current, target, 0.5);
-    }
     const tip = paw.current.position.copy(target);
     updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, tip, model.flippers);
 
@@ -301,14 +296,15 @@ function CourtArms({ motion, children }: { motion: Motion; children: ReactNode }
     if (!weight) return;
     view.current.position.copy(camera.position);
     view.current.quaternion.copy(camera.quaternion);
-    // Fit the sleeves to the lens on narrow phones. The rig faces +Z, the eye -Z.
-    const projection = camera.projectionMatrix.elements;
-    view.current.scale.set(0.64 / projection[0], 0.72 / projection[5], -0.85);
-    arms.current.position.set(0, -0.88 - (1 - weight), 0.49);
+    // Fit the full arm span on narrow phones by backing up, not stretching the paws.
+    const depth = Math.max(1, 0.72 * camera.projectionMatrix.elements[0]);
+    arms.current.position.set(0, -0.24 - (1 - weight) * depth, depth);
   });
   return createPortal(
-    <group ref={view} name="first-person-court-arms" visible={false} raycast={() => false}>
-      <group ref={arms}>{children}</group>
+    <group ref={view} name="first-person-court-arms" scale={[0.4, 0.4, -0.4]} visible={false} raycast={() => false}>
+      <group ref={arms} rotation-x={-0.55}>
+        <group position-y={-0.78}>{children}</group>
+      </group>
     </group>,
     scene,
   );
