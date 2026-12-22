@@ -326,17 +326,18 @@ export function createNamespaceHandler(deps?: { movement?: Pick<MovementHandler,
       if (ctx.roomName !== "beach") return "continue";
       if (msg.event === "jump") {
         const player = ctx.players.get(sender.id);
+        const onCourtSide = player ? !!courtSide(player.position) : false;
         const svc = player ? serviceSide(player.position) : null;
-        const canJumpHere = player && !player.seatId && (
-          courtSide(player.position) ||
-          (!!match?.ball && !match.winner && !!svc && match.teams[svc].includes(sender.id))
-        );
-        if (!canJumpHere) return "drop";
+        const inServiceZone = !!svc && !!match?.ball && !match.winner && match.teams[svc].includes(sender.id);
+        if (!player || player.seatId || (!onCourtSide && !inServiceZone)) return "drop";
         const now = Date.now();
         const prev = beachJumps.get(sender.id) ?? -Infinity;
-        if (now - prev < 750) return "drop";
-        beachJumps.set(sender.id, now);
-        beachSpikeWindups.delete(sender.id);
+        if (now - prev >= 750) {
+          beachJumps.set(sender.id, now);
+          beachSpikeWindups.delete(sender.id);
+        } else if (!onCourtSide) {
+          return "drop";
+        }
       }
       if (msg.event === "serveToss") {
         if (!match?.ball || match.winner || match.ball.rally || serverId(match) !== sender.id) return "drop";
