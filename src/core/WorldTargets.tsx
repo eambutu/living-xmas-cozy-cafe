@@ -8,8 +8,9 @@ import { MathUtils, Matrix4, PlaneGeometry, type Mesh, type MeshBasicMaterial, t
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
+import { useActivities } from "./features/activities/ActivitiesProvider";
 import { hasSnowballs } from "../../party/protocol";
-import type { propActionKeys, RoomProp, Target } from "./interactions";
+import { snowballOwnsInteractKey, type propActionKeys, type RoomProp, type Target } from "./interactions";
 import { propPresses } from "./features/presence/useLookAround";
 import styles from "./WorldTargets.module.css";
 
@@ -265,7 +266,9 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   const {
     roomSlug, connected, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
   } = useWorldContext();
-  const snowball = connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball;
+  const { hasSnowballTarget } = useActivities();
+  const snowball = !!(connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball);
+  const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
@@ -340,7 +343,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     const { anchor, radii, height = 0.05, vertical = false } = cue;
     const promoted = hovering && hover.id === id;
     const hint = isHint(target);
-    const ownsKey = target === primary && !snowball;
+    const ownsKey = target === primary && !snowOwnsKey;
     const shortcut = ownsKey ? "E" : promoted && !hint ? "Q" : undefined;
     const lit = !paused && (target.nearby || promoted);
     const bright = promoted || target === primary || target === nearestHint;

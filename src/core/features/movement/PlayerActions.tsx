@@ -7,7 +7,7 @@ import { needsWorkspace, sharedCounter } from "../../../../party/servings";
 import { MAX_FRAME } from "../../floor";
 import { canSkateTrick } from "../../stride";
 import { skateTricks } from "../../avatars/emotes";
-import { propActionKeys } from "../../interactions";
+import { propActionKeys, snowballOwnsInteractKey } from "../../interactions";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useActivities } from "../activities/ActivitiesProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
@@ -340,7 +340,7 @@ export function SkateActions() {
 
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
   const { selfPlayer, players, taste, tasting } = usePresence();
-  const { setActivity, workspaceFull, snowballs, snowballTarget, nextSnowballTarget } = useActivities();
+  const { setActivity, workspaceFull, snowballs, hasSnowballTarget, snowballTarget, nextSnowballTarget } = useActivities();
   const {
     primary, targets, interact, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
@@ -350,6 +350,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   const { disabledSlugs, emitNamespaceEvent, connected, roomSlug, send } = useRoomTransport();
   const snowAction = useRef<HTMLButtonElement>(null);
   const snowball = connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball;
+  const snowOwnsKey = snowballOwnsInteractKey(!!snowball, hasSnowballTarget, primary);
   const target = snowballTarget ? players[snowballTarget] : undefined;
   const cooling = snowballs.some((ball) => ball.senderId === selfPlayer.id || ball.targetId === snowballTarget);
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
@@ -403,7 +404,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       }
       const shortcut = key.toUpperCase();
       const propKey = primary?.kind === "prop" && propActionKeys.some((value) => value === shortcut);
-      if (key === "e" && snowAction.current) {
+      if (key === "e" && snowOwnsKey && snowAction.current) {
         if (hudMenuOpen()) return;
         snowAction.current.click();
       } else if ((key === "e" && primary) || key === "q" || propKey) {
@@ -416,7 +417,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         const target = action.closest<HTMLElement>("[data-target]");
         if (!target) return;
         const isPrimary = target.dataset.target === primary?.id;
-        if (key === "q" ? isPrimary && !snowAction.current : !isPrimary) return;
+        if (key === "q" ? isPrimary && !snowOwnsKey : !isPrimary) return;
         if (target !== action && (e.defaultPrevented || e.isComposing || hudMenuOpen())) return;
         // Like single prompts, the primary action keeps E during the walking fade.
         if (propKey && target.ariaHidden === "true") return;
@@ -438,7 +439,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
     return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeInteractableSlug, activePortalPrompt, canCollect, focusChat, collectOrder, item, nearestInteractable,
-    primary, seatId, canUseActivity, blocked, quickActivity, setActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
+    primary, snowOwnsKey, seatId, canUseActivity, blocked, quickActivity, setActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
@@ -455,14 +456,14 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
             ref={snowAction}
             type="button"
             className={actionStyle + " min-w-0"}
-            aria-keyshortcuts="E"
+            aria-keyshortcuts={snowOwnsKey ? "E" : undefined}
             disabled={snowball === "aiming" && (!target || cooling)}
             onClick={() => {
               if (snowball === "held") send({ type: "aim_snowball" });
               else if (target) send({ type: "throw_snowball", targetId: target.id });
             }}
           >
-            <Key>E</Key>
+            {snowOwnsKey && <Key>E</Key>}
             <span className="truncate">
               {snowball === "held" ? "Aim snowball" : !target ? "No guests in range" :
                 cooling ? "Snowball cooldown" : "Throw at " + target.name}

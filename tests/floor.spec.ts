@@ -6,7 +6,7 @@ import * as bar from "../src/content/interactables/bar-counter/layout";
 import { clampBearX } from "../src/content/rooms/beach/Practice";
 import { NET_X } from "../src/content/rooms/beach/aim";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
-import { interactionTargets, orderCameraTarget, portalAccess } from "../src/core/interactions";
+import { interactionTargets, orderCameraTarget, portalAccess, snowballOwnsInteractKey, type Target } from "../src/core/interactions";
 import { servingTargets } from "../src/core/features/servings/servingTargets";
 import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, floorRoute, followRoute, interactablesFor, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
 import type { InteractableDefinition, PlayerState, Vec3 } from "../src/sdk/types";
@@ -471,4 +471,31 @@ test("floorRoute navigates around furniture colliders and rejects blocked or adj
   expect(floorRoute(start, [communal.x, 0, communal.z], floor)).toBeNull();
   expect(floorRoute(start, [tavern.bounds.maxX + 2, 0, 0], floor)).toBeNull();
   expect(floorRoute(start, [start[0] + 0.05, 0, start[2]], floor)).toBeNull();
+});
+
+test("snowballOwnsInteractKey yields E to doors only when no throw target is in range", () => {
+  const portal: Target = {
+    kind: "portal",
+    id: "portal:rink-to-square",
+    label: "Enter Snowy Town Square",
+    position: [0, 0, 0],
+    nearby: true,
+    built: true,
+    blocked: false,
+    portal: { id: "rink-to-square", label: "Snowy Town Square", targetRoomSlug: "town-square", position: [0, 0, 0] },
+  };
+  const prop: Target = {
+    kind: "prop",
+    id: "snowman",
+    label: "Boop",
+    position: [0, 0, 0],
+    nearby: true,
+    onInteract: () => {},
+  };
+  expect(snowballOwnsInteractKey(false, false, portal)).toBe(false);
+  expect(snowballOwnsInteractKey(false, true, portal)).toBe(false);
+  expect(snowballOwnsInteractKey(true, false, portal)).toBe(false);
+  expect(snowballOwnsInteractKey(true, true, portal)).toBe(true);
+  expect(snowballOwnsInteractKey(true, false, prop)).toBe(true);
+  expect(snowballOwnsInteractKey(true, false, null)).toBe(true);
 });
