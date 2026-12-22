@@ -11,6 +11,11 @@ on:
         description: "Optional comma-separated PR numbers for binary-split bisection"
         required: false
         type: string
+      force_fast_subset:
+        description: "Preserve fast-subset fallback across bisection retries"
+        required: false
+        type: boolean
+        default: false
   pull_request:
     types: [labeled]
   pull_request_review:
@@ -507,11 +512,13 @@ jobs:
             }
           '
 
-      - name: Select batch Playwright specs
+      - name: Select batch Playwright specs (from trusted base_sha)
         id: select-specs
         env:
           BASE_SHA: ${{ needs.select-batch.outputs.base_sha }}
-        run: node scripts/select-smoke-specs.mjs --base="$BASE_SHA" --head=HEAD
+        run: |
+          git show "$BASE_SHA":scripts/select-smoke-specs.mjs > /tmp/trusted-select-smoke-specs.mjs
+          node /tmp/trusted-select-smoke-specs.mjs --base="$BASE_SHA" --head=HEAD
 
       - uses: pnpm/action-setup@v6
         with:
@@ -592,7 +599,7 @@ jobs:
       needs.build-batch.result == 'success' &&
       needs.build-batch.outputs.non_runtime_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: ${{ needs.select-batch.outputs.ci_image }}
     steps:
@@ -672,7 +679,7 @@ jobs:
 
       - name: Batch-scoped Playwright smoke verification
         env:
-          SELECTIVE_SPECS: ${{ needs.build-batch.outputs.selective_specs }}
+          SELECTIVE_SPECS: ${{ inputs.force_fast_subset && '' || needs.build-batch.outputs.selective_specs }}
         run: node scripts/run-smoke-shard.mjs --subset=fast --shard=1/1
 
       - name: Summarize Playwright results (batch smoke)
@@ -744,6 +751,8 @@ jobs:
           BUILD_RESULT: ${{ needs.build-batch.result }}
           VERIFY_RESULT: ${{ needs.verify-batch.result }}
           NON_RUNTIME_ONLY: ${{ needs.build-batch.outputs.non_runtime_only }}
+          SELECTIVE_SPECS: ${{ needs.build-batch.outputs.selective_specs }}
+          FORCE_FAST_SUBSET: ${{ inputs.force_fast_subset }}
           CONFLICT_MESSAGE: ${{ needs.build-batch.outputs.conflict_message }}
           BUILD_FAILURE_STAGE: ${{ needs.build-batch.outputs.failure_stage }}
         with:
@@ -918,7 +927,13 @@ jobs:
               core.warning(
                 `Bundle [${batch.map((p) => `#${p.number}`).join(", ")}] failed (build=${process.env.BUILD_RESULT}, verify=${process.env.VERIFY_RESULT}) — binary-splitting: testing [${leftList}] first, deferring [${rightList}].`,
               );
-              bisectionInputs = { batch_prs: leftList };
+              const usedFallback =
+                process.env.FORCE_FAST_SUBSET === "true" ||
+                (!process.env.SELECTIVE_SPECS && process.env.NON_RUNTIME_ONLY !== "true");
+              bisectionInputs = {
+                batch_prs: leftList,
+                ...(usedFallback ? { force_fast_subset: "true" } : {}),
+              };
               shouldRequeue = true;
             } else if (batch.length === 1) {
               const offender = batch[0];
