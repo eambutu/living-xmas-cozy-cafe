@@ -121,11 +121,11 @@ export function useDirectory(
           if (recentDMs.size > 50) recentDMs.delete(recentDMs.values().next().value!);
           const incoming = message.recipientId === me;
           const peer = incoming ? message.senderId : message.recipientId;
-          const blocked = incoming && isGuestBlocked(peer);
-          if (incoming && !blocked) ping("dm", names.get(peer) ?? "a guest");
+          if (incoming && isGuestBlocked(peer)) break;
+          if (incoming) ping("dm", names.get(peer) ?? "a guest");
           setGuests((list) => list.map((guest) => guest.id !== peer ? guest : {
             ...guest, messages: [...guest.messages.slice(-49), message],
-            unread: blocked ? guest.unread : (incoming || guest.unread), error: incoming ? guest.error : undefined,
+            unread: incoming || guest.unread, error: incoming ? guest.error : undefined,
           }));
           break;
         }
