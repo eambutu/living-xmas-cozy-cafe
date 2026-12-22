@@ -39,14 +39,45 @@ export function pullLabel(pull: Change) {
   return checkLabels[pull.checks ?? "unknown"];
 }
 
+function names(item: Change | RoadmapItem, linkedPulls?: Map<number, Change[]>) {
+  const values = new Map<string, string>();
+  function add(kind: "github" | "visitor" | "contact", raw: string) {
+    const name = raw.trim().replace(/^@/, "").replace(/\s+/g, " ").normalize();
+    if (!name || (kind === "visitor" && /^guest$/i.test(name))) return;
+    if (kind === "github" && name.toLowerCase() === "ghost") return;
+    values.set(kind + ":" + name.toLowerCase(), kind === "github" ? "@" + name : name + " (" + kind + ")");
+  }
+  add("github", item.author);
+  if ("area" in item) {
+    for (const pr of linkedPulls?.get(item.number) ?? []) add("github", pr.author);
+    // Both the name and the optional contact are self-reported, not GitHub authorship.
+    const [name, , contact] = item.requester?.split(" · ") ?? [];
+    if (name) add("visitor", name);
+    if (contact?.startsWith("GitHub ")) add("contact", contact.slice(7));
+  }
+  return values;
+}
+
+export function contributors(feed: Feed) {
+  const unique = new Map<string, string>();
+  for (const item of [...(feed.sampleIssues ? [] : feed.issues), ...feed.pulls]) {
+    for (const [key, name] of names(item)) {
+      if (!unique.has(key)) unique.set(key, name);
+    }
+  }
+  return [...unique].sort(([, a], [, b]) => a.localeCompare(b));
+}
+
 export function factory(
   feed: Feed,
   // The Factory floor uses the issue-only Roadmap listing for its parcels.
   view: "Board" | "My Tasks" | "PRs" | "Roadmap" = "Board",
   saved: number[] = [],
   resolved: RoadmapItem[] = [],
+  login?: string,
 ) {
   const mine = view === "My Tasks";
+  const user = login && "github:" + login.toLowerCase();
   const missing = new Set(saved);
   let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
@@ -82,6 +113,12 @@ export function factory(
   }
   let hasHolds = false;
   const represented = new Set<number>();
+  const countedPulls = new Set<number>();
+  function countTask(issue: RoadmapItem) {
+    if (issue.state !== "open") return;
+    activeCount++;
+    for (const pr of linkedPulls.get(issue.number) ?? []) countedPulls.add(pr.number);
+  }
   function placeIssue(issue: RoadmapItem) {
     const pulls = linkedPulls.get(issue.number) ?? [];
     // The issue card owns all its PRs, including merges for partial work.
@@ -109,20 +146,24 @@ export function factory(
   }
   for (const issue of feed.issues) {
     const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
-    if (bookmarked && issue.state === "open") activeCount++;
+    const personal = bookmarked || (!feed.sampleIssues && user && names(issue, linkedPulls).has(user));
+    if (personal) countTask(issue);
     if (view === "PRs" || (view === "Roadmap" && issue.state === "closed")) continue;
-    if (!mine || bookmarked) placeIssue(issue);
+    if (!mine || personal) placeIssue(issue);
   }
   if (!feed.sampleIssues) {
     for (const issue of resolved) {
       if (!missing.delete(issue.number)) continue;
-      if (issue.state === "open") activeCount++;
+      countTask(issue);
       if (mine) placeIssue(issue);
     }
   }
-  if (view === "Board" || view === "PRs") {
+  if (view === "Board" || view === "PRs" || mine) {
     for (const pull of feed.pulls) {
-      if (represented.has(pull.number)) continue;
+      const personal = !feed.samplePulls && user && names(pull).has(user);
+      // A closed card still displays its follow-up PRs but doesn't count as active.
+      if (personal && pull.state === "open" && !countedPulls.has(pull.number)) activeCount++;
+      if (represented.has(pull.number) || (mine && !personal)) continue;
       if (pull.merged) lanes.Shipped.push(pull);
       else if (pull.state === "open") lanes[pullStage(pull)].push(pull);
     }
@@ -163,6 +204,7 @@ export function matchesSearch(
   ];
   if ("area" in item) {
     parts.push(item.area);
+    if (item.requester) parts.push(item.requester);
     for (const pr of linkedPulls?.get(item.number) ?? []) {
       parts.push("pull request", `#${pr.number}`, pr.title, `@${pr.author}`, ...pr.labels);
     }
@@ -194,13 +236,19 @@ export function matchesArea(item: RoadmapItem | Change, area: RoadmapItem["area"
 
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
-  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>; receiptNumber?: number } = {},
+  options: {
+    query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>;
+    receiptNumber?: number; contributor?: string; sampleIssues?: boolean;
+  } = {},
 ): Record<Stage, (RoadmapItem | Change)[]> {
   const { query = "", area, linkedPulls } = options;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
       (!area || matchesArea(item, area))
+      && (!options.contributor || (
+        !(options.sampleIssues && "area" in item) && names(item, linkedPulls).has(options.contributor)
+      ))
       && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
     );
   }

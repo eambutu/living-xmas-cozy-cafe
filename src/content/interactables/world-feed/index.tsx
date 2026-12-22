@@ -3,12 +3,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
+  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed,
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
-  factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
+  contributors, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
 import { DeclineReasonLine } from "./DeclineReason";
@@ -19,9 +19,9 @@ import { TaskRow, TaskSection } from "./TaskList";
 import "./board.css";
 
 // Remember the guest's menu view between visits, independently of the TV.
-const tabs = ["All issues", "Recent activity"] as const;
+const tabs = ["Group by stage", "Sort by recent activity"] as const;
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-let selected: typeof tabs[number] = "All issues";
+let selected: typeof tabs[number] = tabs[0];
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -296,7 +296,10 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
   const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
-  const [mine, setMine] = useState(section === "mine" || issue > 0);
+  const [contributor, setContributor] = useState(section === "mine" || section === "my-tasks" || issue > 0 ? "mine" : "all");
+  const mine = contributor === "mine";
+  const people = contributors(feed);
+  const person = mine || contributor === "all" ? undefined : contributor;
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
@@ -309,17 +312,20 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     mine ? "My Tasks" : "Board",
     saved,
     resolved,
+    githubAuth.signedIn ? githubAuth.user?.login : undefined,
   );
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const searchRef = useRef<HTMLInputElement>(null);
-  const latest = feed.pulls[0];
+  const latest = contributor === "all" ? feed.pulls[0] : undefined;
   const shown: readonly Stage[] = focus ? [focus] : stages;
-  const availableAreas = mine ? [] : areas.filter(name =>
+  const availableAreas = areas.filter(name => area === name ||
     stages.some(stage => lanes[stage].some(item => matchesArea(item, name))));
   const hasQuery = searchTokens(query).length > 0;
-  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls, receiptNumber });
-  const filteredMissing = missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
+  const filteredLanes = filterLanes(lanes, {
+    query, area, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues,
+  });
+  const filteredMissing = area ? [] : missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
   const totalVisible = shownCount + shownMissingCount;
@@ -402,8 +408,10 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
         </div>
       ) : (
         <>
-          {mine && !saved.length && (
-            <p className="menu-aside mt-4">No bookmarks yet. Send /change &lt;idea&gt; in chat or use the Basement Idea Drop.</p>
+          {!totalAcrossStages && (mine || person || area) && (
+            <p className="menu-aside mt-4">{mine && !saved.length && !area
+              ? "No tasks yet. Send /change &lt;idea&gt; in chat or use the Basement Idea Drop."
+              : "No tasks match these filters."}</p>
           )}
           {mine && !focus && !!filteredMissing.length && (
             <TaskSection name={resolving ? "Checking status…" : "Status unknown · not in the current feed"} count={filteredMissing.length}>
@@ -412,7 +420,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
               ))}
             </TaskSection>
           )}
-          {!mine && tab === "Recent activity" ? (
+          {tab === tabs[1] ? (
             <TaskSection name="Latest issue and PR updates" count={shownCount}>
               {recentActivity(filteredLanes, linkedPulls, shown).map(row => ticket(row.item, row))}
               {!shownCount && <p className="menu-aside">No tasks here</p>}
@@ -421,7 +429,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
             <div className="factory-lanes">
               {shown.map(stage => {
                 const items = filteredLanes[stage];
-                if (mine && !focus && !items.length) return null;
+                if ((mine || person) && !focus && !items.length) return null;
                 return (
                   <TaskSection key={stage} name={stage} count={items.length}
                     description={mine && stage === "Shipped" ? "Completed issues" : descriptions[stage]}>
@@ -438,30 +446,28 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   return (
     <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
       <div className="factory-tools">
-        <MenuTabs label="World feed">
-          {([...tabs, "My Tasks"] as const).map(name => (
-            <button key={name} aria-pressed={mine ? name === "My Tasks" : tab === name} onClick={() => {
-              setMine(name === "My Tasks");
-              if (name !== "My Tasks") select(name);
-              setFocus(undefined);
-              setArea(undefined);
-            }}>{name}{name === "My Tasks" && (
-              <>
-                <span aria-label={activeCount + " active"}> ({activeCount})</span>
-                {unreadCount > 0 && (
-                  <span
-                    data-testid="my-tasks-unread"
-                    className="ml-1.5 inline-block min-w-4 rounded-full bg-[#912f27] px-1 text-center text-[11px] leading-4 font-bold text-[#fff4d9]"
-                  >
-                    {unreadCount}
-                    <span className="sr-only"> unread {unreadCount === 1 ? "update" : "updates"}</span>
-                  </span>
-                )}
-              </>
-            )}</button>
-          ))}
-        </MenuTabs>
-        {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
+        <div className="factory-filters" role="group" aria-label="World feed">
+          <div>
+            <label htmlFor="factory-contributor">Contributor</label>
+            {unreadCount > 0 && (
+              <span data-testid="my-tasks-unread" className="ml-1 rounded-full bg-[#912f27] px-1 text-[11px] text-[#fff4d9]">
+                {unreadCount}<span className="sr-only"> unread updates in Mine</span>
+              </span>
+            )}
+            <select id="factory-contributor" value={contributor} onChange={event => setContributor(event.target.value)}>
+              <option value="all">All contributors</option>
+              <option value="mine">Mine ({activeCount} active)</option>
+              {person && !people.some(([key]) => key === person) && <option value={contributor}>{person}</option>}
+              {people.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            </select>
+          </div>
+          <label>View
+            <select value={tab} onChange={event => select(tabs[event.target.selectedIndex])}>
+              {tabs.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+        {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
         <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">

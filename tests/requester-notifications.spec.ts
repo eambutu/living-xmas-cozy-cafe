@@ -448,6 +448,7 @@ test("HUD parchment toast renders for needs_attention and completed ideas and pe
   const dialog = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("my-tasks-unread")).toHaveText(/1/);
+  await expect(dialog.getByRole("combobox", { name: "Contributor" })).toHaveValue("mine");
   await expect(dialog).toContainText("Should the cocoa flight sit on the bar counter or fireplace table?");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(toast).toHaveCount(0);
