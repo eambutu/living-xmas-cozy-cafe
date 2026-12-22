@@ -1278,6 +1278,11 @@ test.describe("touch chat commands", () => {
     await expect(nametag).toContainText("Typing an idea");
     await page.waitForFunction(() =>
       window.cafeScene?.getObjectByName("local-player")?.getObjectByName("activity:phone")?.visible);
+    await idea.fill("a\u200b");
+    await idea.fill("\u200b");
+    await expect(nametag).not.toContainText("Typing");
+    await idea.fill("A quiet spot by the window");
+    await expect(nametag).toContainText("Typing an idea");
     await dialog.getByRole("button", { name: "Close" }).tap();
     await expect(nametag).not.toContainText("Typing");
     expect(broadcasts).toEqual([]);
