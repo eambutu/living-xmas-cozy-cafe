@@ -41,6 +41,19 @@ test("contributors include requester handles, authors and linked builders withou
   }
 });
 
+test("a real contributor named sample never inherits the fictional roadmap", () => {
+  const pull = { ...contributorFeed.pulls[0], author: "sample" };
+  const feed = { ...sampleFeed, samplePulls: false, pulls: [pull] };
+  const { lanes } = factory(feed);
+  expect(contributors(feed)).toEqual([["github:sample", "@sample"]]);
+  expect(Object.values(filterLanes(lanes, { sampleIssues: true })).flat()).toHaveLength(feed.issues.length + 1);
+  const contributor = "github:sample";
+  expect(Object.values(filterLanes(lanes, { contributor, sampleIssues: true })).flat()).toEqual([pull]);
+  const issue = { ...garden, author: "sample" };
+  const live = factory({ ...contributorFeed, issues: [issue], pulls: [] });
+  expect(filterLanes(live.lanes, { contributor, sampleIssues: false }).Queued).toEqual([issue]);
+});
+
 test("missing GitHub authors do not create a shared ghost contributor", () => {
   const issue = { ...garden, author: "ghost" };
   const feed = { ...contributorFeed, issues: [issue], pulls: [{ ...contributorFeed.pulls[0], author: "ghost" }] };

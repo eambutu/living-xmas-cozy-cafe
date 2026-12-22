@@ -322,7 +322,9 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const availableAreas = areas.filter(name => area === name ||
     stages.some(stage => lanes[stage].some(item => matchesArea(item, name))));
   const hasQuery = searchTokens(query).length > 0;
-  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls, receiptNumber, contributor: person });
+  const filteredLanes = filterLanes(lanes, {
+    query, area, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues,
+  });
   const filteredMissing = area ? [] : missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;

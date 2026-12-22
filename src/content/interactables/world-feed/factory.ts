@@ -236,14 +236,19 @@ export function matchesArea(item: RoadmapItem | Change, area: RoadmapItem["area"
 
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
-  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>; receiptNumber?: number; contributor?: string } = {},
+  options: {
+    query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>;
+    receiptNumber?: number; contributor?: string; sampleIssues?: boolean;
+  } = {},
 ): Record<Stage, (RoadmapItem | Change)[]> {
   const { query = "", area, linkedPulls } = options;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
       (!area || matchesArea(item, area))
-      && (!options.contributor || names(item, linkedPulls).has(options.contributor))
+      && (!options.contributor || (
+        !(options.sampleIssues && "area" in item) && names(item, linkedPulls).has(options.contributor)
+      ))
       && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
     );
   }
