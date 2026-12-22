@@ -220,6 +220,46 @@ test("collect fetches and caches merged PR file lists across runs", async () => 
   assert.deepEqual(second.report.hotspots, report.hotspots);
 });
 
+test("collect prioritizes hotspot PR file lists before exhausting budget on older CI runs", async () => {
+  const closedPulls = Array.from({ length: 10 }, (_, i) => ({
+    number: i + 1,
+    state: "closed",
+    created_at: hoursAgo(i + 2),
+    updated_at: hoursAgo(i + 1),
+    merged_at: hoursAgo(i + 1),
+  }));
+  const ciRuns = Array.from({ length: 20 }, (_, i) => ({
+    id: 500 + i,
+    run_attempt: 1,
+    event: "pull_request",
+    status: "completed",
+    conclusion: "success",
+    created_at: hoursAgo(1),
+    updated_at: hoursAgo(1),
+  }));
+  const api = async (path) => {
+    if (path.startsWith("pulls?state=open")) return [];
+    if (path.startsWith("pulls?state=closed")) return closedPulls;
+    if (/^pulls\/\d+\/files/.test(path)) {
+      const num = Number(path.split("/")[1]);
+      return [{ filename: num <= 4 ? "party/handlers/namespace.ts" : `src/item-${num}.ts` }];
+    }
+    if (path.startsWith("actions/workflows")) return { workflow_runs: ciRuns };
+    if (path.startsWith("actions/artifacts")) return { artifacts: [] };
+    if (/^actions\/runs\/\d+\/jobs/.test(path)) return { jobs: [] };
+    return [];
+  };
+
+  // Budget of 15 would be exhausted by 20 uncached CI runs if runs ran first.
+  const { report } = await collect(api, now, {}, 15);
+  assert.equal(report.hotspots.totalPrs, 10);
+  assert.equal(report.hotspots.missingPrFiles, 0);
+  assert.deepEqual(
+    report.hotspots.flagged.map((h) => h.file),
+    ["party/handlers/namespace.ts"],
+  );
+});
+
 test("collect paginates closed PRs through full hotspot window even when older PRs were updated recently", async () => {
   // Page 1 has 100 closed PRs updated within 48h (older merges commented on recently);
   // Page 2 has newer merges that were updated 30h ago (past 24h cutoff but within 7d window).

@@ -25,14 +25,16 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
       const minBottom = Math.max(8, parseFloat(hudPad?.paddingBottom ?? "") || 0);
       const blocked = controls.flatMap((bar) => Array.from(bar.children, (el) => el.getBoundingClientRect()));
       // Project a head-sized square using the current seat height and zoom.
-      pose.current.getWorldPosition(face);
-      face.y += 1.4;
-      face.applyMatrix4(camera.matrixWorldInverse);
-      const radius = 0.68 * camera.projectionMatrix.elements[5] * view.height / (-2 * face.z);
-      face.applyMatrix4(camera.projectionMatrix);
-      const x = view.left + (1 + face.x) * view.width / 2;
-      const y = view.top + (1 - face.y) * view.height / 2;
-      blocked.push(new DOMRect(x - radius, y - radius, radius * 2, radius * 2));
+      if (pose.current.parent?.visible) {
+        pose.current.getWorldPosition(face);
+        face.y += 1.4;
+        face.applyMatrix4(camera.matrixWorldInverse);
+        const radius = 0.68 * camera.projectionMatrix.elements[5] * view.height / (-2 * face.z);
+        face.applyMatrix4(camera.projectionMatrix);
+        const x = view.left + (1 + face.x) * view.width / 2;
+        const y = view.top + (1 - face.y) * view.height / 2;
+        blocked.push(new DOMRect(x - radius, y - radius, radius * 2, radius * 2));
+      }
 
       for (const name of container.querySelectorAll("[data-avatar-id]")) {
         blocked.push(name.getBoundingClientRect());

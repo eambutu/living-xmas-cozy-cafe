@@ -6,6 +6,7 @@ import React, {
   useContext,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
 } from "react";
 import { ROOM_JOIN_TIMEOUT_MS, type Gait, type Vec3, type WorldGuest } from "../../../../party/protocol";
@@ -34,6 +35,8 @@ export interface OverlayBridge {
 }
 
 export interface MovementContextValue {
+  firstPerson: boolean;
+  toggleFirstPerson: () => void;
   floor: Floor;
   walkInput: React.RefObject<{
     x: number;
@@ -90,6 +93,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
     tutorial: { complete },
   } = usePresence();
   const { pending } = useServingsStore();
+  const [firstPerson, toggleFirstPerson] = useReducer((on: boolean) => !on, false);
 
   const walkInput = useRef<{
     x: number;
@@ -246,6 +250,8 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<MovementContextValue>(
     () => ({
+      firstPerson,
+      toggleFirstPerson,
       floor,
       walkInput,
       autoWalk,
@@ -270,6 +276,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
       registerOverlayBridge,
     }),
     [
+      firstPerson,
       floor,
       departing,
       moveLocalPlayer,

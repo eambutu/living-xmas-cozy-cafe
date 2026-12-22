@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import PartySocket from "partysocket";
+import { growDiscoBall } from "../../../party/disco-ball";
 import {
   EMOTE_EVENT,
   EMOTE_NAMESPACE,
@@ -664,12 +665,23 @@ function RoomTransportSession({
         return;
       }
       // Only show a live request once the room accepts it, in server order.
+      const discoBall = namespace === "basement" && key === "discoBall";
       if (
-        ((namespace === "arcade-disco" && key === "song") ||
+        (discoBall ||
+          (namespace === "arcade-disco" && key === "song") ||
           (namespace === "cafe-cat" && key === "visit")) &&
         socketRef.current?.readyState === WebSocket.OPEN
       ) {
         send({ type: "ns_state_set", namespace, key, value });
+        return;
+      }
+      if (discoBall) {
+        if (value !== "grow") return;
+        const now = serverNow();
+        setRoomState((prev) => ({
+          ...prev,
+          basement: { ...prev.basement, discoBall: growDiscoBall(prev.basement?.discoBall, now) },
+        }));
         return;
       }
       if (namespace === activeRoom.slug && key === "overheadLightsOn") {
@@ -695,7 +707,7 @@ function RoomTransportSession({
       }));
       send({ type: "ns_state_set", namespace, key, value });
     },
-    [activeRoom.slug, send],
+    [activeRoom.slug, send, serverNow],
   );
 
   const emitNamespaceEvent = useCallback(
