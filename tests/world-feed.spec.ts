@@ -418,8 +418,12 @@ for (const mobile of [false, true]) {
       const sheet = page.getByRole("dialog");
       const task = sheet.getByRole("article").filter({ hasText: title });
       async function checkLinked(count: number) {
-        await expect(task.getByRole("link", { name: /^Issue #101/ })).toHaveAttribute("href", issue.url);
-        await expect(task.getByRole("link", { name: /^PR #201/ })).toHaveAttribute("href", pull.url);
+        const issueLink = task.getByRole("link", { name: /^Issue #101/ });
+        const prLink = task.getByRole("link", { name: /^PR #201/ });
+        await expect(issueLink).toHaveAttribute("href", issue.url);
+        await expect(issueLink.getByText("Issue", { exact: true })).toBeVisible();
+        await expect(prLink).toHaveAttribute("href", pull.url);
+        await expect(prLink.getByText("PR", { exact: true })).toBeVisible();
         await expectTaskList(sheet, count);
       }
       await page.goto("/?open=world-feed");
