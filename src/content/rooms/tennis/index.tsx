@@ -198,6 +198,12 @@ export default defineRoom({
     id: "sideline-" + (x < 0 ? "west" : "east") + (i + 1),
     x: x + i, z: -5.42, height: 0.67, rotationY: 0, lookTarget: [0, 1, 0] as [number, number, number],
   }))),
-  portals: [{ id: "return", label: "Tavern", position: [-8.05, 0, 2.5], rotationY: Math.PI / 2, targetRoomSlug: "tavern" }],
+  portals: [{
+    id: "to-town-square",
+    label: "Snowy Town Square",
+    position: [-8.05, 0, 2.5],
+    rotationY: Math.PI / 2,
+    targetRoomSlug: "town-square",
+  }],
   Component: Court,
 });
