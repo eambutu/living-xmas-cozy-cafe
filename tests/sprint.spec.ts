@@ -226,6 +226,16 @@ test("PartyServer syncs sprinting to peers and late joiners and clears it when s
     runner.send({ type: "move", position: [4.25, 0, 0.85], rotationY: 0, seatId: "east-right", walking: true, sprinting: true });
     await expect.poll(() => current()?.seatId).toBe("east-right");
     expect(current()?.sprinting).toBeUndefined();
+
+    // Entering away clears any stale sprinting flag for peers and late joiners.
+    runner.send({ type: "move", position: [0, 0, -1], rotationY: 0, seatId: null, walking: false });
+    runner.send({ type: "move", position: [0, 0, -0.5], rotationY: 0, walking: true, sprinting: true });
+    await expect.poll(() => current()?.sprinting).toBe(true);
+    runner.send({ type: "away", away: true });
+    await expect.poll(() => current()?.away).toBe(true);
+    expect(current()?.sprinting).toBeUndefined();
+    const afterAway = await connect();
+    expect(afterAway.welcome.players[runner.id]?.sprinting).toBeUndefined();
   } finally {
     for (const socket of sockets) socket.close();
     await worker.stop();
