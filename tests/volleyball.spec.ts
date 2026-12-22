@@ -613,18 +613,37 @@ test.describe("phone", () => {
     });
     try {
       const court = await visit(page, worker.port, false, -3.8);
-      await expect(court).toHaveCount(0);
+      const controls = court.getByRole("group", { name: "Volleyball controls" });
+      const details = court.getByRole("group", { name: "Match details" });
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(controls.locator("button:disabled")).toHaveCount(6);
+      const tips = court.getByRole("button", { name: "Volleyball tips" });
+      await tips.tap();
+      await expect(tips).toHaveAttribute("aria-pressed", "false");
       await page.screenshot({ path: "smoke-screenshots/volleyball-offcourt.png" });
       await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
-      await expect(court).toContainText("Step inside the court lines");
+      await expect(details).toContainText("Step inside the court lines");
       await expect(court.getByRole("button", { name: "Join West" })).toHaveCount(0);
       await court.getByRole("button", { name: "Close" }).tap();
-      await expect(court).toHaveCount(0);
+      await expect(details).toHaveCount(0);
+      await expect(controls).toBeVisible();
       await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
-      await expect(court).toContainText("Step inside the court lines");
+      await expect(details).toContainText("Step inside the court lines");
       await page.keyboard.down("ArrowDown");
       await expect(court.getByRole("button", { name: "Join West" })).toBeVisible();
       await page.keyboard.up("ArrowDown");
+      await expect(controls.getByRole("button", { name: "Jump" })).toBeEnabled();
+      await court.getByRole("button", { name: "Close" }).tap();
+
+      const cdp = await page.context().newCDPSession(page);
+      const stick = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
+      const x = stick.x + stick.width / 2, y = stick.y + stick.height / 2;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 36 }] });
+      await expect(controls.locator("button:disabled")).toHaveCount(6);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(tips).toHaveAttribute("aria-pressed", "false");
     } finally {
       await worker.stop();
     }

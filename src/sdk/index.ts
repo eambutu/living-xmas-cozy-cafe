@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from "react";
 import { useWorldContext } from "@/core/WorldContext";
 import { useMovement } from "@/core/features/movement/MovementProvider";
-import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "./beachCourt";
+import { BEACH_HOP_MS, beachHopHeight, onBeachCourt, onBeachSand } from "./beachCourt";
 import type { CourtSound } from "@/core/soundEffects";
 import type {
   InteractableDefinition,
@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, beachMoveStart } from "./beachCourt";
+export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BOARDWALK_STEP, beachMoveStart } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
@@ -150,10 +150,12 @@ export function useBeachCourt() {
   const { roomSlug, localPlayer, selfPlayer, activeInteractableSlug, activePortalPrompt,
     selectedGuestId, serverNow, emitNamespaceEvent } = useWorldContext();
   const jumpedAt = useRef(-Infinity);
-  const enabled = roomSlug === "beach" && !!selfPlayer.name && !activeInteractableSlug &&
-    !activePortalPrompt && !selectedGuestId && onBeachCourt(selfPlayer);
+  const showControls = roomSlug === "beach" && !!selfPlayer.name && !activeInteractableSlug &&
+    !activePortalPrompt && !selectedGuestId && onBeachSand(selfPlayer);
+  const enabled = showControls && onBeachCourt(selfPlayer);
   const position = () => enabled && onBeachCourt(localPlayer.current) ? localPlayer.current.position : null;
   return {
+    showControls,
     enabled,
     firstPerson,
     position,

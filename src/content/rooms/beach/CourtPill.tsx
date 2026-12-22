@@ -223,7 +223,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
   return (
     <>
       <Scoreboard match={match} rally={rally} label={matchLabel} onInteract={toggleMatch} />
-      {(standing || team || panel) && hud}
+      {(onAction || standing || team || panel) && hud}
     </>
   );
 }
