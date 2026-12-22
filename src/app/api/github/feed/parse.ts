@@ -104,8 +104,8 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-// Extra screening for replies shown verbatim, not an intake rule for guest ideas.
-function promotionalReply(text: string) {
+// Extra screening for public decisions, not an intake rule for guest ideas.
+function promotionalDecisionText(text: string) {
   const words = fold(text).replace(/[^\p{L}\p{N}]+/gu, " ");
   return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
 }
@@ -129,7 +129,7 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
     if (!full) continue;
-    if (unsafePublicText(full) || promotionalReply(full)) {
+    if (unsafePublicText(full) || promotionalDecisionText(full)) {
       // Don't revive a stale question when the dashboard requires the latest reply.
       if (mode === "latest") return;
       continue;
@@ -522,6 +522,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (declined || triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (!declined && (item.state !== "open" || (!triage && !labels.includes("intake")))) return [];
+    if (declined && promotionalDecisionText(item.title)) return [];
     if (triage || declined ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
     return [{ ...item, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
