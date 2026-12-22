@@ -127,7 +127,8 @@ function* trustedComments(comments: unknown) {
 
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
   for (const { author, full } of trustedComments(comments)) {
-    if (full.includes("?")) continue;
+    // A closing decision can also ask the guest a follow-up question.
+    if (full.includes("?") && !/\b(?:clos(?:ing|ed)|duplicate|declin(?:ing|ed)|not planned|out of scope|already (?:covered|tracked|built)|won['’]t|can['’]t)\b/i.test(full)) continue;
     return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
   }
 }
