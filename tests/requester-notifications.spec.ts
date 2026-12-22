@@ -277,6 +277,66 @@ test("status transition detection and deduplication fire once per transition and
   expect(pendingToastNotifications(refreshed, {}, { "202:needs_attention": "0" })).toHaveLength(1);
 });
 
+test("decline updates are private to bookmarks, distinct from Shipped, and surface a delayed reason once", () => {
+  const [issue] = parseIssue({ ...baseIssue, state: "closed", state_reason: "not_planned" });
+  const feed = { ...sampleFeed, sampleIssues: false, issues: [issue] };
+  expect(detectFactoryNotifications(feed, [102])).toEqual([]);
+  expect(detectFactoryNotifications({ ...feed, sampleIssues: true }, [101])).toEqual([]);
+  const first = detectFactoryNotifications(feed, [101, 101]);
+  expect(first).toMatchObject([{ kind: "declined", transitionKey: "101:declined" }]);
+  expect(pendingToastNotifications(first, { "101:closed": issue.updatedAt }, { "101:completed": "1" })).toEqual(first);
+  const dismissed = { "101:declined": first[0].version };
+  expect(pendingToastNotifications(first, {}, dismissed)).toEqual([]);
+  issue.triageNote = { author: "eambutu", snippet: "Duplicate of #98.", url: issue.url };
+  const explained = detectFactoryNotifications(feed, [101]);
+  expect(pendingToastNotifications(explained, dismissed, dismissed)).toHaveLength(1);
+  const viewed = { "101:declined": explained[0].version };
+  issue.updatedAt = "2026-12-22T12:00:00.000Z";
+  expect(pendingToastNotifications(detectFactoryNotifications(feed, [101]), viewed, {})).toEqual([]);
+  expect(pendingToastNotifications(explained, {}, viewed)).toEqual([]);
+});
+
+test("decline toast and menu explain older ideas, persist dismissal and open My Tasks", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.addInitScript(key => localStorage.setItem(key, "[101,102]"), BOOKMARKS_KEY);
+  const [older] = parseIssue({ ...baseIssue, state: "closed", labels: ["intake", "duplicate"] });
+  older.triageNote = { author: "eambutu", snippet: "Duplicate of #98. We’re already building this.", url: older.url };
+  const [recent] = parseIssue({ ...baseIssue, state: "closed", number: 102, state_reason: "not_planned" });
+  await page.route("**/api/github/feed*", route => {
+    const ids = new URL(route.request().url()).searchParams.get("ids");
+    return route.fulfill({ json: ids
+      ? { issues: ids === "101" ? [older] : [] }
+      : { sampleIssues: false, samplePulls: false, issues: [recent], pulls: [] },
+    });
+  });
+  await page.goto("/?style=1");
+  const toast = page.getByTestId("factory-toast");
+  await expect(toast).toContainText("Your idea #102 was declined", { timeout: 20_000 });
+  await expect(toast).toContainText("No closing note available");
+  await toast.getByRole("button", { name: "Open My Tasks" }).click();
+  const dialog = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(dialog.getByRole("button", { name: "2 Declined" })).toBeVisible();
+  await expect(dialog).toContainText(older.triageNote.snippet);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(toast).toHaveAttribute("data-notification-kind", "declined");
+  await expect(toast).toContainText("Your idea #101 was declined");
+  await expect(toast).toContainText(older.triageNote.snippet);
+  await expect(toast).toContainText("@eambutu");
+  await expect(toast.getByRole("link")).toHaveAttribute("href", older.url);
+  await page.screenshot({ path: "smoke-screenshots/decline-notification.png" });
+  await toast.getByRole("button", { name: "Dismiss factory notification" }).click();
+  await expect(toast).toHaveCount(0);
+  await page.reload();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await expect(menu).toHaveAccessibleDescription(/1 Factory update$/, { timeout: 20_000 });
+  await expect(toast).toHaveCount(0);
+  await menu.click();
+  const updates = page.getByRole("region", { name: "Factory updates" });
+  await expect(updates.getByRole("link", { name: /Declined.*#101/ })).toContainText(older.triageNote.snippet);
+  await expect(updates.getByRole("link")).toHaveCount(1);
+});
+
 test("HUD parchment toast renders for needs_attention and completed ideas and persists dismissal", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});

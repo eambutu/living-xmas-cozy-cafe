@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getSubmittedIssues, useGithubHandle, useSubmittedIssues } from "./submitIdea";
+import { useBookmarkedIssues } from "./useBookmarkedIssues";
 import { useWorldFeed } from "./useWorldFeed";
 import type { Change, RegressionAlert, RoadmapItem, WorldFeed } from "./worldFeed";
 
@@ -10,13 +11,13 @@ export const FACTORY_TOAST_SEEN_KEY = "cozy-cafe:factory-toast-seen:v1";
 export const NEEDS_ATTENTION_LABEL = /^(question|status:needs-input|status:needs-info|status:blocked)$/i;
 
 export type SeenMap = Record<string, string>;
-export type FactoryNotificationKind = "completed" | "needs_attention" | "pr_regression";
+export type FactoryNotificationKind = "completed" | "declined" | "needs_attention" | "pr_regression";
 
 export interface IssueFactoryNotification {
   issue: RoadmapItem;
   pull?: undefined;
   regressionAlert?: undefined;
-  kind: "completed" | "needs_attention";
+  kind: Exclude<FactoryNotificationKind, "pr_regression">;
   version: string;
   transitionKey: string;
   mergedPull?: Change;
@@ -62,16 +63,24 @@ export function cleanIdeaTitle(title: string): string {
 }
 
 export function issueSeenKey(issue: RoadmapItem): string {
-  return `${issue.number}:${issue.state}`;
+  return `${issue.number}:${issue.status === "Declined" ? "declined" : issue.state}`;
 }
 
 export function issueSeenVersion(issue: RoadmapItem): string {
+  // A delayed explanation is new information; unrelated edits are not.
+  if (issue.status === "Declined") return issue.triageNote ? "2" : "1";
   return maxIso(issue.updatedAt, issue.attentionQuestion?.updatedAt);
 }
 
 export function isIssueViewed(seen: SeenMap, issue: RoadmapItem): boolean {
   const recorded = seen[issueSeenKey(issue)];
   return recorded !== undefined && recorded >= issueSeenVersion(issue);
+}
+
+function issueTransition(issue: RoadmapItem) {
+  if (issue.status === "Declined") return { transitionKey: issueSeenKey(issue), version: issueSeenVersion(issue) };
+  if (issue.state === "closed") return { transitionKey: `${issue.number}:completed`, version: "1" };
+  return { transitionKey: `${issue.number}:needs_attention`, version: issue.attentionQuestion?.updatedAt ?? "0" };
 }
 
 export function notificationSeenKey(notification: FactoryNotification): string {
@@ -96,7 +105,7 @@ export function isNotificationDismissed(toastSeen: SeenMap, notification: Factor
   return recorded !== undefined && recorded >= notification.version;
 }
 
-// Shipped ideas, explicit requests for guest input, and PR regression alerts
+// Closed ideas, explicit requests for guest input, and PR regression alerts
 // affecting a contributor's recent work trigger notifications — never a blocked
 // build, failed CI check, or sample roadmap entry.
 export function detectFactoryNotifications(
@@ -136,7 +145,7 @@ export function detectFactoryNotifications(
   }
 
   const needsAttention: IssueFactoryNotification[] = [];
-  const completed: IssueFactoryNotification[] = [];
+  const closed: IssueFactoryNotification[] = [];
   if (!feed.sampleIssues && saved.length > 0) {
     const mergedPullByIssue = new Map<number, Change>();
     if (!feed.samplePulls) {
@@ -154,13 +163,13 @@ export function detectFactoryNotifications(
 
     for (const issue of feed.issues) {
       if (!mine.has(issue.number)) continue;
-      const mergedPull = mergedPullByIssue.get(issue.number);
-      if (issue.state === "closed" && issue.status === "Shipped") {
-        completed.push({
+      if (issue.state === "closed" && (issue.status === "Shipped" || issue.status === "Declined")) {
+        const kind = issue.status === "Declined" ? "declined" : "completed";
+        const mergedPull = kind === "completed" ? mergedPullByIssue.get(issue.number) : undefined;
+        closed.push({
           issue,
-          kind: "completed",
-          version: "1",
-          transitionKey: `${issue.number}:completed`,
+          kind,
+          ...issueTransition(issue),
           ...(mergedPull ? { mergedPull } : {}),
         });
       } else if (
@@ -170,14 +179,13 @@ export function detectFactoryNotifications(
         needsAttention.push({
           issue,
           kind: "needs_attention",
-          version: issue.attentionQuestion?.updatedAt ?? "0",
-          transitionKey: `${issue.number}:needs_attention`,
+          ...issueTransition(issue),
         });
       }
     }
   }
 
-  return [...prRegressions, ...needsAttention, ...completed];
+  return [...prRegressions, ...needsAttention, ...closed];
 }
 
 export function pendingToastNotifications(
@@ -224,9 +232,14 @@ export function useFactoryNotifications() {
   const saved = useSubmittedIssues();
   const viewerHandle = useGithubHandle();
   const feed = useWorldFeed(saved.length > 0 || Boolean(viewerHandle));
+  const { resolved } = useBookmarkedIssues(feed, saved);
   const notifications = useMemo(
-    () => detectFactoryNotifications(feed, saved, viewerHandle),
-    [feed, saved, viewerHandle],
+    () => {
+      // Older declines can fall outside the feed window. Never toast cached Shipped snapshots.
+      const older = resolved.filter(issue => issue.status === "Declined");
+      return detectFactoryNotifications({ ...feed, issues: [...feed.issues, ...older] }, saved, viewerHandle);
+    },
+    [feed, resolved, saved, viewerHandle],
   );
   const updates = useMemo(
     () => notifications.filter((item): item is IssueFactoryNotification => item.kind !== "pr_regression").map(item => item.issue),
@@ -257,16 +270,14 @@ export function useFactoryNotifications() {
     const version = issueSeenVersion(issue);
     await persistEntry(FACTORY_SEEN_KEY, key, version, seenListeners);
     setSeen(current => (isIssueViewed(current, issue) ? current : { ...current, [key]: version }));
-    const match = notifications.find(item => item.kind !== "pr_regression" && item.issue.number === issue.number);
-    const toastKey = match?.transitionKey ?? (issue.state === "closed" ? `${issue.number}:completed` : `${issue.number}:needs_attention`);
-    const toastVersion = match?.version ?? (issue.state === "closed" ? "1" : issue.attentionQuestion?.updatedAt ?? "0");
+    const { transitionKey: toastKey, version: toastVersion } = issueTransition(issue);
     await persistEntry(FACTORY_TOAST_SEEN_KEY, toastKey, toastVersion, toastListeners);
     setToastSeen(current => (
       current[toastKey] !== undefined && current[toastKey] >= toastVersion
         ? current
         : { ...current, [toastKey]: toastVersion }
     ));
-  }, [notifications]);
+  }, []);
 
   const markNotificationSeen = useCallback(async (notification: FactoryNotification) => {
     if (notification.kind !== "pr_regression") {
