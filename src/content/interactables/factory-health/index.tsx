@@ -18,11 +18,12 @@ function HealthMonitor() {
     c.fillStyle = "#ecfaff";
     c.font = "36px sans-serif";
     c.fillText(h.reason, 32, 264, 536);
-    [["Merges / hr", h.rate], ["CI pass", h.ci], ["Queue", h.queue]].forEach(([label, value], i) => {
+    const rateLabel = h.reportAge && !h.reportBuckets ? "Merges / hr · " + h.reportAge : "Merges / hr";
+    [[rateLabel, h.rate], ["CI pass", h.ci], ["Queue", h.queue]].forEach(([label, value], i) => {
       const y = 348 + i * 76;
       c.fillStyle = "#9dddf7";
       c.font = "bold 45px sans-serif";
-      c.fillText(label, 32, y);
+      c.fillText(label, 32, y, 290);
       c.textAlign = "right";
       c.fillStyle = "#ecfaff";
       c.font = "bold 58px monospace";
@@ -32,7 +33,7 @@ function HealthMonitor() {
     c.font = "bold 34px sans-serif";
     c.fillStyle = "#9dddf7";
     c.fillText(h.hasMergeData ? (h.hasMergeTimes ? "Merges" : "Merge updates") + " · 2h" : "No merge history", 32, 580);
-    if (h.reportAge) {
+    if (h.reportBuckets && h.reportAge) {
       c.textAlign = "right";
       c.fillText(h.reportAge, 568, 580);
     }
