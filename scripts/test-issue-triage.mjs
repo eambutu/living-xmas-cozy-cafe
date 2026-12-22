@@ -233,6 +233,13 @@ run("classifyIssueIntake classifies GitHub issues into block, review, and allow 
     }).verdict,
     "allow",
   );
+  assert.deepEqual(
+    inferIssueLabels({
+      title: "[Bug]: Staging preview fails to load",
+      body: "### Steps to reproduce\n\n1. Visit https://staging-preview.example.com to reproduce.",
+    }),
+    ["roadmap", "status:triage", "area:cozy-gameplay", "bug"],
+  );
 
   // Everyday English phrases like "curl up" must not trigger command-injection triage holds.
   assert.equal(
