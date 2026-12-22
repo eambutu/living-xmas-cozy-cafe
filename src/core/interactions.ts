@@ -28,7 +28,7 @@ export type Target = {
   | { kind: "object"; item: InteractableDefinition; inactive?: boolean }
   | { kind: "station"; item: InteractableDefinition; station: Station; spot: Vec3; viewAngle?: number }
   | ServingTarget
-  | ({ kind: "prop" } & RoomProp)
+  | ({ kind: "prop"; secondary?: boolean } & RoomProp)
   | { kind: "firewood" }
   | CandleTarget
 );

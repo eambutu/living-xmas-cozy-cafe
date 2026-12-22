@@ -239,7 +239,7 @@ function PropMenu({ target, actions, quiet, interact }: {
             tabIndex={quiet ? -1 : undefined}
             onClick={(event) => {
               event.stopPropagation();
-              interact({ ...target, onInteract });
+              interact(shortcut === "E" ? target : { ...target, secondary: true, onInteract });
             }}
             className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 px-3 text-sm font-semibold hover:bg-[#ffedc3] focus-visible:bg-[#ffedc3] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#912f27] active:bg-[#f4dfb6] pointer-coarse:min-h-11"
           >

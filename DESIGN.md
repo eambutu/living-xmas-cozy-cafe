@@ -187,7 +187,7 @@ World labels follow a strict visual hierarchy so real guests always stand out ov
 
 ### Multiple actions on a prop
 
-Pass `actions` instead of `onInteract` to show a compact menu above the nearest prop. The first row keeps E, hover Q and direct model clicks/taps. Give each extra row a distinct shortcut (K or 1–9). All rows are tappable; extra actions are available only while this prop owns E. Return `false` for a rejected action, such as one on cooldown.
+Pass `actions` instead of `onInteract` to show a compact menu above the nearest prop. The first row keeps E, hover Q and direct model clicks/taps. Give each extra row a distinct shortcut (K or 1–9). All rows are tappable; extra actions are available only while the menu is visible and don't interrupt walking or following another guest. Return `false` for a rejected action, such as one on cooldown.
 
 ```tsx
 <RoomPropTarget id="reading-bell" label="Reading bell" position={[-2, 0, -2]}
