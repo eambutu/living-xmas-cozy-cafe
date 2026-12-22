@@ -961,7 +961,8 @@ export function useProximityVoice({
     for (const [id, peer] of Object.entries(players)) {
       if (id === selfId || !peer.voiceEnabled) continue;
       optedInIds.add(id);
-      const shouldOffer = selfId < id || retryOfferPeersRef.current.has(id);
+      const hasFailedBefore = (peerRetryCountRef.current.get(id) ?? 0) > 0;
+      const shouldOffer = (!hasFailedBefore && selfId < id) || retryOfferPeersRef.current.has(id);
       if (!peersRef.current.has(id) && shouldOffer) {
         retryOfferPeersRef.current.delete(id);
         const entry = getOrCreatePeer(id);
