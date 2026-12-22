@@ -2,20 +2,29 @@ import type { Change, RoadmapItem, Vec3 } from "@sdk";
 import { factory, pullLabel, type Feed, type Stage } from "../world-feed/factory";
 
 export const stops = [
-  { id: "intake", name: "Intake", prop: "Mail dock", note: "The mailbot packs each new idea into a numbered box." },
-  { id: "triage", name: "Triage", prop: "Sorting dock", note: "The sorter weighs proposals and checks prerequisites." },
-  { id: "ready", name: "Ready", prop: "Queue dock", note: "The dispatcher tags ideas ready for a builder." },
-  { id: "building", name: "Building", prop: "Assembly dock", note: "The builder presses work in progress, including draft PRs." },
-  { id: "review", name: "PR / Review", prop: "Inspection dock", note: "The inspector checks open PRs for fixes before shipping." },
-  { id: "merged", name: "Merged", prop: "Shipping dock", note: "The packer ties bows on merged PRs and completed ideas." },
-  { id: "declined", name: "Declined", prop: "Return dock", note: "The return bot marks ideas set aside or flagged as duplicates." },
+  { id: "intake", name: "Intake", prop: "Projection pad", note: "The mailbot sketches each new idea in light." },
+  { id: "triage", name: "Triage", prop: "Survey rig", note: "The sorter measures the frame and checks prerequisites." },
+  { id: "ready", name: "Ready", prop: "Blueprint table", note: "The dispatcher stamps plans ready for a builder." },
+  { id: "building", name: "Building", prop: "Assembly press", note: "The builder fits walls and roof panels to work in progress, including draft PRs." },
+  { id: "review", name: "PR / Review", prop: "Inspection rig", note: "The inspector checks open PRs for fixes before shipping." },
+  { id: "merged", name: "Merged", prop: "Finishing shop", note: "The packer lights the finished tavern for merged PRs and completed ideas." },
+  { id: "declined", name: "Declined", prop: "Return bay", note: "The return bot files plans set aside or flagged as duplicates." },
 ] as const;
 
 export type Stop = typeof stops[number]["id"];
-export const origin: Vec3 = [15.48, 0, -2.84];
-export const spacing = 2.16;
-export const span = spacing * stops.length;
-export const stationX = (index: number) => (index - (stops.length - 1) / 2) * spacing;
+export const origin: Vec3 = [15.48, 0, -3.72];
+
+// The two end bays face into the visitor aisle. All coordinates are local to the factory.
+export const bays: Record<Stop, { x: number; z: number; yaw: number; scale: number }> = {
+  intake:   { x: -6.08, z: 7.13, yaw: 0.56, scale: 0.8 },
+  triage:   { x: -6.1, z: 0.86, yaw: 0.28, scale: 1 },
+  ready:    { x: -3.12, z: 0.14, yaw: 0.09, scale: 1 },
+  building: { x: 0, z: 0, yaw: 0, scale: 1 },
+  review:   { x: 3.12, z: 0.14, yaw: -0.09, scale: 1 },
+  merged:   { x: 6.1, z: 0.86, yaw: -0.28, scale: 1 },
+  declined: { x: 6.08, z: 7.13, yaw: -0.56, scale: 0.8 },
+};
+export const padSize = 2.56;
 
 export type Ticket = { key: string; item: Change; kind: "Idea" | "PR"; detail: string };
 type Line = Record<Stop, Ticket[]>;

@@ -23,9 +23,10 @@ type BubbleProps = {
   message: SpatialChatEntry;
   selfId: string;
   reactToChat: ChatContextValue["reactToChat"];
+  onBlock?: () => void;
 };
 
-export function ChatBubble({ message, selfId, reactToChat }: BubbleProps) {
+export function ChatBubble({ message, selfId, reactToChat, onBlock }: BubbleProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -34,6 +35,7 @@ export function ChatBubble({ message, selfId, reactToChat }: BubbleProps) {
   const { reactions } = message;
   const mine = reactions && Object.hasOwn(reactions, selfId) ? reactions[selfId] : null;
   const full = !mine && !!reactions && Object.keys(reactions).length >= MAX_CHAT_REACTIONS;
+  const disabled = full && !onBlock;
 
   useLayoutEffect(() => {
     const picker = panel.current;
@@ -86,7 +88,7 @@ export function ChatBubble({ message, selfId, reactToChat }: BubbleProps) {
       className="pointer-events-auto absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 text-center text-sm whitespace-normal text-[#472b22] select-none"
       onPointerEnter={(event) => {
         window.clearTimeout(leaveTimer.current);
-        if (event.pointerType === "mouse" && !full) setOpen(true);
+        if (event.pointerType === "mouse" && !disabled) setOpen(true);
       }}
       onPointerLeave={(event) => {
         if (open && event.pointerType === "mouse" && !panel.current?.contains(document.activeElement)) {
@@ -98,17 +100,21 @@ export function ChatBubble({ message, selfId, reactToChat }: BubbleProps) {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+      }}
     >
-      <button ref={trigger} type="button" data-chat-bubble aria-label={`React to ${message.senderName}'s message`}
+      <button ref={trigger} type="button" data-chat-bubble
+        aria-label={`React to ${message.senderName}'s message${onBlock ? " or block sender" : ""}`}
         aria-describedby={panelId + "-message"}
-        disabled={full} aria-expanded={open} aria-controls={open ? panelId : undefined}
+        disabled={disabled} aria-expanded={open} aria-controls={open ? panelId : undefined}
         className="block min-h-11 min-w-11 cursor-pointer rounded-2xl bg-[#fff7df] px-3 py-2 shadow-lg wrap-anywhere hover:bg-[#ffedc5] focus-visible:outline-2 disabled:cursor-default"
         style={{ opacity: Math.max(0.25, message.clarity) }}
         onClick={() => setOpen(true)}>
         <span id={panelId + "-message"}><ChatText message={message} stickerSize={64} /></span>
       </button>
       {open && (
-        <div ref={panel} id={panelId} role="group" aria-label="Choose a reaction"
+        <div ref={panel} id={panelId} role="group" aria-label={onBlock ? "Choose a reaction or block sender" : "Choose a reaction"}
           className="absolute bottom-full left-1/2 flex w-max -translate-x-1/2 rounded-2xl bg-[#fff6e4] p-1 shadow-lg">
           {chatEmojis.map((emoji) => (
             <button key={emoji} type="button" disabled={full}
@@ -122,6 +128,13 @@ export function ChatBubble({ message, selfId, reactToChat }: BubbleProps) {
               {emoji}
             </button>
           ))}
+          {onBlock && (
+            <button type="button" aria-label={`Block ${message.senderName}`}
+              className="ml-1 h-11 cursor-pointer rounded-xl border border-[#bd392d]/30 px-3 text-xs font-semibold text-[#9a2b22] hover:bg-[#fbe8e5] focus-visible:outline-offset-[-2px]"
+              onClick={onBlock}>
+              Block
+            </button>
+          )}
         </div>
       )}
     </div>

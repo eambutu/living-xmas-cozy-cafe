@@ -80,7 +80,7 @@ export function LocalPlayerController() {
     };
   }, [camera, firstPerson]);
 
-  const { pan: look, zoom: manualZoom, resetLook, turnHead } = useLookAround(paused, canZoom, firstPerson, {
+  const { pan: look, zoom: manualZoom, resetLook, turnHead, stepKeyboardLook } = useLookAround(paused, canZoom, firstPerson, {
     seatId: seat?.id,
     floorSpot,
     onHint,
@@ -104,6 +104,7 @@ export function LocalPlayerController() {
     pauseGuestTravel,
     seated: !!selfPlayer.seatId,
     touchSprint,
+    firstPerson,
     localPlayer,
     walkInput,
     autoWalk,
@@ -152,20 +153,21 @@ export function LocalPlayerController() {
       resetLook();
       heading.current = player.rotationY;
     }
+    // Routes already consume short, collision-checked segments. Bound catch-up
+    // after a stall without slowing ordinary low-frame-rate walks.
+    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, MAX_FRAME);
+    skipMovement.current = false;
     // The avatar faces +Z, the camera faces -Z. Keep the view independent
     // of travel direction so strafing or backing up never spins the camera.
     if (firstPerson && !paused && pendingHeadTurns.current) turnHead(pendingHeadTurns.current);
     pendingHeadTurns.current = 0;
+    if (firstPerson && !paused) stepKeyboardLook(dt);
     const yawFromEyes = heading.current + Math.PI - look.x * Math.PI;
     const walkYaw = firstPerson ? yawFromEyes : undefined;
     const input = readInput(walkYaw);
     const { x: dx, z: dz } = input;
 
     const steering = dx !== 0 || dz !== 0;
-    // Routes already consume short, collision-checked segments. Bound catch-up
-    // after a stall without slowing ordinary low-frame-rate walks.
-    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, MAX_FRAME);
-    skipMovement.current = false;
     if (!dt) pendingStride.current = 0;
     let nextPosition = player.position;
     if (steering || pauseGuestTravel || (paused && autoWalk.current && !("playerId" in autoWalk.current))) {

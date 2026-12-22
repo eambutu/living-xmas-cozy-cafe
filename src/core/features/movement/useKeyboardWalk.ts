@@ -8,15 +8,19 @@ import { MAX_STEP, type Floor } from "../../floor";
 import { advanceStride } from "../../stride";
 import type { AutoWalk, MovementContextValue } from "./MovementProvider";
 
+export const ARROW_KEYS = new Set([
+  "arrowup",
+  "arrowdown",
+  "arrowleft",
+  "arrowright",
+]);
+
 export const DIRECTION_KEYS = new Set([
   "w",
   "a",
   "s",
   "d",
-  "arrowup",
-  "arrowdown",
-  "arrowleft",
-  "arrowright",
+  ...ARROW_KEYS,
 ]);
 
 export interface WalkDirection {
@@ -54,6 +58,7 @@ interface UseKeyboardWalkOptions {
   pauseGuestTravel: boolean;
   seated: boolean;
   touchSprint?: boolean;
+  firstPerson?: boolean;
   localPlayer: RefObject<PlayerState>;
   walkInput: MovementContextValue["walkInput"];
   autoWalk: RefObject<AutoWalk | null>;
@@ -69,6 +74,7 @@ export function useKeyboardWalk({
   pauseGuestTravel,
   seated,
   touchSprint = false,
+  firstPerson = false,
   localPlayer,
   walkInput,
   autoWalk,
@@ -89,10 +95,21 @@ export function useKeyboardWalk({
   pausedRef.current = paused;
   const touchSprintRef = useRef(touchSprint);
   touchSprintRef.current = touchSprint;
+  const firstPersonRef = useRef(firstPerson);
+  firstPersonRef.current = firstPerson;
   const cancelFollowRef = useRef(onCancelFollow);
   cancelFollowRef.current = onCancelFollow;
   const stopSprintRef = useRef(onStopSprint);
   stopSprintRef.current = onStopSprint;
+
+  useEffect(() => {
+    if (!firstPerson) return;
+    let cleared = false;
+    for (const key of ARROW_KEYS) {
+      if (keys.delete(key)) cleared = true;
+    }
+    if (cleared) pendingStride.current = 0;
+  }, [firstPerson, keys]);
 
   useEffect(() => {
     if (!paused && !seated) return;
@@ -146,6 +163,7 @@ export function useKeyboardWalk({
       }
       const key = e.key.toLowerCase();
       if (!DIRECTION_KEYS.has(key)) return;
+      if (firstPersonRef.current && ARROW_KEYS.has(key)) return;
       if (e.shiftKey) shiftCodes.add("Shift");
       else if (shiftCodes.size) shiftCodes.clear();
       e.preventDefault();

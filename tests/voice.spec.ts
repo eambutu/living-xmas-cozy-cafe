@@ -11,8 +11,11 @@ import {
   VOICE_SETTINGS_STORAGE_KEY,
   clampVoiceVolume,
   computeVoiceGain,
+  isVoiceTargetMuted,
+  resolveVoiceMuteKey,
   sanitizeVoiceSettings,
   toggleMutedVoiceId,
+  upgradeLegacyMutedVoiceIds,
 } from "../src/core/features/voice/proximityVoice";
 import { openRooms } from "./world";
 import {
@@ -79,6 +82,35 @@ test("voice mute list toggle and signal sanitizer enforce safety bounds", () => 
   const muted = toggleMutedVoiceId([], "peer-a");
   expect(muted).toEqual(["peer-a"]);
   expect(toggleMutedVoiceId(muted, "peer-a")).toEqual([]);
+
+  // Canonical key prefers durable visitorId, falling back to playerId then id.
+  expect(resolveVoiceMuteKey({ visitorId: "vis-jun", playerId: "peer-1", id: "world-1" })).toBe("vis-jun");
+  expect(resolveVoiceMuteKey({ visitorId: "  ", playerId: "peer-1", id: "world-1" })).toBe("peer-1");
+  expect(resolveVoiceMuteKey({ id: "world-1" })).toBe("world-1");
+  expect(resolveVoiceMuteKey(" peer-raw ")).toBe("peer-raw");
+  expect(resolveVoiceMuteKey(null)).toBeNull();
+  expect(resolveVoiceMuteKey({ visitorId: "", playerId: "x".repeat(129) })).toBeNull();
+
+  // Muting a guest with visitorId stores visitorId and keeps matching across new connection ids.
+  const mutedByVisitor = toggleMutedVoiceId([], { visitorId: "vis-jun", playerId: "peer-1", id: "world-1" });
+  expect(mutedByVisitor).toEqual(["vis-jun"]);
+  expect(isVoiceTargetMuted(new Set(mutedByVisitor), { visitorId: "vis-jun", playerId: "peer-2", id: "world-2" })).toBe(true);
+  expect(isVoiceTargetMuted(new Set(mutedByVisitor), { visitorId: "vis-kai", playerId: "peer-3", id: "world-3" })).toBe(false);
+
+  // Legacy connection-id entries already in storage are honoured and cleared together with visitorId on unmute.
+  const legacyOnly = ["peer-old", "vis-other"];
+  expect(isVoiceTargetMuted(new Set(legacyOnly), { visitorId: "vis-jun", playerId: "peer-old", id: "world-1" })).toBe(true);
+  expect(toggleMutedVoiceId(legacyOnly, { visitorId: "vis-jun", playerId: "peer-old", id: "world-1" })).toEqual(["vis-other"]);
+
+  const bothForms = ["vis-jun", "peer-old", "world-old", "vis-other"];
+  expect(toggleMutedVoiceId(bothForms, { visitorId: "vis-jun", playerId: "peer-old", id: "world-old" })).toEqual(["vis-other"]);
+
+  // Legacy connection-id mutes upgrade to durable visitorId once both are known.
+  expect(upgradeLegacyMutedVoiceIds(["peer-old", "vis-other"], [{ visitorId: "vis-jun", id: "peer-old" }]))
+    .toEqual(["vis-jun", "vis-other"]);
+  expect(upgradeLegacyMutedVoiceIds(["vis-jun", "peer-old"], [{ visitorId: "vis-jun", id: "peer-old" }]))
+    .toEqual(["vis-jun"]);
+  expect(upgradeLegacyMutedVoiceIds(["peer-old"], [{ id: "peer-old" }])).toEqual(["peer-old"]);
 
   expect(sanitizeVoiceSignal({ type: "offer", sdp: "v=0\r\n" })).toEqual({ type: "offer", sdp: "v=0\r\n" });
   expect(sanitizeVoiceSignal({ type: "offer", sdp: "x".repeat(20_000) })).toBeNull();
@@ -706,4 +738,258 @@ test("push-to-talk buffers early ICE candidates, activates mic track on V/hold, 
     const cur = await page.evaluate(() => (window as unknown as { __voiceTestDebug: () => { mainTrackEnabled: boolean } }).__voiceTestDebug());
     return cur.mainTrackEnabled;
   }).toBe(false);
+});
+
+test("per-person voice mute persists when the muted guest reconnects with a new connection id", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    const peerGains: { value: number }[] = [];
+
+    const makeFakeTrack = () => ({
+      kind: "audio",
+      enabled: false,
+      stop() {},
+      clone() {
+        return makeFakeTrack();
+      },
+    });
+    const fakeLocalStream = {
+      getAudioTracks: () => [makeFakeTrack()],
+      getTracks: () => [makeFakeTrack()],
+    };
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => fakeLocalStream,
+        enumerateDevices: async () => [],
+      },
+    });
+
+    class FakeGainNode {
+      gain = {
+        value: 1,
+        setValueAtTime(v: number) {
+          this.value = v;
+        },
+        exponentialRampToValueAtTime() {},
+      };
+      connect() {}
+      disconnect() {}
+    }
+
+    class FakeAudioContext {
+      state = "running";
+      currentTime = 0;
+      destination = {};
+      async resume() {}
+      async close() {}
+      createGain() {
+        return new FakeGainNode();
+      }
+      createAnalyser() {
+        return {
+          fftSize: 256,
+          getFloatTimeDomainData(buf: Float32Array) {
+            buf.fill(0);
+          },
+          disconnect() {},
+        };
+      }
+      createMediaStreamSource(stream: unknown) {
+        const isRemote = stream instanceof MediaStream;
+        return {
+          connect(dest: unknown) {
+            if (isRemote && dest instanceof FakeGainNode) {
+              peerGains.push(dest.gain);
+            }
+          },
+          disconnect() {},
+        };
+      }
+      createMediaStreamDestination() {
+        return { stream: new MediaStream() };
+      }
+    }
+    (window as unknown as Record<string, unknown>).AudioContext = FakeAudioContext;
+
+    class FakeRTCPeerConnection {
+      remoteDescription: RTCSessionDescriptionInit | null = null;
+      localDescription: RTCSessionDescriptionInit | null = null;
+      connectionState = "new";
+      onicecandidate: ((e: { candidate: RTCIceCandidateInit | null }) => void) | null = null;
+      ontrack: ((e: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null;
+      onconnectionstatechange: (() => void) | null = null;
+      addTrack() {}
+      async createOffer() {
+        return { type: "offer" as const, sdp: "v=0\r\no=offer\r\n" };
+      }
+      async createAnswer() {
+        return { type: "answer" as const, sdp: "v=0\r\no=answer\r\n" };
+      }
+      async setLocalDescription(desc: RTCSessionDescriptionInit) {
+        this.localDescription = desc;
+      }
+      async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+        this.remoteDescription = desc;
+        if (desc.type === "offer" && this.ontrack) {
+          const remoteStream = new MediaStream();
+          this.ontrack({
+            streams: [remoteStream],
+            track: makeFakeTrack() as unknown as MediaStreamTrack,
+          });
+        }
+      }
+      async addIceCandidate() {}
+      close() {
+        this.connectionState = "closed";
+      }
+    }
+    (window as unknown as Record<string, unknown>).RTCPeerConnection = FakeRTCPeerConnection;
+
+    (window as unknown as Record<string, unknown>).__voiceReconnectDebug = () => ({
+      peerGainCount: peerGains.length,
+      latestPeerGain: peerGains.length > 0 ? peerGains[peerGains.length - 1].value : null,
+    });
+  });
+
+  const makeJun = (id: string) => ({
+    id,
+    visitorId: "vis-jun",
+    name: "Jun",
+    color: "#b13d35",
+    hatColor: "#ddaa58",
+    position: [1.5, 0, 0],
+    rotationY: 0,
+    heldItem: null,
+    role: null,
+    joinedAt: 2,
+    voiceEnabled: true,
+    voiceSpeaking: false,
+  });
+
+  let roomSocket: { send: (data: string) => void } | null = null;
+  let activeJunId = "a-jun-1";
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    roomSocket = socket;
+    socket.onMessage((raw) => {
+      try {
+        const msg = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (msg.type === "join") {
+          socket.send(JSON.stringify({
+            type: "welcome",
+            selfId: "z-self",
+            players: {
+              "z-self": {
+                id: "z-self", visitorId: "vis-maple", name: "Maple", color: "#387779", hatColor: "#97435a",
+                position: [0, 0, 0], rotationY: 0, heldItem: null, role: null, joinedAt: 1,
+              },
+              [activeJunId]: makeJun(activeJunId),
+            },
+            recentChat: [],
+            roomState: {},
+          }));
+        }
+        if (msg.type === "voice_state" && msg.enabled === true && roomSocket) {
+          roomSocket.send(JSON.stringify({
+            type: "voice_signal",
+            from: activeJunId,
+            signal: { type: "offer", sdp: `v=0\r\no=${activeJunId}\r\n` },
+          }));
+        }
+      } catch {
+        // ignore non-json frames
+      }
+    });
+  });
+
+  await page.goto("/?room=tavern&name=Maple", { waitUntil: "domcontentloaded" });
+  const trigger = page.getByTestId("voice-trigger");
+  await expect(trigger).toBeVisible({ timeout: 35_000 });
+
+  // Join voice so Jun's remote WebRTC stream attaches with audible gain (1).
+  await trigger.click();
+  await page.getByRole("button", { name: "Join Voice" }).click();
+  await expect(page.getByRole("button", { name: "Leave voice" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await expect.poll(async () => {
+    const dbg = await page.evaluate(() => (window as unknown as { __voiceReconnectDebug: () => { peerGainCount: number; latestPeerGain: number | null } }).__voiceReconnectDebug());
+    return dbg.peerGainCount === 1 ? dbg.latestPeerGain : null;
+  }).toBe(1);
+
+  // 1. Mute Jun from Participants: stored under visitorId and gain immediately drops to 0.
+  const participantsBtn = page.getByRole("button", { name: /Participants/ });
+  await participantsBtn.click();
+  await page.getByRole("button", { name: "Mute voice" }).click();
+  await expect(page.getByRole("button", { name: "Unmute voice" })).toBeVisible();
+
+  const storedAfterMute = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[], VOICE_MUTES_STORAGE_KEY);
+  expect(storedAfterMute).toEqual(["vis-jun"]);
+
+  await expect.poll(async () => {
+    const dbg = await page.evaluate(() => (window as unknown as { __voiceReconnectDebug: () => { latestPeerGain: number | null } }).__voiceReconnectDebug());
+    return dbg.latestPeerGain;
+  }).toBe(0);
+
+  // 2. Jun reloads (new connection id, same visitorId): stays muted (gain 0, "Unmute voice" shown).
+  activeJunId = "a-jun-2";
+  roomSocket!.send(JSON.stringify({ type: "player_left", id: "a-jun-1" }));
+  roomSocket!.send(JSON.stringify({ type: "player_joined", player: makeJun("a-jun-2") }));
+  roomSocket!.send(JSON.stringify({
+    type: "voice_signal",
+    from: "a-jun-2",
+    signal: { type: "offer", sdp: "v=0\r\no=a-jun-2\r\n" },
+  }));
+
+  await expect.poll(async () => {
+    const dbg = await page.evaluate(() => (window as unknown as { __voiceReconnectDebug: () => { peerGainCount: number; latestPeerGain: number | null } }).__voiceReconnectDebug());
+    return dbg.peerGainCount >= 2 ? dbg.latestPeerGain : null;
+  }).toBe(0);
+  await expect(page.getByRole("button", { name: "Unmute voice" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Voice muted" })).toBeVisible();
+
+  // 3. Jun leaves and returns through a door (third connection id, same visitorId): still muted.
+  activeJunId = "a-jun-3";
+  roomSocket!.send(JSON.stringify({ type: "player_left", id: "a-jun-2" }));
+  roomSocket!.send(JSON.stringify({ type: "player_joined", player: makeJun("a-jun-3") }));
+  roomSocket!.send(JSON.stringify({
+    type: "voice_signal",
+    from: "a-jun-3",
+    signal: { type: "offer", sdp: "v=0\r\no=a-jun-3\r\n" },
+  }));
+
+  await expect.poll(async () => {
+    const dbg = await page.evaluate(() => (window as unknown as { __voiceReconnectDebug: () => { peerGainCount: number; latestPeerGain: number | null } }).__voiceReconnectDebug());
+    return dbg.peerGainCount >= 3 ? dbg.latestPeerGain : null;
+  }).toBe(0);
+  await expect(page.getByRole("button", { name: "Unmute voice" })).toBeVisible();
+
+  // 4. Unmuting clears the mute and restores gain to 1.
+  await page.getByRole("button", { name: "Unmute voice" }).click();
+  await expect(page.getByRole("button", { name: "Mute voice" })).toBeVisible();
+  await expect.poll(async () => {
+    const dbg = await page.evaluate(() => (window as unknown as { __voiceReconnectDebug: () => { latestPeerGain: number | null } }).__voiceReconnectDebug());
+    return dbg.latestPeerGain;
+  }).toBe(1);
+  const storedAfterUnmute = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[], VOICE_MUTES_STORAGE_KEY);
+  expect(storedAfterUnmute).toEqual([]);
+
+  // 5. Legacy connection-id entry in storage is upgraded to visitorId, survives reconnect, and clears on unmute.
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify(["a-jun-3"])), VOICE_MUTES_STORAGE_KEY);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("voice-trigger")).toBeVisible({ timeout: 35_000 });
+  await expect.poll(async () =>
+    page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[], VOICE_MUTES_STORAGE_KEY),
+  ).toEqual(["vis-jun"]);
+
+  activeJunId = "a-jun-4";
+  roomSocket!.send(JSON.stringify({ type: "player_left", id: "a-jun-3" }));
+  roomSocket!.send(JSON.stringify({ type: "player_joined", player: makeJun("a-jun-4") }));
+  await page.getByRole("button", { name: /Participants/ }).click();
+  await expect(page.getByRole("button", { name: "Unmute voice" })).toBeVisible();
+  await page.getByRole("button", { name: "Unmute voice" }).click();
+  await expect(page.getByRole("button", { name: "Mute voice" })).toBeVisible();
+  const storedAfterLegacyUnmute = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[], VOICE_MUTES_STORAGE_KEY);
+  expect(storedAfterLegacyUnmute).toEqual([]);
 });

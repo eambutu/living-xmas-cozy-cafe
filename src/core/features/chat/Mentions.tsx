@@ -34,7 +34,7 @@ type Command =
   | { name: string; aliases?: readonly string[]; description: string; target: "worldFeed" | "weather" };
 
 const commands: readonly Command[] = [
-  { name: "/idea", aliases: ["/triage"], argument: "your idea", description: "Suggest a world change", target: "ideaIntake" },
+  { name: "/change", aliases: ["/idea", "/triage"], argument: "idea", description: "Suggest a world change", target: "ideaIntake" },
   { name: "/factory", description: "Open the Basement board", target: "worldFeed" },
   { name: "/weather", description: "Match local weather · Open-Meteo uses your approximate location", target: "weather" },
 ];
