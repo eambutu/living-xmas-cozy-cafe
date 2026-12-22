@@ -66,20 +66,27 @@ export function usePrompters() {
   const [people, setPeople] = useState<Prompter[] | null>();
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setPeople(null);
+    }, 8000);
     async function load() {
       try {
-        const response = await fetch("/api/github/feed?prompters=1", {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
-        });
+        const response = await fetch("/api/github/feed?prompters=1", { signal: controller.signal });
         if (!response.ok) throw new Error("Leaderboard unavailable");
         const data = await response.json();
-        setPeople(Array.isArray(data) ? data : null);
+        if (!controller.signal.aborted) setPeople(Array.isArray(data) ? data : null);
       } catch {
         if (!controller.signal.aborted) setPeople(null);
+      } finally {
+        window.clearTimeout(timeout);
       }
     }
     void load();
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
   return people;
 }

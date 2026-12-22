@@ -73,6 +73,7 @@ for (const mobile of [false, true]) {
     test.use({ hasTouch: mobile, isMobile: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
 
     test("rank by each metric and inspect shipped ideas", async ({ page }) => {
+      if (mobile) await page.addInitScript(() => Reflect.deleteProperty(AbortSignal, "any"));
       await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
       await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: people }));
       await page.goto("/?open=world-feed");
