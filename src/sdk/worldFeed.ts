@@ -20,8 +20,14 @@ export interface Change {
   title: string;
   state: "open" | "closed";
   merged: boolean;
+  createdAt?: string;
   mergedAt?: string;
   closedAt?: string;
+  stageChanges?: {
+    stage: "Intake" | "Queued" | "Building" | "Open PR" | "Checks pending" | "Needs Fix" | "Checks canceled" | "Checks passed"
+      | "Closed" | "Reopened";
+    at: string;
+  }[];
   author: string;
   updatedAt: string;
   url: string;
@@ -88,7 +94,7 @@ export interface WorldFeed {
 
 function archived(number: number, title: string, updatedAt: string): Change {
   return {
-    number, title, state: "closed", merged: true, updatedAt, author: "devin-ai-integration[bot]",
+    number, title, state: "closed", merged: true, mergedAt: updatedAt, updatedAt, author: "devin-ai-integration[bot]",
     url: repoUrl + "/pull/" + number, labels: [],
   };
 }

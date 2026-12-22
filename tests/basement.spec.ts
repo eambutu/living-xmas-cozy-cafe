@@ -165,10 +165,12 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
     await expect(wall.getByRole("heading", { name: feed.issues[0].area, exact: true })).toBeVisible();
   }
   await page.keyboard.press("Escape");
-  // Aim at Recent activity on the curved screen, then open the wall again.
+  // The stage counts are part of the TV, not a separate mode switch.
   await page.waitForFunction(x => Math.abs(window.cafeCamera.position.x - x) < 0.05, originalCameraX);
   await click(3.07, 3.68, -4.61);
-  await click(-2.8, 2.86, -4.7);
+  await expect(wall).toBeVisible();
+  await expect(tabs.getByRole("button", { name: "All issues", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await tabs.getByRole("button", { name: "Recent activity" }).click();
   await expect(tabs.getByRole("button", { name: "Recent activity" })).toHaveAttribute("aria-pressed", "true");
   await tabs.getByRole("button", { name: "All issues", exact: true }).click();
   await expect(pipeline).toBeVisible();

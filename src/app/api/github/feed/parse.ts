@@ -374,6 +374,8 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
       : undefined;
   return {
     ...item, title, merged,
+    ...(typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at))
+      ? { createdAt: new Date(row.created_at).toISOString() } : {}),
     ...(mergedAt ? { mergedAt } : {}),
     ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
       ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
@@ -415,30 +417,125 @@ export function parsePull(row: unknown): Change[] {
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
+function labelStage(labels: Set<string>, includeDefault = false) {
+  if (labels.has("status:triage")) return "Intake";
+  if (labels.has("status:in-progress")) return "Building";
+  if (labels.has("status:ready") || labels.has("status:queued")) return "Queued";
+  if (labels.has("roadmap") || [...labels].some(label => groups.has(label))) return includeDefault ? "Queued" : undefined;
+  if (labels.has("intake")) return "Intake";
+}
+
+// Only project lifecycle events onto already-screened items. Never publish
+// the event's nested issue, actor, or arbitrary label text.
+export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: unknown) {
+  if (!Array.isArray(events)) return;
+  const items = new Map([...issues, ...pulls].map(item => [item.number, item]));
+  const labels = new Map(issues.map(issue => [issue.number, new Set(issue.labels.map(label => label.toLowerCase()))]));
+  const lastLabelChange = new Map<number, string>();
+  // GitHub sends newest first. Undo each label edit to recover triage
+  // precedence at the time of the event, not the time of this refresh.
+  for (const event of events) {
+    if (!record(event) || !record(event.issue) || typeof event.issue.number !== "number" ||
+        typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) continue;
+    const item = items.get(event.issue.number);
+    if (!item) continue;
+    const at = new Date(event.created_at).toISOString();
+    if ((item.createdAt && at < item.createdAt) || (item.mergedAt && at > item.mergedAt)) continue;
+    if (!("area" in item)) {
+      const stage = event.event === "ready_for_review" ? "Open PR" : event.event === "convert_to_draft" ? "Building" : null;
+      if (stage) (item.stageChanges ??= []).unshift({ stage, at });
+      continue;
+    }
+    if (event.event === "closed" || event.event === "reopened") {
+      // Only the final closure has a screened disposition (Shipped or Declined).
+      if (event.event === "closed" && item.closedAt === at) continue;
+      (item.stageChanges ??= []).unshift({ stage: event.event === "closed" ? "Closed" : "Reopened", at });
+      continue;
+    }
+    if (!record(event.label) || typeof event.label.name !== "string") continue;
+    const label = event.label.name.toLowerCase();
+    const active = labels.get(item.number);
+    if (!active) continue;
+    const membership = label === "roadmap" || groups.has(label);
+    if (!membership && !["intake", "status:triage", "status:in-progress", "status:ready", "status:queued"].includes(label)) continue;
+    if (event.event === "labeled") active.add(label);
+    else if (event.event === "unlabeled") active.delete(label);
+    else continue;
+    // Removing a status can expose the default roadmap queue. Still keep
+    // an explicit ready/queued event when no earlier status is recorded.
+    const includeDefault = membership || event.event === "unlabeled";
+    const stage = labelStage(active, includeDefault);
+    if (event.event === "labeled") active.delete(label);
+    else active.add(label);
+    if (!stage || stage === labelStage(active, includeDefault)) continue;
+    // One update can attach both roadmap and triage. Keep its final stage.
+    if (lastLabelChange.get(item.number) === at) continue;
+    lastLabelChange.set(item.number, at);
+    (item.stageChanges ??= []).unshift({ stage, at });
+  }
+}
+
+// Across heads, only an explicit PR association proves ownership. For fork
+// runs without one, require a unique source branch, exact head and lifetime.
+function matchesPull(row: Record<string, unknown>, rows: unknown[]) {
+  const { sha, repo, ref } = record(row.head) ? row.head : {};
+  const unique = typeof sha === "string" && sha && record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
+    !rows.some(other => record(other) && other.number !== row.number &&
+      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
+      other.head.ref === ref && other.head.sha === sha);
+  return (run: Record<string, unknown>) => {
+    if (!Array.isArray(run.pull_requests)) return false;
+    if (run.pull_requests.length) return run.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
+    return unique && run.head_sha === sha && record(repo) && record(run.head_repository) && run.head_repository.id === repo.id &&
+      run.head_branch === ref && typeof run.created_at === "string" && typeof row.created_at === "string" &&
+      Date.parse(run.created_at) >= Date.parse(row.created_at);
+  };
+}
+
+export function addCheckHistory(item: Change, row: unknown, runs: unknown, rows: unknown[] = []) {
+  if (!record(row) || !record(row.head) || !record(runs) || !Array.isArray(runs.workflow_runs)) return;
+  const matches = matchesPull(row, rows);
+  const opened = item.createdAt ? Date.parse(item.createdAt) : -Infinity;
+  const until = Math.min(Date.now(), item.mergedAt ? Date.parse(item.mergedAt) : Infinity);
+  // GitHub orders by creation, but a retry keeps its original creation date.
+  const attempts = runs.workflow_runs.flatMap((run: unknown) => {
+    if (!record(run) || !matches(run)) return [];
+    const retry = typeof run.run_attempt === "number" && run.run_attempt > 1;
+    const time = retry ? run.run_started_at : run.created_at;
+    const start = typeof time === "string" ? Date.parse(time) : NaN;
+    return start >= opened && start <= until ? [{ run, start }] : [];
+  }).sort((a, b) => b.start - a.start);
+  let nextStart = Infinity;
+  for (const { run, start } of attempts) {
+    const changes = item.stageChanges ??= [];
+    changes.push({ stage: "Checks pending", at: new Date(start).toISOString() });
+    const end = typeof run.updated_at === "string" ? Date.parse(run.updated_at) : NaN;
+    // A superseded run finishing late doesn't change the newer run's stage.
+    if (run.status === "completed" && end >= start && end <= until && end < nextStart) {
+      const at = new Date(end).toISOString();
+      if (run.conclusion === "failure" || run.conclusion === "timed_out") changes.push({ stage: "Needs Fix", at });
+      if (run.conclusion === "cancelled") changes.push({ stage: "Checks canceled", at });
+      // Neither historical mergeability nor readiness is in the workflow response.
+      if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length)
+        changes.push({ stage: "Checks passed", at });
+    }
+    nextStart = start;
+  }
+}
+
 // Only CI Guardrails for this PR and this exact head can indicate readiness.
 // GitHub returns newest runs first; never fall through a cancellation to older green CI.
 export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts"> {
   if (!record(row) || !record(row.head) || typeof row.head.sha !== "string" || !row.head.sha) {
     return { checks: "unknown" };
   }
-  const { sha, repo, ref } = row.head;
+  const { sha } = row.head;
   const current = record(detail) && detail.number === row.number && record(detail.head) && detail.head.sha === sha;
   if (record(detail) && !current) return { checks: "unknown" };
   const conflicts = current && detail.mergeable === false;
-  // As in factory health, an unassociated fork run needs a unique matching
-  // source branch and must have started during this PR's lifetime.
-  const unique = record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
-    !rows.some(other => record(other) && other.number !== row.number &&
-      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
-      other.head.ref === ref && other.head.sha === sha);
   if (!record(runs) || !Array.isArray(runs.workflow_runs)) return { conflicts, checks: "unknown" };
-  const run: unknown = runs.workflow_runs.find((r: unknown) => {
-    if (!record(r) || r.head_sha !== sha || !Array.isArray(r.pull_requests)) return false;
-    if (r.pull_requests.length) return r.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
-    return unique && record(repo) && record(r.head_repository) && r.head_repository.id === repo.id &&
-      r.head_branch === ref && typeof r.created_at === "string" && typeof row.created_at === "string" &&
-      Date.parse(r.created_at) >= Date.parse(row.created_at);
-  });
+  const matches = matchesPull(row, rows);
+  const run: unknown = runs.workflow_runs.find((r: unknown) => record(r) && r.head_sha === sha && matches(r));
   if (!record(run)) return { conflicts, checks: "not-found" };
   const age = typeof run.updated_at === "string" ? Date.now() - Date.parse(run.updated_at) : NaN;
   if (!Number.isFinite(age) || age < 0) return { conflicts, checks: "unknown" };

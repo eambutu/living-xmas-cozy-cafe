@@ -1,6 +1,6 @@
 import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -139,6 +139,11 @@ async function roadmap(token: string | null) {
       break;
     }
   }
+  // One optional read per cached window, sharing the roadmap deadline. Keep
+  // the public quota for the two lists even when authentication fails.
+  const events = activeToken
+    ? github("issues/events?per_page=100", signal, undefined, activeToken).then(res => res.data).catch(() => null)
+    : null;
   if (authenticated && !health && truncated) {
     const fallback = await list(
       "issues?state=open&creator=github-actions%5Bbot%5D&per_page=10&sort=updated&direction=desc",
@@ -181,7 +186,7 @@ async function roadmap(token: string | null) {
     });
     await Promise.all([...notes, ...questions]);
   }
-  return { health, issues: [...items.values()] };
+  return { health, issues: [...items.values()], events: await events };
 }
 
 async function pullWindow(token: string | null) {
@@ -228,7 +233,9 @@ async function pullWindow(token: string | null) {
       const alert = parseRegressionAlert(comments, headSha);
       if (alert) item.regressionAlert = alert;
     }));
-    recentCi = parseRecentCi(await runsPromise);
+    const runs = await runsPromise;
+    for (const { item, row } of parsed) addCheckHistory(item, row, runs, rows);
+    recentCi = parseRecentCi(runs);
   }
   return {
     pulls: [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
@@ -239,11 +246,12 @@ async function pullWindow(token: string | null) {
 
 async function load(): Promise<WorldFeed> {
   const token = await resolveFeedToken();
-  const [pullData, { issues, health }] = await Promise.all([
+  const [pullData, { issues, health, events }] = await Promise.all([
     pullWindow(token).catch(() => null),
     roadmap(token),
   ]);
   const pulls = pullData?.pulls;
+  addStageChanges(issues ?? [], pulls ?? [], events);
   return {
     health,
     ...(pullData?.recentCi ? { recentCi: pullData.recentCi } : {}),

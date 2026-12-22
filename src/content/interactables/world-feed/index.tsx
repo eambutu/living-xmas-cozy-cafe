@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { BackSide } from "three";
 import {
   areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
-  useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed, useCozySfx,
+  cleanIdeaTitle, useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed,
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
@@ -12,12 +12,13 @@ import {
   type Feed, type Stage,
 } from "./factory";
 import { DeclineReasonLine } from "./DeclineReason";
+import { wallActivity, type ActivityStage } from "./activity";
 import { PostedComments, ShowThread } from "./Discussion";
 import { clipTitle } from "./SideMonitor";
 import { TaskRow, TaskSection } from "./TaskList";
 import "./board.css";
 
-// Share the guest's view between the DOM and Fiber roots.
+// Remember the guest's menu view between visits, independently of the TV.
 const tabs = ["All issues", "Recent activity"] as const;
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 let selected: typeof tabs[number] = "All issues";
@@ -484,10 +485,17 @@ const radius = 9;
 const arc = 0.96;
 const width = 1728;
 const height = 600;
-const tabX = 820;
-const tabWidth = (width - tabX - 44) / tabs.length;
+const stageColors: Record<Stage | ActivityStage, string> = {
+  Closed: "#e5cbd6", Reopened: "#85e7f8",
+  "PR opened": "#c6b2ff", "Checks passed": "#d4baff", "Checks canceled": "#ffda83",
+  Intake: "#85e7f8", Blocked: "#ffb398", Queued: "#ffda83", Building: "#88caff", "Open PR": "#c6b2ff",
+  "Checks pending": "#a6dfff", "Needs Fix": "#ff9e98", "Ready / In Review": "#d4baff", Shipped: "#74f4ca", Declined: "#e5cbd6",
+};
+const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
-function display(feed: Feed, tab: typeof selected, page: number) {
+function display(feed: Feed) {
+  const { rows, lanes, dependencies } = wallActivity(feed);
   const texture = paint(width, height, c => {
     const bg = c.createLinearGradient(0, 0, width, height);
     bg.addColorStop(0, "#10395b");
@@ -499,62 +507,65 @@ function display(feed: Feed, tab: typeof selected, page: number) {
     for (let x = 0; x < width; x += 36) c.fillRect(x, 0, 2, height);
     for (let y = 0; y < height; y += 36) c.fillRect(0, y, width, 2);
     c.fillStyle = "#89ffea";
-    c.font = "bold 60px sans-serif";
-    c.fillText("Devin World Feed", 58, 74);
-    c.fillStyle = feed.sampleIssues || feed.samplePulls ? "#ffce86" : "#69ffe4";
-    c.font = "bold 30px monospace";
-    c.fillText(feedSource(feed).toUpperCase(), 60, 119);
-    tabs.forEach((name, i) => {
-      const x = tabX + i * tabWidth;
-      c.fillStyle = tab === name ? "#7af7ec" : "#38486d";
+    c.font = "bold 61px sans-serif";
+    c.fillText("Factory activity", 52, 76);
+    c.fillStyle = feed.sampleIssues || feed.samplePulls ? "#ffce86" : "#b2e4ff";
+    c.font = "bold 27px monospace";
+    c.fillText("DEVIN WORLD FEED · " + feedSource(feed).toUpperCase(), 55, 119, 510);
+
+    c.textAlign = "center";
+    stages.forEach((stage, index) => {
+      const x = 610 + index % 5 * 214;
+      const y = 23 + Math.floor(index / 5) * 56;
+      const color = stageColors[stage];
+      c.fillStyle = color + "1c";
       c.beginPath();
-      c.roundRect(x, 31, tabWidth - 12, 94, 19);
+      c.roundRect(x, y, 204, 48, 10);
       c.fill();
-      c.fillStyle = tab === name ? "#0c2240" : "#e6f6ff";
-      c.font = "bold 43px sans-serif";
-      c.textAlign = "center";
-      c.fillText(name, x + tabWidth / 2 - 6, 94, tabWidth - 32);
+      c.fillStyle = color;
+      c.font = "bold 30px sans-serif";
+      const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
+      c.fillText(lanes[stage].length + " " + label, x + 102, y + 35, 182);
     });
     c.textAlign = "left";
-    const { lanes, dependencies, linkedPulls } = factory(feed);
-    // Show one entry per active stage first. Guests with reduced motion
-    // stay on this first page, even when the intake lane has many items.
-    const items = tab === "Recent activity" ? recentActivity(lanes, linkedPulls)
-      : stages.flatMap(stage => lanes[stage].map((item, index) => ({ stage, item, index })))
-        .sort((a, b) => a.index - b.index);
-    const start = (page % Math.max(1, Math.ceil(items.length / 3))) * 3;
-    c.font = "bold 30px sans-serif";
-    stages.forEach((stage, index) => {
-      const column = (width - 110) / stages.length;
-      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5", "#f1dfd4"][index];
-      const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
-      c.fillText(lanes[stage].length + " " + label, 58 + index * column, 190, column - 12);
-    });
-    if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);
-    for (let i = 0; i < 3 && start + i < items.length; i++) {
-      const row = items[start + i];
-      const { item, stage } = row;
-      const y = 216 + i * 125;
-      c.fillStyle = "#90c2ff44";
-      c.fillRect(52, y, width - 104, 3);
-      c.fillStyle = "#79ffe5";
-      c.font = "bold 43px monospace";
-      c.fillText("#" + item.number, 60, y + 49);
-      c.font = "bold 31px monospace";
-      c.fillText(stage.toUpperCase(), 60, y + 89, 246);
-      c.font = "bold 45px sans-serif";
-      c.fillStyle = "#ecfaff";
-      c.fillText(clipTitle(c, item.title, 1290), 350, y + 49);
-      c.font = "32px monospace";
-      c.fillStyle = "#9dddf7";
-      const detail = "area" in item
-        ? item.area + (linkedPulls.get(item.number) ?? []).map(pr => "   PR #" + pr.number).join("")
-          + (item.requester ? "   Requested by: " + item.requester : "")
-          + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
-        : "PR   @" + item.author;
-      const time = "updatedAt" in row && row.updatedAt > 0 ? activityTime.format(row.updatedAt) + "   " : "";
-      c.fillText(time + detail, 350, y + 89, 1290);
+    if (!rows.length) {
+      c.fillStyle = "#b2e4ff";
+      c.font = "bold 44px sans-serif";
+      c.fillText("Waiting for the next stage change", 54, 320);
     }
+    rows.forEach(({ item, stage, at }, i) => {
+      const y = 146 + i * 110;
+      const color = stageColors[stage];
+      c.fillStyle = "#90c2ff44";
+      c.fillRect(52, y, width - 104, 2);
+      if (i < rows.length - 1) c.fillRect(208, y + 55, 5, 110);
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(210, y + 55, i === 0 ? 15 : 10, 0, Math.PI * 2);
+      c.fill();
+      c.font = "bold 38px monospace";
+      c.fillText(clock.format(at), 1534, y + 52, 132);
+      c.fillStyle = "#b3d6ee";
+      c.font = "30px sans-serif";
+      c.fillText(day.format(at), 1535, y + 88, 132);
+      c.fillStyle = color + "88";
+      c.font = "bold 54px monospace";
+      c.fillText("0" + (i + 1), 78, y + 74);
+      c.fillStyle = color;
+      c.font = "bold 37px sans-serif";
+      c.fillText("→ " + stage, 250, y + 69, 344);
+      c.fillStyle = "#f2faff";
+      c.font = "bold 42px sans-serif";
+      c.fillText(clipTitle(c, cleanIdeaTitle(item.title), 880), 625, y + 50);
+      c.font = "30px monospace";
+      c.fillStyle = "#aedaf3";
+      const detail = "area" in item
+        ? "Issue #" + item.number + " · " + item.area
+          + (item.requester ? " · Requested by: " + item.requester : "")
+          + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
+        : "PR #" + item.number + " · @" + item.author;
+      c.fillText(clipTitle(c, detail, 880), 625, y + 89);
+    });
   });
   // View the inside of a cylinder, reading left to right.
   texture.repeat.x = -1;
@@ -564,28 +575,10 @@ function display(feed: Feed, tab: typeof selected, page: number) {
 
 function Wall() {
   const feed = useWorldFeed();
-  const { playConsoleClick } = useCozySfx();
-  const tab = useTab();
-  const [page, setPage] = useState(0);
-  useEffect(() => {
-    setPage(0);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setInterval(() => setPage(previous => previous + 1), 7200);
-    return () => window.clearInterval(timer);
-  }, [tab]);
-  const screen = usePainting(useCallback(() => display(feed, tab, page), [feed, tab, page]));
+  const screen = usePainting(useCallback(() => display(feed), [feed]));
   return (
     <group position={[0, 2.57, radius]}>
-      <mesh name="world-feed-display" onClick={event => {
-        if (!event.uv || !(event.nativeEvent.target instanceof HTMLCanvasElement)) return;
-        const x = (1 - event.uv.x) * width - tabX;
-        const y = (1 - event.uv.y) * height;
-        if (y < 145 && x >= 0 && x < tabs.length * tabWidth) {
-          event.stopPropagation();
-          playConsoleClick();
-          select(tabs[Math.floor(x / tabWidth)]);
-        }
-      }}>
+      <mesh name="world-feed-display">
         <cylinderGeometry args={[radius, radius, 3, 48, 1, true, Math.PI - arc / 2, arc]} />
         <meshBasicMaterial side={BackSide} map={screen} />
       </mesh>
