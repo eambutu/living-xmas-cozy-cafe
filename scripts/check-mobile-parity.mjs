@@ -873,7 +873,7 @@ export function checkContentModuleMobileParity(parsedFiles) {
       if (handler.hasPointerProp) continue;
 
       errors.push(
-        `${handler.relFile}:${handler.line}: Mobile parity: <${handler.tagName}> attaches a keyboard handler without a touch/pointer analog (add onClick/onPointerDown/onTouchStart or render <TouchPad> from @sdk).`,
+        `${handler.relFile}:${handler.line}: Mobile parity: <${handler.tagName}> attaches a keyboard handler without a touch/pointer analog (add onClick/onPointerDown/onTouchStart on this element, or replace the raw keyboard handler with useGameInput() + <TouchPad> from @sdk).`,
       );
     }
   }
