@@ -59,6 +59,9 @@ test("intake rejects invalid prompts and metadata before writing", async ({ requ
   });
   expect(await readIdea(escaped)).toMatchObject({ prompt: full });
   expect(parseIssue({ ...issue, title: sale })).toHaveLength(1);
+  const longWord = "a".repeat(73) + "—cryptogram";
+  expect(await readIdea(ideaRequest({ prompt: longWord }))).toMatchObject({ prompt: longWord });
+  expect(parseIssue({ ...issue, title: "Visitor idea (general) — " + longWord.slice(0, 80) + "…" })).toHaveLength(1);
   for (const ad of ["Shop our holiday sale for fifty percent off all coats.", "Get 50% off all coats this weekend"]) {
     expect(parseIssue({ ...issue, title: ad })).toEqual([]);
     expect((await submit({ prompt: ad })).status).toBe(400);

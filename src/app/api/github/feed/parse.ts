@@ -423,7 +423,8 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
     if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
-    if (unsafePublicText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " "))))) return [];
+    if (triage ? unsafePublicText(item.title) : unsafeVisitorText(item.title)) return [];
+    if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
     return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
