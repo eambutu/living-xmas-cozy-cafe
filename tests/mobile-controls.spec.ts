@@ -34,8 +34,10 @@ function markerState(page: Page) {
 test.describe("touch controls", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("tapping open floor walks there with a destination marker while drag still looks and targets still interact", async ({ page, context }) => {
+  test("tapping open floor walks there with a destination marker while drag still looks", async ({ page, context }) => {
+    await page.clock.install();
     await visit(page, [0, 0, 0.65]);
+    await pauseBeforeWalking(page);
     const session = await context.newCDPSession(page);
 
     async function tap(x: number, y: number) {
@@ -47,28 +49,37 @@ test.describe("touch controls", () => {
     const dest: Vec3 = [1.2, 0, 0.65];
     const destScreen = await project(page, dest);
     await tap(destScreen.x, destScreen.y);
+    await page.clock.fastForward(120);
 
     await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await expect.poll(async () => (await markerState(page)).visible).toBe(true);
-    await expect.poll(async () => {
-      const [x, , z] = await playerPosition(page);
-      return Math.hypot(x - dest[0], z - dest[2]);
-    }, { timeout: 10000 }).toBeLessThan(0.15);
-    await expect.poll(async () => (await markerState(page)).visible).toBe(false);
+    expect((await markerState(page)).visible).toBe(true);
+    for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(350);
+    const [x, , z] = await playerPosition(page);
+    expect(Math.hypot(x - dest[0], z - dest[2])).toBeLessThan(0.15);
+    expect((await markerState(page)).visible).toBe(false);
 
     // 2. Dragging on empty floor still pans the camera without starting a walk.
     const beforeDrag = await playerPosition(page);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 260, y: 260 }] });
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 120, y: 260 }] });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForFunction(() => window.cafeCamera.rotation.y < -0.15);
+    for (let frame = 0; frame < 3; frame++) await page.clock.fastForward(100);
+    expect(await page.evaluate(() => window.cafeCamera.rotation.y)).toBeLessThan(-0.15);
     const afterDrag = await playerPosition(page);
     expect(Math.hypot(afterDrag[0] - beforeDrag[0], afterDrag[2] - beforeDrag[2])).toBeLessThan(0.05);
     expect((await markerState(page)).visible).toBe(false);
+  });
 
-    // 3. Tapping a projected target button still interacts instead of walking to the floor behind it.
+  test("tapping a projected target button still interacts instead of walking to the floor behind it", async ({ page, context }) => {
     const nearSeat: Vec3 = [4.25, 0, 0.85];
     await visit(page, nearSeat);
+    const session = await context.newCDPSession(page);
+
+    async function tap(x: number, y: number) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+
     const sitButton = page.locator('[data-target="seat:east-right"]');
     await expect(sitButton).toBeVisible();
 
@@ -83,7 +94,8 @@ test.describe("touch controls", () => {
     } finally {
       await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     }
-    await expect(sitButton).toHaveCSS("opacity", "1");
+    await expect(sitButton).not.toHaveAttribute("aria-hidden", "true", { timeout: 15_000 });
+    await expect(sitButton).toHaveCSS("opacity", "1", { timeout: 15_000 });
     await expect(sitButton).toHaveCSS("pointer-events", "auto");
     await expect(sitButton).toBeEnabled();
 

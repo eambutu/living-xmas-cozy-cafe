@@ -4,6 +4,7 @@ import React, { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
+  BOARDWALK_STEP,
   defineRoom,
   NET_X,
   Precipitation,
@@ -165,8 +166,8 @@ function SeasideBoardwalk({
         <meshStandardMaterial map={boardwalkTexture} roughness={0.82} />
       </mesh>
       {/* Gentle beveled step down to the sand */}
-      <mesh position={[-7.38, 0.02, 0]} receiveShadow>
-        <boxGeometry args={[0.28, 0.04, 15.0]} />
+      <mesh position={[BOARDWALK_STEP.x, 0.02, 0]} receiveShadow>
+        <boxGeometry args={[BOARDWALK_STEP.width, 0.04, 15.0]} />
         <meshStandardMaterial color={CHESTNUT} roughness={0.86} />
       </mesh>
 
