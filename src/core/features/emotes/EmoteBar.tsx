@@ -40,7 +40,10 @@ export function EmoteBar() {
 
   useEffect(() => {
     function dismiss(event: Event) {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Element | null;
+      if (panel.current?.contains(target)) return;
+      if (event.type === "pointerdown" && target?.closest?.("form")?.contains(panel.current)) return;
+      setOpen(false);
     }
     function keydown(event: KeyboardEvent) {
       if (open && event.key === "Escape") {
