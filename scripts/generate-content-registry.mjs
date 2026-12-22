@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
+import { generateSpecMap } from "./generate-spec-map.mjs";
 
 const ROOT = process.cwd();
 const CONTENT_DIR = path.join(ROOT, "src", "content");
@@ -158,6 +159,8 @@ const partyNsLines = [
 fs.mkdirSync(path.dirname(PARTY_NS_OUT), { recursive: true });
 fs.writeFileSync(PARTY_NS_OUT, partyNsLines.join("\n"), "utf8");
 
+const { manifestCount } = generateSpecMap(ROOT);
+
 console.log(
-  `[content-registry] Discovered ${rooms.length} room(s), ${interactables.length} interactable(s), ${sdkExports.length} sdk export(s), and ${partyNamespaces.length} party namespace plugin(s).`,
+  `[content-registry] Discovered ${rooms.length} room(s), ${interactables.length} interactable(s), ${sdkExports.length} sdk export(s), ${partyNamespaces.length} party namespace plugin(s), and ${manifestCount} feature spec manifest(s).`,
 );

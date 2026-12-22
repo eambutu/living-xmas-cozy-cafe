@@ -1,0 +1,15 @@
+{
+  "paths": [
+    "src/core/features/moderation/**",
+    "src/app/api/auth/github/mod-token/**",
+    "party/handlers/world/moderation.ts",
+    "party/protocol/moderation.ts",
+    "party/moderation-token.ts"
+  ],
+  "specs": [
+    "guest-block.spec.ts",
+    "community-mute.spec.ts",
+    "maintainer-moderation.spec.ts",
+    "participants.spec.ts"
+  ]
+}

@@ -100,6 +100,16 @@ test("LocalPlayerController delegates movement, tap-to-walk, destination marker,
   expect(source).not.toContain("window.addEventListener");
 });
 
+test("PlayerAvatar delegates held items, activity poses, and court poses to dedicated modules", () => {
+  const source = read("src/core/PlayerAvatar.tsx");
+  expect(source).toContain('from "./avatars/useHeldItems"');
+  expect(source).toContain('from "./avatars/useAvatarActivityPose"');
+  expect(source).toContain('from "./avatars/useAvatarCourtPose"');
+  expect(source).not.toContain("new ActivityPose");
+  expect(source).not.toContain("new CourtPose");
+  expect(source).not.toContain("PlainCup");
+});
+
 test("tests/spec-map.json provides valid 1:1 coverage for all core feature folders and party handlers/protocols", () => {
   const specMap = JSON.parse(read("tests/spec-map.json")) as {
     always: string[];

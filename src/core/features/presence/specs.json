@@ -1,0 +1,19 @@
+{
+  "paths": [
+    "src/core/features/presence/**",
+    "src/core/PlayerAvatar.tsx",
+    "src/core/avatars/**",
+    "party/handlers/presence.ts",
+    "party/protocol/presence.ts"
+  ],
+  "specs": [
+    "presence.spec.ts",
+    "welcome.spec.ts",
+    "last-room.spec.ts",
+    "avatars.spec.ts",
+    "first-person-sip.spec.ts",
+    "outfits.spec.ts",
+    "camera.spec.ts",
+    "rate-limits.spec.ts"
+  ]
+}

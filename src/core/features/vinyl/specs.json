@@ -1,0 +1,11 @@
+{
+  "paths": [
+    "src/core/features/vinyl/**",
+    "src/sdk/vinyl/**"
+  ],
+  "specs": [
+    "vinyl.spec.ts",
+    "arcade-disco.spec.ts",
+    "soundscape.spec.ts"
+  ]
+}

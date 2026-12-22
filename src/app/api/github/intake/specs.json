@@ -1,0 +1,16 @@
+{
+  "feature": "intake",
+  "paths": [
+    "src/app/api/github/intake/**",
+    "src/content/interactables/idea-intake/**",
+    "src/sdk/intake.ts",
+    "src/sdk/submitIdea.ts",
+    "tests/intake-helpers.ts"
+  ],
+  "specs": [
+    "intake-api.spec.ts",
+    "intake-factory.spec.ts",
+    "intake-commands.spec.ts",
+    "intake-drop.spec.ts"
+  ]
+}

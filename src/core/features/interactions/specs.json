@@ -1,0 +1,8 @@
+{
+  "specs": [
+    "interactions.spec.ts",
+    "stations.spec.ts",
+    "room-switch.spec.ts",
+    "first-person-doors.spec.ts"
+  ]
+}

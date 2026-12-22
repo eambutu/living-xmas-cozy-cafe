@@ -5,9 +5,10 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
-import { ActivityPose } from "./avatars/activityPose";
-import { CourtPose } from "./avatars/courtPose";
-import { CharacterModel, PlainCup, type Motion } from "./avatars/CharacterModels";
+import { CharacterModel, type Motion } from "./avatars/CharacterModels";
+import { stepAvatarActivityPose, useAvatarActivityPose } from "./avatars/useAvatarActivityPose";
+import { stepAvatarCourtPose, useAvatarCourtPose } from "./avatars/useAvatarCourtPose";
+import { useHeldItems } from "./avatars/useHeldItems";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
 import { IdeaWisp } from "./avatars/IdeaWisp";
@@ -31,17 +32,10 @@ import { propPresses } from "./features/presence/useLookAround";
 import { canSkateTrick, isSkating } from "./stride";
 import { discoBeat, onDanceFloor } from "@/sdk/vinyl/disco";
 import { useDiscoSong } from "@/sdk/vinyl/player";
-import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, inBeachServiceZone, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
 export const SEAT_OFFSET = 0.26;
 export const SEATED_NAMEPLATE_HEIGHT = NAMEPLATE_HEIGHT - SEAT_OFFSET;
-
-const nametagCues = {
-  typing_idea: { label: "Typing an idea", prop: "phone" },
-  viewing_factory: { label: "Viewing the Factory", prop: "book" },
-  typing_chat: { label: "Typing in chat…", prop: undefined },
-} as const;
 
 function VoiceBadge({ muted, speaking }: { muted: boolean; speaking?: boolean }) {
   const label = muted ? "Voice muted" : speaking ? "Speaking" : "On voice";
@@ -93,15 +87,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs, blockGuest, heldConsumable,
   } = useWorldContext();
-  const serving = useMemo<Consumable | undefined>(() => {
-    // Closed counters still honor sips. Use only their metadata, never the disabled model.
-    if (item || !isSelf || heldConsumable?.kind !== "drink" || heldConsumable.name !== player.heldItem) return item;
-    return { name: heldConsumable.name, kind: "drink", portions: heldConsumable.portions, Component: PlainCup };
-  }, [item, isSelf, heldConsumable, player.heldItem]);
   const canvas = useThree((state) => state.gl.domElement);
   const { hideWisps, presentRef } = usePresence();
   const hovered = useRef(false);
-  const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
   const guestId = guest?.id ?? player.id;
   const canInspect = !isSelf && !activeInteractableSlug && !activePortalPrompt;
@@ -114,25 +102,19 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   useEffect(() => () => {
     if (hovered.current && document.body.style.cursor === "pointer") document.body.style.cursor = "";
   }, []);
-  const cue = !player.away && player.nametagStatus ? nametagCues[player.nametagStatus] : undefined;
-  const status = player.away ? "Away from tab" : cue?.label;
+
+  const {
+    status, prop, ideaWisp, clearIdeaWisp, activityPose, studying, firstPersonLaptop,
+  } = useAvatarActivityPose({
+    player, seat, seatOffset: SEAT_OFFSET, activeRoom, slides, lighterSpark,
+    disabledSlugs, subscribeNamespaceEvent, hidden,
+  });
+  const held = useHeldItems({
+    player, isSelf, item, heldConsumable, activeRoom, lighterSpark, prop, hidden,
+  });
   const statusBadge = status && (
     <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">{status}</span>
   );
-  const [ideaWisp, setIdeaWisp] = useState(0);
-  useEffect(() => subscribeNamespaceEvent("idea-intake", "wisp", (payload, { senderId }) => {
-    if (senderId !== player.id || payload !== null || disabledSlugs.has("idea-intake")) return;
-    setIdeaWisp(current => current + 1);
-  }), [subscribeNamespaceEvent, player.id, disabledSlugs]);
-  // Keep the current seat, serving and selected activity intact under this temporary pose.
-  const prop = ideaWisp ? "phone" : cue?.prop;
-  const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
-  const slide = seat ? slides[seat.id] : undefined;
-  const spot = seat && activeRoom.servingSpots?.[seat.id];
-  const activityPose = useMemo(() => {
-    if (prop) return new ActivityPose(prop);
-    if (activity && seat) return new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, spot, slide);
-  }, [prop, activity, seat, spot, slide]);
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -157,50 +139,14 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }, [burst, outOfEarshot, player.id, stopEmoteSound]);
 
   const puffs = useRef<THREE.Group>(null);
-  const jumpedAt = useRef(-Infinity);
-  const court = useMemo(() => localCourt && (isSelf ? localCourt : new CourtPose()), [isSelf, localCourt]);
-  useEffect(() => {
-    if (!court) return;
-    const stopHit = subscribeNamespaceEvent("beach", "bump", (payload, { senderId }) => {
-      if (senderId === player.id) court.play(payload, serverNow(), jumpedAt.current);
-    });
-    const stopBlock = subscribeNamespaceEvent("beach", "block", (payload, { senderId }) => {
-      if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
-      court.brace(payload.at, serverNow());
-    });
-    const stopWindup = subscribeNamespaceEvent("beach", "spikeWindup", (payload, { senderId }) => {
-      if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
-      court.windupSpike(payload.at, serverNow(), jumpedAt.current);
-    });
-    const stopServeToss = subscribeNamespaceEvent("beach", "serveToss", (payload, { senderId }) => {
-      if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
-      court.tossServe(payload.at, serverNow());
-    });
-    const stopJump = subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
-      if (senderId !== player.id) return;
-      const now = serverNow();
-      const start = beachMoveStart(payload, now);
-      if (start !== null && now - start < BEACH_HOP_MS && start - jumpedAt.current >= BEACH_HOP_MS) {
-        jumpedAt.current = start;
-      }
-    });
-    return () => {
-      stopJump();
-      stopHit();
-      stopBlock();
-      stopWindup();
-      stopServeToss();
-      motion.court = undefined;
-    };
-  }, [court, player.id, serverNow, subscribeNamespaceEvent, motion]);
+  const { court, jumpedAt, firstPersonCourt } = useAvatarCourtPose({
+    playerId: player.id, isSelf, localCourt, motion, serverNow, subscribeNamespaceEvent, hidden,
+  });
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
   useFrame(({ clock, camera }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
-    // Local +Z follows the seat yaw without moving the network or walk target.
-    motion.scootZ = THREE.MathUtils.damp(motion.scootZ, activityPose?.scootZ ?? 0, 11, Math.min(delta, 0.08));
-    figure.current.position.z = motion.scootZ;
-    activityPose?.update(clock.elapsedTime, motion.scootZ);
+    stepAvatarActivityPose(motion, figure.current, activityPose, clock.elapsedTime, delta);
     const actor = root.current;
     // The final step and a wave can arrive between frames. Ignore the
     // destination already known when the wave arrived, even if React
@@ -248,20 +194,19 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     if (poseSource.gait === "skate") figure.current.position.y += 0.1 * (1 - pose);
-    if (court) {
-      const onCourt = onBeachCourt(poseSource) || inBeachServiceZone(poseSource);
-      const time = serverNow();
-      if (onCourt) {
-        const hop = beachHopHeight(time - jumpedAt.current);
-        figure.current.position.y += hop;
-        // The controller sets the base eye position at priority -1 each frame.
-        if (hidden) camera.position.y += hop;
-      }
-      const playing = onCourt && !transitioning && !prop && (hidden || !poseSource.heldItem) && lighterSpark === undefined;
-      court.update(time, playing, hidden);
-      // Keep the same stride radius between hits without shortening unrelated emotes.
-      motion.court = playing && (court.weight || !motion.emote.pose.weight) ? court : undefined;
-    }
+    stepAvatarCourtPose({
+      court,
+      jumpedAt: jumpedAt.current,
+      poseSource,
+      serverNow,
+      figure: figure.current,
+      camera,
+      hidden,
+      transitioning: Boolean(transitioning),
+      prop,
+      lighterSpark,
+      motion,
+    });
     // Keep boots and tabletop activities anchored to a seat. The torso
     // carries the swivel and stretch instead of turning through the chair.
     figure.current.rotation.y = seat ? 0 : motion.emote.pose.spin;
@@ -361,23 +306,23 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {!hideWisps && player.wispsAt !== undefined && <StinkyWisps startAt={player.wispsAt} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
-            firstPersonCourt={hidden && !!court}
-            firstPersonLaptop={hidden && activityPose?.activity === "laptop"}
-            firstPersonDrink={hidden && serving?.kind === "drink"}
+            firstPersonCourt={firstPersonCourt}
+            firstPersonLaptop={firstPersonLaptop}
+            firstPersonDrink={held.firstPersonDrink}
             motion={motion}
-            snowball={player.snowball}
-            snowballMeltsAt={player.snowballMeltsAt}
+            snowball={held.snowball}
+            snowballMeltsAt={held.snowballMeltsAt}
             gait={player.gait}
             activity={activityPose}
-            studying={player.away && !!seat && !activityPose}
-            lighter={!prop && Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
+            studying={studying}
+            lighter={held.lighter}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}
             outfit={player.outfit}
-            heldItem={prop ? null : player.heldItem}
-            portionsLeft={player.portionsLeft}
-            item={serving}
+            heldItem={held.heldItem}
+            portionsLeft={held.portionsLeft}
+            item={held.serving}
           />
           {!hidden && <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]}
             wrapperClass="has-[[aria-expanded=true]]:z-[9]!" style={{ pointerEvents: "none" }}>
@@ -429,7 +374,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
         </group>
       </group>
       {ideaWisp > 0 && (
-        <IdeaWisp key={ideaWisp} actor={root} floor={floor} basement={roomSlug === "basement"} onDone={() => setIdeaWisp(0)} />
+        <IdeaWisp key={ideaWisp} actor={root} floor={floor} basement={roomSlug === "basement"} onDone={clearIdeaWisp} />
       )}
     </group>
   );

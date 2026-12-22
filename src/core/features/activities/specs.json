@@ -1,0 +1,14 @@
+{
+  "paths": [
+    "src/core/features/activities/**",
+    "src/core/avatars/activityPose.ts",
+    "src/core/avatars/useAvatarActivityPose.ts",
+    "party/handlers/activities.ts",
+    "party/protocol/activities.ts",
+    "tests/activities-helpers.ts"
+  ],
+  "specs": [
+    "activities.spec.ts",
+    "activities-multiplayer.spec.ts"
+  ]
+}

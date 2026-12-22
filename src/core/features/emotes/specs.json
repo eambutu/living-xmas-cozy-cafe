@@ -1,0 +1,13 @@
+{
+  "paths": [
+    "src/core/features/emotes/**",
+    "src/core/avatars/emotes.ts",
+    "src/core/avatars/EmoteBurst.tsx",
+    "party/handlers/emotes.ts",
+    "party/protocol/emotes.ts"
+  ],
+  "specs": [
+    "emotes.spec.ts",
+    "soundscape.spec.ts"
+  ]
+}

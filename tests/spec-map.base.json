@@ -1,0 +1,41 @@
+{
+  "always": [
+    "smoke.spec.ts",
+    "floor.spec.ts",
+    "feature-scoping.spec.ts",
+    "world-providers.spec.ts",
+    "party-dispatch.spec.ts"
+  ],
+  "fallback": [
+    "src/core/transport/**",
+    "src/core/hud/HudShell.tsx",
+    "src/core/hud/slots.ts",
+    "src/core/WorldCanvas.tsx",
+    "src/core/WorldProvider.tsx",
+    "src/core/WorldCompatBridge.tsx",
+    "src/core/WorldContext.ts",
+    "src/core/LocalPlayerController.tsx",
+    "src/core/WorldTargets.tsx",
+    "src/core/interactions.ts",
+    "party/room.ts",
+    "party/world-server.ts",
+    "party/dispatch.ts",
+    "party/storage.ts",
+    "party/handlers/index.ts",
+    "party/protocol.ts",
+    "party/protocol/common.ts",
+    "party/protocol/world.ts",
+    "src/sdk/index.ts",
+    "src/sdk/types.ts",
+    "src/sdk/menu.css",
+    "tests/world.ts",
+    "tests/basement-helpers.ts",
+    "tests/fixtures/**",
+    "tests/spec-map.base.json",
+    "playwright.config.ts",
+    "scripts/run-smoke-shard.mjs",
+    "scripts/generate-spec-map.mjs",
+    "package.json",
+    "pnpm-lock.yaml"
+  ]
+}

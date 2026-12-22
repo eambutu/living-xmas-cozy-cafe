@@ -23,7 +23,7 @@ Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** need to edit a centra
 For maintainer-approved core/SDK/server work, prefer standalone zero-conflict files over editing central hotspots:
 * **SDK exports**: add `src/sdk/exports/<feature>.ts` (auto-re-exported by `@sdk` via `pnpm generate:content` instead of editing `src/sdk/index.ts`).
 * **PartyServer namespace hooks**: add `party/handlers/namespaces/<slug>.ts` default-exporting a `NamespacePlugin` (auto-registered by `createNamespaceHandler()` instead of editing `party/handlers/namespace.ts`).
-* **Playwright specs**: add per-feature `tests/<feature>.spec.ts` files instead of appending to `tests/intake.spec.ts` or `tests/basement.spec.ts`.
+* **Playwright specs**: add per-feature `tests/<feature>.spec.ts` files instead of appending to `tests/intake-*.spec.ts` or `tests/basement.spec.ts`.
 
 ### Locked Paths & Review Policy
 
@@ -36,7 +36,7 @@ Engine features follow a 1:1 folder-to-spec layout to avoid merge conflicts in s
 
 * **Client feature modules**: Put feature providers, hooks, helpers, and HUD components in `src/core/features/<feature>/` and register HUD widgets in `src/core/hud/slots.ts`.
 * **Server handlers & protocol slices**: Put room/world message handlers in `party/handlers/<feature>.ts` (or `party/handlers/world/<feature>.ts`) and their wire types in `party/protocol/<feature>.ts` (re-exported from `party/protocol.ts`).
-* **Spec ownership**: Register every new `src/core/features/<feature>/`, `party/handlers/<feature>.ts`, and `party/protocol/<feature>.ts` entry in `tests/spec-map.json` with its Playwright specs. Thin core shells stay on the `fallback` list.
+* **Spec ownership**: Declare each feature's Playwright specs next to its code in `specs.json` (e.g. `src/core/features/<feature>/specs.json`) or `<feature>.specs.json` for flat folders (`party/`, `src/sdk/`). `pnpm generate:content` builds `tests/spec-map.json` automatically—never edit `tests/spec-map.json` by hand. Thin core shells stay on `tests/spec-map.base.json`.
 
 ## Shared Roadmap & Agent Coordination (GitHub Issues)
 
