@@ -21,11 +21,10 @@ function Pod() {
   return <Scenery build={chair} />;
 }
 
-export const desks = [-1, 1].map(side => ({
-  x: side * 4.43, z: -0.66, width: 2.64, depth: 1.22, rotationY: -side * 0.38,
-}));
+export const ideaDrop = { x: -4.43, z: -0.66, rotationY: 0.38 };
+export const consoleDesk = { x: 4.43, z: -0.66, rotationY: -0.38, width: 2.64, depth: 1.22 };
 
-export const pods: Seat[] = desks.map(({ x, z, rotationY }, i) => ({
+export const pods: Seat[] = [ideaDrop, consoleDesk].map(({ x, z, rotationY }, i) => ({
   id: "cloud-pod-" + i,
   x: x + Math.sin(rotationY) * 1.53,
   z: z + Math.cos(rotationY) * 1.53,
@@ -36,7 +35,7 @@ export const pods: Seat[] = desks.map(({ x, z, rotationY }, i) => ({
   Component: Pod,
 }));
 
-export function workstation(m: Model) {
+function workstation(m: Model) {
   m.shadow(0, 0, 4.2, 2.6);
   for (const side of [-1, 1]) {
     m.add("cushion", "#3d5069", [side * 1.01, 0.54, 0], [0.32, 1.06, 1.02]);

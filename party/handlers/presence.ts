@@ -147,6 +147,7 @@ export function createPresenceHandler(deps: {
             role: servings.isBarista(sender.id) ? "bartender" : null,
             order: previous?.order,
             joinedAt: now,
+            snowballsOff: msg.snowballsOff === true || undefined,
             // Only a fresh connection can seed presence from its join snapshot.
             away: previous?.away ?? (msg.away === true),
             nametagStatus: isNametagStatus(msg.nametagStatus) ? msg.nametagStatus : null,
@@ -218,6 +219,7 @@ export function createPresenceHandler(deps: {
           const existing = ctx.players.get(sender.id);
           if (!existing) return;
           const { name, avatarId } = existing;
+          if (typeof msg.snowballsOff === "boolean") existing.snowballsOff = msg.snowballsOff || undefined;
           if (isActivity(msg.preferredActivity)) existing.preferredActivity = msg.preferredActivity;
           if (msg.avatarId !== undefined) {
             existing.avatarId = resolveAvatar(msg.avatarId);

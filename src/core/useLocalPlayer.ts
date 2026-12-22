@@ -270,8 +270,12 @@ export function useLocalPlayer(
     const stepping = mat && rotationY === mat.rotationY &&
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
-    const { gait, away, nametagStatus, preferredActivity } = current.current;
-    send({ type: "join", gait, away, nametagStatus, preferredActivity, name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role });
+    send({
+      type: "join", gait: current.current.gait, away: current.current.away,
+      nametagStatus: current.current.nametagStatus,
+      preferredActivity: current.current.preferredActivity, snowballsOff: current.current.snowballsOff,
+      name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role,
+    });
     if (seatId || origin !== position) {
       send({
         type: "move", position, rotationY, seatId, walking: !!stepping && !seatId,

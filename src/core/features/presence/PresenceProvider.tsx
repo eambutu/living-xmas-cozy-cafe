@@ -231,7 +231,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     registerHooks({
       getSenderPosition: (senderId) => presentRef.current.get(senderId)?.position,
       getLocalPlayerPosition: () => localPlayer.current.position,
-      beforeEmoteEmit: () => {
+      flushWalkingPosition: () => {
         if (localPlayer.current.seatId === undefined) {
           const { position, rotationY, coasting } = localPlayer.current;
           sendSocket({ type: "move", position, rotationY, walking: true, coasting });
@@ -258,7 +258,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     setSoundMuted(guest.soundMuted ?? false);
   }, [patchLocal, setSoundMuted]);
 
-  const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
+  const { name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff } = selfPlayer;
   // A resolved room can render as a preview. Only named guests persist or join.
   // Keep the socket keyed on readiness so later renames stay on the same connection.
   const roomReady = room !== null && !!name;
@@ -272,7 +272,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     // Only replace preferences changed in this tab. Another tab may have
     // saved a different name or character since this one last rendered.
     const saved = readGuestProfile(previous.visitorId);
-    const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
+    const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff };
     const next = { ...appearance };
     for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
       const stored = saved.appearance[key];
@@ -283,6 +283,9 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     if (preferredActivity === previous.appearance.preferredActivity) {
       next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
+    if (snowballsOff === previous.appearance.snowballsOff) {
+      next.snowballsOff = saved.appearance.snowballsOff;
+    }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
     profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
     writeGuestProfile({
@@ -291,7 +294,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       soundMuted:
         soundMuted === previous.soundMuted ? saved.soundMuted ?? soundMuted : soundMuted,
     });
-  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted]);
+  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff, soundMuted]);
 
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
@@ -333,7 +336,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       // A restored appearance belongs to this tab. Treat it as the starting
       // point for edits so it cannot replace newer settings from another tab.
       const { name, avatarId, outfit, color, hatColor, preferredActivity } = localPlayer.current;
-      profile.current.appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
+      profile.current.appearance = { ...profile.current.appearance, name, avatarId, outfit, color, hatColor, preferredActivity };
     }
     const queryName = guestName(params.get("name"));
     if (localPlayer.current.name || queryName) resume(!localPlayer.current.name);
