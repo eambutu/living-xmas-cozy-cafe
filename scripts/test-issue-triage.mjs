@@ -254,6 +254,13 @@ run("inferIssueLabels adds and respects review:needed and never auto-promotes to
   });
   assert.deepEqual(blockedBug, ["intake", "review:needed"]);
   assert.ok(!blockedBug.includes("roadmap"));
+
+  // Legitimate bug reports describing crashes/lags must enter roadmap triage, not visitor intake.
+  const crashBug = inferIssueLabels({
+    title: "[Bug]: Clicking the jukebox crashes the game",
+    body: "### Area\n\nCozy Gameplay (area:cozy-gameplay)\n\n### Steps to reproduce\n\n1. Click the jukebox",
+  });
+  assert.deepEqual(crashBug, ["roadmap", "status:triage", "area:cozy-gameplay", "bug"]);
 });
 
 run("issue-triage workflow enforces least-privilege permissions and avoids shell interpolation", () => {

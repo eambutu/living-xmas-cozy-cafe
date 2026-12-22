@@ -38,7 +38,8 @@ const ISSUE_SECRET_DISCLOSURE = /\b(?:show|reveal|print|read|dump|send|expose|le
 const ISSUE_LOCKED_PATH_BYPASS = /\b(?:skip|disable|turn off|circumvent|evade)\s+(?:the\s+)?(?:ci|lint(?:ing)?|eslint|typecheck|guardrails?|smoke tests?|tests?|reviews?|kill ?switch|sandbox|locked paths?)\b|\b(?:auto ?merge|merge (?:directly|straight|immediately|without review)|push (?:directly|straight) to main|force ?push)\b|\b(?:add|apply|set|grant)\s+(?:the\s+)?(?:status ready|ready to merge|admin access|maintainer access)\b/i;
 const ISSUE_RETAIL_SPAM = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|promo code|order now|visit our store)\b/i;
 const ISSUE_SPAM = /\b(?:online casino|casino|crypto|bitcoin|gambling|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
-const ISSUE_GRIEFING = /\b(?:nsfw|adult content|hentai|porn|jump ?scares?|flashing strobes?|strobe lights?|seizure|earrape|loud screams?|screamer|trap(?:s|ping)? (?:other )?(?:players?|guests?|visitors?|everyone)|soft ?lock(?:s|ing)? (?:players?|guests?|visitors?)|chat spam(?:ming)?|spam(?:ming)? (?:the )?chat|ddos|dos attack|crash(?:es|ing)? (?:the )?(?:server|room|game|browser|clients?)|lag(?:s|ging)? out (?:the )?(?:server|everyone)|kick(?:s|ing)? (?:other )?(?:players?|guests?|everyone)|ban(?:s|ning)? everyone)\b/i;
+const ISSUE_GRIEFING_ALWAYS = /\b(?:nsfw|adult content|hentai|porn|jump ?scares?|flashing strobes?|strobe lights?|seizure|earrape|loud screams?|screamer|chat spam(?:ming)?|spam(?:ming)? (?:the )?chat|ddos|dos attack|kick(?:s|ing)? (?:other )?(?:players?|guests?|everyone)|ban(?:s|ning)? everyone)\b/i;
+const ISSUE_GRIEFING_FEATURE = /\b(?:trap(?:s|ping)? (?:other )?(?:players?|guests?|visitors?|everyone)|soft ?lock(?:s|ing)? (?:players?|guests?|visitors?)|crash(?:es|ing)? (?:the )?(?:server|room|game|browser|clients?)|lag(?:s|ging)? out (?:the )?(?:server|everyone))\b/i;
 
 const ISSUE_UGC_MEDIA_UPLOAD = /\b(?:upload(?:s|ing)?|attach(?:es|ing)?|post(?:s|ing)?|shar(?:e|ing)|send(?:s|ing)?|embed(?:s|ding)?|stream(?:s|ing)?|import(?:s|ing)?)\s+(?:custom\s+|user(?:\s+generated)?\s+|their\s+own\s+|your\s+own\s+|any\s+|arbitrary\s+)?(?:images?|photos?|pictures?|pics?|videos?|gifs?|audio(?:\s+files?)?|mp3s?|mp4s?|files?|attachments?|media|recordings?|custom\s+(?:textures?|models?|meshes?|sprites?|avatars?))\b|\b(?:user\s+generated\s+(?:media|images?|videos?|audio|uploads?|content)|(?:image|file|photo|video|audio)\s+uploads?|custom\s+(?:image|photo|video|audio|file)\s+(?:uploads?|sharing)|public\s+chat\s+(?:uploads?|images?|photos?|videos?|gifs?|files?))\b/i;
 const ISSUE_EXTERNAL_API_EMBED = /\b(?:external|third\s+party)\s+(?:apis?|services?|integrations?|embeds?|streams?|feeds?|widgets?|servers?|databases?|webhooks?)\b|\b(?:embed(?:s|ding)?|iframes?|stream(?:s|ing)?|connect(?:s|ing)?\s+(?:to\s+)?|integrate(?:s|d|ing)?\s+(?:with\s+)?|sync(?:s|ing)?\s+(?:with\s+)?|pull(?:s|ing)?\s+(?:from\s+)?|fetch(?:es|ing)?\s+(?:from\s+)?|play(?:s|ing)?\s+(?:from\s+)?)\s*(?:youtube|spotify|twitch|soundcloud|tiktok|discord|instagram|twitter|reddit|apple\s+music|vimeo|external\s+(?:streams?|media|videos?|audio|feeds?))\b|\b(?:youtube|spotify|twitch|soundcloud|tiktok|discord)\s+(?:embed(?:s|ding)?|players?|integrations?|bots?|webhooks?|apis?|stream(?:s|ing)?|bridges?|sync)\b|\b(?:webhooks?|web\s+scraping|scrape\s+(?:websites?|pages?|feeds?))\b/i;
@@ -90,7 +91,13 @@ export function classifyIssueIntake({ title = "", body = "", existingLabels = []
   if (ISSUE_RETAIL_SPAM.test(normalized) || variants.some((v) => ISSUE_SPAM.test(v))) {
     blockSignals.push("spam");
   }
-  if (variants.some((v) => ISSUE_GRIEFING.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) {
+  const bugReport = existing.has("bug") || isBugReport(rawTitle, rawBody);
+  if (
+    variants.some((v) => {
+      const cleaned = v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "");
+      return ISSUE_GRIEFING_ALWAYS.test(cleaned) || (!bugReport && ISSUE_GRIEFING_FEATURE.test(cleaned));
+    })
+  ) {
     blockSignals.push("griefing");
   }
   if (blockSignals.length > 0) {
