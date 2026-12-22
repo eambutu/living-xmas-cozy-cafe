@@ -204,8 +204,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     if (!bot) lastHit.current = now;
     if (dive) lastDive.current = now;
     if (match?.ball) {
-      if (hit === "set" || hit === "spike") {
-        emitEvent("court", { action: hit, deadline: match.deadline });
+      if (hit === "spike") {
+        emitEvent("court", { action: "spike", deadline: match.deadline, at: now });
+      } else if (hit === "set") {
+        emitEvent("court", { action: "set", deadline: match.deadline });
       } else {
         emitEvent("court", { action: "bump", deadline: match.deadline, x: target[0], z: target[1] });
       }

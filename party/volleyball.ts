@@ -443,7 +443,7 @@ export function courtAction(
   match: BeachMatch | null, player: Pick<PlayerState, "id" | "position">, payload: unknown, now: number,
 ): BeachMatch | null {
   if (!payload || typeof payload !== "object") return match;
-  const { action, side, size, x, z, deadline } = payload as Record<string, unknown>;
+  const { action, side, size, x, z, deadline, at } = payload as Record<string, unknown>;
   const { id, position } = player;
   if (action === "leave") return leaveCourt(match, id);
   const standing = courtSide(position);
@@ -517,18 +517,18 @@ export function courtAction(
     if (!match?.ball || match.winner || !match.ball.rally || deadline !== match.deadline) return match;
     const ball = match.ball;
     if (!match.teams[standing].includes(id) || standing !== ball.lastSide) return match;
-    const elapsed = Math.max(0, (now - ball.launchedAt) / 1000);
+    const hasAt = typeof at === "number" && Number.isFinite(at);
+    const contactAt = hasAt
+      ? Math.max(now - SERVER_SPIKE_RTT_LOOKBACK_SEC * 1000, Math.min(now, at))
+      : now;
+    const elapsed = Math.max(0, (contactAt - ball.launchedAt) / 1000);
     if (elapsed >= ball.flightDuration) return match;
     const onSide = (pos: Vec3) => (pos[0] < NET_X) === (standing === "west");
     let contactPos = positionAt(ball, elapsed);
-    const earlierPos = positionAt(ball, Math.max(0, elapsed - SERVER_SPIKE_RTT_LOOKBACK_SEC));
-    const currentValid = onSide(contactPos) && canSpikeBall(contactPos, position, true, SERVER_SPIKE_POS_TOLERANCE);
-    const earlierValid = onSide(earlierPos) && canSpikeBall(earlierPos, position, true, SERVER_SPIKE_POS_TOLERANCE);
-    const inSweetSpot = (y: number) => y >= SPIKE_SWEET_MIN_HEIGHT && y <= SPIKE_SWEET_MAX_HEIGHT;
-    if (!currentValid) {
-      if (!earlierValid) return match;
-      contactPos = earlierPos;
-    } else if (!inSweetSpot(contactPos[1]) && earlierValid && inSweetSpot(earlierPos[1])) {
+    if (!onSide(contactPos) || !canSpikeBall(contactPos, position, true, SERVER_SPIKE_POS_TOLERANCE)) {
+      if (hasAt) return match;
+      const earlierPos = positionAt(ball, Math.max(0, elapsed - SERVER_SPIKE_RTT_LOOKBACK_SEC));
+      if (!onSide(earlierPos) || !canSpikeBall(earlierPos, position, true, SERVER_SPIKE_POS_TOLERANCE)) return match;
       contactPos = earlierPos;
     }
     const [bx, by, bz] = contactPos;
