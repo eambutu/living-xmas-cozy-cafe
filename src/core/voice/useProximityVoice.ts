@@ -956,7 +956,7 @@ export function useProximityVoice({
 
   // Reconcile WebRTC peers whenever opted-in room players change.
   useEffect(() => {
-    if (!enabled || !connected || selfId === "local-guest") return;
+    if (!enabled || !connected || selfId === "local-guest" || !selfPlayer.voiceEnabled) return;
     const optedInIds = new Set<string>();
     for (const [id, peer] of Object.entries(players)) {
       if (id === selfId || !peer.voiceEnabled) continue;
@@ -1003,7 +1003,7 @@ export function useProximityVoice({
         }
       }
     }
-  }, [closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, selfId, sendMessage]);
+  }, [closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, selfId, selfPlayer.voiceEnabled, sendMessage]);
 
   // Handle incoming unicast WebRTC signals from PartyServer.
   useEffect(() => {
