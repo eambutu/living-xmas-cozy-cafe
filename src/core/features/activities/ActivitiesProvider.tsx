@@ -29,12 +29,20 @@ export function useActivities(): ActivitiesContextValue {
 
 function useSnowballs() {
   const { roomSlug, subscribeMessage, serverNow, connected } = useRoomTransport();
+  const { presentRef, localPlayer } = usePresence();
+  const { isBlockedRef } = useModeration();
   const [throws, setThrows] = useState<Snowball[]>([]);
 
   useEffect(() => {
     if (!connected || !hasSnowballs(roomSlug)) return;
     const timers = new Set<number>();
     const unsubscribe = subscribeMessage("snowball", (ball) => {
+      if (
+        ball.senderId !== localPlayer.current.id &&
+        isBlockedRef.current(presentRef.current.get(ball.senderId) ?? ball.senderId)
+      ) {
+        return;
+      }
       const remaining = SNOWBALL_COOLDOWN_MS - Math.max(0, serverNow() - ball.at);
       if (remaining <= 0) return;
       setThrows((prev) => [...prev, ball]);
@@ -49,7 +57,7 @@ function useSnowballs() {
       timers.forEach((timer) => window.clearTimeout(timer));
       setThrows([]);
     };
-  }, [connected, roomSlug, serverNow, subscribeMessage]);
+  }, [connected, roomSlug, serverNow, subscribeMessage, presentRef, localPlayer, isBlockedRef]);
   return throws;
 }
 
