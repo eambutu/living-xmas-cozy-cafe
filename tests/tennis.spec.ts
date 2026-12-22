@@ -39,7 +39,9 @@ test("only the server can start a rally; a serve must bounce and the next shot c
 });
 
 test("mistiming sends the ball long; two bounces score once, deuce needs two clear", () => {
-  const late = drive(serve, east, serve.shot!.bounce + 50);
+  const rising = drive(serve, east, serve.shot!.bounce + 300);
+  expect(rising.shot!.target[0]).toBeLessThan(-TENNIS.baseline);
+  const late = drive(serve, east, serve.deadline - 50);
   expect(late.shot!.target[0]).toBeLessThan(-TENNIS.baseline);
   expect(tennisTick(late, late.deadline)?.point).toEqual({ side: "west", reason: "Out" });
   const returned = drive(serve, east, serve.shot!.bounce + 550);
@@ -104,6 +106,7 @@ test("Maple returns reachable serves and takes the next service turn", () => {
   const shot = drive(solo, west, 100);
   const back = tennisTick(shot, shot.deadline)!;
   expect(back.shot?.hitter).toBe(TENNIS.bot);
+  expect(Math.abs(back.shot!.target[0])).toBeLessThan(TENNIS.baseline);
   const point = tennisTick(back, back.deadline)!;
   const ready = tennisTick(point, point.deadline)!;
   expect(tennisServer(ready)).toBe(TENNIS.bot);
@@ -121,7 +124,7 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     await connectToParty(page, worker.port);
     await observeWorld(page);
     await page.goto("/");
-    await waitForParty(page);
+    await waitForParty(page, "tavern", 30_000);
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "Map", exact: true }).click();
     await page.getByRole("button", { name: "Indoor Tennis Court" }).click();

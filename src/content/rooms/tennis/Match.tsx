@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import type { Group, Mesh } from "three";
 import {
-  DancingPlush, TENNIS, TouchPad, maplePosition, sampleTennis, tennisContact, tennisServer, tennisSide,
+  DancingPlush, TENNIS, TouchPad, maplePosition, tennisContact, tennisServer, tennisSide,
   tennisTeam, tennisTurn, useCozySfx, useEmitRoomEvent, useGameInput, useRoomLiveState, useWorld,
   type CourtSide, type Tennis, type Vec3,
 } from "@sdk";
@@ -78,7 +78,6 @@ export function Match() {
     onAction(action) {
       const now = serverNow();
       if (!game || now - swing.at < TENNIS.swingMs) return;
-      sampleTennis(game, now, pos.current);
       const result = tennisContact(game, selfPlayer, pos.current, now);
       setSwing({ at: now, feedback: result === "early" || result === "late" ? "Too " + result : result });
       playWoodTap();
@@ -98,14 +97,13 @@ export function Match() {
     if (!game || waiting || !ball.current || !shadow.current) return;
     const now = serverNow();
     const p = pos.current;
-    sampleTennis(game, now, p);
+    const contact = tennisContact(game, selfPlayer, p, now);
     ball.current.position.set(p[0], p[1], p[2]);
     shadow.current.position.set(p[0], 0.026, p[2]);
     if (marker.current) {
       marker.current.cx.baseVal.value = p[0] * 10;
       marker.current.cy.baseVal.value = p[2] * 10;
     }
-    const contact = tennisContact(game, selfPlayer, p, now);
     const next = now - swing.at < TENNIS.swingMs ? swing.feedback :
       contact === "Miss" ? "Move closer" : contact === "Baseline" ? "Go to the ball" :
       contact === "early" || contact === "late" ? "Wait" :

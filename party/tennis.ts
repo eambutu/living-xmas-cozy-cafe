@@ -7,6 +7,7 @@ export const TENNIS = {
 };
 const WAIT_MS = 60_000;
 const SERVE_MS = 35_000;
+const reboundDistance = 1.65;
 type Guest = Pick<PlayerState, "id" | "position" | "seatId" | "away">;
 
 interface Shot {
@@ -68,20 +69,25 @@ export function sampleTennis(game: Tennis, now: number, pos: Vec3) {
     pos[0] = tennisTurn(game) === "west" ? -4.9 : 4.9;
     pos[1] = 2.55;
     pos[2] = 0;
-    return;
+    return 0;
   }
   const t = Math.max(0, Math.min(1, (now - shot.start) / (shot.bounce - shot.start)));
   const b = out(game) ? 0 : Math.max(0, Math.min(1, (now - shot.bounce) / TENNIS.bounceMs));
   const [x, y, z] = shot.origin;
-  pos[0] = x + (shot.target[0] - x) * t + Math.sign(shot.target[0]) * b * 1.65;
+  pos[0] = x + (shot.target[0] - x) * t + Math.sign(shot.target[0]) * b * reboundDistance;
   pos[2] = z + (shot.target[2] - z) * t;
   // Even a low volley struck right at the tape must clear the net.
   const net = Math.abs(x / (shot.target[0] - x));
   const lift = Math.max(6, (1.3 - y * (1 - net)) / (net * (1 - net)));
   pos[1] = y * (1 - t) + TENNIS.radius * t + lift * t * (1 - t) + 5 * b * (1 - b);
+  // Height derivative in metres per second, including the rising rebound.
+  return now < shot.bounce
+    ? (TENNIS.radius - y + lift * (1 - 2 * t)) * 1000 / (shot.bounce - shot.start)
+    : 5 * (1 - 2 * b) * 1000 / TENNIS.bounceMs;
 }
 
 export function tennisContact(game: Tennis, player: Guest, pos: Vec3, now: number) {
+  const vy = sampleTennis(game, now, pos);
   if (game.phase !== "rally" && game.phase !== "serve") return "Wait";
   const side = tennisTurn(game);
   if (player.seatId || player.away || tennisTeam(game, player.id) !== side ||
@@ -90,8 +96,7 @@ export function tennisContact(game: Tennis, player: Guest, pos: Vec3, now: numbe
   if (!shot) return player.id === tennisServer(game) && canBumpBall(pos, player.position, 1.45) ? "Serve" : "Baseline";
   if (shot.rally === 1 && now < shot.bounce) return "Let it bounce";
   if (tennisSide(pos) !== side || !canBumpBall(pos, player.position, TENNIS.reach)) return "Miss";
-  // The second arc has its own sweet spot, including the rising ball.
-  const quality = bumpPassQuality(pos[1], 0);
+  const quality = bumpPassQuality(pos[1], vy);
   return quality === "sweet" ? (now < shot.bounce ? "Volley" : "Return") : quality;
 }
 
@@ -110,7 +115,6 @@ export function leaveTennis(game: Tennis | null, id: string): Tennis | null {
 
 function strike(game: Tennis, player: Guest, wide: boolean, now: number): Tennis {
   const origin: Vec3 = [0, 0, 0];
-  sampleTennis(game, now, origin);
   const cue = tennisContact(game, player, origin, now);
   if (cue === "Wait" || cue === "Miss" || cue === "Baseline" || cue === "Let it bounce") return game;
   const bad = cue === "early" || cue === "late";
@@ -125,8 +129,9 @@ function strike(game: Tennis, player: Guest, wide: boolean, now: number): Tennis
     hitter: player.id, rally: (game.shot?.rally ?? 0) + 1,
   };
   const receiver = game.teams[other(tennisTurn(game))];
-  const botReturns = receiver.includes(TENNIS.bot) && Math.hypot(depth + 0.69 - 4.4, targetZ + 0.8) <= TENNIS.reach;
-  return { ...game, shot, phase: "rally", deadline: bounce + (bad ? 0 : botReturns ? 480 : TENNIS.bounceMs) };
+  const botReturns = receiver.includes(TENNIS.bot) &&
+    Math.hypot(depth + reboundDistance / 2 - 4.4, targetZ + 0.8) <= TENNIS.reach;
+  return { ...game, shot, phase: "rally", deadline: bounce + (bad ? 0 : botReturns ? TENNIS.bounceMs / 2 : TENNIS.bounceMs) };
 }
 
 export function tennisAction(game: Tennis | null, player: Guest, payload: unknown, now: number): Tennis | null {
