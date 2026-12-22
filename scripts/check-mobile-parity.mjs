@@ -741,22 +741,24 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
 
       if (tagName === "TouchPad") {
         hasInteractiveButtonOrTouchControl = true;
+        const hasJsxSpread = attrs.properties.some((prop) => ts.isJsxSpreadAttribute(prop));
         const inputVal = getJsxAttrValue(getJsxAttr(attrs, "input"));
         const inputName = inputVal && ts.isIdentifier(inputVal) ? inputVal.text : null;
 
-        const directionsAlwaysDisabled = isAlwaysTrueJsxBoolAttr(
-          getJsxAttr(attrs, "directionsDisabled"),
-        );
+        const directionsAlwaysDisabled =
+          !hasJsxSpread && isAlwaysTrueJsxBoolAttr(getJsxAttr(attrs, "directionsDisabled"));
         const layoutVal = resolveExpression(getJsxAttrValue(getJsxAttr(attrs, "layout")), sourceFile);
         const layout = directionsAlwaysDisabled
           ? "none"
           : layoutVal
             ? (readStaticString(layoutVal) ?? "dynamic")
-            : "four-way";
+            : hasJsxSpread
+              ? "dynamic"
+              : "four-way";
 
         const actionsAttr = getJsxAttr(attrs, "actions");
-        let hasActions = false;
-        let actionIds = new Set();
+        let hasActions = hasJsxSpread ? "dynamic" : false;
+        let actionIds = hasJsxSpread ? null : new Set();
         if (actionsAttr) {
           const actionsVal = resolveExpression(getJsxAttrValue(actionsAttr), sourceFile);
           if (actionsVal && ts.isArrayLiteralExpression(actionsVal)) {
