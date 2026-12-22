@@ -53,7 +53,7 @@ export function RoomMenu() {
       const key = event.key.toLowerCase();
       if (key !== "f" && !(firstPerson && (key === "," || key === "."))) return;
       if (event.repeat || event.defaultPrevented || event.isComposing ||
-        event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || overlayOpen || hudMenuOpen()) return;
+        event.altKey || event.metaKey || event.ctrlKey || (event.shiftKey && key === "f") || overlayOpen || hudMenuOpen()) return;
       if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=log]")) return;
       event.preventDefault();
       if (key === "f") toggleFirstPerson();
@@ -95,7 +95,7 @@ export function RoomMenu() {
           aria-label={direction < 0 ? "Turn head left" : "Turn head right"}
           aria-keyshortcuts={direction < 0 ? "," : "."}
           onClick={() => { pendingHeadTurns.current += direction; }}
-          className={`${hudPillAction} pointer-events-auto absolute top-1/2 -mt-5.5 grid size-11 touch-manipulation place-items-center rounded-full border border-[#fff3db]/50 bg-[#39201a]/50 text-[#fff3d9] shadow-md hover:bg-[#39201a]/75 ${direction < 0 ? "left-[max(env(safe-area-inset-left),0.5rem)]" : "right-[max(env(safe-area-inset-right),0.5rem)]"}`}
+          className={`${hudPillAction} pointer-events-auto absolute z-10 top-1/2 [@media(max-height:540px)]:top-[calc(env(safe-area-inset-top)+5.5rem)] -mt-5.5 grid size-11 touch-manipulation place-items-center rounded-full border border-[#fff3db]/50 bg-[#39201a]/50 text-[#fff3d9] shadow-md hover:bg-[#39201a]/75 ${direction < 0 ? "left-[max(env(safe-area-inset-left),0.5rem)]" : "right-[max(env(safe-area-inset-right),0.5rem)]"}`}
         >
           <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d={direction < 0 ? "m15 5-7 7 7 7" : "m9 5 7 7-7 7"} />

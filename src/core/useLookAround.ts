@@ -242,5 +242,11 @@ export function useLookAround(
     };
   }, [canvas, surface, disabled, pan, canZoom, firstPerson, handlers.seatId]);
 
-  return { pan, zoom, resetLook };
+  function turnHead(steps: number) {
+    pan.x += steps / 6;
+    // The next drag sample rebuilds pan from its starting point.
+    if (start.current) start.current.x += steps / 6;
+  }
+
+  return { pan, zoom, resetLook, turnHead };
 }

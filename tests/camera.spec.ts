@@ -148,6 +148,17 @@ test("comma and period turn in place in first person without stealing chat input
   await page.keyboard.press(".");
   await expect.poll(yaw).toBeCloseTo(Math.PI);
   expect(await position()).toEqual(start);
+  await page.mouse.move(370, 135);
+  await page.mouse.down();
+  await page.mouse.move(470, 135);
+  await expect.poll(yaw).toBeGreaterThan(Math.PI);
+  const dragged = await yaw();
+  // French keyboards require Shift to produce a period.
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: ".", shiftKey: true })));
+  await expect.poll(yaw).toBeCloseTo(dragged - Math.PI / 6);
+  await page.mouse.move(370, 135);
+  await page.mouse.up();
+  await expect.poll(yaw).toBeCloseTo(Math.PI - Math.PI / 6);
   await page.keyboard.press("f");
   await expect.poll(yaw).toBeCloseTo(0);
   await expect(page.getByRole("button", { name: /Turn head/ })).toHaveCount(0);
@@ -395,8 +406,10 @@ test.describe("touch", () => {
     expect((await right.boundingBox())!.width).toBeGreaterThanOrEqual(44);
     await right.tap();
     await expect.poll(yaw).toBeCloseTo(facing - Math.PI / 6);
+    await page.setViewportSize({ width: 720, height: 320 });
     await page.getByRole("button", { name: "Turn head left" }).tap();
     await expect.poll(yaw).toBeCloseTo(facing);
+    await page.setViewportSize({ width: 390, height: 844 });
     expect(await eye()).toEqual([seat.x, expect.closeTo(seat.height + 1.24), seat.z]);
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
     await menu.tap();
