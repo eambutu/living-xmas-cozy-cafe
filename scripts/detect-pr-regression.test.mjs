@@ -12,7 +12,39 @@ import {
   parseRequesterHandleFromIssueBody,
   parseUnifiedDiff,
   REGRESSION_ALERT_PREFIX,
+  syncPrCommentAndLabel,
 } from "./detect-pr-regression.mjs";
+
+test("a satisfied check stays silent on reruns and pushes, but new affected work or objections reopen it", async t => {
+  const hit = {
+    prNumber: 365, linkedIssues: [350], contributors: ["ForisKuang"],
+    evidence: { deletedAddedFiles: [], totalRevertedAdded: 4, fileMatches: [{ file: "src/core/volleyball.ts" }] },
+  };
+  const payload = buildRegressionAlertPayload({ headSha: "old", hits: [hit] });
+  const alert = {
+    id: 10, user: { type: "Bot", login: "github-actions[bot]" }, updated_at: "2026-12-21T10:00:00Z",
+    body: formatRegressionComment(payload, [hit]),
+  };
+  const approval = {
+    user: { type: "User", login: "foriskuang" }, updated_at: "2026-12-21T10:05:00Z", body: "Safe to merge.",
+  };
+  const comments = [alert, approval];
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options.method === "GET") return Response.json(comments);
+    writes.push(options.method + " " + new URL(url).pathname);
+    return Response.json({});
+  });
+  const sync = (headSha, hits) => syncPrCommentAndLabel({ repository: "example/cafe", prNumber: 7, headSha, hits, token: "test" });
+  for (const [head, hits] of [["old", [hit]], ["next", []], ["new", [hit]]]) {
+    assert.equal(await sync(head, hits), null);
+    assert.deepEqual(writes.splice(0), ["DELETE /repos/example/cafe/issues/7/labels/needs-regression-check"]);
+  }
+  assert.ok(await sync("new", [{ ...hit, prNumber: 366 }]));
+  assert.ok(writes.includes("PATCH /repos/example/cafe/issues/comments/10"));
+  comments.push({ ...approval, updated_at: "2026-12-21T10:06:00Z", body: "Do not merge." });
+  assert.ok(await sync("new", [hit]));
+});
 
 const sampleCommitDiff = parseUnifiedDiff(`
 diff --git a/src/core/volleyball.ts b/src/core/volleyball.ts

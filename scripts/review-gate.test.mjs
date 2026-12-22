@@ -79,6 +79,7 @@ for (const workflow of ["merge-train"]) {
     };
     const ci = { name: "build-and-smoke", status: "completed", conclusion: "success" };
     const roadmap = { ...ci, name: "roadmap-issue" };
+    const removedLabels = [];
     async function merges(statuses, runs = [ci, roadmap], changes = {}, files = [{ filename: "src/content/rooms/cafe/index.tsx" }]) {
       const merged = [];
       const github = {
@@ -90,6 +91,10 @@ for (const workflow of ["merge-train"]) {
           } };
         },
         paginate: async (method, params) => {
+          if (method === "comments") {
+            assert.equal(params.issue_number, pr.number);
+            return changes.comments.nodes;
+          }
           assert.equal(params.ref, "head");
           return method === "checks" ? runs : statuses;
         },
@@ -103,7 +108,11 @@ for (const workflow of ["merge-train"]) {
               return { data: { files } };
             },
           },
-          issues: { createLabel() {}, addLabels() {} }, actions: { createWorkflowDispatch() {} },
+          issues: {
+            createLabel() {}, addLabels() {}, listComments: "comments",
+            removeLabel: ({ name }) => removedLabels.push(name),
+          },
+          actions: { createWorkflowDispatch() {} },
         },
       };
       await run(github, context, { info() {}, setOutput() {} }, createRequire(new URL("../package.json", import.meta.url)));
@@ -185,6 +194,25 @@ for (const workflow of ["merge-train"]) {
         updatedAt: "2026-12-21T10:00:00Z",
       };
       assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [alertComment] } }), []);
+      const reply = {
+        author: { login: "foriskuang", __typename: "User" },
+        body: "Safe to merge.",
+        createdAt: "2026-12-21T10:10:00Z",
+      };
+      const held = {
+        labels: { nodes: [{ name: "needs-regression-check" }, { name: "hold" }] },
+      };
+      for (const nodes of [
+        [alertComment],
+        [alertComment, { ...reply, body: "Please don’t merge yet" }],
+        [alertComment, { ...reply, author: { login: "unrelated" } }],
+        [reply],
+      ]) {
+        assert.deepEqual(await merges([], [], { ...held, comments: { nodes } }), []);
+        assert.deepEqual(removedLabels, []);
+      }
+      assert.deepEqual(await merges([], [], { ...held, comments: { nodes: [alertComment, reply] } }), []);
+      assert.deepEqual(removedLabels, ["needs-regression-check"]);
       // Unrelated human commenter cannot clear the regression alert.
       assert.deepEqual(
         await merges([main, cozy], undefined, {

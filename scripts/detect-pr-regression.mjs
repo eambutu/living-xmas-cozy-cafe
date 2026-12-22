@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
+import { regressionCheck } from "./review-gate.cjs";
 
 export const REGRESSION_ALERT_PREFIX = "<!-- pr-regression-alert:v1 ";
 export const REGRESSION_ALERT_SUFFIX = " -->";
@@ -589,13 +590,13 @@ async function listPrComments(repository, prNumber, token) {
   return all;
 }
 
-async function syncPrCommentAndLabel({ repository, prNumber, headSha, hits, token }) {
+export async function syncPrCommentAndLabel({ repository, prNumber, headSha, hits, token }) {
   const comments = await listPrComments(repository, prNumber, token);
   let existingIndex = -1;
   for (let i = comments.length - 1; i >= 0; i -= 1) {
     const c = comments[i];
     if (
-      (c?.user?.type === "Bot" || c?.user?.login === "github-actions[bot]") &&
+      c?.user?.login === "github-actions[bot]" &&
       typeof c?.body === "string" &&
       (c.body.includes(REGRESSION_ALERT_PREFIX) || c.body.includes(REGRESSION_RESOLVED_MARKER))
     ) {
@@ -605,8 +606,15 @@ async function syncPrCommentAndLabel({ repository, prNumber, headSha, hits, toke
   }
   const existing = existingIndex >= 0 ? comments[existingIndex] : null;
 
-  if (hits.length === 0) {
-    if (existing && existing.body.includes(REGRESSION_ALERT_PREFIX)) {
+  const payload = buildRegressionAlertPayload({ headSha, hits });
+  const previous = existing && regressionCheck(comments);
+  // Keep the original marker and timestamp so the reply remains verifiable across pushes.
+  // A different contributor's work still needs its own check.
+  const satisfied = previous?.resolved && previous.comment === existing &&
+    ["affectedPrs", "affectedIssues", "affectedContributors", "files"].every(key =>
+      payload[key].every(value => Array.isArray(previous.payload[key]) && previous.payload[key].includes(value)));
+  if (!hits.length || satisfied) {
+    if (!satisfied && existing && existing.body.includes(REGRESSION_ALERT_PREFIX)) {
       const body = `${REGRESSION_RESOLVED_MARKER}\nPrevious regression check cleared on \`${headSha.slice(0, 7)}\`.`;
       await githubRequest(`repos/${repository}/issues/comments/${existing.id}`, token, {
         method: "PATCH",
@@ -623,7 +631,6 @@ async function syncPrCommentAndLabel({ repository, prNumber, headSha, hits, toke
     return null;
   }
 
-  const payload = buildRegressionAlertPayload({ headSha, hits });
   const body = formatRegressionComment(payload, hits);
   const buriedInHistory = existing && comments.length - 1 - existingIndex >= 90;
   if (existing && !buriedInHistory) {

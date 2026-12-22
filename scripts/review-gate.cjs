@@ -169,16 +169,13 @@ function isRegressionObjection(body) {
     .split(/\r?\n/)
     .filter((line) => !line.trim().startsWith(">"))
     .join("\n");
-  return REGRESSION_OBJECTION_RE.test(visible);
+  return REGRESSION_OBJECTION_RE.test(visible.replace(/[‘’]/g, "'"));
 }
 
-// Block auto-merge when a trusted regression alert matches the current PR head
-// until an affected contributor or maintainer leaves a newer non-objection comment.
-function regressionBlocker(comments, headRefOid) {
-  if (!Array.isArray(comments) || !comments.length || typeof headRefOid !== "string" || !headRefOid) {
-    return null;
-  }
-  const normalizedHead = headRefOid.toLowerCase();
+// Only the detector looks across heads, to avoid replacing an answered alert.
+function regressionCheck(comments, headRefOid) {
+  if (!Array.isArray(comments) || !comments.length) return null;
+  const normalizedHead = headRefOid?.toLowerCase();
   let latestAlert = null;
   for (const comment of comments) {
     if (!comment || typeof comment.body !== "string" || !isTrustedCommenter(comment)) continue;
@@ -188,9 +185,10 @@ function regressionBlocker(comments, headRefOid) {
     if (!Number.isFinite(time)) continue;
     try {
       const payload = JSON.parse(match[1]);
-      if (typeof payload?.headSha !== "string" || payload.headSha.toLowerCase() !== normalizedHead) continue;
+      if (typeof payload?.headSha !== "string" || !payload.headSha) continue;
+      if (normalizedHead && payload.headSha.toLowerCase() !== normalizedHead) continue;
       if (!latestAlert || time >= latestAlert.time) {
-        latestAlert = { time, payload };
+        latestAlert = { time, payload, comment };
       }
     } catch {
       // Ignore malformed markers.
@@ -222,11 +220,17 @@ function regressionBlocker(comments, headRefOid) {
     }
   }
 
-  if (latestResponse && !latestResponse.objection) return null;
-  const prs = Array.isArray(latestAlert.payload.affectedPrs)
-    ? latestAlert.payload.affectedPrs.filter((n) => Number.isSafeInteger(n) && n > 0).map((n) => `#${n}`).join(", ")
+  return { ...latestAlert, resolved: latestResponse?.objection === false, objection: latestResponse?.objection };
+}
+
+function regressionBlocker(comments, headRefOid) {
+  if (typeof headRefOid !== "string" || !headRefOid) return null;
+  const check = regressionCheck(comments, headRefOid);
+  if (!check || check.resolved) return null;
+  const prs = Array.isArray(check.payload.affectedPrs)
+    ? check.payload.affectedPrs.filter((n) => Number.isSafeInteger(n) && n > 0).map((n) => `#${n}`).join(", ")
     : "";
-  if (latestResponse?.objection) {
+  if (check.objection) {
     return prs
       ? `regression hold (${prs}) — contributor or maintainer requested changes`
       : "regression hold — contributor or maintainer requested changes";
@@ -241,5 +245,6 @@ module.exports = {
   mergeBlocker,
   onlyVercelAuthFailure,
   regressionBlocker,
+  regressionCheck,
   reviewBlocker,
 };

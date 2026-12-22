@@ -238,7 +238,7 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
         .split(/\r?\n/)
         .filter(line => !line.trim().startsWith(">"))
         .join("\n");
-      latestResponse = { time, objection: regressionObjection.test(visible) };
+      latestResponse = { time, objection: regressionObjection.test(visible.replace(/[‘’]/g, "'")) };
     }
   }
   if (latestResponse && !latestResponse.objection) return undefined;
