@@ -129,6 +129,30 @@ test("F toggles first person once per press, hides only self and leaves chat alo
   await expect(page.locator("[data-avatar-id]")).toHaveCount(2);
 });
 
+test("comma and period turn in place in first person without stealing chat input", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page);
+  const yaw = () => page.evaluate(() => window.cafeCamera.rotation.y);
+  const position = () => page.evaluate(() => window.cafeCamera.position.toArray());
+  await page.keyboard.press(",");
+  expect(await yaw()).toBe(0);
+  await page.keyboard.press("f");
+  await expect.poll(yaw).toBeCloseTo(Math.PI);
+  const start = await position();
+  const chat = page.getByLabel("Spatial chat", { exact: true });
+  await chat.press(".");
+  await expect(chat).toHaveValue(".");
+  await chat.press("Escape");
+  await page.keyboard.press(",");
+  await expect.poll(yaw).toBeCloseTo(Math.PI + Math.PI / 6);
+  await page.keyboard.press(".");
+  await expect.poll(yaw).toBeCloseTo(Math.PI);
+  expect(await position()).toEqual(start);
+  await page.keyboard.press("f");
+  await expect.poll(yaw).toBeCloseTo(0);
+  await expect(page.getByRole("button", { name: /Turn head/ })).toHaveCount(0);
+});
+
 test("a trackpad pinch and drag recenter together on empty scenery", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, "bistro-1", "arcade");
@@ -365,6 +389,15 @@ test.describe("touch", () => {
     await toggle.tap();
     await expect(toggle).toBeHidden();
     await expect.poll(eye).toEqual([seat.x, expect.closeTo(seat.height + 1.24), seat.z]);
+    const yaw = () => page.evaluate(() => window.cafeCamera.rotation.y);
+    const facing = await yaw();
+    const right = page.getByRole("button", { name: "Turn head right" });
+    expect((await right.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await right.tap();
+    await expect.poll(yaw).toBeCloseTo(facing - Math.PI / 6);
+    await page.getByRole("button", { name: "Turn head left" }).tap();
+    await expect.poll(yaw).toBeCloseTo(facing);
+    expect(await eye()).toEqual([seat.x, expect.closeTo(seat.height + 1.24), seat.z]);
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
     await menu.tap();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");

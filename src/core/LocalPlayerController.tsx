@@ -105,7 +105,7 @@ export function LocalPlayerController() {
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
   const { camera, gl, scene, size } = useThree();
-  const { firstPerson } = useMovement();
+  const { firstPerson, pendingHeadTurns } = useMovement();
   const heading = useRef(0);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
@@ -288,6 +288,8 @@ export function LocalPlayerController() {
     }
     // The avatar faces +Z, the camera faces -Z. Keep the view independent
     // of travel direction so strafing or backing up never spins the camera.
+    if (firstPerson && !paused) look.x += pendingHeadTurns.current / 6;
+    pendingHeadTurns.current = 0;
     const yawFromEyes = heading.current + Math.PI - look.x * Math.PI;
     const direction = (before = Infinity, stick = walkInput.current) => {
       const held = (key: string) => (keys.get(key) ?? Infinity) < before;
