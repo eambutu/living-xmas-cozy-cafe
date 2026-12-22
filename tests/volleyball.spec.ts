@@ -578,6 +578,8 @@ test("the scoreboard opens match setup and both guests see seven points, a remat
     await page.keyboard.press("j");
     await page.keyboard.press("g");
     await page.keyboard.press("e");
+    // Allow any accidental server round-trip to arrive before confirming the serve did not start.
+    await page.waitForTimeout(300);
     await expect(west).toContainText("West 0 · 0 East · Rally 0");
     await expect(west).toContainText("West serve: You");
     const saved = page.waitForResponse(response =>
