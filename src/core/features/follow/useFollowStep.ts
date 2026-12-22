@@ -49,7 +49,7 @@ interface UseFollowStepOptions {
   sit: (seat: Seat) => void;
   standForFollow: () => void;
   followRoom: (slug: string, portal?: PortalDefinition) => boolean;
-  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => void;
+  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean, sprinting?: boolean) => void;
 }
 
 export function useFollowStep({

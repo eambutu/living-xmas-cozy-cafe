@@ -105,7 +105,7 @@ export interface WorldContextValue {
     startedAt?: number;
     legs?: { x: number; z: number; until: number }[];
   }>;
-  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => void;
+  moveLocalPlayer: (position: Vec3, rotationY: number, seatId?: null, coasting?: boolean, sprinting?: boolean) => void;
   setGait: (gait: Gait) => void;
   lookAround: (yaw: number, pitch: number) => void;
   targets: Target[];

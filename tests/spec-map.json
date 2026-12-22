@@ -157,6 +157,7 @@
       "specs": [
         "floor.spec.ts",
         "walking.spec.ts",
+        "sprint.spec.ts",
         "trot.spec.ts",
         "skating.spec.ts",
         "mobile-controls.spec.ts",

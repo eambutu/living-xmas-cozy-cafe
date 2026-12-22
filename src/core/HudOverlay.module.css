@@ -85,9 +85,26 @@
   :global(body:has([data-court-dock])) .controls {
     --court-log-height: 84px;
 
-    & > :has(> [data-walk-zone]) {
+    & > :has([data-walk-zone]) {
       grid-row: 1 / 4;
       margin: 0;
+      display: flex;
+      align-items: flex-end;
+      gap: 0.375rem;
+    }
+
+    & [data-sprint-toggle] {
+      position: static;
+      flex-shrink: 0;
+      padding-inline: 0;
+    }
+
+    & [data-sprint-label] {
+      display: none;
+    }
+
+    &:has(.chat[data-chat-active]) [data-sprint-toggle] {
+      display: none;
     }
 
     & [data-walk-zone] {
