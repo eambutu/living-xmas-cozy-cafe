@@ -292,6 +292,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   assert.match(releaseTrain, /group:\s*release-train/);
   assert.match(releaseTrain, /cancel-in-progress:\s*false/);
   assert.match(releaseTrain, /refs\/heads\/production/);
+  assert.match(releaseTrain, /GITHUB_REF.*refs\/heads\/main/);
   assert.match(releaseTrain, /"deploy-partykit\.yml"/);
   assert.match(
     releaseTrain,
