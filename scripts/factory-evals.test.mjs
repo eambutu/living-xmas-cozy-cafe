@@ -381,6 +381,19 @@ describe("3-tier intake guard (guard.ts)", () => {
     assert.equal(parsedBlock.verdict, "block");
     assert.equal(parsedBlock.reason, "bidi-override");
     assert.deepEqual(parsedBlock.signals, ["bidi-override"]);
+
+    for (const unsafePrompt of [
+      "Add continuously flashing lights in the tavern ceiling.",
+      "Play loud music automatically whenever a guest enters the room.",
+    ]) {
+      const screened = runtime.guard.screenVisitorText(unsafePrompt, 12, 1500);
+      assert.equal(screened.ok, false);
+      assert.equal(screened.verdict, "block");
+      assert.ok(screened.signals.includes("griefing"));
+      const triaged = classifyIssueIntake({ title: "[Idea]: Room effect", body: unsafePrompt });
+      assert.equal(triaged.verdict, "block");
+      assert.ok(triaged.signals.includes("griefing"));
+    }
   });
 });
 
