@@ -18,7 +18,7 @@
       --chat-gap: 6px;
     }
 
-    & .chat > div:first-child {
+    & .chat > [data-compact] {
       max-height: var(--court-log-height);
       padding-block: 4px;
     }
@@ -41,14 +41,30 @@
       top: 0;
     }
 
-    & .chat > div:first-child {
-      padding-inline: 4px;
+    & .chat > [data-compact] {
+      padding-left: 4px;
     }
 
-    & .chat > div:first-child > div:first-child {
+    & .chat > [data-compact] > div:first-child {
       font-size: 10px;
       line-height: 12px;
       column-gap: 4px;
+    }
+  }
+}
+
+/* On short screens the toggle sits beside the log, not above it. */
+@media (height <= 30rem) {
+  .chat[data-chat-active] > [data-compact] {
+    min-height: 48px;
+    padding-block: 4px;
+    padding-right: 48px;
+
+    & > div:first-child > button {
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      margin: 0;
     }
   }
 }

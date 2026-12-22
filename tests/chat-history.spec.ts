@@ -1,0 +1,103 @@
+import { expect, test } from "@playwright/test";
+import { observeWorld } from "./world";
+
+const conversation = [
+  "Has anyone seen the first snow?",
+  "Just a few flakes by the door.",
+  "I saved us a table.",
+  "By the window?",
+  "Right next to the tree.",
+  "Perfect. I’ll bring the tea.",
+  "Want a slice of cake?",
+  "Yes please!",
+  "The ginger cake is still warm.",
+  "I can smell it from here.",
+  "Any requests for the record player?",
+  "Something quiet with piano.",
+  "I know just the one.",
+  "Listen to that opening chord.",
+  "Oh, I remember this song!",
+  "Look outside now.",
+  "The whole street is turning white.",
+  "Let’s stay for one more song.",
+];
+
+for (const touch of [false, true]) {
+  const device = touch ? "phone" : "desktop";
+  test.describe(device, () => {
+    test.use({ hasTouch: touch, isMobile: touch, viewport: touch ? { width: 320, height: 640 } : { width: 1280, height: 720 } });
+
+    test("expand nearby history, read older messages and return to a draft", async ({ page }) => {
+      await observeWorld(page);
+      let sendMessage!: (text: string) => void;
+      await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+        const message = (text: string, i: number) => ({
+          id: String(i), senderId: i % 2 ? "jun" : "maple", senderName: i % 2 ? "Jun" : "Maple",
+          text, position: [0, 0, 0], timestamp: Date.now() - 60_000,
+        });
+        let nextId = conversation.length;
+        sendMessage = text => socket.send(JSON.stringify({ type: "chat", message: message(text, nextId++) }));
+        socket.onMessage(raw => {
+          const frame = JSON.parse(String(raw));
+          if (frame.type === "chat") sendMessage(frame.text);
+          if (frame.type !== "join") return;
+          const recentChat = [
+            { ...message("Out of earshot", -1), position: [50, 0, 0] },
+            ...conversation.map(message),
+          ];
+          socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat, roomState: {} }));
+        });
+      });
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => !!window.cafeCamera);
+      const field = page.getByRole("textbox", { name: "Spatial chat" });
+      const log = page.getByRole("log", { name: "Nearby spatial chat" });
+      const rows = log.locator("[data-chat-kind]");
+      const expand = page.getByRole("button", { name: "Expand chat" });
+      const collapse = page.getByRole("button", { name: "Collapse chat" });
+      if (touch) await field.tap();
+      else await page.keyboard.press("Enter");
+      await expect(expand).toBeVisible();
+      await expect(rows).toHaveCount(12);
+      const compact = (await log.boundingBox())!;
+      if (touch) {
+        await field.fill("Count me in!");
+        await expand.tap();
+      } else {
+        await page.keyboard.press("Tab");
+        await expect(expand).toBeFocused();
+        await page.keyboard.press("Enter");
+        await field.fill("Count me in!");
+      }
+      await expect(collapse).toBeInViewport({ ratio: 1 });
+      await expect(rows).toHaveCount(conversation.length);
+      await expect(log).not.toContainText("Out of earshot");
+      // Scrolling rounds to whole pixels even at fractional viewport heights.
+      await expect(rows.last()).toBeInViewport({ ratio: 0.95 });
+      const large = (await log.boundingBox())!;
+      expect(large.height).toBeGreaterThan(compact.height * 2);
+      if (!touch) expect(large.width).toBeGreaterThan(compact.width);
+      await page.screenshot({ path: `smoke-screenshots/chat-expanded-${device}.png` });
+      await log.evaluate(el => { el.scrollTop = 0; });
+      await expect(rows.first()).toBeInViewport({ ratio: 1 });
+      sendMessage("Tea is ready!");
+      await expect(log).toContainText("Tea is ready!");
+      await expect(rows.first()).toBeInViewport({ ratio: 1 });
+      if (touch) await collapse.tap();
+      else await collapse.press("Space");
+      await expect(rows).toHaveCount(12);
+      await expect(rows.last()).toBeInViewport({ ratio: 0.95 });
+      await expect(field).toHaveValue("Count me in!");
+      if (touch) {
+        await expand.tap();
+        await page.getByRole("button", { name: "Send", exact: true }).tap();
+        await expect(rows.last()).toContainText("Count me in!");
+        await expect(collapse).toBeVisible();
+        await expect(field).toBeFocused();
+      }
+      await page.keyboard.press("Escape");
+      await expect(expand).toBeHidden();
+      await expect(collapse).toBeHidden();
+    });
+  });
+}
