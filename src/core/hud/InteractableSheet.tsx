@@ -8,10 +8,12 @@ import { useHudUi } from "./HudUiContext";
 export function InteractableSheet() {
   const {
     ideaIntake,
+    worldFeed,
     overlaySection,
     overlayStationId,
     panelOnLeft,
     setActiveInteractableSlug,
+    setActivePortalPrompt,
   } = useInteractions();
   const { setWorking } = usePresence();
   const { activeInteractable, overlayGeneration } = useHudUi();
@@ -30,6 +32,10 @@ export function InteractableSheet() {
           slug={activeInteractable.slug}
           section={overlaySection}
           stationId={overlayStationId}
+          openFactoryIssue={activeInteractable === ideaIntake && worldFeed?.Overlay ? (issueNumber) => {
+            setActivePortalPrompt(null);
+            setActiveInteractableSlug(worldFeed.slug, `#${issueNumber}`);
+          } : undefined}
           setWorking={activeInteractable.workstation ? (working) => setWorking(activeInteractable, working) : undefined}
           onClose={() => setActiveInteractableSlug(null)}
         />

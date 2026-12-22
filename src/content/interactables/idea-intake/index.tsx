@@ -29,7 +29,11 @@ function ShortcutHint() {
   );
 }
 
-function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () => void }) {
+function Confirmation({ result, onAnother, openFactoryIssue }: {
+  result: Receipt;
+  onAnother: () => void;
+  openFactoryIssue: InteractableOverlayProps["openFactoryIssue"];
+}) {
   const saved = useSubmittedIssues();
   const draft = result.mode === "prefill";
   return (
@@ -39,7 +43,9 @@ function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () =>
           <>
             {result.queued ? "Queued for AI triage" : "Issue created, not queued"}
             {result.postedAs ? ` as @${result.postedAs}` : ""}
-            {saved.includes(result.number) ? " — track with /factory mine." : " — bookmark failed, keep this link."}
+            {saved.includes(result.number)
+              ? (openFactoryIssue ? " — track with /factory mine." : " — bookmarked on this browser.")
+              : " — bookmark failed, keep the GitHub link."}
           </>
         )}
       </p>
@@ -50,10 +56,17 @@ function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () =>
             className="mt-2 block w-full rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base" />
         </label>
       )}
-      <a className="mt-3 inline-block underline underline-offset-2" target="_blank" rel="noopener noreferrer"
-        href={draft ? result.fallbackUrl : result.issueUrl}>
-        {draft ? "Open GitHub draft" : "View issue #" + result.number} ↗
-      </a>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {!draft && openFactoryIssue && (
+          <button type="button" className="menu-key" onClick={() => openFactoryIssue(result.number)}>
+            View in Factory
+          </button>
+        )}
+        <a className="underline underline-offset-2" target="_blank" rel="noopener noreferrer"
+          href={draft ? result.fallbackUrl : result.issueUrl}>
+          {draft ? "Open GitHub draft" : "View issue #" + result.number} ↗
+        </a>
+      </div>
       {!draft && (
         <MenuAction autoFocus className={`mt-4 ${actionLayout}`}
           aria-keyshortcuts={shortcuts} onKeyDown={onShortcut(onAnother)} onClick={onAnother}>
@@ -67,7 +80,7 @@ function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () =>
 const privacyNote = "Ideas are public. Don’t include your name, email address or phone number.";
 const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before trying again.";
 
-function Prompt({ onClose, section }: InteractableOverlayProps) {
+function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps) {
   const fromChat = section !== undefined;
   const [restoredDraft] = useState(() => (section === undefined ? consumeIdeaDraftForSignIn() : null));
   const [draft, setDraft] = useState(section ?? (restoredDraft?.prompt || undefined));
@@ -153,7 +166,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
 
   return (
     <MenuSheet title="Prompt a Change" eyebrow="Factory idea drop" busy={sending} onClose={() => { if (!sending) onClose(); }}>
-      {result ? <Confirmation result={result} onAnother={() => setResult(undefined)} /> : (
+      {result ? <Confirmation result={result} openFactoryIssue={openFactoryIssue} onAnother={() => setResult(undefined)} /> : (
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
           {githubAuth.configured && (

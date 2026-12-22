@@ -253,10 +253,16 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
 function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
-  const saved = useSubmittedIssues();
+  const bookmarks = useSubmittedIssues();
+  const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
+  const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
+  const [query, setQuery] = useState(issue ? `#${issue}` : "");
+  const [mine, setMine] = useState(section === "mine" || !!issue);
+  // Keep the receipt reachable even if the browser couldn't save its bookmark.
+  const temporary = mine && issue && query === `#${issue}` && !bookmarks.includes(issue);
+  const saved = temporary ? [issue, ...bookmarks] : bookmarks;
   const { unreadCount } = useFactoryNotifications();
   const { resolved, resolving } = useBookmarkedIssues(feed, saved);
-  const [mine, setMine] = useState(section === "mine");
   const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
@@ -266,7 +272,6 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   );
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
-  const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const latest = feed.pulls[0];
   const shown: readonly Stage[] = focus ? [focus] : stages;
@@ -430,7 +435,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
             )}</button>
           ))}
         </MenuTabs>
-        {mine ? <span className="factory-latest">Saved on this browser</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
+        {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
         <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
