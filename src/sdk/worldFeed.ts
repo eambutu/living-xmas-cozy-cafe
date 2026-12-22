@@ -51,6 +51,7 @@ export interface WorldFeed {
   health?: {
     queueMinutes: number | null;
     mergeMinutes?: number;
+    mergeBuckets?: number[];
     mergesPerHour: number;
     redMinutes: number | null;
     generatedAt?: string;

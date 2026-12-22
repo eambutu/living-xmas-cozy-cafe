@@ -493,11 +493,15 @@ export function parseHealth(row: unknown, now = Date.now()): WorldFeed["health"]
     const short = data.windows["2h"];
     const queueMinutes = short.queueMinutes.p50;
     const mergesPerHour = short.mergesPerHour;
+    const buckets: unknown = short.mergeBuckets;
     const redMinutes = data.main.redMinutes;
     if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
       return {
         queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString(),
         ...(valid(short.mergeMinutes) ? { mergeMinutes: short.mergeMinutes } : {}),
+        ...(Array.isArray(buckets) && buckets.length === 6 &&
+          buckets.every(n => valid(n) && Number.isInteger(n)) &&
+          buckets.reduce((sum, n) => sum + n, 0) === mergesPerHour * 2 ? { mergeBuckets: buckets } : {}),
       };
     }
   } catch {

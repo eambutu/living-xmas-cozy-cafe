@@ -9,6 +9,7 @@ import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
+import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -339,15 +340,20 @@ test("factory pulse accepts bot metrics up to 24h old and drops free text", () =
   const freshAt = new Date(now - 5 * 60_000).toISOString();
   const threeHoursAgo = new Date(now - 3 * 60 * 60_000).toISOString();
   const expiredAt = new Date(now - 25 * 60 * 60_000).toISOString();
-  const row = (p50: unknown, generatedAt = freshAt, mergeMinutes?: unknown) => ({
+  const row = (p50: unknown, generatedAt = freshAt, mergeMinutes?: unknown, mergeBuckets?: unknown) => ({
     title: "Factory health", state: "open", user: { login: "github-actions[bot]" },
     body: ["<!-- factory-health:start -->", "```json", JSON.stringify({
       generatedAt, main: { redMinutes: 0 }, alerts: ["untrusted"],
-      windows: { "2h": { queueMinutes: { p50 }, mergesPerHour: 3, mergeMinutes } },
+      windows: { "2h": { queueMinutes: { p50 }, mergesPerHour: 3, mergeMinutes, mergeBuckets } },
     }), "```", "<!-- factory-health:end -->"].join("\n"),
   });
   expect(parseHealth(row(2), now)).toEqual({ queueMinutes: 2, mergesPerHour: 3, redMinutes: 0, generatedAt: freshAt });
   expect(parseHealth(row(2, freshAt, 12.5), now)?.mergeMinutes).toBe(12.5);
+  const buckets = [1, 2, 0, 1, 2, 0];
+  expect(parseHealth(row(2, freshAt, 12.5, buckets), now)?.mergeBuckets).toEqual(buckets);
+  for (const invalid of [[6], [1, 1, 1, 1, 1, 2], [-1, 7, 0, 0, 0, 0], ["6", 0, 0, 0, 0, 0]]) {
+    expect(parseHealth(row(2, freshAt, 12.5, invalid), now)).not.toHaveProperty("mergeBuckets");
+  }
   for (const invalid of [null, -1, "12.5"]) {
     expect(parseHealth(row(2, freshAt, invalid), now)).not.toHaveProperty("mergeMinutes");
   }
@@ -358,6 +364,27 @@ test("factory pulse accepts bot metrics up to 24h old and drops free text", () =
   expect(parseHealth(row(2, expiredAt), now)).toBeUndefined();
   expect(parseHealth(row(2, "2000-01-01"), now)).toBeUndefined();
   expect(parseHealth({ ...row(2), user: { login: "visitor" } }, now)).toBeUndefined();
+});
+
+test("Factory health uses recent CI and report buckets even when 30 open PRs fill the board", () => {
+  const feed: WorldFeed = {
+    samplePulls: false, sampleIssues: false, issues: [],
+    pulls: Array.from({ length: 30 }, (_, number) => ({
+      ...sampleFeed.pulls[0], number, merged: false, state: "open", checks: number ? "running" : "failed",
+    })),
+    recentCi: { passed: 32, completed: 43 },
+    health: { mergesPerHour: 18, mergeBuckets: [2, 7, 7, 6, 7, 7], queueMinutes: 1, redMinutes: 0 },
+  };
+  const health = factoryHealth(feed);
+  expect(health).toMatchObject({
+    ci: "74%", ciDetail: "32 of 43 recent runs", status: "Needs Attention", hasMergeData: true,
+    buckets: [2, 7, 7, 6, 7, 7], peak: 7,
+  });
+  expect(health.pipeline.some(lane => lane.stage === "Shipped")).toBe(false);
+  expect(factoryHealth({ ...feed, recentCi: undefined, health: undefined })).toMatchObject({
+    ci: "0%", ciDetail: "0 of 1 open PRs", hasMergeData: false,
+  });
+  expect(factoryHealth({ ...feed, pulls: [{ ...feed.pulls[1], conflicts: true }] }).status).toBe("Needs Attention");
 });
 
 test("parseRecentCi summarizes completed workflow runs from the last 24h", () => {

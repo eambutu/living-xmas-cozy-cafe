@@ -4,7 +4,7 @@ import { TriagePanel } from "./TriagePanel";
 import type { Feed } from "./factory";
 import { factoryHealth, type Health } from "./health";
 
-function Throughput({ buckets, peak, hasMergeTimes }: Health) {
+function Throughput({ buckets, peak, hasMergeTimes, reportBuckets }: Health) {
   return (
     <svg viewBox="0 0 360 146" className="factory-chart" role="img"
       aria-label={(hasMergeTimes ? "Merged PRs" : "Merged PR updates") + " per 20 minutes, oldest first: " + buckets.join(", ")}>
@@ -20,7 +20,7 @@ function Throughput({ buckets, peak, hasMergeTimes }: Health) {
       })}
       <text y="137">2h ago</text>
       <text x="180" y="137" textAnchor="middle">1h ago</text>
-      <text x="360" y="137" textAnchor="end">Now</text>
+      <text x="360" y="137" textAnchor="end">{reportBuckets ? "Report" : "Now"}</text>
     </svg>
   );
 }
@@ -72,7 +72,7 @@ function Metrics({ feed }: { feed: Feed }) {
             <>
               <Throughput {...h} />
               <p className="menu-note">
-                {h.hasMergeTimes
+                {feed.health?.mergeBuckets ? "Merged PRs · " + h.rateDetail + " · Factory report" : h.hasMergeTimes
                   ? "Merged PRs in this feed over the last 2 hours."
                   : "Estimated from the last update of each merged PR in this feed."}
               </p>
