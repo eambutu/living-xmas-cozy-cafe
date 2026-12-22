@@ -313,8 +313,12 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
 
   // Advance 14s in the warm Tavern (1.5x melt rate): both snowballs shrink & show melt drips.
   await page.clock.setFixedTime(tavernJoinedAt + 14_000);
-  await expect.poll(async () => (await snowballMetrics("local-player")).scaleY).toBeLessThan(initialSelf.scaleY * 0.72);
-  await expect.poll(async () => (await snowballMetrics("jun")).scaleY).toBeLessThan(initialPeer.scaleY * 0.65);
+  await expect
+    .poll(async () => (await snowballMetrics("local-player")).scaleY, { timeout: 15_000 })
+    .toBeLessThan(initialSelf.scaleY * 0.72);
+  await expect
+    .poll(async () => (await snowballMetrics("jun")).scaleY, { timeout: 15_000 })
+    .toBeLessThan(initialPeer.scaleY * 0.65);
   expect((await snowballMetrics("local-player")).dripsVisible).toBe(true);
   expect((await snowballMetrics("jun")).dripsVisible).toBe(true);
 

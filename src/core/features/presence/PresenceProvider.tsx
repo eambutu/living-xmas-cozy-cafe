@@ -450,7 +450,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       pausedWispAge.current = currentWispAge();
       const carried = currentSnowball();
       pausedSnowball.current = carried
-        ? { ...carried, pausedAt: Date.now(), rate: snowballMeltRate(activeRoom.slug) }
+        ? { ...carried, pausedAt: Date.now(), rate: snowballMeltRate(room.slug) }
         : undefined;
       patchLocal({ wispsAt: undefined, snowballMeltsAt: undefined });
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
