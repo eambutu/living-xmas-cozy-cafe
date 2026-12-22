@@ -650,6 +650,27 @@ test.describe("basement disco ball on a phone", () => {
   });
   test.afterAll(() => worker?.stop());
 
+  test("the disco impact stays above the receipt from the left of Idea Drop", async ({ page }) => {
+    await connectToParty(page, worker.port);
+    const prompt = "Hang paper stars by the fireplace";
+    await page.route("**/api/github/intake", route => route.fulfill({ json: {
+      mode: "created", number: 123, issueUrl: repoUrl + "/issues/123", queued: false, author: "Guest", snippet: prompt,
+    } }));
+    await visit(page, "basement", [-5.58, 0, -0.66]);
+    await page.getByRole("button", { name: "Prompt a Change" }).tap();
+    await page.getByLabel("Your idea").fill(prompt);
+    const impact = await watchRender(page, "disco finish", (scene, camera) => {
+      const ring = scene.getObjectByName("idea-impact");
+      const sheet = document.querySelector('[data-overlay="idea-intake"]');
+      if (!ring?.visible || !sheet || ring.position.y < 3) return false;
+      const point = ring.position.clone().project(camera);
+      return Math.abs(point.x) < 0.85 && point.y < 0.85 &&
+        (1 - point.y) * innerHeight / 2 < sheet.getBoundingClientRect().top;
+    });
+    await page.getByRole("button", { name: "Send request to factory" }).tap();
+    await impact();
+  });
+
   test("tapping the globe grows it above the aisle, then bursts into sparkles", async ({ page }) => {
     test.setTimeout(120_000);
     await connectToParty(page, worker.port);
