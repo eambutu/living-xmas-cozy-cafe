@@ -110,6 +110,13 @@ export function LocalPlayerController() {
     cancelTransition,
     stopFollowing,
     onCancelFollow: resetFollow,
+    onStopSprint: () => {
+      const p = localPlayer.current;
+      if (p.sprinting) {
+        moveLocalPlayer(p.position, p.rotationY, null);
+        wasWalking.current = false;
+      }
+    },
   });
 
   function advance(route: Vec3[], dt: number, sprinting = false) {

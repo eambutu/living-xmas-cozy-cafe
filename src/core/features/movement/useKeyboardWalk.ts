@@ -61,6 +61,7 @@ interface UseKeyboardWalkOptions {
   cancelTransition: (arrivalOnly?: boolean) => void;
   stopFollowing: () => void;
   onCancelFollow: () => void;
+  onStopSprint?: () => void;
 }
 
 export function useKeyboardWalk({
@@ -75,6 +76,7 @@ export function useKeyboardWalk({
   cancelTransition,
   stopFollowing,
   onCancelFollow,
+  onStopSprint,
 }: UseKeyboardWalkOptions) {
   const keys = useMemo(() => new Map<string, number>(), []);
   const shiftCodes = useMemo(() => new Set<string>(), []);
@@ -89,6 +91,8 @@ export function useKeyboardWalk({
   touchSprintRef.current = touchSprint;
   const cancelFollowRef = useRef(onCancelFollow);
   cancelFollowRef.current = onCancelFollow;
+  const stopSprintRef = useRef(onStopSprint);
+  stopSprintRef.current = onStopSprint;
 
   useEffect(() => {
     if (!paused && !seated) return;
@@ -112,6 +116,7 @@ export function useKeyboardWalk({
       velocity.set(0, 0);
       walkInput.current.x = 0;
       walkInput.current.z = 0;
+      if (localPlayer.current.sprinting) stopSprintRef.current?.();
     };
 
     const onVisibilityChange = () => {
