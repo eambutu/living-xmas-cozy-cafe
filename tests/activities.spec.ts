@@ -471,6 +471,111 @@ function expectSlide(samples: { offset: number; visible: boolean }[]) {
   expect(samples.at(-1)).toEqual({ offset: 0, visible: true });
 }
 
+async function expectFirstPersonLaptop(page: Page) {
+  await page.waitForFunction(() => {
+    const scene = window.cafeScene;
+    const camera = window.cafeCamera;
+    const prop = scene.getObjectByName("activity:laptop");
+    const lid = prop?.getObjectByName("laptop-lid");
+    const screen = lid?.getObjectByName("screen") as THREE.Mesh | undefined;
+    if (!screen || !lid || lid.rotation.x < 0.23 || scene.getObjectByName("local-player")!.visible) return false;
+    // A visible mesh under a hidden avatar is still invisible to the renderer.
+    for (let node: THREE.Object3D | null = screen; node; node = node.parent) {
+      if (!node.visible) return false;
+    }
+    const vertices = screen.geometry.getAttribute("position");
+    const corners = Array.from({ length: vertices.count }, (_, i) =>
+      screen.localToWorld(screen.position.clone().fromBufferAttribute(vertices, i)).project(camera));
+    return corners.every(({ x, y, z }) => Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 1)
+      && corners[1].x - corners[0].x > 0.25;
+  });
+}
+
+for (const mobile of [false, true]) {
+  test.describe(`first-person laptop on ${mobile ? "touch" : "desktop"}`, () => {
+    test.use({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 }, isMobile: mobile, hasTouch: mobile });
+
+    test("opens in view, follows the camera and disappears on put-away", async ({ page }) => {
+      await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+      await visit(page, true, mobile ? "reading-center" : "east-left");
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      if (mobile) {
+        await button("Menu").tap();
+        await button("First-person view").tap();
+        await button("Open Laptop").tap();
+      } else {
+        await page.keyboard.press("f");
+        await button("Open Laptop").click();
+      }
+      await expectFirstPersonLaptop(page);
+      await page.screenshot({ path: `smoke-screenshots/first-person-laptop-${mobile ? "mobile" : "desktop"}.png` });
+      if (mobile) {
+        const yaw = await page.evaluate(() => window.cafeCamera.rotation.y);
+        await button("Turn head right").tap();
+        await page.waitForFunction(yaw => window.cafeCamera.rotation.y !== yaw, yaw);
+        await expectFirstPersonLaptop(page);
+        await page.setViewportSize({ width: 390, height: 270 });
+        const menu = await button("Menu").boundingBox();
+        await page.waitForFunction(top => {
+          const camera = window.cafeCamera;
+          const laptop = window.cafeScene.getObjectByName("activity:laptop")!;
+          const lid = laptop.getObjectByName("laptop-lid")!;
+          const back = lid.localToWorld(lid.position.clone().set(0, 0.51, 0)).project(camera);
+          const front = laptop.localToWorld(laptop.position.clone().set(0, 0, -0.255)).project(camera);
+          const controls = document.querySelector("[data-player-actions]")!.getBoundingClientRect();
+          return (1 - back.y) * innerHeight / 2 > top && (1 - front.y) * innerHeight / 2 < controls.top;
+        }, menu!.y + menu!.height);
+        await page.screenshot({ path: "smoke-screenshots/first-person-laptop-short.png" });
+        await button("Put Away").tap();
+      } else {
+        const yaw = await page.evaluate(() => window.cafeCamera.rotation.y);
+        await button("Turn head right").click();
+        await page.waitForFunction(yaw => window.cafeCamera.rotation.y !== yaw, yaw);
+        await page.getByTestId("world-canvas").locator("canvas").dblclick();
+        await page.evaluate(() => new Promise<void>(done =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        expect(await page.evaluate(() => window.cafeCamera.rotation.y)).not.toBe(yaw);
+        await page.keyboard.press("f");
+        await waitForProp(page, "laptop");
+        await expectSeatedPose(page, "laptop");
+        await page.keyboard.press("f");
+        await expectFirstPersonLaptop(page);
+        await button("Put Away").click();
+      }
+      await page.waitForFunction(() => !window.cafeScene.getObjectByName("activity:laptop"));
+    });
+  });
+}
+
+test("clicks on the first-person laptop do not inspect the guest behind it", async ({ page }) => {
+  const seat = seats.find(s => s.id === "east-left")!;
+  const jun = {
+    id: "jun", name: "Jun", color: "#123456", hatColor: "#654321", role: null, heldItem: null, joinedAt: 1,
+    position: [seat.x + 2 * Math.sin(seat.rotationY), 0, seat.z + 2 * Math.cos(seat.rotationY)],
+    rotationY: seat.rotationY + Math.PI,
+  };
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} }));
+    socket.onMessage(raw => {
+      const { type, activity, seatId } = JSON.parse(String(raw));
+      if (type === "set_activity") socket.send(JSON.stringify({ type: "player_updated", player: { id: "me", activity, seatId } }));
+    });
+  });
+  await visit(page, true);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("jun"));
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Open Laptop" }).click();
+  await expectFirstPersonLaptop(page);
+  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const card = page.getByTestId("guest-card");
+  await canvas.click();
+  await expect(card).toBeHidden();
+  await page.getByRole("button", { name: "Put Away" }).click();
+  await page.waitForFunction(() => !window.cafeScene.getObjectByName("activity:laptop"));
+  await canvas.click();
+  await expect(card).toBeVisible();
+});
+
 test("a window guest scoots to the ledge, clears their drink and eases back on put-away", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/**", (socket) => socket.close());
