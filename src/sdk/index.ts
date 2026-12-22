@@ -29,6 +29,7 @@ export {
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";
+export { snowman } from "../../party/snowman";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";

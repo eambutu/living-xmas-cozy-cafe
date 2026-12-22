@@ -76,6 +76,11 @@ test("server spike validation enforces jump, wind-up duration, cooldown, and ser
     player: nearNet, prevBall: setBall, prevBallUpdatedAt: 1000,
     jumpedAt: 3100, windupAt: 3200, lastSpikeAt: undefined, now: 3200 + SPIKE_WINDUP_MS,
   })).toBe(false);
+  // Fourth touch on the same side -> rejected.
+  expect(validateServerSpike({
+    player: nearNet, prevBall: { ...setBall, sideTouches: 3 }, prevBallUpdatedAt: 1000,
+    jumpedAt: 1100, windupAt: 1300, lastSpikeAt: undefined, now: 1300 + SPIKE_WINDUP_MS,
+  })).toBe(false);
   // Valid jump -> wind-up -> wait SPIKE_WINDUP_MS -> in reach -> accepted.
   expect(validateServerSpike({
     player: nearNet, prevBall: setBall, prevBallUpdatedAt: 1000,
@@ -651,28 +656,31 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     // real-time hop, wind-up, and flight timers stay in sync under software WebGL.
     await step(1600);
     await page.keyboard.press("j");
+    await Promise.all(guests.map(tab => tab.evaluate(time => {
+      performance.now = () => time - performance.timeOrigin;
+    }, start + 2700)));
     await page.keyboard.press("Space");
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-    }, start + 1650);
+    }, start + 2750);
     await page.keyboard.press("k");
     await page.waitForTimeout(240);
     await peer.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-    }, start + 2150);
+    }, start + 3000);
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
       return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    }, start + 2150);
+    }, start + 3000);
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
-    await step(2280);
+    await step(3130);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.24);
       expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await read(tab)).hop).toBeGreaterThan(0.5);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-spike.png" });
-    await step(2450);
+    await step(3300);
     for (const tab of guests) {
       await expect.poll(async () => (await read(tab)).x).toBeGreaterThan(1);
       expect((await read(tab)).y).toBeGreaterThan(BALL_RADIUS);
@@ -681,12 +689,13 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     await step(5000);
     for (const tab of guests) {
       await expect.poll(() => read(tab)).toMatchObject({ y: BALL_RADIUS, hop: 0 });
+      await expect(tab.getByRole("region", { name: "Beach volleyball" })).toContainText("Free play · Rally 0");
     }
     expect(await read(peer)).toEqual(await read(page));
     expect((await read(peer)).x).toBeGreaterThan(5);
     await page.setViewportSize({ width: 1280, height: 800 });
     await peer.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 4");
+    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 1");
     await step(5240);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab, junX)).width).toBeLessThan(0.4);
@@ -696,7 +705,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
     await step(7000);
     await page.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 5");
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 1");
     await step(7120);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.32);

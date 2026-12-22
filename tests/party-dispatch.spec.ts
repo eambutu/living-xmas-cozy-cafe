@@ -357,6 +357,26 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("only nearby Town Square guests can trigger a shared snowman smooch", async () => {
+  const smooch = { type: "ns_event", namespace: "town-square", event: "smooch", payload: null } as const;
+  for (const room of ["tavern", "town-square"]) {
+    const { ctx, broadcasts } = createFakeRoomContext(room);
+    const { dispatch } = createRoomDispatcher();
+    const { conn } = createFakeRoomConnection("jun");
+    await dispatch(ctx, conn, { type: "join", name: "Jun", position: [0, 0, 1] });
+    broadcasts.length = 0;
+    await dispatch(ctx, conn, smooch);
+    ctx.players.get(conn.id)!.position = [6.2, 0, -1.5];
+    await dispatch(ctx, conn, { ...smooch, payload: "custom text" });
+    expect(broadcasts).toEqual([]);
+    await dispatch(ctx, conn, smooch);
+    await dispatch(ctx, conn, smooch);
+    expect(broadcasts).toEqual(room === "town-square" ? [
+      { msg: { ...smooch, senderId: conn.id, timestamp: expect.any(Number) } },
+    ] : []);
+  }
+});
+
 test("snowballs use room positions, broadcast once and independently limit throws and hits", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("town-square");
   const { dispatch } = createRoomDispatcher();
@@ -485,6 +505,44 @@ test("namespace handler enforces shared rate limit before emote cooldown and del
   expect(broadcasts.length).toBe(beforeProtected);
 });
 
+test("chat reactions belong to joined guests and survive room history reloads", async () => {
+  const { ctx, broadcasts, storage } = createFakeRoomContext();
+  const dispatcher = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+  await dispatcher.dispatch(ctx, alice, { type: "join", name: "Alice" });
+  await dispatcher.dispatch(ctx, alice, { type: "chat", text: "Welcome!" });
+  const chat = broadcasts.at(-1)!.msg;
+  if (chat.type !== "chat") throw new Error("Expected a chat message");
+  const messageId = chat.message.id;
+  const reaction = { type: "chat_reaction", messageId, emoji: "☕" } as const;
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, reaction);
+  await dispatcher.dispatch(ctx, alice, { ...reaction, messageId: "unknown" });
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: "nope" } as never);
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: null });
+  expect(broadcasts).toHaveLength(0);
+
+  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob" });
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, { ...reaction, playerId: "alice" } as never);
+  await dispatcher.dispatch(ctx, bob, reaction);
+  await dispatcher.dispatch(ctx, bob, { ...reaction, emoji: "😂" });
+  expect(broadcasts).toEqual([{ msg: { type: "chat_reaction", messageId, reactions: { bob: "☕" } } }]);
+  await dispatcher.dispatch(ctx, alice, reaction);
+  ctx.clearCooldown("reaction:bob");
+  await dispatcher.dispatch(ctx, bob, { ...reaction, emoji: "❄️" });
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ reactions: { alice: "☕", bob: "❄️" } });
+  ctx.clearCooldown("reaction:alice");
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: null });
+  expect(broadcasts.at(-1)?.msg).toEqual({ type: "chat_reaction", messageId, reactions: { bob: "❄️" } });
+  const [saved] = await loadChatHistory(storage);
+  expect(saved.reactions).toEqual({ bob: "❄️" });
+  expect(saved.timestamp).toBe(chat.message.timestamp);
+  dispatcher.get("chat")!.onClose?.(ctx, bob.id, 1000);
+  expect((await loadChatHistory(storage))[0].reactions).toEqual({});
+});
+
 test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts and handles core messages", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("tavern");
   const dispatcher = createRoomDispatcher();
@@ -498,6 +556,7 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
     "move",
     "set_gait",
     "chat",
+    "chat_reaction",
     "confirm_serving",
     "set_down",
     "take_order",

@@ -130,7 +130,7 @@ export function shouldBumpSameSide({
   if (sendOver || bot || soloPractice) return false;
   if (!ball.rally) return false;
   if (!inMatch && (!ball.launchedAt || settled || now - ball.launchedAt >= 5000)) return false;
-  if (inMatch && (ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES - 1) return false;
+  if ((ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES - 1) return false;
   return true;
 }
 

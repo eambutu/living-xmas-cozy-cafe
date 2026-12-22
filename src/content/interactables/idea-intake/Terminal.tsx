@@ -3,26 +3,27 @@ import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Color, Group, InstancedMesh, Matrix4, Path, Sprite, Vector2 } from "three";
 import { confirmIntake, falloff, paint, Scenery, usePainting, useRoomEvent, type Model, type Vec3 } from "@sdk";
 import { intakeTrace } from "../../rooms/basement/Deck";
+import { ideaDrop } from "../../rooms/basement/Pods";
 
-const [x, z] = intakeTrace[0];
-export const position: Vec3 = [-x, 0, z];
-const path = new Path(intakeTrace.map(([u, v]) => new Vector2(x - u, v - z)));
+export const position: Vec3 = [ideaDrop.x, 0, ideaDrop.z];
+const path = new Path(intakeTrace.map(([u, v]) => new Vector2(-u - ideaDrop.x, v - ideaDrop.z)));
 
 function postbox(m: Model) {
   m.shadow(0, 0, 1.8, 1.8);
   m.add("drum", "#142741", [0, 0.09, 0], [0.58, 0.18, 0.58]);
   m.add("drum", "#ac6838", [0, 0.2, 0], [0.51, 0.1, 0.51]);
-  m.add("drum", "#165061", [0, 0.64, 0], [0.41, 0.86, 0.41]);
-  m.add("cushion", "#b66931", [0, 1.12, 0], [1.14, 0.75, 0.8]);
-  m.add("cushion", "#183c4b", [0, 1.14, 0.11], [1.04, 0.6, 0.66]);
-  m.add("cushion", "#ffbd64", [0, 1.46, 0], [1.15, 0.13, 0.83]);
-  m.add("glow", "#7bfff4", [0, 1.535, 0], [0.8, 0.025, 0.22]);
-  m.add("haze", "#52ffec", [0, 1.89, 0], [1.62, 1.62, 1]);
-  for (const y of [0.29, 0.71]) {
+  // Keep the sign visible and clickable over the cloud pod's headrest.
+  m.add("drum", "#165061", [0, 0.86, 0], [0.41, 1.3, 0.41]);
+  m.add("cushion", "#b66931", [0, 1.81, 0], [1.14, 0.75, 0.8]);
+  m.add("cushion", "#183c4b", [0, 1.83, 0.11], [1.04, 0.6, 0.66]);
+  m.add("cushion", "#ffbd64", [0, 2.15, 0], [1.15, 0.13, 0.83]);
+  m.add("glow", "#7bfff4", [0, 2.225, 0], [0.8, 0.025, 0.22]);
+  m.add("haze", "#52ffec", [0, 2.58, 0], [1.62, 1.62, 1]);
+  for (const y of [0.29, 1.39]) {
     m.add("ring", "#59fafa", [0, y, 0], [0.411, 0.411, 0.21], [Math.PI / 2, 0, 0]);
   }
   for (const side of [-1, 1]) {
-    m.add("glow", "#ffdb83", [side * 0.24, 0.51, 0.34], [0.05, 0.28, 0.05]);
+    m.add("glow", "#ffdb83", [side * 0.24, 0.84, 0.34], [0.05, 0.94, 0.05]);
   }
 }
 
@@ -96,7 +97,7 @@ function Surge() {
       pulse.current.worldToLocal(camera.localToWorld(sprite.position));
       sprite.scale.set(width, width * 128 / 960, 1);
     } else {
-      sprite.position.set(0, 2.68, 0);
+      sprite.position.set(0, 3.37, 0);
       sprite.scale.set(3.08, 0.41, 1);
     }
     // Two overlapping packets cross the deck. Their tails clear the feed last.
@@ -129,13 +130,13 @@ export function Terminal() {
   const face = usePainting(sign);
   const letter = useRef<Group>(null!);
   useFrame(({ clock }) => {
-    letter.current.position.y = 1.98 + 0.068 * Math.sin(clock.elapsedTime * 1.8);
+    letter.current.position.y = 2.67 + 0.068 * Math.sin(clock.elapsedTime * 1.8);
   });
   return (
     <>
-      <group rotation-y={0.21}>
+      <group rotation-y={ideaDrop.rotationY}>
         <Scenery build={postbox} />
-        <mesh position={[0, 1.14, 0.445]}>
+        <mesh position={[0, 1.83, 0.445]}>
           <planeGeometry args={[0.89, 0.42]} />
           <meshBasicMaterial map={face} />
         </mesh>

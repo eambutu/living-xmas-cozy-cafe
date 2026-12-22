@@ -1,6 +1,6 @@
 import type { RoomFeatureHandler } from "../dispatch";
 import { resolveMentions } from "../mentions";
-import type { SpatialChatMessage } from "../protocol/chat";
+import { isChatEmoji, removeGuestReactions, setChatReaction, type SpatialChatMessage } from "../protocol/chat";
 import type { Vec3 } from "../protocol/common";
 import {
   MAX_CHAT_HISTORY,
@@ -11,6 +11,7 @@ import {
 import { validateStickerBody } from "./stickers";
 
 const CHAT_COOLDOWN_MS = 600;
+const REACTION_COOLDOWN_MS = 350;
 
 export function createChatHandler(): RoomFeatureHandler {
   let recentChat: SpatialChatMessage[] = [];
@@ -18,20 +19,38 @@ export function createChatHandler(): RoomFeatureHandler {
 
   return {
     name: "chat",
-    types: ["chat"],
+    types: ["chat", "chat_reaction"],
     async onStart(ctx) {
       recentChat = await loadChatHistory(ctx.storage);
     },
     onWelcome(_ctx, _conn, welcome) {
       welcome.recentChat = recentChat;
     },
-    onClose(_ctx, connId) {
+    onClose(ctx, connId) {
       lastChatAt.delete(connId);
+      ctx.clearCooldown("reaction:" + connId);
+      const remaining = removeGuestReactions(recentChat, connId);
+      if (remaining !== recentChat) {
+        recentChat = remaining;
+        void saveChatHistory(ctx.storage, recentChat);
+      }
     },
     async handle(ctx, sender, msg) {
-      if (msg.type !== "chat") return;
       const existing = ctx.players.get(sender.id);
       if (!existing) return;
+      if (msg.type === "chat_reaction") {
+        if (msg.emoji !== null && !isChatEmoji(msg.emoji)) return;
+        const message = recentChat.find(({ id }) => id === msg.messageId);
+        if (!message || !ctx.checkEventRateLimit(sender.id)) return;
+        const reactions = setChatReaction(message.reactions, sender.id, msg.emoji);
+        if (!reactions || reactions === message.reactions) return;
+        if (!ctx.takeCooldown("reaction:" + sender.id, REACTION_COOLDOWN_MS)) return;
+        message.reactions = reactions;
+        ctx.broadcast({ type: "chat_reaction", messageId: message.id, reactions });
+        await saveChatHistory(ctx.storage, recentChat);
+        return;
+      }
+      if (msg.type !== "chat") return;
       const now = Date.now();
       const prev = lastChatAt.get(sender.id) ?? 0;
       if (now - prev < CHAT_COOLDOWN_MS) {

@@ -46,6 +46,7 @@
         "party/mentions.ts"
       ],
       "specs": [
+        "chat-reactions.spec.ts",
         "stickers.spec.ts",
         "hud.spec.ts",
         "notifications.spec.ts"
@@ -141,7 +142,8 @@
         "trot.spec.ts",
         "skating.spec.ts",
         "mobile-controls.spec.ts",
-        "camera.spec.ts"
+        "camera.spec.ts",
+        "snowman.spec.ts"
       ]
     },
     "presence": {
@@ -267,6 +269,14 @@
       ],
       "specs": [
         "snowballs.spec.ts"
+      ]
+    },
+    "snowman": {
+      "paths": [
+        "party/snowman.ts"
+      ],
+      "specs": [
+        "snowman.spec.ts"
       ]
     }
   }
