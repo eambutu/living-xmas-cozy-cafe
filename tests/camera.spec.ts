@@ -292,9 +292,15 @@ test("arrow keys look around while seated in first person without standing up", 
   await page.keyboard.down("ArrowUp");
   await expect.poll(() => rotation().then((r) => r.yaw)).toBeGreaterThan(initial.yaw + 0.2);
   await expect.poll(() => rotation().then((r) => r.pitch)).toBeGreaterThan(initial.pitch + 0.15);
-  await page.keyboard.up("ArrowLeft");
   await page.keyboard.up("ArrowUp");
   await expect(stand).toBeVisible();
+
+  // Standing up with W while still holding ArrowLeft keeps turning the camera.
+  const yawBeforeStand = (await rotation()).yaw;
+  await page.keyboard.press("w");
+  await expect(stand).toBeHidden();
+  await expect.poll(() => rotation().then((r) => r.yaw)).toBeGreaterThan(yawBeforeStand + 0.2);
+  await page.keyboard.up("ArrowLeft");
 });
 
 test("a trackpad pinch and drag recenter together on empty scenery", async ({ page }) => {
