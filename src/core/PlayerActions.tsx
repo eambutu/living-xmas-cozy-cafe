@@ -281,9 +281,11 @@ function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | 
 // Leave room for network jitter between server-side cooldowns.
 const TRICK_COOLDOWN_MS = TRICK_MS + 150;
 
-function SkateActions() {
+export function SkateActions() {
   const { emitNamespaceEvent } = useRoomTransport();
-  const { localPlayer, floor } = usePresence();
+  const { localPlayer, floor, selfPlayer } = usePresence();
+  const { activeInteractableSlug, activePortalPrompt } = useInteractions();
+  const visible = !activeInteractableSlug && !activePortalPrompt && canSkateTrick(selfPlayer, floor);
   const [active, setActive] = useState<SkateTrick | null>(null);
   const readyAt = useRef(0);
   const reset = useRef<number | undefined>(undefined);
@@ -301,6 +303,7 @@ function SkateActions() {
 
   useEffect(() => () => window.clearTimeout(reset.current), []);
   useEffect(() => {
+    if (!visible) return;
     function keydown(event: KeyboardEvent) {
       if (event.repeat || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       const trick = skateTricks.find(({ key }) => event.key.toUpperCase() === key);
@@ -311,8 +314,9 @@ function SkateActions() {
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [play]);
+  }, [play, visible]);
 
+  if (!visible) return null;
   return (
     <div
       role="group"
@@ -336,7 +340,7 @@ function SkateActions() {
 }
 
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
-  const { selfPlayer, players, taste, tasting, floor } = usePresence();
+  const { selfPlayer, players, taste, tasting } = usePresence();
   const { setActivity, workspaceFull, snowballs, snowballTarget, nextSnowballTarget } = useActivities();
   const {
     primary, targets, interact, nearestInteractable, activeInteractableSlug,
@@ -434,14 +438,12 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  const skating = canSkateTrick(selfPlayer, floor);
-  if (!skating && !seatId && !item && !lighter && !pickup && !ticket && !snowball) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket && !snowball) return null;
   return (
     <div
       data-activities={canUseActivity || undefined}
       className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 grid-cols-1 min-[25rem]:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
-      {skating && <SkateActions />}
       {snowball && (
         <div className="flex max-w-full items-center gap-1">
           <button

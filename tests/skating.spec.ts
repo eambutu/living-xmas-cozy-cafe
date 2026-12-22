@@ -125,6 +125,22 @@ test.describe("Rink controls", () => {
     });
     await page.clock.fastForward(1100);
     await expect.poll(() => sent).toEqual(["spin", "axel", "jump"]);
+
+    // Leave through the gate and skate back before the jump cooldown ends.
+    await page.keyboard.down("s");
+    await page.clock.fastForward(500);
+    await page.clock.fastForward(500);
+    await page.clock.fastForward(200);
+    await page.keyboard.up("s");
+    await expect(controls).toHaveCount(0);
+    await page.keyboard.down("w");
+    await page.clock.fastForward(350);
+    await page.keyboard.up("w");
+    await expect(controls.getByRole("button", { name: "Spin" })).toBeDisabled();
+    await page.keyboard.press("z");
+    await page.clock.fastForward(200);
+    await page.keyboard.press("g");
+    await expect.poll(() => sent).toEqual(["spin", "axel", "jump", "axel"]);
   });
 });
 
