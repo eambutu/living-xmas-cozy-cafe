@@ -146,4 +146,5 @@ test("full-regression.yml gates build and regression jobs on check-full-regressi
   assert.match(workflowText, /node scripts\/check-full-regression-needed\.mjs\b/);
   assert.match(workflowText, /if:\s*needs\.check\.outputs\.should_run == 'true'/);
   assert.match(workflowText, /ref:\s*\$\{\{\s*needs\.check\.outputs\.sha\s*\}\}/);
+  assert.doesNotMatch(workflowText, /^\s*ref:\s*main\b/m);
 });
