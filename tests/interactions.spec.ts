@@ -239,8 +239,11 @@ test("a faded E prompt frees its space for the hovered candle without losing its
   await expect(book).toHaveCSS("opacity", "0");
   await expect(candle).toHaveCSS("opacity", "1");
   await expect.poll(promptsOverlap).toBe(true);
-  await book.focus();
-  await expect(book).toHaveCSS("opacity", "1");
+  // A quick focus/blur must start a full fade, not reverse a partial reveal.
+  expect(await book.evaluate(el => {
+    el.focus();
+    return getComputedStyle(el).opacity;
+  })).toBe("1");
   await expect.poll(promptsOverlap).toBe(false);
   await book.blur();
   await expect(book).toHaveCSS("opacity", "0");
