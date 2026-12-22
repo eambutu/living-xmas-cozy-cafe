@@ -161,7 +161,7 @@ function ModeSwitch({ mode, isNear, advance }: { mode: number; isNear: boolean; 
           center
           zIndexRange={[5, 4]}
           style={{ pointerEvents: "none" }}
-          calculatePosition={(_, __, { width, height }) => [width / 2, Math.max(100, height * 0.25)]}
+          calculatePosition={(_, __, { width, height }) => [width / 2, height * 0.6]}
         >
           <button
             type="button"

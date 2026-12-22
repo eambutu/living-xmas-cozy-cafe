@@ -801,6 +801,19 @@ test("hologram reels show recent work first, skipping triage, unmerged closures 
 
 test.describe("house hologram on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("the focused stage button clears the tutorial in landscape", async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.addInitScript(() => localStorage.setItem("cozy-cafe:tutorial:v1", "idea"));
+    await visit(page, "basement", [2.18, 0, 0.81]);
+    const guide = page.getByRole("complementary", { name: "Tavern tutorial" });
+    await expect(guide).toBeVisible();
+    const stage = page.getByRole("button", { name: /Change stage:/ });
+    await stage.focus();
+    await expect(stage).toBeInViewport({ ratio: 1 });
+    const tip = (await guide.boundingBox())!;
+    expect((await stage.boundingBox())!.y).toBeGreaterThan(tip.y + tip.height);
+  });
+
   test("keyboard focus stays visible even when the physical switch is offscreen", async ({ page }) => {
     await visit(page, "basement", [-1.95, 0, 1.25]);
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 30_000 });
