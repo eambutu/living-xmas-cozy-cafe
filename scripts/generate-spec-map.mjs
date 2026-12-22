@@ -58,14 +58,10 @@ export function buildSpecMap(root = process.cwd()) {
 
     const baseName = path.posix.basename(relFile);
     const dirName = path.posix.dirname(relFile);
-    const inferredFeature =
-      baseName === "specs.json"
-        ? path.posix.basename(dirName)
-        : baseName.slice(0, -".specs.json".length);
     const feature =
-      typeof parsed.feature === "string" && parsed.feature.trim()
-        ? parsed.feature.trim()
-        : inferredFeature;
+      baseName === "specs.json"
+        ? dirName
+        : path.posix.join(dirName, baseName.slice(0, -".specs.json".length));
 
     if (owners.has(feature)) {
       throw new Error(

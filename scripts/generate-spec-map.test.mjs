@@ -34,12 +34,12 @@ test("buildSpecMap discovers specs.json and *.specs.json manifests with defaults
 
     const { specMap, manifestCount } = buildSpecMap(dir);
     assert.equal(manifestCount, 2);
-    assert.deepEqual(Object.keys(specMap.features), ["alpha", "beta"]);
-    assert.deepEqual(specMap.features.alpha, {
+    assert.deepEqual(Object.keys(specMap.features), ["party/alpha", "src/core/features/beta"]);
+    assert.deepEqual(specMap.features["party/alpha"], {
       paths: ["party/alpha.ts"],
       specs: ["alpha.spec.ts"],
     });
-    assert.deepEqual(specMap.features.beta, {
+    assert.deepEqual(specMap.features["src/core/features/beta"], {
       paths: ["src/core/features/beta/**"],
       specs: ["beta.spec.ts"],
     });
@@ -48,20 +48,28 @@ test("buildSpecMap discovers specs.json and *.specs.json manifests with defaults
   }
 });
 
-test("buildSpecMap rejects duplicate feature declarations", () => {
+test("buildSpecMap scopes keys by directory so content and core features sharing a basename never collide", () => {
   const dir = makeTempRepo();
   try {
-    fs.mkdirSync(path.join(dir, "src/core/features/dup"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "src/core/features/chat"), { recursive: true });
     fs.writeFileSync(
-      path.join(dir, "src/core/features/dup/specs.json"),
-      JSON.stringify({ specs: ["a.spec.ts"] }),
+      path.join(dir, "src/core/features/chat/specs.json"),
+      JSON.stringify({ feature: "chat", specs: ["chat.spec.ts"] }),
     );
-    fs.mkdirSync(path.join(dir, "party"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "src/content/rooms/chat"), { recursive: true });
     fs.writeFileSync(
-      path.join(dir, "party/dup.specs.json"),
-      JSON.stringify({ paths: ["party/dup.ts"], specs: ["b.spec.ts"] }),
+      path.join(dir, "src/content/rooms/chat/specs.json"),
+      JSON.stringify({ feature: "chat", specs: ["chat-room.spec.ts"] }),
     );
-    assert.throws(() => buildSpecMap(dir), /Duplicate feature "dup"/);
+
+    const { specMap, manifestCount } = buildSpecMap(dir);
+    assert.equal(manifestCount, 2);
+    assert.deepEqual(Object.keys(specMap.features), [
+      "src/content/rooms/chat",
+      "src/core/features/chat",
+    ]);
+    assert.deepEqual(specMap.features["src/content/rooms/chat"].specs, ["chat-room.spec.ts"]);
+    assert.deepEqual(specMap.features["src/core/features/chat"].specs, ["chat.spec.ts"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
