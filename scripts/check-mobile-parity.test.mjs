@@ -510,6 +510,48 @@ test("ignores always-disabled TouchPad directions and action buttons", () => {
   assert.match(errors[1], /\[jump\] missing from <TouchPad/);
 });
 
+test("handles shadowed constants, spread options/props, void ternary calls, collection calls, and element addEventListener", () => {
+  const validSpreadAndShadow = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/spread-shadow/index.tsx": `
+        import { useGameInput, TouchPad } from "@sdk";
+        const LAYOUT = "none";
+        export function Game({ sharedOpts, padProps }: { sharedOpts: any; padProps: any }) {
+          const LAYOUT = "four-way";
+          const input = useGameInput({ ...sharedOpts });
+          return <TouchPad input={input} layout={LAYOUT} {...padProps} />;
+        }
+      `,
+    }),
+  );
+  assert.deepEqual(validSpreadAndShadow, []);
+
+  const invalidEdgeCases = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/edge-bad/index.tsx": `
+        import { useEffect, useRef } from "react";
+        import { useGameInput, TouchPad } from "@sdk";
+        export function EdgeBad({ onClose, fire }: { onClose: () => void; fire: () => void }) {
+          const canvasRef = useRef<HTMLCanvasElement>(null);
+          const input = useGameInput({ directions: "horizontal", actionKeys: {} });
+          useEffect(() => {
+            const seen = new Set<string>();
+            const onTernary = (e: KeyboardEvent) => (e.key === "Escape" ? onClose() : void fire());
+            const onSet = (e: KeyboardEvent) => { seen.add(e.key); fire(); };
+            const onCanvasKey = (e: KeyboardEvent) => { if (e.key === "f") fire(); };
+            window.addEventListener("keydown", onTernary);
+            window.addEventListener("keydown", onSet);
+            canvasRef.current?.addEventListener("keydown", onCanvasKey);
+          }, [onClose, fire]);
+          return <TouchPad input={input} layout="horizontal" />;
+        }
+      `,
+    }),
+  );
+  assert.equal(invalidEdgeCases.length, 3);
+  assert.match(invalidEdgeCases[2], /canvasRef\.current\?\.addEventListener|canvasRef\.current/);
+});
+
 test("live repository passes mobile parity checks", () => {
   const result = checkRepoMobileParity(process.cwd());
   assert.deepEqual(result.errors, []);

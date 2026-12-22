@@ -709,17 +709,14 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
       });
     }
 
-    // 2. window/document.addEventListener(...)
+    // 2. target.addEventListener(...) (window, document, or DOM element refs)
     if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
       node.expression.name.text === "addEventListener" &&
-      ts.isIdentifier(node.expression.expression) &&
-      (node.expression.expression.text === "window" ||
-        node.expression.expression.text === "document") &&
       node.arguments.length >= 2
     ) {
-      const target = node.expression.expression.text;
+      const target = node.expression.expression.getText(sourceFile);
       const eventName = readStaticString(node.arguments[0]);
       const handlerArg = node.arguments[1];
       const handlerName = ts.isIdentifier(handlerArg) ? handlerArg.text : null;
