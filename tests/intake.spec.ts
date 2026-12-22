@@ -1179,6 +1179,8 @@ test("Tab completes slash commands for inline arguments without running them", a
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("/");
   await expect(list.getByRole("option")).toHaveCount(2);
+  const nametag = page.locator("[data-avatar-id]");
+  await expect(nametag).not.toContainText("Typing");
   await chat.press("ArrowDown");
   await expect(factory).toHaveAttribute("aria-selected", "true");
   await expect(chat).toHaveAttribute("aria-activedescendant", (await factory.getAttribute("id"))!);
@@ -1186,6 +1188,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await chat.press("Tab");
   await expect(chat).toHaveValue("/idea ");
   await expect(chat).toBeFocused();
+  await expect(nametag).toContainText("Typing an idea");
   await expect(dialog).toBeHidden();
   await expect(list).toBeHidden();
   await chat.pressSequentially("hello @guest");

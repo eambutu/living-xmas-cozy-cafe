@@ -93,7 +93,7 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
   const typingIdea = ideaIntake?.Overlay && (
     (activeInteractable === ideaIntake && editingIdea) || (editingChat && command?.target === "ideaIntake")
   );
-  const typingChat = editingChat && !command;
+  const typingChat = editingChat && !command && chatInput.trim() !== "/";
   const viewingFactory = worldFeed?.Overlay && activeInteractable === worldFeed;
   const status = typingIdea ? "typing_idea" : typingChat ? "typing_chat" : viewingFactory ? "viewing_factory" : null;
 
