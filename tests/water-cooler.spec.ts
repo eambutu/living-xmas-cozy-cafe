@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
 
 test.use({ viewport: { width: 1024, height: 640 } });
@@ -42,7 +42,7 @@ test("the cooler serves ice water offline without replacing a partly finished dr
   await page.getByRole("button", { name: "Sip Ice water, 3 sips left" }).click();
   const remaining = page.getByRole("button", { name: "Sip Ice water, 2 sips left" });
   await expect(remaining).toBeEnabled();
-  await prompt.press("Enter");
+  await prompt.press("Space");
   await expect(menu.getByRole("button", { name: "Pour Lemonade" })).toBeDisabled();
   await expect(menu.getByRole("status")).toContainText("Free your paws");
   await menu.getByRole("button", { name: "Close" }).click();
@@ -65,7 +65,7 @@ test("a second guest sees the tap run, the lemonade cup and the last sip", async
     await waitForParty(peer, "beach");
     const poured = await watchRender(peer, "lemonade", scene =>
       !!scene.getObjectByName("pour:Lemonade")?.visible && !scene.getObjectByName("pour:Ice water")?.visible);
-    await page.getByRole("button", { name: "Pour a drink" }).press("Enter");
+    await page.getByRole("button", { name: "Pour a drink" }).press("Space");
     await page.getByRole("button", { name: "Pour Lemonade" }).click();
     await poured();
     const hasCup = () => peer.evaluate(() =>

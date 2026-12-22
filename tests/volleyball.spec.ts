@@ -3,16 +3,18 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
   bumpFlight, contact, courtAction, finishPlay, flightDurationFor, isLineCall, isNetTapeGraze,
-  leaveCourt, MAX_SIDE_TOUCHES, netImpact, nextServerId, plushieShot, plushieTurn, returnAnchor, serverId,
+  JUMP_SERVE_TOSS_PEAK, leaveCourt, MAX_SIDE_TOUCHES, netImpact, nextServerId, plushieShot, plushieTurn,
+  returnAnchor, SERVE_TOSS_PEAK, serveFlight, serverId, serveTossHeight,
   type BeachMatch, type Side,
 } from "../party/volleyball";
+import { CourtPose } from "../src/core/avatars/courtPose";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import {
   blockBall, groundContactTime, hasHitGround, INITIAL_BALL, launchBall, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
 import { shouldBumpSameSide } from "../src/content/rooms/beach/aim";
 import { Vector3 } from "three";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
 function guest(id: string, side: Side) {
@@ -32,6 +34,72 @@ function score(match: BeachMatch, fault = false) {
   const flight = hit(match, serverId(match), match.serving === "west" ? 4 : -2, fault ? 3.21 : 0);
   return finishPlay(flight, flight.deadline)!;
 }
+
+test("standing serves and jump serves clear the net, toss higher on hold, and enforce server rules", () => {
+  expect(serveTossHeight(0, false)).toBeCloseTo(0.85, 2);
+  expect(serveTossHeight(0.24, false)).toBeCloseTo(SERVE_TOSS_PEAK, 2);
+  expect(serveTossHeight(0.475, true)).toBeCloseTo(JUMP_SERVE_TOSS_PEAK, 2);
+  expect(serveTossHeight(0.475, true)).toBeGreaterThan(serveTossHeight(0.24, false));
+
+  let match = join(join(null, "west", "a"), "east", "b");
+  const standing = courtAction(match, guest("a", "west"), {
+    action: "serve", deadline: match.deadline, x: 4, z: 0, jump: false,
+  }, 2000)!;
+  expect(standing.ball?.hit).toBe("serve");
+  expect(standing.ball?.rally).toBe(1);
+  expect(standing.ball?.sideTouches).toBe(0);
+  expect(standing.ball?.origin[1]).toBeCloseTo(1.95, 2);
+  expect(netImpact(standing.ball!)).toBeNull();
+
+  const jump = courtAction(match, guest("a", "west"), {
+    action: "serve", deadline: match.deadline, x: 4, z: 0, jump: true,
+  }, 2000)!;
+  expect(jump.ball?.hit).toBe("jumpServe");
+  expect(jump.ball?.rally).toBe(1);
+  expect(jump.ball?.origin[1]).toBeCloseTo(2.75, 2);
+  expect(jump.ball!.flightDuration).toBeLessThan(standing.ball!.flightDuration);
+  expect(netImpact(jump.ball!)).toBeNull();
+
+  // Direct serveFlight helper clears the net for both short and deep jump serves.
+  for (const targetX of [2.5, 4.0, 5.4]) {
+    const flight = serveFlight([-3.2, 0.24, 0], targetX, 0, 2000, true);
+    expect(netImpact(flight)).toBeNull();
+    expect(flight.hit).toBe("jumpServe");
+  }
+
+  // Near-net serve targets stay bounded instead of stalling the match.
+  const nearNet = serveFlight([-3.2, 0.24, 0], 1.001, 0, 2000, true);
+  expect(nearNet.flightDuration).toBeLessThanOrEqual(2.1);
+
+  // Non-server and same-side serve targets are rejected.
+  expect(courtAction(match, guest("b", "east"), {
+    action: "serve", deadline: match.deadline, x: -2, z: 0, jump: false,
+  }, 2000)).toBe(match);
+  expect(courtAction(match, guest("a", "west"), {
+    action: "serve", deadline: match.deadline, x: -1, z: 0, jump: false,
+  }, 2000)).toBe(match);
+  // Once rally is in flight, serve action is rejected.
+  match = standing;
+  expect(courtAction(match, guest("b", "east"), {
+    action: "serve", deadline: match.deadline, x: -2, z: 0, jump: false,
+  }, 2200)).toBe(match);
+
+  // CourtPose supports serveToss, serve, and jumpServe (which requires a hop).
+  const pose = new CourtPose();
+  pose.tossServe(1000, 1000);
+  pose.update(1120, true);
+  expect(pose.weight).toBeGreaterThan(0);
+
+  const groundJumpServe = new CourtPose();
+  groundJumpServe.play({ hit: "jumpServe", launchedAt: 2000 }, 2000, -Infinity);
+  groundJumpServe.update(2120, true);
+  expect(groundJumpServe.weight).toBe(0);
+
+  const airJumpServe = new CourtPose();
+  airJumpServe.play({ hit: "jumpServe", launchedAt: 2150 }, 2150, 2000);
+  airJumpServe.update(2260, true);
+  expect(airJumpServe.weight).toBeGreaterThan(0);
+});
 
 test("doubles need four distinct players; only the server can start each rally and side-outs rotate", () => {
   const waiting = join(join(join(null, "west", "W1", 2), "east", "E1", 2), "west", "W2", 2);
@@ -587,8 +655,20 @@ test("the scoreboard opens match setup and both guests see seven points, a remat
       response.request().method() === "PUT" && response.ok(), { timeout: 60_000 });
     for (let point = 1; point <= 7; point++) {
       await expect(controls.getByRole("button", { name: "Serve · H" })).toBeEnabled();
-      if (point === 2) await controls.getByRole("button", { name: "Serve · H" }).click();
-      else await page.keyboard.press("h");
+      if (point === 2) {
+        await controls.getByRole("button", { name: "Serve · H" }).click();
+      } else if (point === 3) {
+        // Hold H to toss high, then jump with Space for a synced jump serve.
+        const sawToss = await watchRender(other, "serve-toss", scene =>
+          (scene.getObjectByName("volleyball")?.position.y ?? 0) > 1.2);
+        await page.keyboard.down("h");
+        await page.waitForTimeout(220);
+        await page.keyboard.press("Space");
+        await page.keyboard.up("h");
+        await sawToss();
+      } else {
+        await page.keyboard.press("h");
+      }
       for (const board of [west, east]) {
         await expect(board).toContainText(`West ${point} · 0 East`, { timeout: 10_000 });
       }
@@ -681,8 +761,10 @@ test.describe("phone", () => {
       await expect(serveBtn).toBeVisible();
       expect((await serveBtn.innerText()).trim()).toBe("Serve");
       await expect(court.getByRole("button", { name: "Send over · G" })).toBeDisabled();
+      // Mobile one-thumb jump serve: tap Serve to toss, then tap Jump before strike.
       await serveBtn.tap();
-      await expect(court.getByRole("status")).toContainText("Rally 1");
+      await court.getByRole("button", { name: "Jump" }).tap();
+      await expect(court.getByRole("status")).toContainText("Rally 1", { timeout: 5_000 });
       await expect(court.getByRole("button", { name: "Bump · H" })).toBeVisible();
       await court.getByRole("button", { name: "Leave" }).tap();
       await expect(start).toBeVisible();

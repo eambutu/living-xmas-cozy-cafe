@@ -17,16 +17,16 @@ import { SnowballToss } from "./avatars/SnowballToss";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import { EmoteMotion } from "./avatars/emotes";
-import { GUEST_SOUND_RADIUS } from "./soundEffects";
+import { GUEST_SOUND_RADIUS } from "./features/notifications/soundEffects";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatBubble } from "./features/chat/ChatReactions";
 import { useChat } from "./features/chat/ChatProvider";
-import { MicIcon } from "./voice/MicIcon";
+import { MicIcon } from "./features/voice/MicIcon";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
-import { propPresses } from "./useLookAround";
+import { propPresses } from "./features/presence/useLookAround";
 import { isSkating } from "./stride";
 import { discoBeat, onDanceFloor } from "@/sdk/vinyl/disco";
 import { useDiscoSong } from "@/sdk/vinyl/player";
@@ -153,6 +153,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
       if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
       court.windupSpike(payload.at, serverNow(), jumpedAt.current);
     });
+    const stopServeToss = subscribeNamespaceEvent("beach", "serveToss", (payload, { senderId }) => {
+      if (senderId !== player.id || !payload || typeof payload !== "object" || !("at" in payload)) return;
+      court.tossServe(payload.at, serverNow());
+    });
     const stopJump = subscribeNamespaceEvent("beach", "jump", (payload, { senderId }) => {
       if (senderId !== player.id) return;
       const now = serverNow();
@@ -166,6 +170,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
       stopHit();
       stopBlock();
       stopWindup();
+      stopServeToss();
       motion.court = undefined;
     };
   }, [court, player.id, serverNow, subscribeNamespaceEvent, motion]);

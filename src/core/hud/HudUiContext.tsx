@@ -4,8 +4,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { flushSync } from "react-dom";
 import type { InteractableDefinition } from "@/sdk/types";
 import { useVinyl } from "@/sdk/vinyl/player";
-import { useLiveVersion } from "../useLiveVersion";
-import { chatCommand } from "../Mentions";
+import { useLiveVersion } from "../features/live-update/useLiveVersion";
+import { chatCommand } from "../features/chat/Mentions";
 import { useDirectoryStore } from "../features/directory/DirectoryProvider";
 import { useInteractions } from "../features/interactions/InteractionsProvider";
 import { usePresence } from "../features/presence/PresenceProvider";

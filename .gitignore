@@ -14,6 +14,8 @@ out/
 src/generated-content.ts
 src/generated-content-loaders.ts
 src/generated-slugs.ts
+src/sdk/generated-exports.ts
+party/handlers/generated-namespaces.ts
 
 # Env files
 .env

@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Color, type ShaderMaterial } from "three";
+import { BackSide, Color, FrontSide, type ShaderMaterial } from "three";
 import { useWorldClock } from "./worldClock";
 import { useRoomWeather } from "./RoomWeather";
 
@@ -38,18 +38,19 @@ const fragmentShader = `
   }
 `;
 
-export function WinterSky({ width, height }: { width: number; height: number }) {
+export function WinterSky(size: { width: number; height: number } | { radius: number }) {
   const world = useWorldClock();
   const weather = useRoomWeather();
   const material = useRef<ShaderMaterial>(null!);
+  const aspect = "radius" in size ? 2 : size.width / size.height;
   const initial = useMemo(() => ({
     sky: { value: new Color() },
     horizon: { value: new Color() },
-    aspect: { value: width / height },
+    aspect: { value: aspect },
     sunHeight: { value: 0 },
     starLight: { value: 0 },
     elapsed: { value: 0 },
-  }), [width, height]);
+  }), [aspect]);
   useFrame(({ clock }) => {
     const { uniforms } = material.current;
     const { daylight, dawn, golden, stars } = world.current;
@@ -67,8 +68,11 @@ export function WinterSky({ width, height }: { width: number; height: number }) 
   });
   return (
     <mesh name="winter-sky">
-      <planeGeometry args={[width, height]} />
+      {"radius" in size
+        ? <sphereGeometry args={[size.radius, 32, 16, Math.PI / 2]} />
+        : <planeGeometry args={[size.width, size.height]} />}
       <shaderMaterial
+        side={"radius" in size ? BackSide : FrontSide}
         ref={material}
         uniforms={initial}
         vertexShader={`

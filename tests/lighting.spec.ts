@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import type { AmbientLight, Mesh, MeshBasicMaterial, PointLight, ShaderMaterial } from "three";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { clickPoint, connectToParty, haloOpacity, hoverPoint, observeWorld, waitForParty } from "./world";
 
@@ -168,7 +168,7 @@ test("Seaside surf follows world time while the wall switch controls both light 
   expect(night.sway).not.toBe(noon.sway);
   expect(night.glow).toBeGreaterThan(noon.glow);
   expect(night.lamps[0]).toBeGreaterThan(noon.lamps[0]);
-  await page.getByRole("button", { name: "Turn off overhead lights" }).press("Enter");
+  await page.getByRole("button", { name: "Turn off overhead lights" }).press("Space");
   await expect.poll(levels, { timeout: 15_000 }).toMatchObject({ lamps: [0, 0], glow: 0, daylight: 0 });
 });
 
@@ -204,7 +204,7 @@ test("the Arcade wall switch dims the default fill and custom lamps for late gue
     await connectToParty(peer, worker.port);
     await enterArcade(peer, [-6.58, 0, -0.2]);
     await expect.poll(() => levels(peer), { timeout: 15_000 }).toEqual([0.3, 0, 0]);
-    await peer.locator('[data-target="light-switch"]').press("Enter");
+    await peer.locator('[data-target="light-switch"]').press("Space");
     await expect.poll(() => levels(page), { timeout: 15_000 }).toEqual([0.55, 8.8, 9.2]);
   } finally {
     await worker.stop();

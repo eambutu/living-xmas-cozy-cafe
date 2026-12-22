@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { ALL_ROOMS } from "../src/generated-content";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, project } from "./world";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
@@ -127,6 +127,20 @@ test("F toggles first person once per press, hides only self and leaves chat alo
   await page.keyboard.press("f");
   await expect.poll(view).toEqual(initial);
   await expect(page.locator("[data-avatar-id]")).toHaveCount(2);
+});
+
+test("the winter sky surrounds the player only in first person", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, null, "town-square");
+  const sky = () => page.evaluate(() => {
+    const mesh = window.cafeScene.getObjectByName("winter-sky") as import("three").Mesh;
+    return mesh?.geometry.type;
+  });
+  await expect.poll(sky).toBe("PlaneGeometry");
+  await page.keyboard.press("f");
+  await expect.poll(sky).toBe("SphereGeometry");
+  await page.keyboard.press("f");
+  await expect.poll(sky).toBe("PlaneGeometry");
 });
 
 test("comma and period turn in place in first person without stealing chat input", async ({ page }) => {
@@ -305,7 +319,7 @@ test("sit and stand ease the table into and out of frame, and both guests see th
       };
       return frames;
     }, table);
-    await page.locator('[data-target="seat:east-right"]').press("Enter");
+    await page.locator('[data-target="seat:east-right"]').press("Space");
     await page.waitForFunction((frames) => (frames.at(-1)?.error ?? 1) < 0.003, samples);
     expect(await samples.evaluate((frames) => frames.splice(0).some((f) => f.error > 0.02 && f.error < 0.2))).toBe(true);
     await page.mouse.move(40, 160);

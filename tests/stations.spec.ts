@@ -12,7 +12,7 @@ import {
   transfer,
   traySlots,
 } from "../party/servings";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, haloOpacity, observeWorld, project, watchRender, openRooms } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;
@@ -209,10 +209,10 @@ for (const { name, position, verb, portion, slot } of [
     const setDown = page.getByRole("button", { name: "Set down " + name });
     await expect(setDown).toHaveAttribute("data-target", "setting:east-back");
     // The projected button can fade during the sip. Keyboard activation stays available.
-    await setDown.press("Enter");
+    await setDown.press("Space");
     await expect(action).toBeHidden();
     await expect.poll(saucers).toEqual({ surface: 0, coaster: 1, held: 0 });
-    await pickup.press("Enter");
+    await pickup.press("Space");
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
     await action.click();
     await expect(action).toBeEnabled();
@@ -490,7 +490,7 @@ test("a pickup survives losing the connection before its confirmation", async ({
       if (message.type === "confirm_serving") confirmed = true;
     });
   });
-  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).press("Enter");
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).press("Space");
   await expect(page.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" })).toBeEnabled({ timeout: 20_000 });
   await expect.poll(() => confirmed).toBe(true);
   expect(takes).toBe(1);
@@ -551,7 +551,7 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
       }
     });
   });
-  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).press("Enter");
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).press("Space");
   await page.getByRole("button", { name: "Leave treat behind" }).click();
   await expect(page.getByRole("button", { name: "Pick up Hot Cocoa" })).toHaveCount(0);
   await openRooms(page);

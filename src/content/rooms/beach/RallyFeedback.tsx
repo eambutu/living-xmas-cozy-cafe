@@ -204,7 +204,8 @@ export function useRallyFeedback(
         const now = performance.now();
         if (now >= audio.nextHit) {
           audio.nextHit = now + CONTACT_COOLDOWN_MS;
-          playCourtSound(hit, 0.9 + power * 0.3);
+          const sound = hit === "jumpServe" ? "spike" : hit === "serve" ? "bump" : hit;
+          playCourtSound(sound, 0.9 + power * 0.3);
           if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
         }
       }
@@ -230,7 +231,7 @@ export function useRallyFeedback(
       ? 0.22 * Math.cos(impactAge * 25) * (1 - impactAge / 0.22) : 0;
     mesh.current.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
 
-    ribbon.current.visible = animate && flying && (spike || hit === "block" || speed > 4);
+    ribbon.current.visible = animate && flying && (spike || hit === "jumpServe" || hit === "block" || speed > 4);
     if (ribbon.current.visible) drawRibbon(elapsed, camera);
 
     // Anchor to first contact, not the subsequent bounces or a delayed hit event.

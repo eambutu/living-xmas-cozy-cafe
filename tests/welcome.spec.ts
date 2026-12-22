@@ -32,7 +32,7 @@ test("the first introduction joins the room and directory, then survives reload"
     await host.goto("/?name=Jun", { waitUntil: "domcontentloaded" });
     const participants = host.getByRole("button", { name: /^Participants/ });
     await expect(participants).toHaveAccessibleName(/1 guest in world/, { timeout: ROOM_JOIN_TIMEOUT_MS });
-    await participants.press("Enter");
+    await participants.press("Space");
     const guests = host.getByRole("region", { name: "Participants" }).getByRole("listitem");
     await expect(guests).toContainText(["Jun"]);
 
