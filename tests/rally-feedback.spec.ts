@@ -35,7 +35,7 @@ async function court(page: Page, muted = false) {
     };
   }, { key: RELOAD_SNAPSHOT_KEY, muted });
   await page.goto("/?room=beach&style=1");
-  await page.waitForFunction(() => !!window.cafeScene);
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("volleyball"));
   await expect.poll(() => !!room).toBe(true);
   await page.keyboard.press("Shift");
   await pauseBeforeWalking(page);
@@ -225,6 +225,8 @@ test("scored flights use the server's first contact, even across a serve reset",
   expect(bounce.grains).toBe(16);
   expect(bounce.notes).toHaveLength(5);
   await frame(600);
+  // Allow the 0.56s rally chime's real-time AudioContext overlap guard to clear despite fake-clock fastForward().
+  await new Promise((resolve) => setTimeout(resolve, 650));
   const fault = await flight(1.2);
   expect(contact(fault.ball!).reason).toBe("net");
   match(fault);

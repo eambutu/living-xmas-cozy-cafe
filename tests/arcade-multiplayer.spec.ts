@@ -249,18 +249,20 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
           await p1.page.keyboard.press("ArrowUp");
           await expect(d1.getByRole("status")).toContainText("pts", { timeout: 60_000 });
         } else if (cabinet.slug === "arcade-sleigh") {
-          // Sweep P1 across lanes so it encounters obstacles deterministically without waiting on edge-lane RNG.
-          await p2.page.keyboard.down("ArrowRight");
+          // Sweep both sleds across all 5 lanes with long enough holds to cross lanes even at low software-WebGL FPS.
           const deadline = Date.now() + 90_000;
-          let dir: "ArrowLeft" | "ArrowRight" = "ArrowLeft";
+          let dir1: "ArrowLeft" | "ArrowRight" = "ArrowLeft";
+          let dir2: "ArrowLeft" | "ArrowRight" = "ArrowRight";
           while (Date.now() < deadline) {
             if (await d1.getByRole("status").isVisible().catch(() => false)) break;
-            await p1.page.keyboard.down(dir);
-            await p1.page.waitForTimeout(700);
-            await p1.page.keyboard.up(dir);
-            dir = dir === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+            await p1.page.keyboard.down(dir1);
+            await p2.page.keyboard.down(dir2);
+            await p1.page.waitForTimeout(1_800);
+            await p1.page.keyboard.up(dir1);
+            await p2.page.keyboard.up(dir2);
+            dir1 = dir1 === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+            dir2 = dir2 === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
           }
-          await p2.page.keyboard.up("ArrowRight");
           await expect(d1.getByRole("status")).toContainText("pts", { timeout: 15_000 });
         } else {
           await p1.page.keyboard.down("ArrowLeft");
