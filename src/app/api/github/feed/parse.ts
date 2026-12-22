@@ -23,7 +23,7 @@ const confusables: Record<string, string> = {
 const leet: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s" };
 const fileExtensions = new Set(["css", "html", "js", "json", "jsx", "lock", "md", "mjs", "png", "sh", "sql", "svg", "toml", "ts", "tsx", "txt", "yaml", "yml"]);
 
-const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy\s*now|promo\s*code|(?:buy|claim|free)\s*(?:bitcoin|btc|crypto|ethereum)|online\s*casino|limited\s*time\s*offer)\b/;
+const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy\s*now|promo\s*code|(?:buy|claim|free)\s*(?:(?:your|free|more|now)\s+)?(?:bitcoin|btc|crypto|ethereum)|online\s*casino|limited\s*time\s*offer)\b/;
 const domain = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})\b/g;
 const adult = /nsfw|xxx|porn|only[^a-z\s]*fans|nude|hentai|adult content/;
 
@@ -398,7 +398,7 @@ const groups = new Map<string, RoadmapItem["area"]>([
 ]);
 
 const advertising = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
-const requesterSpam = /\b(?:casino|crypto|bitcoin|btc|ethereum|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
+const requesterSpam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
 
 // Check the full visitor text before shortening it for the GitHub title.
 export function unsafeVisitorText(text: string) {
