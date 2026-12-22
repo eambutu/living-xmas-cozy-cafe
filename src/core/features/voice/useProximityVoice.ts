@@ -174,6 +174,7 @@ export function useProximityVoice({
   const peerRetryCountRef = useRef<Map<string, number>>(new Map());
   const peerRetryTimersRef = useRef<Map<string, number>>(new Map());
   const retryOfferPeersRef = useRef<Set<string>>(new Set());
+  const wasBlockedPeersRef = useRef<Set<string>>(new Set());
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -480,6 +481,7 @@ export function useProximityVoice({
     peerRetryTimersRef.current.clear();
     peerRetryCountRef.current.clear();
     retryOfferPeersRef.current.clear();
+    wasBlockedPeersRef.current.clear();
     earlyIceRef.current.clear();
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
@@ -1006,10 +1008,18 @@ export function useProximityVoice({
     if (!enabled || !connected || selfId === "local-guest" || !selfPlayer.voiceEnabled) return;
     const optedInIds = new Set<string>();
     for (const [id, peer] of Object.entries(players)) {
-      if (id === selfId || !peer.voiceEnabled || isPeerBlockedRef.current?.(id)) continue;
+      if (id === selfId || !peer.voiceEnabled) {
+        wasBlockedPeersRef.current.delete(id);
+        continue;
+      }
+      if (isPeerBlockedRef.current?.(id)) {
+        wasBlockedPeersRef.current.add(id);
+        continue;
+      }
       optedInIds.add(id);
+      const wasUnblocked = wasBlockedPeersRef.current.delete(id);
       const hasFailedBefore = (peerRetryCountRef.current.get(id) ?? 0) > 0;
-      const shouldOffer = (!hasFailedBefore && selfId < id) || retryOfferPeersRef.current.has(id);
+      const shouldOffer = wasUnblocked || (!hasFailedBefore && selfId < id) || retryOfferPeersRef.current.has(id);
       if (!peersRef.current.has(id) && shouldOffer) {
         retryOfferPeersRef.current.delete(id);
         const entry = getOrCreatePeer(id);
