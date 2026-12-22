@@ -29,7 +29,7 @@ test("hovering the overhead bubble opens reactions, never the chat log", async (
   await expect(picker).toBeHidden();
   await bubble.hover();
   await expect(picker).toBeVisible();
-  await page.keyboard.press("/");
+  await page.keyboard.press("Enter");
   await expect(input).toBeFocused();
   await input.press("Escape");
   await page.mouse.move(0, 0);
