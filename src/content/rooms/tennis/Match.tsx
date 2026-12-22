@@ -203,14 +203,18 @@ export function Match() {
     </>}
     <Html fullscreen onOcclude={() => {}} calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
-      <div role="region" aria-label="Tennis" data-court-dock
+      <div role="region" aria-label="Tennis" data-court-dock data-guide={tips}
         onPointerDown={event => event.stopPropagation()}
-        className="pointer-events-auto absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-1 sm:flex-row
+        className="group pointer-events-auto absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-1 sm:flex-row
+          [@media(max-height:480px)]:data-[guide=true]:flex-row min-[500px]:[@media(max-height:480px)]:flex-row
+          max-sm:[@media(max-height:420px)]:data-[guide=true]:left-[calc(50%+3.75rem)]
+          max-sm:[@media(max-height:420px)]:data-[guide=true]:max-w-[calc(100vw-8.5rem)]
           rounded-2xl border-2 border-[#e5bd79] bg-linear-to-b from-[#335e4b] to-[#143531] p-1 text-center text-xs
           font-bold text-[#fff3d3] shadow-md top-[calc(5rem+var(--tutorial-offset,0px)+env(safe-area-inset-top))]
           sm:top-auto sm:bottom-[calc(5rem+env(safe-area-inset-bottom))] sm:[@media(max-height:540px)]:bottom-auto
           sm:[@media(max-height:540px)]:top-[4rem]">
-        <div className="flex w-full min-w-0 items-center justify-center gap-1 sm:w-auto">
+        <div className="flex w-full min-w-0 items-center justify-center gap-1 sm:w-auto
+          [@media(max-height:480px)]:group-data-[guide=true]:w-auto [@media(max-height:480px)]:group-data-[guide=true]:[&>:not(button)]:hidden">
           {inPlay && <svg viewBox="-66 -43 132 86" aria-label="Court radar" className="w-16 min-w-12 rounded-lg bg-[#397194] sm:w-20">
             <path d="M-50 -34H50V34H-50ZM0 -36V36" stroke="#f3d7a9" strokeWidth="2" fill="none" />
             {sides.map(side => game.teams[side].map(id => {
@@ -231,7 +235,7 @@ export function Match() {
               setTips(!tips);
             }}>How to play</button>
         </div>
-        <div className="flex items-center gap-1 empty:hidden">
+        <div className="flex shrink-0 items-center gap-1 empty:hidden [@media(max-height:480px)]:group-data-[guide=true]:hidden">
           {!game && <button className={key + " bg-[#ffda85]!"} disabled={!canJoin}
             onClick={() => join(1, true)}>Free play</button>}
           {!team && (!game || waiting) && ([1, 2] as const).map(size => (!game || game.size === size) &&
@@ -254,8 +258,10 @@ export function Match() {
             max-h-[calc(100dvh-14rem-var(--tutorial-offset,0px)-env(safe-area-inset-top)-env(safe-area-inset-bottom))]
             overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#e5bd79] bg-[#fff6e4] p-3 text-left
             text-[13px] leading-snug font-medium text-[#432619] shadow-md sm:[@media(min-height:541px)]:top-auto
-            sm:[@media(min-height:541px)]:bottom-[calc(100%+0.5rem)]">
-          <h3 className="mb-2 border-b border-[#dcb97c] pb-1 font-serif text-base font-bold text-[#245444]">How to play</h3>
+            sm:[@media(min-height:541px)]:bottom-[calc(100%+0.5rem)]
+            [@media(max-height:480px)]:static [@media(max-height:480px)]:translate-x-0 [@media(max-height:480px)]:py-1
+            [@media(max-height:480px)]:max-h-[max(4rem,100dvh-10rem-var(--tutorial-offset,0px)-env(safe-area-inset-top)-env(safe-area-inset-bottom))]">
+          <h3 className="mb-2 border-b border-[#dcb97c] pb-1 font-serif text-base font-bold text-[#245444] [@media(max-height:480px)]:hidden">How to play</h3>
           <p><strong>Move</strong> onto either side with WASD or the joystick. Join to equip your racket.</p>
           <p className="my-2"><strong>Free play</strong> with Maple has no score. For Singles or Doubles, join opposite sides with friends. First to 7, win by 2.</p>
           <p><strong>Serve from the baseline.</strong> Stand by the yellow ball. Tap Serve or Drive (H) to hit straight, or Wide (J) to aim across court.</p>

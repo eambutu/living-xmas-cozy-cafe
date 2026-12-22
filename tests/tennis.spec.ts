@@ -174,6 +174,22 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await dock.getByRole("button", { name: "Leave tennis" }).tap();
     await expect(start).toBeEnabled();
     await phone.waitForFunction(() => !!window.cafeScene.getObjectByName("tennis-kit"));
+
+    await phone.evaluate(() => localStorage.setItem("cozy-cafe:tutorial:v1", "move"));
+    await phone.setViewportSize({ width: 568, height: 320 });
+    await phone.reload();
+    await waitForParty(phone, "tennis", 30_000);
+    await expect(phone.getByRole("complementary", { name: "Tavern tutorial" })).toBeVisible();
+    await tips.tap();
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    expect((await guide.boundingBox())!.height).toBeGreaterThanOrEqual(64);
+    const lastTip = guide.locator("p").last();
+    await lastTip.scrollIntoViewIfNeeded();
+    await expect(lastTip).toBeInViewport();
+    await phone.screenshot({ path: "smoke-screenshots/tennis-landscape.png" });
+    await tips.tap({ timeout: 10_000 });
+    await expect(guide).toBeHidden();
+    await start.tap({ trial: true, timeout: 10_000 });
   } finally {
     await phone.close();
     await worker.stop();
