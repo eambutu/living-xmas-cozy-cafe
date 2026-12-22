@@ -2,7 +2,7 @@ import { MathUtils, Vector3 } from "three";
 import { BEACH_HIT_COOLDOWN_MS, BEACH_HOP_MS, beachMoveStart } from "@/sdk/beachCourt";
 
 type Gesture =
-  | { kind: "bump" | "set"; missed?: true }
+  | { kind: "bump" | "set"; reach?: "miss" | "pending" }
   | { kind: "spike" | "spikeWindup" | "block" | "serveToss" | "serve" | "jumpServe" }
   | { kind: "dive"; yaw: number };
 const { smoothstep } = MathUtils;
@@ -21,10 +21,10 @@ export class CourtPose {
   rock = 0;
 
   // A local reach must neither interrupt a gesture nor consume the next contact.
-  miss(kind: "bump" | "set", now: number) {
-    if (now - this.start < DURATION) return;
+  reach(kind: "bump" | "set", now: number, reason: "miss" | "pending") {
+    if (now - this.start < DURATION && !(reason === "pending" && "reach" in this.gesture)) return;
     this.start = now;
-    this.gesture = { kind, missed: true };
+    this.gesture = { kind, reach: reason };
   }
 
   // Raising the shield isn't a ball contact and doesn't consume the hit cooldown.
@@ -76,7 +76,10 @@ export class CourtPose {
     this.launchedAt = launchedAt;
     // The interception counts as a hit but shouldn't restart an active brace.
     if (hit === "block" && this.gesture.kind === "block" && start - this.start < DURATION) return;
-    this.start = start;
+    // Confirm the local swing without replaying it on the server's clock.
+    const confirming = "reach" in this.gesture && this.gesture.reach === "pending" &&
+      this.gesture.kind === hit && now - this.start < DURATION;
+    if (!confirming) this.start = start;
     this.gesture = hit === "bump" && typeof diveYaw === "number" && Number.isFinite(diveYaw)
       ? { kind: "dive", yaw: diveYaw } : { kind: hit };
   }
@@ -88,7 +91,7 @@ export class CourtPose {
   }
 
   update(now: number, playing: boolean, firstPerson = false) {
-    if (!playing || (!firstPerson && "missed" in this.gesture)) this.start = -Infinity;
+    if (!playing || (!firstPerson && "reach" in this.gesture)) this.start = -Infinity;
     const age = now - this.start;
     this.weight = 0;
     this.rock = 0;

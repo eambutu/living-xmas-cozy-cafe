@@ -182,8 +182,8 @@ export function useBeachCourt(allowServiceZone = false) {
     position,
     serverNow,
     placeAtServe,
-    miss(hit: "set" | "bump") {
-      if (firstPerson && position()) localCourt?.miss(hit, serverNow());
+    reach(hit: "set" | "bump", reason: "miss" | "pending") {
+      if (firstPerson && position()) localCourt?.reach(hit, serverNow(), reason);
     },
     jump() {
       const now = serverNow();

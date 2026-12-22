@@ -338,7 +338,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
 
   function pass(hit: "set" | "bump", sendOver = false) {
     if (!canHit || (match?.ball && !match.ball.rally)) return;
-    if (!hitBall(hit, false, sendOver)) court.miss(hit);
+    // Scored passes can be rejected silently if the ball moves before receipt.
+    const launched = hitBall(hit, false, sendOver);
+    if (!launched || match?.ball) court.reach(hit, launched ? "pending" : "miss");
   }
 
   function handleAction(action: string) {

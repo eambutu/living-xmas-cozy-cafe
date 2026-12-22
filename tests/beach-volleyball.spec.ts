@@ -309,22 +309,32 @@ test("rapid hit events cannot restart a pose before the shared hit cooldown", ()
 
 test("a first-person miss yields to contact and never carries into third person", () => {
   const pose = new CourtPose();
-  pose.miss("bump", 1000);
+  pose.reach("bump", 1000, "miss");
   pose.update(1220, true, true);
   expect(courtPaw(pose, 1).x).toBeLessThan(0.14);
   pose.play({ hit: "set", launchedAt: 1230 }, 1230, -Infinity);
-  pose.miss("bump", 1300);
+  pose.reach("bump", 1300, "miss");
   pose.update(1495, true, true);
   const set = courtPaw(pose, 1);
   expect(set.x).toBeCloseTo(0.35);
   expect(set.y).toBeGreaterThan(1);
   pose.update(1495, true);
   expect(courtPaw(pose, 1).x).toBeCloseTo(0.46);
-  pose.miss("set", 1800);
+  pose.reach("set", 1800, "miss");
   pose.update(1950, true, true);
   expect(pose.weight).toBeGreaterThan(0);
   pose.update(1960, true);
   pose.update(1970, true, true);
+  expect(pose.weight).toBe(0);
+});
+
+test("a match confirmation does not replay a first-person reach", () => {
+  const pose = new CourtPose();
+  pose.reach("set", 1000, "pending");
+  pose.play({ hit: "set", launchedAt: 1140 }, 1200, -Infinity);
+  pose.update(1265, true, true);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
+  pose.update(1500, true, true);
   expect(pose.weight).toBe(0);
 });
 
@@ -624,6 +634,41 @@ test("out-of-reach sets push up and touch bumps gather low without a hit", async
   expect((await firstPersonPose(page)).arms).toBe(false);
   await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 0");
   expect(hits).toEqual([]);
+});
+
+test("match passes show a reach even when the server ignores the request", async ({ page }) => {
+  await page.clock.install();
+  const actions: string[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type === "join") {
+        const match = {
+          size: 1, teams: { west: ["me"], east: ["peer"] }, serving: "east",
+          score: { west: 0, east: 0 }, rotation: { west: 0, east: 0 },
+          ball: { ...INITIAL_BALL, rally: 1, lastSide: "west" }, deadline: Date.now() + 30000,
+          point: null, winner: null, longest: 1,
+        };
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: { beach: { match } },
+        }));
+      }
+      if (frame.type === "ns_event" && frame.event === "court") actions.push(frame.payload.action);
+    });
+  });
+  await enter(page, -1.8, -0.5);
+  await expect(page.getByRole("region", { name: "Beach volleyball" }).getByRole("status")).toContainText("Rally 1");
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await pauseBeforeWalking(page);
+  for (const key of ["j", "h"]) {
+    await page.keyboard.press(key);
+    await page.clock.fastForward(250);
+    expect(await firstPersonPose(page)).toMatchObject({ arms: true, paws: [true, true] });
+    await page.clock.fastForward(300);
+    expect((await firstPersonPose(page)).arms).toBe(false);
+  }
+  expect(actions).toEqual(["set", "bump"]);
 });
 
 test("touch bump brings both paws into view and a jump returns to eye level", async ({ page }) => {
