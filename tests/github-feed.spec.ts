@@ -17,7 +17,7 @@ test("public discussion pages coalesce, screen replies and share the bounded loo
     feedCache.lookupCount = 0;
     globalThis.fetch = async input => {
       calls.push(String(input));
-      const row = { id: 71, user: { login: "Maple", email: "private" }, body: "**Warm** lanterns <!-- hidden -->" };
+      const row = { id: 71, user: { login: "Maple", email: "private" }, body: "Try `draw_lantern` at 2 * size <!-- hidden -->" };
       return Response.json([
         row, { ...row, id: 72, body: "Buy now at https://example.com" },
         { ...row, id: 73, user: { login: "Free-Crypto" } },
@@ -32,7 +32,7 @@ test("public discussion pages coalesce, screen replies and share the bounded loo
     const responses = await Promise.all([read("642&page=2"), read("642&page=2")]);
     for (const response of responses) {
       expect(await response.json()).toEqual({
-        comments: [{ id: 71, author: "Maple", body: "Warm lanterns" }], more: true, hidden: true,
+        comments: [{ id: 71, author: "Maple", body: "Try `draw_lantern` at 2 * size" }], more: true, hidden: true,
       });
     }
     expect(calls).toEqual([`https://api.github.com/repos/${repository}/issues/642/comments?per_page=20&page=2`]);

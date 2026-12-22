@@ -68,7 +68,7 @@ const hexSha = /^[0-9a-f]{7,40}$/i;
 const safeRepoPath = /^[a-zA-Z0-9._/@-]+$/;
 export const regressionCheckLabel = /^needs-regression-check$/i;
 
-function stripQuestionMarkdown(body: string): string {
+function stripCommentMarkdown(body: string): string {
   return body
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -79,8 +79,11 @@ function stripQuestionMarkdown(body: string): string {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/<[^>]+>/g, " ")
     .replace(/^\s*>.*$/gm, " ")
-    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
-    .replace(/[*_`~]/g, "");
+    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "");
+}
+
+function stripQuestionMarkdown(body: string): string {
+  return stripCommentMarkdown(body).replace(/[*_`~]/g, "");
 }
 
 function unsafePublicText(text: string): boolean {
@@ -111,8 +114,10 @@ export function parseComment(row: unknown) {
   if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
       row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || automatedBoilerplate.test(row.body)) return [];
   const author = clean(row.user.login, 64);
-  const body = clean(stripQuestionMarkdown(row.body), 8000);
-  if (!author || !body || unsafePublicText(author) || unsafePublicText(body) || promotionalDecisionText(body)) return [];
+  const body = clean(stripCommentMarkdown(row.body), 8000);
+  const plain = body.replace(/[*_`~]/g, "");
+  if (!author || !plain.trim() || unsafePublicText(author) || unsafePublicText(body) ||
+      unsafePublicText(plain) || promotionalDecisionText(plain)) return [];
   return [{ id: row.id, author, body }];
 }
 
