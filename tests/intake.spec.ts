@@ -60,6 +60,9 @@ test("intake rejects invalid prompts and metadata before writing", async ({ requ
   });
   expect(await readIdea(escaped)).toMatchObject({ prompt: full });
   expect(parseIssue({ ...issue, title: sale })).toHaveLength(1);
+  const longWord = "a".repeat(73) + "—cryptogram";
+  expect(await readIdea(ideaRequest({ prompt: longWord }))).toMatchObject({ prompt: longWord });
+  expect(parseIssue({ ...issue, title: "Visitor idea (general) — " + longWord.slice(0, 80) + "…" })).toHaveLength(1);
   for (const ad of ["Shop our holiday sale for fifty percent off all coats.", "Get 50% off all coats this weekend"]) {
     expect(parseIssue({ ...issue, title: ad })).toEqual([]);
     expect((await submit({ prompt: ad })).status).toBe(400);
@@ -183,6 +186,21 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     };
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...tasks.flatMap(parseIssue), ...parseIssue(issue)]);
+
+    const proposals = ideas.map(row => ({ ...row, labels: ["roadmap", "Status:Triage"], comments: 1 }));
+    proposals[29].labels.push("status:needs-input");
+    const lookups: string[] = [];
+    globalThis.fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/comments")) lookups.push(url.pathname);
+      if (!url.pathname.endsWith("/issues")) return Response.json([]);
+      return Response.json(url.searchParams.get("page") === "1" ? proposals : [{ ...issue, comments: 1 }]);
+    };
+    feedCache.until = 0;
+    expect((await (await GET(request)).json()).issues).toEqual([...proposals.flatMap(parseIssue), ...parseIssue(issue)]);
+    expect(lookups).toHaveLength(8);
+    expect(lookups[0]).toMatch(/\/issues\/30\/comments$/);
+    expect(lookups[1]).toMatch(/\/issues\/123\/comments$/);
 
     expect(MAX_PER_IP_WINDOW).toBe(9);
     expect(MAX_PER_HOUR).toBe(45);
@@ -709,6 +727,11 @@ test("Cafe menu shows only live completions and explicit questions for this brow
   await links.last().scrollIntoViewIfNeeded();
   await expect(menu).not.toHaveAccessibleDescription(/Factory/);
   await page.screenshot({ path: "smoke-screenshots/cafe-viewed.png" });
+  await panel.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "Room list" }).click();
+  await expect(links).toHaveCount(3);
+  await expect(links.last()).toBeVisible();
   await save([]);
   await expect(updates).toHaveCount(0);
   await save([41, 42, 45]);

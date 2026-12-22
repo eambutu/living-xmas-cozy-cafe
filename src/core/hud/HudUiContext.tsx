@@ -21,6 +21,8 @@ export interface HudUiContextValue {
   spinning: boolean;
   participantsOpen: boolean;
   setParticipantsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  talkSlot: HTMLSpanElement | null;
+  setTalkSlot: (node: HTMLSpanElement | null) => void;
   dmThread: string | undefined;
   setDmThread: React.Dispatch<React.SetStateAction<string | undefined>>;
   openGuestDm: (guestId: string) => void;
@@ -48,6 +50,7 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
   const { setSelectedGuestId } = useDirectoryStore();
 
   const [participantsOpen, setParticipantsOpen] = useState(false);
+  const [talkSlot, setTalkSlot] = useState<HTMLSpanElement | null>(null);
   const [dmThread, setDmThread] = useState<string>();
   const [overlayGeneration, setOverlayGeneration] = useState(0);
   const [chatInput, setChatInput] = useState("");
@@ -116,6 +119,8 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
       spinning,
       participantsOpen,
       setParticipantsOpen,
+      talkSlot,
+      setTalkSlot,
       dmThread,
       setDmThread,
       openGuestDm,
@@ -135,6 +140,7 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
       bumpOverlayGeneration,
       spinning,
       participantsOpen,
+      talkSlot,
       dmThread,
       openGuestDm,
       updateNotice,
