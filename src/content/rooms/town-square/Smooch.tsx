@@ -45,7 +45,7 @@ export function Smooch() {
   const word = usePainting(lettering);
   const pink = usePainting(heart);
   const start = useRef(-Infinity);
-  const letteringHeight = useRef(0);
+  const nearby = useRef(false);
   const burst = useRef<Group>(null);
   const pop = useRef<Sprite>(null);
   const hearts = useRef<Sprite[]>([]);
@@ -56,8 +56,7 @@ export function Smooch() {
     start.current = timestamp;
     const [x, , z] = selfPlayer.position;
     const distance = Math.hypot(x - snowman.x, z - snowman.z);
-    // Clear the nearby menu without lifting distant guests' effects.
-    letteringHeight.current = distance <= snowman.interactionRadius ? 4.5 : 3.52;
+    nearby.current = distance <= snowman.interactionRadius;
     if (distance < 5) playCoinBeep();
   });
 
@@ -73,13 +72,19 @@ export function Smooch() {
     const rise = reduced.matches ? 0.5 : t;
     const size = 1.65 * Math.min(1, rise * 8) * (1 + 0.12 * Math.sin(Math.min(1, rise * 4) * Math.PI));
     pop.current.scale.set(size, size / 4, 1);
-    pop.current.position.y = letteringHeight.current + rise * 0.28;
-    // Slide the lettering inward at the edges of a narrow phone screen.
+    const letteringHeight = nearby.current ? 4.5 : 3.52;
+    pop.current.position.set(0, letteringHeight + rise * 0.28, 0);
+    // Keep the raised word in frame when panning down or using a narrow phone.
     pop.current.getWorldPosition(view).applyMatrix4(camera.matrixWorldInverse);
     const halfWidth = -view.z / camera.projectionMatrix.elements[0];
     const margin = halfWidth - Math.abs(view.x);
     const shift = size > 0 && margin >= 0 ? Math.max(0, 0.55 - margin / size) : 0;
     pop.current.center.x = 0.5 + Math.sign(view.x) * shift;
+    const top = -view.z / camera.projectionMatrix.elements[5] - size * 0.2;
+    if (nearby.current && view.y > top) {
+      view.y = top;
+      pop.current.position.copy(burst.current.worldToLocal(view.applyMatrix4(camera.matrixWorld)));
+    }
     pop.current.material.opacity = fade;
     hearts.current.forEach((sprite, i) => {
       const side = i % 2 ? 1 : -1;
@@ -87,7 +92,7 @@ export function Smooch() {
       const size = (outer ? 0.23 : 0.29) * Math.min(1, rise * 6);
       sprite.scale.setScalar(size);
       const x = outer ? 0.15 + rise * 0.44 : 0.34 + rise * 0.55;
-      const y = outer ? letteringHeight.current + 0.34 + rise * 0.52 : 1.33 + rise * 0.74;
+      const y = outer ? letteringHeight + 0.34 + rise * 0.52 : 1.33 + rise * 0.74;
       sprite.position.set(side * x, y, outer ? 0 : 0.22);
       sprite.material.opacity = fade;
     });

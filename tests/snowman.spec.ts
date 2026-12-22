@@ -47,6 +47,27 @@ async function besideSnowman(page: Page) {
 test.describe("desktop prop menu", () => {
   test.use({ hasTouch: false, viewport: { width: 1280, height: 720 } });
 
+  test("panning down keeps the Smooch lettering in frame above the menu", async ({ page }) => {
+    const { menu } = await besideSnowman(page);
+    await expect(menu).toBeInViewport();
+    await page.mouse.move(350, 510);
+    await page.mouse.down();
+    await page.mouse.move(350, 100);
+    await page.mouse.up();
+    await page.waitForFunction(() =>
+      window.cafeCamera.position.clone().set(6.2, 4.5, -2.7).project(window.cafeCamera).y > 1, null, { timeout: 5000 });
+    await expect(menu).toBeInViewport();
+    const visible = await watchRender(page, "panned", (scene, camera) => {
+      const burst = scene.getObjectByName("snowman-smooch");
+      if (!burst?.visible || burst.children[0].scale.x < 1.5) return false;
+      const center = burst.children[0].getWorldPosition(camera.position.clone()).project(camera);
+      const top = document.querySelector('[data-target="town-square-snowman"]')!.getBoundingClientRect().top;
+      return center.y < 1 && (1 - center.y) * innerHeight / 2 < top;
+    });
+    await page.keyboard.press("k");
+    await visible();
+  });
+
   test("walking clears Smooch focus and disables K but keeps E in range", async ({ page }) => {
     await page.clock.install();
     const { menu, sent } = await besideSnowman(page);
