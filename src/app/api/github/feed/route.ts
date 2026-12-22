@@ -267,19 +267,20 @@ function setCachedIssue(id: number, entry: CachedIssue) {
   }
 }
 
-function consumeLookupBudget(authenticated: boolean): boolean {
+function consumeLookupBudget(authenticated: boolean, background: boolean): boolean {
   const now = Date.now();
   if (now - feedCache.lookupWindowStart >= ttl) {
     feedCache.lookupWindowStart = now;
     feedCache.lookupCount = 0;
   }
   const limit = authenticated ? maxAuthLookupsPerMinute : maxPublicLookupsPerMinute;
-  if (feedCache.lookupCount >= limit) return false;
+  // Leave half the shared window for guests explicitly opening My Tasks.
+  if (feedCache.lookupCount >= (background ? Math.floor(limit / 2) : limit)) return false;
   feedCache.lookupCount++;
   return true;
 }
 
-async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
+async function lookupIssues(ids: number[], background: boolean): Promise<RoadmapItem[]> {
   const now = Date.now();
   const resolved = new Map<number, RoadmapItem>();
   const pending: Promise<void>[] = [];
@@ -328,7 +329,7 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
       while (nextIndex < toFetch.length) {
         const id = toFetch[nextIndex++];
         const settle = deferred.get(id)!;
-        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken)) {
+        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken, background)) {
           feedCache.issues.delete(id);
           settle(null);
           continue;
@@ -341,7 +342,7 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
             const status = (error as { status?: number } | null)?.status;
             if (activeToken && status === 401) {
               activeToken = null;
-              if (!consumeLookupBudget(false)) {
+              if (!consumeLookupBudget(false, background)) {
                 feedCache.issues.delete(id);
                 settle(null);
                 continue;
@@ -356,7 +357,7 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
           const count = commentCount(result.data);
           if (item?.status === "Declined" && count && activeToken) {
             try {
-              await addTriageNote(item, count, signal, activeToken, () => !rateLimited && consumeLookupBudget(true));
+              await addTriageNote(item, count, signal, activeToken, () => !rateLimited && consumeLookupBudget(true, background));
             } catch (error) {
               const status = (error as { status?: number } | null)?.status;
               if (status === 403 || status === 429) rateLimited = true;
@@ -395,7 +396,7 @@ export async function GET(request: Request) {
   if (idsParam !== null) {
     const ids = parseLookupIds(idsParam);
     if (!ids) return Response.json({ error: "Invalid ids parameter" }, { status: 400 });
-    return Response.json({ issues: await lookupIssues(ids) });
+    return Response.json({ issues: await lookupIssues(ids, request.headers.get("x-bookmark-lookup") === "background") });
   }
   // Fetch only when the leaderboard is opened, not on every world feed poll.
   if (params.get("prompters") === "1") {

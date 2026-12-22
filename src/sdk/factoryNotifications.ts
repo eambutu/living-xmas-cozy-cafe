@@ -235,7 +235,7 @@ export function useFactoryNotifications() {
   const savedHandle = useGithubHandle();
   const viewerHandle = loading ? "" : user?.login ?? savedHandle;
   const feed = useWorldFeed(saved.length > 0 || Boolean(viewerHandle));
-  const { resolved } = useBookmarkedIssues(feed, saved);
+  const { resolved } = useBookmarkedIssues(feed, saved, undefined, true);
   const notifications = useMemo(
     () => {
       // Older declines can fall outside the feed window. Never toast cached Shipped snapshots.

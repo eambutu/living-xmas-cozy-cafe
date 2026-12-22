@@ -317,7 +317,7 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
     window.fetch = async (input, init) => {
       if (typeof input !== "string" || !input.startsWith("/api/github/feed?ids=")) return fetch(input, init);
       const ids = new URL(input, location.href).searchParams.get("ids")!;
-      lookups.push(ids);
+      lookups.push(new Headers(init?.headers).get("x-bookmark-lookup") + ":" + ids);
       sessionStorage.setItem("lookupBatches", JSON.stringify(lookups));
       return Response.json({ issues: ids === "101" ? [older] : [] });
     };
@@ -337,7 +337,8 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
   await expect(toast).toHaveAttribute("data-notification-kind", "declined");
   await expect(toast).toContainText("Your idea #101 was declined");
   await expect(toast).toContainText(older.triageNote.snippet);
-  expect(await page.evaluate(() => JSON.parse(sessionStorage.lookupBatches))).toEqual([firstBatch.join(","), "101"]);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.lookupBatches)))
+    .toEqual(["background:" + firstBatch.join(","), "background:101"]);
   await expect(toast).toContainText("@eambutu");
   await expect(toast.getByRole("link")).toHaveAttribute("href", older.url);
   await page.screenshot({ path: "smoke-screenshots/decline-notification.png" });

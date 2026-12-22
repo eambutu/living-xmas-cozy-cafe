@@ -180,7 +180,7 @@ function subscribeLookup(notify: () => void) {
   return () => { lookupStore.listeners.delete(notify); };
 }
 
-async function fetchMissingIssues(ids: number[], savedSet: Set<number>) {
+async function fetchMissingIssues(ids: number[], savedSet: Set<number>, background: boolean) {
   const now = Date.now();
   const eligible = ids.filter(
     id => !lookupStore.inFlight.has(id) && (lookupStore.checkedUntil.get(id) ?? 0) <= now,
@@ -196,6 +196,7 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>) {
     let batchOk = false;
     try {
       const response = await fetch(`/api/github/feed?ids=${batch.join(",")}`, {
+        headers: background ? { "x-bookmark-lookup": "background" } : undefined,
         signal: AbortSignal.timeout(8000),
       });
       if (response.ok) {
@@ -240,7 +241,7 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>) {
   }
 }
 
-export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryIssue?: number) {
+export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryIssue?: number, background = false) {
   const rawSnapshots = useSyncExternalStore(subscribeSnapshots, readRawSnapshots, () => null);
   const lookupVersion = useSyncExternalStore(subscribeLookup, () => lookupStore.version, () => 0);
   const snapshots = useMemo(() => parseBookmarkSnapshots(rawSnapshots), [rawSnapshots]);
@@ -273,9 +274,9 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryI
     if (clearedStaleLookup) notifyLookup();
     syncSnapshots(shipped, reopened, savedSet);
     if (missing.length) {
-      void fetchMissingIssues(missing, savedSet);
+      void fetchMissingIssues(missing, savedSet, background);
     }
-  }, [feed, savedKey, snapshots, temporaryIssue]);
+  }, [feed, savedKey, snapshots, temporaryIssue, background]);
 
   return useMemo(() => {
     void lookupVersion;
