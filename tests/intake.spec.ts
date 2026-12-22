@@ -1102,7 +1102,12 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
       : { sampleIssues: false, samplePulls: false, pulls: [], issues: [recent] },
     });
   });
-  await page.addInitScript(key => localStorage.setItem(key, "[123,124]"), bookmarks);
+  await page.addInitScript(({ key, item }) => {
+    localStorage.setItem(key, "[123,124]");
+    localStorage.setItem("cozy-cafe:bookmark-snapshots:v1", JSON.stringify({
+      124: { ...item, status: "Shipped" },
+    }));
+  }, { key: bookmarks, item: older });
   await page.goto("/?open=world-feed");
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
   await board.getByRole("button", { name: "1 Declined" }).click();
