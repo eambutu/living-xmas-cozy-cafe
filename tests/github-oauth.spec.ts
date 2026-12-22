@@ -1,4 +1,6 @@
+import { generateKeyPairSync } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { clearOAuthAvailabilityCache } from "../src/app/api/auth/github/availability";
 import { GET as loginGet } from "../src/app/api/auth/github/login/route";
 import { GET as callbackGet } from "../src/app/api/auth/github/callback/route";
 import { GET as sessionGet } from "../src/app/api/auth/github/session/route";
@@ -891,4 +893,68 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and p
   await page.getByRole("button", { name: /Submit another/ }).click();
   await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
   await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+});
+
+test("OAuth degrades gracefully when the configured GitHub App is private (404 on /apps/{slug})", async () => {
+  const saved = saveOAuthEnv();
+  const originalFetch = globalThis.fetch;
+  clearInstallationTokenCache();
+  clearOAuthAvailabilityCache();
+
+  try {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    Object.assign(process.env, TEST_ENV, {
+      GITHUB_APP_ID: "123456",
+      GITHUB_APP_INSTALLATION_ID: "654321",
+      GITHUB_APP_PRIVATE_KEY: pem,
+    });
+
+    let appPublic = false;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://api.github.com/app") {
+        return Response.json({ slug: "cozy-tavern-bot", client_id: TEST_ENV.GITHUB_APP_CLIENT_ID });
+      }
+      if (url === "https://api.github.com/apps/cozy-tavern-bot") {
+        return appPublic
+          ? Response.json({ slug: "cozy-tavern-bot" }, { status: 200 })
+          : Response.json({ message: "Not Found" }, { status: 404 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    // Private GitHub App -> session reports configured: false, login returns 503 instead of redirecting to GitHub 404.
+    const privateSession = await sessionGet(new Request("https://cozytavern.club/api/auth/github/session"));
+    expect(privateSession.status).toBe(200);
+    expect(await privateSession.json()).toEqual({
+      configured: false,
+      signedIn: false,
+      botIntakeConfigured: true,
+    });
+
+    const privateLogin = await loginGet(new Request("https://cozytavern.club/api/auth/github/login"));
+    expect(privateLogin.status).toBe(503);
+
+    // Public GitHub App -> session reports configured: true, login redirects to GitHub OAuth authorize.
+    clearOAuthAvailabilityCache();
+    appPublic = true;
+
+    const publicSession = await sessionGet(new Request("https://cozytavern.club/api/auth/github/session"));
+    expect(publicSession.status).toBe(200);
+    expect(await publicSession.json()).toEqual({
+      configured: true,
+      signedIn: false,
+      botIntakeConfigured: true,
+    });
+
+    const publicLogin = await loginGet(new Request("https://cozytavern.club/api/auth/github/login"));
+    expect(publicLogin.status).toBe(302);
+    expect(publicLogin.headers.get("location")).toContain("https://github.com/login/oauth/authorize");
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearInstallationTokenCache();
+    clearOAuthAvailabilityCache();
+    restoreEnv(saved);
+  }
 });
