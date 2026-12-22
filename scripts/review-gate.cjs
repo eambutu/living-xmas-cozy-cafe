@@ -196,6 +196,9 @@ function regressionCheck(comments, headRefOid) {
   }
   if (!latestAlert) return null;
 
+  const original = latestAlert.payload.alertedAt;
+  const alertedAt = Number.isSafeInteger(original) && original > 0 && original <= latestAlert.time
+    ? original : latestAlert.time;
   const affectedContributors = new Set(
     Array.isArray(latestAlert.payload.affectedContributors)
       ? latestAlert.payload.affectedContributors
@@ -210,7 +213,7 @@ function regressionCheck(comments, headRefOid) {
     if (AUTOMATED_BOILERPLATE_RE.test(comment.body)) continue;
     if (isBotComment(comment)) continue;
     const time = commentTimestamp(comment);
-    if (!Number.isFinite(time) || time <= latestAlert.time) continue;
+    if (!Number.isFinite(time) || time <= alertedAt) continue;
     const assoc = comment.authorAssociation || comment.author_association || "";
     const login = commentAuthorLogin(comment).toLowerCase();
     const authorized = TRUSTED_ASSOCIATIONS.has(assoc) || Boolean(login && affectedContributors.has(login));
@@ -220,7 +223,7 @@ function regressionCheck(comments, headRefOid) {
     }
   }
 
-  return { ...latestAlert, resolved: latestResponse?.objection === false, objection: latestResponse?.objection };
+  return { ...latestAlert, alertedAt, resolved: latestResponse?.objection === false, objection: latestResponse?.objection };
 }
 
 function regressionBlocker(comments, headRefOid) {

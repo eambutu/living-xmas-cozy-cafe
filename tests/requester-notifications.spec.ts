@@ -440,6 +440,16 @@ test("parseRegressionAlert validates trusted alerts, ignores forged or stale mar
   // Stale alert for an older commit SHA is ignored.
   expect(parseRegressionAlert([alertComment], "1111111222222222")).toBeUndefined();
 
+  const carried = {
+    ...alertComment, updated_at: "2026-12-21T10:10:00Z",
+    body: marker.replace('{"headSha"', '{"alertedAt":' + Date.parse(alertComment.updated_at) + ',"headSha"'),
+  };
+  const approval = { user: { login: "foriskuang", type: "User" }, body: "Safe to merge.", updated_at: "2026-12-21T10:05:00Z" };
+  expect(parseRegressionAlert([carried, approval], headSha)).toBeUndefined();
+  expect(parseRegressionAlert([carried, approval, {
+    ...approval, updated_at: "2026-12-21T10:11:00Z", body: "Do not merge.",
+  }], headSha)).toBeDefined();
+
   // Unrelated public commenter does not resolve the alert.
   expect(
     parseRegressionAlert(

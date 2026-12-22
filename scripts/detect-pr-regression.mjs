@@ -392,9 +392,13 @@ export function buildRegressionAlertPayload({ headSha, hits }) {
   };
 }
 
-export function formatRegressionComment(payload, hits) {
+function regressionMarker(payload) {
   const safeJson = JSON.stringify(payload).replace(/-->/g, "--\\u003e");
-  const marker = `${REGRESSION_ALERT_PREFIX}${safeJson}${REGRESSION_ALERT_SUFFIX}`;
+  return `${REGRESSION_ALERT_PREFIX}${safeJson}${REGRESSION_ALERT_SUFFIX}`;
+}
+
+export function formatRegressionComment(payload, hits) {
+  const marker = regressionMarker(payload);
   const mentions = payload.affectedContributors.map((handle) => `@${handle}`).join(", ");
   const lines = [
     marker,
@@ -609,8 +613,7 @@ export async function syncPrCommentAndLabel({ repository, prNumber, headSha, hit
 
   const payload = buildRegressionAlertPayload({ headSha, hits });
   const previous = existing && regressionCheck(comments);
-  // Keep the original marker and timestamp so the reply remains verifiable across pushes.
-  // A different contributor's work still needs its own check.
+  // Preserve the response only for work the contributor already reviewed.
   const satisfied = previous?.resolved && previous.comment === existing &&
     hits.every(hit => Array.isArray(previous.payload.affectedCommits)
       ? previous.payload.affectedCommits.includes(hit.commitSha)
@@ -618,7 +621,15 @@ export async function syncPrCommentAndLabel({ repository, prNumber, headSha, hit
     ["affectedPrs", "affectedIssues", "affectedContributors", "files"].every(key =>
       payload[key].every(value => Array.isArray(previous.payload[key]) && previous.payload[key].includes(value)));
   if (!hits.length || satisfied) {
-    if (!satisfied && existing && existing.body.includes(REGRESSION_ALERT_PREFIX)) {
+    if (satisfied && hits.length && previous.payload.headSha !== headSha) {
+      // Update the existing marker without a new mention. Keep evaluating actual
+      // replies since the original alert, including any subsequent objection.
+      const marker = regressionMarker({ ...previous.payload, headSha, alertedAt: previous.alertedAt });
+      await githubRequest(`repos/${repository}/issues/comments/${existing.id}`, token, {
+        method: "PATCH",
+        body: { body: marker + "\nRegression check satisfied for the previously flagged work." },
+      });
+    } else if (!satisfied && existing && existing.body.includes(REGRESSION_ALERT_PREFIX)) {
       const body = `${REGRESSION_RESOLVED_MARKER}\nPrevious regression check cleared on \`${headSha.slice(0, 7)}\`.`;
       await githubRequest(`repos/${repository}/issues/comments/${existing.id}`, token, {
         method: "PATCH",

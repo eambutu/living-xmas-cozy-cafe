@@ -218,13 +218,16 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
 
   // The latest human comment from an affected contributor or trusted maintainer resolves
   // the alert unless it asks for changes or tells merge-train not to merge.
+  const original = latest.payload.alertedAt;
+  const alertedAt = typeof original === "number" && Number.isSafeInteger(original) && original > 0 && original <= latest.time
+    ? original : latest.time;
   let latestResponse: { time: number; objection: boolean } | null = null;
   for (const entry of comments) {
     if (!record(entry) || typeof entry.body !== "string") continue;
     if (automatedBoilerplate.test(entry.body)) continue;
     const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
     const time = Date.parse(rawTime);
-    if (!Number.isFinite(time) || time <= latest.time) continue;
+    if (!Number.isFinite(time) || time <= alertedAt) continue;
     const isBot = record(entry.user) && entry.user.type === "Bot";
     if (isBot) continue;
     const login = record(entry.user) ? clean(entry.user.login, 64).toLowerCase() : "";

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { regressionBlocker } from "./review-gate.cjs";
 import {
   buildRegressionAlertPayload,
   compareDiffsForRegression,
@@ -30,16 +31,29 @@ test("a satisfied check stays silent on reruns and pushes, but new affected work
   };
   const comments = [alert, approval];
   const writes = [];
+  let edited;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (options.method === "GET") return Response.json(comments);
+    if (options.method === "PATCH") edited = JSON.parse(options.body).body;
     writes.push(options.method + " " + new URL(url).pathname);
     return Response.json({});
   });
   const sync = (headSha, hits) => syncPrCommentAndLabel({ repository: "example/cafe", prNumber: 7, headSha, hits, token: "test" });
-  for (const [head, hits] of [["old", [hit]], ["next", []], ["new", [hit]]]) {
+  for (const [head, hits] of [["old", [hit]], ["next", []]]) {
     assert.equal(await sync(head, hits), null);
     assert.deepEqual(writes.splice(0), ["DELETE /repos/example/cafe/issues/7/labels/needs-regression-check"]);
   }
+  assert.equal(await sync("new", [hit]), null);
+  assert.deepEqual(writes.splice(0), [
+    "PATCH /repos/example/cafe/issues/comments/10",
+    "DELETE /repos/example/cafe/issues/7/labels/needs-regression-check",
+  ]);
+  assert.doesNotMatch(edited, /@ForisKuang|Action needed/);
+  const carried = { ...alert, body: edited, updated_at: "2026-12-21T10:05:30Z" };
+  assert.equal(regressionBlocker([carried, approval], "new"), null);
+  assert.match(regressionBlocker([carried, approval, {
+    ...approval, updated_at: "2026-12-21T10:06:00Z", body: "Do not merge.",
+  }], "new"), /requested changes/);
   assert.ok(await sync("new", [{ ...hit, prNumber: 366 }]));
   assert.ok(await sync("new", [{ ...hit, commitSha: "111111111" }]));
   assert.ok(writes.includes("PATCH /repos/example/cafe/issues/comments/10"));
