@@ -294,3 +294,34 @@ test("squashMergePr falls back to merge-async and polls until merged on stacked 
   assert.equal(requests[0].params.headers["X-GitHub-Api-Version"], "2026-03-10");
   assert.equal(pollCount, 2);
 });
+
+test("squashMergePr tags timeout error with asyncPending=true so merge-train requeues", async () => {
+  const github = {
+    rest: {
+      pulls: {
+        merge: async () => {
+          const err = new Error(
+            "Merging stacked PRs via this endpoint is not supported. Use the asynchronous merge endpoint instead.",
+          );
+          err.status = 403;
+          throw err;
+        },
+        get: async () => ({ data: { state: "open", merged: false } }),
+      },
+    },
+    request: async () => ({ data: { status: "pending" } }),
+  };
+
+  await assert.rejects(
+    () =>
+      squashMergePr(github, {
+        owner: "eambutu",
+        repo: "living-xmas-cozy-cafe",
+        pullNumber: 473,
+        sha: "bbc8182",
+        pollIntervalMs: 0,
+        maxPollAttempts: 2,
+      }),
+    (err) => err instanceof Error && err.asyncPending === true,
+  );
+});

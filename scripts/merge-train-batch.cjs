@@ -203,7 +203,7 @@ function isStackedAsyncMergeError(err) {
 
 async function squashMergePr(
   github,
-  { owner, repo, pullNumber, sha, pollIntervalMs = 2000, maxPollAttempts = 15 } = {},
+  { owner, repo, pullNumber, sha, pollIntervalMs = 2000, maxPollAttempts = 30 } = {},
 ) {
   try {
     await github.rest.pulls.merge({
@@ -243,7 +243,11 @@ async function squashMergePr(
     }
   }
 
-  throw new Error(`Async merge for stacked PR #${pullNumber} did not complete in time`);
+  const timeoutErr = new Error(
+    `Async merge for stacked PR #${pullNumber} is still pending after polling`,
+  );
+  timeoutErr.asyncPending = true;
+  throw timeoutErr;
 }
 
 module.exports = {

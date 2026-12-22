@@ -837,12 +837,22 @@ jobs:
                 } else {
                   for (const { item, freshLabels } of validated) {
                     try {
-                      await squashMergePr(github, {
-                        owner,
-                        repo,
-                        pullNumber: item.number,
-                        sha: item.headRefOid,
-                      });
+                      if (typeof squashMergePr === "function") {
+                        await squashMergePr(github, {
+                          owner,
+                          repo,
+                          pullNumber: item.number,
+                          sha: item.headRefOid,
+                        });
+                      } else {
+                        await github.rest.pulls.merge({
+                          owner,
+                          repo,
+                          pull_number: item.number,
+                          sha: item.headRefOid,
+                          merge_method: "squash",
+                        });
+                      }
                       mergedCount += 1;
                       if (item.touchesCiImage) anyTouchesCiImage = true;
                       core.info(
@@ -874,7 +884,7 @@ jobs:
                       core.warning(
                         `Could not merge PR #${item.number} (${err.status || "error"}): ${err.message}`,
                       );
-                      if (mergedCount > 0) {
+                      if (mergedCount > 0 || err.asyncPending) {
                         shouldRequeue = true;
                       } else {
                         shouldRequeue = false;
