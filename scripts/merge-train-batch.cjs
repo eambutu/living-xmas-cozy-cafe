@@ -250,6 +250,73 @@ async function squashMergePr(
   throw timeoutErr;
 }
 
+const TESTED_MERGE_ARTIFACT_RE = /^tested-merge-([0-9a-f]{40})$/;
+// PRs that edit the gate itself must always be re-verified by the train.
+const GATE_PATH_RE = /^(?:\.github|scripts)\//;
+
+/**
+ * A lone PR needs no second build + smoke run when its own CI Guardrails run
+ * already tested the exact commit the train would build: GitHub's test merge of
+ * the current main tip and the current PR head. Anything unproven returns
+ * `reusable: false`, so the train falls back to full verification.
+ */
+async function findReusableVerification(
+  github,
+  { owner, repo, baseSha, batch, isRetry = false } = {},
+) {
+  const no = (reason) => ({ reusable: false, reason });
+  if (isRetry) return no("bisection-retry");
+  if (!Array.isArray(batch) || batch.length !== 1) return no("not-a-single-pr");
+  const [pr] = batch;
+  if (!pr.isInRepo) return no("fork-pr");
+  // Content-only PRs run a different smoke subset in CI Guardrails.
+  if (pr.contentOnly) return no("content-only");
+  if (pr.touchesGate !== false) return no("touches-gate");
+
+  try {
+    const { data: runData } = await github.rest.actions.listWorkflowRuns({
+      owner,
+      repo,
+      workflow_id: "ci-guardrails.yml",
+      event: "pull_request",
+      head_sha: pr.headRefOid,
+      per_page: 20,
+    });
+    const latest = (runData.workflow_runs || [])
+      .filter((run) => run.head_sha === pr.headRefOid)
+      .sort((a, b) => b.id - a.id)[0];
+    if (!latest) return no("no-ci-run");
+    if (latest.status !== "completed" || latest.conclusion !== "success") {
+      return no("latest-ci-run-not-green");
+    }
+
+    const { data: artifactData } = await github.rest.actions.listWorkflowRunArtifacts({
+      owner,
+      repo,
+      run_id: latest.id,
+      per_page: 100,
+    });
+    const mergeShas = (artifactData.artifacts || [])
+      .filter((artifact) => !artifact.expired)
+      .map((artifact) => TESTED_MERGE_ARTIFACT_RE.exec(artifact.name || "")?.[1])
+      .filter(Boolean);
+    if (mergeShas.length !== 1) return no("no-tested-merge-record");
+
+    const { data: commit } = await github.rest.git.getCommit({
+      owner,
+      repo,
+      commit_sha: mergeShas[0],
+    });
+    const parents = (commit.parents || []).map((parent) => parent.sha);
+    if (parents.length !== 2 || parents[1] !== pr.headRefOid) return no("unexpected-merge-parents");
+    if (parents[0] !== baseSha) return no("main-moved");
+
+    return { reusable: true, reason: "same-merge", mergeSha: mergeShas[0], runId: latest.id };
+  } catch (err) {
+    return no(`lookup-failed: ${err?.message || err}`);
+  }
+}
+
 const RELEASE_TRAIN_INTERVAL_MS = 15 * 60 * 1000;
 const ACTIVE_WORKFLOW_STATUSES = new Set([
   "queued",
@@ -288,6 +355,8 @@ function shouldDispatchReleaseTrain(
 }
 
 module.exports = {
+  GATE_PATH_RE,
+  findReusableVerification,
   MAX_BATCH_SIZE,
   RELEASE_TRAIN_INTERVAL_MS,
   failureMarkerForSha,

@@ -494,6 +494,30 @@ jobs:
           fi
           echo "Production build and fast WebGL smoke gate passed."
 
+      # The merge train reads the SHA from the artifact name to avoid re-testing the same merge.
+      - name: Record tested merge commit
+        if: >-
+          github.event_name == 'pull_request' &&
+          needs.fast-checks.result == 'success' &&
+          needs.build.result == 'success' &&
+          needs.smoke-test.result == 'success'
+        continue-on-error: true
+        run: echo "$GITHUB_SHA" > tested-merge.txt
+
+      - name: Upload tested merge record
+        if: >-
+          github.event_name == 'pull_request' &&
+          needs.fast-checks.result == 'success' &&
+          needs.build.result == 'success' &&
+          needs.smoke-test.result == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-merge-${{ github.sha }}
+          path: tested-merge.txt
+          retention-days: 1
+          overwrite: true
+
       - name: Checkout summary script
         if: always()
         continue-on-error: true

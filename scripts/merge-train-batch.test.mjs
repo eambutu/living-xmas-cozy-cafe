@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const {
+  GATE_PATH_RE,
+  findReusableVerification,
   MAX_BATCH_SIZE,
   failureMarkerForSha,
   parseBatchPrInput,
@@ -369,4 +371,76 @@ test("shouldDispatchReleaseTrain throttles to >=15m, skips active runs, and igno
     ),
     { shouldDispatch: true, reason: "due" },
   );
+});
+
+const MAIN = "a".repeat(40);
+const HEAD = "b".repeat(40);
+const MERGE = "c".repeat(40);
+
+function reuseCase({ pr = {}, run = {}, runs, artifacts, parents = [MAIN, HEAD], ...options } = {}) {
+  const github = {
+    rest: {
+      actions: {
+        listWorkflowRuns: async () => ({
+          data: {
+            workflow_runs: runs ?? [
+              { id: 7, head_sha: HEAD, status: "completed", conclusion: "success", ...run },
+            ],
+          },
+        }),
+        listWorkflowRunArtifacts: async ({ run_id }) => {
+          assert.equal(run_id, 7);
+          return { data: { artifacts: artifacts ?? [{ name: "next-build" }, { name: `tested-merge-${MERGE}` }] } };
+        },
+      },
+      git: {
+        getCommit: async ({ commit_sha }) => {
+          assert.equal(commit_sha, MERGE);
+          return { data: { parents: parents.map((sha) => ({ sha })) } };
+        },
+      },
+    },
+  };
+  const item = { number: 1, headRefOid: HEAD, isInRepo: true, contentOnly: false, touchesGate: false, ...pr };
+  return findReusableVerification(github, { owner: "o", repo: "r", baseSha: MAIN, batch: [item], ...options });
+}
+
+test("findReusableVerification reuses CI only for the exact main + head merge", async () => {
+  assert.deepEqual(await reuseCase(), { reusable: true, reason: "same-merge", mergeSha: MERGE, runId: 7 });
+  const old = "d".repeat(40);
+  assert.equal((await reuseCase({ parents: [old, HEAD] })).reason, "main-moved");
+  assert.equal((await reuseCase({ parents: [MAIN, old] })).reason, "unexpected-merge-parents");
+  assert.equal((await reuseCase({ parents: [HEAD] })).reason, "unexpected-merge-parents");
+});
+
+test("findReusableVerification falls back to full verification when anything is unproven", async () => {
+  const green = { head_sha: HEAD, status: "completed", conclusion: "success" };
+  const cases = [
+    [{ isRetry: true }, "bisection-retry"],
+    [{ batch: [{}, {}] }, "not-a-single-pr"],
+    [{ pr: { isInRepo: false } }, "fork-pr"],
+    [{ pr: { contentOnly: true } }, "content-only"],
+    [{ pr: { touchesGate: true } }, "touches-gate"],
+    [{ pr: { touchesGate: undefined } }, "touches-gate"],
+    [{ runs: [] }, "no-ci-run"],
+    [{ run: { conclusion: "failure" } }, "latest-ci-run-not-green"],
+    [{ runs: [{ id: 7, ...green }, { id: 9, ...green, status: "in_progress", conclusion: null }] }, "latest-ci-run-not-green"],
+    [{ artifacts: [] }, "no-tested-merge-record"],
+    [{ artifacts: [{ name: `tested-merge-${MERGE}`, expired: true }] }, "no-tested-merge-record"],
+  ];
+  for (const [input, reason] of cases) {
+    assert.deepEqual(await reuseCase(input), { reusable: false, reason });
+  }
+  const failed = await findReusableVerification(
+    { rest: {} },
+    { owner: "o", repo: "r", baseSha: MAIN, batch: [{ headRefOid: HEAD, isInRepo: true, contentOnly: false, touchesGate: false }] },
+  );
+  assert.equal(failed.reusable, false);
+  assert.match(failed.reason, /^lookup-failed/);
+});
+
+test("GATE_PATH_RE covers workflows and scripts only", () => {
+  assert.ok(GATE_PATH_RE.test(".github/workflows/merge-train.yml"));
+  assert.ok(GATE_PATH_RE.test("scripts/run-smoke-shard.mjs"));
+  assert.ok(!GATE_PATH_RE.test("src/core/PlayerAvatar.tsx"));
 });
