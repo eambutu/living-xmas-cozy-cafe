@@ -25,7 +25,7 @@
   gap: 16px;
 }
 
-.factory-tools .menu-tabs { grid-template-columns: .65fr .7fr 1.1fr 1.45fr; }
+.factory-tools .menu-tabs { grid-template-columns: 1fr 1.4fr 1.2fr; }
 .factory-tools .menu-tabs button { padding-inline: 2px; min-height: 44px; }
 
 .prompter-grid {
@@ -80,7 +80,6 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .prompter-shipped b { font: bold 13px var(--font-mono); }
 
 @container (width < 480px) {
-  .factory-tools .menu-tabs { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .prompter-grid { grid-template-columns: minmax(0, 1fr) 46px 59px 64px 16px; }
   .prompter-grid[role="group"] { font-size: 11px; }
   .prompter-grid strong { font-size: 15px; gap: 4px; }
@@ -202,7 +201,7 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 [data-overlay="world-feed"] [data-stage="Ready / In Review"] { --ink: #68437c; --wash: #eadcf2; }
 [data-overlay="world-feed"] [data-stage="Shipped"] { --ink: #185641; --wash: #d4e8cf; }
 
-.factory-stages, .factory-lanes {
+.factory-stages {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -211,8 +210,10 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 }
 
 .factory-lanes {
-  grid-auto-flow: row;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 16px;
 }
 
 .factory-lanes:has([data-empty="false"]) [data-empty="true"] { display: none; }
@@ -252,25 +253,43 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .factory-areas button:hover { background: #fffae6; }
 .factory-areas button[aria-pressed="true"] { color: white; background: var(--pine); }
 
-.factory-lanes h3 { color: var(--ink); font: 650 18px var(--display); }
+.factory-stage-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 4px;
+}
+.factory-stage-title h3 { color: var(--ink); font: 650 20px var(--display); }
 
 .factory-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 196px), 1fr));
-  align-items: start;
-  gap: 10px;
-  margin-top: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  background: #fffaf0;
 }
 
 .factory-ticket {
+  overflow-wrap: anywhere;
   padding: 12px;
-  border: 1px solid #b88f5e7a;
-  border-radius: 5px;
-  background: #fffaf0;
-  box-shadow: 0 2px 3px #81542c1c;
+  border-bottom: 1px solid var(--hairline);
+  border-left: 3px solid var(--wash, var(--brass));
+}
+
+@container (width >= 700px) {
+  .factory-ticket:has(.factory-summary) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: center;
+  }
+  .factory-ticket:has(.factory-summary) > :not(.factory-summary) { grid-column: 2; margin-block: 2px; }
+  .factory-ticket .factory-summary:only-child { grid-column: 1 / -1; }
 }
 
 .factory-ticket > :first-child { display: block; color: var(--ink, var(--pine)); }
+.factory-activity { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.factory-activity b { background: var(--wash); color: var(--ink); padding: 2px 6px; border-radius: 3px; }
 .factory-ticket strong {
   display: block;
   margin-top: 7px;
@@ -313,11 +332,15 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   font-size: 13px;
 }
 
-.factory-comment {
+.factory-comments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px dashed var(--hairline);
 }
+.factory-comment:has(form) { flex-basis: 100%; }
 
 .factory-comment textarea {
   display: block;
@@ -352,7 +375,6 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 }
 
 @container (width < 940px) {
-  .factory-lanes { grid-template-columns: 1fr; gap: 18px; }
   .factory-stages { gap: 5px; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .factory-stages button { flex-direction: row; gap: 5px; font-size: 12px; }
 }

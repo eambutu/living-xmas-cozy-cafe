@@ -89,12 +89,12 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const { lanes } = factory({ ...feed, issues, pulls });
   // Building can represent either a draft PR or an in-progress issue.
   const pipeline = stages.filter(stage => {
-    if (stage === "Shipped") return visibleMerges;
+    if (stage === "Shipped") return lanes.Shipped.length > 0;
     if (stage === "Building") return !feed.sampleIssues || !feed.samplePulls;
     if (stage === "Intake" || stage === "Blocked" || stage === "Queued") return !feed.sampleIssues;
     return !feed.samplePulls;
   }).map(stage => ({ stage, count: lanes[stage].length }));
-  const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";
+  const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Task pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";
   return {
     ...condition(health, open, passed, checked, recentCi),
     reportAge, rate, rateDetail, hasMergeData, hasMergeTimes, reportBuckets: !!health?.mergeBuckets, buckets, peak: Math.max(1, ...buckets),

@@ -1049,17 +1049,17 @@ test("parseBookmarkSnapshots and factory resolve older bookmarked issues only fo
   expect(myTasks.activeCount).toBe(1);
   expect(myTasks.missing).toEqual([999]);
 
-  // Main feed tabs stay scoped to the live feed window and never let bookmarks alter public dependencies.
+  // The board stays scoped to the live feed window and never lets bookmarks alter public dependencies.
   const dependent = parseIssue({
     number: 263, state: "open", title: "Needs fireplace poker", body: "Depends on #260",
     labels: [{ name: "roadmap" }, { name: "area:rooms" }],
     user: { login: "eambutu" }, updated_at: "2026-12-19T14:00:00Z",
   })[0];
-  const allTab = factory({ ...liveFeed, issues: [dependent] }, "All", [260, 262, 999], [shipped, openOlder]);
-  expect(allTab.lanes.Shipped).toEqual([]);
-  expect(allTab.lanes.Queued).toEqual([]);
-  expect(allTab.lanes.Blocked).toEqual([dependent]);
-  expect(allTab.activeCount).toBe(1);
+  const board = factory({ ...liveFeed, issues: [dependent] }, "Board", [260, 262, 999], [shipped, openOlder]);
+  expect(board.lanes.Shipped).toEqual([]);
+  expect(board.lanes.Queued).toEqual([]);
+  expect(board.lanes.Blocked).toEqual([dependent]);
+  expect(board.activeCount).toBe(1);
 });
 
 test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped snapshots across reloads", async ({ page }) => {
@@ -1455,8 +1455,8 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
 
   // Stage filter + search + two-step Escape.
-  await board.getByRole("button", { name: "All", exact: true }).click();
-  await pipeline.getByRole("button", { name: "4 Shipped", exact: true }).click();
+  await board.getByRole("button", { name: "All issues", exact: true }).click();
+  await pipeline.getByRole("button", { name: "5 Shipped", exact: true }).click();
   await search.fill("#42");
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
   await expect(board.locator("article.factory-ticket")).toContainText("Find guests across rooms");
