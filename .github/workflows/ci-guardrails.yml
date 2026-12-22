@@ -26,6 +26,8 @@ jobs:
       content_only: ${{ steps.check.outputs.content_only }}
       content_targets: ${{ steps.check.outputs.content_targets }}
       docs_only: ${{ steps.check.outputs.docs_only }}
+      non_runtime_only: ${{ steps.selective.outputs.non_runtime_only }}
+      selective_specs: ${{ steps.selective.outputs.selective_specs }}
       visual_capture: ${{ steps.check.outputs.visual_capture }}
       ci_image: ${{ steps.ci-image.outputs.ci_image }}
     steps:
@@ -89,6 +91,10 @@ jobs:
             echo "All changes are inside src/content/ (eligible for Autoapprover & auto-merge)."
           fi
 
+      - name: Select smoke specs and detect non-runtime-only PRs
+        id: selective
+        run: node scripts/select-smoke-specs.mjs --base="${{ github.event.pull_request.base.sha }}" --head="${{ github.event.pull_request.head.sha }}"
+
       - name: Detect pre-baked GHCR CI image
         id: ci-image
         run: |
@@ -124,7 +130,7 @@ jobs:
 
   build:
     needs: [path-guardrail]
-    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && github.event.pull_request.draft != true && needs.path-guardrail.outputs.docs_only != 'true' && needs.path-guardrail.outputs.non_runtime_only != 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -171,7 +177,7 @@ jobs:
 
   smoke-test:
     needs: [path-guardrail, build]
-    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && github.event.pull_request.draft != true && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && github.event.pull_request.draft != true && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true' && needs.path-guardrail.outputs.non_runtime_only != 'true'))
     runs-on: ubuntu-latest
     container:
       image: ${{ needs.path-guardrail.outputs.ci_image }}
@@ -224,6 +230,8 @@ jobs:
         run: pnpm exec playwright install chromium --only-shell
 
       - name: WebGL Fast Smoke Test
+        env:
+          SELECTIVE_SPECS: ${{ needs.path-guardrail.outputs.selective_specs }}
         run: node scripts/run-smoke-shard.mjs --subset=fast
 
       - name: Upload Smoke Screenshot
@@ -458,17 +466,17 @@ jobs:
             echo "fast-checks=${{ needs.fast-checks.result }}"
             exit 1
           fi
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
-            echo "Docs/markdown-only PR — build and WebGL smoke shards skipped."
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && { [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ] || [ "${{ needs.path-guardrail.outputs.non_runtime_only }}" = "true" ]; }; then
+            echo "Non-runtime/docs-only PR — build and WebGL smoke shards skipped (covered by fast-checks)."
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+            echo "Draft PR — build and WebGL smoke shards skipped until ready for review."
             exit 0
           fi
           if [ "${{ needs.build.result }}" != "success" ]; then
             echo "build=${{ needs.build.result }}"
             exit 1
-          fi
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
-            echo "Draft PR — WebGL smoke shards skipped until ready for review."
-            exit 0
           fi
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.content_only }}" = "true" ]; then
             if [ "${{ needs.smoke-test-content.result }}" != "success" ]; then
@@ -507,7 +515,7 @@ jobs:
           EXPECTED=1
           if [ "${{ needs.build.result }}" != "success" ]; then
             EXPECTED=0
-          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && { [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ] || [ "${{ needs.path-guardrail.outputs.non_runtime_only }}" = "true" ]; }; then
             EXPECTED=0
           elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             EXPECTED=0

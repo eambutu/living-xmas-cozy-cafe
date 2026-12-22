@@ -150,11 +150,17 @@ const { shardIndex, shardTotal, subset, dryRun, passthrough } = parseArgs(
 
 const testsDir = path.join(process.cwd(), "tests");
 const discoveredSpecs = discoverSpecFiles(testsDir);
+const selectiveEnv = (process.env.SELECTIVE_SPECS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 const subsetSpecs =
   subset === "content"
     ? CONTENT_SUBSET_SPECS
     : subset === "fast"
-      ? FAST_SUBSET_SPECS
+      ? selectiveEnv.length > 0
+        ? selectiveEnv
+        : FAST_SUBSET_SPECS
       : null;
 
 const specFiles = subsetSpecs
