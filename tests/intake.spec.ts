@@ -708,6 +708,11 @@ test("Cafe menu shows only live completions and explicit questions for this brow
   await links.last().scrollIntoViewIfNeeded();
   await expect(menu).not.toHaveAccessibleDescription(/Factory/);
   await page.screenshot({ path: "smoke-screenshots/cafe-viewed.png" });
+  await panel.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "Room list" }).click();
+  await expect(links).toHaveCount(3);
+  await expect(links.last()).toBeVisible();
   await save([]);
   await expect(updates).toHaveCount(0);
   await save([41, 42, 45]);

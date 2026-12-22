@@ -106,9 +106,8 @@ export function RoomMenu() {
           </span>
         </button>
       </h1>
-      {view === "map" ? (
+      {view === "map" && (
         <MenuSheet
-          key="map"
           id="cafe-menu"
           role="region"
           title="Room map"
@@ -118,14 +117,16 @@ export function RoomMenu() {
         >
           <RoomMap rooms={rooms} activeRoom={activeRoom} onTravel={travel} onList={() => setView("list")} />
         </MenuSheet>
-      ) : open && (
+      )}
+      {/* Preserve the Factory links seen on open until the guest closes the menu. */}
+      {open && (
         <MenuSheet
-          id="cafe-menu"
+          id={view === "map" ? undefined : "cafe-menu"}
           role="region"
           title="Cafe menu"
           eyebrow="Hearth & Mug"
           onClose={close}
-          className={`${sheetPosition} w-[min(360px,100%)]`}
+          className={view === "map" ? "hidden!" : `${sheetPosition} w-[min(360px,100%)]`}
         >
           {(ideaIntake?.Overlay || worldFeed?.Overlay) && (
             <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
@@ -166,7 +167,7 @@ export function RoomMenu() {
               </svg>
               Map
             </button>
-            <details open={view === "list"}>
+            <details key={view} open={view === "list"}>
               <summary className={`${menuSummary} mr-20 min-h-12`}>Rooms</summary>
               {rooms.map((room) => (
                 <button
