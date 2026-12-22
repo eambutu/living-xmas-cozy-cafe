@@ -4,7 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import {
-  BUMP_REACH, MAX_SIDE_TOUCHES, NET_X, beachMoveStart, courtSide, serverId, returnAnchor, type BeachMatch,
+  BUMP_REACH, JUMP_SERVE_SWING_MS, JUMP_SERVE_TOSS_MAX_MS, MAX_SIDE_TOUCHES, NET_X,
+  SERVE_TOSS_HOLD_MS, SERVE_TOSS_MS,
+  beachMoveStart, courtSide, serverId, serveTossHeight, returnAnchor, type BeachMatch,
   RoomPropTarget,
   useBeachCourt,
   useCozySfx,
@@ -82,6 +84,21 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const [anchorX, anchorZ] = match?.ball ? returnAnchor(ball, selfPlayer.position) : rest;
   const lastHit = useRef(-Infinity);
   const spikeWindup = useRef<{ startedAt: number; readyAt: number } | null>(null);
+  const serveHeld = useRef(false);
+  const serveToss = useRef<{
+    startedAt: number;
+    origin: [number, number, number];
+    high: boolean;
+    jumped: boolean;
+    strikeAt: number;
+    deadline: number;
+  } | null>(null);
+  const remoteServeToss = useRef<{
+    startedAt: number;
+    origin: [number, number, number];
+    high: boolean;
+    deadline: number;
+  } | null>(null);
   const lastDive = useRef(-Infinity);
   const lastBlock = useRef(-Infinity);
   const activeBlock = useRef<{ startedAt: number; until: number; x: number; z: number; intercepted?: boolean } | null>(null);
@@ -110,6 +127,17 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   useRoomEvent<VolleyballState>("beach", "bump", (payload, { senderId }) => {
     if (match?.ball || senderId === selfId) return;
     if (sanitizeBallState(payload, serverNow()).launchedAt) lastRemoteEvent.current = payload.launchedAt;
+  });
+
+  useRoomEvent<{ at: number; x: number; z: number; high: boolean }>("beach", "serveToss", (payload, { senderId }) => {
+    if (senderId === selfId || !match?.ball || match.winner || match.ball.rally || senderId !== serverId(match) || !payload) return;
+    if (typeof payload.x !== "number" || !Number.isFinite(payload.x) ||
+        typeof payload.z !== "number" || !Number.isFinite(payload.z) ||
+        typeof payload.high !== "boolean") return;
+    const now = serverNow();
+    const at = beachMoveStart(payload.at, now);
+    if (at === null || now - at > 1100) return;
+    remoteServeToss.current = { startedAt: at, origin: [payload.x, BALL_RADIUS, payload.z], high: payload.high, deadline: match.deadline };
   });
 
   useRoomEvent<{ x: number; z: number; at: number }>("beach", "block", (payload, { senderId }) => {
@@ -231,18 +259,62 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     return true;
   }
 
+  function startServeToss() {
+    if (!match?.ball || match.winner || match.ball.rally || !canHit || selfPlayer.seatId || serveToss.current) return;
+    if (serverId(match) !== selfId || standing !== match.ball.lastSide) return;
+    const player = selfPlayer.position;
+    const [bx, by, bz] = match.ball.origin;
+    if (Math.hypot(player[0] - bx, player[2] - bz) > BUMP_REACH) return;
+    const now = serverNow();
+    serveToss.current = {
+      startedAt: now,
+      origin: [bx, by, bz],
+      high: false,
+      jumped: false,
+      strikeAt: now + SERVE_TOSS_MS,
+      deadline: match.deadline,
+    };
+    playWoodTap();
+    emitEvent("serveToss", { at: now, x: bx, z: bz, high: false });
+  }
+
+  function finishServe(jump: boolean) {
+    if (!match?.ball || match.winner || match.ball.rally || !canHit || selfPlayer.seatId) return;
+    if (serverId(match) !== selfId || standing !== match.ball.lastSide) return;
+    const now = serverNow();
+    const target = aimTarget(standing === "west", selfPlayer, true, aimKeys.current);
+    lastHit.current = now;
+    emitEvent("court", { action: "serve", deadline: match.deadline, x: target[0], z: target[1], jump });
+  }
+
   function handleAction(action: string) {
-    if (action === "jump" && canBlock && court.jump()) {
-      spikeWindup.current = null;
-      playWoodTap();
+    if (action === "jump") {
+      const toss = serveToss.current;
+      if (toss && !toss.jumped && match?.ball && !match.ball.rally && canBlock && court.jump()) {
+        const now = serverNow();
+        toss.jumped = true;
+        toss.high = true;
+        toss.strikeAt = now + JUMP_SERVE_SWING_MS;
+        emitEvent("serveToss", { at: toss.startedAt, x: toss.origin[0], z: toss.origin[2], high: true });
+        playWoodTap();
+        return;
+      }
+      if (canBlock && court.jump()) {
+        spikeWindup.current = null;
+        playWoodTap();
+      }
     }
     if (action === "set") hitBall("set");
     if (action === "spike") startSpikeWindup();
-    if (action === "serve") hitBall("bump", false, true);
+    if (action === "serve") startServeToss();
     if ((action === "bump" || action === "send") && !(match?.ball && !match.ball.rally)) {
       hitBall("bump", false, action === "send" || aimKeys.current.has("shift"));
     }
     if (action === "block") triggerBlock();
+  }
+
+  function handleHoldChange(action: string, held: boolean) {
+    if (action === "serve") serveHeld.current = held;
   }
 
   useFrame(({ camera }, delta) => {
@@ -257,8 +329,43 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
         if (!hitBall("spike")) playWoodTap();
       }
     }
+    const toss = serveToss.current;
+    if (toss !== null) {
+      if (!match?.ball || match.winner || match.ball.rally || match.deadline !== toss.deadline || !canHit || selfPlayer.seatId) {
+        serveToss.current = null;
+      } else {
+        if (!toss.jumped && !toss.high && serveHeld.current && now - toss.startedAt >= SERVE_TOSS_HOLD_MS) {
+          toss.high = true;
+          toss.strikeAt = toss.startedAt + JUMP_SERVE_TOSS_MAX_MS;
+          emitEvent("serveToss", { at: toss.startedAt, x: toss.origin[0], z: toss.origin[2], high: true });
+        }
+        if (!toss.jumped && toss.high && !serveHeld.current && now >= toss.startedAt + SERVE_TOSS_MS) {
+          toss.strikeAt = now;
+        }
+        if (now >= toss.strikeAt) {
+          const jumped = toss.jumped;
+          serveToss.current = null;
+          finishServe(jumped);
+        }
+      }
+    }
+    const remoteToss = remoteServeToss.current;
+    if (remoteToss !== null) {
+      const maxMs = remoteToss.high ? 1100 : 600;
+      if (!match?.ball || match.winner || match.ball.rally || match.deadline !== remoteToss.deadline || now - remoteToss.startedAt > maxMs) {
+        remoteServeToss.current = null;
+      }
+    }
     const elapsed = ball.launchedAt ? Math.max(0, (now - ball.launchedAt) / 1000) : 0;
     sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
+    const activeToss = match?.ball && !match.ball.rally ? (serveToss.current ?? remoteServeToss.current) : null;
+    if (activeToss) {
+      livePos.current.set(
+        activeToss.origin[0],
+        serveTossHeight((now - activeToss.startedAt) / 1000, activeToss.high),
+        activeToss.origin[2],
+      );
+    }
     const liveWest = livePos.current.x < NET_X;
     if (liveWest !== ballOnWestRef.current) {
       ballOnWestRef.current = liveWest;
@@ -327,6 +434,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
         match={match} rally={rally} sideTouches={freeSideTouches}
         canHit={court.enabled && canHit} canBlock={court.enabled && canBlock}
         onAction={court.showControls ? handleAction : undefined}
+        onHoldChange={handleHoldChange}
       />
       {practice.models}
       {match?.ball && <CourtBears match={match} />}

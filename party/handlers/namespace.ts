@@ -19,6 +19,7 @@ import {
   persistRoomStateKey,
 } from "../storage";
 import {
+  BUMP_REACH,
   SERVER_SPIKE_TIMING_TOLERANCE_MS,
   SPIKE_WINDUP_MAX_MS,
   SPIKE_WINDUP_MS,
@@ -196,6 +197,18 @@ export function createNamespaceHandler(): NamespaceHandler {
             return "handled";
           }
         }
+        const isCourtJumpServe = Boolean(
+          msg.payload &&
+          typeof msg.payload === "object" &&
+          (msg.payload as { action?: unknown; jump?: unknown }).action === "serve" &&
+          (msg.payload as { jump?: unknown }).jump === true,
+        );
+        if (isCourtJumpServe) {
+          const jumpedAt = beachJumps.get(sender.id);
+          if (jumpedAt === undefined || now - jumpedAt > 950) {
+            return "handled";
+          }
+        }
         const next = courtAction(match, player, msg.payload, now);
         // Limit successful joins without delaying leaves, hits or other players.
         if (
@@ -226,6 +239,21 @@ export function createNamespaceHandler(): NamespaceHandler {
           beachJumps.set(sender.id, now);
           beachSpikeWindups.delete(sender.id);
         }
+      }
+      if (msg.event === "serveToss") {
+        if (!match?.ball || match.winner || match.ball.rally || serverId(match) !== sender.id) return "drop";
+        if (!msg.payload || typeof msg.payload !== "object") return "drop";
+        const { at, x, z, high } = msg.payload as Record<string, unknown>;
+        if (
+          typeof at !== "number" || !Number.isFinite(at) ||
+          typeof x !== "number" || !Number.isFinite(x) ||
+          typeof z !== "number" || !Number.isFinite(z) ||
+          typeof high !== "boolean"
+        ) return "drop";
+        const player = ctx.players.get(sender.id);
+        if (!player || player.seatId || courtSide(player.position) !== match.ball.lastSide) return "drop";
+        const [bx, , bz] = match.ball.origin;
+        if (Math.hypot(player.position[0] - bx, player.position[2] - bz) > BUMP_REACH) return "drop";
       }
       if (msg.event === "spikeWindup") {
         if (match?.ball && (match.winner || !match.ball.rally)) return "drop";
