@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { parseDecisionNote, parseIssue, parseRegressionAlert, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
+import { attentionSteps } from "../src/content/interactables/world-feed/attentionHelp";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -214,6 +215,68 @@ test("Factory attention includes only human-needed items and excludes agent-hand
   const reversed = attentionItems({ sampleIssues: false, samplePulls: false, issues: [heldIssue, unblocked], pulls: [sharedPr] });
   expect(forward.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([[31, ["On hold", "Review regression alert on PR #47"]]]);
   expect(reversed.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([[31, ["On hold", "Review regression alert on PR #47"]]]);
+});
+
+test("attentionSteps maps each reason to its owner and keeps requester questions visible on blocked items", () => {
+  const blockedWithQuestion = {
+    ...sampleFeed.issues[1],
+    number: 50,
+    dependsOn: [],
+    labels: ["roadmap", "status:blocked"],
+    attentionQuestion: { author: "eambutu", snippet: "Should this replace the lamp?", url: repoUrl + "/issues/50#issuecomment-1" },
+  };
+  const blockedWithStatement = {
+    ...sampleFeed.issues[1],
+    number: 51,
+    dependsOn: [],
+    labels: ["roadmap", "status:blocked"],
+    attentionQuestion: { author: "eambutu", snippet: "Paused until the upstream shader lands.", url: repoUrl + "/issues/51#issuecomment-1" },
+  };
+  const requesterHold = {
+    ...sampleFeed.issues[1],
+    number: 52,
+    dependsOn: [],
+    labels: ["roadmap"],
+    status: "In Progress" as const,
+    triageNote: { author: "eambutu", snippet: "Waiting for input from the requester before starting.", url: repoUrl + "/issues/52" },
+  };
+  const maintainerHoldMentioningRequester = {
+    ...sampleFeed.issues[1],
+    number: 53,
+    dependsOn: [],
+    labels: ["roadmap"],
+    status: "In Progress" as const,
+    triageNote: { author: "eambutu", snippet: "Waiting on product approval, mockups from the requester look great.", url: repoUrl + "/issues/53" },
+  };
+  const items = attentionItems({
+    sampleIssues: false,
+    samplePulls: false,
+    issues: [blockedWithQuestion, blockedWithStatement, requesterHold, maintainerHoldMentioningRequester],
+    pulls: [],
+  });
+  expect(items.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
+    [50, ["Marked blocked", "Needs input"]],
+    [51, ["Marked blocked"]],
+    [52, ["Needs input"]],
+    [53, ["Triage on hold"]],
+  ]);
+  expect(attentionSteps(items[0]!.reasons).map(step => step.owner)).toEqual(["Maintainer", "Requester"]);
+
+  expect(attentionSteps([
+    "Waiting for #572",
+    "Awaiting triage",
+    "Queued · PR data unavailable",
+    "Queued for a builder · no open PR in this feed",
+    "Fix checks on PR #600",
+    "Review public question",
+    "Unknown reason",
+  ])).toEqual([
+    { owner: "Factory", next: "Depends on #572 shipping first. Nothing for visitors to do." },
+    { owner: "Maintainer", next: "A maintainer decides whether to build it. Nothing for visitors to do." },
+    { owner: "Builder", next: "Accepted with no linked PR in this feed yet; waiting for a builder to pick it up." },
+    { owner: "Builder", next: "The builder updates PR #600. Nothing for visitors to do." },
+    { owner: "Requester", next: "The latest public note includes a question. If you suggested this, open it to see if it is for you." },
+  ]);
 });
 
 test.describe("Factory health dashboard on a narrow phone", () => {

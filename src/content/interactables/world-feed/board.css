@@ -450,6 +450,10 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   .factory-stages b { font-size: 19px; }
 }
 
+.factory-next-step { color: var(--cocoa); line-height: 1.4; white-space: normal; }
+.factory-next-step strong { font-weight: 680; }
+.factory-next-step[data-owner="Requester"] strong { color: var(--berry); }
+
 .factory-decline-reason { display: block; margin-bottom: 6px; color: var(--walnut); }
 .factory-decline-reason strong { display: inline; margin-top: 0; font: inherit; font-weight: 700; color: var(--ink, var(--berry)); }
 .factory-decline-reason a { padding-block: 0; }

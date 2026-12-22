@@ -9,7 +9,13 @@ function holdReason(issue: RoadmapItem) {
   if (issue.attentionQuestion || labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {
     return "Needs input";
   }
-  if (publicHold(issue.triageNote?.snippet ?? "")) return "Triage on hold";
+  const holdLead = publicHoldLead(issue.triageNote?.snippet ?? "");
+  if (holdLead) {
+    if (/\b(?:from|by) (?:the )?(?:requester|suggester|visitor|submitter|author)\b/i.test(holdLead)) {
+      return "Needs input";
+    }
+    return "Triage on hold";
+  }
 }
 
 const statusPrefix = /^(?:(?:we(?:['’]re| are)|this is|it is) )?(?:(?:still|currently|now) )?/i;
@@ -47,13 +53,15 @@ function automatedHold(sentence: string, note: string) {
 }
 
 // Labels take precedence; infer only a limited set of leading public statuses.
-function publicHold(note: string) {
+function publicHoldLead(note: string) {
   const sentences = note.split(/[.;!?]/);
   const firstSentence = sentences[0].replace(statusPrefix, "").trim();
   const [lead] = firstSentence.split(/,|\b(?:but|and|while)\b/i, 1);
   const trimmed = lead.trim();
   const explicitHold = /^(?:on hold\b|(?:holding|held)(?:$|:| (?:for|until|pending|on|back)\b))/i;
-  return ((explicitHold.test(trimmed) && !automatedHold(firstSentence, note)) || decisionWait(trimmed)) && !sentences.some(assertsRelease);
+  return ((explicitHold.test(trimmed) && !automatedHold(firstSentence, note)) || decisionWait(trimmed)) && !sentences.some(assertsRelease)
+    ? trimmed
+    : undefined;
 }
 
 function pendingTriage(issue: RoadmapItem) {
@@ -107,8 +115,10 @@ export function attentionItems(feed: Feed) {
       if (declined.has(id)) reasons.push(`Dependency #${id} was declined`);
     }
     const hold = holdReason(issue);
-    if (hold) reasons.push(hold);
-    else if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) {
+    if (hold) {
+      reasons.push(hold);
+      if (hold !== "Needs input" && issue.attentionQuestion?.snippet.includes("?")) reasons.push("Needs input");
+    } else if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) {
       reasons.push("Review public question");
     }
     issueReasons.set(issue.number, reasons);

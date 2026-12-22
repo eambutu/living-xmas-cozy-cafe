@@ -1,4 +1,5 @@
 import { cleanIdeaTitle, MenuRule, type Change, type RoadmapItem } from "@sdk";
+import { attentionSteps, ownerLabel } from "./attentionHelp";
 import { DeclineReasonLine } from "./DeclineReason";
 import { factory, type Feed } from "./factory";
 import { TaskRow, TaskSection } from "./TaskList";
@@ -16,12 +17,18 @@ export function TriagePanel({
   const { linkedPulls } = factory(feed);
   function row(issue: RoadmapItem | Change, reasons?: string[]) {
     const note = "area" in issue ? issue.triageNote ?? issue.attentionQuestion : undefined;
+    const steps = reasons ? attentionSteps(reasons) : [];
     const alert = !("area" in issue) ? issue.regressionAlert : undefined;
     return (
       <TaskRow key={issue.number} item={issue} title={cleanIdeaTitle(issue.title)} linkedPulls={linkedPulls.get(issue.number)}
         metadata={(
           <>
             {reasons && <b> · {reasons.join(" · ")}</b>}
+            {steps.map(step => (
+              <span key={step.owner + step.next} className="factory-next-step mt-1 block text-xs" data-owner={step.owner}>
+                <strong>{ownerLabel[step.owner]}.</strong> {step.next}
+              </span>
+            ))}
             {"area" in issue && issue.status === "Declined" && (
               <> · <DeclineReasonLine issue={issue} compact /></>
             )}
@@ -36,7 +43,7 @@ export function TriagePanel({
     const items = precomputed ?? attentionItems(feed);
     return (
       <TaskSection name="Needs human attention" count={items.length}
-        description="Items waiting on a human decision, input, or hold. Agent-handled triage, builds, and CI fixes stay out of this list.">
+        description="Items waiting on a human decision, input, or hold. Each item says who it is waiting on — guests only need to act if it is waiting on them or affects their work.">
         {feed.sampleIssues && <p className="menu-aside">Live issue data is unavailable.</p>}
         {items.length ? items.map(({ issue, reasons }) => row(issue, reasons))
           : !feed.sampleIssues && <p className="menu-aside">Nothing waiting on a human in this feed.</p>}
