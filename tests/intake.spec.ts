@@ -994,10 +994,13 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
       if (pathname.endsWith("/issues/261")) {
         return Response.json({
           number: 261, state: "closed", state_reason: "not_planned", title: "Declined idea",
-          labels: [{ name: "roadmap" }], updated_at: "2026-12-19T12:00:00Z", comments: 1,
+          labels: [{ name: "roadmap" }], updated_at: "2026-12-19T12:00:00Z", comments: 101,
         });
       }
-      if (pathname.endsWith("/issues/261/comments")) return Response.json([closingReply]);
+      if (pathname.endsWith("/issues/261/comments")) {
+        const visitor = { ...closingReply, user: { login: "guest" } };
+        return Response.json([new URL(String(input)).searchParams.get("page") === "2" ? visitor : closingReply]);
+      }
       if (pathname.endsWith("/issues/262")) {
         return Response.json({
           number: 262, state: "open", title: "Not a real issue", pull_request: {},
@@ -1017,14 +1020,14 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
     expect(body.issues.find(item => item.number === 261)).toMatchObject({
       status: "Declined", triageNote: { author: closingReply.user.login, url: repoUrl + "/issues/261" },
     });
-    expect(calls).toHaveLength(5);
-    expect(feedCache.lookupCount).toBe(5);
+    expect(calls).toHaveLength(6);
+    expect(feedCache.lookupCount).toBe(6);
 
     // Repeat lookup uses the per-issue cache without hitting GitHub again.
     const second = await GET(new Request("http://localhost/api/github/feed?ids=260,261,999"));
     expect(second.status).toBe(200);
     expect((await second.json() as { issues: unknown[] }).issues).toHaveLength(2);
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
   } finally {
     feedCache.until = 0;
     feedCache.result = undefined;

@@ -60,10 +60,18 @@ function commentCount(row: unknown) {
   return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0;
 }
 
-async function addTriageNote(item: RoadmapItem, count: number, signal: AbortSignal, token: string) {
-  const path = `issues/${item.number}/comments?per_page=100&page=${Math.ceil(count / 100)}`;
-  const { data } = await github(path, signal, undefined, token);
-  item.triageNote = parseTriageNote(data, item.url);
+async function addTriageNote(
+  item: RoadmapItem, count: number, signal: AbortSignal, token: string, canRead?: () => boolean,
+) {
+  // A visitor reply can push the closing note just off the last page.
+  const last = Math.ceil(count / 100);
+  for (let page = last; page >= Math.max(1, last - 1); page--) {
+    if (canRead && !canRead()) return;
+    const path = `issues/${item.number}/comments?per_page=100&page=${page}`;
+    const { data } = await github(path, signal, undefined, token);
+    item.triageNote = parseTriageNote(data, item.url);
+    if (item.triageNote) return;
+  }
 }
 
 async function roadmap(token: string | null) {
@@ -339,9 +347,9 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
           activeToken = result.token;
           const item = parseIssue(result.data)[0] ?? null;
           const count = commentCount(result.data);
-          if (item?.status === "Declined" && count && activeToken && consumeLookupBudget(true)) {
+          if (item?.status === "Declined" && count && activeToken) {
             try {
-              await addTriageNote(item, count, signal, activeToken);
+              await addTriageNote(item, count, signal, activeToken, () => !rateLimited && consumeLookupBudget(true));
             } catch (error) {
               const status = (error as { status?: number } | null)?.status;
               if (status === 403 || status === 429) rateLimited = true;
