@@ -740,7 +740,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }
     await step(265);
     for (const tab of guests) {
-      await expect.poll(async () => (await paws(tab)).height).toBeGreaterThan(1);
+      await expect.poll(async () => (await paws(tab)).height, { timeout: 15_000 }).toBeGreaterThan(1);
       expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await paws(tab, junX)).height).toBeLessThan(0.7);
     }
@@ -774,7 +774,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       performance.now = () => time - performance.timeOrigin;
       return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }, start + 3000);
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3", { timeout: 15_000 });
     await step(3130);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.24);

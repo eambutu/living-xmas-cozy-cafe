@@ -497,7 +497,9 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
 
   const handleStepTrack = (delta: number) => {
     if (tracks.length === 0) return;
-    const nextIndex = (syncedIndex + delta + tracks.length) % tracks.length;
+    const activeIndex = tracks.findIndex((t) => t.id === activeAmbientTrack.id);
+    const baseIndex = activeIndex >= 0 ? activeIndex : syncedIndex;
+    const nextIndex = (baseIndex + delta + tracks.length) % tracks.length;
     const nextTrack = tracks[nextIndex] ?? syncedTrack;
     setRoomPlayback({
       currentTrackId: nextTrack.id,

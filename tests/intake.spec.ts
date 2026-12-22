@@ -1363,6 +1363,9 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   await expect(board.getByRole("heading", { name: "Declined" })).toBeVisible();
   await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
   const card = board.getByRole("article").filter({ hasText: prompt });
+  const toggle = card.getByRole("button", { name: /Why it was closed/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
   await expect(card.getByRole("blockquote")).toContainText("“Duplicate of #288. We’re already building this.”");
   await expect(card.getByRole("blockquote")).toContainText("@" + closingReply.user.login);
   await expect(card.getByRole("link", { name: "View issue #123 on GitHub" })).toHaveAttribute("href", recent.url);
@@ -1376,7 +1379,12 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   await expect(board.getByRole("button", { name: "2 Declined" })).toBeVisible();
   await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
   await expect(board.getByRole("heading", { name: "Shipped" })).toHaveCount(0);
-  const toggle = card.locator("summary");
+  const olderCard = board.getByRole("article").filter({ hasText: older.title });
+  await expect(olderCard.getByRole("blockquote")).toBeHidden();
+  await olderCard.getByRole("button", { name: /Why it was closed/ }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(card.getByRole("blockquote")).toBeVisible();
   await toggle.click();
   await expect(card.getByRole("blockquote")).toBeHidden();
   await toggle.press("Enter");

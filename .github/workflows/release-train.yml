@@ -3,7 +3,7 @@ name: Production Release Train
 on:
   schedule:
     # Promote main -> production in synchronized 15-minute tranches after
-    # verifying the pinned candidate SHA with the full 8-shard Playwright suite.
+    # verifying the pinned candidate SHA with the full 16-shard Playwright suite.
     - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
@@ -120,10 +120,11 @@ jobs:
     needs: [check, build]
     if: needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - name: Checkout pinned candidate SHA
         uses: actions/checkout@v7
@@ -162,13 +163,13 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
-      - name: Full Playwright suite (shard ${{ matrix.shard }}/8)
-        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/8
+      - name: Full Playwright suite (shard ${{ matrix.shard }}/16)
+        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/16
 
       - name: Summarize Playwright results (shard ${{ matrix.shard }})
         if: always()
         continue-on-error: true
-        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Release Train (shard ${{ matrix.shard }}/8)" playwright-report/results.json
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Release Train (shard ${{ matrix.shard }}/16)" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()

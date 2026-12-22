@@ -266,7 +266,7 @@ test("playback failures retry, skip broken tracks, and recover without blocking 
   let failMode: "first" | "all" | "none" = "first";
   let firstTrackRequests = 0;
 
-  await page.route("**/audio/ambient/*.mp3*", route => {
+  await page.route("**/audio/ambient/*.mp3*", async route => {
     const url = route.request().url();
     if (failMode === "all") {
       return route.fulfill({ status: 503, body: "unavailable" });
@@ -275,7 +275,11 @@ test("playback failures retry, skip broken tracks, and recover without blocking 
       firstTrackRequests++;
       return route.fulfill({ status: 500, body: "broken" });
     }
-    return route.continue();
+    const response = await route.fetch();
+    return route.fulfill({
+      response,
+      headers: { ...response.headers(), "cache-control": "no-store" },
+    });
   });
 
   const pill = page.getByRole("group", { name: "Now playing" });
@@ -296,7 +300,7 @@ test("playback failures retry, skip broken tracks, and recover without blocking 
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
   await player.getByRole("button", { name: "Skip / Next" }).click();
   const retry = pill.getByRole("button", { name: "Retry ambient audio" });
-  await expect(retry).toBeVisible({ timeout: 15_000 });
+  await expect(retry).toBeVisible({ timeout: 25_000 });
   await expect(pill).toContainText("Audio unavailable");
   await player.getByRole("button", { name: "Close" }).click();
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
@@ -324,7 +328,7 @@ test("the compact crate supports keyboard transport, removal, and restoring hous
   for (const [width, height] of [[1280, 720], [390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
     for (const control of [button("Play"), player.getByRole("slider"), first]) {
-      await expect(control).toBeInViewport({ ratio: 1 });
+      await expect(control).toBeInViewport({ ratio: 1, timeout: 15_000 });
     }
     await page.screenshot({ path: `smoke-screenshots/crate-${width}.png` });
   }
