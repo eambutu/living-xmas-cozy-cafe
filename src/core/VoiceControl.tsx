@@ -63,6 +63,10 @@ function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState,
         hold.current = event.pointerId;
         setPttActive(true);
       }}
+      onPointerMove={(event) => {
+        // A chorded mouse sends pointermove, not pointerup, on the first release.
+        if ((event.buttons & 1) === 0) endPointer(event);
+      }}
       onPointerUp={endPointer}
       onPointerCancel={endPointer}
       onLostPointerCapture={endPointer}

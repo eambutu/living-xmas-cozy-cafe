@@ -76,6 +76,14 @@ test("mobile push-to-talk only sends while held and releases on interruption", a
   await expectSilent();
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect.poll(micEnabled).toBe(true);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up({ button: "left" });
+  await expectSilent();
+  await page.mouse.up({ button: "right" });
+
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await chat.fill("Hello");
   await expect(talk).toHaveCount(0);
