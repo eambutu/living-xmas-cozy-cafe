@@ -7,6 +7,10 @@ function failureMarkerForSha(headSha) {
   return `<!-- merge-train-batch-failed:${headSha} -->`;
 }
 
+function blockedMergeMarkerForSha(headSha) {
+  return `<!-- merge-train-blocked-rejected:${headSha} -->`;
+}
+
 function parseBatchPrInput(raw) {
   if (!raw || typeof raw !== "string") return [];
   const seen = new Set();
@@ -191,6 +195,22 @@ function formatEjectionComment({
   return lines.join("\n");
 }
 
+function formatBlockedMergeComment({ prNumber, headSha, status, message, runUrl }) {
+  const shortSha = String(headSha || "").slice(0, 7);
+  const marker = blockedMergeMarkerForSha(headSha);
+  const detail = cleanErrorLine(message || "GitHub rejected merge");
+  const statusLabel = status ? `HTTP ${status}` : "error";
+  return [
+    marker,
+    `### Merge Train: GitHub rejected merging \`BLOCKED\` PR #${prNumber} at \`${shortSha}\``,
+    "",
+    `All checks on \`${shortSha}\` were green, but GitHub still rejected the merge (\`${statusLabel}\`${detail ? `: ${detail}` : ""}).`,
+    "",
+    `Inspect the logs in [the merge-train run](${runUrl}).`,
+    "This PR will be skipped while GitHub reports `BLOCKED` at this commit so other PRs can keep merging; it will re-enter automatically once GitHub reports `CLEAN` or a new commit is pushed.",
+  ].join("\n");
+}
+
 function isStackedAsyncMergeError(err) {
   if (!err || typeof err !== "object") return false;
   const status = err.status;
@@ -359,12 +379,14 @@ module.exports = {
   findReusableVerification,
   MAX_BATCH_SIZE,
   RELEASE_TRAIN_INTERVAL_MS,
+  blockedMergeMarkerForSha,
   failureMarkerForSha,
   parseBatchPrInput,
   selectBatch,
   splitBatchForBisection,
   cleanErrorLine,
   extractPlaywrightFailures,
+  formatBlockedMergeComment,
   formatEjectionComment,
   isStackedAsyncMergeError,
   squashMergePr,

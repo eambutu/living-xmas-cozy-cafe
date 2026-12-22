@@ -10,11 +10,13 @@ const {
   GATE_PATH_RE,
   findReusableVerification,
   MAX_BATCH_SIZE,
+  blockedMergeMarkerForSha,
   failureMarkerForSha,
   parseBatchPrInput,
   selectBatch,
   splitBatchForBisection,
   extractPlaywrightFailures,
+  formatBlockedMergeComment,
   formatEjectionComment,
   isStackedAsyncMergeError,
   squashMergePr,
@@ -212,6 +214,24 @@ test("merge-train.yml loads trusted batch helper from main and isolates untruste
   assert.match(workflow, /github\.event_name == 'schedule'/);
   assert.match(workflow, /isBlockedInRepoGreen/);
   assert.match(workflow, /pr\.mergeStateStatus !== "UNKNOWN"/);
+  assert.match(workflow, /blockedMergeMarkerForSha/);
+  assert.match(workflow, /formatBlockedMergeComment/);
+  assert.match(workflow, /recordedBlockedRejection/);
+});
+
+test("formatBlockedMergeComment embeds blocked-rejection marker and error details", () => {
+  const body = formatBlockedMergeComment({
+    prNumber: 569,
+    headSha: "abcdef1234567890",
+    status: 405,
+    message: "Required status check is expected",
+    runUrl: "https://github.com/eambutu/living-xmas-cozy-cafe/actions/runs/999",
+  });
+  assert.ok(body.includes(blockedMergeMarkerForSha("abcdef1234567890")));
+  assert.match(body, /PR #569 at `abcdef1`/);
+  assert.match(body, /HTTP 405/);
+  assert.match(body, /Required status check is expected/);
+  assert.match(body, /once GitHub reports `CLEAN` or a new commit is pushed/);
 });
 
 test("isStackedAsyncMergeError matches only 403 stacked/async merge rejections", () => {

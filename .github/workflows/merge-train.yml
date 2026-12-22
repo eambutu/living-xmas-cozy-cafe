@@ -115,6 +115,7 @@ jobs:
               mergeBlocker,
             } = require("./scripts/review-gate.cjs");
             const {
+              blockedMergeMarkerForSha,
               failureMarkerForSha,
               findReusableVerification,
               GATE_PATH_RE,
@@ -434,6 +435,20 @@ jobs:
                 );
                 continue;
               }
+              if (blockedButGreenInRepo) {
+                const blockedMarker = blockedMergeMarkerForSha(pr.headRefOid);
+                const blockedRejectedAtHead = comments.some(
+                  (c) =>
+                    (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
+                    (c.body || "").includes(blockedMarker),
+                );
+                if (blockedRejectedAtHead) {
+                  core.info(
+                    `PR #${pr.number} is still BLOCKED and GitHub already rejected merging ${pr.headRefOid} — skipping until CLEAN or a new commit is pushed.`,
+                  );
+                  continue;
+                }
+              }
 
               eligible.push({
                 number: pr.number,
@@ -444,6 +459,7 @@ jobs:
                 touchesGate,
                 isInRepo,
                 contentOnly,
+                blockedButGreenInRepo: Boolean(blockedButGreenInRepo),
               });
             }
 
@@ -820,9 +836,11 @@ jobs:
             const fs = require("node:fs");
             const path = require("node:path");
             const {
+              blockedMergeMarkerForSha,
               failureMarkerForSha,
               splitBatchForBisection,
               extractPlaywrightFailures,
+              formatBlockedMergeComment,
               formatEjectionComment,
               squashMergePr,
               shouldDispatchReleaseTrain,
@@ -970,7 +988,50 @@ jobs:
                       core.warning(
                         `Could not merge PR #${item.number} (${err.status || "error"}): ${err.message}`,
                       );
-                      if (mergedCount > 0 || err.asyncPending) {
+                      const rejectedWhileBlocked =
+                        Boolean(item.blockedButGreenInRepo) &&
+                        mergedCount === 0 &&
+                        !err.asyncPending &&
+                        [403, 405, 422].includes(err.status);
+                      let recordedBlockedRejection = false;
+                      if (rejectedWhileBlocked) {
+                        const blockedMarker = blockedMergeMarkerForSha(item.headRefOid);
+                        try {
+                          const comments = await github.paginate(
+                            github.rest.issues.listComments,
+                            { owner, repo, issue_number: item.number, per_page: 100 },
+                          );
+                          const alreadyNotified = comments.some(
+                            (c) =>
+                              (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
+                              (c.body || "").includes(blockedMarker),
+                          );
+                          if (!alreadyNotified) {
+                            await github.rest.issues.createComment({
+                              owner,
+                              repo,
+                              issue_number: item.number,
+                              body: formatBlockedMergeComment({
+                                prNumber: item.number,
+                                headSha: item.headRefOid,
+                                status: err.status,
+                                message: err.message,
+                                runUrl,
+                              }),
+                            });
+                          }
+                          recordedBlockedRejection = true;
+                        } catch (commentErr) {
+                          core.warning(
+                            `Could not record blocked-merge rejection on PR #${item.number}: ${commentErr.message}`,
+                          );
+                        }
+                      }
+                      if (
+                        mergedCount > 0 ||
+                        err.asyncPending ||
+                        (recordedBlockedRejection && (remaining > 0 || validated.length > 1))
+                      ) {
                         shouldRequeue = true;
                       } else {
                         shouldRequeue = false;

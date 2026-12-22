@@ -287,6 +287,31 @@ for (const workflow of ["merge-train"]) {
       assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [botEjection]), []);
       assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [spoofedEjection]), ["head"]);
 
+      // Bot-authored blocked-merge rejection skips the PR while still BLOCKED at the same head SHA,
+      // cannot be spoofed by untrusted users, and re-admits automatically once GitHub reports CLEAN.
+      const botBlockedReject = {
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: "<!-- merge-train-blocked-rejected:head -->\nRejected.",
+      };
+      const spoofedBlockedReject = {
+        user: { login: "random-user", type: "User" },
+        body: "<!-- merge-train-blocked-rejected:head -->\nSpoofed.",
+      };
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], blocked, undefined, [botBlockedReject]),
+        [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], blocked, undefined, [spoofedBlockedReject]),
+        ["head"],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], { mergeStateStatus: "CLEAN" }, undefined, [
+          botBlockedReject,
+        ]),
+        ["head"],
+      );
+
       // Keep regressionBlocker helper unit coverage intact for future re-enablement.
       assert.match(regressionBlocker([alertComment], "head") || "", /unresolved regression alert/);
       assert.match(
