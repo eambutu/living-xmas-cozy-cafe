@@ -70,6 +70,8 @@ test("Factory lists open triage issues as intake without treating proposals as r
     expect(Object.values(lanes).flat()).toEqual([issue]);
   }
   expect(factory(feed, "PRs").lanes["Open PR"]).toEqual([pull]);
+  const guest = parseIssue({ ...row, labels: ["intake"] });
+  expect(factory({ ...feed, issues: guest, pulls: [{ ...pull, checks: "failed" }] }).lanes["Needs Fix"]).toEqual(guest);
 });
 
 test("launchpad leads with café commands and copies scoped issue prompts", async ({ page, context }) => {
