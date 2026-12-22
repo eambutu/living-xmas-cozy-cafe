@@ -76,7 +76,7 @@ export interface RoomTransport {
     handler: (msg: Extract<ServerMessage, { type: T }>) => void,
   ) => () => void;
   subscribeOpen: (handler: () => void) => () => void;
-  subscribeClose: (handler: (welcomed: boolean) => void) => () => void;
+  subscribeClose: (handler: (welcomed: boolean, code?: number) => void) => () => void;
   subscribeRoomEnter: (handler: (destination: RoomDefinition) => void) => () => void;
   enterTransportRoom: (destination: RoomDefinition) => void;
   setConnectEnabled: (enabled: boolean) => void;
@@ -347,7 +347,7 @@ function RoomTransportSession({
     Map<ServerMessage["type"], Set<(msg: ServerMessage) => void>>
   >(new Map());
   const openListenersRef = useRef<Set<() => void>>(new Set());
-  const closeListenersRef = useRef<Set<(welcomed: boolean) => void>>(new Set());
+  const closeListenersRef = useRef<Set<(welcomed: boolean, code?: number) => void>>(new Set());
   const roomEnterListenersRef = useRef<Set<(destination: RoomDefinition) => void>>(new Set());
   const hooksRef = useRef<RoomTransportHooks>({});
 
@@ -429,7 +429,7 @@ function RoomTransportSession({
   }, []);
 
   const subscribeClose = useCallback(
-    (handler: (welcomed: boolean) => void) => {
+    (handler: (welcomed: boolean, code?: number) => void) => {
       closeListenersRef.current.add(handler);
       return () => {
         closeListenersRef.current.delete(handler);
@@ -513,7 +513,7 @@ function RoomTransportSession({
       const wasWelcomed = welcomed;
       welcomed = false;
       for (const listener of closeListenersRef.current) {
-        listener(wasWelcomed);
+        listener(wasWelcomed, event.code);
       }
     });
 
