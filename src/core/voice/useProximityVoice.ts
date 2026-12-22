@@ -170,6 +170,7 @@ export function useProximityVoice({
   const outputAudioElRef = useRef<HTMLAudioElement | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const peersRef = useRef<Map<string, PeerAudio>>(new Map());
+  const earlyIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const speakingRef = useRef(false);
 
   // Dedicated refs for mic test so it works before or during voice without leaking tracks.
@@ -436,6 +437,7 @@ export function useProximityVoice({
   }, [applyOutputRouting]);
 
   const closePeer = useCallback((peerId: string) => {
+    earlyIceRef.current.delete(peerId);
     const entry = peersRef.current.get(peerId);
     if (!entry) return;
     peersRef.current.delete(peerId);
@@ -456,6 +458,7 @@ export function useProximityVoice({
     peerRetryTimersRef.current.clear();
     peerRetryCountRef.current.clear();
     retryOfferPeersRef.current.clear();
+    earlyIceRef.current.clear();
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
     }
@@ -645,7 +648,11 @@ export function useProximityVoice({
     if (typeof RTCPeerConnection === "undefined") return null;
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-    const entry: PeerAudio = { pc, pendingIce: [] };
+    const bufferedIce = earlyIceRef.current.get(peerId);
+    if (bufferedIce) {
+      earlyIceRef.current.delete(peerId);
+    }
+    const entry: PeerAudio = { pc, pendingIce: bufferedIce ?? [] };
     peersRef.current.set(peerId, entry);
 
     const localStream = localStreamRef.current;
@@ -986,6 +993,7 @@ export function useProximityVoice({
     }
     const trackedIds = new Set<string>([
       ...peersRef.current.keys(),
+      ...earlyIceRef.current.keys(),
       ...peerRetryCountRef.current.keys(),
       ...peerRetryTimersRef.current.keys(),
       ...retryOfferPeersRef.current.keys(),
@@ -1054,9 +1062,9 @@ export function useProximityVoice({
           .catch(() => closePeer(from));
         return;
       }
-      const entry = getOrCreatePeer(from);
-      if (!entry) return;
       if (signal.type === "answer" && signal.sdp) {
+        const entry = peersRef.current.get(from);
+        if (!entry) return;
         if (entry.pc.signalingState && entry.pc.signalingState !== "have-local-offer") {
           return;
         }
@@ -1067,6 +1075,16 @@ export function useProximityVoice({
           })
           .catch(() => closePeer(from));
       } else if (signal.type === "ice" && signal.candidate) {
+        const entry = peersRef.current.get(from);
+        if (!entry) {
+          // Buffer early ICE without creating an idle peer entry that would block outgoing offers.
+          const queue = earlyIceRef.current.get(from) ?? [];
+          if (queue.length < 64) {
+            queue.push(signal.candidate);
+            earlyIceRef.current.set(from, queue);
+          }
+          return;
+        }
         if (!entry.pc.remoteDescription) {
           if (entry.pendingIce.length < 64) {
             entry.pendingIce.push(signal.candidate);
