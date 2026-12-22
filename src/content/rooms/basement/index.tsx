@@ -14,7 +14,7 @@ import { origin } from "../../interactables/factory-floor/mail";
 import { workshop } from "../../interactables/factory-floor/workshop";
 
 function shell(m: Model) {
-  m.add("box", "#162540", [8, 3.55, -5.96], [32, 7.2, 0.27]);
+  m.add("box", "#162540", [16, 3.55, -5.96], [48, 7.2, 0.27]);
   m.add("box", "#be8140", [0, 4.54, -5.11], [8.61, 0.51, 0.22]);
   for (const x of [-4.18, 4.18]) {
     m.add("bulb", "#ffcd83", [x, 4.54, -4.98], [0.046, 0.046, 0.046]);
@@ -24,7 +24,7 @@ function shell(m: Model) {
     m.add("glow", "#6899d2", [x, 0.52, -5.66], [0.033, 0.7, 0.045]);
   }
   for (const side of [-1, 1]) {
-    m.group([side > 0 ? 16 : 0, 0, 0], 0, () => {
+    m.group([side > 0 ? 32 : 0, 0, 0], 0, () => {
       m.add("box", "#253552", [side * 7.52, 3.5, 2.13], [0.25, 7.1, 16]);
       for (let z = -5; z <= 10; z += 1.5) {
         m.add("box", "#182941", [side * 7.4, 3.6, z], [0.18, 7.2, 0.105]);
@@ -62,31 +62,31 @@ function shell(m: Model) {
 
 export function vaultWall(m: Model) {
   const front = 7.5;
-  enclose(m, { x: 8, width: 31, back: -5.96, front, height: 6.94,
+  enclose(m, { x: 16, width: 47, back: -5.96, front, height: 6.94,
     wall: "#162540", ceiling: "#243452", beam: "#101b33" });
   m.add("box", "#be8140", [-2.92, 6.83, 1.85], [0.54, 0.24, 0.54]);
-  m.group([8, 0, front], Math.PI, () => {
+  m.group([16, 0, front], Math.PI, () => {
     for (const y of [0.2, 3.92]) {
-      m.add("box", "#14203b", [0, y, 0.12], [31, 0.35, 0.26]);
-      m.add("glow", "#ffb960", [0, y, 0.26], [31, 0.054, 0.04]);
+      m.add("box", "#14203b", [0, y, 0.12], [47, 0.35, 0.26]);
+      m.add("glow", "#ffb960", [0, y, 0.26], [47, 0.054, 0.04]);
     }
     // Return air grilles and cable trays span both halves of the server hall.
     for (let i = -5; i <= 5; i++) {
-      const x = i * 3;
+      const x = i * 4.6;
       m.add("box", "#334460", [x, 3.47, 0.09], [0.24, 6.94, 0.22]);
       m.add("glow", "#679bdb", [x, 2.1, 0.21], [0.054, 2.7, 0.03]);
       if (i === 5) break;
-      m.add("box", "#415671", [x + 1.5, 2.08, 0.08], [2.24, 2.55, 0.22]);
-      m.add("box", "#10182f", [x + 1.5, 2.08, 0.2], [2.05, 2.34, 0.06]);
+      m.add("box", "#415671", [x + 2.3, 2.08, 0.08], [2.24, 2.55, 0.22]);
+      m.add("box", "#10182f", [x + 2.3, 2.08, 0.2], [2.05, 2.34, 0.06]);
       for (let j = 0; j < 9; j++) {
-        m.add("box", "#293e5d", [x + 1.5, 1.08 + j * 0.21, 0.24], [2, 0.12, 0.15], [0.3, 0, 0]);
+        m.add("box", "#293e5d", [x + 2.3, 1.08 + j * 0.21, 0.24], [2, 0.12, 0.15], [0.3, 0, 0]);
       }
       for (let j = 0; j < 3; j++) {
-        m.add("glow", j === (i + 5) % 3 ? "#ffb960" : "#47c9da", [x + 0.74 + j * 0.25, 3, 0.25], [0.16, 0.065, 0.04]);
+        m.add("glow", j === (i + 5) % 3 ? "#ffb960" : "#47c9da", [x + 1.54 + j * 0.25, 3, 0.25], [0.16, 0.065, 0.04]);
       }
-      m.add("box", "#536986", [x + 1.5, 5.11, 0.23], [0.12, 1.1, 0.48]);
+      m.add("box", "#536986", [x + 2.3, 5.11, 0.23], [0.12, 1.1, 0.48]);
     }
-    for (const y of [4.86, 5.31]) m.rod("#a35d42", [-15.5, y, 0.24], [15.5, y, 0.24], 0.15);
+    for (const y of [4.86, 5.31]) m.rod("#a35d42", [-23.5, y, 0.24], [23.5, y, 0.24], 0.15);
   });
 }
 
@@ -193,7 +193,7 @@ export default defineRoom({
   customLighting: true,
   skyColor: "#10182f",
   spawnPosition: [-1.85, 0, 3.15],
-  bounds: { minX: -6.54, maxX: 22.54, minZ: -4.84, maxZ: 5.28 },
+  bounds: { minX: -6.54, maxX: 38.54, minZ: -4.84, maxZ: 5.28 },
   colliders: [
     { x: -6.88, z: 0.06, width: 1.13, depth: 0.68, rotationY: 1.02 },
     ...[-5.29, 5.29].map(x => ({ x, z: 2.69, radius: 0.65 })),

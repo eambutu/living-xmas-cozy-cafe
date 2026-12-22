@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, restorePosition, stationRoute, toWorld } from "../src/core/floor";
-import { dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
+import { bays, dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
 import { hologram } from "../src/content/interactables/factory-floor/hologram";
-import { boxColor, rack } from "../src/content/interactables/factory-floor/workshop";
+import { boxColor, inspectionSlots, rack } from "../src/content/interactables/factory-floor/workshop";
 import { Model } from "../src/sdk/model";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
@@ -91,7 +91,16 @@ test("factory floor leaves the former signpost clear and each machine reachable 
   expect(line.stations).toHaveLength(7);
   expect(line.colliders).toHaveLength(8); // Seven pads and the rear wall clearance.
   // The former continuous counter is now an open cross aisle.
-  for (let x = 8.5; x < 22; x += 0.25) expect(canStand([x, 0, -0.4], floor)).toBe(true);
+  for (let x = 8.5; x < room.bounds.maxX; x += 0.25) expect(canStand([x, 0, -0.4], floor)).toBe(true);
+  expect(room.bounds.maxX).toBeGreaterThan(38);
+  const rear = [bays.triage, bays.ready, bays.building, bays.review, bays.merged];
+  for (let i = 1; i < rear.length; i++) {
+    const left = rear[i - 1].x + rear[i - 1].width / 2;
+    const right = rear[i].x - rear[i].width / 2;
+    expect(right - left).toBeGreaterThan(1.4);
+    const gap = toWorld(line.position, [(left + right) / 2, 0, 0]);
+    expect(stationRoute(room.spawnPosition, gap, floor)).not.toBeNull();
+  }
   for (const station of line.stations!) {
     expect(canStand(toWorld(line.position, station.position), floor)).toBe(false);
     expect(stationRoute(room.spawnPosition, toWorld(line.position, station.approach), floor)).not.toBeNull();
@@ -141,7 +150,7 @@ test("factory racks fit a box for every waiting ticket below the projection pad"
   }
 });
 
-async function visitFactory(page: Page, feed = factoryFeed(), position = [15.48, 0, 3.92]) {
+async function visitFactory(page: Page, feed = factoryFeed(), position = [21.1, 0, 3.92]) {
   const declined = { ...feed.issues[0], number: 66, title: "Summer picnic", state: "closed", status: "Declined", url: repoUrl + "/issues/66" };
   await page.route("**/api/github/feed", route => route.fulfill({ json: { ...feed, issues: [...feed.issues, declined] } }));
   await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: [] }));
@@ -171,7 +180,7 @@ test("factory robots receive a moving idea on a real stage change and idle at em
         x: position?.x, y: position?.y, z: position?.z,
         plan: parcel?.getObjectByName("incoming:ready")?.visible,
         framed: parcel?.getObjectByName("projection:building")?.visible,
-        arm: dock.getObjectByName("arm:building")!.rotation.x,
+        arm: dock.getObjectByName("welding-arm")!.rotation.x,
         scan: dock.getObjectByName("scanner:building")!.position.y,
       };
     });
@@ -179,7 +188,8 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   await expect.poll(async () => (await advance(100)).x, { timeout: 15_000 }).toBeLessThan(-2);
   const front = await advance(16);
   const crossing = await advance(1300);
-  expect(crossing.x).toBeGreaterThan(-2);
+  expect(front.x).toBeCloseTo(bays.ready.x);
+  expect(crossing.x).toBeGreaterThan(bays.ready.x * 0.75);
   expect(crossing.x).toBeLessThan(0);
   expect(crossing.y).toBeGreaterThan(3);
   expect(crossing.plan).toBe(true);
@@ -192,8 +202,8 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   expect(arrived.framed).toBe(true);
   expect(arrived.scan).toBeGreaterThan(crossing.scan);
   expect(front.z! - arrived.z!).toBeGreaterThan(0.65);
-  expect(arrived.arm).toBeGreaterThan(0.1);
-  expect(await page.evaluate(() => window.cafeScene.getObjectByName("arm:ready")!.rotation.x)).toBe(0);
+  expect(Math.abs(arrived.arm)).toBeGreaterThan(0.1);
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("press-input"))).toBe(false);
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("projection:ready"))).toBe(false);
 });
 
@@ -212,13 +222,22 @@ test("factory floor opens a station's live manifest from its hologram", async ({
   for (let i = 0; i < 6; i++) {
     feed.issues.push({ ...feed.issues[1], number: 70 + i, title: "Winter proposal " + i });
   }
-  await visitFactory(page, feed);
+  for (let i = 0; i < 7; i++) {
+    feed.pulls.push({ ...feed.pulls[0], number: 80 + i, title: "Winter update " + i, url: repoUrl + "/pull/" + (80 + i) });
+  }
+  await visitFactory(page, feed, [25.1, 0, 3.92]);
   expect(await page.evaluate(ids => ids.every(id => {
-    const robot = window.cafeScene.getObjectByName("robot:" + id);
-    return robot?.children.length && window.cafeScene.getObjectByName("arm:" + id)?.children.length &&
-      window.cafeScene.getObjectByName("scanner:" + id)?.children.length &&
-      window.cafeScene.getObjectByName("projection:" + id)?.children.length;
+    return window.cafeScene.getObjectByName("projection:" + id)?.children.length;
   }), stops.map(stop => stop.id))).toBe(true);
+  expect(await page.evaluate(() => {
+    const scene = window.cafeScene;
+    return {
+      cans: scene.getObjectsByProperty("name", "canister").length,
+      arms: scene.getObjectsByProperty("name", "welding-arm").length,
+      tools: ["scanner:triage", "press-input", "scanner:building", "robot:review", "scanner:review", "deploy-rocket", "robot:declined"]
+        .every(name => scene.getObjectByName(name)?.children.length),
+    };
+  })).toEqual({ cans: 3, arms: 8, tools: true });
   await page.screenshot({ path: "smoke-screenshots/factory-floor.png" });
   const point = await modelPoint(page, "projection:review", 0.48);
   await page.mouse.click(point.x, point.y);
@@ -229,15 +248,118 @@ test("factory floor opens a station's live manifest from its hologram", async ({
   await expect(sheet.getByRole("link", { name: /Summer picnic/ })).toHaveAttribute("href", repoUrl + "/issues/66");
 });
 
+test("inspection fits seven queued holograms around the active scanner", () => {
+  expect(inspectionSlots).toHaveLength(7);
+  for (const [x, , z] of inspectionSlots) {
+    expect(Math.abs(x) + 0.48).toBeLessThan(bays.review.width / 2);
+    expect(Math.abs(z) + 0.48).toBeLessThan(bays.review.depth / 2);
+    expect(Math.abs(x)).toBeGreaterThan(1.2);
+  }
+});
+
+test("the loaded rocket launches on a new deployment, not a merge or repeated poll", async ({ page }) => {
+  test.setTimeout(90_000);
+  let version = "initial";
+  await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
+  await page.clock.install();
+  const feed = factoryFeed();
+  await visitFactory(page, feed, [34, 0, 1.1]);
+  await page.screenshot({ path: "smoke-screenshots/factory-rocket.png" });
+  await pauseBeforeWalking(page);
+  const advance = async (ms: number) => {
+    await page.clock.fastForward(ms);
+    return page.evaluate(() => {
+      const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
+      return {
+        y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible,
+        loaded: ship.getObjectByName("cargo")!.visible,
+        loading: window.cafeScene.getObjectByName("projection:merged")!.visible,
+        loader: window.cafeScene.getObjectByName("projection:merged")!.position.x,
+      };
+    });
+  };
+  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
+  await advance(60_000);
+  await expect.poll(async () => {
+    await advance(100);
+    return page.evaluate(() => !!window.cafeScene.getObjectByName("incoming:review"));
+  }).toBe(true);
+  expect(await advance(3000)).toMatchObject({ thrust: false, loading: true, loaded: false });
+  expect((await advance(900)).loader).toBeGreaterThan(-0.94);
+  version = "new-build";
+  await advance(30_000);
+  await expect.poll(async () => (await advance(400)).thrust, { timeout: 15_000 }).toBe(true);
+  const ascending = await advance(1800);
+  expect(ascending.y).toBeGreaterThan(2);
+  expect(ascending).toMatchObject({ loading: false, loaded: true });
+  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false });
+  await advance(30_000);
+  expect((await advance(1000)).thrust).toBe(false);
+});
+
+test("a deployment during a transfer waits for the parcel to reach the hatch", async ({ page }) => {
+  test.setTimeout(90_000);
+  let deploy!: () => void;
+  const release = new Promise<void>(resolve => { deploy = resolve; });
+  let version = "initial";
+  await page.route("**/api/version", async route => {
+    if (version === "shipping") await release;
+    await route.fulfill({ json: { version, commitMessage: version } });
+  });
+  await page.clock.install();
+  const feed = factoryFeed();
+  feed.pulls.pop();
+  await visitFactory(page, feed, [34, 0, 1.1]);
+  await pauseBeforeWalking(page);
+  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
+  version = "shipping";
+  await page.clock.fastForward(60_000);
+  await expect.poll(async () => {
+    await page.clock.fastForward(100);
+    return page.evaluate(() => !!window.cafeScene.getObjectByName("incoming:review"));
+  }).toBe(true);
+  deploy();
+  await expect(page.getByRole("status").getByTitle("shipping")).toBeVisible();
+  const advance = async (ms: number) => {
+    await page.clock.fastForward(ms);
+    return page.evaluate(() => {
+      const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
+      return { thrust: ship.getObjectByName("exhaust")!.visible, cargo: ship.getObjectByName("cargo")!.visible };
+    });
+  };
+  expect(await advance(1200)).toEqual({ thrust: false, cargo: false });
+  expect(await advance(2300)).toEqual({ thrust: false, cargo: false });
+  await expect.poll(() => advance(400), { timeout: 15_000 }).toEqual({ thrust: true, cargo: true });
+});
+
+test("a new deployment still shows the notice without launching under reduced motion", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let version = "initial";
+  await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
+  await page.clock.install();
+  await visitFactory(page, factoryFeed(), [34, 0, 1.1]);
+  await pauseBeforeWalking(page);
+  version = "another-build";
+  await page.clock.fastForward(30_000);
+  await expect(page.getByRole("status").getByTitle("another-build")).toBeVisible();
+  await page.clock.fastForward(100);
+  await page.clock.fastForward(1500);
+  expect(await page.evaluate(() => {
+    const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
+    return { y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible, loaded: ship.getObjectByName("cargo")!.visible };
+  })).toEqual({ y: 1.4, thrust: false, loaded: true });
+});
+
 test.describe("factory floor on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  test("tap a robot with reduced motion, inspect the issue and switch stations", async ({ page }) => {
+  test("tap a welding arm with reduced motion, inspect the issue and switch stations", async ({ page }) => {
     test.setTimeout(90_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await visitFactory(page);
     await page.screenshot({ path: "smoke-screenshots/factory-docks-phone.png" });
-    expect(await page.evaluate(() => window.cafeScene.getObjectByName("arm:building")!.rotation.x)).toBe(0);
-    const point = await modelPoint(page, "robot:building");
+    expect(await page.evaluate(() => window.cafeScene.getObjectByName("welding-arm")!.rotation.x)).toBe(0);
+    const point = await modelPoint(page, "welding-arm", 0.7);
     await page.touchscreen.tap(point.x, point.y);
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("building", { timeout: 20_000 });

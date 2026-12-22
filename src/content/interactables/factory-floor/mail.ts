@@ -2,29 +2,31 @@ import type { Change, RoadmapItem, Vec3 } from "@sdk";
 import { factory, pullLabel, type Feed, type Stage } from "../world-feed/factory";
 
 export const stops = [
-  { id: "intake", name: "Intake", prop: "Projection pad", note: "The mailbot sketches each new idea in light." },
-  { id: "triage", name: "Triage", prop: "Survey rig", note: "The sorter measures the frame and checks prerequisites." },
-  { id: "ready", name: "Ready", prop: "Blueprint table", note: "The dispatcher stamps plans ready for a builder." },
-  { id: "building", name: "Building", prop: "Assembly press", note: "The builder fits walls and roof panels to work in progress, including draft PRs." },
-  { id: "review", name: "PR / Review", prop: "Inspection rig", note: "The inspector checks open PRs for fixes before shipping." },
-  { id: "merged", name: "Merged", prop: "Finishing shop", note: "The packer lights the finished tavern for merged PRs and completed ideas." },
+  { id: "intake", name: "Intake", prop: "Orb collector", note: "New ideas drift into a brass capsule." },
+  { id: "triage", name: "Triage", prop: "Canister scan", note: "The sorter scans each idea for missing pieces and blockers." },
+  { id: "ready", name: "Ready", prop: "Blueprint press", note: "An orb goes through the tunnel. A blueprint rolls out." },
+  { id: "building", name: "Building", prop: "Assembly line", note: "Eight arms turn plans into holograms, including draft PRs." },
+  { id: "review", name: "PR / Review", prop: "Inspection bays", note: "The inspector scans each open PR before shipping." },
+  { id: "merged", name: "Merged", prop: "Launch pad", note: "Merged PRs and completed ideas load into the rocket. Watch it lift off when the café updates." },
   { id: "declined", name: "Declined", prop: "Return bay", note: "The return bot files plans set aside or flagged as duplicates." },
 ] as const;
 
 export type Stop = typeof stops[number]["id"];
-export const origin: Vec3 = [15.48, 0, -3.72];
+export const origin: Vec3 = [21.1, 0, -3.46];
 
-// The two end bays face into the visitor aisle. All coordinates are local to the factory.
-export const bays: Record<Stop, { x: number; z: number; yaw: number; scale: number }> = {
-  intake:   { x: -6.08, z: 7.13, yaw: 0.56, scale: 0.8 },
-  triage:   { x: -6.1, z: 0.86, yaw: 0.28, scale: 1 },
-  ready:    { x: -3.12, z: 0.14, yaw: 0.09, scale: 1 },
-  building: { x: 0, z: 0, yaw: 0, scale: 1 },
-  review:   { x: 3.12, z: 0.14, yaw: -0.09, scale: 1 },
-  merged:   { x: 6.1, z: 0.86, yaw: -0.28, scale: 1 },
-  declined: { x: 6.08, z: 7.13, yaw: -0.56, scale: 0.8 },
+// Two angled kiosks flank the viewing aisle. Dimensions are in machine space.
+function bay(x: number, width: number, yaw = 0) {
+  return { x: x - origin[0], z: yaw ? 6.3 : 0, width, depth: 2.9, yaw, scale: yaw ? 0.85 : 1 };
+}
+export const bays: Record<Stop, ReturnType<typeof bay>> = {
+  intake: bay(9.5, 3, 0.74),
+  triage: bay(9.6, 3.3),
+  ready: bay(14.75, 4.1),
+  building: bay(21.1, 5.5),
+  review: bay(28.55, 6.4),
+  merged: bay(35.85, 4.8),
+  declined: bay(35.85, 3, -0.74),
 };
-export const padSize = 2.56;
 
 export type Ticket = { key: string; item: Change; kind: "Idea" | "PR"; detail: string };
 type Line = Record<Stop, Ticket[]>;
