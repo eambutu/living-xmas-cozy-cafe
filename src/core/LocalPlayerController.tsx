@@ -17,6 +17,8 @@ import { orderCameraTarget } from "./interactions";
 import { useLookAround } from "./features/presence/useLookAround";
 import { hudParchment } from "./hudStyles";
 import { SEATED_NAMEPLATE_HEIGHT, SEAT_OFFSET } from "./PlayerAvatar";
+import { resolveAvatar } from "./avatars/catalog";
+import { eyeLevel, SEATED_GAZE_DEGREES, SKATE_LIFT } from "./avatars/eyeLevel";
 import { WalkDestinationMarker } from "./features/movement/WalkDestinationMarker";
 import { useTapToWalk } from "./features/movement/useTapToWalk";
 import { useKeyboardWalk } from "./features/movement/useKeyboardWalk";
@@ -52,6 +54,7 @@ export function LocalPlayerController() {
   const viewAngle = useRef(0);
   const pitch = useRef(0);
   const seat = floor.seats.find(({ id }) => id === selfPlayer.seatId);
+  const eyeHeight = eyeLevel(resolveAvatar(selfPlayer.avatarId), !!seat);
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const pauseGuestTravel = paused && (activeInteractableSlug !== "idea-intake" || !!activePortalPrompt);
@@ -318,7 +321,7 @@ export function LocalPlayerController() {
       const current = localPlayer.current;
       const tilt = (seat ? -0.36 : -0.14) - look.y * 1.15;
       camera.position.fromArray(current.position);
-      camera.position.y += 1.5 + (seat ? seat.height - SEAT_OFFSET : 0);
+      camera.position.y += eyeHeight + (seat ? seat.height - SEAT_OFFSET : current.gait === "skate" ? SKATE_LIFT : 0);
       camera.rotation.set(tilt, yawFromEyes, 0, "YXZ");
       const turn = yawFromEyes - Math.PI - current.rotationY;
       lookAround(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))), -THREE.MathUtils.radToDeg(tilt));
@@ -434,7 +437,7 @@ export function LocalPlayerController() {
     const lateral = dxLook * cos - dzLook * sin;
     const forward = dxLook * sin + dzLook * cos;
     const turn = Math.atan2(lateral, Math.max(0.8, forward));
-    lookAround(THREE.MathUtils.radToDeg(turn), (seat ? 8 : 0) + look.y * 30);
+    lookAround(THREE.MathUtils.radToDeg(turn), (seat ? SEATED_GAZE_DEGREES : 0) + look.y * 30);
     // Dampen the pivot and orbit radius separately from the yaw, snapping once sub-pixel.
     pivot.lerp(camTarget, ease);
     if (pivot.distanceToSquared(camTarget) < 4e-6) pivot.copy(camTarget);

@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
 import { TASTE_MS } from "../features/presence/useLocalPlayer";
 import { resolveAvatar } from "./catalog";
+import { HEAD_HEIGHT, RESTING_TILT } from "./eyeLevel";
 import { Headphones, Laptop } from "./StudyKit";
 import type { EmoteMotion } from "./emotes";
 import { OverheadPower } from "@/sdk/style";
@@ -452,7 +453,7 @@ export const CharacterModel = memo(function CharacterModel({
       material.emissive.setRGB(0.44 + blush * 0.56, 0.8 - blush * 0.72, 1 - blush * 0.84);
       material.emissiveIntensity = (activity?.glow ?? 0) * (0.13 - 0.09 * power.current) + 0.04 * blush;
     }
-    head.current.position.y = 1.389 - 0.021 * lag;
+    head.current.position.y = HEAD_HEIGHT - 0.021 * lag;
     // Keep the model's resting tilt, sip and emotes local to the gaze pivot.
     const nod = 0.47 + 0.052 * Math.sin(time * 3.5);
     head.current.rotation.set(
@@ -460,7 +461,7 @@ export const CharacterModel = memo(function CharacterModel({
       motion.headYaw * (1 - motion.typing), 0, "YXZ",
     );
     expression.current.rotation.set(
-      (activity?.pitch ?? 0) * (1 - pose.weight) - 0.285 - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
+      (activity?.pitch ?? 0) * (1 - pose.weight) + RESTING_TILT - 0.052 * walk + 0.032 * lag + 0.018 * breath + lift.current * 0.18 - happy * (sip ? 0.21 : 0.08) + pose.nod,
       0.19 * glance * (1 - THREE.MathUtils.smoothstep(Math.abs(motion.headYaw), 0, 0.4)) + 0.12 * bank,
       0.07 * glance + 0.026 * sway + happy * 0.095 + pose.tilt,
     );
@@ -506,11 +507,11 @@ export const CharacterModel = memo(function CharacterModel({
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
         {firstPersonCourt ? <CourtArms motion={motion}>{arms}</CourtArms> : arms}
-        <group ref={head} name="head" position={[0, 1.389, 0]}>
-          <group ref={expression} rotation={[-0.285, 0, 0]}>
+        <group ref={head} name="head" position={[0, HEAD_HEIGHT, 0]}>
+          <group ref={expression} rotation={[RESTING_TILT, 0, 0]}>
             {!activity && (studying || kitVisible) && <Headphones motion={motion} />}
             <Plush geometry={model.head} meshRef={headMesh} />
-            <group position={[0, model.eyeHeight, 0]}>
+            <group name="eyes" position={[0, model.eyeHeight, 0]}>
               <Plush geometry={model.eyes.idle} meshRef={eyes} />
             </group>
             <Plush geometry={model.lips ?? model.mouth} meshRef={mouth} />

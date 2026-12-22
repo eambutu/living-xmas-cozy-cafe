@@ -21,6 +21,7 @@ import { EmoteMotion } from "./avatars/emotes";
 import { GUEST_SOUND_RADIUS } from "./features/notifications/soundEffects";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
+import { SKATE_LIFT } from "./avatars/eyeLevel";
 import { ChatBubble } from "./features/chat/ChatReactions";
 import { useChat } from "./features/chat/ChatProvider";
 import { resolveBlockKey } from "./features/moderation/blockList";
@@ -193,7 +194,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
-    if (poseSource.gait === "skate") figure.current.position.y += 0.1 * (1 - pose);
+    if (poseSource.gait === "skate") figure.current.position.y += SKATE_LIFT * (1 - pose);
     stepAvatarCourtPose({
       court,
       jumpedAt: jumpedAt.current,

@@ -77,7 +77,7 @@ test.describe("desktop first-person door interaction", () => {
     // Switch to first-person view while facing the Backroom Arcade door.
     await page.keyboard.press("f");
     await expect(page.getByRole("button", { name: "Turn head left" })).toBeVisible({ timeout: 10_000 });
-    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99), { timeout: 15_000 }).toBeCloseTo(1.5, 1);
+    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99), { timeout: 15_000 }).toBeCloseTo(1.549, 3);
 
     // Door prompt stays visible and actionable via E in first person.
     await expect(enterArcade).toBeVisible({ timeout: 10_000 });
@@ -92,7 +92,7 @@ test.describe("desktop first-person door interaction", () => {
     await expect(page.getByRole("heading", { name: arcade.title })).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => page.evaluate(() => window.fpDoorState?.room), { timeout: 15_000 }).toBe("arcade");
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 15_000 });
-    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99), { timeout: 15_000 }).toBeCloseTo(1.5, 1);
+    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99), { timeout: 15_000 }).toBeCloseTo(1.549, 3);
 
     // Turn around 180° in first person to face the return door and click it to go back to the Tavern.
     const turnRight = page.getByRole("button", { name: "Turn head right" });
@@ -105,7 +105,7 @@ test.describe("desktop first-person door interaction", () => {
     await returnTavern.click();
     await expect(page.getByRole("heading", { name: tavern.title })).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => page.evaluate(() => window.fpDoorState?.room), { timeout: 15_000 }).toBe("tavern");
-    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99), { timeout: 15_000 }).toBeCloseTo(1.5, 1);
+    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99), { timeout: 15_000 }).toBeCloseTo(1.549, 3);
 
     expect(errors).toEqual([]);
   });
@@ -124,7 +124,7 @@ test.describe("touch first-person door interaction", () => {
 
     await page.getByRole("button", { name: "Menu", exact: true }).tap();
     await page.getByRole("button", { name: "First-person view" }).tap();
-    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99)).toBeCloseTo(1.5, 1);
+    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99)).toBeCloseTo(1.549, 3);
 
     const enterArcade = page.getByRole("button", { name: "Enter Backroom Arcade" });
     await expect(enterArcade).toBeVisible({ timeout: 10_000 });
@@ -138,7 +138,7 @@ test.describe("touch first-person door interaction", () => {
     await enterArcade.tap();
     await expect(page.getByRole("heading", { name: arcade.title })).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => page.evaluate(() => window.fpDoorState?.room)).toBe("arcade");
-    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99)).toBeCloseTo(1.5, 1);
+    await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99)).toBeCloseTo(1.549, 3);
 
     expect(errors).toEqual([]);
   });

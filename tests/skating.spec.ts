@@ -1,4 +1,4 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Vector2, Vector3 } from "three";
@@ -70,15 +70,29 @@ test("an observer plays both accepted tricks even when its clock trails the serv
 test.describe("Rink controls", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test("keys and taps send one trick each and a peer's jump moves only that guest", async ({ page }) => {
+  async function startAtSkateHire(page: Page) {
     await observeWorld(page);
-    await page.clock.install();
     await page.addInitScript((key) => {
       sessionStorage.setItem(key, JSON.stringify({
         name: "Pip", avatarId: "honey-bear", roomSlug: "skating-rink", position: [-2.25, 0, 5.6],
         rotationY: 0, color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
       }));
     }, RELOAD_SNAPSHOT_KEY);
+  }
+
+  test("first person includes the height of the skate blades", async ({ page }) => {
+    await startAtSkateHire(page);
+    await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+    await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Lace up skates/ }).tap();
+    await expect(page.getByRole("button", { name: /Hand back your skates/ })).toBeVisible();
+    await page.keyboard.press("f");
+    await expect.poll(() => page.evaluate(() => window.cafeCamera.position.y)).toBeCloseTo(1.649, 3);
+  });
+
+  test("keys and taps send one trick each and a peer's jump moves only that guest", async ({ page }) => {
+    await startAtSkateHire(page);
+    await page.clock.install();
     let socket!: WebSocketRoute;
     const sent: unknown[] = [];
     await page.routeWebSocket("**/parties/cozy-room-server/**", (room) => {

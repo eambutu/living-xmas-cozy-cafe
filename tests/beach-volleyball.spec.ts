@@ -4,6 +4,7 @@ import { unstable_dev } from "wrangler";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { solveArmIk } from "../src/core/avatars/armIk";
 import { CourtPose } from "../src/core/avatars/courtPose";
+import { eyeLevel } from "../src/core/avatars/eyeLevel";
 import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt, onBeachSand } from "../src/sdk/beachCourt";
 import {
   BALL_RADIUS, INITIAL_BALL, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
@@ -462,6 +463,7 @@ test("same-side bumps pop high on the hitter's court and net blocks stuff incomi
   }
 });
 
+const standingEyeLevel = eyeLevel("honey-bear");
 test.use({ hasTouch: true, viewport: { width: 390, height: 640 } });
 
 async function enter(page: Page, x: number, z: number, heldItem: string | null = null) {
@@ -634,7 +636,7 @@ test("out-of-reach sets push up and touch bumps gather low without a hit", async
   const controls = page.getByRole("group", { name: "Volleyball controls" });
   await expect(controls).toBeVisible();
   await page.keyboard.press("f");
-  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await page.waitForFunction((y) => window.cafeCamera.position.y === y, standingEyeLevel);
   await pauseBeforeWalking(page);
   await page.keyboard.press("j");
   await page.clock.fastForward(155);
@@ -688,7 +690,7 @@ test("match passes show a reach even when the server ignores the request", async
   await enter(page, -1.8, -0.5);
   await expect(page.getByRole("region", { name: "Beach volleyball" }).getByRole("status")).toContainText("Rally 1");
   await page.keyboard.press("f");
-  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await page.waitForFunction((y) => window.cafeCamera.position.y === y, standingEyeLevel);
   await pauseBeforeWalking(page);
   for (const key of ["j", "h"]) {
     await page.keyboard.press(key);
@@ -706,7 +708,7 @@ test("touch bump brings both paws into view and a jump returns to eye level", as
   await enter(page, -1.8, -0.5, "Hot Cocoa");
   await page.getByRole("button", { name: "Menu", exact: true }).tap();
   await page.getByRole("button", { name: "First-person view" }).tap();
-  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await page.waitForFunction((y) => window.cafeCamera.position.y === y, standingEyeLevel);
   await pauseBeforeWalking(page);
   const controls = page.getByRole("group", { name: "Volleyball controls" });
   await controls.getByRole("button", { name: /Bump/ }).tap();
@@ -717,9 +719,9 @@ test("touch bump brings both paws into view and a jump returns to eye level", as
   await page.screenshot({ path: "smoke-screenshots/first-person-bump.png" });
   await controls.getByRole("button", { name: "Jump" }).tap();
   await page.clock.fastForward(400);
-  expect(await firstPersonPose(page)).toMatchObject({ height: expect.closeTo(2.5), hop: expect.closeTo(1), arms: false });
+  expect(await firstPersonPose(page)).toMatchObject({ height: expect.closeTo(standingEyeLevel + 1), hop: expect.closeTo(1), arms: false });
   await page.clock.fastForward(500);
-  expect(await firstPersonPose(page)).toMatchObject({ height: 1.5, hop: 0, arms: false });
+  expect(await firstPersonPose(page)).toMatchObject({ height: standingEyeLevel, hop: 0, arms: false });
 });
 
 test("a quick set, jump and spike connects once after wind-up and set cooldown", async ({ page }) => {
@@ -748,7 +750,7 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   await enter(page, 0, 0.3);
   await expect(page.getByRole("button", { name: "Spike" })).toBeVisible();
   await page.keyboard.press("f");
-  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await page.waitForFunction((y) => window.cafeCamera.position.y === y, standingEyeLevel);
   await pauseBeforeWalking(page);
   await page.keyboard.press("j");
   await expect.poll(() => hits).toEqual(["set"]);
@@ -758,7 +760,7 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   const set = await firstPersonPose(page);
   expect(set).toMatchObject({ body: false, arms: true, paws: [true, true] });
   expectPlushArms(set);
-  expect(set.height).toBeCloseTo(1.5 + set.hop);
+  expect(set.height).toBeCloseTo(standingEyeLevel + set.hop);
   await page.screenshot({ path: "smoke-screenshots/first-person-set.png" });
   await page.keyboard.press("k");
   await expect.poll(() => windups).toHaveLength(1);
@@ -780,7 +782,7 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   expect(x).toBeGreaterThan(1);
   expect(hits).toHaveLength(2);
   await page.clock.fastForward(500);
-  expect(await firstPersonPose(page)).toMatchObject({ height: 1.5, arms: false });
+  expect(await firstPersonPose(page)).toMatchObject({ height: standingEyeLevel, arms: false });
   await page.keyboard.press("f");
   await page.clock.fastForward(50);
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("first-person-court-arms"))).toBe(false);

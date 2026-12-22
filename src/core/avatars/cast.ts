@@ -1,6 +1,7 @@
 import { heart, Shapes, star } from "./shapes";
 import type { Vec3 } from "@/sdk/types";
 import type { AvatarId } from "./catalog";
+import { eyeOffsets } from "./eyeLevel";
 import { resolveOutfit, type Outfit } from "./outfits";
 import { addGlasses, addHat, addNeckwear, addTop } from "./clothing";
 
@@ -31,9 +32,10 @@ class Character {
   scarfColor = berry;
   scarfTrim = vanilla;
 
-  constructor(readonly outfit: Required<Outfit>, readonly tint: string) {}
+  constructor(readonly id: AvatarId, readonly outfit: Required<Outfit>, readonly tint: string) {}
 
-  gaze(spacing = 0.25, depth = 0.5, height = 0.02, size = 0.073, style: "round" | "relaxed" | "masked" = "round") {
+  gaze(spacing = 0.25, size = 0.073, style: "round" | "relaxed" | "masked" = "round") {
+    const { height, depth } = eyeOffsets[this.id];
     this.eyeHeight = height;
     if (this.outfit.accessory === "glasses") addGlasses(this.head, spacing, depth, height);
     const eyes = this.eyes;
@@ -214,7 +216,7 @@ function cinnamonPanda(c: Character) {
     c.head.oval(vanilla, [side * 0.246, 0.181, 0.466], [0.123, 0.063, 0.043], -side * 0.35, side * 0.39);
     c.head.oval(vanilla, [side * 0.452, -0.108, 0.366], [0.125, 0.244, 0.039], -side * 0.584, side * 0.77);
   }
-  c.gaze(0.258, 0.524, 0.02, 0.073, "masked");
+  c.gaze(0.258, 0.073, "masked");
   c.muzzle();
   c.blush(0.45, -0.111, 0.401);
 }
@@ -232,7 +234,7 @@ function snowFox(c: Character) {
     c.head.ear(snow, [side * 0.466, -0.103, 0.185], [0.144, 0.231, 0.164], -side * 1.149);
     c.head.oval(silver, [side * 0.319, 0.066, 0.445], [0.051, 0.016, 0.024], side * 0.623);
   }
-  c.gaze(0.253, 0.486);
+  c.gaze(0.253);
   c.muzzle(silver, 0.17);
   c.blush(0.366, -0.09, 0.407);
 }
@@ -247,7 +249,7 @@ function mochiPenguin(c: Character) {
   }
   c.head.oval(ink, [0, 0, 0], [0.598, 0.568, 0.535]);
   c.head.oval(snow, [0, -0.06, 0.375], [0.46, 0.38, 0.2]);
-  c.gaze(0.207, 0.545);
+  c.gaze(0.207);
   c.mouthHeight = -0.149;
   c.mouthDepth = 0.654;
   c.blush(0.345, -0.094, 0.514);
@@ -272,7 +274,7 @@ function hootOwl(c: Character) {
     c.head.oval(vanilla, [side * 0.238, -0.014, 0.36], [0.314, 0.342, 0.179], 0, side * 0.4);
   }
   c.head.ear(gold, [0, -0.149, 0.566], [0.079, 0.124, 0.078], Math.PI);
-  c.gaze(0.246, 0.533, 0.012, 0.104);
+  c.gaze(0.246, 0.104);
   c.mouthHeight = -0.161;
   c.mouthDepth = 0.638;
   c.blush(0.347, -0.219, 0.444);
@@ -314,7 +316,7 @@ function yuzuCapybara(c: Character) {
     c.head.bead(coffee, [side * 0.443, 0.347, 0.017], 0.123);
     c.head.bead("#a1603c", [side * 0.441, 0.357, 0.089], 0.073);
   }
-  c.gaze(0.296, 0.48, 0.046, 0.073, "relaxed");
+  c.gaze(0.296, 0.073, "relaxed");
   c.head.snout(coffee, [0, -0.136, 0.486], [0.222, 0.18, 0.143]);
   for (const side of sides) {
     c.head.oval(espresso, [side * 0.073, -0.063, 0.62], [0.022, 0.044, 0.015], -side * 0.67);
@@ -341,7 +343,7 @@ function keroFrog(c: Character) {
     c.head.bead(snow, [side * 0.342, 0.306, 0.288], 0.172);
     c.head.bead("#406134", [side * 0.059, 0.052, 0.517], 0.019);
   }
-  c.gaze(0.331, 0.452, 0.298, 0.097);
+  c.gaze(0.331, 0.097);
   c.blush(0.421, -0.038, 0.415);
   c.mouthHeight = -0.153;
   c.mouthDepth = 0.524;
@@ -367,7 +369,7 @@ function polarBear(c: Character) {
   }
   c.head.oval(snow, [0, 0, 0], [0.636, 0.56, 0.543]);
   c.roundEars(snow, "#eaaea0");
-  c.gaze(0.235, 0.51);
+  c.gaze(0.235);
   c.muzzle(espresso, 0.234);
   c.blush();
 }
@@ -389,7 +391,7 @@ const sculptors = {
 
 export function createCharacter(id: AvatarId, sweater: string, hat: string, options?: Outfit) {
   const outfit = resolveOutfit(id, options);
-  const character = new Character(outfit, sweater);
+  const character = new Character(id, outfit, sweater);
   sculptors[id](character, sweater, hat);
   addHat(character.head, id, outfit.hat, hat);
   const tint = id === "snow-fox" && outfit.top === "capelet" ? "#7169a0" : sweater;
