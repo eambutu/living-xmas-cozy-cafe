@@ -100,11 +100,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const statusBadge = status && (
     <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">{status}</span>
   );
-  // Keep the current seat, serving and selected activity intact under this temporary pose.
-  const [ideaWisp, setIdeaWisp] = useState(false);
+  const [ideaWisp, setIdeaWisp] = useState(0);
   useEffect(() => subscribeNamespaceEvent("idea-intake", "wisp", (payload, { senderId }) => {
-    if (senderId === player.id && payload === null && !disabledSlugs.has("idea-intake")) setIdeaWisp(true);
+    if (senderId !== player.id || payload !== null || disabledSlugs.has("idea-intake")) return;
+    setIdeaWisp(current => current + 1);
   }), [subscribeNamespaceEvent, player.id, disabledSlugs]);
+  // Keep the current seat, serving and selected activity intact under this temporary pose.
   const prop = ideaWisp ? "phone" : cue?.prop;
   const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
   const slide = seat ? slides[seat.id] : undefined;
@@ -374,7 +375,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </Html>}
         </group>
       </group>
-      {ideaWisp && <IdeaWisp actor={root} floor={floor} onDone={() => setIdeaWisp(false)} />}
+      {ideaWisp > 0 && <IdeaWisp key={ideaWisp} actor={root} floor={floor} onDone={() => setIdeaWisp(0)} />}
     </group>
   );
 }
