@@ -226,6 +226,13 @@ run("classifyIssueIntake classifies GitHub issues into block, review, and allow 
     }),
     ["intake"],
   );
+  assert.deepEqual(
+    inferIssueLabels({
+      title: "[Idea]: Winter mugs",
+      body: "Buy at https://mugs-store.example",
+    }),
+    ["intake"],
+  );
   assert.equal(
     classifyIssueIntake({
       title: "[Idea]: Follow up on lantern glow",
