@@ -7,7 +7,7 @@ import { useHudUi } from "./hud/HudUiContext";
 import { hudEnamel, hudParchment, hudPill, hudPillAction } from "./hudStyles";
 import { useWorldContext } from "./WorldProvider";
 import { MicIcon } from "./voice/MicIcon";
-import { avatarDistance, computeVoiceGain } from "./voice/proximityVoice";
+import { avatarDistance, computeVoiceGain, VOICE_SILENCE_THRESHOLD } from "./voice/proximityVoice";
 import type { ProximityVoiceState } from "./voice/useProximityVoice";
 
 function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState, "pttActive" | "setPttActive">) {
@@ -130,7 +130,7 @@ export function VoiceControl() {
       peer.id !== selfPlayer.id && peer.voiceEnabled && computeVoiceGain(
         avatarDistance(selfPlayer.position, peer.position),
         voice.isPeerMuted(peer.id), soundMuted, voice.muteAll, voice.volume,
-      ) > 0,
+      ) > VOICE_SILENCE_THRESHOLD,
     );
 
   const statusLabel = !voice.enabled

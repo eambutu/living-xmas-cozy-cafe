@@ -23,7 +23,8 @@ test("nearby voice tip follows audible guests until dismissed by touch", async (
         players: {
           maple,
           kai: { ...jun, id: "kai", name: "Kai", position: [-1.5, 0, 0], voiceSpeaking: true },
-          jun: { ...jun, position: [-VOICE_HEARING_RADIUS, 0, 0.65] },
+          // Just inside the radius but still silent on fallback audio.
+          jun: { ...jun, position: [0.1 - VOICE_HEARING_RADIUS, 0, 0.65] },
         },
       }));
     });
