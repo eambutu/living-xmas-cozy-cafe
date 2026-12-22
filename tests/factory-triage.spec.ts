@@ -175,6 +175,15 @@ test("Factory attention includes only human-needed items and excludes agent-hand
   ]);
   expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([43, 44, 45, 46]);
   expect(attentionItems({ ...feed, sampleIssues: true, samplePulls: true })).toEqual([]);
+
+  // A shared held PR attaches deterministically to an already-held linked issue regardless of feed order.
+  const unblocked = { ...task, number: 30 };
+  const heldIssue = { ...task, number: 31, labels: ["roadmap", "hold"] };
+  const sharedPr = { ...sampleFeed.pulls[0], number: 47, state: "open" as const, merged: false, linkedIssues: [30, 31], regressionAlert };
+  const forward = attentionItems({ sampleIssues: false, samplePulls: false, issues: [unblocked, heldIssue], pulls: [sharedPr] });
+  const reversed = attentionItems({ sampleIssues: false, samplePulls: false, issues: [heldIssue, unblocked], pulls: [sharedPr] });
+  expect(forward.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([[31, ["On hold", "Review regression alert on PR #47"]]]);
+  expect(reversed.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([[31, ["On hold", "Review regression alert on PR #47"]]]);
 });
 
 test.describe("Factory health dashboard on a narrow phone", () => {

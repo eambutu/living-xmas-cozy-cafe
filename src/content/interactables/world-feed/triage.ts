@@ -1,5 +1,5 @@
 import type { Change, RoadmapItem } from "@sdk";
-import { factory, type Feed } from "./factory";
+import type { Feed } from "./factory";
 
 function holdReason(issue: RoadmapItem) {
   if (issue.state !== "open") return;
@@ -82,13 +82,13 @@ function pullReasons(pr: Change) {
 }
 
 export function attentionItems(feed: Feed) {
-  const { linkedPulls } = factory(feed);
   const declined = new Set(feed.issues.filter(issue => issue.status === "Declined").map(issue => issue.number));
-  const represented = new Set<number>();
+  const openIssues = new Map<number, RoadmapItem>();
+  const issueReasons = new Map<number, string[]>();
   const items: { issue: Change | RoadmapItem; reasons: string[] }[] = [];
   for (const issue of feed.sampleIssues ? [] : feed.issues) {
     if (issue.state !== "open") continue;
-    const pulls = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
+    openIssues.set(issue.number, issue);
     const reasons: string[] = [];
     for (const id of issue.dependsOn) {
       if (declined.has(id)) reasons.push(`Dependency #${id} was declined`);
@@ -98,17 +98,27 @@ export function attentionItems(feed: Feed) {
     else if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) {
       reasons.push("Review public question");
     }
-    for (const pr of pulls) {
-      if (represented.has(pr.number)) continue;
-      represented.add(pr.number);
-      reasons.push(...pullReasons(pr));
+    issueReasons.set(issue.number, reasons);
+  }
+  const standalonePulls: { issue: Change; reasons: string[] }[] = [];
+  const openPulls = (feed.samplePulls ? [] : feed.pulls).filter(pr => pr.state === "open");
+  const baseIssueReasons = new Map(Array.from(issueReasons, ([id, reasons]) => [id, reasons.length > 0]));
+  for (const pr of openPulls) {
+    const reasons = pullReasons(pr);
+    if (!reasons.length) continue;
+    const targets = (pr.linkedIssues ?? []).filter(id => openIssues.has(id));
+    if (targets.length) {
+      const heldTargets = targets.filter(id => baseIssueReasons.get(id));
+      const target = Math.min(...(heldTargets.length ? heldTargets : targets));
+      issueReasons.get(target)!.push(...reasons);
+    } else {
+      standalonePulls.push({ issue: pr, reasons });
     }
+  }
+  for (const issue of openIssues.values()) {
+    const reasons = issueReasons.get(issue.number)!;
     if (reasons.length) items.push({ issue, reasons });
   }
-  for (const pr of feed.samplePulls ? [] : feed.pulls) {
-    if (pr.state !== "open" || represented.has(pr.number)) continue;
-    const reasons = pullReasons(pr);
-    if (reasons.length) items.push({ issue: pr, reasons });
-  }
+  items.push(...standalonePulls);
   return items;
 }
