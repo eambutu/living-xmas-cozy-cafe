@@ -65,18 +65,24 @@ test("desktop and phone share goals, the faceoff and leaving over PartyServer", 
   try {
     for (const [tab, player] of [[page, red], [phone, blue]] as const) {
       await connectToParty(tab, worker.port);
-      await observeWorld(tab, "hockey-puck");
+      await observeWorld(tab, tab === page ? "local-player" : "hockey-puck");
       await tab.addInitScript(({ key, player }) => {
         sessionStorage.setItem(key, JSON.stringify({
-          roomSlug: "skating-rink", position: player.position, rotationY: 0, name: player.id, avatarId: "honey-bear",
+          roomSlug: "skating-rink", position: player.position, rotationY: Math.PI, name: player.id, avatarId: "honey-bear",
           color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
         }));
       }, { key: RELOAD_SNAPSHOT_KEY, player });
       await tab.goto("/?room=skating-rink");
       await waitForParty(tab, "skating-rink", 30_000);
       const join = tab.getByRole("button", { name: "Join hockey" });
-      if (tab === page) await join.click();
-      else await join.tap();
+      if (tab === page) {
+        // Force the fullscreen dock to re-project with the room origin behind the camera.
+        await expect(join).toBeVisible();
+        await page.keyboard.press("f");
+        await page.waitForFunction(() => window.cafeCamera?.position.y === 1.5);
+        await page.setViewportSize({ width: 1100, height: 720 });
+        await join.click();
+      } else await join.tap();
       await expect(tab.getByRole("button", { name: "Shoot puck" })).toBeEnabled({ timeout: 15000 });
     }
     const rink = page.getByRole("region", { name: "Pickup hockey" });

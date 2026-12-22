@@ -122,7 +122,7 @@ export function PickupHockey() {
         </group>
       )}
       {(team || onIce) && (
-        <Html fullscreen calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
+        <Html fullscreen onOcclude={() => {}} calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
           style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
           <div role="region" aria-label="Pickup hockey" data-court-dock
             onPointerDown={event => event.stopPropagation()}
