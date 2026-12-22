@@ -525,8 +525,11 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
       id: 777,
       url: `${repoUrl}/issues/386#issuecomment-777`,
       author: "maple-dev",
+      preview: "Love this cozy detail!",
     });
     expect(postedBody).toBe("Love this cozy detail!");
+    const ad = await sendComment({ number: 386, body: "Sponsored by Maple" }, { "x-real-ip": "198.51.100.53" });
+    expect(await ad.json()).toMatchObject({ ok: true, preview: null });
 
     // Rate limit enforces MAX_PER_IP_WINDOW per IP.
     for (let i = 2; i <= MAX_PER_IP_WINDOW; i++) {

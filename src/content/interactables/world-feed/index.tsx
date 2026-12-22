@@ -104,7 +104,7 @@ function CommentComposer({
     try {
       const result = await postGitHubComment(number, trimmed);
       update(key, { ...emptyForm, postedUrl: result.url });
-      addComment(number, { id: result.id, author: result.author, body: trimmed });
+      if (result.preview) addComment(number, { id: result.id, author: result.author, body: result.preview });
       showThread(number);
     } catch (reason) {
       update(key, { sending: false, error: reason instanceof Error ? reason.message : "Unable to post comment right now." });

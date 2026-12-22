@@ -428,7 +428,7 @@ for (const mobile of [false, true]) {
       await page.route("**/api/github/comment", route => {
         expect(route.request().postDataJSON()).toEqual({ number: 201, body: reply.body });
         return route.fulfill({ status: 201, json: {
-          ok: true, id: reply.id, author: reply.author, url: pull.url + "#issuecomment-91",
+          ok: true, id: reply.id, author: reply.author, preview: reply.body, url: pull.url + "#issuecomment-91",
         } });
       });
       const press = (button: Locator) => mobile ? button.tap() : button.click();

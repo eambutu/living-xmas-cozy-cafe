@@ -1,5 +1,6 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
 import { feedCache } from "../feed/cache";
+import { parseComment } from "../feed/parse";
 import {
   GITHUB_API_VERSION,
   clearSessionCookie,
@@ -175,6 +176,7 @@ export async function POST(request: Request) {
           id,
           url,
           author: resolved.session.user.login,
+          preview: parseComment({ id, user: resolved.session.user, body: payload.body })[0]?.body ?? null,
         },
         { status: 201, headers: { "Cache-Control": "no-store" } },
       ),

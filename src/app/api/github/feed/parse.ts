@@ -117,7 +117,7 @@ export function parseComment(row: unknown) {
   const body = clean(stripCommentMarkdown(row.body), 8000);
   const plain = body.replace(/[*_`~]/g, "");
   if (!author || !plain.trim() || unsafePublicText(author) || unsafePublicText(body) ||
-      unsafePublicText(plain) || promotionalDecisionText(plain)) return [];
+      unsafePublicText(plain) || promotionalDecisionText(body) || promotionalDecisionText(plain)) return [];
   return [{ id: row.id, author, body }];
 }
 
