@@ -250,8 +250,46 @@ async function squashMergePr(
   throw timeoutErr;
 }
 
+const RELEASE_TRAIN_INTERVAL_MS = 15 * 60 * 1000;
+const ACTIVE_WORKFLOW_STATUSES = new Set([
+  "queued",
+  "in_progress",
+  "requested",
+  "waiting",
+  "pending",
+]);
+
+function shouldDispatchReleaseTrain(
+  runs,
+  { nowMs = Date.now(), minIntervalMs = RELEASE_TRAIN_INTERVAL_MS } = {},
+) {
+  const list = Array.isArray(runs) ? runs : [];
+  if (list.some((r) => ACTIVE_WORKFLOW_STATUSES.has(r?.status))) {
+    return { shouldDispatch: false, reason: "active" };
+  }
+
+  let latestCreatedMs = -Infinity;
+  for (const r of list) {
+    if (!r || r.conclusion === "cancelled" || r.conclusion === "skipped") continue;
+    const ts = Date.parse(r.run_started_at || r.created_at || "");
+    if (Number.isFinite(ts) && ts > latestCreatedMs) {
+      latestCreatedMs = ts;
+    }
+  }
+
+  if (Number.isFinite(latestCreatedMs)) {
+    const elapsedMs = Math.max(0, nowMs - latestCreatedMs);
+    if (elapsedMs < minIntervalMs) {
+      return { shouldDispatch: false, reason: "throttled", elapsedMs };
+    }
+  }
+
+  return { shouldDispatch: true, reason: "due" };
+}
+
 module.exports = {
   MAX_BATCH_SIZE,
+  RELEASE_TRAIN_INTERVAL_MS,
   failureMarkerForSha,
   parseBatchPrInput,
   selectBatch,
@@ -261,4 +299,5 @@ module.exports = {
   formatEjectionComment,
   isStackedAsyncMergeError,
   squashMergePr,
+  shouldDispatchReleaseTrain,
 };

@@ -16,6 +16,7 @@ const {
   formatEjectionComment,
   isStackedAsyncMergeError,
   squashMergePr,
+  shouldDispatchReleaseTrain,
 } = require("./merge-train-batch.cjs");
 
 test("parseBatchPrInput parses, trims, deduplicates, and ignores invalid tokens", () => {
@@ -324,5 +325,48 @@ test("squashMergePr tags timeout error with asyncPending=true so merge-train req
         maxPollAttempts: 2,
       }),
     (err) => err instanceof Error && err.asyncPending === true,
+  );
+});
+
+test("shouldDispatchReleaseTrain throttles to >=15m, skips active runs, and ignores cancelled/skipped runs", () => {
+  const now = Date.parse("2026-12-22T06:00:00Z");
+
+  assert.deepEqual(shouldDispatchReleaseTrain([], { nowMs: now }), {
+    shouldDispatch: true,
+    reason: "due",
+  });
+
+  assert.deepEqual(
+    shouldDispatchReleaseTrain(
+      [{ status: "in_progress", created_at: "2026-12-22T05:30:00Z" }],
+      { nowMs: now },
+    ),
+    { shouldDispatch: false, reason: "active" },
+  );
+
+  const throttled = shouldDispatchReleaseTrain(
+    [
+      {
+        status: "completed",
+        conclusion: "success",
+        created_at: "2026-12-22T05:30:00Z",
+        run_started_at: "2026-12-22T05:50:00Z",
+      },
+    ],
+    { nowMs: now },
+  );
+  assert.equal(throttled.shouldDispatch, false);
+  assert.equal(throttled.reason, "throttled");
+  assert.equal(throttled.elapsedMs, 10 * 60 * 1000);
+
+  assert.deepEqual(
+    shouldDispatchReleaseTrain(
+      [
+        { status: "completed", conclusion: "cancelled", created_at: "2026-12-22T05:58:00Z" },
+        { status: "completed", conclusion: "success", created_at: "2026-12-22T05:40:00Z" },
+      ],
+      { nowMs: now },
+    ),
+    { shouldDispatch: true, reason: "due" },
   );
 });
