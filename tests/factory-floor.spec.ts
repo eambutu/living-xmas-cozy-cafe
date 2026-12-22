@@ -3,6 +3,7 @@ import { parseIssue } from "../src/app/api/github/feed/parse";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, stationRoute, toWorld } from "../src/core/floor";
 import { dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
+import { hologram } from "../src/content/interactables/factory-floor/hologram";
 import { boxColor, rack } from "../src/content/interactables/factory-floor/workshop";
 import { Model } from "../src/sdk/model";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -88,13 +89,34 @@ test("factory floor leaves the former signpost clear and each machine reachable 
   expect(Math.hypot(line.position[0] - formerSign[0], line.position[2] - formerSign[2]))
     .toBeGreaterThan(line.interactionRadius!);
   expect(line.stations).toHaveLength(7);
+  expect(line.colliders).toHaveLength(7);
+  // The former continuous counter is now an open cross aisle.
+  for (let x = 8.5; x < 22; x += 0.25) expect(canStand([x, 0, -0.4], floor)).toBe(true);
   for (const station of line.stations!) {
     expect(canStand(toWorld(line.position, station.position), floor)).toBe(false);
     expect(stationRoute(room.spawnPosition, toWorld(line.position, station.approach), floor)).not.toBeNull();
   }
 });
 
-test("factory racks fit a box for every waiting ticket below the belt", () => {
+test("the projected tavern gains depth, framing, solid panels, a roof and firs in order", () => {
+  const models = stops.map(({ id }) => {
+    const model = new Model("holiday");
+    hologram(model, id);
+    return model.parts;
+  });
+  const [sketch, survey, plan, framing, inspection, finished, returned] = models;
+  const beams = (parts: Model["parts"]) => parts.get("glow")!.length;
+  expect(beams(sketch)).toBeLessThan(beams(survey));
+  expect(beams(survey)).toBeLessThan(beams(plan));
+  expect(plan.has("box")).toBe(false);
+  expect(framing.get("box")!.length).toBeLessThan(inspection.get("box")!.length);
+  expect(inspection.get("box")!.length).toBeLessThan(finished.get("box")!.length);
+  expect(finished.get("cone")).toHaveLength(6);
+  expect(returned.has("box")).toBe(false);
+  expect(returned.has("cone")).toBe(false);
+});
+
+test("factory racks fit a box for every waiting ticket below the projection pad", () => {
   const ticket = sortMail(factoryFeed()).ready[0];
   for (const count of [1, 9, 60, 90]) {
     const model = new Model("holiday");
@@ -107,11 +129,12 @@ test("factory racks fit a box for every waiting ticket below the belt", () => {
   }
 });
 
-async function visitFactory(page: Page, feed = factoryFeed()) {
+async function visitFactory(page: Page, feed = factoryFeed(), position = [15.48, 0, 3.92]) {
   const declined = { ...feed.issues[0], number: 66, title: "Summer picnic", state: "closed", status: "Declined", url: repoUrl + "/issues/66" };
   await page.route("**/api/github/feed", route => route.fulfill({ json: { ...feed, issues: [...feed.issues, declined] } }));
+  await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: [] }));
   await page.routeWebSocket("**:1999/parties/**", () => {});
-  await visit(page, "basement", [15.48, 0, 2.74]);
+  await visit(page, "basement", position);
   await page.waitForFunction(() => !!window.cafeScene.getObjectByName("parcel:idea-66"));
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
 }
@@ -130,10 +153,14 @@ test("factory robots receive a moving idea on a real stage change and idle at em
     await page.clock.fastForward(ms);
     return page.evaluate(() => {
       const dock = window.cafeScene.getObjectByName("dock:building")!;
+      const parcel = dock.getObjectByName("parcel:idea-63");
+      const position = parcel?.parent?.position;
       return {
-        x: dock.getObjectByName("parcel:idea-63")?.parent?.position.x,
-        z: dock.getObjectByName("parcel:idea-63")?.parent?.position.z,
+        x: position?.x, y: position?.y, z: position?.z,
+        plan: parcel?.getObjectByName("incoming:ready")?.visible,
+        framed: parcel?.getObjectByName("projection:building")?.visible,
         arm: dock.getObjectByName("arm:building")!.rotation.x,
+        scan: dock.getObjectByName("scanner:building")!.position.y,
       };
     });
   };
@@ -142,17 +169,33 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   const crossing = await advance(1300);
   expect(crossing.x).toBeGreaterThan(-2);
   expect(crossing.x).toBeLessThan(0);
+  expect(crossing.y).toBeGreaterThan(3);
+  expect(crossing.plan).toBe(true);
+  expect(crossing.framed).toBe(false);
   expect(crossing.arm).toBe(0);
   const arrived = await advance(2100);
   expect(arrived.x).toBeCloseTo(0);
+  expect(arrived.y).toBeCloseTo(0);
+  expect(arrived.plan).toBe(false);
+  expect(arrived.framed).toBe(true);
+  expect(arrived.scan).toBeGreaterThan(crossing.scan);
   expect(front.z! - arrived.z!).toBeGreaterThan(0.65);
   expect(arrived.arm).toBeGreaterThan(0.1);
   expect(await page.evaluate(() => window.cafeScene.getObjectByName("arm:ready")!.rotation.x)).toBe(0);
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("projection:ready"))).toBe(false);
 });
 
-test("factory floor opens a station's live manifest from its parcel", async ({ page }) => {
+async function modelPoint(page: Page, name: string, height = 0) {
+  const center = await page.evaluate(({ name, height }) => {
+    const model = window.cafeScene.getObjectByName(name)!;
+    return model.localToWorld(model.position.clone().set(0, height, 0)).toArray();
+  }, { name, height });
+  return project(page, center);
+}
+
+test("factory floor opens a station's live manifest from its hologram", async ({ page }) => {
   test.setTimeout(90_000);
-  await page.setViewportSize({ width: 1760, height: 900 });
+  await page.setViewportSize({ width: 2048, height: 900 });
   const feed = factoryFeed();
   for (let i = 0; i < 6; i++) {
     feed.issues.push({ ...feed.issues[1], number: 70 + i, title: "Winter proposal " + i });
@@ -160,10 +203,12 @@ test("factory floor opens a station's live manifest from its parcel", async ({ p
   await visitFactory(page, feed);
   expect(await page.evaluate(ids => ids.every(id => {
     const robot = window.cafeScene.getObjectByName("robot:" + id);
-    return robot?.children.length && window.cafeScene.getObjectByName("arm:" + id)?.children.length;
+    return robot?.children.length && window.cafeScene.getObjectByName("arm:" + id)?.children.length &&
+      window.cafeScene.getObjectByName("scanner:" + id)?.children.length &&
+      window.cafeScene.getObjectByName("projection:" + id)?.children.length;
   }), stops.map(stop => stop.id))).toBe(true);
   await page.screenshot({ path: "smoke-screenshots/factory-floor.png" });
-  const point = await project(page, [17.64, 1.49, -1.49]);
+  const point = await modelPoint(page, "projection:review", 0.48);
   await page.mouse.click(point.x, point.y);
   const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
   await expect(sheet.getByRole("combobox")).toHaveValue("review", { timeout: 20_000 });
@@ -180,7 +225,7 @@ test.describe("factory floor on a phone", () => {
     await visitFactory(page);
     await page.screenshot({ path: "smoke-screenshots/factory-docks-phone.png" });
     expect(await page.evaluate(() => window.cafeScene.getObjectByName("arm:building")!.rotation.x)).toBe(0);
-    const point = await project(page, [15.48, 2.5, -2.85]);
+    const point = await modelPoint(page, "robot:building");
     await page.touchscreen.tap(point.x, point.y);
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("building", { timeout: 20_000 });
@@ -191,5 +236,16 @@ test.describe("factory floor on a phone", () => {
     await expect(sheet.getByRole("link", { name: /Rooftop garden/ })).toBeVisible();
     await sheet.getByRole("button", { name: "Close" }).tap();
     await expect(sheet).toBeHidden();
+  });
+
+  test("tap the angled intake projection from the cross aisle", async ({ page }) => {
+    test.setTimeout(90_000);
+    await visitFactory(page, factoryFeed(), [8.79, 0, 0.72]);
+    const point = await modelPoint(page, "projection:intake", 0.5);
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point)).toBe("CANVAS");
+    await page.touchscreen.tap(point.x, point.y);
+    const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
+    await expect(sheet.getByRole("combobox")).toHaveValue("intake", { timeout: 20_000 });
+    await expect(sheet.getByRole("link", { name: /Snowflake mail/ })).toBeVisible();
   });
 });
