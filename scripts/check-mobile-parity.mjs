@@ -13,25 +13,40 @@ const POINTER_TOUCH_EVENTS = new Set([
   "touchend",
   "click",
 ]);
-const JSX_KEY_ATTRS = new Set(["onKeyDown", "onKeyUp", "onKeyPress"]);
+const JSX_KEY_ATTRS = new Set([
+  "onKeyDown",
+  "onKeyUp",
+  "onKeyPress",
+  "onKeyDownCapture",
+  "onKeyUpCapture",
+  "onKeyPressCapture",
+]);
 const JSX_POINTER_ATTRS = new Set([
   "onClick",
   "onPointerDown",
   "onPointerUp",
   "onTouchStart",
   "onTouchEnd",
+  "onClickCapture",
+  "onPointerDownCapture",
+  "onPointerUpCapture",
+  "onTouchStartCapture",
+  "onTouchEndCapture",
 ]);
-const NATIVE_INTERACTIVE_TAGS = new Set([
-  "input",
-  "textarea",
-  "select",
-  "form",
-  "button",
-  "a",
-  "MenuAction",
-  "MenuTabs",
-]);
+const NATIVE_FORM_TAGS = new Set(["input", "textarea", "select", "form"]);
+const BUTTON_TAGS = new Set(["button", "MenuAction"]);
 const ESCAPE_KEYS = new Set(["Escape", "Esc", "escape", "esc"]);
+const WALK_OBSERVATION_KEYS = new Set([
+  "w",
+  "a",
+  "s",
+  "d",
+  "arrowup",
+  "arrowdown",
+  "arrowleft",
+  "arrowright",
+  "shift",
+]);
 const A11Y_ONLY_METHODS = new Set([
   "stopPropagation",
   "stopImmediatePropagation",
@@ -131,71 +146,227 @@ function isKeyOrCodeAccess(node) {
   );
 }
 
+function isEarlyReturnStatement(stmt) {
+  if (!stmt) return false;
+  if (ts.isReturnStatement(stmt) && !stmt.expression) return true;
+  if (
+    ts.isBlock(stmt) &&
+    stmt.statements.length === 1 &&
+    ts.isReturnStatement(stmt.statements[0]) &&
+    !stmt.statements[0].expression
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getEscapeComparisonKind(expr) {
+  if (!expr) return null;
+  if (ts.isParenthesizedExpression(expr)) {
+    return getEscapeComparisonKind(expr.expression);
+  }
+  if (!ts.isBinaryExpression(expr)) return null;
+
+  const op = expr.operatorToken.kind;
+  const isEq =
+    op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+    op === ts.SyntaxKind.EqualsEqualsToken;
+  const isNeq =
+    op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+    op === ts.SyntaxKind.ExclamationEqualsToken;
+
+  if (isEq || isNeq) {
+    const leftIsKey = isKeyOrCodeAccess(expr.left);
+    const rightIsKey = isKeyOrCodeAccess(expr.right);
+    if (!leftIsKey && !rightIsKey) return null;
+    const other = leftIsKey ? expr.right : expr.left;
+    const val = readStaticString(other);
+    if (!val || !ESCAPE_KEYS.has(val)) return "non-escape";
+    return isEq ? "eq-escape" : "neq-escape";
+  }
+
+  // Allow `event.key === "Escape" && cond` as an equality Escape guard
+  if (op === ts.SyntaxKind.AmpersandAmpersandToken) {
+    const left = getEscapeComparisonKind(expr.left);
+    const right = getEscapeComparisonKind(expr.right);
+    if (left === "non-escape" || right === "non-escape") return "non-escape";
+    if (left === "eq-escape" || right === "eq-escape") return "eq-escape";
+  }
+
+  return null;
+}
+
 /**
  * Returns true only when we can statically verify that a keyboard handler
- * exclusively inspects Escape/Esc (e.g. closing or clearing a dialog that
- * already has a Close/Clear button). Fails closed to false otherwise.
+ * exclusively runs its actions for Escape/Esc:
+ * - Either an early guard `if (event.key !== "Escape") return;` at the top of
+ *   the handler body (with no other key checks), OR
+ * - Top-level `if (event.key === "Escape") { ... }` with no else branch (or
+ *   an early-return else branch).
+ * Fails closed to false otherwise (e.g. `if (event.key !== "Escape") fire()`).
  */
 export function isEscapeOnlyHandler(expr, sourceFile) {
   const fn = unwrapFunctionNode(expr, sourceFile);
   if (!fn || !fn.body) return false;
 
-  let sawKeyCheck = false;
-  let sawNonEscape = false;
-
-  function checkComparison(left, right) {
-    const leftIsKey = isKeyOrCodeAccess(left);
-    const rightIsKey = isKeyOrCodeAccess(right);
-    if (!leftIsKey && !rightIsKey) return;
-
-    sawKeyCheck = true;
-    const other = leftIsKey ? right : left;
-    const val = readStaticString(other);
-    if (!val || !ESCAPE_KEYS.has(val)) {
-      sawNonEscape = true;
-    }
-  }
-
-  function visit(node) {
-    if (sawNonEscape) return;
-
-    if (
-      ts.isBinaryExpression(node) &&
-      (node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
-        node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken ||
-        node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
-        node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken)
-    ) {
-      checkComparison(node.left, node.right);
-      return;
-    }
-
-    if (ts.isSwitchStatement(node) && isKeyOrCodeAccess(node.expression)) {
-      sawKeyCheck = true;
-      for (const clause of node.caseBlock.clauses) {
-        if (ts.isCaseClause(clause)) {
-          const val = readStaticString(clause.expression);
+  // First check there are no non-Escape key/code accesses anywhere in the body.
+  let sawNonEscapeKeyAccess = false;
+  function checkKeyAccesses(node) {
+    if (sawNonEscapeKeyAccess) return;
+    if (ts.isBinaryExpression(node)) {
+      const op = node.operatorToken.kind;
+      if (
+        op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        op === ts.SyntaxKind.EqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsToken
+      ) {
+        const leftIsKey = isKeyOrCodeAccess(node.left);
+        const rightIsKey = isKeyOrCodeAccess(node.right);
+        if (leftIsKey || rightIsKey) {
+          const other = leftIsKey ? node.right : node.left;
+          const val = readStaticString(other);
           if (!val || !ESCAPE_KEYS.has(val)) {
-            sawNonEscape = true;
-            return;
+            sawNonEscapeKeyAccess = true;
           }
+          return;
         }
       }
+    }
+    if (isKeyOrCodeAccess(node)) {
+      sawNonEscapeKeyAccess = true;
       return;
     }
+    ts.forEachChild(node, checkKeyAccesses);
+  }
+  checkKeyAccesses(fn.body);
+  if (sawNonEscapeKeyAccess) return false;
 
-    // Any other access to event.key/code (e.g. toLowerCase(), switch map, includes())
-    // is not a simple Escape-only guard.
-    if (isKeyOrCodeAccess(node)) {
-      sawNonEscape = true;
-      return;
+  if (!ts.isBlock(fn.body)) return false;
+  const stmts = fn.body.statements;
+  if (stmts.length === 0) return false;
+
+  // Pattern A: early-return guard `if (event.key !== "Escape") return;`
+  for (const stmt of stmts) {
+    if (ts.isIfStatement(stmt)) {
+      const kind = getEscapeComparisonKind(stmt.expression);
+      if (
+        kind === "neq-escape" &&
+        isEarlyReturnStatement(stmt.thenStatement) &&
+        !stmt.elseStatement
+      ) {
+        return true;
+      }
+    }
+    // Only allow pure early-return guards before the Escape guard (e.g. `if (!open) return;`).
+    if (
+      ts.isIfStatement(stmt) &&
+      isEarlyReturnStatement(stmt.thenStatement) &&
+      !stmt.elseStatement
+    ) {
+      continue;
+    }
+    break;
+  }
+
+  // Pattern B: every statement after pure early-return guards is `if (event.key === "Escape") { ... }`
+  // with no else branch (or an early-return else branch).
+  let sawEqEscapeIf = false;
+  for (const stmt of stmts) {
+    if (ts.isIfStatement(stmt)) {
+      const kind = getEscapeComparisonKind(stmt.expression);
+      if (
+        kind === "eq-escape" &&
+        (!stmt.elseStatement || isEarlyReturnStatement(stmt.elseStatement))
+      ) {
+        sawEqEscapeIf = true;
+        continue;
+      }
+      if (isEarlyReturnStatement(stmt.thenStatement) && !stmt.elseStatement) {
+        continue;
+      }
+    }
+    return false;
+  }
+
+  return sawEqEscapeIf;
+}
+
+/**
+ * Returns true when a raw keydown/keyup handler only observes walk/movement
+ * keys (WASD / Arrows / Shift) — e.g. observing aim direction alongside the
+ * walk controller + mobile joystick in a module that also ships <TouchPad>.
+ */
+function isWalkObservationOnlyHandler(expr, sourceFile) {
+  const fn = unwrapFunctionNode(expr, sourceFile);
+  if (!fn || !fn.body) return false;
+
+  let sawWalkArrayOrCheck = false;
+  let sawOtherKey = false;
+  let sawSetMutator = false;
+
+  function visit(node) {
+    if (sawOtherKey) return;
+
+    // Recognize `["w", "a", ...].includes(key)` where every literal is a walk key
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "includes" &&
+      ts.isArrayLiteralExpression(node.expression.expression)
+    ) {
+      const elems = node.expression.expression.elements;
+      if (elems.length > 0) {
+        const allWalk = elems.every((el) => {
+          const val = readStaticString(el);
+          return val !== null && WALK_OBSERVATION_KEYS.has(val.toLowerCase());
+        });
+        if (allWalk) {
+          sawWalkArrayOrCheck = true;
+          return;
+        }
+        sawOtherKey = true;
+        return;
+      }
+    }
+
+    // Recognize `keys.delete(event.key.toLowerCase())` paired with a Set ref
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      (node.expression.name.text === "delete" || node.expression.name.text === "add")
+    ) {
+      sawSetMutator = true;
+    }
+
+    if (ts.isBinaryExpression(node)) {
+      const op = node.operatorToken.kind;
+      if (
+        op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        op === ts.SyntaxKind.EqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsToken
+      ) {
+        const leftIsKey = isKeyOrCodeAccess(node.left);
+        const rightIsKey = isKeyOrCodeAccess(node.right);
+        if (leftIsKey || rightIsKey) {
+          const other = leftIsKey ? node.right : node.left;
+          const val = readStaticString(other);
+          if (val && WALK_OBSERVATION_KEYS.has(val.toLowerCase())) {
+            sawWalkArrayOrCheck = true;
+          } else {
+            sawOtherKey = true;
+          }
+          return;
+        }
+      }
     }
 
     ts.forEachChild(node, visit);
   }
 
   visit(fn.body);
-  return sawKeyCheck && !sawNonEscape;
+  return !sawOtherKey && (sawWalkArrayOrCheck || sawSetMutator);
 }
 
 /**
@@ -294,6 +465,31 @@ function getJsxTagName(tagName) {
   return null;
 }
 
+function extractStaticActionKeyIds(keysExpr) {
+  if (!ts.isObjectLiteralExpression(keysExpr)) return null;
+  const ids = new Set();
+  for (const prop of keysExpr.properties) {
+    if (!ts.isPropertyAssignment(prop)) return null;
+    const val = readStaticString(prop.initializer);
+    if (!val) return null;
+    ids.add(val);
+  }
+  return ids;
+}
+
+function extractStaticTouchPadActionIds(actionsVal) {
+  if (!ts.isArrayLiteralExpression(actionsVal)) return null;
+  const ids = new Set();
+  for (const el of actionsVal.elements) {
+    if (!ts.isObjectLiteralExpression(el)) return null;
+    const idExpr = getObjectProp(el, "id");
+    const idStr = readStaticString(idExpr);
+    if (!idStr) return null;
+    ids.add(idStr);
+  }
+  return ids;
+}
+
 export function collectFileInteractionSignals(sourceFile, relFile) {
   const useGameInputCalls = [];
   const touchPadElements = [];
@@ -309,29 +505,58 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
       ts.isIdentifier(node.expression) &&
       node.expression.text === "useGameInput"
     ) {
+      let bindingName = null;
+      if (
+        node.parent &&
+        ts.isVariableDeclaration(node.parent) &&
+        ts.isIdentifier(node.parent.name)
+      ) {
+        bindingName = node.parent.name.text;
+      }
+
       let directionsMode = "four-way";
       let hasActionKeys = true;
-      const arg0 = node.arguments[0];
-      if (arg0 && ts.isObjectLiteralExpression(arg0)) {
-        const dirExpr = getObjectProp(arg0, "directions");
-        if (dirExpr) {
-          const dirStr = readStaticString(dirExpr);
-          directionsMode = dirStr ?? "dynamic";
-        }
-        const keysExpr = getObjectProp(arg0, "actionKeys");
-        if (keysExpr) {
-          if (ts.isObjectLiteralExpression(keysExpr)) {
-            hasActionKeys = keysExpr.properties.length > 0;
-          } else {
-            hasActionKeys = "dynamic";
+      let actionIds = new Set(["primary"]);
+
+      if (node.arguments.length > 0) {
+        const arg0 = node.arguments[0];
+        if (ts.isObjectLiteralExpression(arg0)) {
+          const dirExpr = getObjectProp(arg0, "directions");
+          if (dirExpr) {
+            const dirStr = readStaticString(dirExpr);
+            directionsMode = dirStr ?? "dynamic";
           }
+          const keysExpr = getObjectProp(arg0, "actionKeys");
+          if (keysExpr) {
+            if (ts.isObjectLiteralExpression(keysExpr)) {
+              const staticIds = extractStaticActionKeyIds(keysExpr);
+              if (staticIds !== null) {
+                hasActionKeys = staticIds.size > 0;
+                actionIds = staticIds;
+              } else {
+                hasActionKeys = keysExpr.properties.length > 0 ? true : "dynamic";
+                actionIds = null;
+              }
+            } else {
+              hasActionKeys = "dynamic";
+              actionIds = null;
+            }
+          }
+        } else {
+          // Options passed via a variable/expression: do not assume defaults.
+          directionsMode = "dynamic";
+          hasActionKeys = "dynamic";
+          actionIds = null;
         }
       }
+
       useGameInputCalls.push({
         relFile,
         line: getLine(sourceFile, node),
+        bindingName,
         directionsMode,
         hasActionKeys,
+        actionIds,
       });
     }
 
@@ -358,6 +583,7 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
           eventName,
           handlerName,
           escapeOnly: isEscapeOnlyHandler(handlerArg, sourceFile),
+          walkObservationOnly: isWalkObservationOnlyHandler(handlerArg, sourceFile),
         });
       } else if (eventName && POINTER_TOUCH_EVENTS.has(eventName)) {
         globalPointerListeners.push({
@@ -370,35 +596,49 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
       }
     }
 
-    // 3. JSX elements: <TouchPad>, buttons/pointer props, and onKeyDown/Up/Press
+    // 3. JSX elements: <TouchPad>, buttons/pointer props, and onKeyDown/Up/Press (+ Capture)
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tagName = getJsxTagName(node.tagName);
       const attrs = node.attributes;
 
       if (tagName === "TouchPad") {
         hasInteractiveButtonOrTouchControl = true;
+        const inputVal = getJsxAttrValue(getJsxAttr(attrs, "input"));
+        const inputName = inputVal && ts.isIdentifier(inputVal) ? inputVal.text : null;
+
         const layoutVal = getJsxAttrValue(getJsxAttr(attrs, "layout"));
         const layout = layoutVal ? (readStaticString(layoutVal) ?? "dynamic") : "four-way";
 
         const actionsAttr = getJsxAttr(attrs, "actions");
         let hasActions = false;
+        let actionIds = new Set();
         if (actionsAttr) {
           const actionsVal = getJsxAttrValue(actionsAttr);
           if (actionsVal && ts.isArrayLiteralExpression(actionsVal)) {
-            hasActions = actionsVal.elements.length > 0;
+            const staticIds = extractStaticTouchPadActionIds(actionsVal);
+            if (staticIds !== null) {
+              hasActions = staticIds.size > 0;
+              actionIds = staticIds;
+            } else {
+              hasActions = actionsVal.elements.length > 0 ? true : "dynamic";
+              actionIds = null;
+            }
           } else if (actionsVal) {
             hasActions = "dynamic";
+            actionIds = null;
           }
         }
         touchPadElements.push({
           relFile,
           line: getLine(sourceFile, node),
+          inputName,
           layout,
           hasActions,
+          actionIds,
         });
       }
 
-      if (tagName === "button" || tagName === "MenuAction") {
+      if (tagName && BUTTON_TAGS.has(tagName)) {
         hasInteractiveButtonOrTouchControl = true;
       }
 
@@ -415,6 +655,9 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
         }
       }
 
+      const typeVal = readStaticString(getJsxAttrValue(getJsxAttr(attrs, "type")));
+      const isSubmitButton = Boolean(tagName && BUTTON_TAGS.has(tagName) && typeVal === "submit");
+
       if (keyAttrs.length > 0 && tagName) {
         const allEscapeOrA11yOnly = keyAttrs.every((attr) => {
           const val = getJsxAttrValue(attr);
@@ -427,8 +670,8 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
           relFile,
           line: getLine(sourceFile, node),
           tagName,
-          isNativeInteractive: NATIVE_INTERACTIVE_TAGS.has(tagName),
-          hasPointerProp,
+          isNativeForm: NATIVE_FORM_TAGS.has(tagName),
+          hasPointerProp: hasPointerProp || isSubmitButton,
           escapeOnly: allEscapeOrA11yOnly,
         });
       }
@@ -450,6 +693,78 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
   };
 }
 
+function layoutCoversDirections(layout, directionsMode) {
+  if (layout === "dynamic" || directionsMode === "dynamic" || directionsMode === "none") {
+    return true;
+  }
+  if (directionsMode === "four-way") {
+    return layout === "four-way";
+  }
+  if (directionsMode === "horizontal") {
+    return layout === "horizontal" || layout === "four-way";
+  }
+  return true;
+}
+
+function checkGameInputTouchPadParity(allGameInputs, allTouchPads, errors) {
+  for (const call of allGameInputs) {
+    // Prefer TouchPads in the same file explicitly bound via `input={varName}`
+    const sameFilePads = allTouchPads.filter((tp) => tp.relFile === call.relFile);
+    let matchedPads;
+    if (call.bindingName && sameFilePads.some((tp) => tp.inputName !== null)) {
+      matchedPads = sameFilePads.filter((tp) => tp.inputName === call.bindingName);
+    } else if (call.bindingName && sameFilePads.length === 0) {
+      // Cross-file helper hook (e.g. useControls() returning useGameInput)
+      matchedPads = allTouchPads;
+    } else {
+      matchedPads = allTouchPads;
+    }
+
+    if (matchedPads.length === 0) {
+      errors.push(
+        `${call.relFile}:${call.line}: Mobile parity: calls useGameInput() without rendering <TouchPad> from @sdk. Pair every useGameInput() with <TouchPad> so touch guests have a mobile analog.`,
+      );
+      continue;
+    }
+
+    // Directional parity
+    if (
+      (call.directionsMode === "four-way" || call.directionsMode === "horizontal") &&
+      !matchedPads.some((tp) => layoutCoversDirections(tp.layout, call.directionsMode))
+    ) {
+      const expected =
+        call.directionsMode === "four-way" ? 'layout="four-way"' : 'layout="horizontal" or "four-way"';
+      errors.push(
+        `${call.relFile}:${call.line}: Mobile parity: useGameInput() enables ${call.directionsMode} directional keys, but <TouchPad> does not provide ${expected}.`,
+      );
+    }
+
+    // Action key parity
+    if (call.hasActionKeys === true) {
+      const anyHasActions = matchedPads.some((tp) => tp.hasActions !== false);
+      if (!anyHasActions) {
+        errors.push(
+          `${call.relFile}:${call.line}: Mobile parity: useGameInput() enables action keys, but <TouchPad> provides no actions. Pass actions={[...]} so touch guests can trigger every action.`,
+        );
+      } else if (call.actionIds && call.actionIds.size > 0) {
+        const hasDynamicPad = matchedPads.some((tp) => tp.actionIds === null);
+        if (!hasDynamicPad) {
+          const coveredIds = new Set();
+          for (const tp of matchedPads) {
+            for (const id of tp.actionIds) coveredIds.add(id);
+          }
+          const missing = [...call.actionIds].filter((id) => !coveredIds.has(id));
+          if (missing.length > 0) {
+            errors.push(
+              `${call.relFile}:${call.line}: Mobile parity: useGameInput() binds action(s) [${missing.join(", ")}] missing from <TouchPad actions={[...]}>.`,
+            );
+          }
+        }
+      }
+    }
+  }
+}
+
 /**
  * Checks a single content module (rooms/<slug> or interactables/<slug>) for
  * keyboard-only interactions lacking a touch/mobile analog.
@@ -468,32 +783,7 @@ export function checkContentModuleMobileParity(parsedFiles) {
   const moduleHasTouchPad = allTouchPads.length > 0;
 
   // Rule 1: useGameInput() must be paired with <TouchPad> and matching capabilities
-  if (allGameInputs.length > 0 && !moduleHasTouchPad) {
-    for (const call of allGameInputs) {
-      errors.push(
-        `${call.relFile}:${call.line}: Mobile parity: calls useGameInput() without rendering <TouchPad> from @sdk. Pair every useGameInput() with <TouchPad> so touch guests have a mobile analog.`,
-      );
-    }
-  } else if (allGameInputs.length > 0 && moduleHasTouchPad) {
-    const allTouchPadsHideDirections = allTouchPads.every((tp) => tp.layout === "none");
-    const allTouchPadsLackActions = allTouchPads.every((tp) => tp.hasActions === false);
-
-    for (const call of allGameInputs) {
-      if (
-        (call.directionsMode === "four-way" || call.directionsMode === "horizontal") &&
-        allTouchPadsHideDirections
-      ) {
-        errors.push(
-          `${call.relFile}:${call.line}: Mobile parity: useGameInput() enables directional keys, but <TouchPad> sets layout="none". Use layout="horizontal" or "four-way" so touch guests can steer.`,
-        );
-      }
-      if (call.hasActionKeys === true && allTouchPadsLackActions) {
-        errors.push(
-          `${call.relFile}:${call.line}: Mobile parity: useGameInput() enables action keys, but <TouchPad> provides no actions. Pass actions={[...]} so touch guests can trigger every action.`,
-        );
-      }
-    }
-  }
+  checkGameInputTouchPadParity(allGameInputs, allTouchPads, errors);
 
   // Rule 2: Raw window/document keyboard listeners must not create keyboard-only interactions
   for (const sig of fileSignals) {
@@ -506,7 +796,7 @@ export function checkContentModuleMobileParity(parsedFiles) {
     for (const listener of sig.globalKeyListeners) {
       if (listener.escapeOnly) continue;
       if (listener.handlerName && pointerHandlerNames.has(listener.handlerName)) continue;
-      if (moduleHasTouchPad) continue;
+      if (moduleHasTouchPad && listener.walkObservationOnly) continue;
 
       errors.push(
         `${listener.relFile}:${listener.line}: Mobile parity: raw ${listener.target}.addEventListener("${listener.eventName}", ...) has no touch/mobile analog. Use useGameInput() + <TouchPad> from @sdk (or limit raw listeners to Escape dismissal or paired pointer/touch gesture unlock).`,
@@ -517,10 +807,9 @@ export function checkContentModuleMobileParity(parsedFiles) {
   // Rule 3: Non-form JSX elements with keyboard handlers need a touch/pointer analog
   for (const sig of fileSignals) {
     for (const handler of sig.jsxKeyHandlers) {
-      if (handler.isNativeInteractive) continue;
+      if (handler.isNativeForm) continue;
       if (handler.escapeOnly) continue;
       if (handler.hasPointerProp) continue;
-      if (moduleHasTouchPad) continue;
 
       errors.push(
         `${handler.relFile}:${handler.line}: Mobile parity: <${handler.tagName}> attaches a keyboard handler without a touch/pointer analog (add onClick/onPointerDown/onTouchStart or render <TouchPad> from @sdk).`,
@@ -576,14 +865,8 @@ export function checkCoreMobileParity(rootDir, companions = CORE_TOUCH_COMPANION
     const fileHasTouch =
       sig.hasInteractiveButtonOrTouchControl || sig.globalPointerListeners.length > 0;
 
-    // useGameInput without <TouchPad>
-    if (sig.useGameInputCalls.length > 0 && sig.touchPadElements.length === 0) {
-      for (const call of sig.useGameInputCalls) {
-        errors.push(
-          `${call.relFile}:${call.line}: Mobile parity: calls useGameInput() without rendering <TouchPad>.`,
-        );
-      }
-    }
+    // useGameInput <-> <TouchPad> capability parity
+    checkGameInputTouchPadParity(sig.useGameInputCalls, sig.touchPadElements, errors);
 
     // Raw global key listeners without touch/pointer analog
     for (const listener of sig.globalKeyListeners) {
@@ -597,10 +880,9 @@ export function checkCoreMobileParity(rootDir, companions = CORE_TOUCH_COMPANION
 
     // Non-form JSX key handlers without pointer/touch analog
     for (const handler of sig.jsxKeyHandlers) {
-      if (handler.isNativeInteractive) continue;
+      if (handler.isNativeForm) continue;
       if (handler.escapeOnly) continue;
       if (handler.hasPointerProp) continue;
-      if (sig.touchPadElements.length > 0 || companionHasTouch) continue;
 
       errors.push(
         `${handler.relFile}:${handler.line}: Mobile parity: <${handler.tagName}> in src/core/ attaches a keyboard handler without a touch/pointer analog.`,

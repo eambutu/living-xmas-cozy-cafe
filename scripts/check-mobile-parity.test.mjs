@@ -46,7 +46,89 @@ test("rejects useGameInput() with directions when <TouchPad layout='none'>", () 
     }),
   );
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /enables directional keys, but <TouchPad> sets layout="none"/);
+  assert.match(errors[0], /enables four-way directional keys, but <TouchPad> does not provide layout="four-way"/);
+});
+
+test("rejects four-way useGameInput() paired with horizontal-only <TouchPad>", () => {
+  const errors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/mini/index.tsx": `
+        import { TouchPad, useGameInput } from "@sdk";
+        export function Overlay() {
+          const input = useGameInput({ directions: "four-way", actionKeys: {} });
+          return <TouchPad input={input} layout="horizontal" />;
+        }
+      `,
+    }),
+  );
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /enables four-way directional keys, but <TouchPad> does not provide layout="four-way"/);
+});
+
+test("rejects useGameInput() action IDs missing from <TouchPad actions>", () => {
+  const errors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/mini/index.tsx": `
+        import { TouchPad, useGameInput } from "@sdk";
+        export function Overlay() {
+          const input = useGameInput({ directions: "none", actionKeys: { " ": "jump", k: "spike" } });
+          return <TouchPad input={input} layout="none" actions={[{ id: "jump", label: "Jump" }]} />;
+        }
+      `,
+    }),
+  );
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /binds action\(s\) \[spike\] missing from <TouchPad/);
+});
+
+test("accepts useGameInput(namedOptions) with directional-only <TouchPad>", () => {
+  const errors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/mini/index.tsx": `
+        import { TouchPad, useGameInput } from "@sdk";
+        const opts = { directions: "horizontal" as const, actionKeys: {} };
+        export function Overlay() {
+          const input = useGameInput(opts);
+          return <TouchPad input={input} layout="horizontal" />;
+        }
+      `,
+    }),
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("rejects unbound second useGameInput() and arbitrary raw keydown even when module has a TouchPad", () => {
+  const errors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/rooms/arcade-test/gameA.tsx": `
+        import { TouchPad, useGameInput } from "@sdk";
+        export function GameA() {
+          const inputA = useGameInput({ directions: "horizontal", actionKeys: { " ": "fire" } });
+          const inputB = useGameInput({ directions: "four-way", actionKeys: { " ": "jump" } });
+          return (
+            <div>
+              <span>{inputB.current.x}</span>
+              <TouchPad input={inputA} layout="horizontal" actions={[{ id: "fire", label: "Fire" }]} />
+            </div>
+          );
+        }
+      `,
+      "src/content/rooms/arcade-test/secret.tsx": `
+        import { useEffect } from "react";
+        export function Secret({ trigger }: { trigger: () => void }) {
+          useEffect(() => {
+            const onKey = (e: KeyboardEvent) => { if (e.key === "z") trigger(); };
+            window.addEventListener("keydown", onKey);
+            return () => window.removeEventListener("keydown", onKey);
+          }, [trigger]);
+          return null;
+        }
+      `,
+    }),
+  );
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /calls useGameInput\(\) without rendering <TouchPad>/);
+  assert.match(errors[1], /raw window\.addEventListener\("keydown"/);
 });
 
 test("rejects useGameInput() with actionKeys when <TouchPad> has no actions", () => {
@@ -169,18 +251,52 @@ test("accepts gesture-unlock keydown listener paired with pointerdown", () => {
   assert.deepEqual(errors, []);
 });
 
-test("rejects keyboard-only JSX onKeyDown on a non-form element", () => {
+test("rejects non-Escape action inside if (event.key !== 'Escape') branch", () => {
   const errors = checkContentModuleMobileParity(
     parseModules({
-      "src/content/interactables/synth/index.tsx": `
-        export function Synth({ play }: { play: (k: string) => void }) {
-          return <div tabIndex={0} onKeyDown={(e) => play(e.key)}>Press A-G</div>;
+      "src/content/interactables/cheat/index.tsx": `
+        import { useEffect } from "react";
+        export function Cheat({ fire }: { fire: () => void }) {
+          useEffect(() => {
+            function onKey(event: KeyboardEvent) {
+              if (event.key !== "Escape") {
+                fire();
+              }
+            }
+            document.addEventListener("keydown", onKey);
+            return () => document.removeEventListener("keydown", onKey);
+          }, [fire]);
+          return null;
         }
       `,
     }),
   );
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /<div> attaches a keyboard handler without a touch\/pointer analog/);
+  assert.match(errors[0], /raw document\.addEventListener\("keydown"/);
+});
+
+test("rejects keyboard-only button, MenuTabs, and capture-phase JSX key handlers", () => {
+  const errors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/synth/index.tsx": `
+        export function Synth({ play }: { play: (k: string) => void }) {
+          return (
+            <div>
+              <div tabIndex={0} onKeyDown={(e) => play(e.key)}>Press A-G</div>
+              <div tabIndex={0} onKeyDownCapture={(e) => play(e.key)}>Capture</div>
+              <button type="button" onKeyDown={(e) => play(e.key)}>No click</button>
+              <MenuTabs onKeyDown={(e) => play(e.key)} />
+            </div>
+          );
+        }
+      `,
+    }),
+  );
+  assert.equal(errors.length, 4);
+  assert.match(errors[0], /<div>/);
+  assert.match(errors[1], /<div>/);
+  assert.match(errors[2], /<button>/);
+  assert.match(errors[3], /<MenuTabs>/);
 });
 
 test("accepts JSX onKeyDown on native form/button elements and pointer-equipped divs", () => {
