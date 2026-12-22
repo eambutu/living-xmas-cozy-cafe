@@ -228,3 +228,4 @@ export function useEmitRoomEvent(namespace: string) {
 }
 
 export { usePersistentState } from "./usePersistentState";
+export * from "./generated-exports";

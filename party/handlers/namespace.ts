@@ -40,6 +40,7 @@ import { isCondition, WEATHER_KEY, weatherCooldown } from "../weather";
 import { growDiscoBall } from "../disco-ball";
 import { snowman } from "../snowman";
 import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
+import { registerGeneratedNamespacePlugins } from "./generated-namespaces";
 
 const MAX_EVENT_BYTES = 4096;
 
@@ -81,10 +82,14 @@ export interface NamespaceStateHook {
   ) => { allow: boolean; value?: unknown; serverTime?: number };
 }
 
-export interface NamespaceHandler extends RoomFeatureHandler {
+export interface NamespaceHookRegistrar {
   registerNamespaceEventHook: (hook: NamespaceEventHook) => void;
   registerNamespaceStateHook: (hook: NamespaceStateHook) => void;
 }
+
+export type NamespacePlugin = (registrar: NamespaceHookRegistrar) => void;
+
+export interface NamespaceHandler extends RoomFeatureHandler, NamespaceHookRegistrar {}
 
 export function createNamespaceHandler(): NamespaceHandler {
   const eventHooks = new Map<string, NamespaceEventHook[]>();
@@ -107,6 +112,11 @@ export function createNamespaceHandler(): NamespaceHandler {
     if (list) list.push(hook);
     else stateHooks.set(hook.namespace, [hook]);
   }
+
+  registerGeneratedNamespacePlugins({
+    registerNamespaceEventHook,
+    registerNamespaceStateHook,
+  });
 
   function updateCourt(ctx: RoomContext, next: BeachMatch | null, senderId: string) {
     if (next === match) return;
