@@ -172,8 +172,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const player = court.position();
     if (!player || !court.airborne() || Math.abs(player[0] - NET_X) > SPIKE_NET_DIST) return;
     const now = serverNow();
-    const elapsed = freeBall.launchedAt ? Math.max(0, (now - freeBall.launchedAt) / 1000) : Infinity;
-    if (!hasHitGround(freeBall, elapsed) && (freeBall.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) return;
+    if (!match?.ball) {
+      const elapsed = freeBall.launchedAt ? Math.max(0, (now - freeBall.launchedAt) / 1000) : Infinity;
+      if (!hasHitGround(freeBall, elapsed) && (freeBall.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) return;
+    }
     // Wait for the spike wind-up (and any remaining set cooldown) before checking contact.
     const cooldownReady = ball.hit === "set" && now - lastHit.current < HIT_COOLDOWN_MS
       ? lastHit.current + HIT_COOLDOWN_MS : 0;
