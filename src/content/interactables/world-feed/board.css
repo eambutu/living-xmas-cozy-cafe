@@ -450,6 +450,6 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   .factory-stages b { font-size: 19px; }
 }
 
-.factory-next-step { color: var(--cocoa); line-height: 1.4; }
+.factory-next-step { color: var(--cocoa); line-height: 1.4; white-space: normal; }
 .factory-next-step strong { font-weight: 680; }
 .factory-next-step[data-owner="Requester"] strong { color: var(--berry); }
