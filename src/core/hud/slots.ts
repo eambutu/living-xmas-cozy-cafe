@@ -13,7 +13,7 @@ import { NowPlaying } from "../features/vinyl/NowPlaying";
 import { GuestCard } from "../features/directory/GuestCard";
 import { Participants } from "../features/directory/Participants";
 import { VoiceControl } from "../features/voice/VoiceControl";
-import { PlayerActions, WalkStick } from "../features/movement/PlayerActions";
+import { PlayerActions, SkateActions, WalkStick } from "../features/movement/PlayerActions";
 import { StickerPicker } from "../features/stickers/StickerPicker";
 import { useChat } from "../features/chat/ChatProvider";
 import { useNotifications } from "../features/notifications/NotificationsProvider";
@@ -137,6 +137,7 @@ function getSlotRegistry(): HudSlotRegistry {
       ]),
       "bottom-bar": sortSlot([
         { id: "player-actions", slot: "bottom-bar", order: 10, Component: PlayerActionsSlot },
+        { id: "skate-actions", slot: "bottom-bar", order: 15, Component: SkateActions },
         { id: "walk-stick", slot: "bottom-bar", order: 20, Component: WalkStickSlot },
         { id: "spatial-chat-bar", slot: "bottom-bar", order: 30, Component: SpatialChatBar },
       ]),

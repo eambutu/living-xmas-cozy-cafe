@@ -27,7 +27,7 @@ import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
 import { propPresses } from "./features/presence/useLookAround";
-import { isSkating } from "./stride";
+import { canSkateTrick, isSkating } from "./stride";
 import { discoBeat, onDanceFloor } from "@/sdk/vinyl/disco";
 import { useDiscoSong } from "@/sdk/vinyl/player";
 import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
@@ -92,7 +92,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
-  const { hideWisps } = usePresence();
+  const { hideWisps, presentRef } = usePresence();
   const hovered = useRef(false);
   const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
@@ -132,6 +132,18 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     motion.emote.play(payload, performance.now());
     setBurst(payload);
   }), [subscribeNamespaceEvent, player.id, motion]);
+  useEffect(() => {
+    if (roomSlug !== "skating-rink") return;
+    return subscribeNamespaceEvent(roomSlug, "trick", (payload, { senderId, timestamp }) => {
+      if (senderId !== player.id) return;
+      const skater = isSelf ? localPlayer.current : presentRef.current.get(senderId);
+      if (!skater || !canSkateTrick(skater, floor)) return;
+      const age = isSelf ? 0 : serverNow() - timestamp;
+      if (!motion.emote.playTrick(payload, performance.now(), age)) return;
+      stopEmoteSound(senderId);
+      setBurst("spin");
+    });
+  }, [roomSlug, subscribeNamespaceEvent, player.id, isSelf, localPlayer, presentRef, floor, serverNow, motion, stopEmoteSound]);
   useEffect(() => () => stopEmoteSound(player.id), [player.id, stopEmoteSound]);
   useEffect(() => {
     if (burst && outOfEarshot) stopEmoteSound(player.id);
@@ -216,7 +228,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const distance = gap * follow;
     actor.position.lerp(target, follow);
     const dancing = song && !prop && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
-    motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined);
+    // A remote step onto the ice can reach presence a frame before the avatar props.
+    const trickEligible = roomSlug === "skating-rink" && !transitioning &&
+      canSkateTrick(isSelf ? poseSource : presentRef.current.get(player.id) ?? player, floor);
+    motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined, trickEligible);
     if (burst && !motion.emote.active) setBurst(null);
     const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));

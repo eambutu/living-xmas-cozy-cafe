@@ -13,6 +13,10 @@ export const COURT_LINE_HALF = 0.06;
 export const BALL_RADIUS = 0.24;
 export const GRAVITY = 8.4;
 export const BUMP_REACH = 3.2;
+export const BUMP_HIT_REACH = 2.6;
+export const BUMP_MAX_HEIGHT = 2.85;
+export const BUMP_SWEET_MIN_HEIGHT = 0.65;
+export const BUMP_SWEET_MAX_HEIGHT = 2.0;
 export const BLOCK_NET_DIST = 1.5;
 export const BLOCK_X_ZONE = 0.85;
 export const BLOCK_Z_REACH = 1.45;
@@ -49,6 +53,7 @@ const plushies = new Map([
 export const plushieName = (id: string) => plushies.get(id);
 
 export type VolleyHit = "bump" | "set" | "spike" | "block" | "serve" | "jumpServe";
+export type BumpQuality = "sweet" | "early" | "late";
 export type PointReason = "net" | "out" | "sand" | "4 touches";
 
 export interface VolleyBall {
@@ -63,6 +68,7 @@ export interface VolleyBall {
   /** Touches taken on the current side since crossing the net (0–3; blocks do not increment). */
   sideTouches?: number;
   hit?: VolleyHit;
+  passQuality?: BumpQuality;
 }
 
 export type MatchCallKind = "in" | "line-in" | "out" | "antenna" | "net" | "under-net" | "4-touches";
@@ -186,21 +192,54 @@ export function serveFlight(
   };
 }
 
+export function canBumpBall(ballPos: Vec3, player: Vec3, maxReach = BUMP_HIT_REACH): boolean {
+  return Math.hypot(player[0] - ballPos[0], player[2] - ballPos[2]) <= maxReach &&
+    ballPos[1] <= BUMP_MAX_HEIGHT;
+}
+
+export function bumpPassQuality(height: number, vy: number): BumpQuality {
+  if (height > BUMP_SWEET_MAX_HEIGHT || vy > 0.6) return "early";
+  if (height < BUMP_SWEET_MIN_HEIGHT) return "late";
+  return "sweet";
+}
+
+export function applyBumpTiming(
+  origin: Vec3,
+  targetX: number,
+  targetZ: number,
+  quality: BumpQuality,
+): { x: number; z: number; durationScale: number } {
+  if (quality === "sweet") return { x: targetX, z: targetZ, durationScale: 1 };
+  const keep = quality === "early" ? 0.82 : 0.84;
+  const sameSide = (origin[0] < NET_X) === (targetX < NET_X);
+  let x = origin[0] + (targetX - origin[0]) * keep;
+  if (!sameSide) {
+    const oppSign = origin[0] < NET_X ? 1 : -1;
+    x = oppSign > 0 ? Math.max(NET_X + 1.15, x) : Math.min(NET_X - 1.15, x);
+  }
+  const z = Math.max(-2.35, Math.min(2.35, targetZ * keep));
+  return { x, z, durationScale: quality === "early" ? 0.9 : 1.18 };
+}
+
 export function bumpFlight(
   origin: Vec3, x: number, z: number, now: number, rally: number, sideTouches = 0,
+  quality: BumpQuality = "sweet",
 ): VolleyBall {
-  const sameSide = (origin[0] < NET_X) === (x < NET_X);
-  const t = flightDurationFor(origin, x, z, sameSide);
+  const adjusted = applyBumpTiming(origin, x, z, quality);
+  const sameSide = (origin[0] < NET_X) === (adjusted.x < NET_X);
+  const t = Math.max(sameSide ? 1.35 : 1.25, flightDurationFor(origin, adjusted.x, adjusted.z, sameSide) * adjusted.durationScale);
   return {
-    origin, target: [x, BALL_RADIUS, z],
+    origin, target: [adjusted.x, BALL_RADIUS, adjusted.z],
     velocity: [
-      (x - origin[0]) / t,
+      (adjusted.x - origin[0]) / t,
       (BALL_RADIUS - origin[1] + 0.5 * GRAVITY * t * t) / t,
-      (z - origin[2]) / t,
+      (adjusted.z - origin[2]) / t,
     ],
     flightDuration: t, launchedAt: now, rally,
-    lastSide: x < NET_X ? "west" : "east",
+    lastSide: adjusted.x < NET_X ? "west" : "east",
     sideTouches,
+    hit: "bump",
+    passQuality: quality,
   };
 }
 
@@ -648,12 +687,14 @@ export function courtAction(
   const sameSide = (x < NET_X) === (standing === "west");
   if ((bx < NET_X) !== (standing === "west") ||
       (sameSide && !ball.rally) ||
-      Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
+      !canBumpBall([bx, by, bz], position)) return match;
   if ((ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) {
     return awardPoint(match, other(standing), "4 touches", "4-touches", [bx, by, bz], ball.rally, now);
   }
   const nextTouches = sameSide ? (ball.sideTouches ?? 0) + 1 : 0;
-  const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1, nextTouches);
+  const vy = ball.rally ? ball.velocity[1] - GRAVITY * elapsed : 0;
+  const quality: BumpQuality = !ball.rally || plushieName(id) ? "sweet" : bumpPassQuality(by, vy);
+  const next = bumpFlight([bx, Math.max(0.95, Math.min(2.1, by + 0.6)), bz], x, z, now, ball.rally + 1, nextTouches, quality);
   // A guest record ends at the last human touch, not a later bear-only exchange.
   const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
   return { ...match, ball: { ...next, hitterId: id }, point: null, call: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };

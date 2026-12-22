@@ -1,5 +1,5 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
-import { VOICE_HEARING_RADIUS, VOICE_MUTES_STORAGE_KEY } from "../src/core/voice/proximityVoice";
+import { VOICE_HEARING_RADIUS, VOICE_MUTES_STORAGE_KEY } from "../src/core/features/voice/proximityVoice";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -153,6 +153,17 @@ test("mobile push-to-talk only sends while held and releases on interruption", a
   await page.mouse.up({ button: "right" });
 
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await talk.focus();
+  await page.keyboard.down("Space");
+  await expect(talk).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(micEnabled).toBe(true);
+  await page.keyboard.up("Space");
+  await expectSilent();
+  await talk.focus();
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  expect(await micEnabled()).toBe(false);
+
   await chat.fill("Hello");
   await expect(talk).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();

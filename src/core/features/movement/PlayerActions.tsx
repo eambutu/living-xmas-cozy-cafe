@@ -1,10 +1,12 @@
 "use client";
 
 import { hudParchment, hudEnamel, hudPillAction } from "../../hudStyles";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { activities, hasSnowballs, type Activity } from "../../../../party/protocol";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { activities, hasSnowballs, TRICK_MS, type Activity, type SkateTrick } from "../../../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../../../party/servings";
 import { MAX_FRAME } from "../../floor";
+import { canSkateTrick } from "../../stride";
+import { skateTricks } from "../../avatars/emotes";
 import { propActionKeys } from "../../interactions";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useActivities } from "../activities/ActivitiesProvider";
@@ -18,9 +20,8 @@ const MAX_STICK_LEGS = 64;
 const STICK_MAX_TRAVEL = 36;
 const STICK_KNOB_TRAVEL = 30;
 
-export function hudMenuOpen(ignoreRoomMenu = false) {
-  const except = ignoreRoomMenu ? ':not([aria-controls="cafe-menu"])' : "";
-  return !!document.querySelector(`button[aria-expanded="true"]:not([data-chat-bubble])${except}, [role="dialog"], [role="menu"], [role="listbox"]`);
+export function hudMenuOpen() {
+  return !!document.querySelector('button[aria-expanded="true"]:not([data-chat-bubble]), [role="dialog"], [role="menu"], [role="listbox"]');
 }
 
 export function WalkStick() {
@@ -276,6 +277,67 @@ function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | 
   );
 }
 
+// Leave room for network jitter between server-side cooldowns.
+const TRICK_COOLDOWN_MS = TRICK_MS + 150;
+
+export function SkateActions() {
+  const { emitNamespaceEvent } = useRoomTransport();
+  const { localPlayer, floor, selfPlayer } = usePresence();
+  const { activeInteractableSlug, activePortalPrompt } = useInteractions();
+  const visible = !activeInteractableSlug && !activePortalPrompt && canSkateTrick(selfPlayer, floor);
+  const [active, setActive] = useState<SkateTrick | null>(null);
+  const readyAt = useRef(0);
+  const reset = useRef<number | undefined>(undefined);
+
+  const play = useCallback((id: SkateTrick) => {
+    // A slow frame can leave the reset timer queued behind the next keypress.
+    const now = performance.now();
+    if (now < readyAt.current || !canSkateTrick(localPlayer.current, floor)) return;
+    readyAt.current = now + TRICK_COOLDOWN_MS;
+    emitNamespaceEvent("skating-rink", "trick", id);
+    setActive(id);
+    window.clearTimeout(reset.current);
+    reset.current = window.setTimeout(() => setActive(null), TRICK_COOLDOWN_MS);
+  }, [emitNamespaceEvent, localPlayer, floor]);
+
+  useEffect(() => () => window.clearTimeout(reset.current), []);
+  useEffect(() => {
+    if (!visible) return;
+    function keydown(event: KeyboardEvent) {
+      if (event.repeat || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      const trick = skateTricks.find(({ key }) => event.key.toUpperCase() === key);
+      if (!trick || hudMenuOpen()) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
+      event.preventDefault();
+      play(trick.id);
+    }
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [play, visible]);
+
+  if (!visible) return null;
+  return (
+    <div
+      role="group"
+      aria-label="Skating tricks"
+      className="absolute top-1/2 right-[calc(var(--hud-pad)+env(safe-area-inset-right))] flex -translate-y-1/2 flex-col gap-1.5"
+    >
+      {skateTricks.map(({ id, key, label }) => (
+        <button
+          key={id}
+          type="button"
+          aria-keyshortcuts={key}
+          aria-disabled={!!active}
+          onClick={() => play(id)}
+          className={`${actionStyle} touch-manipulation ${active === id ? "brightness-125" : active ? "opacity-70" : ""}`}
+        >
+          <Key>{key}</Key>{label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
   const { selfPlayer, players, taste, tasting } = usePresence();
   const { setActivity, workspaceFull, snowballs, snowballTarget, nextSnowballTarget } = useActivities();
@@ -319,20 +381,24 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       if (activeInteractableSlug || activePortalPrompt) return;
       if (e.target instanceof HTMLElement && e.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
-      const chatKey = key === "enter" || key === "/";
-      // A pointer-opened room menu leaves focus on the world. Focusing chat dismisses it.
-      const worldEnter = key === "enter" && e.target === document.body;
-      if ((chatKey || key === " " || key === "r") && hudMenuOpen(worldEnter)) return;
-      if (chatKey) {
-        if (
-          e.defaultPrevented ||
-          e.isComposing ||
-          (key === "enter" && e.shiftKey) ||
-          (key === "enter" && e.target instanceof HTMLElement &&
-            e.target.closest('button, a[href], summary, input, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]'))
-        ) return;
+      if (key === "enter") {
+        if (e.defaultPrevented || e.isComposing || e.shiftKey) return;
+        if (e.target instanceof HTMLElement && e.target.closest('form button[type="submit"], form input[type="submit"]')) return;
         e.preventDefault();
-        focusChat(key === "/");
+        focusChat(false);
+        return;
+      }
+      if (key === " " && e.target instanceof HTMLAnchorElement && e.target.href) {
+        if (e.defaultPrevented || e.isComposing) return;
+        e.preventDefault();
+        e.target.click();
+        return;
+      }
+      if ((key === "/" || key === " " || key === "r") && hudMenuOpen()) return;
+      if (key === "/") {
+        if (e.defaultPrevented || e.isComposing) return;
+        e.preventDefault();
+        focusChat(true);
         return;
       }
       const shortcut = key.toUpperCase();
@@ -358,8 +424,9 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
       } else if (key === " " && seatId) {
-        // Space activates the focused button, including Sip and Stand up.
-        if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
+        // Space activates the focused control, including Sip and Stand up.
+        if (e.target instanceof HTMLElement &&
+          e.target.closest('button, summary, input, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]')) return;
         stand();
       } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
       else if (key === "c" && item) taste(item);

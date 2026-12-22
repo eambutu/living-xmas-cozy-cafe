@@ -413,7 +413,7 @@ test("the empty table spot keeps its halo through a sip and a walk out of reach"
   expect(await haloId()).toBe(initial);
 });
 
-test("Enter toggles chat focus, sends and returns to walking, and respects buttons, menus, overlays and IME", async ({ page }) => {
+test("Enter toggles chat focus even from focused buttons and world prompts, while Space activates them and overlays keep Enter", async ({ page }) => {
   const world = await visit(page, [-6.9, 0, 6.97]);
   const pet = world.getByRole("button", { name: "Pet Cinnamon" });
   await expect(pet).toHaveAttribute("aria-keyshortcuts", "E");
@@ -461,10 +461,21 @@ test("Enter toggles chat focus, sends and returns to walking, and respects butto
   await page.keyboard.press("Escape");
   await expect(chat).not.toBeFocused();
   await expect(chat).toHaveValue("draft");
-  // Enter on a focused button activates it instead of focusing chat.
+  // Enter on a focused in-world prompt button focuses chat instead of activating the object.
+  await pet.focus();
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Cinnamon the Cafe Cat" })).toBeHidden();
+  await page.keyboard.press("Escape");
+  // Enter on a focused HUD button focuses chat; Space activates the button instead.
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.focus();
   await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Escape");
+  await menu.focus();
+  await page.keyboard.press("Space");
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await expect(chat).not.toBeFocused();
   await page.keyboard.press("Escape");

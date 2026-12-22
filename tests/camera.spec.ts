@@ -319,7 +319,7 @@ test("sit and stand ease the table into and out of frame, and both guests see th
       };
       return frames;
     }, table);
-    await page.locator('[data-target="seat:east-right"]').press("Enter");
+    await page.locator('[data-target="seat:east-right"]').press("Space");
     await page.waitForFunction((frames) => (frames.at(-1)?.error ?? 1) < 0.003, samples);
     expect(await samples.evaluate((frames) => frames.splice(0).some((f) => f.error > 0.02 && f.error < 0.2))).toBe(true);
     await page.mouse.move(40, 160);

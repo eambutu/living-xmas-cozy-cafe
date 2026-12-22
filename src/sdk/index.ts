@@ -33,6 +33,9 @@ export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";
 export { MAX_CLICKS as DISCO_MAX_CLICKS, discoPopTime, discoRadius, readDiscoBall } from "../../party/disco-ball";
 export { snowman } from "../../party/snowman";
+export {
+  RINK, GOAL_HALF_WIDTH, PUCK_RADIUS, hockeyAim, hockeyCooling, hockeyTeam, onHockeyIce, puckAt, type Hockey, type HockeyTeam,
+} from "../../party/hockey";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, usePrompters, confirmIntake } from "./useWorldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";
@@ -71,13 +74,15 @@ export function useCafeCatClock() {
 }
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
-  NET_X, NET_TOP, NET_BOTTOM, NET_HALF_Z, NET_POLE_Z, BALL_RADIUS, GRAVITY, BUMP_REACH,
+  NET_X, NET_TOP, NET_BOTTOM, NET_HALF_Z, NET_POLE_Z, BALL_RADIUS, GRAVITY,
+  BUMP_REACH, BUMP_HIT_REACH, BUMP_MAX_HEIGHT, BUMP_SWEET_MIN_HEIGHT, BUMP_SWEET_MAX_HEIGHT,
   BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, MAX_SIDE_TOUCHES,
   SPIKE_NET_DIST, SPIKE_REACH, SPIKE_MIN_HEIGHT, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_MAX_HEIGHT, SPIKE_WINDUP_MS,
   SERVE_TOSS_MS, SERVE_TOSS_HOLD_MS, JUMP_SERVE_TOSS_MAX_MS, JUMP_SERVE_SWING_MS, SERVE_TOSS_PEAK, JUMP_SERVE_TOSS_PEAK,
   courtSide, isLineCall, serverId, nextServerId, flightDurationFor, bumpFlight, blockFlight, serveFlight, serveTossHeight,
   returnAnchor, netImpact, isNetTapeGraze, contact as volleyContact, canSpikeBall,
-  type BeachMatch, type MatchCall, type MatchCallKind, type NetImpact, type PointReason, type VolleyResult,
+  canBumpBall, bumpPassQuality, applyBumpTiming,
+  type BeachMatch, type BumpQuality, type MatchCall, type MatchCallKind, type NetImpact, type PointReason, type VolleyResult,
   type Side as CourtSide, type VolleyBall, type VolleyHit,
 } from "../../party/volleyball";
 export { MenuSheet, MenuRule, MenuAction, MenuTabs } from "./Menu";
@@ -234,3 +239,4 @@ export function useEmitRoomEvent(namespace: string) {
 }
 
 export { usePersistentState } from "./usePersistentState";
+export * from "./generated-exports";

@@ -205,7 +205,10 @@ export function useRallyFeedback(
         if (now >= audio.nextHit) {
           audio.nextHit = now + CONTACT_COOLDOWN_MS;
           const sound = hit === "jumpServe" ? "spike" : hit === "serve" ? "bump" : hit;
-          playCourtSound(sound, 0.9 + power * 0.3);
+          const qualityBoost = hit === "bump"
+            ? (ball.passQuality === "sweet" ? 0.08 : ball.passQuality ? -0.1 : 0)
+            : 0;
+          playCourtSound(sound, 0.9 + power * 0.3 + qualityBoost);
           if (rally > 0 && rally % 5 === 0) playCourtSound("rally", 1 + Math.min(0.25, rally / 100));
         }
       }
