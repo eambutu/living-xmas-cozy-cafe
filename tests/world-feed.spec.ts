@@ -458,6 +458,7 @@ for (const mobile of [false, true]) {
       await press(thread.getByRole("button", { name: "Load more comments" }));
       await expect(thread).toContainText("much easier");
       await expect(thread.getByRole("listitem").filter({ hasText: reply.body })).toHaveCount(1);
+      await expect(thread.getByRole("listitem").last()).toContainText(reply.body);
     });
 
     test("keeps roadmap issues, PRs, completed work and bookmarks full width", async ({ page }) => {

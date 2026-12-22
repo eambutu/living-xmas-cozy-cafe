@@ -25,7 +25,8 @@ function Thread({ number }: { number: number }) {
   }, [number, page]);
 
   // A confirmed post may already be in a response that was in flight.
-  const visible = [...new Map([...posted, ...comments].map(comment => [comment.id, comment])).values()];
+  const synced = new Map(comments.map(comment => [comment.id, comment]));
+  const visible = [...posted.filter(comment => !synced.has(comment.id)), ...synced.values()];
   return (
     <div aria-live="polite">
       {visible.length > 0 && (
