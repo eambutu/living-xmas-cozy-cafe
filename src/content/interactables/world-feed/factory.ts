@@ -168,14 +168,14 @@ export function matchesMissingIssue(id: number, query: string): boolean {
 
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
-  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]> } = {},
+  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>; receiptNumber?: number } = {},
 ): Record<Stage, (RoadmapItem | Change)[]> {
   const { query = "", area, linkedPulls } = options;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
       (!area || ("area" in item && item.area === area))
-      && matchesSearch(item, query, linkedPulls),
+      && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
     );
   }
   return filtered;

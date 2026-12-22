@@ -822,7 +822,7 @@ test("My Tasks uses only bookmarked live issues and retains board dependencies a
 
 test("Idea Drop opens Factory on the submitted issue before the public feed refreshes", async ({ page }) => {
   await page.addInitScript(key => localStorage.setItem(key, "[456]"), bookmarks);
-  const previous = parseIssue({ ...issue, number: 456, title: "Hang paper stars" });
+  const previous = parseIssue({ ...issue, number: 456, title: "Hang paper stars for #123" });
   await page.route("**/api/github/feed", route => route.fulfill({ json: {
     ...sampleFeed, sampleIssues: false, issues: previous,
   } }));

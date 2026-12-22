@@ -259,7 +259,8 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
   const [mine, setMine] = useState(section === "mine" || !!issue);
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
-  const temporary = mine && issue && query === `#${issue}` && !bookmarks.includes(issue);
+  const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
+  const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
   const saved = temporary ? [issue, ...bookmarks] : bookmarks;
   const { unreadCount } = useFactoryNotifications();
   const { resolved, resolving } = useBookmarkedIssues(feed, saved);
@@ -276,13 +277,13 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const latest = feed.pulls[0];
   const shown: readonly Stage[] = focus ? [focus] : stages;
   const hasQuery = searchTokens(query).length > 0;
-  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls });
+  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls, receiptNumber });
   const closed = feed.issues.filter(item =>
     item.state === "closed"
     && (!area || item.area === area)
     && matchesSearch(item, query, linkedPulls),
   );
-  const filteredMissing = missing.filter(id => matchesMissingIssue(id, query));
+  const filteredMissing = missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownOpenCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownClosedCount = !mine && tab === "Roadmap" && !focus ? closed.length : 0;
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
