@@ -59,7 +59,7 @@ export function isNonRuntimeOnly(changedFiles) {
   return files.every((file) => NON_RUNTIME_RE.test(file) && !RUNTIME_IMPACTING_SCRIPTS.has(file));
 }
 
-export function selectSmokeSpecs({ changedFiles, availableSpecs, maxSpecs = 8 }) {
+export function selectSmokeSpecs({ changedFiles, availableSpecs, maxSpecs = 12 }) {
   const files = changedFiles.map(normalizePath).filter(Boolean);
   const available = new Set(availableSpecs.map((s) => normalizePath(s).replace(/^tests\//, "")));
 

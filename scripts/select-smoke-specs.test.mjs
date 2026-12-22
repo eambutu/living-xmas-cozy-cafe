@@ -86,6 +86,14 @@ test("selectSmokeSpecs includes smoke.spec.ts for focused client edits", () => {
     "intake-factory.spec.ts",
     "smoke.spec.ts",
   ]);
+
+  const combined = selectSmokeSpecs({
+    changedFiles: ["src/app/api/github/intake/route.ts", "party/handlers/chat.ts"],
+    availableSpecs: AVAILABLE,
+  });
+  assert.equal(combined.reason, "selective");
+  assert.ok(combined.specs.includes("intake-api.spec.ts"));
+  assert.ok(combined.specs.includes("chat-reactions.spec.ts"));
 });
 
 test("selectSmokeSpecs falls back to fast subset on unmapped or broad runtime files", () => {
