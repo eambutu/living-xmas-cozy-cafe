@@ -80,6 +80,7 @@ for (const workflow of ["merge-train"]) {
     const ci = { name: "build-and-smoke", status: "completed", conclusion: "success" };
     const roadmap = { ...ci, name: "roadmap-issue" };
     const removedLabels = [];
+    const addedLabels = [];
     async function merges(statuses, runs = [ci, roadmap], changes = {}, files = [{ filename: "src/content/rooms/cafe/index.tsx" }]) {
       const merged = [];
       const github = {
@@ -109,7 +110,7 @@ for (const workflow of ["merge-train"]) {
             },
           },
           issues: {
-            createLabel() {}, addLabels() {}, listComments: "comments",
+            createLabel() {}, addLabels: ({ labels }) => addedLabels.push(...labels), listComments: "comments",
             removeLabel: ({ name }) => removedLabels.push(name),
           },
           actions: { createWorkflowDispatch() {} },
@@ -213,6 +214,15 @@ for (const workflow of ["merge-train"]) {
       }
       assert.deepEqual(await merges([], [], { ...held, comments: { nodes: [alertComment, reply] } }), []);
       assert.deepEqual(removedLabels, ["needs-regression-check"]);
+      context.payload.issue = { number: 7, pull_request: {} };
+      const objection = { ...reply, body: "Do not merge.", createdAt: "2026-12-21T10:11:00Z" };
+      const followUp = { ...reply, createdAt: "2026-12-21T10:12:00Z" };
+      const reopened = [alertComment, reply, objection];
+      assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [reply] } }), []);
+      assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: reopened } }), []);
+      assert.deepEqual(addedLabels, ["needs-regression-check"]);
+      assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [...reopened, followUp] } }), ["head"]);
+      delete context.payload.issue;
       // Unrelated human commenter cannot clear the regression alert.
       assert.deepEqual(
         await merges([main, cozy], undefined, {
