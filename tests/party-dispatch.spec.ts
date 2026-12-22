@@ -451,15 +451,26 @@ test("Factory presence accepts only known cues and leaves seated activities inta
   }
   expect(broadcasts).toHaveLength(0);
   expect(player.nametagStatus).toBe("viewing_factory");
-  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "typing_idea", draft: "private draft" });
+  for (const status of ["typing_chat", "typing_idea", "typing_chat", "typing_idea"]) {
+    await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status, draft: "private draft" });
+  }
+  expect(player.nametagStatus).toBe("viewing_factory");
+  expect(broadcasts).toHaveLength(0);
+  await expect.poll(() => broadcasts.length).toBe(1);
   expect(broadcasts.at(-1)).toMatchObject({
     msg: { type: "player_updated", player: { nametagStatus: "typing_idea", activity: "journal" } },
     exclude: ["alice"],
   });
   expect(JSON.stringify(broadcasts)).not.toContain("private draft");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "typing_chat" });
   await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: null });
   if (ctx.hasPendingRelay("alice")) ctx.flushPlayer("alice");
-  expect(broadcasts).toHaveLength(2);
+  expect(player.nametagStatus).toBeNull();
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "viewing_factory" });
+  await expect.poll(() => player.nametagStatus).toBe("viewing_factory");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: null });
+  if (ctx.hasPendingRelay("alice")) ctx.flushPlayer("alice");
+  expect(broadcasts).toHaveLength(4);
   expect(player).toMatchObject({ nametagStatus: null, seatId: "east-left", activity: "journal" });
 });
 
