@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { createVoiceHandler } from "../party/handlers/voice";
+import type { RoomHandlerContext } from "../party/dispatch";
+import type { PlayerState, ServerMessage } from "../party/protocol";
 import { sanitizeVoiceSignal } from "../party/protocol/voice";
 import {
   DEFAULT_VOICE_SETTINGS,
@@ -12,6 +15,12 @@ import {
   toggleMutedVoiceId,
 } from "../src/core/voice/proximityVoice";
 import { openRooms } from "./world";
+import {
+  VOICE_OUTPUT_DEVICE_STORAGE_KEY,
+  computeAudioInputLevel,
+  computeRms,
+  sanitizeOutputDeviceId,
+} from "../src/core/voice/voiceAudioTest";
 
 test("voice spatial gain attenuates smoothly with distance and respects volume and mute flags", () => {
   expect(computeVoiceGain(0, false, false, false)).toBe(1);
@@ -323,4 +332,368 @@ test("voice opt-in, mutes, mode, and volume persist across room changes and relo
   await expect(page.getByRole("button", { name: "Mic muted" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "All muted" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("slider", { name: "Voice volume" })).toHaveAttribute("aria-valuetext", "45%");
+});
+
+test("audio input level meter and server ICE burst forwarding work reliably", () => {
+  // Silence (128 centered) produces 0; speech amplitude produces a bounded positive level.
+  const silence = new Uint8Array(128).fill(128);
+  expect(computeRms(silence)).toBe(0);
+  expect(computeAudioInputLevel(silence)).toBe(0);
+
+  const speech = new Uint8Array(128);
+  for (let i = 0; i < speech.length; i++) {
+    speech[i] = Math.round(128 + Math.sin(i * 0.4) * 28);
+  }
+  expect(computeRms(speech)).toBeGreaterThan(0.1);
+  const level = computeAudioInputLevel(speech);
+  expect(level).toBeGreaterThan(0.4);
+  expect(level).toBeLessThanOrEqual(1);
+
+  expect(sanitizeOutputDeviceId("  usb-dac-1  ")).toBe("usb-dac-1");
+  expect(sanitizeOutputDeviceId("x".repeat(300))).toBe("");
+  expect(sanitizeOutputDeviceId(null)).toBe("");
+
+  // PartyServer voice handler must forward rapid bursts of ICE candidates (host + STUN srflx)
+  // without dropping candidates on a per-candidate cooldown.
+  const handler = createVoiceHandler();
+  const makePlayer = (id: string): PlayerState => ({
+    id,
+    name: id,
+    color: "#387779",
+    hatColor: "#97435a",
+    position: [0, 0, 0],
+    rotationY: 0,
+    heldItem: null,
+    role: null,
+    joinedAt: 1,
+    voiceEnabled: true,
+    voiceSpeaking: false,
+  });
+  const players = new Map<string, PlayerState>([
+    ["peer-a", makePlayer("peer-a")],
+    ["peer-b", makePlayer("peer-b")],
+  ]);
+  const sentTo: Array<{ to: string; msg: ServerMessage }> = [];
+  const broadcasts: ServerMessage[] = [];
+  const cooldowns = new Map<string, number>();
+
+  const ctx = {
+    players,
+    checkpoint: () => {},
+    broadcast: (msg: ServerMessage) => { broadcasts.push(msg); },
+    sendTo: (to: string, msg: ServerMessage) => { sentTo.push({ to, msg }); },
+    takeCooldown: (key: string, ms: number) => {
+      const now = Date.now();
+      const until = cooldowns.get(key) ?? 0;
+      if (now < until) return false;
+      cooldowns.set(key, now + ms);
+      return true;
+    },
+  } as unknown as RoomHandlerContext;
+
+  const senderA = { id: "peer-a" } as Parameters<typeof handler.handle>[1];
+  for (let i = 0; i < 6; i++) {
+    handler.handle(ctx, senderA, {
+      type: "voice_signal",
+      to: "peer-b",
+      signal: {
+        type: "ice",
+        candidate: { candidate: `candidate:${i} 1 udp 2122260223 192.0.2.${i + 1} 5000${i} typ srflx`, sdpMid: "0", sdpMLineIndex: 0 },
+      },
+    });
+  }
+  expect(sentTo).toHaveLength(6);
+
+  // Rapid speaking -> opt-out -> opt-in works immediately (separate cooldown keys),
+  // while repeated opt-in toggling within the cooldown window is throttled.
+  handler.handle(ctx, senderA, { type: "voice_state", enabled: true, speaking: true });
+  handler.handle(ctx, senderA, { type: "voice_state", enabled: false, speaking: false });
+  handler.handle(ctx, senderA, { type: "voice_state", enabled: true, speaking: false });
+  expect(players.get("peer-a")?.voiceEnabled).toBe(true);
+  expect(broadcasts.filter((m) => m.type === "voice_state")).toHaveLength(3);
+
+  handler.handle(ctx, senderA, { type: "voice_state", enabled: false, speaking: false });
+  handler.handle(ctx, senderA, { type: "voice_state", enabled: true, speaking: false });
+  // Second opt-in within 150ms is throttled while opt-out is still honored immediately.
+  expect(players.get("peer-a")?.voiceEnabled).toBe(false);
+  expect(broadcasts.filter((m) => m.type === "voice_state")).toHaveLength(4);
+});
+
+test("push-to-talk buffers early ICE candidates, activates mic track on V/hold, and runs mic + speaker tests", async ({ page }) => {
+  test.setTimeout(90_000);
+
+  await page.addInitScript(() => {
+    let micCalls = 0;
+    let stoppedTracks = 0;
+    let clonedTracks = 0;
+    const sinkIdsApplied: string[] = [];
+    const addedIceBeforeRemote: number[] = [];
+    const addedIceAfterRemote: string[] = [];
+
+    let latestTrack: {
+      kind: string;
+      readyState: string;
+      enabled: boolean;
+      stop: () => void;
+      clone: () => unknown;
+    } | null = null;
+
+    class FakeMediaStream {
+      private tracks: Array<{ kind: string; readyState: string; enabled: boolean; stop: () => void }>;
+      constructor(tracks: Array<{ kind: string; readyState: string; enabled: boolean; stop: () => void }> = []) {
+        this.tracks = tracks;
+      }
+      getAudioTracks() {
+        return this.tracks;
+      }
+      getTracks() {
+        return this.tracks;
+      }
+    }
+    (window as unknown as Record<string, unknown>).MediaStream = FakeMediaStream;
+
+    function createFakeStream() {
+      const track = {
+        kind: "audio",
+        readyState: "live",
+        enabled: false,
+        stop() {
+          stoppedTracks++;
+          this.readyState = "ended";
+        },
+        clone() {
+          clonedTracks++;
+          return {
+            kind: "audio",
+            readyState: "live",
+            enabled: true,
+            stop() {
+              stoppedTracks++;
+              this.readyState = "ended";
+            },
+          };
+        },
+      };
+      latestTrack = track;
+      return new FakeMediaStream([track]);
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          micCalls++;
+          return createFakeStream();
+        },
+        enumerateDevices: async () => [
+          { deviceId: "default", kind: "audiooutput", label: "System Default", groupId: "g1" },
+          { deviceId: "desk-speakers", kind: "audiooutput", label: "Desk Speakers", groupId: "g2" },
+          { deviceId: "usb-headset", kind: "audiooutput", label: "USB Headset", groupId: "g3" },
+        ],
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+    });
+
+    // Mock AudioContext with live non-zero waveform and setSinkId tracking.
+    class FakeAudioContext {
+      state = "running";
+      currentTime = 0;
+      destination = {};
+      async resume() {
+        this.state = "running";
+      }
+      async close() {
+        this.state = "closed";
+      }
+      async setSinkId(id: string) {
+        sinkIdsApplied.push(id);
+      }
+      createMediaStreamSource() {
+        return { connect() {}, disconnect() {} };
+      }
+      createGain() {
+        return {
+          gain: {
+            value: 1,
+            setValueAtTime() {},
+            linearRampToValueAtTime() {},
+            exponentialRampToValueAtTime() {},
+          },
+          connect() {},
+          disconnect() {},
+        };
+      }
+      createAnalyser() {
+        return {
+          fftSize: 256,
+          getByteTimeDomainData(arr: Uint8Array) {
+            for (let i = 0; i < arr.length; i++) {
+              arr[i] = Math.round(128 + Math.sin(i * 0.5) * 42);
+            }
+          },
+        };
+      }
+      createOscillator() {
+        return {
+          type: "sine",
+          frequency: { setValueAtTime() {} },
+          connect() {},
+          start() {},
+          stop() {},
+        };
+      }
+    }
+    (window as unknown as Record<string, unknown>).AudioContext = FakeAudioContext;
+
+    // Mock RTCPeerConnection to verify early ICE buffering and track attachment.
+    class FakeRTCPeerConnection {
+      remoteDescription: RTCSessionDescriptionInit | null = null;
+      localDescription: RTCSessionDescriptionInit | null = null;
+      connectionState = "new";
+      onicecandidate: ((e: { candidate: RTCIceCandidateInit | null }) => void) | null = null;
+      ontrack: ((e: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null;
+      onconnectionstatechange: (() => void) | null = null;
+      addTrack() {}
+      async createOffer() {
+        return { type: "offer" as const, sdp: "v=0\r\no=offer\r\n" };
+      }
+      async createAnswer() {
+        return { type: "answer" as const, sdp: "v=0\r\no=answer\r\n" };
+      }
+      async setLocalDescription(desc: RTCSessionDescriptionInit) {
+        this.localDescription = desc;
+      }
+      async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+        this.remoteDescription = desc;
+      }
+      async addIceCandidate(cand: RTCIceCandidateInit) {
+        if (!this.remoteDescription) {
+          addedIceBeforeRemote.push(1);
+          throw new Error("InvalidStateError: remoteDescription is null");
+        }
+        addedIceAfterRemote.push(cand.candidate ?? "");
+      }
+      close() {
+        this.connectionState = "closed";
+      }
+    }
+    (window as unknown as Record<string, unknown>).RTCPeerConnection = FakeRTCPeerConnection;
+
+    (window as unknown as Record<string, unknown>).__voiceTestDebug = () => ({
+      micCalls,
+      stoppedTracks,
+      clonedTracks,
+      mainTrackEnabled: Boolean(latestTrack?.enabled),
+      sinkIdsApplied: [...sinkIdsApplied],
+      addedIceBeforeRemoteCount: addedIceBeforeRemote.length,
+      addedIceAfterRemote: [...addedIceAfterRemote],
+    });
+  });
+
+  let roomSocket: { send: (data: string) => void } | null = null;
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    roomSocket = socket;
+    socket.onMessage((raw) => {
+      try {
+        const msg = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (msg.type === "join") {
+          socket.send(JSON.stringify({
+            type: "welcome",
+            selfId: "z-self",
+            players: {
+              "z-self": {
+                id: "z-self", name: "Maple", color: "#387779", hatColor: "#97435a",
+                position: [0, 0, 0], rotationY: 0, heldItem: null, role: null, joinedAt: 1,
+              },
+              "a-peer": {
+                id: "a-peer", name: "Jun", color: "#b13d35", hatColor: "#ddaa58",
+                position: [1.5, 0, 0], rotationY: 0, heldItem: null, role: null, joinedAt: 2,
+                voiceEnabled: true, voiceSpeaking: false,
+              },
+            },
+            recentChat: [],
+            roomState: {},
+          }));
+        }
+        // When z-self opts into voice, simulate a-peer sending an ICE candidate BEFORE its offer.
+        if (msg.type === "voice_state" && msg.enabled === true && roomSocket) {
+          roomSocket.send(JSON.stringify({
+            type: "voice_signal",
+            from: "a-peer",
+            signal: {
+              type: "ice",
+              candidate: { candidate: "candidate:early-srflx 1 udp 1694498815 198.51.100.2 54321 typ srflx", sdpMid: "0", sdpMLineIndex: 0 },
+            },
+          }));
+          roomSocket.send(JSON.stringify({
+            type: "voice_signal",
+            from: "a-peer",
+            signal: { type: "offer", sdp: "v=0\r\no=a-peer\r\n" },
+          }));
+        }
+      } catch {
+        // ignore non-json frames
+      }
+    });
+  });
+
+  await page.goto("/?room=tavern&name=Maple", { waitUntil: "domcontentloaded" });
+  const trigger = page.getByTestId("voice-trigger");
+  await expect(trigger).toBeVisible({ timeout: 35_000 });
+
+  // 1. Pre-join audio check: mic test meter responds to audio and speaker selector + test tone work.
+  await trigger.click();
+  await page.getByRole("button", { name: "Test mic" }).click();
+  const meter = page.getByRole("meter", { name: "Microphone input level" });
+  await expect(meter).toBeVisible();
+  await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(10);
+  await expect(page.getByText("Mic is picking up audio")).toBeVisible();
+  await page.getByRole("button", { name: "Stop test" }).click();
+  await expect(meter).toBeHidden();
+
+  const speakerSelect = page.getByLabel("Output speaker");
+  await expect(speakerSelect).toBeVisible();
+  await speakerSelect.selectOption("desk-speakers");
+  const storedSink = await page.evaluate((key) => localStorage.getItem(key), VOICE_OUTPUT_DEVICE_STORAGE_KEY);
+  expect(storedSink).toBe("desk-speakers");
+
+  await page.getByRole("button", { name: "Test speaker" }).click();
+  await expect.poll(async () => {
+    const dbg = await page.evaluate(() => (window as unknown as { __voiceTestDebug: () => { sinkIdsApplied: string[] } }).__voiceTestDebug());
+    return dbg.sinkIdsApplied.includes("desk-speakers");
+  }).toBe(true);
+
+  // 2. Join voice in Push-to-Talk mode: early ICE candidate is buffered & applied after offer!
+  await page.getByRole("button", { name: "Join Voice" }).click();
+  await expect(page.getByRole("button", { name: "Leave voice" })).toBeVisible();
+
+  await expect.poll(async () => {
+    const dbg = await page.evaluate(() => (window as unknown as { __voiceTestDebug: () => { addedIceBeforeRemoteCount: number; addedIceAfterRemote: string[]; mainTrackEnabled: boolean } }).__voiceTestDebug());
+    return dbg.addedIceBeforeRemoteCount === 0 && dbg.addedIceAfterRemote.some((c) => c.includes("early-srflx"));
+  }).toBe(true);
+
+  // Track starts muted in PTT mode, and testing mic while joined clones the track without broadcasting.
+  let dbg = await page.evaluate(() => (window as unknown as { __voiceTestDebug: () => { mainTrackEnabled: boolean; clonedTracks: number } }).__voiceTestDebug());
+  expect(dbg.mainTrackEnabled).toBe(false);
+
+  await page.getByRole("button", { name: "Test mic" }).click();
+  await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(10);
+  dbg = await page.evaluate(() => (window as unknown as { __voiceTestDebug: () => { mainTrackEnabled: boolean; clonedTracks: number } }).__voiceTestDebug());
+  expect(dbg.clonedTracks).toBeGreaterThanOrEqual(1);
+  expect(dbg.mainTrackEnabled).toBe(false);
+  await page.getByRole("button", { name: "Stop test" }).click();
+
+  // 3. Holding V in PTT mode enables the local audio track; releasing V disables it again.
+  await page.keyboard.press("Escape");
+  await page.keyboard.down("KeyV");
+  await expect.poll(async () => {
+    const cur = await page.evaluate(() => (window as unknown as { __voiceTestDebug: () => { mainTrackEnabled: boolean } }).__voiceTestDebug());
+    return cur.mainTrackEnabled;
+  }).toBe(true);
+  await page.keyboard.up("KeyV");
+  await expect.poll(async () => {
+    const cur = await page.evaluate(() => (window as unknown as { __voiceTestDebug: () => { mainTrackEnabled: boolean } }).__voiceTestDebug());
+    return cur.mainTrackEnabled;
+  }).toBe(false);
 });

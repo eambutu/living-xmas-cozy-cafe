@@ -10,6 +10,8 @@ import { CourtPose } from "./avatars/courtPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
+import { StinkyWisps } from "./avatars/StinkyWisps";
+import { usePresence } from "./features/presence/PresenceProvider";
 import { SnowballToss } from "./avatars/SnowballToss";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { useMovement } from "./features/movement/MovementProvider";
@@ -69,6 +71,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
+  const { hideWisps } = usePresence();
   const hovered = useRef(false);
   const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
@@ -297,6 +300,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           }}
         >
           {burst && <EmoteBurst key={burst} id={burst} motion={motion.emote} />}
+          {!hideWisps && player.wispsAt !== undefined && <StinkyWisps startAt={player.wispsAt} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}

@@ -1,12 +1,14 @@
 import type { RoomFeatureHandler } from "../dispatch";
 import { sanitizeVoiceSignal } from "../protocol";
 
-const MAX_VOICE_SIGNALS_PER_SECOND = 60;
+const MAX_VOICE_SIGNALS_PER_SECOND = 120;
+const MAX_VOICE_SIGNALS_PER_PEER_PER_SECOND = 40;
 
 export function createVoiceHandler(): RoomFeatureHandler {
   const signalWindow = new Map<string, { count: number; resetAt: number }>();
+  const peerSignalWindow = new Map<string, { count: number; resetAt: number }>();
 
-  function takeSignalQuota(connId: string): boolean {
+  function takeSignalQuota(connId: string, targetId: string): boolean {
     const now = Date.now();
     let entry = signalWindow.get(connId);
     if (!entry || now > entry.resetAt) {
@@ -14,7 +16,17 @@ export function createVoiceHandler(): RoomFeatureHandler {
       signalWindow.set(connId, entry);
     }
     if (entry.count >= MAX_VOICE_SIGNALS_PER_SECOND) return false;
+
+    const pairKey = `${connId}->${targetId}`;
+    let pairEntry = peerSignalWindow.get(pairKey);
+    if (!pairEntry || now > pairEntry.resetAt) {
+      pairEntry = { count: 0, resetAt: now + 1000 };
+      peerSignalWindow.set(pairKey, pairEntry);
+    }
+    if (pairEntry.count >= MAX_VOICE_SIGNALS_PER_PEER_PER_SECOND) return false;
+
     entry.count += 1;
+    pairEntry.count += 1;
     return true;
   }
 
@@ -23,6 +35,11 @@ export function createVoiceHandler(): RoomFeatureHandler {
     types: ["voice_state", "voice_signal"],
     onClose(_ctx, connId) {
       signalWindow.delete(connId);
+      for (const key of Array.from(peerSignalWindow.keys())) {
+        if (key.startsWith(`${connId}->`) || key.endsWith(`->${connId}`)) {
+          peerSignalWindow.delete(key);
+        }
+      }
     },
     handle(ctx, sender, msg) {
       if (msg.type === "voice_state") {
@@ -33,8 +50,15 @@ export function createVoiceHandler(): RoomFeatureHandler {
         if (Boolean(existing.voiceEnabled) === enabled && Boolean(existing.voiceSpeaking) === speaking) {
           return;
         }
-        // Always honor opt-outs immediately; rate-limit opt-in/speaking updates.
-        if (enabled && !ctx.takeCooldown(`voice:${sender.id}:voice_state`, 150)) return;
+        const enabledChanged = Boolean(existing.voiceEnabled) !== enabled;
+        // Always honor opt-outs immediately; rate-limit opt-in transitions and speaking updates separately
+        // so a recent speaking flicker never blocks joining, while rapid opt-in toggling cannot flood rooms.
+        if (enabled) {
+          const cooldownKey = enabledChanged
+            ? `voice:${sender.id}:voice_enabled`
+            : `voice:${sender.id}:voice_speaking`;
+          if (!ctx.takeCooldown(cooldownKey, 150)) return;
+        }
         existing.voiceEnabled = enabled;
         existing.voiceSpeaking = speaking;
         ctx.checkpoint(sender.id);
@@ -55,9 +79,15 @@ export function createVoiceHandler(): RoomFeatureHandler {
         if (!targetPlayer || !targetPlayer.voiceEnabled) return;
         const signal = sanitizeVoiceSignal(msg.signal);
         if (!signal) return;
-        const cooldownMs = signal.type === "ice" ? 20 : 100;
-        if (!ctx.takeCooldown(`voice:${sender.id}:voice_signal:${msg.to}:${signal.type}`, cooldownMs)) return;
-        if (!takeSignalQuota(sender.id)) return;
+        // ICE candidates arrive in bursts during WebRTC negotiation; rely on the per-second
+        // quota for ICE rather than a per-candidate cooldown that drops STUN candidates.
+        if (
+          signal.type !== "ice" &&
+          !ctx.takeCooldown(`voice:${sender.id}:voice_signal:${msg.to}:${signal.type}`, 100)
+        ) {
+          return;
+        }
+        if (!takeSignalQuota(sender.id, msg.to)) return;
         ctx.sendTo(msg.to, { type: "voice_signal", from: sender.id, signal });
       }
     },

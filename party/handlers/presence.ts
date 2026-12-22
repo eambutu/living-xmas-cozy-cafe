@@ -8,7 +8,7 @@ import {
   guestName,
   headLook,
 } from "../protocol/common";
-import type { NametagStatus, PlayerState } from "../protocol/presence";
+import { FRESHEN_COOLDOWN_MS, wispStartAt, type NametagStatus, type PlayerState } from "../protocol/presence";
 import type { Order } from "../protocol/servings";
 import {
   COUNTER_CLOSED_CODE,
@@ -102,11 +102,12 @@ export function createPresenceHandler(deps: {
 
   return {
     name: "presence",
-    types: ["ping", "join", "away", "nametag_status", "look", "update_profile"],
+    types: ["ping", "join", "away", "nametag_status", "look", "update_profile", "freshen_up"],
     onClose(ctx, connId) {
       clearPendingPresence(connId);
       ctx.clearCooldown("away:" + connId);
       ctx.clearCooldown("join:" + connId);
+      ctx.clearCooldown("freshen:" + connId);
     },
     async handle(ctx, sender, msg) {
       switch (msg.type) {
@@ -147,6 +148,7 @@ export function createPresenceHandler(deps: {
             role: servings.isBarista(sender.id) ? "bartender" : null,
             order: previous?.order,
             joinedAt: now,
+            wispsAt: previous?.wispsAt ?? wispStartAt(msg.wispAgeMs, ctx.roomName, now),
             snowballsOff: msg.snowballsOff === true || undefined,
             // Only a fresh connection can seed presence from its join snapshot.
             away: previous?.away ?? (msg.away === true),
@@ -158,6 +160,15 @@ export function createPresenceHandler(deps: {
           ctx.players.set(sender.id, player);
           ctx.announceProfile(sender);
           ctx.broadcast({ type: "player_joined", player });
+          return;
+        }
+
+        case "freshen_up": {
+          const player = ctx.players.get(sender.id);
+          const now = Date.now();
+          if (!player || !ctx.takeCooldown("freshen:" + sender.id, FRESHEN_COOLDOWN_MS, now)) return;
+          player.wispsAt = wispStartAt(0, ctx.roomName, now);
+          ctx.relayPlayer(sender.id, true);
           return;
         }
 

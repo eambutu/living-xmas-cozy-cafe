@@ -237,7 +237,7 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
       <>
         <dt>Joystick</dt><dd>Drag to walk</dd>
         <dt>Drag</dt><dd>Look around with one finger</dd>
-        <dt>Pinch</dt><dd>Zoom in and out when seated</dd>
+        <dt>Pinch</dt><dd>Zoom in and out</dd>
         <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
         <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
       </>
@@ -247,7 +247,7 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
     <>
       <dt>WASD / arrows</dt><dd>Walk</dd>
       <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
-      <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
+      <dt>Zoom</dt><dd>Scroll, pinch or press + / −</dd>
       <dt>Double-click</dt><dd>Walk to open floor, or reset the view on other scenery</dd>
       <dt>E / Q</dt><dd>Use primary / hovered target</dd>
       <dt>B</dt><dd>Open nearby object</dd>
