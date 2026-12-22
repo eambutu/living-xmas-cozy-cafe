@@ -95,6 +95,7 @@ export function createNamespaceHandler(): NamespaceHandler {
   const beachJumps = new Map<string, number>();
   const beachSpikeWindups = new Map<string, number>();
   const beachLastSpikeAt = new Map<string, number>();
+  const beachServeTosses = new Map<string, { at: number; deadline: number; high: boolean }>();
   let beachBallUpdatedAt = 0;
 
   function registerNamespaceEventHook(hook: NamespaceEventHook) {
@@ -255,6 +256,15 @@ export function createNamespaceHandler(): NamespaceHandler {
         const [bx, , bz] = match.ball.origin;
         if (Math.hypot(player.position[0] - bx, player.position[2] - bz) > BUMP_REACH) return "drop";
         if (Math.abs(x - bx) > 0.1 || Math.abs(z - bz) > 0.1) return "drop";
+        const now = Date.now();
+        const prev = beachServeTosses.get(sender.id);
+        if (prev && prev.deadline === match.deadline && now - prev.at < 1100) {
+          // Allow only a single upgrade from standing toss to high toss during the same serve window.
+          if (!high || prev.high) return "drop";
+          beachServeTosses.set(sender.id, { at: prev.at, deadline: match.deadline, high: true });
+        } else {
+          beachServeTosses.set(sender.id, { at: now, deadline: match.deadline, high });
+        }
       }
       if (msg.event === "spikeWindup") {
         if (match?.ball && (match.winner || !match.ball.rally)) return "drop";
@@ -280,6 +290,7 @@ export function createNamespaceHandler(): NamespaceHandler {
       beachJumps.delete(connId);
       beachSpikeWindups.delete(connId);
       beachLastSpikeAt.delete(connId);
+      beachServeTosses.delete(connId);
     },
   });
 
