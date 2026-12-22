@@ -790,10 +790,13 @@ for (const mobile of [false, true]) {
       await expect(view).toHaveValue("Group by stage");
       await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "@Cedar", "@Ivy", "@Maple", "Ivy (contact)", "Pine (visitor)"]);
       for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const recentLink = sheet.getByRole("link", { name: /Recently updated PR #201/ });
+      await expect(recentLink).toBeVisible();
       await person.selectOption("github:cedar");
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Garden lanterns");
       await person.selectOption("github:maple");
+      await expect(recentLink).toHaveCount(0);
       await expect(rows).toHaveCount(2);
       await expect(rows.first()).toContainText("Winter lanterns");
       await view.selectOption("Sort by recent activity");
@@ -817,6 +820,8 @@ for (const mobile of [false, true]) {
       await expect(rows.first()).toContainText("Winter lanterns");
       await expect(sheet.getByRole("button", { name: "Rooms", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
+      await person.selectOption("all");
+      await expect(recentLink).toBeVisible();
     });
   });
 }

@@ -25,6 +25,8 @@
   gap: 16px;
 }
 
+.factory-tools > .menu-action { grid-column: -2; }
+
 .factory-filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);

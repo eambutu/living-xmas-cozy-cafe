@@ -317,7 +317,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const searchRef = useRef<HTMLInputElement>(null);
-  const latest = feed.pulls[0];
+  const latest = contributor === "all" ? feed.pulls[0] : undefined;
   const shown: readonly Stage[] = focus ? [focus] : stages;
   const availableAreas = areas.filter(name => area === name ||
     stages.some(stage => lanes[stage].some(item => matchesArea(item, name))));
