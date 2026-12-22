@@ -126,10 +126,12 @@ export function parseComment(row: unknown) {
   const plain = body.replace(/[*_`~]/g, "");
   if (!author || !plain.trim() || unsafePublicText(author)) return [];
   for (const text of [body, plain]) {
-    if (unsafePublicText(text) || promotionalDecisionText(text) || /\bat\W+checkout\b/.test(fold(text))) return [];
+    if (unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text))) return [];
   }
   return [{ id: row.id, author, body }];
 }
+
+const couponOffer = /\b(?:use|enter|apply|redeem|claim)\W+(?:(?:our|my|your|the|this|a)\W+)?(?:coupon|voucher|discount|promo)\b|\bcode\W+[\w-]+\W+at\W+checkout\b|\b(?:dollars?|usd|euros?|pounds?)\W+off\b/;
 
 // Extra screening for public decisions, not an intake rule for guest ideas.
 function promotionalDecisionText(text: string) {
