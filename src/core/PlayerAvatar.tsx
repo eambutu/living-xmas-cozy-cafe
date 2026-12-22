@@ -93,7 +93,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">{status}</span>
   );
   // Keep the current seat, serving and selected activity intact under this temporary pose.
-  const prop = lighterSpark === undefined ? cue?.prop : undefined;
+  const prop = cue?.prop;
   const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
   const slide = seat ? slides[seat.id] : undefined;
   const spot = seat && activeRoom.servingSpots?.[seat.id];
@@ -299,7 +299,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}
-            lighter={Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
+            lighter={!prop && Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}
