@@ -5,7 +5,7 @@ import { BackSide } from "three";
 import {
   areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed,
-  useFactoryNotifications, useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
+  useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
   factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
@@ -13,6 +13,7 @@ import {
 } from "./factory";
 import { DeclineReasonLine } from "./DeclineReason";
 import { wallActivity, type ActivityStage } from "./activity";
+import { PostedComments, ShowThread } from "./Discussion";
 import { clipTitle } from "./SideMonitor";
 import { TaskRow, TaskSection } from "./TaskList";
 import "./board.css";
@@ -52,15 +53,32 @@ type CommentForm = typeof emptyForm;
 const Forms = createContext<{
   forms: Record<string, CommentForm>;
   update: (key: string, patch: Partial<CommentForm>) => void;
+  addComment: (number: number, comment: FeedComment) => void;
 } | null>(null);
 
 // Rows remount when switching between stage sections and chronological order.
 function CommentForms({ children }: { children: React.ReactNode }) {
   const [forms, setForms] = useState<Record<string, CommentForm>>({});
+  const [posted, setPosted] = useState<Record<number, FeedComment[]>>({});
+  const acknowledge = useCallback((number: number, comments: FeedComment[]) => {
+    const ids = new Set(comments.map(comment => comment.id));
+    setPosted(current => {
+      const previews = current[number] ?? [];
+      const remaining = previews.filter(comment => !ids.has(comment.id));
+      return remaining.length === previews.length ? current : { ...current, [number]: remaining };
+    });
+  }, []);
+  function addComment(number: number, comment: FeedComment) {
+    setPosted(current => ({ ...current, [number]: [comment, ...(current[number] ?? [])] }));
+  }
   function update(key: string, patch: Partial<CommentForm>) {
     setForms(current => ({ ...current, [key]: { ...(current[key] ?? emptyForm), ...patch } }));
   }
-  return <Forms.Provider value={{ forms, update }}>{children}</Forms.Provider>;
+  return (
+    <Forms.Provider value={{ forms, update, addComment }}>
+      <PostedComments.Provider value={{ posted, acknowledge }}>{children}</PostedComments.Provider>
+    </Forms.Provider>
+  );
 }
 
 function CommentComposer({
@@ -80,9 +98,16 @@ function CommentComposer({
   signingOut?: boolean;
   onSignIn: () => void;
 }) {
-  const { forms, update } = useContext(Forms)!;
+  const { forms, update, addComment } = useContext(Forms)!;
+  const showThread = useContext(ShowThread);
   const key = row + ":" + number;
   const { open, body, sending, error, postedUrl } = forms[key] ?? emptyForm;
+  // The submitting row may have unmounted while the guest switched tabs.
+  const wasSending = useRef(sending);
+  useEffect(() => {
+    if (wasSending.current && !sending && !open && postedUrl) showThread(number);
+    wasSending.current = sending;
+  }, [sending, open, postedUrl, showThread, number]);
   const trimmed = body.trim();
   const valid = trimmed.length >= 2 && body.length <= MAX_GITHUB_COMMENT_LENGTH;
   if (!open && !signedIn && !showSignIn) return null;
@@ -94,6 +119,7 @@ function CommentComposer({
     try {
       const result = await postGitHubComment(number, trimmed);
       update(key, { ...emptyForm, postedUrl: result.url });
+      if (result.preview) addComment(number, { id: result.id, author: result.author, body: result.preview });
     } catch (reason) {
       update(key, { sending: false, error: reason instanceof Error ? reason.message : "Unable to post comment right now." });
     }
@@ -197,7 +223,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
     </>
   );
   return (
-    <TaskRow item={item} stage={activity?.stage} sample={sample} linkedPulls={prs} metadata={metadata}>
+    <TaskRow item={item} stage={activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs} metadata={metadata}>
       <div className="factory-details menu-note">
         {pulls.filter(pr => !pr.merged).map(pr => (
           <a key={pr.number} className="underline" href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">
@@ -238,9 +264,9 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
               <footer>— @{item.triageNote.author}</footer>
             </blockquote>
           ) : <p>No closing note available here.</p>}
-          <a href={item.triageNote?.url ?? item.url} target="_blank" rel="noopener noreferrer">
-            View issue #{item.number} on GitHub ↗
-          </a>
+          {item.triageNote && item.triageNote.url !== item.url && (
+            <a href={item.triageNote.url} target="_blank" rel="noopener noreferrer">View closing note ↗</a>
+          )}
         </div>
       )}
       {!!commentTargets.length && (

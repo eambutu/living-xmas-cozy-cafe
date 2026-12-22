@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWorldContext } from "@/core/WorldContext";
 import { useMovement } from "@/core/features/movement/MovementProvider";
-import { BEACH_HOP_MS, beachHopHeight, onBeachCourt, onBeachSand } from "./beachCourt";
+import { BEACH_HOP_MS, beachHopHeight, inBeachServiceZone, onBeachCourt, onBeachSand } from "./beachCourt";
 import type { CourtSound } from "@/core/features/notifications/soundEffects";
 import type {
   InteractableDefinition,
@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BOARDWALK_STEP, beachMoveStart } from "./beachCourt";
+export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BEACH_SERVICE_DEPTH, BOARDWALK_STEP, beachMoveStart, inBeachServiceZone } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
@@ -37,7 +37,8 @@ export {
   RINK, GOAL_HALF_WIDTH, PUCK_RADIUS, hockeyAim, hockeyCooling, hockeyTeam, onHockeyIce, puckAt, type Hockey, type HockeyTeam,
 } from "../../party/hockey";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
-export { useWorldFeed, usePrompters, confirmIntake } from "./useWorldFeed";
+export { useWorldFeed, usePrompters, confirmIntake, readFeedComments } from "./useWorldFeed";
+export type { FeedComment } from "./worldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
@@ -76,11 +77,11 @@ export function useCafeCatClock() {
 export { plushieName, plushieTurn } from "../../party/volleyball";
 export {
   NET_X, NET_TOP, NET_BOTTOM, NET_HALF_Z, NET_POLE_Z, BALL_RADIUS, GRAVITY,
-  BUMP_REACH, BUMP_HIT_REACH, BUMP_MAX_HEIGHT, BUMP_SWEET_MIN_HEIGHT, BUMP_SWEET_MAX_HEIGHT,
+  BUMP_REACH, BUMP_HIT_REACH, SERVICE_ZONE_DEPTH, BUMP_MAX_HEIGHT, BUMP_SWEET_MIN_HEIGHT, BUMP_SWEET_MAX_HEIGHT,
   BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, MAX_SIDE_TOUCHES,
   SPIKE_NET_DIST, SPIKE_REACH, SPIKE_MIN_HEIGHT, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_MAX_HEIGHT, SPIKE_WINDUP_MS,
   SERVE_TOSS_MS, SERVE_TOSS_HOLD_MS, JUMP_SERVE_TOSS_MAX_MS, JUMP_SERVE_SWING_MS, SERVE_TOSS_PEAK, JUMP_SERVE_TOSS_PEAK,
-  courtSide, isLineCall, serverId, nextServerId, flightDurationFor, bumpFlight, blockFlight, serveFlight, serveTossHeight,
+  courtSide, serviceSide, playSide, serveSpot, isLineCall, serverId, nextServerId, flightDurationFor, bumpFlight, blockFlight, serveFlight, serveTossHeight,
   returnAnchor, netImpact, isNetTapeGraze, contact as volleyContact, canSpikeBall,
   canBumpBall, bumpPassQuality, applyBumpTiming,
   type BeachMatch, type BumpQuality, type MatchCall, type MatchCallKind, type NetImpact, type PointReason, type VolleyResult,
@@ -159,21 +160,29 @@ export function useCourtTips() {
 }
 
 /** Court actions use the same clock as the avatar pose, never the device wall clock. */
-export function useBeachCourt() {
+export function useBeachCourt(allowServiceZone = false) {
   const { firstPerson } = useMovement();
   const { roomSlug, localPlayer, selfPlayer, activeInteractableSlug, activePortalPrompt,
-    selectedGuestId, serverNow, emitNamespaceEvent } = useWorldContext();
+    selectedGuestId, serverNow, emitNamespaceEvent, moveLocalPlayer, autoWalk } = useWorldContext();
   const jumpedAt = useRef(-Infinity);
   const showControls = roomSlug === "beach" && !!selfPlayer.name && !activeInteractableSlug &&
     !activePortalPrompt && !selectedGuestId && onBeachSand(selfPlayer);
-  const enabled = showControls && onBeachCourt(selfPlayer);
-  const position = () => enabled && onBeachCourt(localPlayer.current) ? localPlayer.current.position : null;
+  const inPlayableZone = (p: Pick<typeof selfPlayer, "position" | "seatId">) =>
+    onBeachCourt(p) || (allowServiceZone && inBeachServiceZone(p));
+  const enabled = showControls && inPlayableZone(selfPlayer);
+  const position = () => enabled && inPlayableZone(localPlayer.current) ? localPlayer.current.position : null;
+  const placeAtServe = useCallback((spot: [number, number, number], rotationY: number) => {
+    if (roomSlug !== "beach") return;
+    autoWalk.current = null;
+    moveLocalPlayer(spot, rotationY, null);
+  }, [autoWalk, moveLocalPlayer, roomSlug]);
   return {
     showControls,
     enabled,
     firstPerson,
     position,
     serverNow,
+    placeAtServe,
     jump() {
       const now = serverNow();
       if (!position() || now - jumpedAt.current < BEACH_HOP_MS + 150) return false;

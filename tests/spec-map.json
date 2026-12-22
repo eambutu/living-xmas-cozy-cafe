@@ -178,6 +178,7 @@
       "specs": [
         "presence.spec.ts",
         "welcome.spec.ts",
+        "last-room.spec.ts",
         "avatars.spec.ts",
         "first-person-sip.spec.ts",
         "outfits.spec.ts",
@@ -258,10 +259,12 @@
     },
     "live-update": {
       "paths": [
-        "src/core/features/live-update/**"
+        "src/core/features/live-update/**",
+        "src/sdk/exports/deployments.ts"
       ],
       "specs": [
-        "live-update.spec.ts"
+        "live-update.spec.ts",
+        "factory-floor.spec.ts"
       ]
     },
     "voice": {

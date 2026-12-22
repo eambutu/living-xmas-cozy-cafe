@@ -1,4 +1,5 @@
 import type { RoomConnection, RoomContext, RoomFeatureHandler } from "../dispatch";
+import type { MovementHandler } from "./movement";
 import type { ServerMessage } from "../protocol";
 import { isConsoleCommand } from "../protocol/common";
 import { skateTrickIds, TRICK_MS } from "../protocol/emotes";
@@ -30,9 +31,12 @@ import {
   finishPlay,
   isVolleyBall,
   leaveCourt,
+  playSide,
   plushieName,
   plushieShot,
+  serveSpot,
   serverId,
+  serviceSide,
   validateServerSpike,
   type BeachMatch,
   type VolleyResult,
@@ -94,7 +98,7 @@ export type NamespacePlugin = (registrar: NamespaceHookRegistrar) => void;
 
 export interface NamespaceHandler extends RoomFeatureHandler, NamespaceHookRegistrar {}
 
-export function createNamespaceHandler(): NamespaceHandler {
+export function createNamespaceHandler(deps?: { movement?: Pick<MovementHandler, "initStride"> }): NamespaceHandler {
   const eventHooks = new Map<string, NamespaceEventHook[]>();
   const stateHooks = new Map<string, NamespaceStateHook[]>();
   let match: BeachMatch | null = null;
@@ -136,6 +140,26 @@ export function createNamespaceHandler(): NamespaceHandler {
       senderId,
     });
     if (!next) return;
+    if (
+      next.ball && !next.winner && !next.ball.rally &&
+      (!previous?.ball || previous.ball.rally || next.deadline !== previous.deadline)
+    ) {
+      const srvId = serverId(next);
+      if (!plushieName(srvId)) {
+        const srvPlayer = ctx.players.get(srvId);
+        if (srvPlayer && !srvPlayer.seatId) {
+          const spot = serveSpot(next.serving, next.rotation[next.serving], next.size);
+          srvPlayer.position = spot;
+          srvPlayer.rotationY = next.serving === "west" ? Math.PI / 2 : -Math.PI / 2;
+          srvPlayer.walking = false;
+          srvPlayer.sprinting = false;
+          srvPlayer.coasting = false;
+          deps?.movement?.initStride(srvId);
+          ctx.checkpoint(srvId);
+          ctx.flushPlayer(srvId, true);
+        }
+      }
+    }
     if (next.winner && !previous?.winner) {
       const human = (id: string) => !plushieName(id);
       const winners = next.teams[next.winner].filter(human);
@@ -301,12 +325,17 @@ export function createNamespaceHandler(): NamespaceHandler {
       if (ctx.roomName !== "beach") return "continue";
       if (msg.event === "jump") {
         const player = ctx.players.get(sender.id);
-        if (!player || player.seatId || !courtSide(player.position)) return "drop";
+        const onCourtSide = player ? !!courtSide(player.position) : false;
+        const svc = player ? serviceSide(player.position) : null;
+        const inServiceZone = !!svc && !!match?.ball && !match.winner && match.teams[svc].includes(sender.id);
+        if (!player || player.seatId || (!onCourtSide && !inServiceZone)) return "drop";
         const now = Date.now();
         const prev = beachJumps.get(sender.id) ?? -Infinity;
         if (now - prev >= 750) {
           beachJumps.set(sender.id, now);
           beachSpikeWindups.delete(sender.id);
+        } else if (!onCourtSide) {
+          return "drop";
         }
       }
       if (msg.event === "serveToss") {
@@ -320,7 +349,7 @@ export function createNamespaceHandler(): NamespaceHandler {
           typeof high !== "boolean"
         ) return "drop";
         const player = ctx.players.get(sender.id);
-        if (!player || player.seatId || courtSide(player.position) !== match.ball.lastSide) return "drop";
+        if (!player || player.seatId || playSide(player.position) !== match.ball.lastSide) return "drop";
         const [bx, , bz] = match.ball.origin;
         if (Math.hypot(player.position[0] - bx, player.position[2] - bz) > BUMP_REACH) return "drop";
         if (Math.abs(x - bx) > 0.1 || Math.abs(z - bz) > 0.1) return "drop";

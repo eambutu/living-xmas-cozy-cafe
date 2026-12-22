@@ -23,6 +23,7 @@ export interface GitHubCommentReceipt {
   id: number;
   url: string;
   author: string;
+  preview: string | null;
 }
 
 let snapshot: GitHubAuthSnapshot = {
@@ -182,6 +183,7 @@ export async function postGitHubComment(
       id: typeof data.id === "number" ? data.id : 0,
       url: data.url,
       author: data.author,
+      preview: typeof data.preview === "string" ? data.preview : null,
     };
   };
   return trackGitHubAuthRequest(run());

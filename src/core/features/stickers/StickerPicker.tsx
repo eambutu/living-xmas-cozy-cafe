@@ -48,7 +48,11 @@ export function StickerPicker({ direct, onSend }: {
         title="Stickers"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen(!open)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          setOpen(!open);
+          trigger.current?.focus();
+        }}
         className="grid size-10 cursor-pointer place-items-center rounded-full text-[#805234] hover:bg-[#f4e4ca] aria-expanded:bg-[#325545] aria-expanded:text-[#fff6e4]"
       >
         <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">

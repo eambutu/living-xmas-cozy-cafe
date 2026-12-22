@@ -45,6 +45,18 @@ export interface AttentionQuestion {
   url?: string;
 }
 
+export interface FeedComment {
+  id: number;
+  author: string;
+  body: string;
+}
+
+export interface CommentPage {
+  comments: FeedComment[];
+  more: boolean;
+  hidden: boolean;
+}
+
 export interface RoadmapItem extends Change {
   requester?: string;
   attentionQuestion?: AttentionQuestion;

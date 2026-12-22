@@ -1,5 +1,5 @@
 import type { Model } from "@sdk";
-import { bays, padSize, type Stop, type Ticket } from "./mail";
+import { bays, stops, type Stop, type Ticket } from "./mail";
 
 const brass = "#e9ab52";
 const oak = "#b76c39";
@@ -11,47 +11,51 @@ const steel = "#34465a";
 
 // Keep the aisle markings, wall and string lights in the room's shared batches.
 export function workshop(m: Model) {
-  const span = 15.12;
-  m.add("box", walnut, [0, 3.2, -1.93], [span, 6.4, 0.3]);
-  for (let i = 0; i < 42; i++) {
-    m.add("box", i % 3 ? "#53312b" : "#603831", [-7.38 + i * 0.36, 3, -1.75], [0.348, 6, 0.12]);
+  const span = 31.5;
+  const left = -13.2;
+  m.add("box", walnut, [left + span / 2, 3.2, -2.2], [span, 6.4, 0.3]);
+  for (let i = 0; i < 90; i++) {
+    m.add("box", i % 3 ? "#53312b" : "#603831", [left + 0.17 + i * 0.35, 3, -2], [0.34, 6, 0.12]);
   }
-  for (const y of [0.2, 3.98, 5.74]) {
-    m.add("box", oak, [0, y, -1.66], [span, 0.18, 0.25]);
-    m.add("glow", brass, [0, y - 0.08, -1.52], [span, 0.028, 0.04]);
+  for (const y of [0.2, 4.32, 5.74]) {
+    m.add("box", oak, [left + span / 2, y, -1.91], [span, 0.18, 0.25]);
+    m.add("glow", brass, [left + span / 2, y - 0.08, -1.77], [span, 0.028, 0.04]);
   }
-  for (let i = 0; i < 5; i++) {
-    const x = (i - 2.5) * span / 5;
-    m.add("box", walnut, [x, 3, -1.56], [0.16, 6, 0.32]);
-    const height = (j: number) => 4.98 - 0.53 * Math.sin(j * Math.PI / 8);
+  for (let i = 0; i < 10; i++) {
+    const x = left + i * span / 10;
+    m.add("box", walnut, [x, 3, -1.86], [0.16, 6, 0.32]);
+    const height = (j: number) => 5.38 - 0.53 * Math.sin(j * Math.PI / 8);
     for (let j = 0; j < 8; j++) {
-      const left = x + j * span / 40;
-      m.rod(pine, [left, height(j), -1.45], [left + span / 40, height(j + 1), -1.45], 0.067);
-      m.lamp([left, height(j) - 0.1, -1.4], 0.076, 0.64);
+      const start = x + j * span / 80;
+      m.rod(pine, [start, height(j), -1.72], [start + span / 80, height(j + 1), -1.72], 0.067);
+      m.lamp([start, height(j) - 0.1, -1.65], 0.076, 0.64);
     }
   }
-  for (const { x, z, yaw, scale } of Object.values(bays)) {
+  for (const { id } of stops) {
+    const { x, z, yaw, scale, width } = bays[id];
     m.group([x, 0, z], yaw, () => {
-      m.add("box", "#111729", [0, 0.012, 1.52], [2.72, 0.018, 0.32]);
-      for (let j = -5; j <= 5; j++) {
-        m.add("box", brass, [j * 0.24, 0.025, 1.52], [0.11, 0.01, 0.31], [0, 0.5, 0]);
-      }
       for (const s of [-1, 1]) {
-        m.add("box", brass, [s * 1.36, 0.014, 0.31], [0.055, 0.018, 2.72]);
-        m.add("box", brass, [s * 1.12, 0.014, -1.06], [0.53, 0.018, 0.055]);
+        m.add("box", brass, [s * (width / 2 + 0.12), 0.014, 0.18], [0.055, 0.018, 3.12]);
+        m.add("box", brass, [s * (width / 2 - 0.14), 0.014, -1.36], [0.53, 0.018, 0.055]);
+      }
+      m.add("box", "#111729", [0, 0.012, 1.72], [width + 0.26, 0.018, 0.32]);
+      for (let j = 0.12; j < width; j += 0.24) {
+        m.add("box", brass, [j - width / 2, 0.025, 1.72], [0.11, 0.01, 0.31], [0, 0.5, 0]);
       }
     }, scale);
   }
-  // Brass survey rose and illuminated aisle edges between the two wings.
-  for (const side of [-1, 1]) {
-    m.add("box", steel, [side * 2.92, 0.012, 6.28], [0.16, 0.018, 5.4]);
-    m.add("glow", brass, [side * 2.92, 0.024, 6.28], [0.035, 0.01, 5.4]);
-    for (let i = 0; i < 10; i++) {
-      m.add("box", brass, [side * 2.74, 0.012, 3.78 + i * 0.54], [0.12, 0.012, 0.065]);
+  // A continuous guide down the visitor aisle, with inlaid brass arrows.
+  for (const z of [3.02, 4.78]) {
+    m.add("box", steel, [2.4, 0.012, z], [31, 0.018, 0.17]);
+    m.add("glow", "#73e4cf", [2.4, 0.024, z], [31, 0.01, 0.036]);
+  }
+  for (let i = -12; i < 18; i += 2) {
+    for (const s of [-1, 1]) {
+      m.add("box", brass, [i, 0.021, 3.9 + s * 0.15], [0.1, 0.014, 0.41], [0, -s * 0.67, 0]);
     }
   }
   for (let j = 0; j < 24; j++) {
-    m.group([0, 0.018, 6.7], j * Math.PI / 12, () => {
+    m.group([0, 0.018, 7.06], j * Math.PI / 12, () => {
       m.add("box", "#bd8047", [0, 0, 1.71], [0.424, 0.01, 0.036]);
       m.add("glow", "#69c7bd", [0, 0, 1.56], [0.038, 0.01, j % 3 ? 0.09 : 0.2]);
       if (j % 4) return;
@@ -63,72 +67,134 @@ export function workshop(m: Model) {
   }
 }
 
-export function bench(m: Model, id: Stop) {
-  const color = enamel[id];
-  m.shadow(0, 0, 4.4, 4.4);
-  m.add("cushion", "#152334", [0, 0.085, 0], [padSize, 0.17, padSize]);
-  m.add("box", steel, [0, 0.18, 0], [2.46, 0.08, 2.46]);
-  m.add("box", "#152334", [0, 0.47, 0.2], [1.88, 0.55, 1.91]);
-  m.add("box", color, [0, 0.75, 0.2], [2, 0.18, 1.98]);
-  m.add("box", walnut, [0, 0.92, 0.2], [1.94, 0.22, 1.92]);
-  m.add("box", brass, [0, 1.03, 0.2], [1.98, 0.06, 1.96]);
-  m.add("drum", steel, [0, 1.09, 0.42], [0.77, 0.09, 0.77]);
-  m.add("drum", "#132338", [0, 1.14, 0.42], [0.65, 0.04, 0.65]);
-  for (const side of [-1, 1]) {
-    const x = side * 1.1;
-    // Striped corner guards and work lights on each independent gantry.
-    m.add("box", color, [x, 1.78, -0.89], [0.22, 3.16, 0.48]);
-    m.add("box", steel, [x, 1.9, -0.63], [0.18, 2.43, 0.08]);
-    m.add("glow", "#ffcc7d", [x, 2.37, -0.58], [0.039, 1.14, 0.03]);
-    m.add("box", steel, [x, 0.58, 1.02], [0.23, 0.72, 0.28]);
-    for (let i = 0; i < 4; i++) {
-      m.add("box", brass, [x, 0.31 + i * 0.16, 1.17], [0.23, 0.078, 0.03], [0, 0, side * 0.48]);
-    }
-    m.lamp([x, 1, 1.02], 0.09, 0.46);
-    m.add("box", brass, [x, 0.88, 0], [0.12, 0.1, 1.94]);
-    m.add("box", steel, [x, 0.47, 0], [0.09, 0.09, 1.88]);
-    m.add("box", brass, [x, 3.08, -0.45], [0.13, 0.12, 1.1]);
-    m.lamp([x, 3.02, 0.08], 0.08, 0.58);
-    if (id === "building" || id === "triage") {
-      // Open lattice trusses on the heavy rigs.
-      for (let i = 0; i < 6; i++) {
-        m.add("box", color, [x, 1.16 + i * 0.31, -0.32], [0.084, 0.67, 0.09],
-          [i % 2 ? 1.06 : -1.06, 0, 0]);
-      }
-      m.add("box", color, [x, 1.95, -0.03], [0.095, 2.22, 0.1]);
-    } else if (id === "merged") {
-      for (let i = 0; i < 6; i++) {
-        m.add("box", cream, [x, 1.22 + i * 0.31, -0.59], [0.236, 0.12, 0.11], [0, 0, side * 0.55]);
-      }
-    } else if (id === "review" || id === "ready") {
-      for (let i = 0; i < 8; i++) {
-        m.add("glow", "#90efef", [x, 1.21 + i * 0.23, -0.55], [i % 2 ? 0.09 : 0.18, 0.028, 0.04]);
-      }
-    }
-  }
-  m.add("cushion", brass, [0, 3.34, -0.62], [2.52, 0.68, 0.56]);
-  m.add("box", color, [0, 3.72, -0.63], [2.49, 0.11, 0.65]);
-  m.add("glow", "#ffdc92", [0, 3, -0.49], [1.82, 0.035, 0.11]);
-  if (id === "building") {
-    for (let i = -4; i <= 4; i++) {
-      m.add("box", steel, [i * 0.261, 3.72, -0.296], [0.125, 0.115, 0.018], [0, 0, 0.52]);
-    }
-  }
-  if (id === "merged") {
-    m.add("cushion", "#e9faff", [0, 3.8, -0.61], [2.54, 0.14, 0.68]);
-    for (let i = -5; i <= 5; i++) m.lamp([i * 0.2, 3.71, -0.27], 0.04, 0.33);
-  }
+export const enamel: Record<Stop, string> = {
+  intake: red, triage: "#278b88", ready: "#318965", building: "#f29732",
+  review: "#5288be", merged: "#c44954", declined: "#a47ba9",
+};
 
-  // Robot pedestal and the tool carriage's vertical guide.
-  m.add("drum", steel, [-0.54, 1.24, -0.5], [0.38, 0.36, 0.38]);
-  m.add("cushion", color, [-0.54, 1.64, -0.5], [0.83, 0.56, 0.62]);
-  m.add("drum", brass, [-0.54, 1.96, -0.5], [0.26, 0.18, 0.26]);
-  m.add("box", cream, [-0.54, 1.66, -0.18], [0.42, 0.19, 0.04]);
-  m.rod(steel, [-0.9, 1.7, -0.5], [-0.97, 1.36, 0.06], 0.09);
-  m.add("cushion", cream, [-0.97, 1.36, 0.06], [0.23, 0.26, 0.24]);
-  m.add("box", steel, [0.94, 1.91, 0.47], [0.12, 1.76, 0.16]);
-  m.add("box", brass, [0.94, 2.76, -0.2], [0.18, 0.13, 1.5]);
-  m.add("glow", "#76f8ff", [0.94, 1.91, 0.56], [0.032, 1.58, 0.02]);
+export function signPosition(id: Stop): [number, number, number] {
+  return [id === "merged" ? -1.03 : 0, bays[id].yaw ? 3.12 : 3.63, -1.04];
+}
+
+const ink = "#152334";
+const ice = "#88ffff";
+
+export function bench(m: Model, id: Stop) {
+  const { width, depth } = bays[id];
+  const color = enamel[id];
+  m.shadow(0, 0, width + 1.8, depth + 1.6);
+  m.add("cushion", ink, [0, 0.14, 0], [width, 0.28, depth]);
+  m.add("box", color, [0, 0.55, 0], [width - 0.14, 0.62, depth - 0.12]);
+  m.add("box", ink, [0, 0.47, 1.39], [1.84, 0.48, 0.05]);
+  m.add("box", walnut, [0, 0.93, 0], [width - 0.06, 0.2, depth - 0.04]);
+  m.add("box", brass, [0, 1.04, 0], [width, 0.06, depth]);
+  m.add("box", steel, [0, 1.08, 0], [width - 0.12, 0.06, depth - 0.12]);
+  const [x, y, z] = signPosition(id);
+  for (const s of [-1, 1]) {
+    m.add("box", brass, [x + s * 1.06, y / 2, z - 0.23], [0.09, y, 0.09]);
+    for (let j = 0; j < 3; j++) {
+      m.add("box", ink, [s * (width / 2 - 0.31), 0.37 + j * 0.14, 1.406], [0.36, 0.071, 0.04]);
+    }
+    m.lamp([s * (width / 2 - 0.19), 0.91, 1.41], 0.061, 0.47);
+  }
+  m.add("cushion", brass, [x, y, z - 0.16], [2.64, 0.92, 0.31]);
+  m.add("box", color, [x, y + 0.44, z - 0.16], [2.52, 0.09, 0.34]);
+  if (id === "intake") {
+    // A postal chute with a flared bell, above a nest of copper coils.
+    m.rod(red, [-1.06, 1.1, -0.15], [-1.06, 2.63, -0.15], 0.24);
+    m.rod(red, [-1.06, 2.63, -0.15], [0, 2.63, 0.33], 0.24);
+    for (let j = 0; j < 4; j++) m.add("drum", cream, [-1.06, 1.3 + j * 0.32, -0.15], [0.25, 0.1, 0.25]);
+    for (const [x, z] of [[-1.06, -0.15], [0, 0.33]]) m.add("ball", red, [x, 2.63, z], [0.25, 0.25, 0.25]);
+    m.add("pot", brass, [0, 2.44, 0.33], [0.36, 0.23, 0.36], [Math.PI, 0, 0]);
+    for (let j = 0; j < 3; j++) {
+      const r = 0.5 + j * 0.085;
+      m.add("drum", j === 1 ? pine : brass, [0, 1.16 + j * 0.106, 0.33], [r, 0.11, r]);
+    }
+  } else if (id === "triage") {
+    for (const s of [-1, 1]) {
+      canister(m, s * 1.08, -0.24, 0.72);
+      m.add("box", color, [s * 0.73, 2.04, -0.68], [0.14, 1.88, 0.21]);
+      m.add("glow", ice, [s * 0.73, 2.04, -0.56], [0.035, 1.68, 0.04]);
+    }
+    m.add("cushion", color, [0, 2.96, -0.6], [1.83, 0.21, 0.42]);
+    canister(m, 0, 0.33, 1);
+  } else if (id === "ready") {
+    m.add("box", ink, [0, 1.19, 0.33], [3.92, 0.16, 1.56]);
+    for (let i = -9; i <= 9; i++) m.rod(i % 2 ? steel : "#708298", [i * 0.2, 1.28, -0.4], [i * 0.2, 1.28, 1.06], 0.084);
+    for (const s of [-1, 1]) {
+      m.add("box", pine, [0, 1.94, 0.33 + s * 0.73], [1.18, 1.24, 0.16]);
+      m.add("box", brass, [s * 0.56, 1.96, 1.17], [0.068, 1.32, 0.08]);
+      m.add("glow", ice, [s * 0.62, 1.96, 1], [0.05, 1.17, 0.04]);
+      m.add("glow", cream, [0, 1.98 + s * 0.1, 1.16], [0.37, 0.08, 0.04], [0, 0, -s * 0.64]);
+    }
+    m.add("cushion", color, [0, 2.66, 0.33], [1.46, 0.43, 1.9]);
+    for (let j = -3; j <= 3; j++) m.add("box", ink, [j * 0.14, 2.88, 0.32], [0.06, 0.04, 0.68]);
+  } else if (id === "building") {
+    m.add("drum", ink, [0, 1.16, 0.33], [0.89, 0.11, 0.89]);
+    for (const s of [-1, 1]) {
+      const x = s * 2.44;
+      m.add("box", color, [x, 2.05, -1], [0.34, 1.92, 0.26]);
+      for (let i = 0; i < 6; i++) m.add("box", ink, [x, 1.36 + i * 0.28, -0.85], [0.36, 0.13, 0.045], [0, 0, s * 0.5]);
+      m.add("box", ink, [s * 1.9, 1.14, 0.33], [1.32, 0.07, 1.23]);
+    }
+    m.group([-1.9, 1.2, 0.33], 0, () => blueprint(m), 0.86);
+    m.add("box", color, [0, 3.02, -1], [5.2, 0.2, 0.29]);
+    m.add("glow", cream, [0, 2.91, -1], [4.6, 0.04, 0.3]);
+  } else if (id === "review") {
+    m.add("drum", ink, [0, 1.16, 0.33], [0.82, 0.11, 0.82]);
+    for (const [px, py, pz] of inspectionSlots) {
+      m.add("drum", color, [px, (py + 1) / 2, pz], [0.18, py - 1, 0.18]);
+      m.add("drum", ink, [px, py - 0.07, pz], [0.48, 0.14, 0.48]);
+      m.add("ring", ice, [px, py, pz], [0.41, 0.41, 0.27], [Math.PI / 2, 0, 0]);
+    }
+    m.add("cushion", color, [0, 1.74, -0.72], [0.89, 1.28, 0.66]);
+    for (const s of [-1, 1]) m.rod(cream, [s * 0.39, 2, -0.72], [s * 0.86, 1.7, 0.09], 0.11);
+  } else if (id === "merged") {
+    m.add("drum", ink, [1.04, 1.24, 0.1], [1.15, 0.29, 1.15]);
+    m.add("ring", cream, [1.04, 1.39, 0.1], [1.02, 1.02, 0.48], [Math.PI / 2, 0, 0]);
+    for (const x of [-2.13, -1.63]) m.add("box", red, [x, 2.5, 0], [0.12, 2.9, 0.19]);
+    for (let j = 0; j < 7; j++) {
+      m.add("box", cream, [-1.88, 1.33 + j * 0.39, 0], [0.63, 0.085, 0.13], [0, 0, j % 2 ? 0.7 : -0.7]);
+    }
+    m.add("box", steel, [-1.19, 2.93, 0], [1.95, 0.18, 0.32]);
+    m.add("box", ink, [-0.95, 1.21, 0.33], [1.53, 0.21, 1.43]);
+    m.lamp([-1.88, 4, 0], 0.11);
+  } else {
+    m.add("cushion", color, [-0.54, 1.63, -0.55], [0.85, 1.04, 0.68]);
+    for (let i = 0; i < 5; i++) {
+      m.add("box", walnut, [0.93, 1.16 + i * 0.27, -0.55], [0.83, 0.24, 0.71]);
+      m.add("box", cream, [0.93, 1.16 + i * 0.27, -0.18], [0.43, 0.11, 0.06]);
+    }
+  }
+}
+
+export const inspectionSlots = [
+  [-2.55, 2.1, -0.72], [-1.41, 2.1, -0.72], [1.41, 2.1, -0.72], [2.55, 2.1, -0.72],
+  [-2.55, 1.29, 0.62], [-1.41, 1.29, 0.62], [2.55, 1.29, 0.62],
+];
+
+function canister(m: Model, x: number, z: number, scale: number) {
+  m.group([x, 1.11, z], 0, () => {
+    for (const y of [0.11, 1.23]) {
+      m.add("drum", steel, [0, y, 0], [0.56, 0.2, 0.56]);
+      m.add("drum", brass, [0, y, 0], [0.575, 0.066, 0.575]);
+    }
+    for (const s of [-1, 1]) m.add("box", cream, [s * 0.49, 0.67, 0], [0.066, 0.99, 0.09]);
+  }, scale);
+}
+
+export function blueprint(m: Model) {
+  m.add("box", "#1355a5", [0, 0, 0], [1.13, 0.052, 1.02]);
+  for (let j = -4; j <= 4; j++) {
+    m.add("glow", "#51a5f7", [j * 0.11, 0.03, 0], [0.011, 0.01, 0.96]);
+    m.add("glow", "#51a5f7", [0, 0.03, j * 0.11], [1.07, 0.01, 0.011]);
+  }
+  for (const s of [-1, 1]) {
+    m.rod("#87c3ed", [s * 0.54, 0, -0.52], [s * 0.54, 0, 0.52], 0.083);
+    m.add("glow", ice, [s * 0.31, 0.042, 0.13], [0.028, 0.01, 0.43]);
+    m.add("glow", ice, [s * 0.16, 0.042, -0.21], [0.4, 0.01, 0.034], [0, s * 0.64, 0]);
+  }
+  m.add("glow", ice, [0, 0.042, 0.34], [0.62, 0.01, 0.032]);
 }
 
 export function boxColor(ticket: Ticket) {
@@ -143,18 +209,13 @@ export function rack(m: Model, waiting: Ticket[]) {
   waiting.forEach((ticket, i) => {
     const x = (i % columns - (columns - 1) / 2) * width;
     const y = 0.24 + (Math.floor(i / columns) + 0.5) * width * 0.63;
-    m.group([x, y, 1.16], 0, () => {
+    m.group([x, y, 1.44], 0, () => {
       m.add("box", boxColor(ticket), [0, 0, 0], [0.92, 0.57, 0.51]);
       m.add("box", brass, [0, 0, 0], [0.14, 0.59, 0.52]);
       m.add("box", cream, [-0.24, 0.04, 0.26], [0.26, 0.21, 0.02]);
     }, width);
   });
 }
-
-const enamel: Record<Stop, string> = {
-  intake: red, triage: "#71999f", ready: "#4da684", building: "#f29732",
-  review: "#5288be", merged: "#c44954", declined: "#a47ba9",
-};
 
 export function robotHead(m: Model, id: Stop) {
   m.add("cushion", enamel[id], [0, 0, 0], [1.04, 0.73, 0.76]);
@@ -169,65 +230,3 @@ export function robotHead(m: Model, id: Stop) {
   m.rod(brass, [0, 0.32, 0], [0, 0.54, 0], 0.032);
   m.add("bulb", "#ffc863", [0, 0.55, 0], [0.083, 0.083, 0.083]);
 }
-
-export function scanner(m: Model) {
-  m.add("box", steel, [0.94, 0, 0.47], [0.27, 0.28, 0.33]);
-  m.add("box", brass, [0.94, 0, 0.47], [0.29, 0.11, 0.35]);
-  m.add("glow", "#87fcff", [0.77, 0, 0.47], [0.067, 0.12, 0.26]);
-  m.add("glow", "#87fcff", [0.69, 0, 0.7], [0.035, 0.024, 0.62]);
-  m.add("glow", "#87fcff", [0, 0, 1], [1.41, 0.018, 0.032]);
-  m.add("haze", "#38dfff", [0, 0, 1], [2, 0.21, 1]);
-}
-
-export function robotArm(m: Model, id: Stop) {
-  m.rod(steel, [0, 0, 0], [0.64, 0.34, 0], 0.1);
-  m.add("ball", enamel[id], [0.64, 0.34, 0], [0.16, 0.16, 0.16]);
-  m.rod(brass, [0.64, 0.34, 0], [0.84, 0.87, 0.29], 0.078);
-  m.add("cushion", cream, [0.84, 0.87, 0.29], [0.24, 0.24, 0.23]);
-  m.rod(steel, [0.84, 0.87, 0.29], [0.46, 0.87, 0.29], 0.047);
-  m.group([0.46, 0.68, 0.29], 0, () => tools[id](m));
-}
-
-const tools: Record<Stop, (m: Model) => void> = {
-  intake(m) {
-    m.add("box", cream, [0, 0.19, 0], [0.54, 0.38, 0.06]);
-    for (const s of [-1, 1]) m.rod(oak, [s * 0.26, 0.37, 0.04], [0, 0.16, 0.04], 0.018);
-    m.add("ball", red, [0, 0.16, 0.06], [0.06, 0.06, 0.03]);
-  },
-  triage(m) {
-    m.rod(brass, [0, 0.08, 0], [0, 0.49, 0], 0.044);
-    m.rod(brass, [-0.27, 0.41, 0], [0.27, 0.41, 0], 0.028);
-    for (const s of [-1, 1]) {
-      m.rod(cream, [s * 0.25, 0.41, 0], [s * 0.25, 0.07, 0], 0.018);
-      m.add("pot", brass, [s * 0.25, 0.06, 0], [0.15, 0.12, 0.15]);
-    }
-  },
-  ready(m) {
-    m.add("cushion", pine, [0, 0.23, 0], [0.49, 0.46, 0.15]);
-    m.add("glow", cream, [-0.092, 0.18, 0.08], [0.16, 0.062, 0.02], [0, 0, -0.8]);
-    m.add("glow", cream, [0.056, 0.23, 0.08], [0.32, 0.062, 0.02], [0, 0, 0.87]);
-  },
-  building(m) {
-    m.add("cushion", steel, [0, 0.105, 0], [0.55, 0.21, 0.35]);
-    m.add("drum", red, [0, 0.32, 0], [0.097, 0.28, 0.097]);
-    m.add("ball", brass, [0, 0.46, 0], [0.16, 0.12, 0.16]);
-  },
-  review(m) {
-    m.rod(brass, [0.26, 0.01, 0], [0, 0.29, 0], 0.05);
-    m.add("ring", brass, [0, 0.31, 0], [0.26, 0.26, 0.36]);
-    m.add("ball", "#65bcd3", [0, 0.31, 0], [0.24, 0.24, 0.06]);
-    m.rod(cream, [-0.13, 0.34, 0.06], [0, 0.47, 0.06], 0.028);
-  },
-  merged(m) {
-    for (const s of [-1, 1]) {
-      m.add("ring", brass, [s * 0.15, 0.27, 0], [0.17, 0.11, 0.41], [0, 0, s * 0.58]);
-      m.add("box", red, [s * 0.07, 0.1, 0], [0.12, 0.24, 0.05], [0, 0, s * 0.6]);
-    }
-    m.add("ball", brass, [0, 0.2, 0], [0.1, 0.1, 0.1]);
-  },
-  declined(m) {
-    m.add("cushion", red, [0, 0.2, 0], [0.56, 0.4, 0.14]);
-    m.add("glow", cream, [0, 0.2, 0.08], [0.39, 0.06, 0.02]);
-    for (const s of [-1, 1]) m.add("glow", cream, [-0.12, 0.2 + s * 0.056, 0.08], [0.19, 0.056, 0.02], [0, 0, s * 0.7]);
-  },
-};

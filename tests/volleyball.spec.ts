@@ -2,10 +2,10 @@ import { once } from "node:events";
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
-  BUMP_HIT_REACH, BUMP_MAX_HEIGHT, bumpFlight, bumpPassQuality, canBumpBall, contact, courtAction, finishPlay,
-  flightDurationFor, isLineCall, isNetTapeGraze, JUMP_SERVE_TOSS_PEAK, leaveCourt, MAX_SIDE_TOUCHES, netImpact,
-  nextServerId, plushieShot, plushieTurn, returnAnchor, SERVE_TOSS_PEAK, serveFlight, serverId, serveTossHeight,
-  type BeachMatch, type Side,
+  BUMP_HIT_REACH, BUMP_MAX_HEIGHT, BUMP_REACH, COURT_MAX_X, COURT_MIN_X, bumpFlight, bumpPassQuality, canBumpBall,
+  contact, courtAction, finishPlay, flightDurationFor, isLineCall, isNetTapeGraze, JUMP_SERVE_TOSS_PEAK, leaveCourt,
+  MAX_SIDE_TOUCHES, netImpact, nextServerId, plushieShot, plushieTurn, returnAnchor, SERVE_TOSS_PEAK, serveFlight,
+  serveSpot, serverId, serveTossHeight, type BeachMatch, type Side,
 } from "../party/volleyball";
 import { CourtPose } from "../src/core/avatars/courtPose";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
@@ -21,12 +21,19 @@ function guest(id: string, side: Side) {
   return { id, position: [side === "west" ? -2 : 4, 0, 0] as [number, number, number] };
 }
 
+function serverGuest(match: BeachMatch, id = serverId(match)) {
+  return { id, position: serveSpot(match.serving, match.rotation[match.serving], match.size) };
+}
+
 function join(match: BeachMatch | null, side: Side, id: string, size = 1) {
   return courtAction(match, guest(id, side), { action: "join", side, size }, 1000)!;
 }
 
 function hit(match: BeachMatch, id: string, x: number, z = 0, time = match.deadline - 5000) {
-  return courtAction(match, guest(id, x > 1 ? "west" : "east"),
+  const actor = match.ball && !match.ball.rally
+    ? serverGuest(match, id)
+    : guest(id, x > 1 ? "west" : "east");
+  return courtAction(match, actor,
     { action: "bump", deadline: match.deadline, x, z }, time)!;
 }
 
@@ -38,17 +45,27 @@ function score(match: BeachMatch, fault = false) {
 test("bumps require horizontal and vertical range, block window is tight, and bump timing changes pass quality", () => {
   expect(BLOCK_WINDOW_MS).toBeLessThanOrEqual(300);
 
-  // Horizontal and vertical bump reach checks.
+  // Horizontal and vertical bump reach checks (tightened so distant players cannot pass/send over).
+  expect(BUMP_REACH).toBeLessThanOrEqual(2.0);
+  expect(BUMP_HIT_REACH).toBeLessThanOrEqual(1.7);
   const player: [number, number, number] = [-2, 0, 0];
   expect(canBumpBall([-2, 1.2, 0], player)).toBe(true);
+  expect(canBumpBall([-2 - 2.0, 1.2, 0], player)).toBe(false);
   expect(canBumpBall([-2 - BUMP_HIT_REACH - 0.1, 1.2, 0], player)).toBe(false);
   expect(canBumpBall([-2, BUMP_MAX_HEIGHT + 0.1, 0], player)).toBe(false);
 
-  // Free-play launchBall rejects out-of-range and too-high bumps.
+  // Free-play launchBall rejects out-of-range (including 2.0m away) and too-high bumps/sets.
   const incoming = launchBall("bump", INITIAL_BALL, new Vector3(-2, 0.24, 0), player, false, 1000, 0, {
     target: [4, 0], dive: false, bot: false,
   })!;
+  expect(launchBall("bump", INITIAL_BALL, new Vector3(-2 - 2.0, 0.24, 0), player, false, 1000, 0, {
+    target: [4, 0], dive: false, bot: false,
+  })).toBeNull();
   const incomingWest = { ...incoming, lastSide: "west" as const, launchedAt: 1000, flightDuration: 1.5, velocity: [0, 6.2, 0] as [number, number, number] };
+  expect(launchBall("bump", incomingWest, new Vector3(-2 - 2.0, 1.1, 0), player, false, 2000, 1000, {
+    target: [4, 0], dive: false, bot: false,
+  })).toBeNull();
+  expect(launchBall("set", incomingWest, new Vector3(-2 - 2.0, 1.1, 0), player, false, 2000, 1000)).toBeNull();
   expect(launchBall("bump", incomingWest, new Vector3(-2 - BUMP_HIT_REACH - 0.2, 1.1, 0), player, false, 2000, 1000, {
     target: [-0.5, 0], dive: false, bot: false,
   })).toBeNull();
@@ -82,12 +99,15 @@ test("bumps require horizontal and vertical range, block window is tight, and bu
 
   // Scored-match server courtAction enforces bump height/reach and records passQuality.
   let match = join(join(null, "west", "a"), "east", "b");
-  match = courtAction(match, guest("a", "west"), {
+  match = courtAction(match, serverGuest(match), {
     action: "serve", deadline: match.deadline, x: 4, z: 0, jump: false,
   }, 2000)!;
   const ball = match.ball!;
-  // Falling through the sweet spot on east side -> clean sweet pass.
+  // Falling through the sweet spot on east side -> clean sweet pass; distant player (2.0m away) is rejected.
   const sweetAt = ball.launchedAt + Math.round(ball.flightDuration * 850);
+  expect(courtAction(match, { id: "b", position: [6.4, 0, 2.0] }, {
+    action: "bump", deadline: match.deadline, x: -2, z: 0,
+  }, sweetAt)).toBe(match);
   const returned = courtAction(match, guest("b", "east"), {
     action: "bump", deadline: match.deadline, x: -2, z: 0,
   }, sweetAt)!;
@@ -112,7 +132,14 @@ test("standing serves and jump serves clear the net, toss higher on hold, and en
   expect(serveTossHeight(0.475, true)).toBeGreaterThan(serveTossHeight(0.24, false));
 
   let match = join(join(null, "west", "a"), "east", "b");
-  const standing = courtAction(match, guest("a", "west"), {
+  // Match serve spawns behind the service line (baseline), and distant in-court players cannot serve it.
+  expect(serveSpot("west")[0]).toBeLessThan(COURT_MIN_X);
+  expect(serveSpot("east")[0]).toBeGreaterThan(COURT_MAX_X);
+  expect(match.ball?.origin[0]).toBeLessThan(COURT_MIN_X);
+  expect(courtAction(match, guest("a", "west"), {
+    action: "serve", deadline: match.deadline, x: 4, z: 0, jump: false,
+  }, 2000)).toBe(match);
+  const standing = courtAction(match, serverGuest(match), {
     action: "serve", deadline: match.deadline, x: 4, z: 0, jump: false,
   }, 2000)!;
   expect(standing.ball?.hit).toBe("serve");
@@ -121,7 +148,7 @@ test("standing serves and jump serves clear the net, toss higher on hold, and en
   expect(standing.ball?.origin[1]).toBeCloseTo(1.95, 2);
   expect(netImpact(standing.ball!)).toBeNull();
 
-  const jump = courtAction(match, guest("a", "west"), {
+  const jump = courtAction(match, serverGuest(match), {
     action: "serve", deadline: match.deadline, x: 4, z: 0, jump: true,
   }, 2000)!;
   expect(jump.ball?.hit).toBe("jumpServe");
@@ -204,7 +231,7 @@ test("points resolve once at the first net, out or sand contact; a legal return 
   expect(returnAnchor(wide.ball!, [1.5, 0, 0])[0]).toBeCloseTo(1.5);
   expect(hit(inbound, "E", -2, 0, 2200)).toBe(inbound);
   expect(hit(inbound, "E", -2, 0, inbound.deadline)).toBe(inbound);
-  const returned = hit(inbound, "E", -2, 0, 3300);
+  const returned = hit(inbound, "E", -2, 0, 3500);
   expect(finishPlay(returned, inbound.deadline)).toBe(returned);
   const end = finishPlay(returned, returned.deadline)!;
   expect(end.point).toEqual({ side: "east", reason: "sand", rally: 2 });
@@ -308,7 +335,7 @@ test("matches cap touches per side at three: a fourth touch loses the rally whil
   expect(served.ball?.sideTouches).toBe(0);
 
   // Receiving team: 1st, 2nd, and 3rd same-side contacts increment sideTouches up to MAX_SIDE_TOUCHES (3).
-  const first = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.5, z: 0.5 }, 3200)!;
+  const first = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.5, z: 0.5 }, 3500)!;
   expect(first.ball?.lastSide).toBe("east");
   expect(first.ball?.sideTouches).toBe(1);
   const second = courtAction(first, { id: "E2", position: [2.5, 0, 0.5] }, { action: "bump", deadline: first.deadline, x: 2.2, z: 0 }, 4400)!;
@@ -381,7 +408,7 @@ test("scored matches support set, spike (with touch count & net/out calls), and 
 
   const served = hit(match, "W1", 4, 0, 2000);
   // East receives with a same-side bump to the net (1st touch), sets (2nd touch), then spikes (3rd touch).
-  const bumped = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.2, z: 0 }, 3200)!;
+  const bumped = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.2, z: 0 }, 3500)!;
   expect(bumped.ball?.sideTouches).toBe(1);
 
   const setUp = courtAction(bumped, { id: "E2", position: [2.2, 0, 0] }, { action: "set", deadline: bumped.deadline }, 4400)!;
@@ -506,10 +533,10 @@ test("only queued guests can fill; mixed doubles keep their seats and rotate thr
   expect(serve.next.ball?.rally).toBe(1);
   expect(serve.next.ball?.hitterId).toBe("bear:west:1");
   expect(contact(serve.next.ball!).reason).toBe("sand");
-  const returned = hit(serve.next, "E", -2, 1, serve.at + 1200);
+  const returned = hit(serve.next, "E", -2, 1, serve.at + 1500);
   expect(returned.ball?.hitterId).toBe("E");
   expect(plushieTurn(returned)?.id).toBe("bear:west:1");
-  const early = hit(returned, "W", 4, 0, serve.at + 2400);
+  const early = hit(returned, "W", 4, 0, serve.at + 2700);
   expect(early.ball?.rally).toBe(3);
   expect(plushieTurn(early)).toBeNull();
   const east = finishPlay(returned, returned.deadline)!;
@@ -551,7 +578,10 @@ for (const size of [1, 2] as const) {
         if (!bear) break;
         expect(contact(bear.next.ball!).reason).toBe("sand");
         expect(bear.at).toBeLessThan(match.deadline);
-        match = hit(bear.next, "W", 4, 0, bear.at + 1200);
+        const [tx, , tz] = bear.next.ball!.target;
+        match = courtAction(bear.next, { id: "W", position: [tx, 0, tz] }, {
+          action: "bump", deadline: bear.next.deadline, x: 4, z: 0,
+        }, bear.at + Math.round(bear.next.ball!.flightDuration * 850))!;
         expect(match.ball?.lastSide).toBe("east");
       }
       now = match.deadline;
@@ -606,9 +636,11 @@ test("server authoritatively awards a point on a fourth same-side touch over Web
   const west = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
   const east = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
   let latest: BeachMatch | null = null;
+  let westPos: [number, number, number] | null = null;
   west.addEventListener("message", event => {
     const frame = JSON.parse(event.data);
     if (frame.type === "ns_state_updated" && frame.key === "match") latest = frame.value;
+    if (frame.type === "player_updated" && frame.player?.name === "Pip") westPos = frame.player.position;
   });
   const emit = (sock: WebSocket, payload: unknown) =>
     sock.send(JSON.stringify({ type: "ns_event", namespace: "beach", event: "court", payload }));
@@ -619,11 +651,13 @@ test("server authoritatively awards a point on a fourth same-side touch over Web
     emit(west, { action: "join", size: 1, side: "west" });
     emit(east, { action: "join", size: 1, side: "east" });
     await expect.poll(() => latest?.ball?.rally).toBe(0);
-    // West serves onto East's side.
+    // Server starts the serving avatar behind the West service line.
+    await expect.poll(() => westPos?.[0]).toBeLessThan(COURT_MIN_X);
+    // West serves onto East's side from behind the service line.
     emit(west, { action: "bump", deadline: latest!.deadline, x: 3, z: 0 });
     await expect.poll(() => latest?.ball?.rally).toBe(1);
-    // Wait until the ball crosses NET_X onto East's side.
-    await new Promise(resolve => setTimeout(resolve, 1100));
+    // Wait until the serve enters East's tightened hit reach.
+    await new Promise(resolve => setTimeout(resolve, 1450));
     for (const expectedTouches of [1, 2, 3]) {
       emit(east, { action: "bump", deadline: latest!.deadline, x: 3, z: 0 });
       await expect.poll(() => latest?.ball?.sideTouches).toBe(expectedTouches);
@@ -825,6 +859,9 @@ test.describe("phone", () => {
       await expect(court).toContainText("Waiting · 1/2");
       await court.getByRole("button", { name: "Fill with AI" }).tap();
       await expect(court.getByRole("status")).toContainText("West serve: You");
+      await expect.poll(() => page.evaluate(() =>
+        window.cafeScene.getObjectByName("local-player")!.position.x,
+      )).toBeLessThan(COURT_MIN_X);
       await expect(start).toHaveCount(0);
       const serveBtn = court.getByRole("button", { name: "Serve · H" });
       await expect(serveBtn).toBeEnabled();

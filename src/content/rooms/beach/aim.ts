@@ -2,7 +2,7 @@ import { BUMP_HIT_REACH, BUMP_REACH, MAX_SIDE_TOUCHES, type BeachMatch, type Pla
 
 export { BUMP_HIT_REACH, BUMP_REACH };
 export const NET_X = 1;
-const DIVE_REACH = 4.35;
+export const DIVE_REACH = 2.85;
 const DIVE_COOLDOWN_MS = 3000;
 
 type Guest = Pick<PlayerState, "position" | "seatId">;
@@ -64,7 +64,7 @@ export function aimTarget(
   walkYaw = 0,
 ): [number, number] {
   const [ax, az] = aimVector(player, keys, walkYaw);
-  // A scored serve starts 4.2m back and has a fixed 1.55s server arc.
+  // A scored serve starts behind the baseline and has a fixed 1.55s server arc.
   const depth = 3 + (onWest ? 1.5 : -1.5) * ax;
   return target(onWest, matchServe ? Math.max(2.4, depth) : depth, 2.35 * az);
 }

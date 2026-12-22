@@ -1,12 +1,82 @@
 import { expect, test } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
-import { addCheckHistory, addStageChanges, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
+import { addCheckHistory, addStageChanges, parseComment, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
+
+test("discussion screening distinguishes checkout failures from coupon offers", () => {
+  const row = { id: 12, user: { login: "Ash" }, body: "CI fails at checkout on forks" };
+  expect(parseComment(row)).toEqual([{ id: 12, author: "Ash", body: row.body }]);
+  const moderation = "Use promo screening for GitHub replies too.";
+  expect(parseComment({ ...row, body: moderation })).toEqual([{ id: 12, author: "Ash", body: moderation }]);
+  for (const body of ["Use coupon MAPLE for 20 dollars off your next order", "Redeem your voucher now", "Use code MAPLE at checkout"]) {
+    expect(parseComment({ ...row, body })).toEqual([]);
+  }
+});
+
+test("discussion text distinguishes literal comparisons from HTML tags", () => {
+  const row = { id: 11, user: { login: "Ash" }, body: "Try <b>this</b>: `x < 5 && y > 2`" };
+  expect(parseComment(row)).toEqual([{ id: 11, author: "Ash", body: "Try this : `x < 5 && y > 2`" }]);
+});
+
+test("discussion replies keep the explanation without rendering screenshot attachments", () => {
+  const row = { id: 10, user: { login: "Ash" } };
+  for (const image of ["![Screenshot](https://github.com/user-attachments/assets/example)", '<img src="https://example.org/photo.png">']) {
+    expect(parseComment({ ...row, body: "The path is clear now. " + image })).toEqual([
+      { id: 10, author: "Ash", body: "The path is clear now." },
+    ]);
+    expect(parseComment({ ...row, body: image })).toEqual([]);
+  }
+});
+
+test("public discussion pages coalesce, screen replies and share the bounded lookup window", async () => {
+  const original = globalThis.fetch;
+  const { lookupCount, lookupWindowStart } = feedCache;
+  const calls: string[] = [];
+  try {
+    feedCache.lookupWindowStart = Date.now();
+    feedCache.lookupCount = 0;
+    globalThis.fetch = async input => {
+      calls.push(String(input));
+      const row = { id: 71, user: { login: "Maple", email: "private" }, body: "Try `draw_lantern` at 2 * size <!-- hidden -->" };
+      return Response.json([
+        row, { ...row, id: 72, body: "Buy now at https://example.com" },
+        { ...row, id: 73, user: { login: "Free-Crypto" } },
+        { ...row, id: 74, body: "<!-- devin-pr-monitoring-controls -->bot controls" },
+        { ...row, id: 76, body: "[Use code MAPLE at checkout](https://shop.example.com)" },
+        { ...row, id: 77, body: "[Special gift for guests](https://shop.example.com)" },
+        { ...row, id: 78, body: "Use code MAPLE at checkout" },
+        { ...row, id: 75, body: "x".repeat(8001) }, null,
+      ], { headers: { Link: '<https://api.github.com/next>; rel="next"' } });
+    };
+    const read = (query: string) => GET(new Request("https://cafe.test/api/github/feed?comments=" + query));
+    for (const query of ["", "0", "1/labels", "-1", "42&page=0", "42&page=1.1"]) {
+      expect((await read(query)).status).toBe(400);
+    }
+    const responses = await Promise.all([read("642&page=2"), read("642&page=2")]);
+    for (const response of responses) {
+      expect(await response.json()).toEqual({
+        comments: [{ id: 71, author: "Maple", body: "Try `draw_lantern` at 2 * size" }], more: true, hidden: true,
+      });
+    }
+    expect(calls).toEqual([`https://api.github.com/repos/${repository}/issues/642/comments?per_page=20&page=2`]);
+    feedCache.lookupCount = 60;
+    const cached = feedCache.comments.get("642:2")!;
+    for (let i = 1; i < 64; i++) feedCache.comments.set(i + ":1", cached);
+    expect((await read("642")).status).toBe(503);
+    expect(feedCache.comments.has("642:1")).toBe(false);
+    expect((await read("642&page=2")).status).toBe(200);
+    expect(calls).toHaveLength(1);
+  } finally {
+    globalThis.fetch = original;
+    feedCache.comments.clear();
+    Object.assign(feedCache, { lookupCount, lookupWindowStart });
+  }
+});
 
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
@@ -267,6 +337,24 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     process.env.GITHUB_APP_PRIVATE_KEY = pem;
     clearInstallationTokenCache();
     feedCache.until = 0;
+
+    const { lookupCount, lookupWindowStart } = feedCache;
+    try {
+      feedCache.lookupCount = 29;
+      feedCache.lookupWindowStart = Date.now();
+      let exchanges = 0;
+      globalThis.fetch = async () => {
+        exchanges++;
+        return new Response(null, { status: 503 });
+      };
+      for (const number of [777, 778]) {
+        expect((await GET(new Request("https://cafe.test/api/github/feed?comments=" + number))).status).toBe(503);
+      }
+      expect(exchanges).toBe(1);
+    } finally {
+      feedCache.comments.clear();
+      Object.assign(feedCache, { lookupCount, lookupWindowStart });
+    }
 
     let tokenPermissions: Record<string, string> | undefined;
     let sawCreatorFallback = false;

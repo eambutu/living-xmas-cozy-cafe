@@ -40,6 +40,7 @@ import { useTutorial } from "../../useTutorial";
 import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { readGuestProfile, writeGuestProfile, type StoredGuestProfile } from "./guestProfile";
+import { readLastRoom, readTabLastRoom, writeLastRoom } from "./lastRoom";
 
 export interface ServingBridge {
   pending?: React.RefObject<string | null>;
@@ -342,6 +343,12 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     });
   }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff, soundMuted, hideWisps]);
 
+  const restoredTabRoom = useRef<RoomDefinition | null>(null);
+  useEffect(() => {
+    if (!roomReady || !room) return;
+    writeLastRoom(room.slug, { shared: restoredTabRoom.current !== room });
+  }, [roomReady, room]);
+
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
   const enterRoom = useCallback(
@@ -360,6 +367,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
           ? { ...carried, pausedAt: Date.now(), rate: snowballMeltRate(destination.slug) }
           : undefined;
       }
+      restoredTabRoom.current = null;
       enterTransportRoom(destination);
       const layout = buildFloor(
         destination,
@@ -389,9 +397,14 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     const target = allInteractables.find(
       (item) => item.slug === (params.get("open") ?? params.get("interactable")),
     );
-    const slug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
+    const explicitSlug = target?.roomSlug ?? params.get("room") ?? snapshot?.roomSlug;
+    const tabRoom = explicitSlug ? null : readTabLastRoom();
+    const slug = explicitSlug ?? tabRoom ?? readLastRoom();
     const destination = rooms.find((candidate) => candidate.slug === slug) ?? defaultRoom;
     enterRoom(destination, snapshot);
+    if (tabRoom && tabRoom === destination.slug) {
+      restoredTabRoom.current = destination;
+    }
     if (snapshot && profile.current) {
       // A restored appearance belongs to this tab. Treat it as the starting
       // point for edits so it cannot replace newer settings from another tab.

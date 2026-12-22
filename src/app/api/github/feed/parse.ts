@@ -68,7 +68,7 @@ const hexSha = /^[0-9a-f]{7,40}$/i;
 const safeRepoPath = /^[a-zA-Z0-9._/@-]+$/;
 export const regressionCheckLabel = /^needs-regression-check$/i;
 
-function stripQuestionMarkdown(body: string): string {
+function stripEmbeds(body: string): string {
   return body
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -76,11 +76,19 @@ function stripQuestionMarkdown(body: string): string {
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/~~~[\s\S]*?~~~/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/<img\b[^>]*>/gi, " ");
+}
+
+function stripCommentMarkdown(body: string): string {
+  return body
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<\/?[a-z][a-z0-9:-]*(?:\s+[^<>]*)?\/?>/gi, " ")
     .replace(/^\s*>.*$/gm, " ")
-    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
-    .replace(/[*_`~]/g, "");
+    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "");
+}
+
+function stripQuestionMarkdown(body: string): string {
+  return stripCommentMarkdown(stripEmbeds(body)).replace(/<[^>]+>/g, " ").replace(/[*_`~]/g, "");
 }
 
 function unsafePublicText(text: string): boolean {
@@ -104,6 +112,26 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   if (!full || unsafePublicText(full)) return "";
   return truncateSnippet(full, limit);
 }
+
+// Public replies are not trusted triage decisions. Return only screened text,
+// never GitHub markup, embedded media or arbitrary links.
+export function parseComment(row: unknown) {
+  if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
+      row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || automatedBoilerplate.test(row.body)) return [];
+  // Images disappear entirely. Screen remaining links before dropping destinations.
+  const source = stripEmbeds(row.body);
+  if (unsafePublicText(source)) return [];
+  const author = clean(row.user.login, 64);
+  const body = clean(stripCommentMarkdown(source), 8000);
+  const plain = body.replace(/[*_`~]/g, "");
+  if (!author || !plain.trim() || unsafePublicText(author)) return [];
+  for (const text of [body, plain]) {
+    if (unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text))) return [];
+  }
+  return [{ id: row.id, author, body }];
+}
+
+const couponOffer = /\b(?:use|enter|apply|redeem|claim)\W+(?:(?:our|my|your|the|this|a)\W+)?(?:coupon|voucher)\b|\bcode\W+[\w-]+\W+at\W+checkout\b|\b(?:dollars?|usd|euros?|pounds?)\W+off\b/;
 
 // Extra screening for public decisions, not an intake rule for guest ideas.
 function promotionalDecisionText(text: string) {

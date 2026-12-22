@@ -204,12 +204,6 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
         >
           {peer ? <Thread key={peer.id} peer={peer} back={() => onThreadChange(undefined)} /> : (
             <>
-              <MenuSwitch
-                label="Snowball play"
-                note="Pick one up at a snowy pile, carry it anywhere, and throw before it melts."
-                checked={!selfPlayer.snowballsOff}
-                toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
-              />
               <MenuRule><span className="font-mono">{count}</span> {label} here</MenuRule>
               <ul>
                 {guests.map((guest) => {
@@ -411,6 +405,12 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                   </ul>
                 </>
               )}
+              <MenuSwitch
+                label="Snowball play"
+                note="Pick one up at a snowy pile, carry it anywhere, and throw before it melts."
+                checked={!selfPlayer.snowballsOff}
+                toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
+              />
             </>
           )}
         </MenuSheet>

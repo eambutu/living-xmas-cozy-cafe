@@ -45,6 +45,8 @@ export function createMovementHandler(deps: {
     name: "movement",
     types: ["move", "set_gait"],
     initStride(id) {
+      const walkTimer = strides.get(id)?.timer;
+      if (walkTimer) clearTimeout(walkTimer);
       strides.set(id, newStride(Date.now()));
     },
     onClose(_ctx, connId) {

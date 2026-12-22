@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { repoUrl, type Change, type RoadmapItem } from "@sdk";
 import { pullLabel } from "./factory";
+import { Discussion, ShowThread } from "./Discussion";
 
 export function TaskSection({ name, count, description, children }: {
   name: string;
@@ -48,6 +49,7 @@ export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, 
   children?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [selected, setSelected] = useState(item.number);
   const missing = "missing" in item;
   const pull = !missing && !("area" in item);
   const issues = pull ? item.linkedIssues ?? [] : sample ? [] : [item.number];
@@ -83,14 +85,15 @@ export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, 
           ))}
         </div>
       )}
-      {expanded && !sample && "area" in item && item.status === "intake" && (
-        <div className="factory-details menu-note">
-          <a className="underline" href={item.url} target="_blank" rel="noopener noreferrer">
-            View issue #{item.number} on GitHub ↗
-          </a>
-        </div>
+      <ShowThread.Provider value={number => {
+        setExpanded(true);
+        setSelected(number);
+      }}>
+        {children}
+      </ShowThread.Provider>
+      {expanded && !sample && !missing && (
+        <Discussion issues={issues} pulls={prs.map(pr => pr.number)} selected={selected} onSelect={setSelected} />
       )}
-      {children}
     </article>
   );
 }
