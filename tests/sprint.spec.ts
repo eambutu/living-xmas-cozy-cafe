@@ -280,3 +280,78 @@ test.describe("touch sprint parity", () => {
     await expect(sprintButton).toHaveAttribute("aria-pressed", "false");
   });
 });
+
+test("Sprint toggle stays clear of the beach volleyball dock on compact 390x320 touch screens", async ({ browser }) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 320 },
+  });
+  const page = await context.newPage();
+  try {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+      socket.send(JSON.stringify({
+        type: "welcome",
+        selfId: "me",
+        players: {},
+        recentChat: [],
+        roomState: {},
+      }));
+    });
+    await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
+    await page.addInitScript(({ key }) => {
+      sessionStorage.setItem(key, JSON.stringify({
+        name: "Maple",
+        avatarId: "honey-bear",
+        roomSlug: "beach",
+        position: [0, 0, 2],
+        seatId: null,
+        rotationY: 0,
+        color: "#387779",
+        hatColor: "#97435a",
+        savedAt: Date.now(),
+      }));
+    }, { key: RELOAD_SNAPSHOT_KEY });
+    await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+    const sprint = page.getByRole("button", { name: "Sprint" });
+    const dock = page.locator("[data-court-dock]");
+    await expect(sprint).toBeVisible();
+    await expect(dock).toBeVisible();
+    const sprintBox = (await sprint.boundingBox())!;
+    const dockBox = (await dock.boundingBox())!;
+    const overlaps =
+      sprintBox.x < dockBox.x + dockBox.width &&
+      sprintBox.x + sprintBox.width > dockBox.x &&
+      sprintBox.y < dockBox.y + dockBox.height &&
+      sprintBox.y + sprintBox.height > dockBox.y;
+    expect(overlaps).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
+test("widening a fine-pointer window clears the hidden touch Sprint toggle", async ({ page }) => {
+  await page.setViewportSize({ width: 500, height: 700 });
+  const sentMoves: Extract<ClientMessage, { type: "move" }>[] = [];
+  await visit(page, [0, 0, -1.6], { sentMoves });
+  const sprintButton = page.getByRole("button", { name: "Sprint" });
+  await expect(sprintButton).toBeVisible();
+  await sprintButton.click();
+  await expect(sprintButton).toHaveAttribute("aria-pressed", "true");
+
+  // Widen to desktop breakpoint where WalkStick hides.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(sprintButton).toBeHidden();
+  await page.clock.fastForward(100);
+
+  sentMoves.length = 0;
+  const startZ = await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.z);
+  await page.keyboard.down("s");
+  for (let i = 0; i < 10; i++) await page.clock.fastForward(50);
+  await page.keyboard.up("s");
+  for (let i = 0; i < 4; i++) await page.clock.fastForward(50);
+  const endZ = await page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.z);
+  expect(endZ - startZ).toBeGreaterThan(1.9);
+  expect(endZ - startZ).toBeLessThan(2.5);
+  expect(sentMoves.some((m) => m.sprinting)).toBe(false);
+});
