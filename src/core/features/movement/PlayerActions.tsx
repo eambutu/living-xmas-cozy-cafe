@@ -157,7 +157,7 @@ export function WalkStick() {
         aria-pressed={touchSprint}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={toggleTouchSprint}
-        className={`${hudEnamel} ${hudPillAction} pointer-events-auto absolute -top-14 left-0 z-10 flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-1.5 px-3 text-[13px] font-semibold shadow-md aria-pressed:bg-[#e5bd79] aria-pressed:text-[#2a1912]`}
+        className={`${hudEnamel} ${hudPillAction} pointer-events-auto absolute bottom-0 left-[calc(100%+0.375rem)] z-10 flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-1.5 px-3 text-[13px] font-semibold shadow-md aria-pressed:bg-[#e5bd79] aria-pressed:text-[#2a1912]`}
       >
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
           <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />

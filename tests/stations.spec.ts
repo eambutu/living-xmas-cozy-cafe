@@ -1,5 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import type { ClientMessage, Order, PlayerState, Vec3 } from "../party/protocol";
+import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage, type Order, type PlayerState, type Vec3 } from "../party/protocol";
 import {
   COUNTER_CLOSED_CODE,
   COUNTER_CLOSED_KEY,
@@ -557,7 +557,7 @@ test("a guest can leave an unconfirmed treat behind and travel offline", async (
   await openRooms(page);
   await page.getByRole("navigation", { name: "Switch room" })
     .getByRole("button", { name: "Backroom Arcade" }).click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toHaveCount(0);
 });
 
