@@ -397,8 +397,13 @@ export function inferIssueLabels({ title = "", body = "", existingLabels = [], a
   if (action !== "opened") return [];
 
   // Hold blocked submissions (retail solicitations, injection, griefing, bypasses) out of roadmap triage,
-  // even when prefixed with [Bug].
-  if (!hasArea && !hasStatus && !existing.has("roadmap") && classification.verdict === "block") {
+  // even when prefixed with [Bug] or pre-labeled with status:triage.
+  if (
+    !hasArea &&
+    !existing.has("roadmap") &&
+    (!hasStatus || existing.has("status:triage")) &&
+    classification.verdict === "block"
+  ) {
     if (classification.signals.length === 1 && classification.signals[0] === "spam") {
       return ["intake"];
     }
