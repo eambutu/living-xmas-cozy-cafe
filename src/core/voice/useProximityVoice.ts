@@ -624,13 +624,19 @@ export function useProximityVoice({
       entry.gain = undefined;
       audioEl.volume = initialGain;
       if (outputDeviceIdRef.current) {
+        const requestedDeviceId = outputDeviceIdRef.current;
         entry.fallbackAudio = false;
         audioEl.muted = true;
-        void applyAudioElementSinkId(audioEl, outputDeviceIdRef.current).then((applied) => {
-          if (!applied && mountedRef.current) {
-            setOutputRoutingWarning("Could not route to selected speaker; using system default.");
-          }
-          if (peersRef.current.get(peerId) === entry && !entry.gain) {
+        const routeFallback = (targetDeviceId: string) => {
+          void applyAudioElementSinkId(audioEl, targetDeviceId).then((applied) => {
+            if (peersRef.current.get(peerId) !== entry || entry.gain) return;
+            if (outputDeviceIdRef.current !== targetDeviceId) {
+              routeFallback(outputDeviceIdRef.current);
+              return;
+            }
+            if (!applied && targetDeviceId && mountedRef.current) {
+              setOutputRoutingWarning("Could not route to selected speaker; using system default.");
+            }
             entry.fallbackAudio = true;
             const latestPeer = playersRef.current[peerId];
             const latestDist = latestPeer ? avatarDistance(selfPlayerRef.current.position, latestPeer.position) : Infinity;
@@ -644,8 +650,9 @@ export function useProximityVoice({
             audioEl.volume = latestGain;
             audioEl.muted = latestGain <= 0.001;
             void audioEl.play().catch(() => {});
-          }
-        });
+          });
+        };
+        routeFallback(requestedDeviceId);
       } else {
         entry.fallbackAudio = true;
         audioEl.muted = initialGain <= 0.001;
