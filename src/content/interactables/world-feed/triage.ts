@@ -69,13 +69,20 @@ export function triageSummary(feed: Feed) {
 
 function pullReasons(pr: Change) {
   const reasons: string[] = [];
-  if (pr.conflicts) reasons.push(`Resolve conflicts on PR #${pr.number}`);
-  if (pr.checks === "failed") reasons.push(`Fix checks on PR #${pr.number}`);
+  const labels = pr.labels.map(label => label.toLowerCase());
+  if (labels.includes("status:blocked")) reasons.push(`PR #${pr.number} marked blocked`);
+  if (labels.some(label => ["hold", "status:hold", "status:on-hold"].includes(label))) {
+    reasons.push(`PR #${pr.number} on hold`);
+  }
+  if (labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {
+    reasons.push(`PR #${pr.number} needs input`);
+  }
+  if (pr.regressionAlert) reasons.push(`Review regression alert on PR #${pr.number}`);
   return reasons;
 }
 
 export function attentionItems(feed: Feed) {
-  const { dependencies, linkedPulls } = factory(feed);
+  const { linkedPulls } = factory(feed);
   const declined = new Set(feed.issues.filter(issue => issue.status === "Declined").map(issue => issue.number));
   const represented = new Set<number>();
   const items: { issue: Change | RoadmapItem; reasons: string[] }[] = [];
@@ -85,21 +92,15 @@ export function attentionItems(feed: Feed) {
     const reasons: string[] = [];
     for (const id of issue.dependsOn) {
       if (declined.has(id)) reasons.push(`Dependency #${id} was declined`);
-      else if (dependencies.get(id) === "waiting") reasons.push(`Waiting for #${id}`);
-      else if (!dependencies.has(id)) reasons.push(`Verify #${id} (outside this feed)`);
     }
     const hold = holdReason(issue);
     if (hold) reasons.push(hold);
-    else {
-      if (pendingTriage(issue)) reasons.push("Awaiting triage");
-      if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) reasons.push("Review public question");
+    else if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) {
+      reasons.push("Review public question");
     }
     for (const pr of pulls) {
       represented.add(pr.number);
       reasons.push(...pullReasons(pr));
-    }
-    if (!reasons.length && issue.status === "Queued" && !pulls.length) {
-      reasons.push(feed.samplePulls ? "Queued · PR data unavailable" : "Queued for a builder · no open PR in this feed");
     }
     if (reasons.length) items.push({ issue, reasons });
   }

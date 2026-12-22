@@ -3,6 +3,7 @@ import { MenuRule, MenuTabs } from "@sdk";
 import { TriagePanel } from "./TriagePanel";
 import type { Feed } from "./factory";
 import { factoryHealth, type Health } from "./health";
+import { attentionItems } from "./triage";
 
 function Throughput({ buckets, peak, hasMergeTimes, reportBuckets }: Health) {
   return (
@@ -27,14 +28,20 @@ function Throughput({ buckets, peak, hasMergeTimes, reportBuckets }: Health) {
 
 export function HealthPanel({ feed }: { feed: Feed }) {
   const [view, setView] = useState("Metrics");
+  const attention = attentionItems(feed);
+  const liveAttention = !feed.sampleIssues || !feed.samplePulls;
   return (
     <section className="factory-health" aria-label="Factory health">
       <MenuTabs label="Health view">
         {["Metrics", "Triage", "Attention"].map(name => (
-          <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>
+          <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>
+            {name === "Attention" && liveAttention ? `${name} · ${attention.length}` : name}
+          </button>
         ))}
       </MenuTabs>
-      {view === "Metrics" ? <Metrics feed={feed} /> : <TriagePanel feed={feed} attention={view === "Attention"} />}
+      {view === "Metrics"
+        ? <Metrics feed={feed} />
+        : <TriagePanel feed={feed} attention={view === "Attention"} items={attention} />}
     </section>
   );
 }

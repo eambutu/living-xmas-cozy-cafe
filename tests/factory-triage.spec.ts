@@ -71,14 +71,14 @@ test("Factory triage counts visitor decisions and orders declines by closure, no
   const groups = triageSummary(feed);
   expect(groups.Pending.map(item => item.number)).toEqual([5, 11, 12]);
   const pending = attentionItems({ ...feed, samplePulls: false, pulls: [] }).find(item => item.issue.number === 12);
-  expect(pending?.reasons).toEqual(["Awaiting triage"]);
+  expect(pending).toBeUndefined();
   expect(groups.Accepted.map(item => item.number)).toEqual([6, 7, 10]);
   expect(groups.Held.map(item => item.number)).toEqual([9]);
   expect(groups.Declined.map(item => item.number)).toEqual([4, 3, 2, 1]);
   const released = { ...groups.Pending[0], triageNote: { author: "Factory", snippet: "No longer on hold.", url: repoUrl } };
   const resumed = { ...feed, issues: [released] };
   expect(triageSummary(resumed).Held).toEqual([]);
-  expect(attentionItems(resumed)[0].reasons).toEqual(["Awaiting triage"]);
+  expect(attentionItems(resumed)).toEqual([]);
   const cleared = { ...released, triageNote: { ...released.triageNote, snippet: "Waiting for approval is no longer necessary." } };
   expect(triageSummary({ ...feed, issues: [cleared] }).Pending).toEqual([cleared]);
   const building = { ...released, status: "In Progress" as const, labels: ["roadmap", "status:in-progress"] };
@@ -127,8 +127,17 @@ test("Factory triage distinguishes product waits from activity updates and condi
   expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 7));
 });
 
-test("Factory attention separates dependencies, input requests, triage, and work queued for a builder", () => {
+test("Factory attention includes only human-needed items and excludes agent-handled work", () => {
   const task = { ...sampleFeed.issues[1], dependsOn: [], labels: ["roadmap", "status:ready"] };
+  const regressionAlert = {
+    headSha: "abc1234",
+    affectedPrs: [40],
+    affectedIssues: [17],
+    affectedContributors: ["eambutu"],
+    files: ["src/content/rooms/tavern/index.tsx"],
+    summary: "May revert changes from #40 — comment before it merges.",
+    updatedAt: "2026-12-21T12:00:00Z",
+  };
   const feed: WorldFeed = {
     sampleIssues: false, samplePulls: false,
     issues: [
@@ -142,23 +151,26 @@ test("Factory attention separates dependencies, input requests, triage, and work
       { ...task, number: 17 },
       { ...task, number: 18 },
       { ...task, number: 19, labels: ["roadmap", "status:queued"] },
+      { ...task, number: 20, dependsOn: [11, 99] },
+      { ...task, number: 21 },
     ],
     pulls: [
-      { ...sampleFeed.pulls[0], state: "open", merged: false, linkedIssues: [17], checks: "passed" },
-      { ...sampleFeed.pulls[1], state: "open", merged: false, linkedIssues: [18], checks: "failed" },
-      { ...sampleFeed.pulls[2], state: "open", merged: false, conflicts: true },
+      { ...sampleFeed.pulls[0], number: 40, state: "open", merged: false, linkedIssues: [17], checks: "passed" },
+      { ...sampleFeed.pulls[1], number: 42, state: "open", merged: false, linkedIssues: [18], checks: "failed" },
+      { ...sampleFeed.pulls[2], number: 41, state: "open", merged: false, conflicts: true },
+      { ...sampleFeed.pulls[0], number: 43, state: "open", merged: false, linkedIssues: [21], regressionAlert },
+      { ...sampleFeed.pulls[1], number: 44, state: "open", merged: false, labels: ["status:on-hold"] },
+      { ...sampleFeed.pulls[2], number: 45, state: "open", merged: false, regressionAlert },
     ],
   };
   expect(attentionItems(feed).map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
-    [10, ["Waiting for #11", "Dependency #13 was declined", "Verify #99 (outside this feed)"]],
-    [14, ["Awaiting triage"]],
+    [10, ["Dependency #13 was declined"]],
     [15, ["Needs input"]],
-    [16, ["Queued for a builder · no open PR in this feed"]],
-    [18, ["Fix checks on PR #42"]],
-    [19, ["Queued for a builder · no open PR in this feed"]],
-    [41, ["Resolve conflicts on PR #41"]],
+    [21, ["Review regression alert on PR #43"]],
+    [44, ["PR #44 on hold"]],
+    [45, ["Review regression alert on PR #45"]],
   ]);
-  expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([42, 41]);
+  expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([43, 44, 45]);
   expect(attentionItems({ ...feed, sampleIssues: true, samplePulls: true })).toEqual([]);
 });
 
@@ -206,12 +218,15 @@ test.describe("Factory health dashboard on a narrow phone", () => {
     await page.screenshot({ path: "smoke-screenshots/factory-triage-phone.png" });
     await page.setViewportSize({ width: 1280, height: 880 });
     await page.screenshot({ path: "smoke-screenshots/factory-triage.png" });
-    await sheet.getByRole("button", { name: "Attention" }).tap();
+    await expect(sheet.getByRole("button", { name: "Attention · 1" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Attention · 1" }).tap();
+    await expect(metrics.getByRole("heading", { name: "Needs human attention · 1" })).toBeVisible();
     const held = sheet.getByRole("link", { name: /Plant a rose garden/ });
     await expect(held).toContainText("Triage on hold");
     await expect(held).toContainText("Waiting for an owner decision on location.");
     await expect(idea).toBeHidden();
-    await expect(metrics.getByRole("link", { name: /Snowy path/ })).toContainText("Queued for a builder");
+    await expect(metrics.getByRole("link", { name: /Snowy path/ })).toBeHidden();
+    await expect(metrics.getByRole("link", { name: /An extra bench/ })).toBeHidden();
     await page.screenshot({ path: "smoke-screenshots/factory-attention.png" });
     await metrics.getByRole("button", { name: "Metrics" }).tap();
     await expect(metrics).toContainText(/Median PR to merge\s*12\.5m/);

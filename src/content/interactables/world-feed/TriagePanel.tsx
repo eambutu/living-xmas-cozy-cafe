@@ -4,6 +4,7 @@ import { attentionItems, triageSummary } from "./triage";
 
 function IssueRow({ issue, reasons }: { issue: Change | RoadmapItem; reasons?: string[] }) {
   const note = "area" in issue ? issue.triageNote ?? issue.attentionQuestion : undefined;
+  const alert = !("area" in issue) ? issue.regressionAlert : undefined;
   return (
     <a className="menu-row" href={issue.url} target="_blank" rel="noopener noreferrer">
       <span className="min-w-0">
@@ -11,6 +12,7 @@ function IssueRow({ issue, reasons }: { issue: Change | RoadmapItem; reasons?: s
         <strong>{cleanIdeaTitle(issue.title)}</strong>
         {reasons && <span className="mt-1 block text-xs font-semibold text-[var(--berry)]">{reasons.join(" · ")}</span>}
         {note ? <span className="menu-note mt-1 block">{note.author}: {note.snippet}</span>
+          : alert ? <span className="menu-note mt-1 block">{alert.summary}</span>
           : !reasons && <span className="menu-aside block">No public note in this feed.</span>}
       </span>
       <span className="ml-auto" aria-hidden="true">↗</span>
@@ -18,16 +20,25 @@ function IssueRow({ issue, reasons }: { issue: Change | RoadmapItem; reasons?: s
   );
 }
 
-export function TriagePanel({ feed, attention }: { feed: Feed; attention: boolean }) {
+export function TriagePanel({
+  feed,
+  attention,
+  items: precomputed,
+}: {
+  feed: Feed;
+  attention: boolean;
+  items?: ReturnType<typeof attentionItems>;
+}) {
   if (attention) {
-    const items = attentionItems(feed);
+    const items = precomputed ?? attentionItems(feed);
+    const live = !feed.sampleIssues || !feed.samplePulls;
     return (
       <>
-        <MenuRule>Needs attention</MenuRule>
-        <p className="menu-note">Based on public updates. Open an issue for the latest details.</p>
+        <MenuRule>{live ? `Needs human attention · ${items.length}` : "Needs human attention"}</MenuRule>
+        <p className="menu-note">Items waiting on a human decision, input, or hold. Agent-handled triage, builds, and CI fixes stay out of this list.</p>
         {feed.sampleIssues && <p className="menu-aside">Live issue data is unavailable.</p>}
         {items.length ? items.map(({ issue, reasons }) => <IssueRow key={issue.number} issue={issue} reasons={reasons} />)
-          : !feed.sampleIssues && <p className="menu-aside">Nothing waiting for attention in this feed.</p>}
+          : !feed.sampleIssues && <p className="menu-aside">Nothing waiting on a human in this feed.</p>}
       </>
     );
   }
