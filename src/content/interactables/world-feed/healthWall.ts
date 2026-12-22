@@ -72,7 +72,7 @@ export function dashboard(c: CanvasRenderingContext2D, h: Health) {
   c.font = "bold 26px sans-serif";
   if (!h.total) c.fillText("Waiting for live tasks", 564, 322);
   else h.pipeline.forEach(({ stage, count }, i) => {
-    const y = 305 + i * 31;
+    const y = 305 + i * 29;
     c.fillStyle = paper;
     c.fillText(stage, 564, y, 211);
     c.fillStyle = "#38486d";

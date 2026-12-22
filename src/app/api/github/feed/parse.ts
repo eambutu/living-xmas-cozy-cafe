@@ -104,8 +104,8 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
-  if (!Array.isArray(comments)) return undefined;
+function* trustedComments(comments: unknown) {
+  if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
     if (!record(entry) || !isTrustedActor(entry)) continue;
@@ -115,17 +115,28 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     candidates.push({ row: entry, time });
   }
   candidates.sort((a, b) => b.time - a.time);
-  let fallback: AttentionQuestion | undefined;
   for (const { row, time } of candidates) {
     if (typeof row.body !== "string" || automatedBoilerplate.test(row.body)) continue;
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
     if (!full || unsafePublicText(full)) continue;
+    yield { row, time, author, full };
+  }
+}
+
+export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+  // Unlike clarification requests, an older question must not outrank the closing reply.
+  for (const { author, full } of trustedComments(comments)) {
+    return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
+  }
+}
+
+export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
+  let fallback: AttentionQuestion | undefined;
+  for (const { row, time, author, full } of trustedComments(comments)) {
     const hasQuestion = full.includes("?");
-    if (requireQuestionMark) {
-      if (!hasQuestion) return undefined;
-    }
+    if (requireQuestionMark && !hasQuestion) return undefined;
     const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
     const url = rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
     const question: AttentionQuestion = {
@@ -420,14 +431,17 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
-  if (triage || (!area && !labels.includes("roadmap"))) {
+  const declined = item.state === "closed" && (
+    row.state_reason === "not_planned" || row.state_reason === "duplicate"
+    || labels.some(label => ["duplicate", "wontfix", "status:declined"].includes(label))
+  );
+  if (declined || triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
-    if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
-    if (triage ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
+    if (!declined && (item.state !== "open" || (!triage && !labels.includes("intake")))) return [];
+    if (triage || declined ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
-    return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
+    return [{ ...item, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
   }
-  if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {

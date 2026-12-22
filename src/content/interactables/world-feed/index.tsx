@@ -42,6 +42,7 @@ const descriptions: Record<Stage, string> = {
   "Needs Fix": "Failed checks or merge conflicts",
   "Ready / In Review": "Checks passed · awaiting review or merge",
   Shipped: "Merged pull requests",
+  Declined: "Closed in triage, including duplicates",
 };
 
 function CommentComposer({
@@ -228,6 +229,20 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
           </a>
         </p>
       ))}
+      {issue && item.status === "Declined" && (
+        <details className="factory-decision" open>
+          <summary>Why it was closed</summary>
+          {item.triageNote ? (
+            <blockquote>
+              “{item.triageNote.snippet}”
+              <footer>— @{item.triageNote.author}</footer>
+            </blockquote>
+          ) : <p>No closing note available here.</p>}
+          <a href={item.triageNote?.url ?? item.url} target="_blank" rel="noopener noreferrer">
+            View issue #{item.number} on GitHub ↗
+          </a>
+        </details>
+      )}
       {issue && item.attentionQuestion && (
         <p className="menu-note mt-2 break-words text-[var(--berry)]">
           Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}
@@ -273,7 +288,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const hasQuery = searchTokens(query).length > 0;
   const filteredLanes = filterLanes(lanes, { query, area, linkedPulls });
   const closed = feed.issues.filter(item =>
-    item.state === "closed"
+    item.status === "Shipped"
     && (!area || item.area === area)
     && matchesSearch(item, query, linkedPulls),
   );
@@ -509,7 +524,7 @@ function display(feed: Feed, tab: typeof selected, page: number) {
     c.font = "bold 30px sans-serif";
     stages.forEach((stage, index) => {
       const column = (width - 110) / stages.length;
-      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5"][index];
+      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5", "#f1dfd4"][index];
       const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
       c.fillText(lanes[stage].length + " " + label, 58 + index * column, 241, column - 12);
     });

@@ -92,7 +92,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const pipeline = stages.filter(stage => {
     if (stage === "Shipped") return hasMergeData;
     if (stage === "Building") return !feed.sampleIssues || !feed.samplePulls;
-    if (stage === "Intake" || stage === "Blocked" || stage === "Queued") return !feed.sampleIssues;
+    if (stage === "Intake" || stage === "Blocked" || stage === "Queued" || stage === "Declined") return !feed.sampleIssues;
     return !feed.samplePulls;
   }).map(stage => ({ stage, count: lanes[stage].length }));
   const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";

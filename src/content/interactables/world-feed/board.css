@@ -135,6 +135,7 @@
 [data-overlay="world-feed"] [data-stage="Building"] { --ink: #21587d; --wash: #d3e6ee; }
 [data-overlay="world-feed"] [data-stage="Ready / In Review"] { --ink: #68437c; --wash: #eadcf2; }
 [data-overlay="world-feed"] [data-stage="Shipped"] { --ink: #185641; --wash: #d4e8cf; }
+[data-overlay="world-feed"] [data-stage="Declined"] { --ink: #694539; --wash: #f1dfd4; }
 
 .factory-stages, .factory-lanes {
   display: grid;
@@ -197,6 +198,8 @@
 }
 
 .factory-ticket {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 12px;
   border: 1px solid #b88f5e7a;
   border-radius: 5px;
@@ -205,6 +208,21 @@
 }
 
 .factory-ticket > :first-child { display: block; color: var(--ink, var(--pine)); }
+.factory-decision {
+  margin-top: 8px;
+  color: var(--walnut);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.factory-decision summary {
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink);
+}
+.factory-decision blockquote { padding-left: 10px; border-left: 3px solid var(--brass); }
+.factory-decision footer { margin-top: 4px; font-size: 13px; color: var(--cocoa); }
+.factory-decision a { display: inline-block; padding-block: 10px; text-decoration: underline; color: var(--pine); }
 .factory-ticket strong {
   display: block;
   margin-top: 7px;
@@ -285,14 +303,18 @@
   cursor: pointer;
 }
 
+@container (width < 1020px) {
+  .factory-stages { gap: 5px; grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .factory-stages button { flex-direction: row; gap: 5px; font-size: 12px; }
+}
+
 @container (width < 940px) {
   .factory-lanes { grid-template-columns: 1fr; gap: 18px; }
-  .factory-stages { gap: 5px; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .factory-stages button { flex-direction: row; gap: 5px; font-size: 12px; }
 }
 
 @container (width < 610px) {
   [data-overlay="world-feed"] .menu-masthead { grid-template-columns: 15% 1fr auto; gap: 8px; padding-left: 12px; }
-  .factory-stages button { justify-content: start; font-size: clamp(9px, 2.96cqi, 12px); line-height: 1.1; }
+  .factory-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .factory-stages button { justify-content: start; padding-inline: 8px; line-height: 1.1; }
   .factory-stages b { font-size: 19px; }
 }
