@@ -6,9 +6,9 @@
   max-height: max(6rem, 100dvh - var(--gap) - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
-/* In low landscape windows put history beside the stick instead of stacking. */
+/* Only use the space beside the stick when the action column is empty. */
 @media (width < 40rem) and (height < 22rem) {
-  :global(body:not(:has([data-court-dock]))) .controls:has([data-chat-active]) {
+  :global(body:not(:has([data-court-dock]))) .controls:has([data-chat-active]):not(:has([data-player-actions])) {
     & [data-walk-zone] {
       right: 0;
     }
@@ -17,6 +17,10 @@
       left: 128px;
       --chat-gap: 6px;
     }
+  }
+
+  .controls:has([data-player-actions]) .chat[data-chat-active] > div {
+    max-height: max(48px, 100dvh - var(--chat-gap) - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 }
 
@@ -62,24 +66,6 @@
         --gap: var(--chat-gap);
         width: 100%;
         height: var(--court-log-height);
-        padding: 1px 48px 1px 4px;
-
-        & > div:first-child {
-          position: absolute;
-          top: 1px;
-          right: 1px;
-          padding: 0;
-          margin: 0;
-          border: 0;
-        }
-
-        & > div:first-child > div {
-          display: none;
-        }
-
-        & button[aria-controls="chat-history"] {
-          margin: 0;
-        }
       }
     }
   }
@@ -114,8 +100,8 @@
 }
 
 /* On short screens the toggle sits beside the log, not above it. */
-@media (height <= 30rem) {
-  .chat[data-chat-active] > [data-compact] {
+@media (height <= 31rem) {
+  .chat[data-chat-active] > div {
     min-height: 48px;
     padding-block: 4px;
     padding-right: 48px;
@@ -125,6 +111,20 @@
       top: 1px;
       right: 1px;
       margin: 0;
+    }
+  }
+
+  .chat[data-chat-active] > .expandedChat {
+    padding: 1px 48px 1px 4px;
+
+    & > div:first-child {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    & > div:first-child > div {
+      display: none;
     }
   }
 }

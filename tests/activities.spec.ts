@@ -662,6 +662,20 @@ test("the latest seated choice across tabs wins even with delayed room replies",
   expect(await readProfile()).toEqual({ ...newer, preferredActivity: "book" });
 });
 
+test.describe("landscape chat while seated", () => {
+  test.use({ viewport: { width: 390, height: 320 }, hasTouch: true, isMobile: true });
+
+  test("expanded history leaves both seated actions tappable", async ({ page }) => {
+    await page.routeWebSocket("**/parties/**", socket => socket.close());
+    await visit(page, true);
+    await page.getByRole("textbox", { name: "Spatial chat" }).tap();
+    await page.getByRole("button", { name: "Expand chat" }).tap();
+    await page.getByRole("button", { name: "Stand up" }).tap({ trial: true });
+    await page.getByRole("button", { name: "Choose seated activity" }).tap({ trial: true });
+    await page.getByRole("button", { name: "Collapse chat" }).tap();
+  });
+});
+
 test("short landscape phones keep recent chat above the open emote picker", async ({ page }) => {
   await page.setViewportSize({ width: 470, height: 270 });
   await page.routeWebSocket("**/parties/**", (socket) => socket.close());
