@@ -128,8 +128,13 @@ export function createPresenceHandler(deps: {
             rawPortionsLeft,
           );
           if (!previous) movement.initStride(sender.id);
+          const visitorId =
+            typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
+              ? msg.visitorId
+              : previous?.visitorId;
           const player: PlayerState = {
             id: sender.id,
+            ...(visitorId ? { visitorId } : {}),
             name: sanitizeName(msg.name),
             color: sanitizeColor(msg.color, "#c2410c"),
             avatarId: resolveAvatar(msg.avatarId),

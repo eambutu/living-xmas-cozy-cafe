@@ -162,20 +162,22 @@ function TavernPlayers() {
 }
 
 function Players({ holder }: { holder?: string | null }) {
-  const { activeRoom, players, selfId, latestBubbleByPlayer, floor, consumables, candleTimes } = useWorldContext();
+  const { activeRoom, players, selfId, latestBubbleByPlayer, floor, consumables, candleTimes, isBlocked } = useWorldContext();
   return (
     <group name={`players:${activeRoom.slug}`}>
-      {Object.values(players).map((player) => (
-        <PlayerAvatar
-          key={player.id === selfId ? "self" : player.id}
-          player={player}
-          lighterSpark={holder === player.id ? candleTimes.spark ?? -Infinity : undefined}
-          seat={floor.seats.find((seat) => seat.id === player.seatId)}
-          item={player.heldItem ? consumables.get(player.heldItem) : undefined}
-          isSelf={player.id === selfId}
-          bubble={latestBubbleByPlayer[player.id]}
-        />
-      ))}
+      {Object.values(players)
+        .filter((player) => player.id === selfId || !isBlocked(player))
+        .map((player) => (
+          <PlayerAvatar
+            key={player.id === selfId ? "self" : player.id}
+            player={player}
+            lighterSpark={holder === player.id ? candleTimes.spark ?? -Infinity : undefined}
+            seat={floor.seats.find((seat) => seat.id === player.seatId)}
+            item={player.heldItem ? consumables.get(player.heldItem) : undefined}
+            isSelf={player.id === selfId}
+            bubble={latestBubbleByPlayer[player.id]}
+          />
+        ))}
     </group>
   );
 }

@@ -201,8 +201,8 @@ export class CozyRoomServer extends Server<Env> {
     if (!player || connection?.readyState !== WebSocket.OPEN || connection.state?.token !== token) {
       return null;
     }
-    const { name, avatarId, color, hatColor } = player;
-    return { name, avatarId, color, hatColor, away: !!player.away };
+    const { visitorId, name, avatarId, color, hatColor } = player;
+    return { ...(visitorId ? { visitorId } : {}), name, avatarId, color, hatColor, away: !!player.away };
   }
 
   async onStart(): Promise<void> {

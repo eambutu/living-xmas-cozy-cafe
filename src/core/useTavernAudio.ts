@@ -5,6 +5,7 @@ import type { WorldContextValue } from "./WorldProvider";
 import type { Hearth } from "../../party/hearth";
 import type { Consumable, Seat } from "@/sdk/types";
 import { sharedCounter } from "../../party/servings";
+import type { BlockTarget } from "./features/moderation/blockList";
 import { createSoundEffects } from "./soundEffects";
 
 export function guestDistance([x, , z]: Vec3, [gx, , gz]: Vec3) {
@@ -21,12 +22,13 @@ interface AudioScene {
   soundMuted: boolean;
   selfPlayer: PlayerState;
   others: Record<string, PlayerState>;
+  isBlockedRef?: React.RefObject<(target: BlockTarget) => boolean>;
   tasting: boolean;
   consumables: Map<string, Consumable>;
 }
 
 export function useTavernAudio({
-  roomSlug, seats, fireplace, counter, hearth, soundMuted, selfPlayer, others, tasting, consumables, subscribeNamespaceEvent,
+  roomSlug, seats, fireplace, counter, hearth, soundMuted, selfPlayer, others, isBlockedRef, tasting, consumables, subscribeNamespaceEvent,
 }: AudioScene) {
   const sounds = useRef<ReturnType<typeof createSoundEffects> | null>(null);
   useLayoutEffect(() => {
@@ -57,10 +59,14 @@ export function useTavernAudio({
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (id, { senderId, position }) => {
     if (!isEmote(id)) return;
     const listener = nearby.current.selfPlayer;
+    if (senderId !== listener.id && isBlockedRef?.current(nearby.current.others[senderId] ?? senderId)) {
+      sounds.current?.stopEmote(senderId);
+      return;
+    }
     sounds.current?.stopEmote(senderId);
     if (senderId === listener.id) sounds.current?.play(id, 0, 1, senderId);
     else if (position) sounds.current?.playGuest(id, guestDistance(listener.position, position), senderId);
-  }), [subscribeNamespaceEvent]);
+  }), [subscribeNamespaceEvent, isBlockedRef]);
 
   useEffect(() => {
     if (!roomSlug || !seats.length || soundMuted) return;

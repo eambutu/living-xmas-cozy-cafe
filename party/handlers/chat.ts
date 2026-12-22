@@ -68,6 +68,7 @@ export function createChatHandler(): RoomFeatureHandler {
       const chatMsg: SpatialChatMessage = {
         id: crypto.randomUUID(),
         senderId: sender.id,
+        ...(existing.visitorId ? { senderVisitorId: existing.visitorId } : {}),
         senderName: existing.name,
         ...body,
         position: [...existing.position] as Vec3,

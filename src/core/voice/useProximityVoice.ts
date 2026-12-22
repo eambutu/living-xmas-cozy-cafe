@@ -95,6 +95,8 @@ interface UseProximityVoiceOptions {
   players: Record<string, PlayerState>;
   connected: boolean;
   globalSoundMuted: boolean;
+  blockedIds?: ReadonlySet<string>;
+  isPeerBlocked?: (peerId: string) => boolean;
   sendMessage: (msg: ClientMessage) => void;
   subscribeSignal: (handler: (from: string, signal: VoiceSignalPayload) => void) => () => void;
 }
@@ -106,6 +108,8 @@ export function useProximityVoice({
   players,
   connected,
   globalSoundMuted,
+  blockedIds,
+  isPeerBlocked,
   sendMessage,
   subscribeSignal,
 }: UseProximityVoiceOptions): ProximityVoiceState {
@@ -134,6 +138,12 @@ export function useProximityVoice({
   const mutedIds = useMemo(() => new Set(mutedList), [mutedList]);
   const mutedIdsRef = useRef(mutedIds);
   mutedIdsRef.current = mutedIds;
+  const isPeerBlockedRef = useRef(isPeerBlocked);
+  isPeerBlockedRef.current = isPeerBlocked;
+  const isPeerSilencedRef = useCallback(
+    (peerId: string) => mutedIdsRef.current.has(peerId) || Boolean(isPeerBlockedRef.current?.(peerId)),
+    [],
+  );
 
   const playersRef = useRef(players);
   playersRef.current = players;
@@ -582,7 +592,7 @@ export function useProximityVoice({
     const dist = peer ? avatarDistance(selfPlayerRef.current.position, peer.position) : Infinity;
     const initialGain = computeVoiceGain(
       dist,
-      mutedIdsRef.current.has(peerId),
+      isPeerSilencedRef(peerId),
       globalMutedRef.current,
       muteAllRef.current,
       volumeRef.current,
@@ -654,7 +664,7 @@ export function useProximityVoice({
             const latestDist = latestPeer ? avatarDistance(selfPlayerRef.current.position, latestPeer.position) : Infinity;
             const latestGain = computeVoiceGain(
               latestDist,
-              mutedIdsRef.current.has(peerId),
+              isPeerSilencedRef(peerId),
               globalMutedRef.current,
               muteAllRef.current,
               volumeRef.current,
@@ -671,7 +681,7 @@ export function useProximityVoice({
         void audioEl.play().catch(() => {});
       }
     }
-  }, [ensureAudioContext]);
+  }, [ensureAudioContext, isPeerSilencedRef]);
 
   const getOrCreatePeer = useCallback((peerId: string): PeerAudio | null => {
     const existing = peersRef.current.get(peerId);
@@ -996,7 +1006,7 @@ export function useProximityVoice({
     if (!enabled || !connected || selfId === "local-guest" || !selfPlayer.voiceEnabled) return;
     const optedInIds = new Set<string>();
     for (const [id, peer] of Object.entries(players)) {
-      if (id === selfId || !peer.voiceEnabled) continue;
+      if (id === selfId || !peer.voiceEnabled || isPeerBlockedRef.current?.(id)) continue;
       optedInIds.add(id);
       const hasFailedBefore = (peerRetryCountRef.current.get(id) ?? 0) > 0;
       const shouldOffer = (!hasFailedBefore && selfId < id) || retryOfferPeersRef.current.has(id);
@@ -1041,12 +1051,12 @@ export function useProximityVoice({
         }
       }
     }
-  }, [closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, selfId, selfPlayer.voiceEnabled, sendMessage]);
+  }, [blockedIds, closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, selfId, selfPlayer.voiceEnabled, sendMessage]);
 
   // Handle incoming unicast WebRTC signals from PartyServer.
   useEffect(() => {
     return subscribeSignal((from, signal) => {
-      if (!enabledRef.current || from === selfId) return;
+      if (!enabledRef.current || from === selfId || isPeerBlockedRef.current?.(from)) return;
       if (signal.type === "offer" && signal.sdp) {
         const existing = peersRef.current.get(from);
         let preservedIce: VoiceIceCandidate[] = [];
@@ -1150,7 +1160,7 @@ export function useProximityVoice({
         const dist = peer ? avatarDistance(selfPos, peer.position) : Infinity;
         const targetGain = computeVoiceGain(
           dist,
-          mutedIdsRef.current.has(peerId),
+          isPeerSilencedRef(peerId),
           globalMutedRef.current,
           muteAllRef.current,
           volumeRef.current,
@@ -1187,7 +1197,7 @@ export function useProximityVoice({
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [canTransmit, connected, enabled, mode, pttActive, publishMicLevel, sendMessage]);
+  }, [canTransmit, connected, enabled, isPeerSilencedRef, mode, pttActive, publishMicLevel, sendMessage]);
 
   // Apply volume and mute changes to active peers immediately.
   useEffect(() => {
@@ -1197,7 +1207,7 @@ export function useProximityVoice({
       const dist = peer ? avatarDistance(selfPos, peer.position) : Infinity;
       const targetGain = computeVoiceGain(
         dist,
-        mutedIds.has(peerId),
+        mutedIds.has(peerId) || Boolean(isPeerBlocked?.(peerId)),
         globalSoundMuted,
         muteAll,
         volume,
@@ -1209,7 +1219,7 @@ export function useProximityVoice({
         entry.audioEl.muted = targetGain <= VOICE_SILENCE_THRESHOLD;
       }
     }
-  }, [globalSoundMuted, muteAll, mutedIds, volume]);
+  }, [blockedIds, globalSoundMuted, isPeerBlocked, muteAll, mutedIds, volume]);
 
   const toggleMutePeer = useCallback((peerId: string) => {
     setMutedList((prev) => {
@@ -1219,7 +1229,10 @@ export function useProximityVoice({
     });
   }, []);
 
-  const isPeerMuted = useCallback((peerId: string) => mutedIds.has(peerId), [mutedIds]);
+  const isPeerMuted = useCallback(
+    (peerId: string) => mutedIds.has(peerId) || Boolean(isPeerBlocked?.(peerId)),
+    [mutedIds, isPeerBlocked],
+  );
 
   return {
     enabled,

@@ -80,7 +80,7 @@ test("phone Participants keeps guest details readable and actions inside the she
     }
     const roomBottom = await room.evaluate((el) => el.getBoundingClientRect().bottom);
     const actions = guest.getByRole("button");
-    await expect(actions).toHaveCount(name === "Pippin" ? 5 : 4);
+    await expect(actions).toHaveCount(name === "Pippin" ? 6 : 5);
     for (const button of await actions.all()) {
       await expect(button).toBeInViewport({ ratio: 1 });
       expect(await button.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(roomBottom);

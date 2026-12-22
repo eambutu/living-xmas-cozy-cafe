@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
 import { SOCKET_BACKOFF } from "../../party/protocol";
 import type { DirectMessage, MessageBody, WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "../../party/protocol";
+import type { BlockTarget } from "./features/moderation/blockList";
 import type { usePings } from "./usePings";
 
 interface Entry extends WorldGuest {
@@ -24,6 +25,7 @@ function send(socket: PartySocket, request: WorldRequest) {
 export function useDirectory(
   host: string, ticket: WorldTicket | null,
   ping: ReturnType<typeof usePings>["ping"], notice: ReturnType<typeof usePings>["notice"],
+  isBlockedRef?: React.RefObject<(target: BlockTarget) => boolean>,
 ) {
   const socket = useRef<PartySocket | null>(null);
   const [selfId, setSelfId] = useState<string>();
@@ -42,14 +44,22 @@ export function useDirectory(
     const world = new PartySocket({ ...SOCKET_BACKOFF, host, party: "world-server", room: "lobby" });
     socket.current = world;
     let me: string | undefined;
-    // DMs carry only IDs. Keep names in wire order even if a profile
+    // DMs carry only IDs. Keep names and guest identities in wire order even if a profile
     // update and a DM arrive before React commits the guest list.
     const names = new Map<string, string>();
+    const guestIndex = new Map<string, WorldGuest>();
     const recentDMs = new Set<string>();
     const toastedFollowers = new Set<string>();
+    const isGuestBlocked = (id: string) => {
+      const check = isBlockedRef?.current;
+      if (!check) return false;
+      const guest = guestIndex.get(id);
+      return check(guest ?? id);
+    };
     function clear() {
       me = undefined;
       names.clear();
+      guestIndex.clear();
       toastedFollowers.clear();
       setSelfId(undefined);
       setGuests([]);
@@ -67,21 +77,28 @@ export function useDirectory(
         case "directory":
           me = update.selfId;
           names.clear();
-          for (const guest of update.guests) names.set(guest.id, guest.name);
+          guestIndex.clear();
+          for (const guest of update.guests) {
+            names.set(guest.id, guest.name);
+            guestIndex.set(guest.id, guest);
+          }
           setSelfId(me);
           setGuests(update.guests.map(entry));
           break;
         case "present":
           names.set(update.guest.id, update.guest.name);
+          guestIndex.set(update.guest.id, update.guest);
           setGuests((list) => list.some((g) => g.id === update.guest.id)
             ? list.map((g) => g.id === update.guest.id ? { ...g, ...update.guest } : g)
             : [...list, entry(update.guest)]);
           break;
         case "left":
           names.delete(update.id);
+          guestIndex.delete(update.id);
           setGuests((list) => list.filter((guest) => guest.id !== update.id));
           break;
         case "shoulder_tap": {
+          if (update.senderId !== me && isGuestBlocked(update.senderId)) break;
           const tappedAt = Date.now();
           if (update.recipientId === me) ping("tap", update.senderName);
           setGuests((list) => list.map((g) => g.id !== update.recipientId ? g : {
@@ -90,6 +107,7 @@ export function useDirectory(
           break;
         }
         case "follower":
+          if (update.followerId !== me && isGuestBlocked(update.followerId)) break;
           if (update.active && !toastedFollowers.has(update.followerId)) {
             toastedFollowers.add(update.followerId);
             notice(`${update.followerName} is following you`);
@@ -103,10 +121,11 @@ export function useDirectory(
           if (recentDMs.size > 50) recentDMs.delete(recentDMs.values().next().value!);
           const incoming = message.recipientId === me;
           const peer = incoming ? message.senderId : message.recipientId;
-          if (incoming) ping("dm", names.get(peer) ?? "a guest");
+          const blocked = incoming && isGuestBlocked(peer);
+          if (incoming && !blocked) ping("dm", names.get(peer) ?? "a guest");
           setGuests((list) => list.map((guest) => guest.id !== peer ? guest : {
             ...guest, messages: [...guest.messages.slice(-49), message],
-            unread: incoming || guest.unread, error: incoming ? guest.error : undefined,
+            unread: blocked ? guest.unread : (incoming || guest.unread), error: incoming ? guest.error : undefined,
           }));
           break;
         }
@@ -125,7 +144,7 @@ export function useDirectory(
       world.close();
       clear();
     };
-  }, [enabled, host, ping, notice]);
+  }, [enabled, host, ping, notice, isBlockedRef]);
 
   const markRead = useCallback((id: string) => {
     setGuests((list) => list.map((g) => g.id === id ? { ...g, unread: false } : g));

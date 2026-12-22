@@ -36,6 +36,7 @@ import { useChat } from "./features/chat/ChatProvider";
 import { useDirectoryStore } from "./features/directory/DirectoryProvider";
 import { useFollow } from "./features/follow/FollowProvider";
 import { useInteractions } from "./features/interactions/InteractionsProvider";
+import { useModeration, type ModerationContextValue } from "./features/moderation/ModerationProvider";
 import { useMovement, type AutoWalk } from "./features/movement/MovementProvider";
 import { useNotifications } from "./features/notifications/NotificationsProvider";
 import { usePresence } from "./features/presence/PresenceProvider";
@@ -69,6 +70,11 @@ export interface WorldContextValue {
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
   voice: ProximityVoiceState;
+  blockedGuests: ModerationContextValue["blockedGuests"];
+  blockedIds: ModerationContextValue["blockedIds"];
+  blockGuest: ModerationContextValue["blockGuest"];
+  unblockGuest: ModerationContextValue["unblockGuest"];
+  isBlocked: ModerationContextValue["isBlocked"];
   notifications: ReturnType<typeof useBrowserNotifications>["notifications"];
   playSfx: (sound: CozySound) => void;
   stopEmoteSound: (senderId: string) => void;
@@ -136,6 +142,7 @@ export interface WorldContextValue {
 export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
   const transport = useRoomTransport();
   const notifications = useNotifications();
+  const moderation = useModeration();
   const directory = useDirectoryStore();
   const presence = usePresence();
   const servings = useServingsStore();
@@ -152,6 +159,11 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
     [transport],
   );
 
+  const isPeerBlocked = useCallback(
+    (peerId: string) => moderation.isBlockedRef.current(presence.presentRef.current.get(peerId) ?? peerId),
+    [moderation.isBlockedRef, presence.presentRef],
+  );
+
   const voice = useProximityVoice({
     roomSlug: transport.activeRoom.slug,
     selfId: presence.selfId,
@@ -159,6 +171,8 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
     players: presence.players,
     connected: transport.connected,
     globalSoundMuted: notifications.soundMuted,
+    blockedIds: moderation.blockedIds,
+    isPeerBlocked,
     sendMessage: transport.send,
     subscribeSignal: subscribeVoiceSignal,
   });
@@ -190,6 +204,11 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
       soundMuted: notifications.soundMuted,
       setSoundMuted: notifications.setSoundMuted,
       voice,
+      blockedGuests: moderation.blockedGuests,
+      blockedIds: moderation.blockedIds,
+      blockGuest: moderation.blockGuest,
+      unblockGuest: moderation.unblockGuest,
+      isBlocked: moderation.isBlocked,
       notifications: notifications.notifications,
       playSfx: notifications.playSfx,
       stopEmoteSound: notifications.stopEmoteSound,
@@ -251,6 +270,7 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
     [
       transport,
       notifications,
+      moderation,
       directory,
       presence,
       servings,

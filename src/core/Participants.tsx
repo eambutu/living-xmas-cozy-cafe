@@ -12,6 +12,8 @@ import { hudPill, hudPillAction } from "./hudStyles";
 import { useRoomTransport } from "./transport/RoomTransportContext";
 import { useDirectoryStore, type DirectoryContextValue } from "./features/directory/DirectoryProvider";
 import { useFollow } from "./features/follow/FollowProvider";
+import { resolveBlockKey } from "./features/moderation/blockList";
+import { useModeration } from "./features/moderation/ModerationProvider";
 import { useWorldContext } from "./WorldProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import { usePresence } from "./features/presence/PresenceProvider";
@@ -26,6 +28,7 @@ function Unread() {
 
 function Thread({ peer, back }: { peer: Guest; back: () => void }) {
   const { directory: { markRead, sendDM } } = useDirectoryStore();
+  const { blockGuest } = useModeration();
   const [draft, setDraft] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const last = peer.messages.at(-1);
@@ -46,9 +49,22 @@ function Thread({ peer, back }: { peer: Guest; back: () => void }) {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 border-b-3 border-double border-[var(--brass)] pb-2">
+      <div className="flex items-center justify-between gap-2 border-b-3 border-double border-[var(--brass)] pb-2">
         <button className="menu-key" type="button" onClick={back}>← Guests</button>
         <span className="menu-caption text-[var(--berry)]">Private DM</span>
+        <button
+          type="button"
+          data-testid="dm-block-button"
+          aria-label={`Block ${peer.name}`}
+          className="menu-key !border-[#bd392d]/45 !text-[#9a2b22] hover:!bg-[#fbe8e5]"
+          onClick={() => {
+            const key = resolveBlockKey(peer);
+            if (key) blockGuest(key, peer.name);
+            back();
+          }}
+        >
+          Block
+        </button>
       </div>
       <div ref={log} role="log" aria-label="Direct messages" className="my-3 flex max-h-[min(35dvh,18rem)] min-h-24 flex-col gap-2 overflow-y-auto overscroll-contain">
         {!last && <p className="menu-aside m-auto text-center">Only you and {peer.name} can read this conversation.</p>}
@@ -92,15 +108,18 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
   const { roomSlug, rooms, connected } = useRoomTransport();
   const { locateGuest } = useMovement();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
+  const { blockedGuests, blockGuest, unblockGuest, isBlocked } = useModeration();
   const { voice } = useWorldContext();
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const peer = directory.guests.find((guest) => guest.id === thread);
-  const unread = directory.guests.some((guest) => guest.unread);
+  const selfKey = directory.selfId ?? selfId;
   const online = !!directory.selfId;
-  const guests: Guest[] = online ? directory.guests : Object.values(players).map((player) => ({
+  const allGuests: Guest[] = online ? directory.guests : Object.values(players).map((player) => ({
     ...player, roomSlug, playerId: player.id, messages: [], unread: false,
   }));
+  const guests = allGuests.filter((guest) => guest.id === selfKey || !isBlocked(guest));
+  const peer = directory.guests.find((guest) => guest.id === thread && !isBlocked(guest));
+  const unread = guests.some((guest) => guest.unread);
   const count = guests.length;
   const label = count === 1 ? "guest" : "guests";
 
@@ -228,12 +247,48 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                             <SnowballButton target={players[guest.playerId]} close={close} />
                           )}
                           {online && guest.away && <TapButton guest={guest} directory={directory} />}
+                          <button
+                            type="button"
+                            data-testid={`participant-block-${guest.id}`}
+                            aria-label={`Block ${guest.name}`}
+                            className="menu-key !border-[#bd392d]/45 !text-[#9a2b22] hover:!bg-[#fbe8e5]"
+                            onClick={() => {
+                              const key = resolveBlockKey(guest);
+                              if (key) blockGuest(key, guest.name);
+                            }}
+                          >
+                            Block
+                          </button>
                         </div>
                       )}
                     </li>
                   );
                 })}
               </ul>
+              {blockedGuests.length > 0 && (
+                <>
+                  <MenuRule>Blocked (<span className="font-mono">{blockedGuests.length}</span>)</MenuRule>
+                  <ul aria-label="Blocked guests" data-testid="blocked-guests-list">
+                    {blockedGuests.map((entry) => (
+                      <li key={entry.id} className="menu-row flex-wrap">
+                        <div className="min-w-36 flex-1">
+                          <strong className="text-base">{entry.name}</strong>
+                          <p className="menu-note">Chat, voice, taps, and avatar hidden</p>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`unblock-guest-${entry.id}`}
+                          aria-label={`Unblock ${entry.name}`}
+                          className="menu-key"
+                          onClick={() => unblockGuest(entry.id)}
+                        >
+                          Unblock
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </>
           )}
         </MenuSheet>

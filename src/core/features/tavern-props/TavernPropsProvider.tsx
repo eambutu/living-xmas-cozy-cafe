@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -20,6 +21,8 @@ import { sharedCounter } from "../../../../party/servings";
 import { HearthContext } from "@/sdk/style";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useTavernAudio } from "../../useTavernAudio";
+import type { BlockTarget } from "../moderation/blockList";
+import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useServingsStore } from "../servings/ServingsProvider";
@@ -63,10 +66,12 @@ export function TavernPropsProvider({
     subscribeNamespaceEvent,
   } = useRoomTransport();
   const { soundMuted, soundsRef } = useNotifications();
+  const { isBlocked, isBlockedRef } = useModeration();
   const {
     selfId,
     selfPlayer,
     others,
+    presentRef,
     localPlayer,
     patchLocal,
     tasting,
@@ -76,6 +81,26 @@ export function TavernPropsProvider({
     roomReady,
   } = usePresence();
   const { consumables } = useServingsStore();
+
+  const audibleOthers = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(others).filter(([, guest]) => !isBlocked(guest)),
+      ),
+    [others, isBlocked],
+  );
+  const isAudioSenderBlockedRef = useRef<(target: BlockTarget) => boolean>((target) => {
+    if (typeof target === "string") {
+      return isBlockedRef.current(presentRef.current.get(target) ?? target);
+    }
+    return isBlockedRef.current(target);
+  });
+  isAudioSenderBlockedRef.current = (target) => {
+    if (typeof target === "string") {
+      return isBlockedRef.current(presentRef.current.get(target) ?? target);
+    }
+    return isBlockedRef.current(target);
+  };
 
   const [hearth, setHearth] = useState(initialHearth);
   const [candleTimes, setCandleTimes] = useState<Record<string, number>>({});
@@ -103,7 +128,8 @@ export function TavernPropsProvider({
     hearth,
     soundMuted,
     selfPlayer,
-    others,
+    others: audibleOthers,
+    isBlockedRef: isAudioSenderBlockedRef,
     tasting,
     consumables,
     subscribeNamespaceEvent,

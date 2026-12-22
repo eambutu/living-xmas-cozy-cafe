@@ -3,6 +3,7 @@
 import React from "react";
 import { RoomTransportProvider } from "./transport/RoomTransportContext";
 import { NotificationsProvider } from "./features/notifications/NotificationsProvider";
+import { ModerationProvider } from "./features/moderation/ModerationProvider";
 import { DirectoryProvider } from "./features/directory/DirectoryProvider";
 import { PresenceProvider } from "./features/presence/PresenceProvider";
 import { ServingsProvider } from "./features/servings/ServingsProvider";
@@ -27,25 +28,27 @@ export function WorldProvider({
   return (
     <RoomTransportProvider>
       <NotificationsProvider>
-        <DirectoryProvider>
-          <PresenceProvider>
-            <ServingsProvider>
-              <TavernPropsProvider fireplace={fireplace}>
-                <ActivitiesProvider>
-                  <ChatProvider>
-                    <MovementProvider>
-                      <FollowProvider>
-                        <InteractionsProvider>
-                          <WorldCompatBridge>{children}</WorldCompatBridge>
-                        </InteractionsProvider>
-                      </FollowProvider>
-                    </MovementProvider>
-                  </ChatProvider>
-                </ActivitiesProvider>
-              </TavernPropsProvider>
-            </ServingsProvider>
-          </PresenceProvider>
-        </DirectoryProvider>
+        <ModerationProvider>
+          <DirectoryProvider>
+            <PresenceProvider>
+              <ServingsProvider>
+                <TavernPropsProvider fireplace={fireplace}>
+                  <ActivitiesProvider>
+                    <ChatProvider>
+                      <MovementProvider>
+                        <FollowProvider>
+                          <InteractionsProvider>
+                            <WorldCompatBridge>{children}</WorldCompatBridge>
+                          </InteractionsProvider>
+                        </FollowProvider>
+                      </MovementProvider>
+                    </ChatProvider>
+                  </ActivitiesProvider>
+                </TavernPropsProvider>
+              </ServingsProvider>
+            </PresenceProvider>
+          </DirectoryProvider>
+        </ModerationProvider>
       </NotificationsProvider>
     </RoomTransportProvider>
   );

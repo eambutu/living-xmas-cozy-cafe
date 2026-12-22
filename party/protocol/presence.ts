@@ -47,6 +47,7 @@ export type NametagStatus = "typing_idea" | "viewing_factory" | "typing_chat";
 
 export interface PlayerState extends Partial<HeadLook> {
   id: string;
+  visitorId?: string;
   name: string;
   color: string;
   hatColor: string;
@@ -85,6 +86,7 @@ export type PresenceClientMessage =
   | ({ type: "look" } & HeadLook)
   | {
       type: "join";
+      visitorId?: string;
       wispAgeMs?: number;
       snowballsOff?: boolean;
       gait?: Gait;

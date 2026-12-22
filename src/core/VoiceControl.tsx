@@ -82,7 +82,7 @@ function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState,
 }
 
 export function VoiceControl() {
-  const { voice, soundMuted, connected, players, selfPlayer, tutorial } = useWorldContext();
+  const { voice, soundMuted, connected, players, selfPlayer, tutorial, isBlocked } = useWorldContext();
   const { talkSlot, overlayOpen } = useHudUi();
   const [open, setOpen] = useState(false);
   const [tipDismissed, setTipDismissed] = useState(false);
@@ -127,7 +127,7 @@ export function VoiceControl() {
   const showTip = !tipDismissed && !open && !voice.enabled && !voice.joining && connected &&
     !overlayOpen && tutorial.step === "done" &&
     Object.values(players).some((peer) =>
-      peer.id !== selfPlayer.id && peer.voiceEnabled && computeVoiceGain(
+      peer.id !== selfPlayer.id && !isBlocked(peer) && peer.voiceEnabled && computeVoiceGain(
         avatarDistance(selfPlayer.position, peer.position),
         voice.isPeerMuted(peer.id), soundMuted, voice.muteAll, voice.volume,
       ) > VOICE_SILENCE_THRESHOLD,
