@@ -1,8 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import { TENNIS, leaveTennis, sampleTennis, tennisAction, tennisServer, tennisTick, type Tennis } from "../party/tennis";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
-import { connectToParty, hoverPoint, observeWorld, waitForParty } from "./world";
+import { clickPoint, connectToParty, hoverPoint, observeWorld, waitForParty } from "./world";
 
 function guest(id: string, x: number, z = 0) {
   return { id, position: [x, 0, z] as [number, number, number] };
@@ -136,6 +137,104 @@ test("free play only opens on an empty court and gives every new ball to the gue
   }
 });
 
+async function expectRack(page: Page, pairs: number, carrying = false) {
+  await page.waitForFunction(({ pairs, carrying }) => {
+    const scene = window.cafeScene;
+    const rack = scene?.getObjectByName("tennis-kit");
+    if (!rack) return false;
+    const center = rack.getWorldPosition(rack.position.clone());
+    const count = (name: string) => rack.getObjectsByProperty("name", name).length;
+    const loan = scene.getObjectByName("tennis-loaner");
+    return center.z < -5.8 && center.y > 1 &&
+      count("tennis-racket-west") + count("tennis-racket-east") === pairs &&
+      count("tennis-ball") === pairs &&
+      (carrying ? loan?.getObjectByName("tennis-ball")?.visible &&
+        loan.getObjectByName("tennis-racket-west")?.visible &&
+        loan.position.distanceTo(scene.getObjectByName("local-player")!.position) < 0.1 : !loan);
+  }, { pairs, carrying });
+}
+
+async function expectSinglesGear(page: Page) {
+  await expectRack(page, 2);
+  await page.waitForFunction(() => {
+    const match = window.cafeScene.getObjectByName("tennis-match");
+    return ["tennis-ball", "tennis-racket-west", "tennis-racket-east"].every(name => match?.getObjectByName(name)?.visible);
+  });
+}
+
+test("wall rack lends and takes back a set, then hands off to the match", async ({ browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const page = await browser.newPage({ baseURL, hasTouch: true });
+  try {
+    await connectToParty(page, worker.port);
+    await observeWorld(page);
+    await page.addInitScript(key => sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "tennis", position: [-6.1, 0, -3.85], rotationY: Math.PI, name: "Pip", avatarId: "snow-fox",
+      color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
+    })), RELOAD_SNAPSHOT_KEY);
+    await page.goto("/?room=tennis");
+    await waitForParty(page, "tennis", 30_000);
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 15_000 });
+    const grab = page.getByRole("button", { name: "Grab racket and ball" });
+    await expect(grab).toHaveAttribute("aria-keyshortcuts", "E");
+    await expectRack(page, 4);
+    await page.screenshot({ path: "smoke-screenshots/tennis-wall-rack.png" });
+    await page.keyboard.press("e");
+    await expectRack(page, 3, true);
+    await page.screenshot({ path: "smoke-screenshots/tennis-borrowed.png" });
+    await clickPoint(page, [-7.43, 2, -5.98]);
+    await expectRack(page, 4);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await grab.tap();
+    await expectRack(page, 3, true);
+    await page.getByRole("button", { name: "Return racket and ball" }).tap();
+    await expectRack(page, 4);
+    await grab.tap();
+    await expectRack(page, 3, true);
+    for (const size of [1, 2]) {
+      const players = Array.from({ length: size * 2 }, () =>
+        new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tennis`));
+      try {
+        await Promise.all(players.map(socket => once(socket, "open")));
+        for (const [i, socket] of players.entries()) {
+          const position = i < size ? west.position : east.position;
+          socket.send(JSON.stringify({ type: "join", name: "Player" + i, position }));
+          socket.send(JSON.stringify({ type: "ns_event", namespace: "tennis", event: "play", payload: { action: "join", size } }));
+          await expectRack(page, Math.max(0, 2 - i), true);
+        }
+        await expect(page.getByLabel("Court radar")).toBeVisible();
+        await page.getByRole("button", { name: "Return racket and ball" }).tap();
+        if (size === 1) {
+          await expectSinglesGear(page);
+          await grab.tap();
+          await expectRack(page, 1, true);
+        } else {
+          await expectRack(page, 0);
+          await expect(grab).toHaveCount(0);
+        }
+      } finally {
+        for (const socket of players) socket.close();
+      }
+      await expectRack(page, size === 1 ? 3 : 4, size === 1);
+    }
+    await grab.tap();
+    await expectRack(page, 3, true);
+    await page.getByRole("button", { name: "Free play" }).tap();
+    await expectSinglesGear(page);
+    await expect(grab).toHaveCount(0);
+    await page.getByRole("button", { name: "Leave tennis" }).tap();
+    await expectRack(page, 4);
+    await expect(grab).toBeVisible();
+  } finally {
+    await page.close();
+    await worker.stop();
+  }
+});
+
 test("touch guests can learn, start free play, rally with Maple and release the court", async ({ browser, baseURL }) => {
   test.setTimeout(90_000);
   const worker = await unstable_dev("party/room.ts", {
@@ -164,8 +263,7 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await phone.screenshot({ path: "smoke-screenshots/tennis-kit-mobile.png" });
     await start.tap();
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
-    await phone.waitForFunction(() => !window.cafeScene.getObjectByName("tennis-kit") &&
-      ["tennis-ball", "tennis-racket-west", "tennis-racket-east"].every(name => window.cafeScene.getObjectByName(name)?.visible));
+    await expectSinglesGear(phone);
     await tips.tap();
     await expect(guide).toBeVisible();
     await dock.getByRole("button", { name: /Serve/ }).tap();
@@ -173,7 +271,7 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 2", { timeout: 15_000 });
     await dock.getByRole("button", { name: "Leave tennis" }).tap();
     await expect(start).toBeEnabled();
-    await phone.waitForFunction(() => !!window.cafeScene.getObjectByName("tennis-kit"));
+    await expectRack(phone, 4);
 
     await phone.evaluate(() => localStorage.setItem("cozy-cafe:tutorial:v1", "move"));
     await phone.setViewportSize({ width: 568, height: 320 });
@@ -271,8 +369,7 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve");
     await expect(dock.getByTestId("tennis-cue")).toBeVisible();
     await expect(touch.getByRole("button", { name: /Serve/ })).toBeDisabled();
-    await page.waitForFunction(() => !window.cafeScene?.getObjectByName("tennis-kit") &&
-      !!window.cafeScene?.getObjectByName("tennis-ball"));
+    await expectSinglesGear(page);
     await page.screenshot({ path: "smoke-screenshots/tennis-desktop.png" });
     await page.keyboard.press("h");
     for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText("West 1 : 0 East", { timeout: 15000 });
