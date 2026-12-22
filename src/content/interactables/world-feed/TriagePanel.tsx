@@ -39,7 +39,7 @@ export function TriagePanel({
     const items = precomputed ?? attentionItems(feed);
     return (
       <TaskSection name="Needs human attention" count={items.length}
-        description="Items waiting on a human decision, input, or hold. Each item says who it is waiting on — you only need to act on items waiting on whoever suggested them, and only if that was you.">
+        description="Items waiting on a human decision, input, or hold. Each item says who it is waiting on — guests only need to act if it is waiting on them or affects their work.">
         {feed.sampleIssues && <p className="menu-aside">Live issue data is unavailable.</p>}
         {items.length ? items.map(({ issue, reasons }) => row(issue, reasons))
           : !feed.sampleIssues && <p className="menu-aside">Nothing waiting on a human in this feed.</p>}
