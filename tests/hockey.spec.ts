@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { RINK, goalAt, hockeyAction, hockeyTick, leaveHockey, puckAt } from "../party/hockey";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
+import { eyeLevel } from "../src/core/avatars/eyeLevel";
 import { connectToParty, observeWorld, project, waitForParty } from "./world";
 
 function guest(id: string, x: number, z = 0) {
@@ -81,7 +82,7 @@ test("desktop and phone share goals, the faceoff and leaving over PartyServer", 
         // Force the fullscreen dock to re-project with the room origin behind the camera.
         await expect(join).toBeVisible();
         await page.keyboard.press("f");
-        await page.waitForFunction(() => window.cafeCamera?.position.y === 1.5);
+        await page.waitForFunction((y) => window.cafeCamera?.position.y === y, eyeLevel("honey-bear"));
         await page.setViewportSize({ width: 1100, height: 720 });
         await join.click();
       } else await join.tap();

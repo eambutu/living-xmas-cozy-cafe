@@ -9,18 +9,18 @@ const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
 const table = seats.find((seat) => seat.id === "east-right")!.lookTarget!;
 test.use({ viewport: { width: 960, height: 540 } });
 
-async function visit(page: Page, seatId: string | null = null, roomSlug = "tavern") {
+async function visit(page: Page, seatId: string | null = null, roomSlug = "tavern", avatarId = "honey-bear") {
   await observeWorld(page);
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, seatId, roomSlug }) => {
+  await page.addInitScript(({ key, seatId, roomSlug, avatarId }) => {
     const peer = seatId === "east-left";
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug, position: peer ? [0, 0, 0.65] : [4.25, 0, 0.85],
       seatId, rotationY: 0, name: peer ? "Jun" : "Maple",
-      color: "#387779", hatColor: "#b33732", avatarId: peer ? "snow-fox" : "honey-bear",
+      color: "#387779", hatColor: "#b33732", avatarId: peer ? "snow-fox" : avatarId,
       heldItem: null, savedAt: Date.now(),
     }));
-  }, { key: RELOAD_SNAPSHOT_KEY, seatId, roomSlug });
+  }, { key: RELOAD_SNAPSHOT_KEY, seatId, roomSlug, avatarId });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
@@ -81,6 +81,27 @@ for (const id of ["coral-lounger", "lagoon-lounger"]) {
   });
 }
 
+for (const avatar of ["honey-bear", "kero-frog"]) {
+  test(`first person matches the third-person eyes of ${avatar} without idle bob`, async ({ page }) => {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+    await visit(page, null, "tavern", avatar);
+    const eyes = await page.evaluate(() => {
+      const player = window.cafeScene.getObjectByName("local-player")!;
+      const mesh = player.getObjectByName("eyes")!.children[0] as import("three").Mesh;
+      mesh.geometry.computeBoundingBox();
+      return mesh.localToWorld(mesh.geometry.boundingBox!.getCenter(mesh.position.clone())).y;
+    });
+    await page.keyboard.press("f");
+    await page.waitForFunction(() => !window.cafeScene.getObjectByName("local-player")!.visible);
+    const height = await page.evaluate(() => window.cafeCamera.position.y);
+    // Allow for breathing and glances in the third-person frame only.
+    expect(Math.abs(height - eyes)).toBeLessThan(0.035);
+    await page.keyboard.press("ArrowUp");
+    await page.waitForFunction(() => window.cafeCamera.rotation.x > -0.1);
+    expect(await page.evaluate(() => window.cafeCamera.position.y)).toBe(height);
+  });
+}
+
 test("F toggles first person once per press, hides only self and leaves chat alone", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
     const jun = {
@@ -113,7 +134,7 @@ test("F toggles first person once per press, hides only self and leaves chat alo
   await page.keyboard.down("f");
   await page.keyboard.down("f");
   await page.keyboard.up("f");
-  await expect.poll(view).toMatchObject({ self: false, peer: true, height: 1.5 });
+  await expect.poll(view).toMatchObject({ self: false, peer: true, height: expect.closeTo(1.549, 3) });
   expect((await view()).lens).toBeLessThan(initial.lens);
   await expect(page.locator("[data-avatar-id]")).toHaveCount(1);
   const start = await page.evaluate(() => window.cafeCamera.position.z);
@@ -196,7 +217,7 @@ test("arrow keys steer first-person yaw and pitch without walking, while keeping
 
   // Enter first person; arrow keys now steer camera angle without moving the player.
   await page.keyboard.press("f");
-  await expect.poll(() => page.evaluate(() => window.cafeCamera.position.y)).toBeCloseTo(1.5, 2);
+  await expect.poll(() => page.evaluate(() => window.cafeCamera.position.y)).toBeCloseTo(1.549, 3);
   const startPos = await playerPos();
   const initial = await rotation();
 
@@ -538,7 +559,7 @@ test.describe("touch", () => {
     expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await toggle.tap();
     await expect(toggle).toBeHidden();
-    await expect.poll(eye).toEqual([seat.x, expect.closeTo(seat.height + 1.24), seat.z]);
+    await expect.poll(eye).toEqual([seat.x, expect.closeTo(seat.height + 1.221, 3), seat.z]);
     const yaw = () => page.evaluate(() => window.cafeCamera.rotation.y);
     const pitch = () => page.evaluate(() => window.cafeCamera.rotation.x);
     const facing = await yaw();
@@ -557,7 +578,7 @@ test.describe("touch", () => {
     await page.getByRole("button", { name: "Turn head left" }).tap();
     await expect.poll(yaw).toBeCloseTo(facing);
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await eye()).toEqual([seat.x, expect.closeTo(seat.height + 1.24), seat.z]);
+    expect(await eye()).toEqual([seat.x, expect.closeTo(seat.height + 1.221, 3), seat.z]);
     await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
     await menu.tap();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
