@@ -98,12 +98,6 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
   const status = typingIdea ? "typing_idea" : typingChat ? "typing_chat" : viewingFactory ? "viewing_factory" : null;
 
   useEffect(() => {
-    if (!typingChat) return;
-    const timer = window.setTimeout(() => setEditingChat(false), 5000);
-    return () => window.clearTimeout(timer);
-  }, [chatInput, typingChat]);
-
-  useEffect(() => {
     // Share transitions only, never draft text or individual keystrokes.
     if ((localPlayer.current.nametagStatus ?? null) === status) return;
     patchLocal({ nametagStatus: status });

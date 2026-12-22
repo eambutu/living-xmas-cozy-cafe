@@ -1429,6 +1429,24 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   expect(broadcasts).toEqual([]);
 });
 
+test("typing at the chat limit renews the badge without changing the draft", async ({ page }) => {
+  await page.clock.install();
+  const { chat, broadcasts } = await openChat(page);
+  const nametag = page.locator("[data-avatar-id]");
+  await expect(nametag).toBeAttached();
+  const full = "a".repeat(180);
+  await chat.fill(full);
+  await expect(nametag).toContainText("Typing in chat…");
+  await page.clock.fastForward(3000);
+  await chat.press("b");
+  await page.clock.fastForward(2500);
+  await expect(chat).toHaveValue(full);
+  await expect(nametag).toContainText("Typing in chat…");
+  await page.clock.fastForward(3000);
+  await expect(nametag).not.toContainText("Typing in chat…");
+  expect(broadcasts).toEqual([]);
+});
+
 test("chat keeps invalid and cancelled ideas local without changing ordinary messages", async ({ page }) => {
   const { chat, dialog, button, send, broadcasts, requests } = await openChat(page);
   const full = "a".repeat(176) + "tail";
