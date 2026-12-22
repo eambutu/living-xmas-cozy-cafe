@@ -8,7 +8,7 @@ import {
   type InteractableOverlayProps, type Model, type Station,
 } from "@sdk";
 import { feedSource } from "../world-feed/factory";
-import { origin, lineZ, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
+import { dockStock, origin, lineZ, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
 import { bench, boxColor, rack, robotArm, robotHead, signpost } from "./workshop";
 
 function Plaque({ label, count }: { label: string; count?: number }) {
@@ -136,7 +136,6 @@ function Counter({ index }: { index: number }) {
   const { id, name } = stops[index];
   const feed = useWorldFeed();
   const line = useMemo(() => sortMail(feed), [feed]);
-  const mail = line[id];
   const build = useCallback((m: Model) => bench(m, id), [id]);
   const [media] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
   const [reduced, setReduced] = useState(media.matches);
@@ -153,29 +152,34 @@ function Counter({ index }: { index: number }) {
   // Reconcile before painting so a moving box never flashes at its destination.
   if (previous !== line || (reduced && arrivals.length)) {
     setPrevious(line);
-    setArrivals(reduced ? [] : transfers(previous, line, arrivals).filter(move => move.to === index));
+    setArrivals(reduced ? [] : transfers(previous, line, arrivals));
   }
 
-  const arrival = arrivals[0];
-  const activeKey = arrival?.ticket.key;
-  const rotate = mail.length > 1;
+  const { mail, outbound, arrival } = useMemo(() => dockStock(line, index, arrivals), [line, index, arrivals]);
+  const activeKey = arrivals[0]?.ticket.key;
   useEffect(() => {
-    if (reduced || (!activeKey && !rotate)) return;
-    const timer = window.setInterval(() => {
-      if (activeKey) setArrivals(queue => queue.slice(1));
-      else setPage(value => value + 1);
-    }, 4700 + index * 180);
+    if (!activeKey) return;
+    const timer = window.setTimeout(() => setArrivals(queue => queue.slice(1)), 4700);
+    return () => window.clearTimeout(timer);
+  }, [activeKey]);
+
+  const rotate = !reduced && !arrival && mail.length > 1;
+  useEffect(() => {
+    if (!rotate) return;
+    const timer = window.setInterval(() => setPage(value => value + 1), 4700 + index * 180);
     return () => window.clearInterval(timer);
-  }, [activeKey, index, rotate, reduced]);
+  }, [index, rotate]);
 
   const ticket = arrival?.ticket ?? (mail.length ? mail[page % mail.length] : undefined);
-  const storage = useCallback((m: Model) => rack(m, mail.filter(item => item.key !== ticket?.key)), [mail, ticket]);
+  const storage = useCallback((m: Model) => {
+    rack(m, mail.filter(item => item.key !== ticket?.key).concat(outbound));
+  }, [mail, ticket, outbound]);
   return (
     <>
       <Scenery build={build} shadows={false} />
-      {rotate && <Scenery build={storage} shadows={false} />}
+      {(mail.length > 1 || outbound.length > 0) && <Scenery build={storage} shadows={false} />}
       <group position={[0, 3.56, -0.275]}>
-        <Plaque label={name} count={mail.length} />
+        <Plaque label={name} count={line[id].length} />
       </group>
       <Dock index={index} ticket={ticket} reduced={reduced}
         offset={arrival ? stationX(arrival.from) - stationX(index) : 0} />
