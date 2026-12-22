@@ -401,7 +401,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                 >
                   <span className="max-w-[28vw] truncate">{player.name}</span>
                   {player.voiceEnabled && (
-                    <VoiceBadge muted={voice.isPeerMuted(player.id)} speaking={player.voiceSpeaking} />
+                    <VoiceBadge muted={voice.isPeerMuted(player)} speaking={player.voiceSpeaking} />
                   )}
                   {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
                   {statusBadge}
