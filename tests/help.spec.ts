@@ -12,6 +12,7 @@ test("help matcher answers curated questions deterministically without API calls
   const cases: readonly [string, string][] = [
     ["how do I sign in with github", "github-signin"],
     ["where is the room map to switch rooms", "rooms"],
+    ["How do I move to a new room?", "rooms"],
     ["how do I send a private dm to someone", "chat-dm"],
     ["how do I turn on push to talk voice chat", "voice"],
     ["how can I suggest a new room idea", "ideas-factory"],
