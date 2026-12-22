@@ -1111,6 +1111,7 @@ async function main() {
 
   if (command === "triage-pass1") {
     const pass1Dir = path.resolve(flags["pass1-dir"] || "artifacts/pass1");
+    const shardPrefix = String(flags["shard-prefix"] || "release-train-results-shard-");
     const shardTotal = Number(flags["shard-total"] || 16);
     const outFile = path.resolve(flags.out || "pass1-triage.json");
     let jobConclusions = {};
@@ -1120,11 +1121,14 @@ async function main() {
         token: process.env.GITHUB_TOKEN,
         repo: process.env.GITHUB_REPOSITORY,
       });
-      const data = await api.listRunJobs(process.env.GITHUB_RUN_ID);
+      const data = await api.listRunJobs(
+        process.env.GITHUB_RUN_ID,
+        process.env.GITHUB_RUN_ATTEMPT || null,
+      );
       jobConclusions = extractShardConclusionsFromJobs(data.jobs, "full-suite");
     }
 
-    const pass1Reports = readShardReports(pass1Dir, "release-train-results-shard-");
+    const pass1Reports = readShardReports(pass1Dir, shardPrefix);
     const triage = triagePass1({
       pass1Reports,
       shardTotal,
@@ -1145,6 +1149,7 @@ async function main() {
   if (command === "evaluate-rerun") {
     const triageFile = path.resolve(flags["triage-file"] || "artifacts/triage/pass1-triage.json");
     const pass2Dir = path.resolve(flags["pass2-dir"] || "artifacts/pass2");
+    const shardPrefix = String(flags["shard-prefix"] || "release-train-rerun-shard-");
     const outFile = path.resolve(flags.out || "rerun-evaluation.json");
     const candidateSha = String(flags["candidate-sha"] || process.env.CANDIDATE_SHA || "");
     const runUrl =
@@ -1161,11 +1166,14 @@ async function main() {
         token: process.env.GITHUB_TOKEN,
         repo: process.env.GITHUB_REPOSITORY,
       });
-      const data = await api.listRunJobs(process.env.GITHUB_RUN_ID);
+      const data = await api.listRunJobs(
+        process.env.GITHUB_RUN_ID,
+        process.env.GITHUB_RUN_ATTEMPT || null,
+      );
       rerunJobConclusions = extractShardConclusionsFromJobs(data.jobs, "rerun-failed-shards");
     }
 
-    const pass2Reports = readShardReports(pass2Dir, "release-train-rerun-shard-");
+    const pass2Reports = readShardReports(pass2Dir, shardPrefix);
     const evaluation = evaluateRerun({
       pass1Triage,
       pass2Reports,

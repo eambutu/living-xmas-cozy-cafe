@@ -608,6 +608,10 @@ test("release-train.yml and recovery script preserve retry/timeout budgets and n
   assert.match(workflow, /node scripts\/release-train-recovery\.mjs triage-pass1/);
   assert.match(workflow, /node scripts\/release-train-recovery\.mjs evaluate-rerun/);
   assert.match(workflow, /node scripts\/release-train-recovery\.mjs bisect-and-revert/);
+  // Artifacts are scoped by candidate SHA and run attempt so reruns cannot read stale reports
+  assert.match(workflow, /release-train-results-\$\{\{ needs\.check\.outputs\.sha \}\}-a\$\{\{ github\.run_attempt \}\}-shard-/);
+  assert.match(workflow, /release-train-triage-\$\{\{ needs\.check\.outputs\.sha \}\}-a\$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow, /release-train-rerun-\$\{\{ needs\.check\.outputs\.sha \}\}-a\$\{\{ github\.run_attempt \}\}-shard-/);
 
   // Acceptance criterion 5: no raised retry count or timeout in recovery
   assert.equal(/--retries\b/.test(workflow), false, "release-train.yml must not raise Playwright --retries");

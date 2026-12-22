@@ -178,7 +178,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: release-train-results-shard-${{ matrix.shard }}
+          name: release-train-results-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 14
           if-no-files-found: ignore
@@ -204,7 +204,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          pattern: release-train-results-shard-*
+          pattern: release-train-results-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-*
           path: artifacts/pass1
 
       - name: Identify failed shards to rerun once
@@ -214,13 +214,14 @@ jobs:
         run: |
           node scripts/release-train-recovery.mjs triage-pass1 \
             --pass1-dir=artifacts/pass1 \
+            --shard-prefix="release-train-results-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-" \
             --shard-total=16 \
             --out=artifacts/triage/pass1-triage.json
 
       - name: Upload Pass 1 triage summary
         uses: actions/upload-artifact@v7
         with:
-          name: release-train-triage
+          name: release-train-triage-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
           path: artifacts/triage/pass1-triage.json
           retention-days: 7
 
@@ -284,7 +285,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: release-train-rerun-shard-${{ matrix.shard }}
+          name: release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 14
           if-no-files-found: ignore
@@ -332,14 +333,14 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: release-train-triage
+          name: release-train-triage-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
           path: artifacts/triage
 
       - name: Download Pass 2 rerun results
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          pattern: release-train-rerun-shard-*
+          pattern: release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-*
           path: artifacts/pass2
 
       - name: Evaluate rerun results and record flaky specs
@@ -351,6 +352,7 @@ jobs:
           node scripts/release-train-recovery.mjs evaluate-rerun \
             --triage-file=artifacts/triage/pass1-triage.json \
             --pass2-dir=artifacts/pass2 \
+            --shard-prefix="release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-" \
             --out=artifacts/rerun-evaluation.json \
             --candidate-sha="${CANDIDATE_SHA}"
 
