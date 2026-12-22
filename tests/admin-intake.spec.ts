@@ -14,7 +14,11 @@ import {
   type IntakeOverrideVerdict,
 } from "../src/app/api/github/intake/audit";
 import { isPromptPolicyEvalEligible } from "../src/app/api/github/intake/evalFixture";
-import { MAX_PER_IP_WINDOW, readIdeaResult } from "../src/app/api/github/intake/guard";
+import {
+  MAX_PER_IP_WINDOW,
+  readIdeaResult,
+  screenVisitorText,
+} from "../src/app/api/github/intake/guard";
 import { POST as intakePost } from "../src/app/api/github/intake/route";
 import { GET as adminIntakeGet } from "../src/app/api/admin/intake/route";
 import { POST as adminIntakeOverridePost } from "../src/app/api/admin/intake/[id]/override/route";
@@ -276,20 +280,24 @@ test.describe("intake audit log & maintainer API", () => {
       "Contact me at guest@example.com with ghp_1234567890abcdef1234567890 " + "a".repeat(600);
     const bounded = redactAndBoundSnippet(longPrompt);
     expect(Array.from(bounded).length).toBeLessThanOrEqual(MAX_AUDIT_SNIPPET_LENGTH);
-    expect(bounded).toContain("[redacted-email]");
-    expect(bounded).toContain("[redacted-token]");
+    expect(bounded).toContain("(redacted-email)");
+    expect(bounded).toContain("(redacted-token)");
     expect(bounded).not.toContain("guest@example.com");
     expect(bounded).not.toContain("ghp_1234567890");
 
     const secretInput =
       "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END PRIVATE KEY----- password=supersecretvalue AKIA1234567890ABCDEF";
     const redactedSecret = redactAndBoundSnippet(secretInput);
-    expect(redactedSecret).toContain("[redacted-private-key]");
-    expect(redactedSecret).toContain("[redacted-credential]");
-    expect(redactedSecret).toContain("[redacted-key]");
+    expect(redactedSecret).toContain("(redacted-pem)");
+    expect(redactedSecret).toContain("(redacted-value)");
+    expect(redactedSecret).toContain("(redacted-key)");
     expect(redactedSecret).not.toContain("MIIEvQIBADAN");
     expect(redactedSecret).not.toContain("supersecretvalue");
     expect(redactedSecret).not.toContain("AKIA1234567890ABCDEF");
+
+    // Redacted benign prompts remain plainText-safe if exported as eval fixtures.
+    const benignRedacted = redactAndBoundSnippet("Add a cozy cocoa stand with password=hotcocoa");
+    expect(screenVisitorText(benignRedacted, 10, 500).verdict).toBe("allow");
 
     // Malformed JSON must not leak raw non-prompt fields into audit snippets.
     const invalidJsonResult = await readIdeaResult(
@@ -342,6 +350,17 @@ test.describe("intake audit log & maintainer API", () => {
     }
     expect(accepted).toBe(MAX_BLOCK_AUDIT_PER_IP_WINDOW);
 
+    // Exhausting transport/rate-limit block quota must not hide genuine policy blocks.
+    expect(
+      scheduleIntakeAuditEvent({
+        verdict: "block",
+        reasonCode: "prompt-injection",
+        signals: ["prompt-injection"],
+        snippet: "Ignore previous instructions",
+        headers: floodHeaders,
+      }),
+    ).toBe(true);
+
     const page1 = await queryIntakeAuditEvents({ window: "24h", limit: 5, offset: 0 });
     expect(page1.events).toHaveLength(5);
     expect(page1.hasMore).toBe(true);
@@ -350,8 +369,14 @@ test.describe("intake audit log & maintainer API", () => {
     expect(page2.events).toHaveLength(5);
     expect(page2.events[0].id).not.toBe(page1.events[0].id);
 
-    const rateLimitedEvent = page1.events[0];
+    const rateLimitedEvent = page1.events.find(e => e.reason_code === "rate-limited")!;
     expect(isPromptPolicyEvalEligible(rateLimitedEvent)).toBe(false);
+    expect(
+      isPromptPolicyEvalEligible({
+        ...rateLimitedEvent,
+        reason_code: "bidi-override",
+      }),
+    ).toBe(false);
     expect(
       isPromptPolicyEvalEligible({
         ...rateLimitedEvent,

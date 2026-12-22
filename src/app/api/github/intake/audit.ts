@@ -89,8 +89,24 @@ const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 
 // Local development / CI fallback when Supabase env vars are not configured.
 const memoryEvents: IntakeAuditEvent[] = [];
-const blockAuditWrites: { ip: string; time: number }[] = [];
+// Keep transport/validation block throttling isolated from policy blocks so floods
+// of invalid or rate-limited requests cannot hide genuine policy blocks.
+const transportBlockAuditWrites: { ip: string; time: number }[] = [];
+const policyBlockAuditWrites: { ip: string; time: number }[] = [];
 let lastSupabasePruneAt = 0;
+
+const TRANSPORT_BLOCK_REASONS = new Set([
+  "rate-limited",
+  "invalid-json",
+  "invalid-type",
+  "invalid-category",
+  "invalid-screenshot",
+  "invalid-room",
+  "invalid-handle",
+  "invalid-anonymous",
+  "invalid-author",
+  "oversized",
+]);
 
 export function isValidUuid(value: string): boolean {
   return UUID_RE.test(value);
@@ -121,14 +137,16 @@ export function redactAndBoundSnippet(
   maxChars = MAX_AUDIT_SNIPPET_LENGTH,
 ): string {
   if (typeof raw !== "string") return "";
+  // Use plainText-safe parenthesized placeholders so redacted benign prompts
+  // remain valid if exported as eval fixtures.
   const cleaned = raw
-    .replace(PEM_PRIVATE_KEY_RE, "[redacted-private-key]")
+    .replace(PEM_PRIVATE_KEY_RE, "(redacted-pem)")
     .replace(BIDI_AND_CONTROL_RE, " ")
-    .replace(GITHUB_TOKEN_RE, "[redacted-token]")
-    .replace(AWS_KEY_RE, "[redacted-key]")
-    .replace(SECRET_TOKEN_RE, "[redacted-secret]")
-    .replace(CREDENTIAL_ASSIGN_RE, "[redacted-credential]")
-    .replace(EMAIL_RE, "[redacted-email]")
+    .replace(GITHUB_TOKEN_RE, "(redacted-token)")
+    .replace(AWS_KEY_RE, "(redacted-key)")
+    .replace(SECRET_TOKEN_RE, "(redacted-secret)")
+    .replace(CREDENTIAL_ASSIGN_RE, "(redacted-value)")
+    .replace(EMAIL_RE, "(redacted-email)")
     .replace(/\s+/g, " ")
     .trim();
   if (!cleaned) return "";
@@ -137,19 +155,26 @@ export function redactAndBoundSnippet(
   return chars.slice(0, Math.max(1, maxChars - 1)).join("").trimEnd() + "…";
 }
 
-function allowBlockAuditWrite(headers: Headers | undefined, nowMs: number): boolean {
-  while (blockAuditWrites.length && blockAuditWrites[0].time <= nowMs - BLOCK_AUDIT_HOUR_MS) {
-    blockAuditWrites.shift();
+function allowBlockAuditWrite(
+  reasonCode: string,
+  headers: Headers | undefined,
+  nowMs: number,
+): boolean {
+  const bucket = TRANSPORT_BLOCK_REASONS.has(reasonCode)
+    ? transportBlockAuditWrites
+    : policyBlockAuditWrites;
+  while (bucket.length && bucket[0].time <= nowMs - BLOCK_AUDIT_HOUR_MS) {
+    bucket.shift();
   }
-  if (blockAuditWrites.length >= MAX_BLOCK_AUDIT_PER_HOUR) return false;
+  if (bucket.length >= MAX_BLOCK_AUDIT_PER_HOUR) return false;
   const ip = headers ? extractClientIp(headers) : "unknown";
   let recentForIp = 0;
-  for (let i = blockAuditWrites.length - 1; i >= 0; i -= 1) {
-    if (blockAuditWrites[i].time <= nowMs - BLOCK_AUDIT_WINDOW_MS) break;
-    if (blockAuditWrites[i].ip === ip) recentForIp += 1;
+  for (let i = bucket.length - 1; i >= 0; i -= 1) {
+    if (bucket[i].time <= nowMs - BLOCK_AUDIT_WINDOW_MS) break;
+    if (bucket[i].ip === ip) recentForIp += 1;
   }
   if (recentForIp >= MAX_BLOCK_AUDIT_PER_IP_WINDOW) return false;
-  blockAuditWrites.push({ ip, time: nowMs });
+  bucket.push({ ip, time: nowMs });
   return true;
 }
 
@@ -322,7 +347,10 @@ export async function recordIntakeAuditEvent(
 export function scheduleIntakeAuditEvent(input: RecordIntakeAuditInput): boolean {
   const nowMs = input.nowMs ?? Date.now();
   // Throttle unauthenticated block/rate-limit audit writes so floods cannot exhaust storage.
-  if (input.verdict === "block" && !allowBlockAuditWrite(input.headers, nowMs)) {
+  if (
+    input.verdict === "block" &&
+    !allowBlockAuditWrite(input.reasonCode, input.headers, nowMs)
+  ) {
     return false;
   }
 
@@ -492,7 +520,8 @@ export async function recordIntakeAuditOverride(
 
 export function clearMemoryAuditEvents(): void {
   memoryEvents.length = 0;
-  blockAuditWrites.length = 0;
+  transportBlockAuditWrites.length = 0;
+  policyBlockAuditWrites.length = 0;
 }
 
 export function seedMemoryAuditEvent(

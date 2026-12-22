@@ -55,6 +55,7 @@ const NON_PROMPT_BLOCK_REASONS = new Set([
   "invalid-anonymous",
   "invalid-author",
   "oversized",
+  "bidi-override",
 ]);
 
 /**
