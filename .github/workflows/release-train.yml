@@ -14,7 +14,7 @@ on:
         default: false
 
 concurrency:
-  group: release-train
+  group: ${{ inputs.skip_tests == true && 'release-train-hotfix' || 'release-train' }}
   cancel-in-progress: false
 
 permissions:
@@ -182,12 +182,7 @@ jobs:
 
   promote:
     needs: [check, build, full-suite]
-    if: >-
-      always() && !cancelled() &&
-      needs.check.result == 'success' &&
-      (needs.check.outputs.has_new_commits != 'true' ||
-       inputs.skip_tests == true ||
-       (needs.build.result == 'success' && needs.full-suite.result == 'success'))
+    if: always() && !cancelled() && needs.check.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Mint optional GitHub App token
@@ -213,12 +208,33 @@ jobs:
         id: promote
         env:
           CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
+          HAS_NEW_COMMITS: ${{ needs.check.outputs.has_new_commits }}
+          SKIP_TESTS: ${{ inputs.skip_tests == true }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          SUITE_RESULT: ${{ needs.full-suite.result }}
         run: |
           git fetch origin production 2>/dev/null || true
           PROD_SHA=$(git rev-parse --verify origin/production 2>/dev/null || echo "")
 
+          if [ "$HAS_NEW_COMMITS" != "true" ]; then
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
+            echo "verification_failed=false" >> "$GITHUB_OUTPUT"
+            echo "sha=${PROD_SHA:-$CANDIDATE_SHA}" >> "$GITHUB_OUTPUT"
+            echo "No new commits were queued for promotion — keeping production at ${PROD_SHA:-<none>}."
+            exit 0
+          fi
+
+          if [ "$SKIP_TESTS" != "true" ] && { [ "$BUILD_RESULT" != "success" ] || [ "$SUITE_RESULT" != "success" ]; }; then
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
+            echo "verification_failed=true" >> "$GITHUB_OUTPUT"
+            echo "sha=${PROD_SHA:-$CANDIDATE_SHA}" >> "$GITHUB_OUTPUT"
+            echo "::warning::Verification failed for $CANDIDATE_SHA (build=$BUILD_RESULT, full-suite=$SUITE_RESULT) — keeping production at ${PROD_SHA:-<none>}."
+            exit 0
+          fi
+
           if [ "$CANDIDATE_SHA" = "$PROD_SHA" ]; then
             echo "promoted=false" >> "$GITHUB_OUTPUT"
+            echo "verification_failed=false" >> "$GITHUB_OUTPUT"
             echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
             echo "production is already at $CANDIDATE_SHA."
             exit 0
@@ -231,20 +247,28 @@ jobs:
 
           git push origin "$CANDIDATE_SHA:refs/heads/production"
           echo "promoted=true" >> "$GITHUB_OUTPUT"
+          echo "verification_failed=false" >> "$GITHUB_OUTPUT"
           echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
           echo "Promoted production: ${PROD_SHA:-<none>} -> $CANDIDATE_SHA"
 
-      - name: Check whether PartyServer deploy is needed for production HEAD
+      - name: Check whether PartyServer deploy is needed for live production HEAD
         id: check-partykit
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node scripts/check-partykit-deploy-needed.mjs
+          LIVE_PROD_SHA: ${{ steps.promote.outputs.sha }}
+        run: |
+          if [ -n "$LIVE_PROD_SHA" ]; then
+            git checkout --detach "$LIVE_PROD_SHA"
+          fi
+          node scripts/check-partykit-deploy-needed.mjs
 
       - name: Dispatch PartyServer deploy and main CI as needed
         uses: actions/github-script@v7
         env:
           PROMOTED_SHA: ${{ steps.promote.outputs.sha }}
+          PROMOTED: ${{ steps.promote.outputs.promoted }}
+          HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
           SHOULD_DEPLOY_PARTYKIT: ${{ steps.check-partykit.outputs.should_deploy }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
@@ -253,13 +277,17 @@ jobs:
             const sha = process.env.PROMOTED_SHA;
 
             if (process.env.SHOULD_DEPLOY_PARTYKIT === "true") {
-              await github.rest.actions.createWorkflowDispatch({
-                owner,
-                repo,
-                workflow_id: "deploy-partykit.yml",
-                ref: "production",
-              });
-              core.info(`Dispatched deploy-partykit.yml on production for ${sha}.`);
+              if (process.env.PROMOTED === "true" && process.env.HAS_APP_TOKEN === "true") {
+                core.info(`Skipping duplicate deploy-partykit.yml dispatch for ${sha} (App-authenticated push already triggers push handler).`);
+              } else {
+                await github.rest.actions.createWorkflowDispatch({
+                  owner,
+                  repo,
+                  workflow_id: "deploy-partykit.yml",
+                  ref: "production",
+                });
+                core.info(`Dispatched deploy-partykit.yml on production for ${sha}.`);
+              }
             }
 
             const { data } = await github.rest.actions.listWorkflowRuns({
@@ -281,3 +309,9 @@ jobs:
             } else {
               core.info(`ci-guardrails.yml already ran for main@${sha} — skipping duplicate dispatch.`);
             }
+
+      - name: Fail job if candidate verification failed
+        if: steps.promote.outputs.verification_failed == 'true'
+        run: |
+          echo "::error::Production promotion blocked because build or full-suite failed for ${{ needs.check.outputs.sha }}."
+          exit 1
