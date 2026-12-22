@@ -3,7 +3,8 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { MeshBasicMaterial } from "three";
-import { OverheadPower, Scenery, paint, usePainting, useRoomLighting, type Model, type Vec3 } from "@sdk";
+import { FirstPersonOnly, OverheadPower, Scenery, paint, usePainting, useRoomLighting, type Model, type Vec3 } from "@sdk";
+import { enclose } from "../tavern/ceiling";
 import { box, pine, type Canvas } from "./art";
 
 const walnut = "#612f25";
@@ -81,6 +82,39 @@ function prizeBear(m: Model, fur: string, scarf: string) {
   m.add("cushion", scarf, [0.119, 0.253, 0.195], [0.084, 0.2, 0.047], [0, 0, 0.27]);
 }
 
+export function pixelWall(m: Model) {
+  const front = 7;
+  enclose(m, { x: 0, width: 16, back: -7, front, height: 5.96,
+    wall: "#aa694e", ceiling: "#93553e", beam: walnut });
+  m.group([0, 0, front], Math.PI, () => {
+    m.add("box", "#965334", [0, 0.56, 0.06], [16, 1.12, 0.14]);
+    for (const y of [0.12, 1.12, 5.25]) {
+      m.add("box", walnut, [0, y, 0.14], [16, 0.19, 0.26]);
+      m.add("glow", honey, [0, y + 0.08, 0.28], [16, 0.03, 0.02]);
+    }
+    // Backlit pixel-art panorama, framed like the cabinet marquees.
+    for (const x of [-7.84, -4, 4, 7.84]) m.add("box", walnut, [x, 3, 0.12], [0.24, 6, 0.35]);
+    for (const x of [-5.92, 0, 5.92]) {
+      const w = x ? 3.26 : 7.42;
+      m.add("box", walnut, [x, 3.07, 0.09], [w + 0.24, 3.2, 0.2]);
+      m.add("glow", "#292443", [x, 3.07, 0.2], [w, 2.94, 0.04]);
+      for (let i = 0; i < 16; i++) {
+        const h = 0.18 * (1 + Math.round(4 * Math.abs(Math.sin(0.46 * i + x))));
+        const px = x + (i - 7.5) * w / 16;
+        m.add("glow", "#496483", [px, 1.6 + h / 2, 0.23], [w / 16, h, 0.04]);
+        m.add("glow", "#9adce0", [px, 1.66 + h, 0.23], [w / 16, 0.12, 0.04]);
+        if (i % 3 === 1) m.add("glow", ivory, [px, 4.12 + 0.19 * Math.cos(i), 0.23], [0.07, 0.07, 0.04]);
+      }
+      const ink = x < 0 ? "#55dfd3" : x > 0 ? "#ffc761" : "#ff5575";
+      heart.forEach((row, j) => {
+        for (let i = 0; i < row.length; i++) {
+          if (row[i] === "1") m.add("glow", ink, [x + (i - 3) * 0.18, 3.76 - j * 0.18, 0.28], [0.175, 0.175, 0.1]);
+        }
+      });
+    }
+  });
+}
+
 function wallDecor(m: Model) {
   m.add("cushion", walnut, [-0.3, 3.5, -6.64], [4.42, 1.25, 0.26]);
   for (const x of [-6.15, -4.42]) {
@@ -127,6 +161,9 @@ export function ArcadeWall() {
   return (
     <>
       <Scenery build={wallDecor} />
+      <FirstPersonOnly>
+        <Scenery build={pixelWall} shadows={false} />
+      </FirstPersonOnly>
       <OverheadPower.Provider value={power}>
         <Scenery build={stringLights} overhead shadows={false} />
       </OverheadPower.Provider>

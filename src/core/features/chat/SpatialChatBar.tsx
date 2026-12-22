@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import styles from "../../HudOverlay.module.css";
-import { ChatField, ChatText, chatCommand } from "../../Mentions";
+import { ChatField, ChatText, chatCommand } from "./Mentions";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
@@ -50,14 +50,19 @@ export function SpatialChatBar() {
   }, [setEditingChat]);
   useEffect(() => stopTyping, [stopTyping]);
 
-  function editChat(text: string) {
-    setChatInput(text);
+  function startTyping(text: string) {
     setEditingChat(true);
     // Reset on input even when the length limit kept the draft unchanged.
     window.clearTimeout(idleTimer.current);
-    if (text.trim() && !chatCommand(text)) {
+    if (!chatCommand(text)) {
       idleTimer.current = window.setTimeout(stopTyping, 5000);
     }
+  }
+
+  function editChat(text: string) {
+    setChatInput(text);
+    if (text.trim()) startTyping(text);
+    else stopTyping();
   }
 
   const submitChat = (text: string) => {
@@ -164,7 +169,7 @@ export function SpatialChatBar() {
           <HudSlot slot="chat-composer" />
         </div>
         <ChatField field={chatFieldRef} value={chatInput} onChange={editChat}
-          onFocus={() => { setEditingChat(!!chatCommand(chatInput)?.draft); showLatest(); }}
+          onFocus={() => { startTyping(chatInput); showLatest(); }}
           onBlur={stopTyping} onRunCommand={submitChat} />
         {!chatInput && (
           <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">

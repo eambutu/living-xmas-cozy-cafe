@@ -60,6 +60,7 @@ export interface PlayerState extends Partial<HeadLook> {
   /** Server clock anchor for this room, independent of profile and movement. */
   wispsAt?: number;
   snowballsOff?: boolean;
+  snowball?: "held" | "aiming";
   away?: boolean;
   nametagStatus?: NametagStatus | null;
   seatId?: string | null;

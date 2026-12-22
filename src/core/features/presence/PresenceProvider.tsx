@@ -31,9 +31,9 @@ import { resolveAvatar } from "../../avatars/catalog";
 import { resolveOutfit, sanitizeOutfit } from "../../avatars/outfits";
 import { buildFloor, doorwayArrival, interactablesFor, type Floor } from "../../floor";
 import { reconcileAuthoritativePlayer } from "../../reconcilePlayer";
-import { consumeReloadSnapshot, type ReloadSnapshot } from "../../reloadSnapshot";
+import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
-import { useLocalPlayer } from "../../useLocalPlayer";
+import { useLocalPlayer } from "./useLocalPlayer";
 import { useTutorial } from "../../useTutorial";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { readGuestProfile, writeGuestProfile, type StoredGuestProfile } from "./guestProfile";
@@ -440,6 +440,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       patchLocal({
         ...(reconciled ?? {}),
         id: msg.selfId,
+        snowball: selfSnapshot?.snowball,
         joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
         wispsAt: selfSnapshot?.wispsAt,
         ...(restoreActivity ? {} : { activity: null }),
@@ -498,6 +499,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
         ) {
           patch.activity = msg.player.activity;
         }
+        if (msg.type === "player_updated" && patch.snowball === "held") soundsRef.current?.play("brass");
         if (Object.keys(patch).length > 0) patchLocal(patch);
       } else {
         if (welcomed && msg.type === "player_joined" && !presentRef.current.has(msg.player.id)) {

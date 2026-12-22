@@ -1,4 +1,5 @@
 import type { Model } from "@sdk";
+import { winterLane } from "../town-square/scenery";
 import {
   BENCH_DEPTH,
   BENCHES,
@@ -229,6 +230,10 @@ function gateGrounds(m: Model) {
   // Wooden post that carries the light switch.
   m.add("box", WALNUT, [SWITCH_POST.x, 0.75, SWITCH_POST.z], [0.16, 1.5, 0.16]);
   m.add("drift", SNOW, [SWITCH_POST.x, 1.52, SWITCH_POST.z], [0.11, 0.05, 0.11]);
+}
+
+export function squareLane(m: Model) {
+  winterLane(m, DOOR[2], "square");
 }
 
 function backdrop(m: Model) {

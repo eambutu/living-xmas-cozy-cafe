@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import { BEACH_HIT_COOLDOWN_MS, BEACH_HOP_MS, beachMoveStart } from "@/sdk/beachCourt";
 
-type Gesture = { kind: "bump" | "set" | "spike" | "spikeWindup" | "block" } | { kind: "dive"; yaw: number };
+type Gesture = { kind: "bump" | "set" | "spike" | "spikeWindup" | "block" | "serveToss" | "serve" | "jumpServe" } | { kind: "dive"; yaw: number };
 const { smoothstep } = MathUtils;
 const DURATION = 490; // Finish before the next legal hit.
 
@@ -40,15 +40,25 @@ export class CourtPose {
     this.gesture = { kind: "spikeWindup" };
   }
 
+  // Toss the ball upward before a serve without consuming the hit cooldown.
+  tossServe(at: unknown, now: number) {
+    if (typeof at !== "number" || at < this.launchedAt) return;
+    const start = beachMoveStart(at, now);
+    if (start === null || now - start >= DURATION) return;
+    if (this.gesture.kind === "serveToss" && start - this.start < DURATION) return;
+    this.start = start;
+    this.gesture = { kind: "serveToss" };
+  }
+
   play(payload: unknown, now: number, jumpedAt: number) {
     if (!payload || typeof payload !== "object") return;
     const { hit = "bump", diveYaw, bot, launchedAt } = payload as Record<string, unknown>;
-    if (bot || (hit !== "bump" && hit !== "set" && hit !== "spike" && hit !== "block")) return;
+    if (bot || (hit !== "bump" && hit !== "set" && hit !== "spike" && hit !== "block" && hit !== "serve" && hit !== "jumpServe")) return;
     // Compare launches on the hitter's clock; receipt jitter can compress a legal pair.
     if (typeof launchedAt !== "number" || launchedAt - this.launchedAt < BEACH_HIT_COOLDOWN_MS) return;
     const start = beachMoveStart(launchedAt, now);
     if (start === null || now - start >= DURATION) return;
-    if (hit === "spike") {
+    if (hit === "spike" || hit === "jumpServe") {
       const remaining = jumpedAt + BEACH_HOP_MS - start;
       if (start < jumpedAt || remaining <= 0) return;
       this.swingMs = Math.min(260, Math.max(100, remaining));
@@ -99,7 +109,8 @@ export class CourtPose {
         this.rock = -0.22 + 0.36 * whiff;
         break;
       }
-      case "spike": {
+      case "spike":
+      case "jumpServe": {
         const t = age / this.swingMs;
         const swing = smoothstep(t, 0.35, 0.8);
         const snap = smoothstep(t, 0.62, 1);
@@ -107,6 +118,23 @@ export class CourtPose {
         this.right.set(0.21 - 0.14 * snap, 0.25 - 0.36 * snap, -0.12 + 0.45 * swing);
         this.left.set(-0.21, 0.07 - 0.29 * swing, 0.25 - 0.4 * swing);
         this.rock = -0.18 + 0.46 * snap;
+        break;
+      }
+      case "serveToss": {
+        const lift = smoothstep(age, 40, 220);
+        this.weight = smoothstep(age, 0, 80) * release;
+        this.left.set(-0.14, -0.06 + 0.32 * lift, 0.22 + 0.06 * lift);
+        this.right.set(0.18, 0.06 + 0.16 * lift, -0.08 - 0.06 * lift);
+        this.rock = -0.14 * lift;
+        break;
+      }
+      case "serve": {
+        const swing = smoothstep(age, 60, 220);
+        const follow = smoothstep(age, 180, 310);
+        this.weight = smoothstep(age, 0, 75) * release;
+        this.right.set(0.18 - 0.12 * follow, 0.24 - 0.32 * swing, -0.12 + 0.42 * swing);
+        this.left.set(-0.18, 0.12 - 0.22 * swing, 0.2 - 0.24 * swing);
+        this.rock = -0.16 + 0.34 * swing;
         break;
       }
       case "dive": {
@@ -124,7 +152,13 @@ export class CourtPose {
       }
     }
     this.rock *= this.weight;
-    if (this.gesture.kind !== "spike" && this.gesture.kind !== "spikeWindup") {
+    if (
+      this.gesture.kind !== "spike" &&
+      this.gesture.kind !== "spikeWindup" &&
+      this.gesture.kind !== "serveToss" &&
+      this.gesture.kind !== "serve" &&
+      this.gesture.kind !== "jumpServe"
+    ) {
       this.left.set(-this.right.x, this.right.y, this.right.z);
     }
   }

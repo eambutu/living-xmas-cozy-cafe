@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry } from "three";
 import { bumpFlight, contact, finishPlay, type BeachMatch } from "../party/volleyball";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
 test.use({ viewport: { width: 960, height: 540 } });

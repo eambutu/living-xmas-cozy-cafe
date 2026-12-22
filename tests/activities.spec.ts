@@ -5,7 +5,7 @@ import type { PlayerState } from "../party/protocol";
 import { initialSettings, leaveOrder, occupiedWorkspace, prepareActivity, transfer, traySlots } from "../party/servings";
 import { seats, servingSpots } from "../src/content/rooms/tavern/layout";
 import { ActivityPose } from "../src/core/avatars/activityPose";
-import { CoasterSlide } from "../src/core/coasterSlide";
+import { CoasterSlide } from "../src/core/features/servings/coasterSlide";
 import {
   ARM_LENGTH,
   LAP_REACH,
@@ -23,7 +23,7 @@ import {
 import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
 import { EmoteMotion } from "../src/core/avatars/emotes";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { sampleFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld } from "./world";
 
@@ -803,20 +803,33 @@ test("Factory presence and chat share the guest's prop and nametag, not drafts",
     const selfTag = page.locator('[data-avatar-id="snow-fox"]');
     const peerTag = peer.locator("[data-guest-nametag]").filter({ hasText: "Jun" });
     const chat = page.getByRole("textbox", { name: "Spatial chat" });
-    await chat.fill("/idea paper cranes");
+    await chat.click();
+    await expect(chat).toHaveValue("");
+    await expect(selfTag).toContainText("Typing in chat…");
+    await expect(peerTag).toContainText("Typing in chat…");
+    await chat.fill("/idea");
     await expect(selfTag).toContainText("Typing an idea");
     await expect(peerTag).toContainText("Typing an idea", { timeout: 15_000 });
+    await chat.fill("/idea paper cranes");
     await chat.fill("/idea paper cranes by the window");
     await waitForProp(peer, "phone");
     await waitForProp(page, "phone");
     await page.screenshot({ path: "smoke-screenshots/typing-idea.png" });
     expect(frames.map(raw => JSON.parse(raw)).filter(msg => msg.type === "nametag_status"))
-      .toEqual([{ type: "nametag_status", status: "typing_idea" }]);
+      .toEqual([
+        { type: "nametag_status", status: "typing_chat" },
+        { type: "nametag_status", status: "typing_idea" },
+      ]);
     await chat.press("Enter");
     const idea = page.getByLabel("Your idea");
     await expect(idea).toBeFocused();
     await idea.clear();
     await expect(peerTag).not.toContainText("Typing an idea");
+    await idea.blur();
+    await idea.focus();
+    await expect(idea).toHaveValue("");
+    await expect(peerTag).toContainText("Typing an idea");
+    await waitForProp(peer, "phone");
     await idea.fill("More paper cranes");
     await expect(peerTag).toContainText("Typing an idea");
     await waitForProp(page, "phone");

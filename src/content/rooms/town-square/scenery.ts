@@ -225,6 +225,60 @@ function tavernBack(m: Model) {
   }
 }
 
+function chalet(m: Model) {
+  m.add("box", PLASTER, [0, 1.95, -2], [10, 3.9, 4]);
+  m.add("box", WALNUT, [0, 0.48, 0.04], [10, 0.96, 0.12]);
+  m.add("box", WALNUT, [0, 1.48, 0.08], [1.94, 2.96, 0.18]);
+  m.add("box", PINE, [0, 1.34, 0.18], [1.66, 2.68, 0.12]);
+  m.add("glow", LANTERN, [0, 1.96, 0.26], [1.21, 0.89, 0.04]);
+  m.add("box", BRASS, [0.61, 1.1, 0.28], [0.14, 0.14, 0.09]);
+  for (const side of [-1, 1]) {
+    const x = side * 2.97;
+    m.add("box", WALNUT, [side * 4.83, 1.95, 0.06], [0.26, 3.9, 0.24]);
+    m.add("box", WALNUT, [x, 2, 0.06], [2.68, 2, 0.18]);
+    m.add("glow", LANTERN, [x, 2, 0.16], [2.43, 1.76, 0.06]);
+    for (const dx of [-0.42, 0.42]) m.add("box", WALNUT, [x + dx, 2, 0.22], [0.08, 1.8, 0.08]);
+    m.add("box", WALNUT, [x, 2.35, 0.22], [2.46, 0.08, 0.08]);
+    m.add("box", SNOW, [x, 1.03, 0.25], [2.81, 0.12, 0.47]);
+    const slope = side * 0.43;
+    m.add("box", CHESTNUT, [0, 4.19, -2 + side * 1.32], [10.8, 0.3, 3], [slope, 0, 0]);
+    m.add("box", SNOW, [0, 4.42, -2 + side * 1.32], [10.9, 0.24, 3.05], [slope, 0, 0]);
+  }
+  m.add("box", CHESTNUT, [-3.3, 4.93, -1.7], [0.68, 2.15, 0.64]);
+  m.add("box", SNOW, [-3.3, 6.05, -1.7], [0.82, 0.15, 0.8]);
+}
+
+// The two gates look down opposite ends of the same snowy lane.
+export function winterLane(m: Model, gateZ: number, destination: "tavern" | "square") {
+  for (const side of [-1, 1]) {
+    for (const [x, z, size] of [[8, 11, 1.55], [12, 13, 2], [16, 6, 1.8], [17, -3, 2.1]]) {
+      pine(m, side * x, z + side * 0.6, size, 3);
+    }
+    for (const z of [-13, 0, 14]) {
+      m.add("drift", SNOW_SHADE, [side * 24, 0, z], [9, 5 + side * Math.sin(z), 12]);
+    }
+    m.add("drift", SNOW_SHADE, [side * 10, 0, 28], [16, 6 + side, 9]);
+    m.add("drift", SNOW, [side * 7, 0, gateZ + 2.6], [4.8, 0.74, 1.86]);
+  }
+  const end = destination === "tavern" ? 14 : 21;
+  for (let z = gateZ + 0.5; z < end; z += 0.64) {
+    m.add("box", STONE, [Math.sin(z) * 0.12, 0.005, z], [1.7, 0.02, 0.54], [0, Math.cos(z) * 0.06, 0]);
+  }
+  if (destination === "tavern") {
+    m.group([0, 0, end], Math.PI, () => chalet(m));
+  } else {
+    for (const side of [-1, 1]) {
+      m.group([side * 5.1, 0, end], Math.PI + side * 0.24, () => chalet(m), 0.93);
+      pine(m, side * 3.6, 15 + side, 1.84);
+    }
+    pine(m, 0, 22, 2.35);
+  }
+}
+
+export function tavernLane(m: Model) {
+  winterLane(m, DOOR[2], "tavern");
+}
+
 function edgePines(m: Model) {
   for (const [x, z, s] of [
     // Each x keeps the lowest bough (radius 0.95 * scale) outside the walkable bounds.

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { emoteIds, type ClientMessage, type ServerMessage } from "../party/protocol";
 import { propActionKeys } from "../src/core/interactions";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking, watchRender } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
