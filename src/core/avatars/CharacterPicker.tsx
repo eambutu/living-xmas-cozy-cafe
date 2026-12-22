@@ -195,7 +195,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
           <div className="menu-bar">
             <span className="menu-note">A little soap clears your wisps for everyone.</span>
             <MenuAction
-              className="shrink-0"
+              className="min-h-11! shrink-0"
               disabled={selfPlayer.wispsAt === undefined}
               onClick={() => send({ type: "freshen_up" })}
             >

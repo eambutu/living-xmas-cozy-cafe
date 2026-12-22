@@ -7,61 +7,64 @@ import { observeWorld, pauseBeforeWalking } from "./world";
 // Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
 test.use({ viewport: { width: 1024, height: 576 } });
 
-test("wisps grow on the room clock, survive reconnection, hide locally and wash off", async ({ page }, testInfo) => {
-  test.setTimeout(90_000);
-  await observeWorld(page);
-  await page.clock.install();
-  const ages: number[] = [];
-  let room!: WebSocketRoute;
-  const minute = 60_000;
-  const epoch = Date.now();
-  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
-    room = socket;
-    const now = epoch + (ages.length ? 6 * minute : 0);
-    const friend: PlayerState = {
-      id: "pip", name: "Pip", position: [2.55, 0, 0], rotationY: 0, avatarId: "snow-fox",
-      color: "#3e6955", hatColor: "#97435a", heldItem: null, role: null,
-      joinedAt: now - 20 * minute, wispsAt: now - 15 * minute,
-    };
-    socket.send(JSON.stringify({
-      type: "welcome", selfId: "me", players: { pip: friend }, recentChat: [], roomState: {}, serverTime: now,
-    }));
-    socket.onMessage((raw) => {
-      const message = JSON.parse(String(raw)) as ClientMessage;
-      const self = { ...friend, id: "me", name: "Maple", joinedAt: now };
-      if (message.type === "join") {
-        ages.push(message.wispAgeMs!);
-        const wispsAt = now + 5 * minute - message.wispAgeMs!;
-        socket.send(JSON.stringify({ type: "player_joined", player: { ...self, wispsAt } }));
-      }
-      if (message.type === "freshen_up") {
-        socket.send(JSON.stringify({ type: "player_updated", player: { ...self, wispsAt: now + 5 * minute } }));
-      }
+test.describe("Dressing room on touch screens", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("wisps grow on the room clock, survive reconnection, hide locally and wash off", async ({ page }) => {
+    test.setTimeout(90_000);
+    await observeWorld(page);
+    await page.clock.install();
+    const ages: number[] = [];
+    let room!: WebSocketRoute;
+    const minute = 60_000;
+    const epoch = Date.now();
+    await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+      room = socket;
+      const now = epoch + (ages.length ? 6 * minute : 0);
+      const friend: PlayerState = {
+        id: "pip", name: "Pip", position: [2.55, 0, 0], rotationY: 0, avatarId: "snow-fox",
+        color: "#3e6955", hatColor: "#97435a", heldItem: null, role: null,
+        joinedAt: now - 20 * minute, wispsAt: now - 15 * minute,
+      };
+      socket.send(JSON.stringify({
+        type: "welcome", selfId: "me", players: { pip: friend }, recentChat: [], roomState: {}, serverTime: now,
+      }));
+      socket.onMessage((raw) => {
+        const message = JSON.parse(String(raw)) as ClientMessage;
+        const self = { ...friend, id: "me", name: "Maple", joinedAt: now };
+        if (message.type === "join") {
+          ages.push(message.wispAgeMs!);
+          const wispsAt = now + 5 * minute - message.wispAgeMs!;
+          socket.send(JSON.stringify({ type: "player_joined", player: { ...self, wispsAt } }));
+        }
+        if (message.type === "freshen_up") {
+          socket.send(JSON.stringify({ type: "player_updated", player: { ...self, wispsAt: now + 5 * minute } }));
+        }
+      });
     });
+    const visible = () => page.evaluate(() => ["local-player", "pip"].map((id) => {
+      const group = window.cafeScene?.getObjectByName(id)?.getObjectByName("stinky-wisps");
+      if (!group) return null;
+      return group.visible ? group.children.filter((child) => child.visible).length : 0;
+    }));
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect.poll(visible, { timeout: 25_000 }).toEqual([0, 3]);
+    await page.clock.fastForward(6 * minute);
+    await expect.poll(visible).toEqual([1, 3]);
+    await room.close();
+    await expect.poll(() => ages[1], { timeout: 15_000 }).toBeGreaterThanOrEqual(6 * minute);
+    await expect.poll(visible, { timeout: 15_000 }).toEqual([1, 3]);
+    await page.getByRole("button", { name: /change character/ }).tap();
+    const toggle = page.getByRole("switch", { name: /Stinky wisps/ });
+    await toggle.tap();
+    await expect.poll(visible).toEqual([null, null]);
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).hideWisps)).toBe(true);
+    await toggle.tap();
+    await expect.poll(visible).toEqual([1, 3]);
+    await page.getByRole("button", { name: "Freshen up" }).tap();
+    await expect.poll(visible).toEqual([0, 3]);
   });
-  const visible = () => page.evaluate(() => ["local-player", "pip"].map((id) => {
-    const group = window.cafeScene?.getObjectByName(id)?.getObjectByName("stinky-wisps");
-    if (!group) return null;
-    return group.visible ? group.children.filter((child) => child.visible).length : 0;
-  }));
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect.poll(visible, { timeout: 25_000 }).toEqual([0, 3]);
-  await page.clock.fastForward(6 * minute);
-  await expect.poll(visible).toEqual([1, 3]);
-  await page.screenshot({ path: testInfo.outputPath("avatar-wisps.png") });
-  await room.close();
-  await expect.poll(() => ages[1], { timeout: 15_000 }).toBeGreaterThanOrEqual(6 * minute);
-  await expect.poll(visible, { timeout: 15_000 }).toEqual([1, 3]);
-  await page.getByRole("button", { name: /change character/ }).click();
-  const toggle = page.getByRole("switch", { name: /Stinky wisps/ });
-  await toggle.click();
-  await expect.poll(visible).toEqual([null, null]);
-  await expect.poll(() => page.evaluate(() =>
-    JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).hideWisps)).toBe(true);
-  await toggle.click();
-  await expect.poll(visible).toEqual([1, 3]);
-  await page.getByRole("button", { name: "Freshen up" }).click();
-  await expect.poll(visible).toEqual([0, 3]);
 });
 
 async function startInAisle(page: Page, x: number, guests?: Record<string, PlayerState>) {

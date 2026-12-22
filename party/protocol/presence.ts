@@ -31,6 +31,7 @@ export function wispAgeMs(startAt: number, room: string, now: number) {
 }
 
 export interface ProfilePatch {
+  snowballsOff?: boolean;
   preferredActivity?: Activity;
   name?: string;
   avatarId?: string;
@@ -55,6 +56,7 @@ export interface PlayerState extends Partial<HeadLook> {
   joinedAt: number;
   /** Server clock anchor for this room, independent of profile and movement. */
   wispsAt?: number;
+  snowballsOff?: boolean;
   away?: boolean;
   seatId?: string | null;
   /** Server-owned continuity boundary, retained across coalesced updates. */
@@ -78,6 +80,7 @@ export type PresenceClientMessage =
   | {
       type: "join";
       wispAgeMs?: number;
+      snowballsOff?: boolean;
       gait?: Gait;
       preferredActivity?: Activity;
       away?: boolean;

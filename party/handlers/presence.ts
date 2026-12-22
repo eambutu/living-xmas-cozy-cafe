@@ -125,6 +125,7 @@ export function createPresenceHandler(deps: {
             order: previous?.order,
             joinedAt: now,
             wispsAt: previous?.wispsAt ?? wispStartAt(msg.wispAgeMs, ctx.roomName, now),
+            snowballsOff: msg.snowballsOff === true || undefined,
             // Only a fresh connection can seed presence from its join snapshot.
             away: previous?.away ?? (msg.away === true),
           };
@@ -191,6 +192,7 @@ export function createPresenceHandler(deps: {
           const existing = ctx.players.get(sender.id);
           if (!existing) return;
           const { name, avatarId } = existing;
+          if (typeof msg.snowballsOff === "boolean") existing.snowballsOff = msg.snowballsOff || undefined;
           if (isActivity(msg.preferredActivity)) existing.preferredActivity = msg.preferredActivity;
           if (msg.avatarId !== undefined) {
             existing.avatarId = resolveAvatar(msg.avatarId);

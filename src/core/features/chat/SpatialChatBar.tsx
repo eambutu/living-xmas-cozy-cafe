@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import styles from "../../HudOverlay.module.css";
@@ -9,6 +9,7 @@ import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
 import { useChat } from "./ChatProvider";
+import { ChatReactions } from "./ChatReactions";
 
 export function SpatialChatBar() {
   const { activeRoom } = useRoomTransport();
@@ -31,12 +32,13 @@ export function SpatialChatBar() {
   } = useHudUi();
 
   const chatLog = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
   const lastMessage = spatialChat.at(-1)?.id;
   function showLatest() {
     const log = chatLog.current;
     if (log) log.scrollTop = log.scrollHeight;
   }
-  useEffect(showLatest, [lastMessage]);
+  useLayoutEffect(showLatest, [lastMessage, expanded]);
 
   const submitChat = (text: string) => {
     const command = chatCommand(text);
@@ -62,16 +64,24 @@ export function SpatialChatBar() {
       setChatInput("");
     }
     chatFieldRef.current?.blur();
+    setExpanded(false);
   };
 
   return (
-    <div className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
+    <div
+      data-chat-active={expanded || undefined}
+      onFocus={(event) => setExpanded(!!event.target.closest(".chat-focus"))}
+      onBlur={(event) => {
+        // Keep the next control visible while focus moves from the input to the log.
+        if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+      }}
+      className={`${styles.chat} group relative col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-1 sm:row-start-1 sm:max-w-[280px] sm:pointer-coarse:col-start-2 ${overlayOpen ? "pointer-coarse:hidden" : "max-sm:[--chat-gap:134px]"}`}>
       <div
         // Let messages sit beside the 280px picker when there is room,
         // so they clear the top bar on short landscape phones.
-        className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] flex-col gap-1 overflow-hidden text-xs group-has-[.chat-focus:focus-within]:pointer-events-auto group-has-[.chat-focus:focus-within]:flex group-has-[.chat-focus:focus-within]:rounded-2xl group-has-[.chat-focus:focus-within]:border group-has-[.chat-focus:focus-within]:border-[#e5bd79] group-has-[.chat-focus:focus-within]:bg-[#fff6e4]/95 group-has-[.chat-focus:focus-within]:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
+        className={`absolute inset-x-0 bottom-full max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] sm:group-has-[#emote-bar]:bottom-[calc(100%+10.25rem)] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:bg-[#fff6e4]/95 group-data-chat-active:p-3 ${!spatialChat.length ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen ? "hidden" : "flex"}`}
       >
-        <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-has-[.chat-focus:focus-within]:flex">
+        <div className="hidden flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[#446348] group-data-chat-active:flex">
           <span>Nearby · {hearingRadius}m</span>
           <span id="chat-command-tip" className="font-normal text-[#866a52] group-has-[input[aria-controls]]:hidden">Type / for commands</span>
         </div>
@@ -84,7 +94,7 @@ export function SpatialChatBar() {
               if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
             }}
             aria-label="Nearby spatial chat"
-            className="chat-focus flex flex-col gap-1 overflow-hidden group-has-[.chat-focus:focus-within]:overflow-y-auto"
+            className="chat-focus flex flex-col gap-1 overflow-hidden group-data-chat-active:overflow-y-auto"
           >
             {spatialChat.slice(-12).map((m, i, messages) => {
               const age = nowTick - m.timestamp;
@@ -95,17 +105,17 @@ export function SpatialChatBar() {
                   key={m.id}
                   data-chat-kind={action ? "action" : "chat"}
                   style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                  className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-has-[.chat-focus:focus-within]:block group-has-[.chat-focus:focus-within]:bg-transparent group-has-[.chat-focus:focus-within]:p-0 group-has-[.chat-focus:focus-within]:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                  className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-data-chat-active:block group-data-chat-active:w-full group-data-chat-active:bg-transparent group-data-chat-active:p-0 group-data-chat-active:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                 >
                   {action ? (
                     <>
                       <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
                     </>
                   ) : (
-                    <>
+                    <ChatReactions message={m}>
                       <span className="font-semibold text-[#8b4931]">{m.senderName}: </span>
                       <ChatText message={m} />
-                    </>
+                    </ChatReactions>
                   )}
                 </div>
               );

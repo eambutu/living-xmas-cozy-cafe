@@ -12,6 +12,8 @@ import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party
 import { EmoteBurst } from "./avatars/EmoteBurst";
 import { StinkyWisps } from "./avatars/StinkyWisps";
 import { usePresence } from "./features/presence/PresenceProvider";
+import { SnowballToss } from "./avatars/SnowballToss";
+import { useActivities } from "./features/activities/ActivitiesProvider";
 import { EmoteMotion } from "./avatars/emotes";
 import { GUEST_SOUND_RADIUS } from "./soundEffects";
 import { useWorldContext } from "./WorldProvider";
@@ -43,6 +45,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
+  const { snowballs } = useActivities();
+  const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
   const walkEpoch = useRef(player.walkEpoch);
   const facing = useRef(player.rotationY);
@@ -229,6 +233,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   return (
     <group>
+      {incoming && !player.snowballsOff && (
+        <SnowballToss key={incoming.at} ball={incoming} target={root} />
+      )}
       <group ref={puffs} name="heel-puffs">
         {puffTimes.map((_, i) => (
           <mesh key={i} visible={false}>
