@@ -256,6 +256,45 @@ test("evaluateRerun classifies flaky passes on rerun, active quarantine, expired
   assert.equal(evalExp.outcome, "repeated_failure");
   assert.deepEqual(evalExp.failingSpecs, ["tests/camera.spec.ts"]);
   assert.equal(evalExp.expiredQuarantines.length, 1);
+
+  // Case 4: Runner errors alongside a quarantined test failure must NOT be masked
+  const evalRunnerErr = evaluateRerun({
+    pass1Triage: p1Quar,
+    pass2Reports: new Map([
+      [
+        1,
+        makeSummary({
+          failedTests: [{ file: "vinyl.spec.ts", title: "spins record", error: "Audio" }],
+          runnerErrors: ["Worker process crashed unexpectedly"],
+        }),
+      ],
+    ]),
+    rerunJobConclusions: { 1: "failure" },
+    quarantineEntries,
+    now,
+  });
+  assert.equal(evalRunnerErr.recovered, false);
+  assert.equal(evalRunnerErr.blockingFailures.length, 1);
+  assert.equal(evalRunnerErr.blockingFailures[0].runnerCrash, true);
+
+  // Case 5: Skipped test on rerun must NOT be recorded as flaky (passed on rerun)
+  const evalSkipped = evaluateRerun({
+    pass1Triage: p1Flaky,
+    pass2Reports: new Map([
+      [
+        1,
+        {
+          ...makeSummary(),
+          skipped: 1,
+          passedKeys: new Set(),
+        },
+      ],
+    ]),
+    rerunJobConclusions: { 1: "success" },
+    quarantineEntries,
+    now,
+  });
+  assert.equal(evalSkipped.flakyOnRerun.length, 0);
 });
 
 test("bisectCommits identifies the single culprit commit using only failing specs", async () => {

@@ -190,6 +190,38 @@ function readJsonReportsInDir(dir) {
   return { reports, parseErrors };
 }
 
+function collectPassedTestKeys(reports) {
+  const passedKeys = new Set();
+  const walk = (suites, ancestors, inheritedFile) => {
+    if (!Array.isArray(suites)) return;
+    for (const suite of suites) {
+      const file = suite.file || inheritedFile || "";
+      const title = suite.title || "";
+      const nextAncestors = title && title !== file ? [...ancestors, title] : ancestors;
+      if (Array.isArray(suite.specs)) {
+        for (const spec of suite.specs) {
+          const specFile = spec.file || file || "";
+          const fullTitle = [...nextAncestors, spec.title].filter(Boolean).join(" > ");
+          for (const testEntry of spec.tests || []) {
+            if (testEntry.status === "expected" || testEntry.status === "flaky") {
+              passedKeys.add(failureKey({ file: specFile, title: fullTitle }));
+            }
+          }
+        }
+      }
+      if (Array.isArray(suite.suites)) {
+        walk(suite.suites, nextAncestors, file);
+      }
+    }
+  };
+  for (const report of reports) {
+    if (report && typeof report === "object") {
+      walk(report.suites, [], "");
+    }
+  }
+  return passedKeys;
+}
+
 export function readShardReports(baseDir, prefix) {
   const byShard = new Map();
   if (!baseDir || !fs.existsSync(baseDir)) return byShard;
@@ -203,6 +235,7 @@ export function readShardReports(baseDir, prefix) {
     const shardDir = path.join(baseDir, entry.name);
     const { reports, parseErrors } = readJsonReportsInDir(shardDir);
     const summary = summarizePlaywrightReports(reports);
+    summary.passedKeys = collectPassedTestKeys(reports);
     if (parseErrors.length > 0) {
       summary.runnerErrors.push(...parseErrors);
     }
@@ -306,11 +339,21 @@ export function evaluateRerun({
     const pass2ShardFailed = pass2JobFailed || pass2ReportFailed || (pass2Conclusion === null && pass2Missing);
 
     const pass2FailedKeys = new Set(pass2FailedTests.map(failureKey));
+    const pass2PassedKeys =
+      pass2Summary?.passedKeys instanceof Set
+        ? pass2Summary.passedKeys
+        : Array.isArray(pass2Summary?.passedKeys)
+          ? new Set(pass2Summary.passedKeys)
+          : null;
 
-    // Tests that failed in Pass 1 and did NOT fail in Pass 2 (when Pass 2 produced a report)
+    // Tests that failed in Pass 1 and explicitly PASSED in Pass 2 (never count skipped tests as passes)
     if (!pass2Missing && pass2RunnerErrors.length === 0) {
       for (const p1Failure of pass1.failedTests || []) {
-        if (!pass2FailedKeys.has(failureKey(p1Failure))) {
+        const key = failureKey(p1Failure);
+        const confirmedPassed = pass2PassedKeys
+          ? pass2PassedKeys.has(key)
+          : !pass2FailedKeys.has(key) && (pass2Summary?.skipped ?? 0) === 0;
+        if (!pass2FailedKeys.has(key) && confirmedPassed) {
           flakyOnRerun.push({
             shard,
             file: normalizeSpecPath(p1Failure.file),
@@ -354,15 +397,17 @@ export function evaluateRerun({
           });
         }
       }
-    } else {
-      // Shard crashed or timed out without per-test failures in Pass 2
+    }
+
+    // Runner errors or crashes without per-test failures are NEVER masked by quarantine
+    if (pass2RunnerErrors.length > 0 || pass2FailedTests.length === 0) {
       const fallbackSpecs = [
         ...new Set((pass1.failedTests || []).map((f) => normalizeSpecPath(f.file)).filter(Boolean)),
       ];
       blockingFailures.push({
         shard,
         file: fallbackSpecs.length === 1 ? fallbackSpecs[0] : "",
-        title: `Shard ${shard} failed on rerun (${pass2Conclusion || "missing report"})`,
+        title: `Shard ${shard} failed on rerun (${pass2Conclusion || "runner error"})`,
         error: pass2RunnerErrors[0] || `Shard ${shard} rerun exited with ${pass2Conclusion || "no report"}`,
         runnerCrash: true,
         fallbackSpecs,
@@ -1240,12 +1285,18 @@ async function main() {
 
     let flakyIssues = [];
     if (api && evaluation.flakyOnRerun.length > 0) {
-      flakyIssues = await recordFlakySpecIssues({
-        flakyOnRerun: evaluation.flakyOnRerun,
-        runUrl,
-        candidateSha,
-        githubApi: api,
-      });
+      try {
+        flakyIssues = await recordFlakySpecIssues({
+          flakyOnRerun: evaluation.flakyOnRerun,
+          runUrl,
+          candidateSha,
+          githubApi: api,
+        });
+      } catch (err) {
+        console.warn(
+          `[release-train-recovery] Warning: failed to record flaky tracking issue(s) (${err.message}); preserving rerun recovery result.`,
+        );
+      }
     }
 
     const payload = { evaluation, flakyIssues };
