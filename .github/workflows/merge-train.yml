@@ -392,6 +392,7 @@ jobs:
 
               const blockedButGreenInRepo =
                 pr.mergeStateStatus === "BLOCKED" &&
+                typeof isBlockedInRepoGreen === "function" &&
                 (await isBlockedInRepoGreen(github, context.repo, pr.headRefOid, {
                   isInRepo,
                   reviewDecision: pr.reviewDecision,
@@ -435,7 +436,11 @@ jobs:
                 );
                 continue;
               }
-              if (blockedButGreenInRepo && isBlockedMergeCooldownActive(comments, pr.headRefOid)) {
+              if (
+                blockedButGreenInRepo &&
+                typeof isBlockedMergeCooldownActive === "function" &&
+                isBlockedMergeCooldownActive(comments, pr.headRefOid)
+              ) {
                 core.info(
                   `PR #${pr.number} is still BLOCKED and GitHub recently rejected merging ${pr.headRefOid} — pausing until cooldown expires, CLEAN, or a new commit is pushed.`,
                 );
@@ -984,9 +989,13 @@ jobs:
                         Boolean(item.blockedButGreenInRepo) &&
                         mergedCount === 0 &&
                         !err.asyncPending &&
-                        [405, 422].includes(err.status);
+                        [403, 405, 422].includes(err.status);
                       let recordedBlockedRejection = false;
-                      if (rejectedWhileBlocked) {
+                      if (
+                        rejectedWhileBlocked &&
+                        typeof blockedMergeMarkerForSha === "function" &&
+                        typeof formatBlockedMergeComment === "function"
+                      ) {
                         const blockedMarker = blockedMergeMarkerForSha(item.headRefOid);
                         const commentBody = formatBlockedMergeComment({
                           prNumber: item.number,
