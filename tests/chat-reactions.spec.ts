@@ -29,6 +29,7 @@ test("hovering the overhead bubble opens reactions, never the chat log", async (
   await expect(picker).toBeHidden();
   await bubble.hover();
   await expect(picker).toBeVisible();
+  await expect(picker.getByRole("button", { name: /^Block / })).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(input).toBeFocused();
   await input.press("Escape");
@@ -78,7 +79,13 @@ test.describe("mobile", () => {
       await expect(log.getByRole("button")).toHaveCount(0);
       await trigger.tap();
       const picker = page.getByRole("group", { name: "Choose a reaction" });
-      await expect(picker.getByRole("button")).toHaveCount(4);
+      await expect(picker.getByRole("button")).toHaveCount(5);
+      for (const name of ["Heart", "Laugh", "Snowflake", "Coffee"]) {
+        await expect(picker.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+      }
+      const block = picker.getByRole("button", { name: "Block Maple" });
+      await expect(block).toBeVisible();
+      expect((await block.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await expect(picker).toBeInViewport({ ratio: 1 });
       maple.send(JSON.stringify({ type: "move", position: [-1.4, 0, 3], rotationY: 0 }));
       await expect.poll(async () => (await trigger.boundingBox())?.x, { timeout: 15000 }).toBeLessThan(30);

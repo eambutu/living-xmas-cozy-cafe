@@ -268,10 +268,11 @@ export function SpatialChatBar() {
                 <div
                   key={m.id}
                   data-chat-kind={action ? "action" : "chat"}
+                  tabIndex={blockKey && view !== "idle" ? 0 : undefined}
                   style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                  className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-data-chat-active:flex group-data-chat-active:w-full group-data-chat-active:items-start group-data-chat-active:justify-between group-data-chat-active:gap-2 group-data-chat-active:bg-transparent group-data-chat-active:p-0 group-data-chat-active:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                  className={`group/message w-fit rounded-2xl focus-visible:outline-offset-[-2px] px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-data-chat-active:flex group-data-chat-active:w-full group-data-chat-active:items-start group-data-chat-active:justify-between group-data-chat-active:gap-2 group-data-chat-active:bg-transparent group-data-chat-active:p-0 group-data-chat-active:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 self-center">
                     {action ? (
                       <>
                         <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
@@ -290,8 +291,15 @@ export function SpatialChatBar() {
                       data-testid={`chat-block-${m.id}`}
                       aria-label={`Block ${m.senderName}`}
                       onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => blockGuest(blockKey, m.senderName)}
-                      className="chat-focus hidden shrink-0 cursor-pointer items-center rounded-full border border-[#bd392d]/40 bg-[#fff9ec] px-2 py-0.5 text-[11px] font-semibold text-[#9a2b22] transition hover:bg-[#fbe8e5] group-data-chat-active:inline-flex"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.stopPropagation();
+                      }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        chatFieldRef.current?.focus();
+                        blockGuest(blockKey, m.senderName);
+                      }}
+                      className="invisible hidden min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#bd392d]/40 bg-[#fff9ec] px-2 py-0.5 text-[11px] font-semibold text-[#9a2b22] not-italic group-data-chat-active:inline-flex group-hover/message:visible group-focus-within/message:visible hover:bg-[#fbe8e5] focus-visible:outline-offset-[-2px] pointer-coarse:min-h-11"
                     >
                       Block
                     </button>

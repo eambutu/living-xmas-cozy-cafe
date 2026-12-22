@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { PlayerState, ServerMessage, SpatialChatMessage, WorldEvent } from "../party/protocol";
+import { MAX_CHAT_REACTIONS } from "../party/protocol/chat";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import {
   BLOCKED_GUESTS_STORAGE_KEY,
@@ -406,10 +407,14 @@ test.describe("one-tap personal Block", () => {
     await expect(participantsPanel(page).getByTestId("blocked-guests-list")).toContainText("Pippin");
     await expect(participantsPill(page)).toHaveAccessibleName(/1 guest in world/);
   });
+});
 
-  test("supports one-tap Block from expanded spatial chat on mobile viewport", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+test.describe("spatial chat Block", () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  test.beforeEach(async ({ page }) => {
     await seedJoinedGuest(page, "Aoi");
+    await page.clock.setFixedTime(Date.now());
 
     await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
       const mossPlayer = makePlayer({ id: "moss-1", visitorId: "vis-moss", name: "Moss", position: [0.6, 0, 2.5] });
@@ -423,11 +428,21 @@ test.describe("one-tap personal Block", () => {
           },
           recentChat: [
             {
+              id: "wave",
+              kind: "action",
+              senderId: "moss-1",
+              senderName: "Moss",
+              text: "waves hello",
+              position: mossPlayer.position,
+              timestamp: Date.now() - 500,
+            },
+            {
               id: "msg-moss-1",
               senderId: "moss-1",
               senderVisitorId: "vis-moss",
               senderName: "Moss",
-              text: "Hello from Moss on mobile",
+              text: "Anyone for cocoa?",
+              reactions: Object.fromEntries(Array.from({ length: MAX_CHAT_REACTIONS }, (_, i) => [`guest-${i}`, "☕"])),
               position: mossPlayer.position,
               timestamp: Date.now() - 200,
             },
@@ -452,23 +467,88 @@ test.describe("one-tap personal Block", () => {
 
     await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
     await expect(participantsPill(page)).toHaveAccessibleName(/2 guests in world/, { timeout: 20_000 });
+  });
 
-    // Focus the spatial chat input to expand the chat log on mobile.
-    const chatInput = page.getByRole("textbox", { name: /chat/i });
-    await chatInput.click();
-    const blockBtn = page.getByTestId("chat-block-msg-moss-1");
-    await expect(blockBtn).toBeVisible();
-    await page.screenshot({ path: "smoke-screenshots/guest-block-mobile-chat.png" });
+  test("only the hovered or keyboard-focused row reveals Block", async ({ page }) => {
+    const input = page.getByRole("textbox", { name: "Spatial chat" });
+    const log = page.getByRole("log", { name: "Nearby spatial chat" });
+    const block = page.getByTestId("chat-block-msg-moss-1");
+    await input.focus();
+    await expect(log).toContainText("Anyone for cocoa?");
+    await expect(log.getByRole("button")).toHaveCount(0);
+    await log.locator('[data-chat-kind="chat"]').hover();
+    await expect(block).toBeVisible();
+    await expect(log.getByRole("button")).toHaveCount(1);
+    await expect(page.getByRole("group", { name: /Choose a reaction/ })).toBeHidden();
+    await page.screenshot({ path: "smoke-screenshots/chat-block-hover.png" });
+    await input.hover();
+    await expect(block).toBeHidden();
 
-    // One tap blocks Moss immediately.
-    await blockBtn.click();
-    await expect(page.getByRole("log", { name: "Nearby spatial chat" })).toHaveCount(0);
+    await log.press("Tab");
+    const actionBlock = page.getByTestId("chat-block-wave");
+    await expect(actionBlock).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(actionBlock).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(log).toHaveCount(0);
     await expect(participantsPill(page)).toHaveAccessibleName(/1 guest in world/);
+  });
 
-    // Open Participants on mobile and verify Moss is in Blocked with Unblock control and no overflow.
-    await participantsPill(page).click();
-    await expect(participantsPanel(page).getByTestId("blocked-guests-list")).toContainText("Moss");
-    expect(await participantsPanel(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    await page.screenshot({ path: "smoke-screenshots/guest-block-mobile-participants.png" });
+  test("Block stays available in the overhead menu when reactions are full", async ({ page }) => {
+    const bubble = page.getByRole("button", { name: /React to Moss/ });
+    const picker = page.getByRole("group", { name: /Choose a reaction/ });
+    const block = picker.getByRole("button", { name: "Block Moss" });
+    await expect(block).toBeHidden();
+    await bubble.hover();
+    await expect(picker.getByRole("button", { name: "Coffee" })).toBeDisabled();
+    await expect(block).toBeVisible();
+    await page.screenshot({ path: "smoke-screenshots/chat-block-picker.png" });
+    await page.mouse.move(0, 0);
+    await expect(block).toBeHidden({ timeout: 15_000 });
+    await bubble.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(block).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(bubble).toHaveCount(0);
+    await expect(participantsPill(page)).toHaveAccessibleName(/1 guest in world/);
+  });
+
+  test.describe("mobile", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test("tap the overhead bubble to block alongside reactions", async ({ page }) => {
+      const bubble = page.getByRole("button", { name: /React to Moss/ });
+      await bubble.tap();
+      const menu = page.getByRole("group", { name: /Choose a reaction/ });
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      await menu.getByRole("button", { name: "Block Moss" }).tap();
+      await expect(bubble).toHaveCount(0);
+      await expect(participantsPill(page)).toHaveAccessibleName(/1 guest in world/);
+    });
+
+    test("tap a message to reveal Block, then block the sender", async ({ page }) => {
+      const chatInput = page.getByRole("textbox", { name: "Spatial chat" });
+      const log = page.getByRole("log", { name: "Nearby spatial chat" });
+      const blockBtn = page.getByTestId("chat-block-msg-moss-1");
+      await chatInput.tap();
+      await expect(blockBtn).toBeHidden();
+      await log.locator('[data-chat-kind="chat"]').tap();
+      await expect(blockBtn).toBeVisible();
+      await expect(page.getByTestId("chat-block-wave")).toBeHidden();
+      await chatInput.tap();
+      await expect(blockBtn).toBeHidden();
+      await log.locator('[data-chat-kind="chat"]').tap();
+      await expect(blockBtn).toBeInViewport({ ratio: 1 });
+      expect((await blockBtn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await page.screenshot({ path: "smoke-screenshots/guest-block-mobile-chat.png" });
+
+      await blockBtn.tap();
+      await expect(log).toHaveCount(0);
+      await expect(participantsPill(page)).toHaveAccessibleName(/1 guest in world/);
+      await participantsPill(page).tap();
+      await expect(participantsPanel(page).getByTestId("blocked-guests-list")).toContainText("Moss");
+      expect(await participantsPanel(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      await page.screenshot({ path: "smoke-screenshots/guest-block-mobile-participants.png" });
+    });
   });
 });
