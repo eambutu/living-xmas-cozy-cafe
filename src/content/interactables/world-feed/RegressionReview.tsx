@@ -23,6 +23,8 @@ export function RegressionReview({ pull, alert, auth }: {
   const [copied, setCopied] = useState("");
   const [receipt, setReceipt] = useState<GitHubCommentReceipt>();
   const url = repoUrl + "/pull/" + pull.number;
+  const login = receipt?.author ?? auth.user?.login;
+  const unlisted = login && !alert.affectedContributors.some(name => name.toLowerCase() === login.toLowerCase());
   const prefix = choice ? replies[choice] : "";
   const normalized = normalizeCommentText(note);
   const body = [prefix, normalized].filter(Boolean).join("\n\n");
@@ -67,9 +69,14 @@ export function RegressionReview({ pull, alert, auth }: {
         <a href={url + "/files"} target="_blank" rel="noopener noreferrer">Compare changes ↗</a>
         {alert.url && <a href={alert.url} target="_blank" rel="noopener noreferrer">Why it was flagged ↗</a>}
       </div>
+      {unlisted && (
+        <p className="my-2 font-semibold text-[var(--berry)]">
+          @{login} isn’t listed as affected. Your comment won’t change the hold unless you’re a maintainer.
+        </p>
+      )}
       {receipt ? (
         <p role="status" className="mt-4 font-semibold text-[var(--pine)]">
-          {choice === "approve" ? "Approval" : "Objection"} posted as @{receipt.author}.{" "}
+          Comment posted as @{receipt.author}.{" "}
           <a href={receipt.url} target="_blank" rel="noopener noreferrer" className="underline">View comment ↗</a>
         </p>
       ) : (

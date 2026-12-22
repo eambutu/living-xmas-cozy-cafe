@@ -650,7 +650,7 @@ test("signing in returns to the flagged PR with the note ready for confirmation"
   await mockRegression(page);
   let signedIn = false;
   await page.route("**/api/auth/github/session", route => route.fulfill({
-    json: { configured: true, signedIn, user: signedIn ? { login: "ForisKuang" } : undefined },
+    json: { configured: true, signedIn, user: signedIn ? { login: "different-guest" } : undefined },
   }));
   await page.route("**/api/auth/github/login?*", route => {
     const returnTo = new URL(route.request().url()).searchParams.get("returnTo");
@@ -666,6 +666,7 @@ test("signing in returns to the flagged PR with the note ready for confirmation"
   await dialog.getByRole("textbox").fill("Restore the spike.");
   await dialog.getByRole("button", { name: /Sign in with GitHub/ }).click();
   await expect(dialog.getByRole("button", { name: "Post objection" })).toBeEnabled({ timeout: 20_000 });
+  await expect(dialog).toContainText("@different-guest isn’t listed as affected");
   await expect(dialog.getByRole("textbox")).toHaveValue("Restore the spike.");
 });
 
