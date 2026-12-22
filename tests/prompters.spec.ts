@@ -42,6 +42,7 @@ test("closed declines and duplicates aren't shipments on either board", () => {
     ...intake(i + 1), labels: ["roadmap", "intake", label],
   }));
   expect(rows.flatMap(parseIssue)).toEqual([]);
+  expect(parseIssue({ ...intake(3), labels: ["roadmap", "duplicate"] })[0].status).toBe("Shipped");
   expect(parsePrompters(rows)).toEqual([{ name: "Maple", ideas: 2, declined: 1, shipped: [] }]);
 });
 

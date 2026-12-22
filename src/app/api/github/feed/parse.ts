@@ -470,7 +470,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
     return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
-  if (item.state === "closed" && unshippedReason(row.state_reason, labels)) return [];
+  if (item.state === "closed" && unshippedReason(row.state_reason, labels.includes("intake") ? labels : [])) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {
