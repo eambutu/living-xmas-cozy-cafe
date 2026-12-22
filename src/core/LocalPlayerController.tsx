@@ -148,6 +148,7 @@ export function LocalPlayerController() {
     };
   }, [walkHint]);
   const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
+    seatId: seat?.id,
     floorSpot(event) {
       if (localPlayer.current.seatId) return;
       const rect = gl.domElement.getBoundingClientRect();

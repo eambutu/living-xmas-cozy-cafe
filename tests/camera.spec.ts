@@ -124,13 +124,18 @@ test("standing up eases zoom back to neutral and walking accepts clamped zoom", 
   await page.keyboard.press("=");
   await page.waitForFunction((values) => values.at(-1)! > 1.25, samples);
   await samples.evaluate((values) => values.splice(0));
+  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const gesture = (type: string, scale: number) => canvas.evaluate((el, { type, scale }) =>
+    !el.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale })),
+  { type, scale });
+  expect(await gesture("gesturestart", 1)).toBe(true);
   await page.getByRole("button", { name: /Stand up/ }).click();
   await page.waitForFunction((values) => values.at(-1) === 1, samples);
+  expect(await gesture("gesturechange", 1.2)).toBe(false);
   expect(await samples.evaluate((values) => values.splice(0).some((v) => v > 1.01 && v < 1.11))).toBe(true);
   await page.mouse.move(45, 115);
   await page.mouse.wheel(0, 600);
   await page.waitForFunction((values) => values.at(-1) === 0.6, samples);
-  const canvas = page.getByTestId("world-canvas").locator("canvas");
   const prevented = await canvas.evaluate((el) => !el.dispatchEvent(new WheelEvent("wheel", {
     deltaY: -12, ctrlKey: true, bubbles: true, cancelable: true,
   })));

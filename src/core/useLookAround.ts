@@ -20,6 +20,7 @@ export function useLookAround(
   disabled: boolean,
   canZoom: boolean,
   handlers: {
+    seatId: string | undefined;
     floorSpot: (event: PointerEvent) => Vec3 | undefined;
     onHint: (spot: Vec3) => void;
     onWalk: (spot: Vec3) => boolean;
@@ -237,7 +238,8 @@ export function useLookAround(
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
-  }, [canvas, surface, disabled, pan, canZoom]);
+  // A change of seat ends gestures measured against the previous shot.
+  }, [canvas, surface, disabled, pan, canZoom, handlers.seatId]);
 
   return { pan, zoom, resetLook };
 }
