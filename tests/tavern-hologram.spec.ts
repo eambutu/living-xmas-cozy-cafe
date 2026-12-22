@@ -10,7 +10,7 @@ function projectionFeed(): WorldFeed {
     parseIssue({ number: 80 + index, title: ["Cocoa bar", "Lantern path", "Frosted window"][index],
       state: "open", updated_at: "2026-12-20T04:50:00Z", labels: ["roadmap", label] }));
   const draft = { ...sampleFeed.pulls[0], number: 88, title: "Fireside games", state: "open" as const,
-    merged: false, draft: true, updatedAt: "2026-12-20T04:55:00Z" };
+    merged: false, mergedAt: undefined, draft: true, updatedAt: "2026-12-20T04:55:00Z" };
   return { issues, pulls: [draft, ...sampleFeed.pulls.slice(0, 2)], sampleIssues: false, samplePulls: false };
 }
 
