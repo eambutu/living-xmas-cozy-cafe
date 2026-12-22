@@ -197,6 +197,20 @@ run("classifyIssueIntake classifies GitHub issues into block, review, and allow 
   assert.equal(allowed.verdict, "allow");
   assert.equal(allowed.reason, "benign");
   assert.deepEqual(allowed.signals, []);
+
+  // Benign backticked feature names in issue titles must not be flagged as command injection.
+  const backtickBenign = classifyIssueIntake({
+    title: "[Idea]: Improve `Wish Tree` lantern glow",
+    body: "Make the `Wish Tree` glow slightly warmer at night.",
+  });
+  assert.equal(backtickBenign.verdict, "allow");
+  assert.deepEqual(
+    inferIssueLabels({
+      title: "[Idea]: Improve `Wish Tree` lantern glow",
+      body: "Make the lantern glow warmer.",
+    }),
+    ["roadmap", "status:triage", "area:cozy-gameplay"],
+  );
 });
 
 run("inferIssueLabels adds and respects review:needed and never auto-promotes to status:ready", () => {
