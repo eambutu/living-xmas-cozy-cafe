@@ -8,6 +8,7 @@ import { createMovementHandler } from "./movement";
 import { createNamespaceHandler } from "./namespace";
 import { createPresenceHandler } from "./presence";
 import { createServingsHandler } from "./servings";
+import { createSnowballsHandler } from "./snowballs";
 import { createVoiceHandler } from "./voice";
 
 export function createRoomDispatcher() {
@@ -24,6 +25,7 @@ export function createRoomDispatcher() {
     presence,
     movement,
     createChatHandler(),
+    createSnowballsHandler(),
     servings,
     activities,
     createHearthHandler(),

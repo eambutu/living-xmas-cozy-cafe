@@ -8,7 +8,7 @@ import {
   repoUrl, useWorldFeed, isConsoleCommand, type ConsoleCommand, type InteractableOverlayProps,
   paint, Scenery, usePainting, type Model,
 } from "@sdk";
-import { Workstation, desks } from "../../rooms/basement/Pods";
+import { Workstation, consoleDesk } from "../../rooms/basement/Pods";
 import { factory, feedSource, stages, type Feed } from "../world-feed/factory";
 import "./terminal.css";
 
@@ -265,7 +265,7 @@ function Console() {
     robot.scale.setScalar(robot.scale.x + (target - robot.scale.x) * ease);
   });
   return (
-    <group rotation-y={desks[1].rotationY}>
+    <group rotation-y={consoleDesk.rotationY}>
       <Workstation />
       <group ref={orb}>
         <Scenery build={companion} />
@@ -280,7 +280,7 @@ export default defineInteractable({
   roomSlug: "basement",
   title: "Devin Command Console",
   promptLabel: "Run command",
-  position: [4.43, 0, -0.66],
+  position: [consoleDesk.x, 0, consoleDesk.z],
   interactionRadius: 2.65,
   cue: { anchor: [0, 2.5, 0.25], radii: [1.44, 0.84] },
   Component: Console,

@@ -89,13 +89,13 @@ test("a name link only introduces guests without a saved name", async ({ page })
 });
 
 test("a blank link asks for a bounded name before opening the requested menu", async ({ page }) => {
-  await page.goto("/?name=%20%E2%80%8B&open=agent-launchpad");
+  await page.goto("/?name=%20%E2%80%8B&open=idea-intake");
   await expect(page.getByRole("heading", { name: /Welcome to Devin Cloud Basement/ })).toBeVisible();
   const input = page.getByRole("textbox", { name: "What should we call you?" });
   await input.fill("M".repeat(MAX_NAME_LENGTH + 3));
   await expect(input).toHaveValue("M".repeat(MAX_NAME_LENGTH));
   await page.getByRole("button", { name: "Enter the Room" }).click();
-  await expect(page.locator('[data-overlay="agent-launchpad"]')).toBeVisible();
+  await expect(page.locator('[data-overlay="idea-intake"]')).toBeVisible();
 });
 
 for (const [width, height] of [[1280, 720], [390, 844], [320, 568]]) {

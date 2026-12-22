@@ -8,6 +8,7 @@ import type { Gait } from "./movement";
 import type { Order } from "./servings";
 
 export interface ProfilePatch {
+  snowballsOff?: boolean;
   preferredActivity?: Activity;
   name?: string;
   avatarId?: string;
@@ -30,6 +31,7 @@ export interface PlayerState extends Partial<HeadLook> {
   heldItem: string | null;
   role: string | null;
   joinedAt: number;
+  snowballsOff?: boolean;
   away?: boolean;
   seatId?: string | null;
   /** Server-owned continuity boundary, retained across coalesced updates. */
@@ -51,6 +53,7 @@ export type PresenceClientMessage =
   | ({ type: "look" } & HeadLook)
   | {
       type: "join";
+      snowballsOff?: boolean;
       gait?: Gait;
       preferredActivity?: Activity;
       away?: boolean;
