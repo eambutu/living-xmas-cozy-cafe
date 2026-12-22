@@ -809,6 +809,17 @@ export function createGitHubApi({ token, repo }) {
   };
 }
 
+const TRUSTED_COMMENT_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+function isTrustedAutomationComment(comment) {
+  if (!comment || typeof comment !== "object") return false;
+  if (comment.user?.type === "Bot") return true;
+  if (comment.author_association) {
+    return TRUSTED_COMMENT_ASSOCIATIONS.has(String(comment.author_association).toUpperCase());
+  }
+  return !comment.user;
+}
+
 async function alreadyNotedCandidate(existing, candidateSha, githubApi) {
   const shortCand = String(candidateSha || "").slice(0, 8);
   if (!shortCand) return false;
@@ -816,7 +827,11 @@ async function alreadyNotedCandidate(existing, candidateSha, githubApi) {
   if (typeof githubApi?.listIssueComments === "function" && existing?.number) {
     try {
       const comments = await githubApi.listIssueComments(existing.number);
-      if ((comments || []).some((c) => String(c?.body || "").includes(shortCand))) {
+      if (
+        (comments || []).some(
+          (c) => isTrustedAutomationComment(c) && String(c?.body || "").includes(shortCand),
+        )
+      ) {
         return true;
       }
     } catch {
@@ -1036,8 +1051,8 @@ export async function openRevertPullRequest({
     const alreadyNotedConflict =
       existingIssue &&
       typeof githubApi?.listIssueComments === "function" &&
-      (await githubApi.listIssueComments(trackingIssue.number).catch(() => [])).some((c) =>
-        String(c?.body || "").includes(conflictMarker),
+      (await githubApi.listIssueComments(trackingIssue.number).catch(() => [])).some(
+        (c) => isTrustedAutomationComment(c) && String(c?.body || "").includes(conflictMarker),
       );
     if (!alreadyNotedConflict) {
       await githubApi.commentOnIssue(
@@ -1126,7 +1141,9 @@ export async function recordInconclusiveIssue({
     let alreadyHasDiag = String(existing.body || "").includes(diagMarker);
     if (!alreadyHasDiag && typeof githubApi?.listIssueComments === "function") {
       const comments = await githubApi.listIssueComments(existing.number).catch(() => []);
-      alreadyHasDiag = (comments || []).some((c) => String(c?.body || "").includes(diagMarker));
+      alreadyHasDiag = (comments || []).some(
+        (c) => isTrustedAutomationComment(c) && String(c?.body || "").includes(diagMarker),
+      );
     }
     if (alreadyHasDiag) {
       return { action: "existing", issueNumber: existing.number, issueUrl: existing.html_url };
