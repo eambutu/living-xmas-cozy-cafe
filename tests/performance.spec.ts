@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { getSharedShapeGeometry, hasAnimatedScenery, type Shape } from "../src/sdk/model";
+import {
+  createSharedShapeGeometry,
+  getSharedShapeGeometry,
+  hasAnimatedScenery,
+  type Shape,
+} from "../src/sdk/model";
 
 const ALL_SHAPES: Shape[] = [
   "box",
@@ -27,11 +32,18 @@ function triangleCount(shape: Shape) {
   return geometry.getAttribute("position").count / 3;
 }
 
-test("Scenery reuses cached unit BufferGeometries and keeps low-poly budgets", () => {
+test("Scenery reuses cached unit BufferAttributes with unique VAO geometry IDs and low-poly budgets", () => {
   for (const shape of ALL_SHAPES) {
     const first = getSharedShapeGeometry(shape);
     const second = getSharedShapeGeometry(shape);
     expect(second).toBe(first);
+
+    const a = createSharedShapeGeometry(shape);
+    const b = createSharedShapeGeometry(shape);
+    expect(a.id).not.toBe(b.id);
+    expect(a.getAttribute("position")).toBe(first.getAttribute("position"));
+    expect(b.getAttribute("position")).toBe(first.getAttribute("position"));
+    expect(a.getIndex()).toBe(first.getIndex());
   }
   expect(triangleCount("ball")).toBeLessThanOrEqual(80);
   expect(triangleCount("bulb")).toBeLessThanOrEqual(36);

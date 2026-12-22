@@ -57,9 +57,36 @@ export function getSharedShapeGeometry(shape: Shape): THREE.BufferGeometry {
   let geometry = sharedGeometries.get(shape);
   if (!geometry) {
     geometry = shapes[shape]();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
     sharedGeometries.set(shape, geometry);
   }
   return geometry;
+}
+
+/**
+ * Create a lightweight BufferGeometry wrapper with its own geometry.id so each
+ * InstancedMesh keeps a stable WebGL VAO while sharing the cached GPU
+ * BufferAttribute buffers (position/normal/uv/index) from getSharedShapeGeometry.
+ */
+export function createSharedShapeGeometry(shape: Shape): THREE.BufferGeometry {
+  const source = getSharedShapeGeometry(shape);
+  const geometry = new THREE.BufferGeometry();
+  geometry.index = source.index;
+  for (const [name, attr] of Object.entries(source.attributes)) {
+    geometry.setAttribute(name, attr);
+  }
+  if (source.boundingBox) geometry.boundingBox = source.boundingBox.clone();
+  if (source.boundingSphere) geometry.boundingSphere = source.boundingSphere.clone();
+  return geometry;
+}
+
+function disposeSharedShapeGeometry(geometry: THREE.BufferGeometry) {
+  // Detach shared attributes before dispose so Three.js releases this batch's
+  // VAO without deleting the cached vertex/index GPU buffers.
+  geometry.index = null;
+  geometry.attributes = {};
+  geometry.dispose();
 }
 
 let sharedFalloffTexture: THREE.Texture | null = null;
@@ -248,7 +275,7 @@ export function Scenery({ build, shadows = true, overhead = false, outdoor = fal
         : lit
           ? new THREE.MeshBasicMaterial()
           : new THREE.MeshLambertMaterial();
-      const batch = new THREE.InstancedMesh(getSharedShapeGeometry(shape), material, parts.length);
+      const batch = new THREE.InstancedMesh(createSharedShapeGeometry(shape), material, parts.length);
       if (overhead) batch.name = "pendant-" + shape;
       // Let pointer hits pass through shadows and light halos to the props below.
       if (overlay) batch.raycast = () => {};
@@ -269,7 +296,7 @@ export function Scenery({ build, shadows = true, overhead = false, outdoor = fal
   useEffect(
     () => () =>
       batches.forEach(({ batch }) => {
-        // Shared unit geometries are cached for reuse; only dispose per-batch resources.
+        disposeSharedShapeGeometry(batch.geometry);
         batch.material.dispose();
         batch.dispose();
       }),
