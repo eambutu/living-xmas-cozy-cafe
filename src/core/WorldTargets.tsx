@@ -9,6 +9,7 @@ import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
 import { useActivities } from "./features/activities/ActivitiesProvider";
+import { useMovement } from "./features/movement/MovementProvider";
 import { hasSnowballs } from "../../party/protocol";
 import { snowballOwnsInteractKey, type propActionKeys, type RoomProp, type Target } from "./interactions";
 import { propPresses } from "./features/presence/useLookAround";
@@ -118,7 +119,7 @@ export function RoomPropTarget({
   return target ? render(target, children, cue, rotationY, actions) : null;
 }
 
-function placement(target: Target): Cue {
+function placement(target: Target, firstPerson: boolean): Cue {
   switch (target.kind) {
     case "prop":
       return { anchor: [0, 1.5, 0], radii: [0.6, 0.6] };
@@ -136,7 +137,7 @@ function placement(target: Target): Cue {
       return { anchor: [0, height + 0.78, 0], radii: [radius, radius], height: height + 0.05 };
     }
     case "portal":
-      return { anchor: [0, 2.84, 0.25], radii: [1.27, 0.92] };
+      return { anchor: firstPerson ? [0, 1.5, 0.15] : [0, 2.84, 0.25], radii: [1.27, 0.92] };
     case "station":
       return target.station.cue ?? { anchor: [0, 1.5, 0], radii: [0.6, 0.6] };
     case "serving":
@@ -167,9 +168,10 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
-function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
+function PromptButton({ autoFade, deferFade, firstPerson, seatId, label, children, ...props }: ComponentProps<"button"> & {
   autoFade: boolean;
   deferFade: boolean;
+  firstPerson: boolean;
   seatId?: string | null;
   label: string;
 }) {
@@ -177,7 +179,7 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
-  }, [autoFade, seatId, label]);
+  }, [autoFade, firstPerson, seatId, label]);
   useEffect(() => {
     const button = ref.current;
     if (!button || !autoFade) return;
@@ -200,7 +202,7 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [autoFade, deferFade, seatId, label]);
+  }, [autoFade, deferFade, firstPerson, seatId, label]);
 
   return (
     <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined}>
@@ -267,6 +269,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     roomSlug, connected, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
   } = useWorldContext();
   const { hasSnowballTarget } = useActivities();
+  const { firstPerson } = useMovement();
   const snowball = !!(connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball);
   const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const canvas = useThree((state) => state.gl.domElement);
@@ -381,7 +384,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     return () => { canvas.style.cursor = ""; };
   }, [canvas, hovering]);
 
-  function renderTarget(target: Target, content: ReactNode, cue = placement(target), rotationY = 0, actions?: PropActions) {
+  function renderTarget(target: Target, content: ReactNode, cue = placement(target, firstPerson), rotationY = 0, actions?: PropActions) {
     const { id, position, kind } = target;
     if (kind === "object" && target.inactive) {
       return <group key={id} position={position}>{content}</group>;
@@ -455,6 +458,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
             <PromptButton
               autoFade={settled && !promoted}
               deferFade={cameraMoving}
+              firstPerson={kind === "portal" && firstPerson}
               seatId={selfPlayer.seatId}
               label={actions?.[0].label ?? target.label}
               type="button"

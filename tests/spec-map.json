@@ -162,6 +162,7 @@
         "skating.spec.ts",
         "mobile-controls.spec.ts",
         "camera.spec.ts",
+        "first-person-doors.spec.ts",
         "snowman.spec.ts",
         "tutorial.spec.ts"
       ]
@@ -208,7 +209,8 @@
       "specs": [
         "interactions.spec.ts",
         "stations.spec.ts",
-        "room-switch.spec.ts"
+        "room-switch.spec.ts",
+        "first-person-doors.spec.ts"
       ]
     },
     "notifications": {
