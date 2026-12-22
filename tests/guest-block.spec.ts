@@ -492,6 +492,8 @@ test.describe("spatial chat Block", () => {
     await page.keyboard.press("Enter");
     await expect(log).toHaveCount(0);
     await expect(participantsPill(page)).toHaveAccessibleName(/1 guest in world/);
+    await expect(input).toBeFocused();
+    await expect(page.locator("[data-avatar-id]")).not.toContainText("Typing in chat…");
   });
 
   test("Block stays available in the overhead menu when reactions are full", async ({ page }) => {

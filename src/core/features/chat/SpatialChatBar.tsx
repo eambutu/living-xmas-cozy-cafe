@@ -297,6 +297,7 @@ export function SpatialChatBar() {
                       onClick={(event) => {
                         event.stopPropagation();
                         chatFieldRef.current?.focus();
+                        stopTyping();
                         blockGuest(blockKey, m.senderName);
                       }}
                       className="invisible hidden min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#bd392d]/40 bg-[#fff9ec] px-2 py-0.5 text-[11px] font-semibold text-[#9a2b22] not-italic group-data-chat-active:inline-flex group-hover/message:visible group-focus-within/message:visible hover:bg-[#fbe8e5] focus-visible:outline-offset-[-2px] pointer-coarse:min-h-11"
