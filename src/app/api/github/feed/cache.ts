@@ -1,7 +1,7 @@
 import type { Prompter, RoadmapItem, WorldFeed } from "@/sdk/worldFeed";
 
 // Next can bundle the two routes separately on the same server.
-export type CachedIssue = { until: number; result: Promise<RoadmapItem | null> };
+export type CachedIssue = { until: number; background: boolean; result: Promise<RoadmapItem | null> };
 type FeedCache = {
   until: number;
   result?: Promise<WorldFeed>;

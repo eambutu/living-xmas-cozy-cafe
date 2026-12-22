@@ -305,7 +305,12 @@ async function lookupIssues(ids: number[], background: boolean) {
     if (resolved.has(id)) continue;
     const cached = feedCache.issues.get(id);
     if (cached && cached.until > now) {
-      pending.push(cached.result.then(item => { if (item) resolved.set(id, item); }));
+      // An interactive caller upgrades only the shared IDs, including pending comment reads.
+      if (!background) cached.background = false;
+      pending.push(cached.result.then(item => {
+        if (!cached.until) retryIds.add(id);
+        if (item) resolved.set(id, item);
+      }));
     } else {
       toFetch.push(id);
     }
@@ -316,14 +321,15 @@ async function lookupIssues(ids: number[], background: boolean) {
     const signal = AbortSignal.timeout(5000);
     let rateLimited = false;
     let nextIndex = 0;
-    const deferred = new Map<number, (item: RoadmapItem | null) => void>();
+    const deferred = new Map<number, { entry: CachedIssue; settle: (item: RoadmapItem | null) => void }>();
 
     // Register cache entries up front so concurrent callers coalesce onto one lookup.
     for (const id of toFetch) {
       let settle!: (item: RoadmapItem | null) => void;
       const result = new Promise<RoadmapItem | null>(resolve => { settle = resolve; });
-      deferred.set(id, settle);
-      setCachedIssue(id, { until: now + ttl, result });
+      const entry = { until: now + ttl, background, result };
+      deferred.set(id, { entry, settle });
+      setCachedIssue(id, entry);
       pending.push(result.then(item => { if (item) resolved.set(id, item); }));
     }
 
@@ -332,11 +338,15 @@ async function lookupIssues(ids: number[], background: boolean) {
       let activeToken = token;
       while (nextIndex < toFetch.length) {
         const id = toFetch[nextIndex++];
-        const settle = deferred.get(id)!;
-        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken, background)) {
+        const { entry, settle } = deferred.get(id)!;
+        const deferRetry = (item: RoadmapItem | null) => {
           retryIds.add(id);
-          feedCache.issues.delete(id);
-          settle(null);
+          entry.until = 0;
+          if (feedCache.issues.get(id) === entry) feedCache.issues.delete(id);
+          settle(item);
+        };
+        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken, entry.background)) {
+          deferRetry(null);
           continue;
         }
         try {
@@ -347,10 +357,8 @@ async function lookupIssues(ids: number[], background: boolean) {
             const status = (error as { status?: number } | null)?.status;
             if (activeToken && status === 401) {
               activeToken = null;
-              if (!consumeLookupBudget(false, background)) {
-                retryIds.add(id);
-                feedCache.issues.delete(id);
-                settle(null);
+              if (!consumeLookupBudget(false, entry.background)) {
+                deferRetry(null);
                 continue;
               }
               result = await github("issues/" + id, signal, undefined, null);
@@ -364,7 +372,7 @@ async function lookupIssues(ids: number[], background: boolean) {
           if (item?.status === "Declined" && count && activeToken) {
             try {
               await addTriageNote(item, count, signal, activeToken, () => {
-                if (!rateLimited && consumeLookupBudget(true, background)) return true;
+                if (!rateLimited && consumeLookupBudget(true, entry.background)) return true;
                 retryIds.add(id);
                 return false;
               });
@@ -375,11 +383,10 @@ async function lookupIssues(ids: number[], background: boolean) {
             }
           }
           if (retryIds.has(id)) {
-            feedCache.issues.delete(id);
-          } else if (item?.state === "closed") {
-            const entry = feedCache.issues.get(id);
-            if (entry) entry.until = Date.now() + closedIssueTtl;
+            deferRetry(item);
+            continue;
           }
+          if (item?.state === "closed") entry.until = Date.now() + closedIssueTtl;
           settle(item);
         } catch (error) {
           const status = (error as { status?: number } | null)?.status;

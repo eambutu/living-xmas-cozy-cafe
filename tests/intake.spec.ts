@@ -1149,6 +1149,14 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
     const interactive = await GET(new Request(url));
     expect((await interactive.json()).issues).toEqual(body.issues);
     expect(calls).toHaveLength(10);
+
+    // My Tasks joins the scan before its worker has acquired a token.
+    feedCache.issues.delete(261);
+    const scan = GET(new Request(url, { headers: { "x-bookmark-lookup": "background" } }));
+    const board = GET(new Request(url));
+    expect((await (await board).json()).issues).toEqual(body.issues);
+    expect((await (await scan).json()).issues).toEqual(body.issues);
+    expect(calls).toHaveLength(13);
   } finally {
     feedCache.until = 0;
     feedCache.result = undefined;
