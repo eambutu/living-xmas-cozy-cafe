@@ -47,12 +47,12 @@ const descriptions: Record<Stage, string> = {
 function CommentComposer({
   number,
   signedIn,
-  author,
+  signingOut,
   onSignIn,
 }: {
   number: number;
   signedIn: boolean;
-  author?: string;
+  signingOut?: boolean;
   onSignIn: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -65,7 +65,7 @@ function CommentComposer({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || !valid || !signedIn) return;
+    if (sending || !valid || !signedIn || signingOut) return;
     setSending(true);
     setError("");
     try {
@@ -83,7 +83,7 @@ function CommentComposer({
   return (
     <div className="factory-comment">
       {!open ? (
-        signedIn && author ? (
+        signedIn ? (
           <div className="factory-comment-actions">
             <button
               type="button"
@@ -117,7 +117,7 @@ function CommentComposer({
             rows={2}
             maxLength={MAX_GITHUB_COMMENT_LENGTH}
             disabled={sending}
-            placeholder={author ? "Comment as @" + author + "…" : "Your comment…"}
+            placeholder="Your comment…"
             value={body}
             onChange={event => {
               setBody(event.target.value);
@@ -127,7 +127,7 @@ function CommentComposer({
           {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
           <div className="factory-comment-actions">
             {signedIn ? (
-              <button type="submit" className="menu-key" disabled={sending || !valid}>
+              <button type="submit" className="menu-key" disabled={sending || signingOut || !valid}>
                 {sending ? "Posting…" : "Post comment"}
               </button>
             ) : (
@@ -242,7 +242,7 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
         <CommentComposer
           number={item.number}
           signedIn={auth.signedIn}
-          author={auth.user?.login}
+          signingOut={auth.signingOut}
           onSignIn={() => auth.signIn("/?open=world-feed")}
         />
       )}
@@ -253,10 +253,17 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
 function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
-  const saved = useSubmittedIssues();
+  const bookmarks = useSubmittedIssues();
+  const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
+  const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
+  const [query, setQuery] = useState(issue ? `#${issue}` : "");
+  const [mine, setMine] = useState(section === "mine" || !!issue);
+  // Keep the receipt reachable even if the browser couldn't save its bookmark.
+  const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
+  const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
+  const saved = temporary ? [issue, ...bookmarks] : bookmarks;
   const { unreadCount } = useFactoryNotifications();
-  const { resolved, resolving } = useBookmarkedIssues(feed, saved);
-  const [mine, setMine] = useState(section === "mine");
+  const { resolved, resolving } = useBookmarkedIssues(feed, saved, temporary ? issue : undefined);
   const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
@@ -266,18 +273,17 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   );
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
-  const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const latest = feed.pulls[0];
   const shown: readonly Stage[] = focus ? [focus] : stages;
   const hasQuery = searchTokens(query).length > 0;
-  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls });
+  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls, receiptNumber });
   const closed = feed.issues.filter(item =>
     item.state === "closed"
     && (!area || item.area === area)
     && matchesSearch(item, query, linkedPulls),
   );
-  const filteredMissing = missing.filter(id => matchesMissingIssue(id, query));
+  const filteredMissing = missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownOpenCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownClosedCount = !mine && tab === "Roadmap" && !focus ? closed.length : 0;
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
@@ -430,30 +436,19 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
             )}</button>
           ))}
         </MenuTabs>
-        {mine ? <span className="factory-latest">Saved on this browser</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
+        {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
         <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
           Propose an Idea ↗
         </a>
       </div>
-      {githubAuth.configured && (
+      {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          {githubAuth.signedIn && githubAuth.user ? (
-            <>
-              <span>Signed in as <strong>@{githubAuth.user.login}</strong></span>
-              <button type="button" className="menu-key" onClick={() => void githubAuth.signOut()}>
-                Sign out
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
-              <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
-                Sign in with GitHub
-              </button>
-            </>
-          )}
+          <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
+          <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
+            Sign in with GitHub
+          </button>
         </div>
       )}
       {body}

@@ -1,5 +1,5 @@
 import type { Hearth } from "./hearth";
-import type { MessageBody, SpatialChatMessage } from "./protocol/chat";
+import { isChatEmoji, MAX_CHAT_REACTIONS, type ChatReactions, type MessageBody, type SpatialChatMessage } from "./protocol/chat";
 import { guestName, type Vec3 } from "./protocol/common";
 import { validateStickerBody } from "./handlers/stickers";
 import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "../src/generated-slugs";
@@ -21,6 +21,11 @@ export const STATE_NAMESPACES = new Set([...ROOM_SLUGS, ...INTERACTABLE_SLUGS]);
 export const STORAGE_CHAT_KEY = "chat_history";
 export const STORAGE_HEARTH_KEY = "tavern_hearth";
 export const STORAGE_STATE_PREFIX = "state:";
+
+// Only the basement server writes this bounded snapshot, not guest content.
+export function discoBallKey(room: string, namespace: string) {
+  return room === "basement" && namespace === room ? "discoBall" : undefined;
+}
 
 const WORLD_BOUND = 200;
 
@@ -78,6 +83,14 @@ export function sanitizeMessageBody(raw: { text?: unknown; stickerId?: unknown }
   return text ? { text } : null;
 }
 
+function sanitizeReactions(raw: unknown): ChatReactions | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const entries = Object.entries(raw).filter(
+    (entry): entry is [string, ChatReactions[string]] => KEY_RE.test(entry[0]) && isChatEmoji(entry[1]),
+  );
+  return Object.fromEntries(entries.slice(0, MAX_CHAT_REACTIONS));
+}
+
 export function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   if (!entry || typeof entry !== "object") return null;
   const raw = entry as Record<string, unknown>;
@@ -104,6 +117,7 @@ export function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
     position: sanitizeVec3(raw.position),
     timestamp: raw.timestamp,
     mentions: body.text && Array.isArray(raw.mentions) ? raw.mentions : undefined,
+    reactions: sanitizeReactions(raw.reactions),
   };
 }
 
@@ -186,6 +200,7 @@ export async function loadRoomState(
       const remainder = storageKey.slice(STORAGE_STATE_PREFIX.length);
       const parts = remainder.split(":");
       const [namespace, key] = parts;
+      const discoBall = discoBallKey(roomName, namespace);
       const size = jsonByteLength(value);
       let bucket = parts.length === 2 ? roomState.get(namespace) : undefined;
       // Garbage-collect anything a registered module could not have saved,
@@ -196,8 +211,8 @@ export async function loadRoomState(
         value === undefined || size > MAX_STATE_BYTES ||
         (namespace === roomName && key === "overheadLightsOn"
           ? typeof value !== "boolean"
-          : bucket && overQuota(
-              namespaceUsage(bucket, namespace === roomName ? "overheadLightsOn" : undefined),
+          : key !== discoBall && bucket && overQuota(
+              namespaceUsage(bucket, namespace === roomName ? "overheadLightsOn" : undefined, discoBall),
               size,
             ))
       ) {

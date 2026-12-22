@@ -10,6 +10,11 @@ import { CourtPose } from "./avatars/courtPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
+import { StinkyWisps } from "./avatars/StinkyWisps";
+import { usePresence } from "./features/presence/PresenceProvider";
+import { SnowballToss } from "./avatars/SnowballToss";
+import { useActivities } from "./features/activities/ActivitiesProvider";
+import { useMovement } from "./features/movement/MovementProvider";
 import { EmoteMotion } from "./avatars/emotes";
 import { GUEST_SOUND_RADIUS } from "./soundEffects";
 import { useWorldContext } from "./WorldProvider";
@@ -25,7 +30,7 @@ import { useDiscoSong } from "@/sdk/vinyl/player";
 import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
-const SEAT_OFFSET = 0.26;
+export const SEAT_OFFSET = 0.26;
 export const SEATED_NAMEPLATE_HEIGHT = NAMEPLATE_HEIGHT - SEAT_OFFSET;
 
 interface PlayerAvatarProps {
@@ -38,9 +43,13 @@ interface PlayerAvatarProps {
 }
 
 export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark }: PlayerAvatarProps) {
+  const { firstPerson } = useMovement();
+  const hidden = isSelf && firstPerson;
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
+  const { snowballs } = useActivities();
+  const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
   const walkEpoch = useRef(player.walkEpoch);
   const facing = useRef(player.rotationY);
@@ -55,6 +64,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
+  const { hideWisps } = usePresence();
   const hovered = useRef(false);
   const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
@@ -226,7 +236,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   return (
     <group>
-      <group ref={puffs} name="heel-puffs">
+      {incoming && !player.snowballsOff && (
+        <SnowballToss key={incoming.at} ball={incoming} target={root} />
+      )}
+      <group ref={puffs} name="heel-puffs" visible={!hidden}>
         {puffTimes.map((_, i) => (
           <mesh key={i} visible={false}>
             <icosahedronGeometry args={[1, 1]} />
@@ -234,7 +247,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </mesh>
         ))}
       </group>
-      <group ref={root} name={isSelf ? "local-player" : player.id} position={start.current} rotation-y={facing.current}>
+      <group ref={root} name={isSelf ? "local-player" : player.id} visible={!hidden} position={start.current} rotation-y={facing.current}>
         <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[0.456, 32]} />
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
@@ -263,6 +276,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           }}
         >
           {burst && <EmoteBurst key={burst} id={burst} motion={motion.emote} />}
+          {!hideWisps && player.wispsAt !== undefined && <StinkyWisps startAt={player.wispsAt} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
@@ -278,7 +292,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             portionsLeft={player.portionsLeft}
             item={item}
           />
-          <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
+          {!hidden && <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
             {isSelf ? (
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
                 {bubble && (
@@ -332,7 +346,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                 )}
               </div>
             )}
-          </Html>
+          </Html>}
         </group>
       </group>
     </group>

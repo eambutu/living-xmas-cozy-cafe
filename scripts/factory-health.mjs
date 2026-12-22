@@ -568,6 +568,41 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
     }
   }
   const next = { jobs: {}, reports: {}, visualReports: {}, prFiles: {} };
+  // Fetch merged PR file lists before 24h run/artifact backfill so high CI volume
+  // cannot starve hotspot detection (bounded by cfg.maxMergedPrs and cached per PR).
+  const seenHotspotPrs = new Set();
+  const hotspotQueue = pulls
+    .filter((pr) => {
+      if (!pr?.merged_at || pr.number == null) return false;
+      const mergedMs = Date.parse(pr.merged_at);
+      if (!(mergedMs >= hotspotCutoff && mergedMs <= now)) return false;
+      if (seenHotspotPrs.has(pr.number)) return false;
+      seenHotspotPrs.add(pr.number);
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at) || b.number - a.number)
+    .slice(0, cfg.maxMergedPrs);
+  async function prFilesWorker() {
+    while (hotspotQueue.length) {
+      const pr = hotspotQueue.shift();
+      let files = Array.isArray(pr.files) ? pr.files : cache.prFiles?.[pr.number];
+      if (!files && budget > 0) {
+        budget--;
+        try {
+          files = (await list(api, `pulls/${pr.number}/files`))
+            .map((f) => f?.filename)
+            .filter((f) => typeof f === "string" && f.length > 0);
+        } catch {
+          console.warn(`Unavailable PR files for #${pr.number}`);
+        }
+      }
+      if (files) {
+        pr.files = files;
+        next.prFiles[pr.number] = files;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, prFilesWorker));
   // Leave headroom under GITHUB_TOKEN's 1,000 requests/hour. Backfill newest first.
   const queue = [...recent];
   async function worker() {
@@ -636,39 +671,6 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker));
-  const seenHotspotPrs = new Set();
-  const hotspotQueue = pulls
-    .filter((pr) => {
-      if (!pr?.merged_at || pr.number == null) return false;
-      const mergedMs = Date.parse(pr.merged_at);
-      if (!(mergedMs >= hotspotCutoff && mergedMs <= now)) return false;
-      if (seenHotspotPrs.has(pr.number)) return false;
-      seenHotspotPrs.add(pr.number);
-      return true;
-    })
-    .sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at) || b.number - a.number)
-    .slice(0, cfg.maxMergedPrs);
-  async function prFilesWorker() {
-    while (hotspotQueue.length) {
-      const pr = hotspotQueue.shift();
-      let files = Array.isArray(pr.files) ? pr.files : cache.prFiles?.[pr.number];
-      if (!files && budget > 0) {
-        budget--;
-        try {
-          files = (await list(api, `pulls/${pr.number}/files`))
-            .map((f) => f?.filename)
-            .filter((f) => typeof f === "string" && f.length > 0);
-        } catch {
-          console.warn(`Unavailable PR files for #${pr.number}`);
-        }
-      }
-      if (files) {
-        pr.files = files;
-        next.prFiles[pr.number] = files;
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: 4 }, prFilesWorker));
   return { report: health({ now, runs: [...byId.values()], pulls, hotspotConfig: cfg }), next, pulls };
 }
 

@@ -150,7 +150,7 @@ Use one printed sheet for a menu. Import `MenuSheet`, `MenuRule`, `MenuTabs` and
 
 ### Kissaten game controls
 
-For playable minigames or interactive overlays, use `useGameInput()` and `<TouchPad>` from `@sdk` instead of hand-rolling `window` key listeners or custom touch buttons.
+Mobile & touch parity is a hard factory rule (enforced by `pnpm verify`): every new interactive feature must ship with a touch/mobile analog. For playable minigames or interactive overlays, use `useGameInput()` paired with `<TouchPad>` from `@sdk` instead of hand-rolling `window` key listeners or custom touch buttons.
 
 ```tsx
 const input = useGameInput({

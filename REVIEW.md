@@ -16,6 +16,7 @@ Do not waste review noise re-checking rules already verified by green `fast-chec
 - Slug format, uniqueness, and folder-to-slug match (`pnpm test:content`)
 - `< 3` dynamic `pointLight`s per room, valid `roomSlug` references, and spawn inside `bounds` (`pnpm test:content`)
 - Static `@/core` import bans, symlink and non-TypeScript source rejection (`pnpm test:content`)
+- Mobile & touch parity static guardrail rejecting keyboard-only listeners, `useGameInput()` without `<TouchPad>`, and keyboard-only non-form JSX handlers (`pnpm test:mobile-parity` / `pnpm test:content`)
 - A first layer of blocked globals and APIs (`eslint`). Lint cannot catch every way to reach the network or browser globals, so still flag any code that sends data off-site, touches the global object or reads environment variables.
 - TypeScript types (`tsc --noEmit`) and WebGL boot (`pnpm test:smoke`)
 
@@ -25,7 +26,9 @@ Focus findings strictly on real bugs, security/griefing risks, or theme violatio
 2. **Namespace Isolation**: Calls to `useRoomLiveState`, `useRoomEvent`, `useEmitRoomEvent`, and `usePersistentState` use the module's own folder slug (even if constructed dynamically).
 3. **Runtime Safety & Anti-Griefing**: No infinite loops, no per-frame object allocations inside `useFrame` (e.g., `new THREE.Vector3()` every tick), no leaked `setInterval`/`addEventListener` without cleanup, no trapping players out of bounds, no chat/event spam loops.
 4. **Cozy Winter Tavern Spirit**: Warm, welcoming holiday vibe. Flag jump scares, strobing/flashing lights, unsolicited loud audio, NSFW content, ads, or crypto/promo spam.
-5. **Test Maintenance & Selector Hygiene (Core / Feature PRs)**: For PRs touching `src/core/`, `party/`, `src/sdk/`, `src/app/`, or `tests/`, verify thoughtful Playwright/unit test updates cover new or changed behavior. Flag weakened or deleted assertions meant only to silence CI, and flag brittle bare `getByText(...)` locators in `tests/` (prefer `getByRole`, `getByLabel`, or `data-testid`).
+5. **Mobile & Touch Parity**: Every new interactive feature (in `src/content/` or `src/core/`) must ship with a usable touch/mobile analog. Flag keyboard-only shortcuts, hover-only interactions without tap fallback, or interactive overlays/controls that are unreachable on narrow touch viewports.
+6. **Test Maintenance & Selector Hygiene (Core / Feature PRs)**: For PRs touching `src/core/`, `party/`, `src/sdk/`, `src/app/`, or `tests/`, verify thoughtful Playwright/unit test updates cover new or changed behavior (including mobile/touch paths for interactive features). Flag weakened or deleted assertions meant only to silence CI, and flag brittle bare `getByText(...)` locators in `tests/` (prefer `getByRole`, `getByLabel`, or `data-testid`).
+7. **Preserve Coexisting Features**: When a PR updates an existing feature, control, or workflow, verify that previously shipped capabilities continue to coexist with the new behavior rather than being silently dropped or overwritten. If both behaviors can be supported together, flag removals so the PR keeps both working.
 
 ## Do Not Flag (Avoid False Positives)
 - Procedural low-poly artistic choices (colors, coordinates, mesh proportions, helper file splits inside `src/content/<kind>/<slug>/`).
