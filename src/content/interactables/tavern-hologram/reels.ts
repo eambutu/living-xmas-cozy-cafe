@@ -3,6 +3,11 @@ import { factory, type Feed } from "../world-feed/factory";
 
 export const modes = ["Shipped", "Building", "Queued"] as const;
 
+export function emptyMessage(feed: Feed, mode: typeof modes[number]) {
+  if (feed.sampleIssues || (mode !== "Queued" && feed.samplePulls)) return "Live data unavailable";
+  return "No recent work";
+}
+
 function recent(a: Change, b: Change) {
   return (b.mergedAt ?? b.updatedAt).localeCompare(a.mergedAt ?? a.updatedAt) || b.number - a.number;
 }

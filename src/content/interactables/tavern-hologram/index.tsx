@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { defineInteractable, useCozySfx, useWorld, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
 import { paint, Scenery, usePainting, type Model } from "../../rooms/tavern/model";
-import { modes, reels } from "./reels";
+import { emptyMessage, modes, reels } from "./reels";
 
 const accents = ["#68f8ff", "#ffc066", "#ad91ff"];
 const houseZ = -0.2;
@@ -220,12 +220,13 @@ function Hologram({ isOpen, isNear, closeOverlay }: InteractableComponentProps) 
     c.fillText(modes[mode].toUpperCase() + (archive ? " · ARCHIVE" : "") + progress, 440, 74, 810);
     c.fillStyle = "#ffe3a6";
     c.font = "bold 72px monospace";
-    c.fillText(item ? ("area" in item ? "Issue #" : "PR #") + item.number : "No recent work", 440, 167, 810);
+    const heading = item ? ("area" in item ? "Issue #" : "PR #") + item.number : emptyMessage(feed, modes[mode]);
+    c.fillText(heading, 440, 167, 810);
     c.fillStyle = "#fff8ea";
     c.font = "bold 58px sans-serif";
     const title = Array.from(item?.title.replace(/^Visitor idea \([^)]+\) — /, "") ?? "Try another stage");
     c.fillText(title.length > 34 ? title.slice(0, 33).join("") + "…" : title.join(""), 440, 255, 808);
-  }), [mode, index, item, items.length, feed.samplePulls]));
+  }), [mode, index, item, items.length, feed]));
 
   return (
     <group name={"hologram:" + modes[mode]}>

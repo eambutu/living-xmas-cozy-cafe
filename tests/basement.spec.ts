@@ -7,7 +7,7 @@ import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from ".
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
-import { reels } from "../src/content/interactables/tavern-hologram/reels";
+import { emptyMessage, reels } from "../src/content/interactables/tavern-hologram/reels";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
@@ -796,6 +796,9 @@ test("hologram reels show recent work first, skipping triage, unmerged closures 
   feed.pulls[0].linkedIssues = [80, 93];
   expect(reels(feed).map(items => items.map(item => item.number))).toEqual([[40, 42], [88], [81]]);
   expect(reels(sampleFeed)).toEqual([sampleFeed.pulls, [], []]);
+  expect(emptyMessage(sampleFeed, "Building")).toBe("Live data unavailable");
+  expect(emptyMessage(sampleFeed, "Queued")).toBe("Live data unavailable");
+  expect(emptyMessage({ ...feed, samplePulls: true }, "Queued")).toBe("No recent work");
   expect(reels({ ...feed, issues: [], pulls: [] })).toEqual([[], [], []]);
 });
 
