@@ -15,6 +15,14 @@ const SERVE_MS = 35_000;
 const reboundDistance = 1.65;
 type Guest = Pick<PlayerState, "id" | "position" | "seatId" | "away">;
 
+export type ShotType = "serve" | "topspin" | "slice" | "drop" | "volley";
+export type SwingAction = "drive" | "topspin" | "wide" | "slice" | "drop" | "volley";
+
+export function isTennisSwingAction(action: unknown): action is SwingAction {
+  return action === "drive" || action === "topspin" || action === "wide" ||
+    action === "slice" || action === "drop" || action === "volley";
+}
+
 interface Shot {
   origin: Vec3;
   target: Vec3;
@@ -22,6 +30,12 @@ interface Shot {
   bounce: number;
   hitter: string;
   rally: number;
+  type?: ShotType;
+  curve?: number;
+  arc?: number;
+  rebound?: number;
+  reboundHeight?: number;
+  bounceMs?: number;
   mapleStart?: Vec3;
 }
 
@@ -108,7 +122,8 @@ export function maplePosition(side: Side, game?: Tennis, now = 0, pos: Vec3 = [0
   const receiving = shot.hitter !== TENNIS.bot && !out(game);
   if (receiving) {
     // Line up the racket head with the apex of the first rebound.
-    pos[0] = shot.target[0] + sign * (reboundDistance / 2 + 0.85);
+    const rebound = shot.rebound ?? reboundDistance;
+    pos[0] = shot.target[0] + sign * (rebound / 2 + 0.85);
     pos[2] += shot.target[2];
   }
   const elapsed = now - shot.start - (receiving ? 0 : TENNIS.swingMs / 2);
@@ -132,20 +147,25 @@ export function sampleTennis(game: Tennis, now: number, pos: Vec3) {
     pos[2] = tennisServeZ(game);
     return 0;
   }
+  const bounceMs = shot.bounceMs ?? TENNIS.bounceMs;
+  const rebound = shot.rebound ?? reboundDistance;
+  const reboundHeight = shot.reboundHeight ?? 5;
+  const arc = shot.arc ?? 6;
+  const curve = shot.curve ?? 0;
   const t = Math.max(0, Math.min(1, (now - shot.start) / (shot.bounce - shot.start)));
-  const b = out(game) ? 0 : Math.max(0, Math.min(1, (now - shot.bounce) / TENNIS.bounceMs));
+  const b = out(game) ? 0 : Math.max(0, Math.min(1, (now - shot.bounce) / bounceMs));
   const [x, y, z] = shot.origin;
-  pos[0] = x + (shot.target[0] - x) * t + Math.sign(shot.target[0]) * b * reboundDistance;
-  pos[2] = z + (shot.target[2] - z) * t;
+  pos[0] = x + (shot.target[0] - x) * t + Math.sign(shot.target[0]) * b * rebound;
+  pos[2] = z + (shot.target[2] - z) * t + 4 * curve * t * (1 - t);
   // Even a low volley struck right at the tape must clear the net.
   const net = Math.abs(x / (shot.target[0] - x));
-  const lift = Math.max(6, (1.3 - y * (1 - net)) / (net * (1 - net)));
-  pos[1] = y * (1 - t) + TENNIS.radius * t + lift * t * (1 - t) + 5 * b * (1 - b);
+  const lift = Math.max(arc, (1.3 - y * (1 - net)) / (net * (1 - net)));
+  pos[1] = y * (1 - t) + TENNIS.radius * t + lift * t * (1 - t) + reboundHeight * b * (1 - b);
   // Height derivative in metres per second, including the rising rebound.
   if (now < shot.start || (now >= shot.bounce && (out(game) || b === 1))) return 0;
   return now < shot.bounce
     ? (TENNIS.radius - y + lift * (1 - 2 * t)) * 1000 / (shot.bounce - shot.start)
-    : 5 * (1 - 2 * b) * 1000 / TENNIS.bounceMs;
+    : reboundHeight * (1 - 2 * b) * 1000 / bounceMs;
 }
 
 export function tennisContact(game: Tennis, player: Guest, pos: Vec3, now: number) {
@@ -156,7 +176,7 @@ export function tennisContact(game: Tennis, player: Guest, pos: Vec3, now: numbe
       tennisSide(player.position) !== side || now >= game.deadline) return "Wait";
   const shot = game.shot;
   if (!shot) {
-    const rightHalf = pos[2] === 0 || player.position[2] * pos[2] >= 0;
+    const rightHalf = pos[2] === 0 || player.position[2] * pos[2] >= -0.08;
     return player.id === tennisServer(game) && rightHalf && canBumpBall(pos, player.position, 1.45) ? "Serve" : "Baseline";
   }
   if (shot.rally === 1 && now < shot.bounce) return "Let it bounce";
@@ -180,33 +200,73 @@ export function leaveTennis(game: Tennis | null, id: string): Tennis | null {
   return { ...game, teams, first: teams[game.first].length ? game.first : other(game.first) };
 }
 
-function strike(game: Tennis, player: Guest, wide: boolean, now: number): Tennis {
+const SHOT_PROFILE: Record<ShotType, {
+  depth: number; arc: number; rebound: number; reboundHeight: number; bounceMs: number;
+}> = {
+  serve: { depth: 2.75, arc: 6, rebound: reboundDistance, reboundHeight: 5, bounceMs: TENNIS.bounceMs },
+  topspin: { depth: 4.1, arc: 8.2, rebound: 1.95, reboundHeight: 6.4, bounceMs: 1200 },
+  slice: { depth: 3.65, arc: 3.2, rebound: 1.85, reboundHeight: 3.1, bounceMs: 1100 },
+  drop: { depth: 1.85, arc: 5.2, rebound: 0.55, reboundHeight: 2.6, bounceMs: 950 },
+  volley: { depth: 3.25, arc: 2.4, rebound: 1.35, reboundHeight: 3.8, bounceMs: 1000 },
+};
+
+function resolveShotType(serve: boolean, inAir: boolean, action: SwingAction): ShotType {
+  if (serve) return action === "slice" ? "slice" : "serve";
+  if (action === "drop") return "drop";
+  if (action === "slice") return "slice";
+  return inAir ? "volley" : "topspin";
+}
+
+function strike(game: Tennis, player: Guest, action: SwingAction, now: number): Tennis {
   const origin: Vec3 = [0, 0, 0];
   const cue = tennisContact(game, player, origin, now);
   if (cue === "Wait" || cue === "Miss" || cue === "Baseline" || cue === "Let it bounce") return game;
-  const bad = cue === "early" || cue === "late";
   const serve = !game.shot;
+  if (serve && action === "drop") return game;
+  const bad = cue === "early" || cue === "late";
+  const inAir = cue === "Volley";
+  const type = resolveShotType(serve, inAir, action);
+  const profile = SHOT_PROFILE[type];
+  const wide = action === "wide";
   const sign = origin[0] < 0 ? 1 : -1;
   const lane = serve || game.size === 1 ? TENNIS.singles : TENNIS.doubles;
+  const awayZ = player.position[2] >= 0 ? -1 : 1;
   const targetZ = serve && !game.freePlay
-    ? -Math.sign(origin[2]) * (wide ? lane - 0.35 : 0.45)
-    : wide ? (player.position[2] >= 0 ? -1 : 1) * (lane - 0.25) : 0;
-  const depth = serve ? 2.75 : bad ? 5.75 : 3.9;
+    ? -Math.sign(origin[2]) * (wide ? lane - 0.35 : type === "slice" ? lane - 0.65 : 0.45)
+    : wide ? awayZ * (lane - 0.25)
+    : type === "slice" ? awayZ * (lane - 0.55)
+    : type === "drop" ? awayZ * Math.min(1.4, lane - 0.9)
+    : 0;
+  const depth = serve ? SHOT_PROFILE.serve.depth : bad ? 5.75 : profile.depth;
+  const bendDir = targetZ === 0 ? awayZ : Math.sign(targetZ);
+  const curve = type === "slice" ? -bendDir * (serve ? 0.85 : 1.15) : 0;
   const distance = Math.hypot(sign * depth - origin[0], targetZ - origin[2]);
   // Keep a playable reaction window on short volleys and long diagonals.
-  const flightMs = Math.round(1000 * distance / (swingSpeed * 0.7));
-  const bounce = now + (serve ? 1550 : Math.max(1250, Math.min(1650, flightMs)));
+  const baseFlight = Math.round(1000 * distance / (swingSpeed * 0.7));
+  const flightMs = serve ? 1550
+    : type === "volley" ? Math.max(950, Math.min(1300, Math.round(baseFlight * 0.8)))
+    : type === "drop" ? Math.max(1150, Math.min(1500, Math.round(baseFlight * 1.1)))
+    : type === "slice" ? Math.max(1350, Math.min(1750, Math.round(baseFlight * 1.08)))
+    : Math.max(1250, Math.min(1650, baseFlight));
+  const bounce = now + flightMs;
+  const bounceMs = serve ? SHOT_PROFILE.serve.bounceMs : profile.bounceMs;
   const shot: Shot = {
     origin, target: [sign * depth, TENNIS.radius, targetZ], start: now, bounce,
     hitter: player.id, rally: (game.shot?.rally ?? 0) + 1,
+    type,
+    ...(curve ? { curve } : {}),
+    arc: serve ? SHOT_PROFILE.serve.arc : profile.arc,
+    rebound: serve ? SHOT_PROFILE.serve.rebound : profile.rebound,
+    reboundHeight: serve ? SHOT_PROFILE.serve.reboundHeight : profile.reboundHeight,
+    bounceMs,
   };
   const bot = tennisTeam(game, TENNIS.bot);
   if (bot) shot.mapleStart = maplePosition(bot, game, now);
-  let windowMs = TENNIS.bounceMs;
+  let windowMs = bounceMs;
   if (bot && player.id !== TENNIS.bot) {
     // In scored singles a sustained rally can tire Maple into a late swing.
-    const delay = game.freePlay ? 0 : Math.max(0, shot.rally - 4) * 180;
-    windowMs = Math.min(windowMs - 40, TENNIS.bounceMs / 2 + delay);
+    const delay = game.freePlay ? 0 : Math.max(0, shot.rally - 4) * 200;
+    windowMs = Math.min(bounceMs - 30, bounceMs / 2 + delay);
   }
   return { ...game, shot, phase: "rally", deadline: bounce + (bad ? 0 : windowMs) };
 }
@@ -240,8 +300,8 @@ export function tennisAction(game: Tennis | null, player: Guest, payload: unknow
       tennisTeam(game, player.id) === side) {
     return ready({ ...game, teams: { ...game.teams, [other(side)]: [TENNIS.bot] } }, now);
   }
-  if (payload.action === "drive" || payload.action === "wide") {
-    return strike(game, player, payload.action === "wide", now);
+  if (isTennisSwingAction(payload.action)) {
+    return strike(game, player, payload.action, now);
   }
   return game;
 }
@@ -278,16 +338,24 @@ function scorePoint(game: Tennis, side: Side) {
   };
 }
 
+function mapleAction(shot: Shot | null): SwingAction {
+  if (!shot) return "drive";
+  if (shot.type === "drop") return shot.rally % 2 === 0 ? "slice" : "drop";
+  const pick = Math.floor(shot.rally / 2) % 4;
+  return pick === 0 ? "wide" : pick === 1 ? "slice" : pick === 2 ? "drop" : "topspin";
+}
+
 export function tennisTick(game: Tennis, now: number): Tennis | null {
   if (now < game.deadline) return game;
   if (game.phase === "point") return ready(game, now);
   if (game.phase !== "serve" && game.phase !== "rally") return null;
   const receiving = tennisTurn(game);
   const shot = game.shot;
+  const bounceMs = shot?.bounceMs ?? TENNIS.bounceMs;
   if (game.teams[receiving].includes(TENNIS.bot) && (!shot ||
-      (!out(game) && game.deadline < shot.bounce + TENNIS.bounceMs))) {
+      (!out(game) && game.deadline < shot.bounce + bounceMs))) {
     const position = maplePosition(receiving, game, game.deadline - 1);
-    const next = strike(game, { id: TENNIS.bot, position }, (shot?.rally ?? 0) % 3 === 0, game.deadline - 1);
+    const next = strike(game, { id: TENNIS.bot, position }, mapleAction(shot), game.deadline - 1);
     if (next.shot !== shot) return next;
   }
   if (!shot) return null;

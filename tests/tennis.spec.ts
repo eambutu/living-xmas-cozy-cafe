@@ -332,6 +332,76 @@ test("free play only opens on an empty court and gives every new ball to the gue
   }
 });
 
+test("shot types produce distinct trajectories, curves, bounces, and Maple handles them", () => {
+  const pos: [number, number, number] = [0, 0, 0];
+  // Drop shot is rejected on serve; slice serve curves laterally into the service box.
+  expect(tennisAction(game, west, { action: "drop", deadline: game.deadline }, 200)).toBe(game);
+  const sliceServe = tennisAction(game, west, { action: "slice", deadline: game.deadline }, 200)!;
+  expect(sliceServe.shot?.type).toBe("slice");
+  expect(Math.abs(sliceServe.shot!.curve ?? 0)).toBeGreaterThan(0.5);
+  expect(Math.abs(sliceServe.shot!.target[0])).toBeLessThan(3);
+
+  // Compare topspin, slice, drop, and volley off the same returnable ball.
+  const bounce = serve.shot!.bounce;
+  const topspin = tennisAction(serve, east, { action: "topspin", deadline: serve.deadline }, bounce + 550)!;
+  const slice = tennisAction(serve, east, { action: "slice", deadline: serve.deadline }, bounce + 550)!;
+  const drop = tennisAction(serve, east, { action: "drop", deadline: serve.deadline }, bounce + 550)!;
+  const volley = tennisAction(topspin, guest(west.id, -2), { action: "drive", deadline: topspin.deadline }, topspin.shot!.bounce - 270)!;
+
+  expect(topspin.shot?.type).toBe("topspin");
+  expect(slice.shot?.type).toBe("slice");
+  expect(drop.shot?.type).toBe("drop");
+  expect(volley.shot?.type).toBe("volley");
+
+  // Drop lands short in frontcourt; topspin lands deep; volley is faster than groundstrokes.
+  expect(Math.abs(drop.shot!.target[0])).toBeLessThan(2.2);
+  expect(Math.abs(topspin.shot!.target[0])).toBeGreaterThan(3.8);
+  expect(volley.shot!.bounce - volley.shot!.start).toBeLessThan(topspin.shot!.bounce - topspin.shot!.start);
+
+  // Topspin arcs higher and kicks higher/farther than slice and drop; slice curves laterally mid-flight.
+  const apexY = (g: Tennis, at: number) => { sampleTennis(g, at, pos); return pos[1]; };
+  const midFlight = (g: Tennis) => (g.shot!.start + g.shot!.bounce) / 2;
+  const midBounce = (g: Tennis) => g.shot!.bounce + (g.shot!.bounceMs ?? TENNIS.bounceMs) / 2;
+  expect(apexY(topspin, midFlight(topspin))).toBeGreaterThan(apexY(slice, midFlight(slice)) + 0.5);
+  expect(apexY(topspin, midBounce(topspin))).toBeGreaterThan(apexY(slice, midBounce(slice)) + 0.5);
+  expect(apexY(slice, midBounce(slice))).toBeGreaterThan(apexY(drop, midBounce(drop)));
+  expect(drop.shot!.rebound!).toBeLessThan(slice.shot!.rebound!);
+
+  sampleTennis(slice, midFlight(slice), pos);
+  const straightZ = (slice.shot!.origin[2] + slice.shot!.target[2]) / 2;
+  expect(Math.abs(pos[2] - straightZ)).toBeGreaterThan(0.8);
+
+  // Velocity derivative matches rendered height for every shot type.
+  for (const g of [topspin, slice, drop, volley]) {
+    for (const time of [midFlight(g), midBounce(g) - 100]) {
+      sampleTennis(g, time - 1, pos);
+      const before = pos[1];
+      sampleTennis(g, time + 1, pos);
+      const after = pos[1];
+      expect(sampleTennis(g, time, pos)).toBeCloseTo((after - before) / 0.002);
+    }
+  }
+
+  // Maple rushes forward for a drop shot, returns it cleanly, and varies shot types across a rally.
+  const solo = tennisAction(null, west, { ...singles, freePlay: true }, 0)!;
+  const served = drive(solo, west, 100);
+  const mapleReturn1 = tennisTick(served, served.deadline)!;
+  expect(mapleReturn1.shot?.hitter).toBe(TENNIS.bot);
+  const playerDrop = tennisAction(
+    mapleReturn1,
+    guest(west.id, -4, mapleReturn1.shot!.target[2]),
+    { action: "drop", deadline: mapleReturn1.deadline },
+    mapleReturn1.shot!.bounce + 575,
+  )!;
+  expect(playerDrop.shot?.type).toBe("drop");
+  const mapleAtDrop = maplePosition("east", playerDrop, playerDrop.deadline - 1);
+  expect(mapleAtDrop[0]).toBeLessThan(3.1);
+  const mapleCounter = tennisTick(playerDrop, playerDrop.deadline)!;
+  expect(mapleCounter.shot?.hitter).toBe(TENNIS.bot);
+  expect(["slice", "drop"]).toContain(mapleCounter.shot?.type);
+  expect(Math.abs(mapleCounter.shot!.target[0])).toBeLessThan(TENNIS.baseline);
+});
+
 async function expectRack(page: Page, pairs: number, carrying = false) {
   await page.waitForFunction(({ pairs, carrying }) => {
     const scene = window.cafeScene;
@@ -459,11 +529,15 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await start.tap();
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
     await expectSinglesGear(phone);
+    await expect(dock.getByRole("button", { name: "Slice" })).toBeEnabled();
+    await expect(dock.getByRole("button", { name: "Drop" })).toBeDisabled();
     await tips.tap();
     await expect(guide).toBeVisible();
-    await dock.getByRole("button", { name: /Serve/ }).tap();
+    await dock.getByRole("button", { name: "Slice" }).tap();
     await expect(guide).toBeHidden();
+    await phone.waitForFunction(() => !!window.cafeScene.getObjectByName("tennis-trail-0")?.visible);
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 2", { timeout: 15_000 });
+    await expect(dock.getByRole("button", { name: "Drop" })).toBeEnabled();
     await dock.getByRole("button", { name: "Leave tennis" }).tap();
     await expect(start).toBeEnabled();
     await expectRack(phone, 4);
@@ -548,6 +622,9 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     const guide = dock.getByRole("region", { name: "How to play tennis" });
     await expect(guide).toContainText("Drive (H)");
     await expect(guide).toContainText("Wide (J)");
+    await expect(guide).toContainText("Slice (K");
+    await expect(guide).toContainText("Drop");
+    await expect(guide).toContainText("Volley");
     await tips.click();
     await expect(guide).toBeHidden();
     const baseline = await hoverPoint(page, west.position);
