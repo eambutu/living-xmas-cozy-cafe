@@ -360,6 +360,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             firstPersonLaptop={hidden && activityPose?.activity === "laptop"}
             motion={motion}
             snowball={player.snowball}
+            snowballMeltsAt={player.snowballMeltsAt}
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}

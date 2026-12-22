@@ -13,6 +13,8 @@ import React, {
 import {
   FRESHEN_COOLDOWN_MS,
   guestName,
+  snowballMeltRate,
+  snowballRemainingMs,
   wispAgeMs,
   type Activity,
   type Gait,
@@ -177,6 +179,22 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     return pausedWispAge.current ?? (wispsAt === undefined ? 0 : wispAgeMs(wispsAt, activeRoom.slug, serverNow()));
   }, [activeRoom.slug, localPlayer, serverNow]);
 
+  const pausedSnowball = useRef<
+    { snowball: "held" | "aiming"; remainingMs: number; pausedAt: number; rate: number } | undefined
+  >(undefined);
+  const currentSnowball = useCallback(() => {
+    const paused = pausedSnowball.current;
+    if (paused) {
+      const elapsed = Math.max(0, Date.now() - paused.pausedAt) * paused.rate;
+      const remainingMs = Math.max(0, paused.remainingMs - elapsed);
+      return remainingMs > 0 ? { snowball: paused.snowball, remainingMs } : undefined;
+    }
+    const { snowball, snowballMeltsAt, snowballsOff } = localPlayer.current;
+    if (!snowball || snowballsOff || snowballMeltsAt === undefined) return undefined;
+    const remainingMs = snowballRemainingMs(snowballMeltsAt, activeRoom.slug, serverNow());
+    return remainingMs > 0 ? { snowball: "held" as const, remainingMs } : undefined;
+  }, [activeRoom.slug, localPlayer, serverNow]);
+
   const freshenUp = useCallback(() => {
     if (currentWispAge() < FRESHEN_COOLDOWN_MS) return;
     // Carry a fresh age if we leave before the echo, but only show a
@@ -186,8 +204,10 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
 
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
-    if (!servingBridgeRef.current.pending?.current) reload(activeRoom.slug, currentWispAge());
-  }, [activeRoom.slug, currentWispAge, reload]);
+    if (!servingBridgeRef.current.pending?.current) {
+      reload(activeRoom.slug, currentWispAge(), currentSnowball()?.remainingMs);
+    }
+  }, [activeRoom.slug, currentSnowball, currentWispAge, reload]);
 
   const taste = useCallback(
     (item: Consumable) => {
@@ -327,6 +347,19 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
   const enterRoom = useCallback(
     (destination: RoomDefinition, snapshot?: ReloadSnapshot | null, from?: string) => {
       pausedWispAge.current = snapshot?.wispAgeMs ?? currentWispAge();
+      if (snapshot?.snowballRemainingMs) {
+        pausedSnowball.current = {
+          snowball: "held",
+          remainingMs: snapshot.snowballRemainingMs,
+          pausedAt: snapshot.savedAt,
+          rate: snowballMeltRate(snapshot.roomSlug),
+        };
+      } else {
+        const carried = currentSnowball();
+        pausedSnowball.current = carried
+          ? { ...carried, pausedAt: Date.now(), rate: snowballMeltRate(destination.slug) }
+          : undefined;
+      }
       enterTransportRoom(destination);
       const layout = buildFloor(
         destination,
@@ -340,7 +373,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       );
       return arrival;
     },
-    [allInteractables, currentWispAge, disabledSlugs, enterTransportRoom, resetRoom],
+    [allInteractables, currentSnowball, currentWispAge, disabledSlugs, enterTransportRoom, resetRoom],
   );
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
@@ -408,14 +441,18 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       // only the room snapshot can restore it, before any queue advancement.
       const ticket = localPlayer.current.order;
       if (ticket && disabledAtJoin.current.has(ticket.source)) patchLocal({ order: null });
-      join(pausedWispAge.current ?? 0);
+      join(pausedWispAge.current ?? 0, currentSnowball());
     });
 
     const unsubClose = subscribeClose((wasWelcomed) => {
       if (!wasWelcomed) return;
       welcomed = false;
       pausedWispAge.current = currentWispAge();
-      patchLocal({ wispsAt: undefined });
+      const carried = currentSnowball();
+      pausedSnowball.current = carried
+        ? { ...carried, pausedAt: Date.now(), rate: snowballMeltRate(room.slug) }
+        : undefined;
+      patchLocal({ wispsAt: undefined, snowballMeltsAt: undefined });
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
       presentRef.current.clear();
       setOthers({});
@@ -428,6 +465,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       const guests = { ...msg.players };
       const selfSnapshot = guests[msg.selfId];
       if (selfSnapshot?.wispsAt !== undefined) pausedWispAge.current = undefined;
+      if (selfSnapshot?.snowballMeltsAt !== undefined) pausedSnowball.current = undefined;
       delete guests[msg.selfId];
       const reconciled = selfSnapshot
         ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
@@ -443,6 +481,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
         ...(reconciled ?? {}),
         id: msg.selfId,
         snowball: selfSnapshot?.snowball,
+        snowballMeltsAt: selfSnapshot?.snowballMeltsAt,
         joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
         wispsAt: selfSnapshot?.wispsAt,
         ...(restoreActivity ? {} : { activity: null }),
@@ -465,6 +504,13 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     ) => {
       const local = localPlayer.current;
       if (msg.player.id === local.id) {
+        if (
+          msg.type === "player_joined" ||
+          msg.player.snowball === undefined ||
+          msg.player.snowballMeltsAt !== undefined
+        ) {
+          pausedSnowball.current = undefined;
+        }
         const { wispsAt } = msg.player;
         if (wispsAt !== undefined && (local.wispsAt === undefined || wispsAt > local.wispsAt)) {
           pausedWispAge.current = undefined;
@@ -592,6 +638,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     subscribeClose,
     subscribeMessage,
     join,
+    currentSnowball,
     currentWispAge,
     localPlayer,
     finishedItem,

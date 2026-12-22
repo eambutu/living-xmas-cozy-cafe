@@ -15,9 +15,10 @@ import { createVoiceHandler } from "./voice";
 export function createRoomDispatcher() {
   const servings = createServingsHandler();
   const candles = createCandlesHandler();
+  const snowballs = createSnowballsHandler();
   const activities = createActivitiesHandler({ servings, candles });
   const movement = createMovementHandler({ servings, activities });
-  const presence = createPresenceHandler({ servings, movement });
+  const presence = createPresenceHandler({ servings, movement, snowballs });
   const namespace = createNamespaceHandler();
   namespace.registerNamespaceEventHook(createEmotesHook());
   namespace.registerNamespaceEventHook(servings.createOrderServedHook());
@@ -26,7 +27,7 @@ export function createRoomDispatcher() {
     presence,
     movement,
     createChatHandler(),
-    createSnowballsHandler(),
+    snowballs,
     servings,
     activities,
     createHearthHandler(),
