@@ -238,7 +238,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     }
     if (action === "set") hitBall("set");
     if (action === "spike") startSpikeWindup();
-    if (action === "bump" || action === "send") hitBall("bump", false, action === "send" || aimKeys.current.has("shift"));
+    if (action === "serve") hitBall("bump", false, true);
+    if ((action === "bump" || action === "send") && !(match?.ball && !match.ball.rally)) {
+      hitBall("bump", false, action === "send" || aimKeys.current.has("shift"));
+    }
     if (action === "block") triggerBlock();
   }
 
@@ -305,9 +308,26 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const freeSideTouches = freeActive ? (freeBall.sideTouches ?? 0) : 0;
   const sameSideAnchor = (selfPlayer.position[0] < NET_X) === ballOnWest &&
     (!!match?.ball || (selfPlayer.position[0] < NET_X) === (anchorX < NET_X));
+  const waitingForServe = !!(match?.ball && !ball.rally);
+  const ballVisuals = (
+    <>
+      <mesh name="volleyball" ref={ballMesh} position={[0, BALL_RADIUS, 0]} castShadow>
+        <sphereGeometry args={[BALL_RADIUS, 18, 14]} />
+        <meshStandardMaterial map={texture} roughness={0.62} />
+      </mesh>
+      <mesh ref={shadowMesh} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.28, 16]} />
+        <meshBasicMaterial color="#4a311e" transparent opacity={0.34} depthWrite={false} />
+      </mesh>
+    </>
+  );
   return (
     <>
-      <CourtPill match={match} rally={rally} sideTouches={freeSideTouches} canHit={canHit} canBlock={canBlock} onAction={court.enabled ? handleAction : undefined} />
+      <CourtPill
+        match={match} rally={rally} sideTouches={freeSideTouches}
+        canHit={court.enabled && canHit} canBlock={court.enabled && canBlock}
+        onAction={court.showControls ? handleAction : undefined}
+      />
       {practice.models}
       {match?.ball && <CourtBears match={match} />}
       <group ref={blockShield} name="block-shield" visible={false}>
@@ -322,23 +342,22 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
           <meshBasicMaterial color="#fff3c4" transparent opacity={0.32} depthWrite={false} />
         </mesh>
       </group>
-      <RoomPropTarget
-        id="beach-volleyball"
-        label={match?.ball && !ball.rally ? "Serve volleyball" : rally > 1 ? `Bump volleyball (${rally})` : "Bump volleyball"}
-        position={[anchorX, 0, anchorZ]}
-        interactionRadius={canHit && sameSideAnchor ? (match?.ball ? BUMP_REACH : 2.4) : 0}
-        cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
-        onInteract={() => hitBall("bump")}
-      >
-        <mesh name="volleyball" ref={ballMesh} position={[0, BALL_RADIUS, 0]} castShadow>
-          <sphereGeometry args={[BALL_RADIUS, 18, 14]} />
-          <meshStandardMaterial map={texture} roughness={0.62} />
-        </mesh>
-        <mesh ref={shadowMesh} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.28, 16]} />
-          <meshBasicMaterial color="#4a311e" transparent opacity={0.34} depthWrite={false} />
-        </mesh>
-      </RoomPropTarget>
+      {waitingForServe ? (
+        <group position={[anchorX, 0, anchorZ]}>
+          {ballVisuals}
+        </group>
+      ) : (
+        <RoomPropTarget
+          id="beach-volleyball"
+          label={rally > 1 ? `Bump volleyball (${rally})` : "Bump volleyball"}
+          position={[anchorX, 0, anchorZ]}
+          interactionRadius={canHit && sameSideAnchor ? (match?.ball ? BUMP_REACH : 2.4) : 0}
+          cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
+          onInteract={() => hitBall("bump")}
+        >
+          {ballVisuals}
+        </RoomPropTarget>
+      )}
       {feedback.effects}
     </>
   );
