@@ -41,6 +41,14 @@ test("contributors include requester handles, authors and linked builders withou
   }
 });
 
+test("an explicit GitHub contact named Guest is distinct from the visitor placeholder", () => {
+  const issue = { ...garden, requester: "Guest · tavern · GitHub Guest · abcdef03" };
+  const feed = { ...contributorFeed, issues: [issue], pulls: [] };
+  expect(contributors(feed)).toEqual([["github:ivy", "@Ivy"], ["contact:guest", "Guest (contact)"]]);
+  expect(filterLanes(factory(feed).lanes, { contributor: "contact:guest" }).Queued).toEqual([issue]);
+  expect(factory(feed, "My Tasks", [], [], "Guest").activeCount).toBe(0);
+});
+
 test("matching visitor names and contacts never claim another GitHub user's tasks", () => {
   const visitor = { ...garden, number: 105, author: "Birch", requester: "IVY · tavern · GitHub Ivy · abcdef02" };
   const feed = { ...contributorFeed, issues: [garden, visitor], pulls: [] };

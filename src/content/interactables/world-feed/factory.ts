@@ -43,7 +43,7 @@ function names(item: Change | RoadmapItem, linkedPulls?: Map<number, Change[]>) 
   const values = new Map<string, string>();
   function add(kind: "github" | "visitor" | "contact", raw: string) {
     const name = raw.trim().replace(/^@/, "").replace(/\s+/g, " ").normalize();
-    if (!name || (kind !== "github" && /^guest$/i.test(name))) return;
+    if (!name || (kind === "visitor" && /^guest$/i.test(name))) return;
     values.set(kind + ":" + name.toLowerCase(), kind === "github" ? "@" + name : name + " (" + kind + ")");
   }
   add("github", item.author);
