@@ -57,7 +57,7 @@ export function useLookAround(
         tapTimer = undefined;
       }
     }
-    const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
+    const menuOpen = () => document.querySelector('[aria-expanded="true"]:not([data-chat-bubble])') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
       (target instanceof Element && !!target.closest("button[data-target]"));
     function setZoom(value: number) {
