@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/core/supabase-server";
 import {
@@ -26,7 +27,12 @@ export const AUDIT_RETENTION_DAYS = 30;
 export const AUDIT_RETENTION_MS = AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_AUDIT_SNIPPET_LENGTH = 500;
 export const MAX_MEMORY_AUDIT_EVENTS = 1000;
+export const MAX_SUMMARY_ROWS = 5000;
+export const MAX_BLOCK_AUDIT_PER_IP_WINDOW = 15;
+export const MAX_BLOCK_AUDIT_PER_HOUR = 90;
 const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const BLOCK_AUDIT_WINDOW_MS = 10 * 60 * 1000;
+const BLOCK_AUDIT_HOUR_MS = 60 * 60 * 1000;
 
 export const INTAKE_AUDIT_SOURCES = ["intake_api", "github_issue"] as const;
 export const INTAKE_AUDIT_VERDICTS = ["block", "review", "allow"] as const;
@@ -55,6 +61,7 @@ export interface QueryIntakeAuditParams {
   verdict?: IntakeVerdict;
   reasonCode?: string;
   limit?: number;
+  offset?: number;
   nowMs?: number;
   supabase?: SupabaseClient | null;
 }
@@ -62,6 +69,8 @@ export interface QueryIntakeAuditParams {
 export interface QueryIntakeAuditResult {
   events: IntakeAuditEvent[];
   counts: IntakeAuditCounts;
+  countsTruncated: boolean;
+  hasMore: boolean;
   reasonCodes: string[];
   window: IntakeAuditWindow;
   storage: "supabase" | "memory";
@@ -69,12 +78,18 @@ export interface QueryIntakeAuditResult {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BIDI_AND_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/gu;
+const PEM_PRIVATE_KEY_RE =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi;
 const GITHUB_TOKEN_RE = /\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{16,})\b/g;
+const AWS_KEY_RE = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;
 const SECRET_TOKEN_RE = /\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{16,}|sk-[A-Za-z0-9_-]{16,})\b/g;
+const CREDENTIAL_ASSIGN_RE =
+  /\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)\s*[:=]\s*["']?[^\s"',;]{4,}["']?/gi;
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 
 // Local development / CI fallback when Supabase env vars are not configured.
 const memoryEvents: IntakeAuditEvent[] = [];
+const blockAuditWrites: { ip: string; time: number }[] = [];
 let lastSupabasePruneAt = 0;
 
 export function isValidUuid(value: string): boolean {
@@ -107,9 +122,12 @@ export function redactAndBoundSnippet(
 ): string {
   if (typeof raw !== "string") return "";
   const cleaned = raw
+    .replace(PEM_PRIVATE_KEY_RE, "[redacted-private-key]")
     .replace(BIDI_AND_CONTROL_RE, " ")
     .replace(GITHUB_TOKEN_RE, "[redacted-token]")
+    .replace(AWS_KEY_RE, "[redacted-key]")
     .replace(SECRET_TOKEN_RE, "[redacted-secret]")
+    .replace(CREDENTIAL_ASSIGN_RE, "[redacted-credential]")
     .replace(EMAIL_RE, "[redacted-email]")
     .replace(/\s+/g, " ")
     .trim();
@@ -117,6 +135,22 @@ export function redactAndBoundSnippet(
   const chars = Array.from(cleaned);
   if (chars.length <= maxChars) return cleaned;
   return chars.slice(0, Math.max(1, maxChars - 1)).join("").trimEnd() + "…";
+}
+
+function allowBlockAuditWrite(headers: Headers | undefined, nowMs: number): boolean {
+  while (blockAuditWrites.length && blockAuditWrites[0].time <= nowMs - BLOCK_AUDIT_HOUR_MS) {
+    blockAuditWrites.shift();
+  }
+  if (blockAuditWrites.length >= MAX_BLOCK_AUDIT_PER_HOUR) return false;
+  const ip = headers ? extractClientIp(headers) : "unknown";
+  let recentForIp = 0;
+  for (let i = blockAuditWrites.length - 1; i >= 0; i -= 1) {
+    if (blockAuditWrites[i].time <= nowMs - BLOCK_AUDIT_WINDOW_MS) break;
+    if (blockAuditWrites[i].ip === ip) recentForIp += 1;
+  }
+  if (recentForIp >= MAX_BLOCK_AUDIT_PER_IP_WINDOW) return false;
+  blockAuditWrites.push({ ip, time: nowMs });
+  return true;
 }
 
 export function hashClientIp(
@@ -285,21 +319,34 @@ export async function recordIntakeAuditEvent(
  * In local dev/CI (in-memory fallback), the write completes synchronously so
  * immediate reads observe the event; with Supabase, it runs asynchronously.
  */
-export function scheduleIntakeAuditEvent(input: RecordIntakeAuditInput): void {
+export function scheduleIntakeAuditEvent(input: RecordIntakeAuditInput): boolean {
+  const nowMs = input.nowMs ?? Date.now();
+  // Throttle unauthenticated block/rate-limit audit writes so floods cannot exhaust storage.
+  if (input.verdict === "block" && !allowBlockAuditWrite(input.headers, nowMs)) {
+    return false;
+  }
+
   const supabase = getSupabaseAdmin();
   if (!supabase) {
-    const nowMs = input.nowMs ?? Date.now();
-    const event = buildAuditEvent(input);
+    const event = buildAuditEvent({ ...input, nowMs });
     pruneMemoryAuditEvents(nowMs);
     memoryEvents.unshift(event);
     if (memoryEvents.length > MAX_MEMORY_AUDIT_EVENTS) {
       memoryEvents.length = MAX_MEMORY_AUDIT_EVENTS;
     }
-    return;
+    return true;
   }
-  void recordIntakeAuditEvent(input, { supabase }).catch(() => {
+
+  const writePromise = recordIntakeAuditEvent({ ...input, nowMs }, { supabase }).catch(() => {
     // Fail-open.
   });
+  try {
+    after(() => writePromise);
+  } catch {
+    // Outside a Next.js request scope (e.g. unit tests); fall back to detached promise.
+    void writePromise;
+  }
+  return true;
 }
 
 function normalizeRow(row: Record<string, unknown>): IntakeAuditEvent {
@@ -324,6 +371,7 @@ export async function queryIntakeAuditEvents(
 ): Promise<QueryIntakeAuditResult> {
   const window: IntakeAuditWindow = params.window ?? "7d";
   const limit = Math.max(1, Math.min(250, Math.floor(params.limit ?? 100)));
+  const offset = Math.max(0, Math.floor(params.offset ?? 0));
   const nowMs = params.nowMs ?? Date.now();
   const sinceMs = nowMs - windowToMs(window);
   const sinceIso = new Date(sinceMs).toISOString();
@@ -339,14 +387,20 @@ export async function queryIntakeAuditEvents(
       if (params.reasonCode && event.reason_code !== params.reasonCode) return false;
       return true;
     });
+    const page = filtered.slice(offset, offset + limit);
     return {
-      events: filtered.slice(0, limit),
+      events: page,
       counts,
+      countsTruncated: false,
+      hasMore: offset + limit < filtered.length,
       reasonCodes,
       window,
       storage: "memory",
     };
   }
+
+  // Also prune expired rows on dashboard reads so quiet periods do not leave >30d data behind.
+  void maybePruneSupabaseAuditEvents(supabase, nowMs);
 
   const [summaryRes, listRes] = await Promise.all([
     supabase
@@ -354,14 +408,14 @@ export async function queryIntakeAuditEvents(
       .select("verdict, reason_code, override_verdict")
       .gte("created_at", sinceIso)
       .order("created_at", { ascending: false })
-      .limit(5000),
+      .limit(MAX_SUMMARY_ROWS + 1),
     (() => {
       let query = supabase
         .from("intake_audit_events")
         .select("*")
         .gte("created_at", sinceIso)
         .order("created_at", { ascending: false })
-        .limit(limit);
+        .range(offset, offset + limit);
       if (params.verdict) query = query.eq("verdict", params.verdict);
       if (params.reasonCode) query = query.eq("reason_code", params.reasonCode);
       return query;
@@ -375,20 +429,26 @@ export async function queryIntakeAuditEvents(
     throw new Error(`Failed to query intake audit events: ${listRes.error.message}`);
   }
 
-  const summaryRows = (summaryRes.data ?? []) as {
+  const rawSummaryRows = (summaryRes.data ?? []) as {
     verdict: IntakeVerdict;
     reason_code: string;
     override_verdict: IntakeOverrideVerdict | null;
   }[];
+  const countsTruncated = rawSummaryRows.length > MAX_SUMMARY_ROWS;
+  const summaryRows = countsTruncated ? rawSummaryRows.slice(0, MAX_SUMMARY_ROWS) : rawSummaryRows;
   const counts = computeCounts(summaryRows);
   const reasonCodes = Array.from(
     new Set(summaryRows.map(row => row.reason_code).filter(Boolean)),
   ).sort();
-  const events = ((listRes.data ?? []) as Record<string, unknown>[]).map(normalizeRow);
+  const rawListRows = (listRes.data ?? []) as Record<string, unknown>[];
+  const hasMore = rawListRows.length > limit;
+  const events = (hasMore ? rawListRows.slice(0, limit) : rawListRows).map(normalizeRow);
 
   return {
     events,
     counts,
+    countsTruncated,
+    hasMore,
     reasonCodes,
     window,
     storage: "supabase",
@@ -432,6 +492,7 @@ export async function recordIntakeAuditOverride(
 
 export function clearMemoryAuditEvents(): void {
   memoryEvents.length = 0;
+  blockAuditWrites.length = 0;
 }
 
 export function seedMemoryAuditEvent(

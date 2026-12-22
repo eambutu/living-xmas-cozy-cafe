@@ -255,8 +255,7 @@ export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> 
       signals: promptScreen.signals,
     };
   } catch {
-    const preview = new TextDecoder("utf8", { fatal: false }).decode(bytes.subarray(0, 500));
-    return blockIdea("prompt", "invalid-json", ["invalid-json"], preview);
+    return blockIdea("prompt", "invalid-json", ["invalid-json"]);
   }
 }
 
