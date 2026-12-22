@@ -155,7 +155,10 @@ export function tennisContact(game: Tennis, player: Guest, pos: Vec3, now: numbe
   if (player.seatId || player.away || tennisTeam(game, player.id) !== side ||
       tennisSide(player.position) !== side || now >= game.deadline) return "Wait";
   const shot = game.shot;
-  if (!shot) return player.id === tennisServer(game) && canBumpBall(pos, player.position, 1.45) ? "Serve" : "Baseline";
+  if (!shot) {
+    const rightHalf = pos[2] === 0 || player.position[2] * pos[2] >= 0;
+    return player.id === tennisServer(game) && rightHalf && canBumpBall(pos, player.position, 1.45) ? "Serve" : "Baseline";
+  }
   if (shot.rally === 1 && now < shot.bounce) return "Let it bounce";
   if (tennisSide(pos) !== side || !canBumpBall(pos, player.position, TENNIS.reach)) return "Miss";
   // A tennis racket can take a rising ball, unlike a volleyball bump.

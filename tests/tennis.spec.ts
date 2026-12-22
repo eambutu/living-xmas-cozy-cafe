@@ -119,6 +119,8 @@ test("deuce and ad serving alternates baseline halves and aims diagonally into t
   sampleTennis(game, 0, pos);
   expect(pos[2]).toBe(1);
   expect(drive(game, guest(west.id, -4.5, -1.2), 200)).toBe(game);
+  // Even within 1.45m reach of the ball, standing on the wrong half is rejected.
+  expect(drive(game, guest(west.id, -4.9, -0.2), 200)).toBe(game);
   const westDeuceDrive = drive(game, guest(west.id, -4.5, 1), 200);
   expect(westDeuceDrive.shot!.target[2]).toBeLessThan(0);
   const westDeuceWide = tennisAction(game, guest(west.id, -4.5, 1), { action: "wide", deadline: game.deadline }, 200)!;
@@ -129,6 +131,7 @@ test("deuce and ad serving alternates baseline halves and aims diagonally into t
   expect(tennisServeCourt(westAd)).toBe("ad");
   expect(tennisServeZ(westAd)).toBe(-1);
   expect(drive(westAd, guest(west.id, -4.5, 1.2), 200)).toBe(westAd);
+  expect(drive(westAd, guest(west.id, -4.9, 0.2), 200)).toBe(westAd);
   const westAdDrive = drive(westAd, guest(west.id, -4.5, -1), 200);
   expect(westAdDrive.shot!.target[2]).toBeGreaterThan(0);
   // East serving at 0-0 (Deuce = -Z) and Ad East (Ad = +Z).
