@@ -3,7 +3,9 @@
   "always": [
     "smoke.spec.ts",
     "floor.spec.ts",
-    "feature-scoping.spec.ts"
+    "feature-scoping.spec.ts",
+    "world-providers.spec.ts",
+    "party-dispatch.spec.ts"
   ],
   "fallback": [
     "src/core/transport/**",
