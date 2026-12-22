@@ -118,6 +118,18 @@
   }
 }
 
+/* Hockey moves its dock above play on phones and short desktops. */
+@media (width < 40rem), (height < 540px) {
+  :global(body:has([data-room-slug="skating-rink"] [data-court-dock])) .controls .expandedChat {
+    --gap: var(--chat-gap, 0.5rem);
+    max-height: max(48px, 100dvh - 15rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+
+    @media (width < 40rem) {
+      width: 100%;
+    }
+  }
+}
+
 /* Wider phones reserve the space to the picker's right for messages. */
 @media (width < 480px) {
   :global(body:has([data-court-dock])) .chat :global(#emote-bar) {

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { observeWorld } from "./world";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 
 const conversation = [
   "Has anyone seen the first snow?",
@@ -59,6 +60,30 @@ for (const touch of [false, true]) {
   const device = touch ? "phone" : "desktop";
   test.describe(device, () => {
     test.use({ hasTouch: touch, isMobile: touch, viewport: touch ? { width: 320, height: 640 } : { width: 1280, height: 720 } });
+
+    test("expanded history leaves the top hockey dock accessible", async ({ page }) => {
+      await page.setViewportSize(touch ? { width: 390, height: 640 } : { width: 800, height: 520 });
+      await page.addInitScript(key => {
+        sessionStorage.setItem(key, JSON.stringify({
+          roomSlug: "skating-rink", position: [-1, 0, -1.6], rotationY: 0, name: "Pip", avatarId: "honey-bear",
+          color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
+        }));
+      }, RELOAD_SNAPSHOT_KEY);
+      await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+        socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+      });
+      await page.goto("/?room=skating-rink", { waitUntil: "domcontentloaded" });
+      const join = page.getByRole("button", { name: "Join hockey" });
+      await expect(join).toBeVisible({ timeout: 15000 });
+      await page.getByRole("textbox", { name: "Spatial chat" }).focus();
+      await page.getByRole("button", { name: "Expand chat" }).click();
+      const collapse = page.getByRole("button", { name: "Collapse chat" });
+      await expect(collapse).toBeInViewport({ ratio: 1 });
+      const dock = (await join.boundingBox())!;
+      expect((await collapse.boundingBox())!.y).toBeGreaterThan(dock.y + dock.height);
+      if (touch) await join.tap({ trial: true });
+      else await join.click({ trial: true });
+    });
 
     test("expand nearby history, read older messages and return to a draft", async ({ page }) => {
       test.setTimeout(90_000);
