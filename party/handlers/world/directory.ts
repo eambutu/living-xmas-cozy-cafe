@@ -66,6 +66,13 @@ export function createDirectoryHandler(): DirectoryHandler {
     ) {
       ctx.removeGuest(socket);
       socket.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+      if (ctx.kickRoomPlayer) {
+        try {
+          await ctx.kickRoomPlayer(roomSlug, playerId, token);
+        } catch {
+          // Ignore if the room socket already closed.
+        }
+      }
       return;
     }
     // Claim the verified room connection atomically after the RPC. Two

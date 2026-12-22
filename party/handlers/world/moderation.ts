@@ -650,9 +650,7 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
 
         const targets: Array<{
           socket: WorldConnection;
-          roomSlug?: string;
-          playerId?: string;
-          token?: string;
+          roomTargets: Array<{ roomSlug: string; playerId: string; token?: string }>;
         }> = [];
         for (const candidate of candidateSockets) {
           const state = candidate.state;
@@ -665,12 +663,27 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
             evictOldestExpiryEntry(kickedIps, targetIpHash);
             kickedIps.set(targetIpHash, expiresAt);
           }
-          targets.push({
-            socket: candidate,
-            roomSlug: state.guest.roomSlug,
-            playerId: state.guest.playerId,
-            token: state.token,
-          });
+          const roomTargets: Array<{ roomSlug: string; playerId: string; token?: string }> = [];
+          if (state.guest.roomSlug && state.guest.playerId) {
+            roomTargets.push({
+              roomSlug: state.guest.roomSlug,
+              playerId: state.guest.playerId,
+              token: state.token,
+            });
+          }
+          if (
+            state.pending?.roomSlug &&
+            state.pending.playerId &&
+            (state.pending.roomSlug !== state.guest.roomSlug ||
+              state.pending.playerId !== state.guest.playerId)
+          ) {
+            roomTargets.push({
+              roomSlug: state.pending.roomSlug,
+              playerId: state.pending.playerId,
+              token: state.pending.token,
+            });
+          }
+          targets.push({ socket: candidate, roomTargets });
         }
 
         await persistKicks(ctx);
@@ -680,11 +693,13 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
         for (const target of targets) {
           ctx.removeGuest(target.socket);
           target.socket.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
-          if (target.roomSlug && target.playerId && ctx.kickRoomPlayer) {
-            try {
-              await ctx.kickRoomPlayer(target.roomSlug, target.playerId, target.token);
-            } catch {
-              // Ignore if the room socket/DO already closed.
+          if (ctx.kickRoomPlayer) {
+            for (const roomTarget of target.roomTargets) {
+              try {
+                await ctx.kickRoomPlayer(roomTarget.roomSlug, roomTarget.playerId, roomTarget.token);
+              } catch {
+                // Ignore if the room socket/DO already closed.
+              }
             }
           }
         }
