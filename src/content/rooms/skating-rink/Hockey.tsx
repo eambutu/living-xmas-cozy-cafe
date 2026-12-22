@@ -69,15 +69,19 @@ export function PickupHockey() {
   useFrame(() => {
     if (!game || !puck.current || !arrow.current) return;
     const now = serverNow();
-    const pos = puckAt(game.shot, now);
-    puck.current.position.set(pos.x, 0, pos.z);
-    marker.current?.setAttribute("cx", String(pos.x * 10));
-    marker.current?.setAttribute("cy", String(pos.z * 10));
+    const pos = puckAt(game.shot, now, puck.current.position);
+    if (marker.current) {
+      const { cx, cy } = marker.current;
+      const x = Math.fround(pos.x * 10);
+      const y = Math.fround(pos.z * 10);
+      if (cx.baseVal.value !== x) cx.baseVal.value = x;
+      if (cy.baseVal.value !== y) cy.baseVal.value = y;
+    }
     const cooling = hockeyCooling(game.shot, selfId, now);
     const aim = team && !game.goal && !cooling ? hockeyAim(selfPlayer, team, pos) : null;
-    if (!!aim !== ready) setReady(!!aim);
-    arrow.current.visible = !!aim;
-    if (aim) arrow.current.rotation.y = Math.atan2(aim.dx, aim.dz);
+    arrow.current.visible = aim !== null;
+    if (arrow.current.visible !== ready) setReady(arrow.current.visible);
+    if (aim !== null) arrow.current.rotation.y = aim;
   });
 
   if (!connected || !selfPlayer.name) return null;

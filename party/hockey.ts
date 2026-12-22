@@ -47,11 +47,16 @@ function goalDistance(shot: Shot) {
 }
 
 /** Rink-local coordinates. Clients and referee sample the same decelerating slide. */
-export function puckAt(shot: Shot | null, now: number): Point {
-  if (!shot) return { x: 0, z: 0 };
+export function puckAt(shot: Shot | null, now: number, out: Point = { x: 0, z: 0 }): Point {
+  if (!shot) {
+    out.x = out.z = 0;
+    return out;
+  }
   const t = Math.min(1, Math.max(0, (now - shot.at) / slideMs));
   const distance = Math.min(range * t * (2 - t), goalDistance(shot));
-  return { x: reflect(shot.x + shot.dx * distance, end), z: reflect(shot.z + shot.dz * distance, rail) };
+  out.x = reflect(shot.x + shot.dx * distance, end);
+  out.z = reflect(shot.z + shot.dz * distance, rail);
+  return out;
 }
 
 export function goalAt(shot: Shot) {
@@ -88,8 +93,7 @@ export function hockeyAim(player: Guest, team: HockeyTeam, puck: Point) {
   const direction = team === "Red" ? 1 : -1;
   const dx = direction * Math.max(0.25, end - direction * puck.x);
   const dz = -puck.z + Math.sign(offset) * Math.max(0, Math.abs(offset) - 0.5) * 5;
-  const length = Math.hypot(dx, dz);
-  return { dx: dx / length, dz: dz / length };
+  return Math.atan2(dx, dz);
 }
 
 export function hockeyAction(game: Hockey | null, player: Guest, action: unknown, now: number): Hockey | null {
@@ -107,11 +111,11 @@ export function hockeyAction(game: Hockey | null, player: Guest, action: unknown
   if (game.shot && (now >= goalAt(game.shot) || hockeyCooling(game.shot, id, now))) return game;
   const puck = puckAt(game.shot, now);
   const aim = hockeyAim(player, team, puck);
-  if (!aim) return game;
+  if (aim === null) return game;
   // An interception changes the trajectory, not the previous shooter's recovery.
   const cooldowns = { [id]: now + SHOT_COOLDOWN_MS };
   for (const [other, until] of Object.entries(game.shot?.cooldowns ?? {})) {
     if (until > now) cooldowns[other] = until;
   }
-  return { ...game, shot: { ...puck, ...aim, at: now, cooldowns } };
+  return { ...game, shot: { ...puck, dx: Math.sin(aim), dz: Math.cos(aim), at: now, cooldowns } };
 }
