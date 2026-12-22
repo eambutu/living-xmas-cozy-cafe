@@ -25,11 +25,22 @@ export function hudMenuOpen() {
 }
 
 export function WalkStick() {
-  const { walkInput, autoWalk, cancelTransition, touchSprint, toggleTouchSprint } = useMovement();
+  const { walkInput, autoWalk, cancelTransition, touchSprint, toggleTouchSprint, clearTouchSprint } = useMovement();
   const anchor = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!touchSprint || typeof window.matchMedia !== "function") return;
+    const hidden = window.matchMedia("(min-width: 640px) and (not (pointer: coarse))");
+    const sync = () => {
+      if (hidden.matches) clearTouchSprint();
+    };
+    sync();
+    hidden.addEventListener("change", sync);
+    return () => hidden.removeEventListener("change", sync);
+  }, [touchSprint, clearTouchSprint]);
 
   useEffect(() => {
     const reset = () => {

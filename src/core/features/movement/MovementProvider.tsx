@@ -8,6 +8,7 @@ import React, {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
 import { ROOM_JOIN_TIMEOUT_MS, type Gait, type Vec3, type WorldGuest } from "../../../../party/protocol";
 import type { PortalDefinition, Seat } from "@/sdk/types";
@@ -39,6 +40,7 @@ export interface MovementContextValue {
   toggleFirstPerson: () => void;
   touchSprint: boolean;
   toggleTouchSprint: () => void;
+  clearTouchSprint: () => void;
   pendingHeadTurns: React.RefObject<number>;
   floor: Floor;
   walkInput: React.RefObject<{
@@ -97,7 +99,9 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
   } = usePresence();
   const { pending } = useServingsStore();
   const [firstPerson, toggleFirstPerson] = useReducer((on: boolean) => !on, false);
-  const [touchSprint, toggleTouchSprint] = useReducer((on: boolean) => !on, false);
+  const [touchSprint, setTouchSprint] = useState(false);
+  const toggleTouchSprint = useCallback(() => setTouchSprint((on) => !on), []);
+  const clearTouchSprint = useCallback(() => setTouchSprint(false), []);
   const pendingHeadTurns = useRef(0);
 
   const walkInput = useRef<{
@@ -259,6 +263,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
       toggleFirstPerson,
       touchSprint,
       toggleTouchSprint,
+      clearTouchSprint,
       pendingHeadTurns,
       floor,
       walkInput,
@@ -286,6 +291,8 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
     [
       firstPerson,
       touchSprint,
+      toggleTouchSprint,
+      clearTouchSprint,
       floor,
       departing,
       moveLocalPlayer,
