@@ -458,10 +458,13 @@ test("chat reactions belong to joined guests and survive room history reloads", 
   broadcasts.length = 0;
   await dispatcher.dispatch(ctx, bob, { ...reaction, playerId: "alice" } as never);
   await dispatcher.dispatch(ctx, bob, reaction);
+  await dispatcher.dispatch(ctx, bob, { ...reaction, emoji: "😂" });
   expect(broadcasts).toEqual([{ msg: { type: "chat_reaction", messageId, reactions: { bob: "☕" } } }]);
   await dispatcher.dispatch(ctx, alice, reaction);
+  ctx.clearCooldown("reaction:bob");
   await dispatcher.dispatch(ctx, bob, { ...reaction, emoji: "❄️" });
   expect(broadcasts.at(-1)?.msg).toMatchObject({ reactions: { alice: "☕", bob: "❄️" } });
+  ctx.clearCooldown("reaction:alice");
   await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: null });
   expect(broadcasts.at(-1)?.msg).toEqual({ type: "chat_reaction", messageId, reactions: { bob: "❄️" } });
   const [saved] = await loadChatHistory(storage);

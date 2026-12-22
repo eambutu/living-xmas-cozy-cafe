@@ -11,6 +11,7 @@ import {
 import { validateStickerBody } from "./stickers";
 
 const CHAT_COOLDOWN_MS = 600;
+const REACTION_COOLDOWN_MS = 350;
 
 export function createChatHandler(): RoomFeatureHandler {
   let recentChat: SpatialChatMessage[] = [];
@@ -27,6 +28,7 @@ export function createChatHandler(): RoomFeatureHandler {
     },
     onClose(ctx, connId) {
       lastChatAt.delete(connId);
+      ctx.clearCooldown("reaction:" + connId);
       const remaining = removeGuestReactions(recentChat, connId);
       if (remaining !== recentChat) {
         recentChat = remaining;
@@ -42,6 +44,7 @@ export function createChatHandler(): RoomFeatureHandler {
         if (!message || !ctx.checkEventRateLimit(sender.id)) return;
         const reactions = setChatReaction(message.reactions, sender.id, msg.emoji);
         if (!reactions || reactions === message.reactions) return;
+        if (!ctx.takeCooldown("reaction:" + sender.id, REACTION_COOLDOWN_MS)) return;
         message.reactions = reactions;
         ctx.broadcast({ type: "chat_reaction", messageId: message.id, reactions });
         await saveChatHistory(ctx.storage, recentChat);
