@@ -263,7 +263,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page 
 });
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },

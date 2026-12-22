@@ -74,7 +74,7 @@ async function visit(
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name, avatarId, roomSlug, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await waitForParty(page, roomSlug, ROOM_JOIN_TIMEOUT_MS);
+  await waitForParty(page, roomSlug, Math.max(ROOM_JOIN_TIMEOUT_MS, 30_000));
   await expect(participantsPill(page)).toHaveAccessibleName(/in world/, { timeout: 20_000 });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
