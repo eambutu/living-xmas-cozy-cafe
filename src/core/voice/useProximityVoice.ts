@@ -9,6 +9,7 @@ import type {
 } from "../../../party/protocol";
 import {
   VOICE_HEARING_RADIUS,
+  VOICE_SILENCE_THRESHOLD,
   type VoiceInputMode,
   avatarDistance,
   clampVoiceVolume,
@@ -659,14 +660,14 @@ export function useProximityVoice({
               volumeRef.current,
             );
             audioEl.volume = latestGain;
-            audioEl.muted = latestGain <= 0.001;
+            audioEl.muted = latestGain <= VOICE_SILENCE_THRESHOLD;
             void audioEl.play().catch(() => {});
           });
         };
         routeFallback(requestedDeviceId);
       } else {
         entry.fallbackAudio = true;
-        audioEl.muted = initialGain <= 0.001;
+        audioEl.muted = initialGain <= VOICE_SILENCE_THRESHOLD;
         void audioEl.play().catch(() => {});
       }
     }
@@ -1158,7 +1159,7 @@ export function useProximityVoice({
           entry.gain.gain.value = targetGain;
         } else if (entry.fallbackAudio && entry.audioEl) {
           entry.audioEl.volume = targetGain;
-          entry.audioEl.muted = targetGain <= 0.001;
+          entry.audioEl.muted = targetGain <= VOICE_SILENCE_THRESHOLD;
         }
       }
 
@@ -1205,7 +1206,7 @@ export function useProximityVoice({
         entry.gain.gain.value = targetGain;
       } else if (entry.fallbackAudio && entry.audioEl) {
         entry.audioEl.volume = targetGain;
-        entry.audioEl.muted = targetGain <= 0.001;
+        entry.audioEl.muted = targetGain <= VOICE_SILENCE_THRESHOLD;
       }
     }
   }, [globalSoundMuted, muteAll, mutedIds, volume]);

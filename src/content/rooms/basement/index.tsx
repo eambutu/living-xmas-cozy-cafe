@@ -9,7 +9,7 @@ import { Deck } from "./Deck";
 import { DiscoBall } from "./DiscoBall";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
-import { lineZ, origin } from "../../interactables/factory-floor/mail";
+import { origin } from "../../interactables/factory-floor/mail";
 import { workshop } from "../../interactables/factory-floor/workshop";
 
 function shell(m: Model) {
@@ -127,7 +127,7 @@ function Basement() {
       <VaultGlow />
       <Deck />
       <DiscoBall />
-      <group position={[origin[0], 0, origin[2] + lineZ]}>
+      <group position={origin}>
         <Scenery build={workshop} shadows={false} />
       </group>
       <PipelinePlaque />
@@ -140,7 +140,7 @@ function Basement() {
 export default defineRoom({
   slug: "basement",
   title: "Devin Cloud Basement",
-  hint: "Follow the brass arrows to the factory on the right.",
+  hint: "Visit the factory on the right to see what’s being built.",
   description: "Share a suggestion at the Idea Drop, inspect the tavern hologram and follow work from the World Feed through the factory.",
   customLighting: true,
   skyColor: "#10182f",

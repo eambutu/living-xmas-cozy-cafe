@@ -13,6 +13,7 @@ import { LocalPlayerController } from "./LocalPlayerController";
 import { directionalShadows, isCompactViewport } from "@/sdk/style";
 import { atmosphere, WorldClockContext, worldHour } from "@/sdk/worldClock";
 import { WorldTargets } from "./WorldTargets";
+import { SnowballPiles } from "./SnowballPiles";
 import type { ServingTarget } from "./servingTargets";
 import type { Target } from "./interactions";
 
@@ -229,6 +230,7 @@ function SceneContent() {
               <ModuleErrorBoundary moduleSlug={activeRoom.slug} mode="3d">
                 <group name={"room:" + activeRoom.slug}>
                   <RoomComp roomSlug={activeRoom.slug} />
+                  <SnowballPiles />
                   {floor.fallbacks.map(([slug, { Component, collider }]) => (
                     <group key={slug} name={"fallback:" + slug} position={[collider.x, 0, collider.z]}
                       rotation-y={"rotationY" in collider ? collider.rotationY ?? 0 : 0}>
