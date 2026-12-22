@@ -44,6 +44,14 @@ export function useLocalPlayer(
   const approach = useRef<{ slug: string; position: Vec3 } | null>(null);
   const lastMoveSent = useRef(0);
   const lastLookSent = useRef(0);
+  const lastSentSprinting = useRef<boolean | undefined>(undefined);
+  const sprintFlushTimer = useRef<number | null>(null);
+  const clearSprintFlush = useCallback(() => {
+    if (sprintFlushTimer.current !== null) {
+      window.clearTimeout(sprintFlushTimer.current);
+      sprintFlushTimer.current = null;
+    }
+  }, []);
   const patchLocal = useCallback((patch: Partial<PlayerState>) => {
     if (patch.heldItem) finishedItem.current = null;
     current.current = { ...current.current, ...patch };
@@ -57,7 +65,8 @@ export function useLocalPlayer(
       hatColor: HATS[Math.floor(Math.random() * HATS.length)],
       joinedAt: Date.now(),
     });
-  }, [patchLocal]);
+    return clearSprintFlush;
+  }, [patchLocal, clearSprintFlush]);
 
   const resetRoom = useCallback((destination: Vec3, arrival: Pose | null, saved?: { snapshot: ReloadSnapshot; floor: Floor }) => {
     const snapshot = saved?.snapshot;
@@ -65,6 +74,8 @@ export function useLocalPlayer(
     lastStanding.current = saved ? restorePosition(saved.snapshot.position, saved.floor, destination) : arrival?.position ?? destination;
     lastMoveSent.current = 0;
     lastLookSent.current = 0;
+    lastSentSprinting.current = undefined;
+    clearSprintFlush();
     approach.current = null;
     const seat = snapshot?.seatId && saved?.floor.seats.find(({ id }) => id === snapshot.seatId);
     const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
@@ -96,7 +107,7 @@ export function useLocalPlayer(
         portionsLeft: portionsLeft || undefined,
       });
     }
-  }, [patchLocal]);
+  }, [patchLocal, clearSprintFlush]);
 
   const reload = useCallback((roomSlug: string, wispAgeMs: number) => {
     const { name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role } = current.current;
@@ -123,10 +134,28 @@ export function useLocalPlayer(
     const now = performance.now();
     // Never throttle a seat claim, release or the final step of a walk.
     if (seatId !== undefined || now - lastMoveSent.current >= 50) {
+      clearSprintFlush();
       send({ type: "move", position, rotationY, seatId, walking, coasting, sprinting: nextSprinting });
       lastMoveSent.current = now;
+      lastSentSprinting.current = nextSprinting;
+    } else if (nextSprinting !== lastSentSprinting.current && sprintFlushTimer.current === null) {
+      sprintFlushTimer.current = window.setTimeout(() => {
+        sprintFlushTimer.current = null;
+        const p = current.current;
+        if (p.sprinting === lastSentSprinting.current) return;
+        send({
+          type: "move",
+          position: p.position,
+          rotationY: p.rotationY,
+          walking: p.walking,
+          coasting: p.coasting,
+          sprinting: p.sprinting,
+        });
+        lastMoveSent.current = performance.now();
+        lastSentSprinting.current = p.sprinting;
+      }, Math.max(0, 50 - (now - lastMoveSent.current)));
     }
-  }, [patchLocal, send]);
+  }, [patchLocal, send, clearSprintFlush]);
 
   // Controller travel and its unthrottled final step share one continuous path.
   const walk = useCallback((position: Vec3, rotationY: number, seatId?: null, coasting?: boolean, sprinting?: boolean) => {
