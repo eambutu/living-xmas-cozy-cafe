@@ -175,7 +175,9 @@
       "specs": [
         "candles.spec.ts",
         "lighting.spec.ts",
-        "interactions.spec.ts"
+        "interactions.spec.ts",
+        "room-state.spec.ts",
+        "soundscape.spec.ts"
       ]
     },
     "interactions": {
