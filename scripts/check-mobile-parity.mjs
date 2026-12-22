@@ -90,10 +90,54 @@ function getLine(sourceFile, node) {
   return sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
 }
 
+function unwrapExpression(node) {
+  let cur = node;
+  while (cur) {
+    if (
+      ts.isParenthesizedExpression(cur) ||
+      ts.isAsExpression(cur) ||
+      ts.isSatisfiesExpression(cur)
+    ) {
+      cur = cur.expression;
+    } else {
+      break;
+    }
+  }
+  return cur;
+}
+
+function findNamedInitializerInFile(sourceFile, name) {
+  let found = null;
+  function visit(node) {
+    if (found) return;
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === name &&
+      node.initializer
+    ) {
+      found = unwrapExpression(node.initializer);
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return found;
+}
+
+function resolveExpression(expr, sourceFile) {
+  const unwrapped = unwrapExpression(expr);
+  if (unwrapped && ts.isIdentifier(unwrapped)) {
+    return findNamedInitializerInFile(sourceFile, unwrapped.text) ?? unwrapped;
+  }
+  return unwrapped;
+}
+
 function readStaticString(node) {
-  if (!node) return null;
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return node.text;
+  const unwrapped = unwrapExpression(node);
+  if (!unwrapped) return null;
+  if (ts.isStringLiteral(unwrapped) || ts.isNoSubstitutionTemplateLiteral(unwrapped)) {
+    return unwrapped.text;
   }
   return null;
 }
@@ -588,14 +632,14 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
       let actionIds = new Set(["primary"]);
 
       if (node.arguments.length > 0) {
-        const arg0 = node.arguments[0];
-        if (ts.isObjectLiteralExpression(arg0)) {
-          const dirExpr = getObjectProp(arg0, "directions");
+        const arg0 = resolveExpression(node.arguments[0], sourceFile);
+        if (arg0 && ts.isObjectLiteralExpression(arg0)) {
+          const dirExpr = resolveExpression(getObjectProp(arg0, "directions"), sourceFile);
           if (dirExpr) {
             const dirStr = readStaticString(dirExpr);
             directionsMode = dirStr ?? "dynamic";
           }
-          const keysExpr = getObjectProp(arg0, "actionKeys");
+          const keysExpr = resolveExpression(getObjectProp(arg0, "actionKeys"), sourceFile);
           if (keysExpr) {
             if (ts.isObjectLiteralExpression(keysExpr)) {
               const staticIds = extractStaticActionKeyIds(keysExpr);
@@ -612,7 +656,7 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
             }
           }
         } else {
-          // Options passed via a variable/expression: do not assume defaults.
+          // Options passed via a non-local variable/expression: do not assume defaults.
           directionsMode = "dynamic";
           hasActionKeys = "dynamic";
           actionIds = null;
@@ -675,14 +719,14 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
         const inputVal = getJsxAttrValue(getJsxAttr(attrs, "input"));
         const inputName = inputVal && ts.isIdentifier(inputVal) ? inputVal.text : null;
 
-        const layoutVal = getJsxAttrValue(getJsxAttr(attrs, "layout"));
+        const layoutVal = resolveExpression(getJsxAttrValue(getJsxAttr(attrs, "layout")), sourceFile);
         const layout = layoutVal ? (readStaticString(layoutVal) ?? "dynamic") : "four-way";
 
         const actionsAttr = getJsxAttr(attrs, "actions");
         let hasActions = false;
         let actionIds = new Set();
         if (actionsAttr) {
-          const actionsVal = getJsxAttrValue(actionsAttr);
+          const actionsVal = resolveExpression(getJsxAttrValue(actionsAttr), sourceFile);
           if (actionsVal && ts.isArrayLiteralExpression(actionsVal)) {
             const staticIds = extractStaticTouchPadActionIds(actionsVal);
             if (staticIds !== null) {
@@ -800,6 +844,17 @@ function checkGameInputTouchPadParity(allGameInputs, allTouchPads, errors) {
     if (matchedPads.length === 0) {
       errors.push(
         `${call.relFile}:${call.line}: Mobile parity: calls useGameInput() without rendering <TouchPad> from @sdk. Pair every useGameInput() with <TouchPad> so touch guests have a mobile analog.`,
+      );
+      continue;
+    }
+
+    // Even when options are dynamic, a TouchPad with neither directions nor actions renders no controls
+    if (
+      (call.directionsMode !== "none" || call.hasActionKeys !== false) &&
+      !matchedPads.some((tp) => tp.layout !== "none" || tp.hasActions !== false)
+    ) {
+      errors.push(
+        `${call.relFile}:${call.line}: Mobile parity: <TouchPad> renders neither directions nor action buttons for useGameInput().`,
       );
       continue;
     }

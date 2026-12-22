@@ -448,6 +448,38 @@ test("accepts Escape-only short-circuit and switch dismissal handlers while reje
   assert.equal(invalidErrors.length, 1);
 });
 
+test("resolves local constant useGameInput options and rejects empty TouchPads for dynamic options", () => {
+  const constErrors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/const-opts/index.tsx": `
+        import { useGameInput, TouchPad } from "@sdk";
+        const OPTS = { directions: "four-way", actionKeys: { Space: "jump" } } as const;
+        export function ConstOpts() {
+          const input = useGameInput(OPTS);
+          return <TouchPad input={input} layout="horizontal" />;
+        }
+      `,
+    }),
+  );
+  assert.equal(constErrors.length, 2);
+  assert.match(constErrors[0], /four-way directional keys/);
+  assert.match(constErrors[1], /provides no actions/);
+
+  const emptyPadErrors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/empty-pad/index.tsx": `
+        import { useGameInput, TouchPad } from "@sdk";
+        export function EmptyPad({ opts }: { opts: any }) {
+          const input = useGameInput(opts);
+          return <TouchPad input={input} layout="none" />;
+        }
+      `,
+    }),
+  );
+  assert.equal(emptyPadErrors.length, 1);
+  assert.match(emptyPadErrors[0], /renders neither directions nor action buttons/);
+});
+
 test("live repository passes mobile parity checks", () => {
   const result = checkRepoMobileParity(process.cwd());
   assert.deepEqual(result.errors, []);
