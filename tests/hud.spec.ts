@@ -158,10 +158,10 @@ test("Cafe menu and slash picker only offer available commands", async ({ page }
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const panel = page.getByRole("region", { name: "Cafe menu" });
   await menu.click();
-  await expect(panel.locator("code")).toHaveText(["/", "/factory", "/weather"]);
+  await expect(panel.locator("code")).toHaveText(["/", "/factory", "/weather", "/help <question>"]);
   await panel.getByRole("button", { name: "Show slash commands" }).click();
   const options = page.getByRole("listbox", { name: "Chat commands" }).getByRole("option");
-  await expect(options).toContainText(["/factory", "/weather"]);
+  await expect(options).toContainText(["/factory", "/weather", "/help"]);
   await options.filter({ hasText: "/weather" }).click();
   await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /weather|location/i })).toBeVisible();
@@ -170,7 +170,7 @@ test("Cafe menu and slash picker only offer available commands", async ({ page }
   await page.reload();
   await menu.click();
   await expect(panel).toBeVisible();
-  await expect(panel.locator("code")).toHaveText(["/", "/weather"]);
+  await expect(panel.locator("code")).toHaveText(["/", "/weather", "/help <question>"]);
 });
 
 test("Enter opens chat even from Participants, while Space toggles Participants", async ({ page }) => {

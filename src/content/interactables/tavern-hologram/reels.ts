@@ -8,8 +8,12 @@ export function emptyMessage(feed: Feed, mode: typeof modes[number]) {
   return "No recent work";
 }
 
+function activityTime(item: Change) {
+  return item.merged ? (item.mergedAt ?? item.updatedAt) : item.updatedAt;
+}
+
 function recent(a: Change, b: Change) {
-  return (b.mergedAt ?? b.updatedAt).localeCompare(a.mergedAt ?? a.updatedAt) || b.number - a.number;
+  return activityTime(b).localeCompare(activityTime(a)) || b.number - a.number;
 }
 
 export function reels(feed: Feed): Change[][] {

@@ -595,16 +595,30 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     for (const panel of [dock, touch]) {
       await expect(panel.getByRole("status")).toHaveText("West 15-0 East · Games 0-0 · Sets 0-0", { timeout: 15000 });
     }
-    // Same server stays on for the rest of game 1, alternating Ad / Deuce courts.
+    // Same server stays on for the rest of game 1, alternating Ad (z < 0) / Deuce (z > 0) courts.
+    const moveWestToHalf = async (z: number) => {
+      const spot = await hoverPoint(page, [-4, 0, z]);
+      await page.mouse.dblclick(spot.x, spot.y);
+      await page.waitForFunction(
+        target => {
+          const p = window.cafeScene?.getObjectByName("local-player")?.position;
+          return !!p && p.x > -4.4 && (target < 0 ? p.z < -0.15 : p.z > 0.15);
+        },
+        z,
+        { timeout: 15000 },
+      );
+    };
+    await moveWestToHalf(-0.6);
     await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve · Ad", { timeout: 15000 });
-    for (const expected of [
-      "West 30-0 East · Games 0-0 · Sets 0-0",
-      "West 40-0 East · Games 0-0 · Sets 0-0",
-      "West 0-0 East · Games 1-0 · Sets 0-0",
-    ]) {
+    for (const [expected, nextZ] of [
+      ["West 30-0 East · Games 0-0 · Sets 0-0", 0.6],
+      ["West 40-0 East · Games 0-0 · Sets 0-0", -0.6],
+      ["West 0-0 East · Games 1-0 · Sets 0-0", null],
+    ] as const) {
       await expect(dock.getByRole("button", { name: /Serve/ })).toBeEnabled({ timeout: 15000 });
       await page.keyboard.press("h");
       for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText(expected, { timeout: 15000 });
+      if (nextZ !== null) await moveWestToHalf(nextZ);
     }
     const serveButton = touch.getByRole("button", { name: /Serve/ });
     await expect(serveButton).toBeEnabled({ timeout: 15000 });
