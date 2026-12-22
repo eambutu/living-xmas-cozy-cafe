@@ -58,7 +58,7 @@ export function useLookAround(
     }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
-      (target instanceof Element && !!target.closest("button[data-target]"));
+      (target instanceof Element && !!target.closest("[data-target]"));
     function setZoom(value: number) {
       zoom.current = MathUtils.clamp(value, MIN_ZOOM, MAX_ZOOM);
     }

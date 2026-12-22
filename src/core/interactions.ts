@@ -4,6 +4,10 @@ import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Stati
 import { candleTargets, type CandleTarget } from "./candleTargets";
 import type { CandleState } from "../../party/candles";
 import { toWorld, doorwayApproach, SEAT_REACH, type Floor } from "./floor";
+
+// Reserve movement, chat, HUD and the E/Q world shortcuts for their existing handlers.
+export const propActionKeys = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+
 export interface RoomProp {
   id: string;
   position: Vec3;

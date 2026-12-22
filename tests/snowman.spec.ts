@@ -30,31 +30,69 @@ async function enterSquare(page: Page) {
   return {
     sent,
     receive: () => send({ ...smooch, senderId: "jun", timestamp: Date.now() }),
-    button: page.getByRole("button", { name: "Smooch snowman" }),
+    menu: page.getByTestId("world-canvas").getByRole("group", { name: "Snowman" }),
   };
 }
 
-test("K and tap smooch the nearby snowman without taking over chat or Boop", async ({ page }) => {
+async function besideSnowman(page: Page) {
   await page.addInitScript((key) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "town-square", position: [5.1, 0, -2.1], rotationY: 0, name: "Maple",
-      color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
+      color: "#387779", hatColor: "#97435a", avatarId: "honey-bear", savedAt: Date.now(),
     }));
   }, RELOAD_SNAPSHOT_KEY);
-  const { button, sent } = await enterSquare(page);
+  return enterSquare(page);
+}
+
+test.describe("desktop prop menu", () => {
+  test.use({ hasTouch: false, viewport: { width: 1280, height: 720 } });
+
+  test("E boops without a smooch and walking away removes the menu and its shortcuts", async ({ page }) => {
+    const { menu, sent } = await besideSnowman(page);
+    await expect(menu.getByRole("button")).toHaveCount(2);
+    await expect(menu.locator("kbd")).toHaveText(["E", "K"]);
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: "smoke-screenshots/snowman-desktop.png" });
+    const booped = await watchRender(page, "boop", (scene) =>
+      Math.abs(scene.getObjectByName("snowman-body")!.rotation.z) > 0.03);
+    await page.keyboard.press("e");
+    await booped();
+    await page.keyboard.down("a");
+    await expect(page.locator('[data-target="town-square-snowman"]')).toHaveCount(0);
+    await page.keyboard.up("a");
+    await page.keyboard.press("k");
+    expect(sent).toEqual([]);
+  });
+});
+
+test("K and tap smooch the nearby snowman without taking over chat or Boop", async ({ page }) => {
+  const { menu, sent } = await besideSnowman(page);
+  const button = menu.getByRole("button", { name: "Smooch" });
+  const boop = menu.getByRole("button", { name: "Boop" });
   await expect(button).toHaveAttribute("aria-keyshortcuts", "K");
-  await expect(page.getByRole("button", { name: "Boop the snowman" })).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(boop).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.locator("kbd").first()).toBeHidden();
+  await page.screenshot({ path: "smoke-screenshots/snowman-touch.png" });
+  const booped = await watchRender(page, "tap-boop", (scene) =>
+    Math.abs(scene.getObjectByName("snowman-body")!.rotation.z) > 0.03);
+  await boop.tap();
+  await booped();
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await chat.press("k");
   await expect(chat).toHaveValue("k");
+  await chat.clear();
   await chat.blur();
   await page.keyboard.press("Control+k");
   expect(sent).toEqual([]);
 
   for (const trigger of ["keyboard", "tap"]) {
-    const popped = await watchRender(page, trigger, (scene) => {
+    const popped = await watchRender(page, trigger, (scene, camera) => {
       const burst = scene.getObjectByName("snowman-smooch");
-      return !!burst?.visible && burst.children[0].scale.x > 1 && burst.children[1].position.y > 1.33;
+      if (!burst?.visible || burst.children[0].scale.x <= 1 || burst.children[1].position.y <= 1.33) return false;
+      const word = burst.children[0].getWorldPosition(camera.position.clone()).project(camera);
+      const menu = document.querySelector('[data-target="town-square-snowman"]');
+      return !!menu && (1 - word.y) * innerHeight / 2 < menu.getBoundingClientRect().top;
     });
     if (trigger === "keyboard") {
       await page.keyboard.press("k");
@@ -63,14 +101,20 @@ test("K and tap smooch the nearby snowman without taking over chat or Boop", asy
       await button.tap();
     }
     await popped();
+    if (trigger === "tap") await page.screenshot({ path: "smoke-screenshots/snowman-burst.png" });
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("snowman-smooch")?.visible);
   }
   expect(sent).toEqual([smooch, smooch]);
 });
 
 test("distant guests see a peer's smooch but cannot initiate one", async ({ page }) => {
-  const { button, sent, receive } = await enterSquare(page);
-  await expect(button).toHaveCount(0);
+  const { menu, sent, receive } = await enterSquare(page);
+  await expect(menu).toHaveCount(0);
+  // Finish the first software-rendered frame before starting the short-lived effect.
+  await page.getByTestId("world-canvas").locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const gl = canvas.getContext("webgl2")!;
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  });
   const popped = await watchRender(page, "peer", (scene) => !!scene.getObjectByName("snowman-smooch")?.visible);
   await page.keyboard.press("k");
   receive();
