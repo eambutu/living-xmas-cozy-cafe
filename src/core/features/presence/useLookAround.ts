@@ -15,7 +15,7 @@ const ARROW_PITCH_SPEED = 1.0;
 // Minimum impulse when an arrow key is tapped and released before the next frame.
 const ARROW_TAP_SECONDS = 0.08;
 const LOOK_ARROW_KEYS = new Set(["arrowleft", "arrowright", "arrowup", "arrowdown"]);
-const TEXT_CONTROL_SELECTOR = "input, textarea, select, [contenteditable], [role=textbox], [role=log]";
+const TEXT_CONTROL_SELECTOR = 'input, textarea, select, [contenteditable], [role=textbox], [role=log], [role="group"][aria-label="Choose a reaction"], [data-chat-bubble][aria-expanded="true"]';
 const MODAL_OR_MENU_SELECTOR = '[aria-expanded="true"]:not([data-chat-bubble]), [role="dialog"], [role="menu"], [role="listbox"]';
 
 function separation(a: PointerEvent, b: PointerEvent) {
