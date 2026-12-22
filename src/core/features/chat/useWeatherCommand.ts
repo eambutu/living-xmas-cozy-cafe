@@ -48,9 +48,12 @@ export function useWeatherCommand() {
     const controller = new AbortController();
     pending.current = controller;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => finish(unavailable), 20_000);
-    setNotice("Checking local weather with Open-Meteo…");
-    const value = await localWeather(controller.signal).catch(() => undefined);
+    setNotice("Waiting for location permission for Open-Meteo…");
+    const value = await localWeather(controller.signal, () => {
+      // Give the forecast and room confirmation their own deadline after permission.
+      timer.current = window.setTimeout(() => finish(unavailable), 10_000);
+      setNotice("Checking local weather with Open-Meteo…");
+    }).catch(() => undefined);
     if (controller.signal.aborted) return;
     if (value === "no-location") return finish("Location unavailable. Room weather hasn’t changed.");
     if (!value || !send({ type: "ns_state_set", namespace: room, key: WEATHER_KEY, value })) {

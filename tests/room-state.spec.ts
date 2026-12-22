@@ -224,7 +224,7 @@ test("live state accepts only joined guests and registered namespaces within per
   alice.socket.close();
 });
 
-test("the light switch and disco ball work independently of the room's guest key quota", async () => {
+test("the light switch, weather and disco ball work independently of the room's guest key quota", async () => {
   test.setTimeout(30_000);
   const guest = await open("basement");
   const full = () => guest.messages.filter((m) => m.type === "error" && m.code === "NAMESPACE_FULL").length;
@@ -236,10 +236,12 @@ test("the light switch and disco ball work independently of the room's guest key
     if (i % 14 === 13) await sleep(1100);
   }
   await expect.poll(full).toBe(1);
+  guest.send({ type: "ns_state_set", namespace: "basement", key: "roomWeather", value: "cloudy" });
   guest.send({ type: "ns_state_set", namespace: "basement", key: "discoBall", value: "grow" });
   await expect.poll(() => guest.messages.some(m => m.type === "ns_state_updated" && m.key === "discoBall")).toBe(true);
   const updated = guest.messages.filter((m) => m.type === "ns_state_updated").map((m) => m.type === "ns_state_updated" && m.key);
   expect(updated).toContain("overheadLightsOn");
+  expect(updated).toContain("roomWeather");
   expect(updated).toContain("k31");
   expect(updated).not.toContain("k32");
   guest.socket.close();

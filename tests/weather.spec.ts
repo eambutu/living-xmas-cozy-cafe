@@ -17,13 +17,17 @@ test("weather groups WMO readings without mistaking invalid responses for clear 
 
 test("weather stays private, changes the window only on room confirmation and cools down before another lookup", async ({ page }) => {
   test.setTimeout(90_000);
+  await page.clock.install();
   await observeWorld(page);
   await page.addInitScript(() => {
     let calls = 0;
     Object.defineProperty(navigator, "geolocation", { value: {
-      getCurrentPosition(success: PositionCallback, denied: PositionErrorCallback) {
+      getCurrentPosition(success: PositionCallback, denied: PositionErrorCallback, options: PositionOptions) {
         calls++;
-        if (calls === 1) denied({ code: 1 } as GeolocationPositionError);
+        if (calls === 1) {
+          Object.assign(window, { locationTimeout: options.timeout });
+          window.setTimeout(() => denied({ code: 1 } as GeolocationPositionError), 25_000);
+        }
         else success({ coords: { latitude: 41.91732, longitude: -87.67238 } } as GeolocationPosition);
       },
     } });
@@ -46,9 +50,9 @@ test("weather stays private, changes the window only on room confirmation and co
     });
     socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
   });
-  const update = (condition: string) => room.send(JSON.stringify({
+  const update = async (condition: string) => room.send(JSON.stringify({
     type: "ns_state_updated", namespace: "tavern", key: "roomWeather", senderId: "server",
-    value: { condition, changedAt: Date.now() },
+    value: { condition, changedAt: await page.evaluate(() => Date.now()) },
   }));
   const precipitation = () => page.evaluate(() =>
     ["weather-snow", "weather-rain"].filter(name => window.cafeScene.getObjectByName(name)));
@@ -67,6 +71,9 @@ test("weather stays private, changes the window only on room confirmation and co
   await expect(chat).toHaveValue("/weather");
   expect(await calls()).toBe(0);
   await chat.press("Enter");
+  await expect(status.filter({ hasText: "Waiting for location" })).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { locationTimeout: number }).locationTimeout)).toBeGreaterThan(25_000);
+  await page.clock.fastForward(25_000);
   await expect(status.filter({ hasText: "Location unavailable" })).toBeVisible();
   expect(queries).toEqual([]);
   await run();
@@ -76,13 +83,13 @@ test("weather stays private, changes the window only on room confirmation and co
   await expect.poll(() => sent).toEqual([{ type: "ns_state_set", namespace: "tavern", key: "roomWeather", value: "rain" }]);
   expect(queries).toEqual(Array(2).fill("https://api.open-meteo.com/v1/forecast?latitude=42&longitude=-87.75&current=weather_code"));
   expect(await precipitation()).toEqual(["weather-snow"]);
-  update("rain");
+  await update("rain");
   await expect.poll(precipitation).toEqual(["weather-rain"]);
   await chat.fill("/");
   await page.getByRole("option", { name: /\/weather/ }).tap();
   await expect(status.filter({ hasText: "Try /weather again" })).toBeVisible();
   expect(await calls()).toBe(3);
-  update("clear");
+  await update("clear");
   await expect(status.filter({ hasText: "Room weather" })).toHaveText("Room weather: clear");
   await expect.poll(precipitation).toEqual([]);
 });

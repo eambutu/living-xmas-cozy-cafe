@@ -22,15 +22,16 @@ function approximateLocation() {
         }));
       },
       () => reject(new Error("Location unavailable")),
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 0 },
+      { enableHighAccuracy: false, timeout: 60_000, maximumAge: 0 },
     );
   });
 }
 
-export async function localWeather(signal: AbortSignal) {
+export async function localWeather(signal: AbortSignal, onLocated: () => void) {
   const query = await approximateLocation().catch(() => null);
   if (!query) return "no-location";
   signal.throwIfAborted();
+  onLocated();
   const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, {
     signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
   });
