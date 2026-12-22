@@ -38,14 +38,18 @@ export function returnTarget(onWest: boolean, [x, , z]: PlayerState["position"])
 
 function aimVector(
   player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
-  keys?: ReadonlySet<string>,
+  keys: ReadonlySet<string> | undefined,
+  walkYaw: number,
 ): [number, number] {
   const moving = player.walking && player.seatId === undefined;
   const held = (key: string, arrow: string) => keys?.has(key) || keys?.has(arrow) ? 1 : 0;
   const dx = held("d", "arrowright") - held("a", "arrowleft");
   const dz = held("s", "arrowdown") - held("w", "arrowup");
-  const x = dx || dz ? dx : moving ? Math.sin(player.rotationY) : 0;
-  const z = dx || dz ? dz : moving ? Math.cos(player.rotationY) : 0;
+  // Raw keys are camera-relative in first person; stick travel is already world-relative.
+  const sin = Math.sin(walkYaw);
+  const cos = Math.cos(walkYaw);
+  const x = dx || dz ? dx * cos + dz * sin : moving ? Math.sin(player.rotationY) : 0;
+  const z = dx || dz ? dz * cos - dx * sin : moving ? Math.cos(player.rotationY) : 0;
   const scale = Math.max(Math.abs(x), Math.abs(z)) || 1;
   return [x / scale, z / scale];
 }
@@ -57,8 +61,9 @@ export function aimTarget(
   player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
   matchServe = false,
   keys?: ReadonlySet<string>,
+  walkYaw = 0,
 ): [number, number] {
-  const [ax, az] = aimVector(player, keys);
+  const [ax, az] = aimVector(player, keys, walkYaw);
   // A scored serve starts 4.2m back and has a fixed 1.55s server arc.
   const depth = 3 + (onWest ? 1.5 : -1.5) * ax;
   return target(onWest, matchServe ? Math.max(2.4, depth) : depth, 2.35 * az);
@@ -71,9 +76,10 @@ export function sameSideBumpTarget(
   player: Pick<PlayerState, "rotationY" | "seatId" | "walking">,
   teammate?: Pick<PlayerState, "position"> | null,
   keys?: ReadonlySet<string>,
+  walkYaw = 0,
 ): [number, number] {
   const side = onWest ? -1 : 1;
-  const [ax, az] = aimVector(player, keys);
+  const [ax, az] = aimVector(player, keys, walkYaw);
   const aimed = ax !== 0 || az !== 0;
   let depth = 1.5;
   let z = 0;
