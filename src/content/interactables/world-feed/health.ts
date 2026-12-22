@@ -76,8 +76,9 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
     ? (reportAge ? "Snapshot · " + reportAge : "Current duration")
     : health ? "No main runs yet" : "Report unavailable";
 
-  const tasks = issues.filter(issue => issue.area === "Factory" || factoryLabel(issue));
-  const ids = new Set(tasks.map(task => task.number));
+  const factoryIssues = issues.filter(issue => issue.area === "Factory" || factoryLabel(issue));
+  const tasks = factoryIssues.filter(issue => issue.status !== "Declined");
+  const ids = new Set(factoryIssues.map(issue => issue.number));
   const improvements = pulls.filter(pr => factoryLabel(pr) || pr.linkedIssues?.some(id => ids.has(id)));
   const optimizations = [...tasks, ...improvements].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const total = issues.length + pulls.length;
@@ -91,7 +92,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const pipeline = stages.filter(stage => {
     if (stage === "Shipped") return lanes.Shipped.length > 0;
     if (stage === "Building") return !feed.sampleIssues || !feed.samplePulls;
-    if (stage === "Intake" || stage === "Blocked" || stage === "Queued") return !feed.sampleIssues;
+    if (stage === "Intake" || stage === "Blocked" || stage === "Queued" || stage === "Declined") return !feed.sampleIssues;
     return !feed.samplePulls;
   }).map(stage => ({ stage, count: lanes[stage].length }));
   const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Task pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";

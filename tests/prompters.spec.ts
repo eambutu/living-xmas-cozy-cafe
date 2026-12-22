@@ -39,12 +39,12 @@ test("prompters count each named idea once and publish only reviewed shipments",
 });
 
 test("closed declines and duplicates aren't shipments on either board", () => {
-  const rows = ["Wontfix", "duplicate"].map((label, i) => ({
+  const rows = ["Wontfix", "duplicate", "status:declined"].map((label, i) => ({
     ...intake(i + 1), labels: ["roadmap", "intake", label],
   }));
-  expect(rows.flatMap(parseIssue)).toEqual([]);
-  expect(parseIssue({ ...intake(3), labels: ["roadmap", "duplicate"] })[0].status).toBe("Shipped");
-  expect(parsePrompters(rows)).toEqual([{ name: "Maple", ideas: 2, declined: 1, shipped: [] }]);
+  expect(rows.flatMap(parseIssue).map(item => item.status)).toEqual(["Declined", "Declined", "Declined"]);
+  expect(parseIssue({ ...intake(4), labels: ["roadmap", "duplicate"] })[0].status).toBe("Declined");
+  expect(parsePrompters(rows)).toEqual([{ name: "Maple", ideas: 3, declined: 2, shipped: [] }]);
 });
 
 test("screening public text doesn't lose counts or publish promotions", () => {

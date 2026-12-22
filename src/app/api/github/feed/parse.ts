@@ -104,18 +104,20 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-// Extra screening for replies shown verbatim, not an intake rule for guest ideas.
-function promotionalReply(text: string) {
+// Extra screening for public decisions, not an intake rule for guest ideas.
+function promotionalDecisionText(text: string) {
   const words = fold(text).replace(/[^\p{L}\p{N}]+/gu, " ");
   return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
 }
 
-function* trustedComments(comments: unknown, preferQuestion = false) {
+function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" = "latest") {
   if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
     if (!record(entry) || !isTrustedActor(entry)) continue;
-    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const preferred = mode === "closing" ? entry.created_at : entry.updated_at;
+    const fallback = mode === "closing" ? entry.updated_at : entry.created_at;
+    const rawTime = typeof preferred === "string" ? preferred : typeof fallback === "string" ? fallback : "";
     const time = Date.parse(rawTime);
     if (!Number.isFinite(time)) continue;
     candidates.push({ row: entry, time });
@@ -127,12 +129,27 @@ function* trustedComments(comments: unknown, preferQuestion = false) {
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
     if (!full) continue;
-    if (unsafePublicText(full) || promotionalReply(full)) {
-      // Only an explicit input label can keep an earlier question active.
-      if (preferQuestion) continue;
-      return;
+    if (unsafePublicText(full) || promotionalDecisionText(full)) {
+      // Don't revive a stale question when the dashboard requires the latest reply.
+      if (mode === "latest") return;
+      continue;
     }
     yield { row, time, author, full };
+  }
+}
+
+const courtesyOnly = /^(?:hi|hello|(?:thanks|thank you)(?: so much)?(?: for (?:sharing|(?:the|your|this) (?:suggestion|idea|feedback|proposal)))?)[.!]*$/i;
+
+export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+  // Match GitHub's page order. Editing an earlier reply doesn't make it the closing comment.
+  for (const { author, full } of trustedComments(comments, "closing")) {
+    if (courtesyOnly.test(full)) continue;
+    // A question mentioning a duplicate isn't itself a decision.
+    if (full.includes("?")) {
+      const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));
+      if (!statements.some(sentence => !/^(?:thanks|thank you|hi|hello)\b[^.!]*[.!]?$/i.test(sentence))) continue;
+    }
+    return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
   }
 }
 
@@ -146,7 +163,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
 
 export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
   let fallback: AttentionQuestion | undefined;
-  for (const { row, time, author, full } of trustedComments(comments, !requireQuestionMark)) {
+  for (const { row, time, author, full } of trustedComments(comments, requireQuestionMark ? "latest" : "question")) {
     const hasQuestion = full.includes("?");
     if (requireQuestionMark && !hasQuestion) return undefined;
     const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
@@ -441,7 +458,7 @@ function requesterLine(body: unknown) {
 
 function unshippedReason(reason: unknown, labels: string[]) {
   if (reason === "duplicate" || labels.includes("duplicate")) return "duplicate";
-  if (reason === "not_planned" || labels.includes("wontfix")) return "declined";
+  if (reason === "not_planned" || labels.includes("wontfix") || labels.includes("status:declined")) return "declined";
 }
 
 function prompterGithubFallback(row: Record<string, unknown>): string | undefined {
@@ -453,7 +470,7 @@ function prompterGithubFallback(row: Record<string, unknown>): string | undefine
   return login;
 }
 
-// Declined ideas never enter the roadmap. Count outcomes without publishing
+// Count outcomes on the leaderboard without publishing
 // their titles, contact handles, receipt codes or raw visitor text.
 export function parsePrompters(rows: unknown[]): Prompter[] {
   const people = new Map<string, Prompter>();
@@ -503,14 +520,17 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
-  if (triage || (!area && !labels.includes("roadmap"))) {
+  if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !unshippedReason(undefined, labels)) return [];
+  const declined = item.state === "closed" && !!unshippedReason(row.state_reason, labels);
+  if (declined || triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
-    if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
-    if (triage ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
+    if (!declined && (item.state !== "open" || (!triage && !labels.includes("intake")))) return [];
+    if (triage || declined ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
-    return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
+    // Ideas about blocking ads can mention coupon codes too. Keep the decision, not the flagged title.
+    const title = declined && promotionalDecisionText(item.title) ? "Declined idea" : item.title;
+    return [{ ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
   }
-  if (item.state === "closed" && unshippedReason(row.state_reason, labels.includes("intake") ? labels : [])) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {

@@ -16,13 +16,14 @@ import { MAX_PER_HOUR, MAX_PER_IP_WINDOW, readIdea, readIdeaResult, screenVisito
 import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
-import { parseIssue } from "../src/app/api/github/feed/parse";
+import { parseIssue, parseTriageNote } from "../src/app/api/github/feed/parse";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 import { issueNumbers } from "../src/sdk/submitIdea";
 import { bookmarkSnapshotKey, parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { confirmIntake } from "../src/sdk/useWorldFeed";
 import { factory } from "../src/content/interactables/world-feed/factory";
+import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { connectToParty, observeWorld, project, openRooms, watchRender } from "./world";
 
 const prompt = "Let guests fold paper cranes by the fireplace.";
@@ -1062,6 +1063,134 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   expect(broadcasts).toEqual([wisp]);
 });
 
+const closingReply = {
+  user: { login: "devin-ai-integration[bot]", type: "Bot" },
+  updated_at: "2026-12-21T12:00:00Z",
+  body: "Duplicate of **#288**. We’re already building this. <!-- bookkeeping -->",
+};
+
+test("declined visitor issues stay distinct from shipped tasks and cannot supply dependencies", () => {
+  const closed = { ...issue, state: "closed", body: "Depends on #99" };
+  const [declined] = parseIssue({ ...closed, state_reason: "not_planned", labels: ["intake", "status:triage", "area:rooms"] });
+  const [duplicate] = parseIssue({ ...closed, number: 124, labels: ["intake", "Duplicate"], state_reason: "completed" });
+  const [completed] = parseIssue({ ...closed, number: 125, labels: ["roadmap"], state_reason: "completed" });
+  expect(declined).toMatchObject({ status: "Declined", area: "Rooms", dependsOn: [] });
+  expect(duplicate).toMatchObject({ status: "Declined", area: "AI Triage", dependsOn: [] });
+  expect(parseIssue({ ...closed, labels: [], state_reason: "not_planned" })).toEqual([]);
+  expect(parseIssue({ ...closed, labels: ["duplicate"] })[0].status).toBe("Declined");
+  expect(parseIssue({ ...closed, title: "Shop now", state_reason: "not_planned" })).toEqual([]);
+  for (const title of ["Sponsored by Acme.", "Use coupon-code WINTER.", "Add a coupon code spam filter to the tavern chat"]) {
+    const [screened] = parseIssue({ ...closed, labels: ["intake"], title, state_reason: "not_planned" });
+    expect(screened).toMatchObject({ number: closed.number, title: "Declined idea", status: "Declined" });
+  }
+  const feed = { sampleIssues: false, samplePulls: false, issues: [declined, completed], pulls: [] };
+  const { lanes } = factory(feed, "Board");
+  expect(lanes.Declined).toEqual([declined]);
+  expect(lanes.Shipped).toEqual([completed]);
+  expect(factory(feed, "Roadmap").lanes.Declined).toEqual([]);
+  expect(factory(feed, "PRs").lanes.Declined).toEqual([]);
+  const mine = factory(feed, "My Tasks", [123, 124, 125], [duplicate]);
+  expect(mine.lanes.Declined).toEqual([declined, duplicate]);
+  expect(mine.lanes.Shipped).toEqual([completed]);
+  expect(mine.activeCount).toBe(0);
+  expect(mine.missing).toEqual([]);
+  expect(mine.dependencies.get(123)).not.toBe("done");
+});
+
+test("declined Factory and CI ideas stay in the pipeline but aren't optimizations", () => {
+  const issues = ["area:factory", "area:ci"].flatMap((label, index) =>
+    parseIssue({ ...issue, number: 200 + index, state: "closed", state_reason: "not_planned", labels: ["intake", label] })
+  );
+  const health = factoryHealth({ sampleIssues: false, samplePulls: false, issues, pulls: [] });
+  expect(health.pipeline).toContainEqual({ stage: "Declined", count: 2 });
+  expect(health.optimizations).toEqual([]);
+  expect(health.share).toBe("0%");
+  const pull = { ...sampleFeed.pulls[0], labels: [], linkedIssues: [200] };
+  const linked = factoryHealth({ sampleIssues: false, samplePulls: false, issues, pulls: [pull] });
+  expect(linked.optimizations).toEqual([pull]);
+});
+
+test("declines show the latest safe trusted reply, not an earlier question or visitor comment", () => {
+  const url = repoUrl + "/issues/123";
+  const comments = [
+    { ...closingReply, body: "Which room?", updated_at: "2026-12-21T11:00:00Z" },
+    { ...closingReply, html_url: "https://example.org" },
+    { ...closingReply, user: { login: "visitor" }, body: "My answer", updated_at: "2026-12-21T13:00:00Z" },
+    { ...closingReply, body: "Visit https://example.org", updated_at: "2026-12-21T14:00:00Z" },
+    { ...closingReply, body: "<!-- devin-pr-monitoring-controls -->Ignored", updated_at: "2026-12-21T15:00:00Z" },
+  ];
+  expect(parseTriageNote(comments, url)).toEqual({
+    author: closingReply.user.login, snippet: "Duplicate of #288. We’re already building this.", url,
+  });
+  expect(parseTriageNote(comments.slice(2), url)).toBeUndefined();
+  expect(parseTriageNote([
+    { ...closingReply, created_at: "2026-12-21T10:00:00Z", updated_at: "2026-12-21T16:00:00Z", body: "Earlier reply" },
+    { ...closingReply, created_at: closingReply.updated_at },
+  ], url)).toEqual(parseTriageNote([closingReply], url));
+  expect(parseTriageNote([comments[0]], url)).toBeUndefined();
+  const courtesy = {
+    ...closingReply, user: { login: "maintainer" }, author_association: "OWNER",
+    body: "Thanks for the suggestion!", updated_at: "2026-12-21T16:00:00Z",
+  };
+  expect(parseTriageNote([courtesy], url)).toBeUndefined();
+  expect(parseTriageNote([closingReply, courtesy], url)).toEqual(parseTriageNote([closingReply], url));
+  const explanation = "Thanks for the suggestion, but this is a duplicate of #288.";
+  expect(parseTriageNote([{ ...courtesy, body: explanation }], url)?.snippet).toBe(explanation);
+  for (const body of ["Is this a duplicate of #288?", "Thanks! Which room?"]) {
+    expect(parseTriageNote([{ ...closingReply, body }], url)).toBeUndefined();
+  }
+  const mixed = "Closing as a duplicate of #288. Could you add details there?";
+  expect(parseTriageNote([{ ...closingReply, body: mixed }], url)?.snippet).toBe(mixed);
+  expect(parseTriageNote([closingReply, { ...comments[0], updated_at: "2026-12-21T16:00:00Z" }], url))
+    .toEqual(parseTriageNote([closingReply], url));
+  const note = parseTriageNote([{
+    ...closingReply, author_association: "OWNER", user: { login: "maintainer" }, body: "Cozy ".repeat(80),
+  }], url);
+  expect(note?.snippet).toMatch(/Cozy…$/);
+  expect(note?.snippet.length).toBeLessThanOrEqual(240);
+});
+
+test("the feed bounds and caches decline notes without displacing open issues", async () => {
+  const originalFetch = globalThis.fetch;
+  const savedToken = process.env.GITHUB_TOKEN;
+  try {
+    process.env.GITHUB_TOKEN = "test-token";
+    feedCache.until = 0;
+    const declined = Array.from({ length: 10 }, (_, index) => ({
+      ...issue, number: 200 + index, state: "closed", state_reason: "not_planned", comments: 1,
+      closed_at: index === 9 ? "2026-12-19T00:00:00Z" : "2026-12-01T00:00:00Z",
+    }));
+    const calls: string[] = [];
+    globalThis.fetch = async input => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith("/issues")) return Response.json([...declined, issue]);
+      if (pathname.endsWith("/comments")) {
+        calls.push(pathname);
+        if (pathname.endsWith("/201/comments")) return new Response(null, { status: 503 });
+        return Response.json([closingReply]);
+      }
+      return Response.json([]);
+    };
+    const request = new Request("http://localhost/api/github/feed");
+    const { issues } = await (await GET(request)).json() as { issues: ReturnType<typeof parseIssue> };
+    expect(issues[0]).toMatchObject({ number: 200, status: "Declined", triageNote: { author: closingReply.user.login } });
+    expect(issues[1]).toMatchObject({ number: 201, status: "Declined" });
+    expect(issues[1].triageNote).toBeUndefined();
+    expect(issues.filter(item => item.status === "Declined").map(item => item.number))
+      .toEqual([200, 201, 202, 203, 204, 209]);
+    expect(issues.at(-1)?.status).toBe("intake");
+    await GET(request);
+    await GET(new Request(request.url + "?ids=200"));
+    expect(calls).toHaveLength(6);
+  } finally {
+    feedCache.until = 0;
+    feedCache.result = undefined;
+    globalThis.fetch = originalFetch;
+    if (savedToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = savedToken;
+  }
+});
+
 test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and caches lookups", async () => {
   const originalFetch = globalThis.fetch;
   const savedToken = process.env.GITHUB_TOKEN;
@@ -1092,8 +1221,12 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
       if (pathname.endsWith("/issues/261")) {
         return Response.json({
           number: 261, state: "closed", state_reason: "not_planned", title: "Declined idea",
-          labels: [{ name: "roadmap" }], updated_at: "2026-12-19T12:00:00Z",
+          labels: [{ name: "roadmap" }], updated_at: "2026-12-19T12:00:00Z", comments: 101,
         });
+      }
+      if (pathname.endsWith("/issues/261/comments")) {
+        const visitor = { ...closingReply, user: { login: "guest" } };
+        return Response.json([new URL(String(input)).searchParams.get("page") === "2" ? visitor : closingReply]);
       }
       if (pathname.endsWith("/issues/262")) {
         return Response.json({
@@ -1107,17 +1240,21 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
     const first = await GET(new Request("http://localhost/api/github/feed?ids=260,261,262,999,260"));
     expect(first.status).toBe(200);
     const body = await first.json() as { issues: ReturnType<typeof parseIssue> };
-    expect(body.issues).toHaveLength(1);
-    expect(body.issues[0]).toMatchObject({
+    expect(body.issues).toHaveLength(2);
+    expect(body.issues.find(item => item.number === 260)).toMatchObject({
       number: 260, title: "Add fireplace poker", state: "closed", status: "Shipped", area: "Rooms",
     });
-    expect(calls).toHaveLength(4);
+    expect(body.issues.find(item => item.number === 261)).toMatchObject({
+      status: "Declined", triageNote: { author: closingReply.user.login, url: repoUrl + "/issues/261" },
+    });
+    expect(calls).toHaveLength(6);
+    expect(feedCache.lookupCount).toBe(6);
 
     // Repeat lookup uses the per-issue cache without hitting GitHub again.
-    const second = await GET(new Request("http://localhost/api/github/feed?ids=260,999"));
+    const second = await GET(new Request("http://localhost/api/github/feed?ids=260,261,999"));
     expect(second.status).toBe(200);
-    expect((await second.json() as { issues: unknown[] }).issues).toHaveLength(1);
-    expect(calls).toHaveLength(4);
+    expect((await second.json() as { issues: unknown[] }).issues).toHaveLength(2);
+    expect(calls).toHaveLength(6);
   } finally {
     feedCache.until = 0;
     feedCache.result = undefined;
@@ -1172,6 +1309,64 @@ test("parseBookmarkSnapshots and factory resolve older bookmarked issues only fo
   expect(board.lanes.Queued).toEqual([]);
   expect(board.lanes.Blocked).toEqual([dependent]);
   expect(board.activeCount).toBe(1);
+});
+
+test("Factory and My Tasks show expandable Declined notes on phones without counting them as Shipped", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  const [recent] = parseIssue({ ...issue, state: "closed", state_reason: "not_planned" });
+  recent.triageNote = parseTriageNote([closingReply], recent.url);
+  const [older] = parseIssue({
+    ...issue, state: "closed", number: 124, labels: ["intake", "duplicate"], title: "Add a paper lantern",
+  });
+  older.triageNote = parseTriageNote([{ ...closingReply, body: "Duplicate of " + "lantern".repeat(24) }], older.url);
+  await page.route("**/api/github/feed*", route => {
+    const ids = new URL(route.request().url()).searchParams.get("ids");
+    return route.fulfill({ json: ids
+      ? { issues: ids === "124" ? [older] : [] }
+      : { sampleIssues: false, samplePulls: false, pulls: [], issues: [recent] },
+    });
+  });
+  await page.addInitScript(({ key, item }) => {
+    localStorage.setItem(key, "[123,124]");
+    localStorage.setItem("cozy-cafe:bookmark-snapshots:v1", JSON.stringify({
+      124: { ...item, status: "Shipped" },
+    }));
+  }, { key: bookmarks, item: older });
+  await page.goto("/?open=world-feed");
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await board.getByRole("button", { name: "1 Declined" }).click();
+  await expect(board.getByRole("heading", { name: "Declined" })).toBeVisible();
+  await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
+  const card = board.getByRole("article").filter({ hasText: prompt });
+  const toggle = card.getByRole("button", { name: /Why it was closed/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(card.getByRole("blockquote")).toContainText("“Duplicate of #288. We’re already building this.”");
+  await expect(card.getByRole("blockquote")).toContainText("@" + closingReply.user.login);
+  await expect(card.getByRole("link", { name: "View issue #123 on GitHub" })).toHaveAttribute("href", recent.url);
+  await page.screenshot({ path: "smoke-screenshots/factory-declined.png" });
+  await board.getByRole("button", { name: "Recent activity" }).click();
+  await expect(board.getByRole("article")).toHaveCount(1);
+  await expect(card).toContainText("Declined");
+  await expect(board).not.toContainText("Completed issues");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await board.getByRole("button", { name: /My Tasks.*0/ }).click();
+  await expect(board.getByRole("button", { name: "2 Declined" })).toBeVisible();
+  await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
+  await expect(board.getByRole("heading", { name: "Shipped" })).toHaveCount(0);
+  const olderCard = board.getByRole("article").filter({ hasText: older.title });
+  await expect(olderCard.getByRole("blockquote")).toBeHidden();
+  await olderCard.getByRole("button", { name: /Why it was closed/ }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(card.getByRole("blockquote")).toBeVisible();
+  await toggle.click();
+  await expect(card.getByRole("blockquote")).toBeHidden();
+  await toggle.press("Enter");
+  await expect(card.getByRole("blockquote")).toBeVisible();
+  await expect(board.getByRole("blockquote")).toHaveCount(2);
+  expect(await board.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await board.getByRole("article").evaluateAll(cards => cards.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
 });
 
 test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped snapshots across reloads", async ({ page }) => {

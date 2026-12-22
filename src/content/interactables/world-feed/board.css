@@ -200,6 +200,7 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 [data-overlay="world-feed"] [data-stage="Building"] { --ink: #21587d; --wash: #d3e6ee; }
 [data-overlay="world-feed"] [data-stage="Ready / In Review"] { --ink: #68437c; --wash: #eadcf2; }
 [data-overlay="world-feed"] [data-stage="Shipped"] { --ink: #185641; --wash: #d4e8cf; }
+[data-overlay="world-feed"] [data-stage="Declined"] { --ink: #694539; --wash: #f1dfd4; }
 
 .factory-stages {
   display: grid;
@@ -269,6 +270,7 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 
 .factory-ticket {
   display: grid;
+  min-width: 0;
   width: 100%;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
@@ -339,6 +341,14 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 }
 .factory-ticket[data-expanded="false"] .factory-details { display: none; }
 .factory-details > a { display: flex; align-items: center; min-height: 44px; }
+.factory-decision {
+  color: var(--walnut);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.factory-decision blockquote { min-width: 0; padding-left: 10px; border-left: 3px solid var(--brass); }
+.factory-decision footer { margin-top: 4px; font-size: 13px; color: var(--cocoa); }
+.factory-decision a { text-decoration: underline; color: var(--pine); }
 .factory-ticket [data-dep] {
   padding: 4px 6px;
   font: bold 12px var(--font-mono);
@@ -428,13 +438,14 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   .factory-summary strong { font-size: 15px; }
 }
 
-@container (width < 940px) {
-  .factory-stages { gap: 5px; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container (width < 1020px) {
+  .factory-stages { gap: 5px; grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .factory-stages button { flex-direction: row; gap: 5px; font-size: 12px; }
 }
 
 @container (width < 610px) {
   [data-overlay="world-feed"] .menu-masthead { grid-template-columns: 15% 1fr auto; gap: 8px; padding-left: 12px; }
-  .factory-stages button { justify-content: start; font-size: clamp(9px, 2.96cqi, 12px); line-height: 1.1; }
+  .factory-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .factory-stages button { justify-content: start; padding-inline: 8px; line-height: 1.1; }
   .factory-stages b { font-size: 19px; }
 }

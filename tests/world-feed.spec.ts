@@ -368,6 +368,7 @@ for (const mobile of [false, true]) {
           { ...issue, number: 102, title: "Hang stars above the bar", url: repoUrl + "/issues/102" },
           { ...issue, number: 103, title: "Share a pot of tea", url: repoUrl + "/issues/103", state: "closed", status: "Shipped" },
           { ...issue, number: 104, title: "Fold a paper crane", url: repoUrl + "/issues/104", status: "Queued", labels: ["roadmap", "status:ready"] },
+          { ...issue, number: 105, title: "Another teapot", url: repoUrl + "/issues/105", state: "closed", status: "Declined", labels: ["intake"] },
         ],
         pulls: [
           pull,
@@ -375,7 +376,7 @@ for (const mobile of [false, true]) {
           { ...pull, number: 203, title: "Add more lanterns", url: repoUrl + "/pull/203" },
         ],
       };
-      await page.addInitScript(() => localStorage.setItem("cozy-cafe:submitted-issues:v1", "[101,103,999]"));
+      await page.addInitScript(() => localStorage.setItem("cozy-cafe:submitted-issues:v1", "[101,103,105,999]"));
       await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
       await page.route("**/api/github/feed?ids=*", route => route.fulfill({ json: { issues: [] } }));
       await page.route("**/api/auth/github/session", route => route.fulfill({
@@ -391,7 +392,8 @@ for (const mobile of [false, true]) {
       }
       await page.goto("/?open=world-feed");
       await expect(task.getByRole("button", { name: "Comment on issue #101" })).toBeVisible();
-      await checkLinked(5);
+      await checkLinked(6);
+      await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();
       await expect(sheet.getByRole("link", { name: "Issue #99", exact: true })).toHaveAttribute("href", repoUrl + "/issues/99");
       await expect(sheet.getByRole("link", { name: /^PR #202/ })).toHaveAttribute("href", feed.pulls[1].url);
       await expect(sheet.getByRole("article").filter({ hasText: "Hang stars" }).getByRole("link")).toHaveCount(1);
@@ -412,16 +414,16 @@ for (const mobile of [false, true]) {
       await expect(task.getByRole("textbox")).toBeVisible();
       await press(task.getByRole("button", { name: "Cancel" }));
       await press(sheet.getByRole("button", { name: "Recent activity" }));
-      await checkLinked(5);
+      await checkLinked(6);
       await press(sheet.getByRole("button", { name: /My Tasks/ }));
       await expect(sheet.getByRole("heading", { name: /Status unknown/ })).toBeVisible();
       await expect(sheet.getByRole("link", { name: /^Issue #999/ })).toHaveAttribute("href", repoUrl + "/issues/999");
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
-      await checkLinked(3);
+      await checkLinked(4);
       await page.screenshot({ path: "smoke-screenshots/task-bookmarks-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: /Another teapot/ }));
+      await expect(sheet.getByRole("link", { name: /View issue #105/ })).toHaveAttribute("href", repoUrl + "/issues/105");
 
-      feed.issues.push({ ...issue, number: 105, title: "Another teapot", url: repoUrl + "/issues/105",
-        state: "closed", status: "Declined", labels: ["intake"] });
       await page.goto("/?open=factory-health");
       await press(sheet.getByRole("button", { name: "Triage" }));
       await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();

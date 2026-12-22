@@ -2,7 +2,7 @@ import type { Change, RoadmapItem, useWorldFeed } from "@sdk";
 
 export type Feed = ReturnType<typeof useWorldFeed>;
 const active = ["Needs Fix", "Checks pending", "Open PR", "Building", "Ready / In Review"] as const;
-export const stages = ["Intake", "Blocked", "Queued", "Building", "Open PR", "Checks pending", "Needs Fix", "Ready / In Review", "Shipped"] as const;
+export const stages = ["Intake", "Blocked", "Queued", "Building", "Open PR", "Checks pending", "Needs Fix", "Ready / In Review", "Shipped", "Declined"] as const;
 export type Stage = typeof stages[number];
 
 export function feedSource(feed: Feed) {
@@ -51,17 +51,17 @@ export function factory(
   let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
     Intake: [], Blocked: [], Queued: [], Building: [], "Open PR": [], "Checks pending": [],
-    "Needs Fix": [], "Ready / In Review": [], Shipped: [],
+    "Needs Fix": [], "Ready / In Review": [], Shipped: [], Declined: [],
   };
   // A missing issue may be outside the SDK's recent window. Keep it distinct
   // from a confirmed open prerequisite and never match sample IDs to live PRs.
   const dependencies = new Map<number, "waiting" | "done">();
   for (const issue of feed.issues) {
-    dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
+    if (issue.status !== "Declined") dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
   }
   if (mine && !feed.sampleIssues) {
     for (const issue of resolved) {
-      if (!dependencies.has(issue.number)) {
+      if (issue.status !== "Declined" && !dependencies.has(issue.number)) {
         dependencies.set(issue.number, issue.state === "closed" ? "done" : "waiting");
       }
     }
@@ -87,7 +87,8 @@ export function factory(
     // The issue card owns all its PRs, including merges for partial work.
     pulls.forEach(pr => represented.add(pr.number));
     if (issue.state === "closed") {
-      lanes.Shipped.push(issue);
+      if (issue.status === "Declined") lanes.Declined.push(issue);
+      else lanes.Shipped.push(issue);
       return;
     }
     const open = pulls.filter(pr => pr.state === "open");

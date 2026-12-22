@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { areas, repoUrl, type RoadmapItem, type WorldFeed } from "./worldFeed";
 
-export const bookmarkSnapshotKey = "cozy-cafe:bookmark-snapshots:v1";
+// v1 could cache a closed duplicate as Shipped; re-resolve those bookmarks once.
+export const bookmarkSnapshotKey = "cozy-cafe:bookmark-snapshots:v2";
 const MAX_SNAPSHOTS = 100;
 const MAX_LOOKUP_IDS = 25;
 const LOOKUP_TTL_MS = 60_000;

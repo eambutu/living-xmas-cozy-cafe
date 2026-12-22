@@ -42,6 +42,7 @@ const descriptions: Record<Stage, string> = {
   "Needs Fix": "Failed checks or merge conflicts",
   "Ready / In Review": "Checks passed · awaiting review or merge",
   Shipped: "Completed issues and merged pull requests",
+  Declined: "Closed in triage, including duplicates",
 };
 
 const emptyForm = { open: false, body: "", sending: false, error: "", postedUrl: "" };
@@ -179,6 +180,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
         {activityTime.format(activity.updatedAt)}
       </time></>}
       {issue && item.attentionQuestion && <b> · Needs input</b>}
+      {issue && item.status === "Declined" && <b> · Why it was closed</b>}
       {pulls.some(pr => pr.state === "open" && pr.regressionAlert) && <b> · Possible regression</b>}
       {pulls.map(pr => (
         <span key={pr.number}> · {issue && "PR #" + pr.number + " · "}{pullLabel(pr)}
@@ -225,6 +227,19 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
           </p>
         )}
       </div>
+      {issue && item.status === "Declined" && (
+        <div className="factory-details factory-decision">
+          {item.triageNote ? (
+            <blockquote>
+              “{item.triageNote.snippet}”
+              <footer>— @{item.triageNote.author}</footer>
+            </blockquote>
+          ) : <p>No closing note available here.</p>}
+          <a href={item.triageNote?.url ?? item.url} target="_blank" rel="noopener noreferrer">
+            View issue #{item.number} on GitHub ↗
+          </a>
+        </div>
+      )}
       {!!commentTargets.length && (
         <div className="factory-comments">
           {commentTargets.map((target, index) => (
@@ -483,7 +498,7 @@ function display(feed: Feed, tab: typeof selected, page: number) {
     c.font = "bold 30px sans-serif";
     stages.forEach((stage, index) => {
       const column = (width - 110) / stages.length;
-      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5"][index];
+      c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5", "#f1dfd4"][index];
       const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
       c.fillText(lanes[stage].length + " " + label, 58 + index * column, 190, column - 12);
     });
