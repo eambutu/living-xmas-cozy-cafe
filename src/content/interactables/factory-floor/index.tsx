@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
@@ -132,11 +132,22 @@ function Dock({ index, ticket, offset, reduced }: {
   );
 }
 
-function Counter({ index }: { index: number }) {
-  const { id, name } = stops[index];
-  const feed = useWorldFeed();
-  const line = useMemo(() => sortMail(feed), [feed]);
-  const build = useCallback((m: Model) => bench(m, id), [id]);
+// One conveyor clock for the seven Fiber stations and the DOM manifest.
+let queue: ReturnType<typeof transfers> = [];
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function setQueue(next: typeof queue) {
+  queue = next;
+  listeners.forEach(update => update());
+}
+function useQueue() {
+  return useSyncExternalStore(subscribe, () => queue);
+}
+
+function useReducedMotion() {
   const [media] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
   const [reduced, setReduced] = useState(media.matches);
   useEffect(() => {
@@ -145,25 +156,19 @@ function Counter({ index }: { index: number }) {
     return () => media.removeEventListener("change", change);
   }, [media]);
 
-  const [previous, setPrevious] = useState(line);
-  const [arrivals, setArrivals] = useState<ReturnType<typeof transfers>>([]);
+  return reduced;
+}
+
+function Counter({ index }: { index: number }) {
+  const { id, name } = stops[index];
+  const feed = useWorldFeed();
+  const line = useMemo(() => sortMail(feed), [feed]);
+  const build = useCallback((m: Model) => bench(m, id), [id]);
+  const reduced = useReducedMotion();
+  const arrivals = useQueue();
   const [page, setPage] = useState(0);
 
-  // Reconcile before painting so a moving box never flashes at its destination.
-  if (previous !== line || (reduced && arrivals.length)) {
-    setPrevious(line);
-    setArrivals(reduced ? [] : transfers(previous, line, arrivals));
-  }
-
   const { mail, outbound, arrival } = useMemo(() => dockStock(line, index, arrivals), [line, index, arrivals]);
-  const active = arrivals[0];
-  const activeKey = active && active.ticket.key + ":" + active.from + ":" + active.to;
-  useEffect(() => {
-    if (!activeKey) return;
-    const timer = window.setTimeout(() => setArrivals(queue => queue.slice(1)), 4700);
-    return () => window.clearTimeout(timer);
-  }, [activeKey]);
-
   const rotate = !reduced && !arrival && mail.length > 1;
   useEffect(() => {
     if (!rotate) return;
@@ -180,7 +185,7 @@ function Counter({ index }: { index: number }) {
       <Scenery build={build} shadows={false} />
       {(mail.length > 1 || outbound.length > 0) && <Scenery build={storage} shadows={false} />}
       <group position={[0, 3.56, -0.275]}>
-        <Plaque label={name} count={line[id].length} />
+        <Plaque label={name} count={mail.length + outbound.length} />
       </group>
       <Dock index={index} ticket={ticket} reduced={reduced}
         offset={arrival ? stationX(arrival.from) - stationX(index) : 0} />
@@ -189,6 +194,24 @@ function Counter({ index }: { index: number }) {
 }
 
 function Dispatch() {
+  const feed = useWorldFeed();
+  const line = useMemo(() => sortMail(feed), [feed]);
+  const previous = useRef(line);
+  const reduced = useReducedMotion();
+  const active = useQueue()[0];
+  const activeKey = active && active.ticket.key + ":" + active.from + ":" + active.to;
+
+  useLayoutEffect(() => {
+    setQueue(reduced ? [] : transfers(previous.current, line, queue));
+    previous.current = line;
+  }, [line, reduced]);
+  useLayoutEffect(() => () => setQueue([]), []);
+  useEffect(() => {
+    if (!activeKey) return;
+    const timer = window.setTimeout(() => setQueue(queue.slice(1)), 4700);
+    return () => window.clearTimeout(timer);
+  }, [activeKey]);
+
   return (
     <>
       <Scenery build={signpost} shadows={false} />
@@ -201,13 +224,18 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const line = useMemo(() => sortMail(feed), [feed]);
   const [selected, setSelected] = useState(() => stops.find(stop => stop.id === section) ?? stops[0]);
-  const mail = line[selected.id];
+  const arrivals = useQueue();
+  const stock = stops.map((_, index) => {
+    const { mail, outbound } = dockStock(line, index, arrivals);
+    return mail.concat(outbound);
+  });
+  const mail = stock[stops.indexOf(selected)];
   return (
     <MenuSheet title="Tavern Factory" eyebrow={feedSource(feed)} onClose={onClose}>
       <label className="menu-caption" htmlFor="mail-stop">Loading dock</label>
       <select id="mail-stop" className="mt-1 mb-2 min-h-11 w-full rounded border border-[#a17b53] bg-[#fff8e7] px-2 font-bold"
         value={selected.id} onChange={event => setSelected(stops.find(stop => stop.id === event.target.value)!)}>
-        {stops.map(stop => <option key={stop.id} value={stop.id}>{stop.name} · {line[stop.id].length}</option>)}
+        {stops.map((stop, index) => <option key={stop.id} value={stop.id}>{stop.name} · {stock[index].length}</option>)}
       </select>
       <p className="menu-note">{selected.note}</p>
       <MenuRule>{selected.prop} · {mail.length}</MenuRule>

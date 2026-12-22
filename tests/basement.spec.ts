@@ -831,7 +831,9 @@ test("factory parcels follow the same issue and PR through linked work and merge
   expect(transfers(start, drafts)).toMatchObject([{ from: 2, to: 3 }, { from: 4, to: 3 }]);
   const pending = transfers(start, drafts);
   expect(dockStock(drafts, 3, pending).mail.map(t => t.key)).toEqual(["idea-63", "idea-64"]);
-  expect(dockStock(drafts, 4, pending).outbound.map(t => t.key)).toEqual(["pr-65"]);
+  expect(dockStock(drafts, 4, pending).outbound).toMatchObject([
+    { key: "pr-65", detail: "Leaving for Building · Draft" },
+  ]);
   expect(dockStock(drafts, 3, pending.slice(1)).arrival?.ticket.key).toBe("pr-65");
   expect(dockStock(drafts, 4, pending.slice(1)).outbound).toEqual([]);
   expect(transfers(drafts, sortMail(feed), pending)).toEqual(pending);

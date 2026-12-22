@@ -63,13 +63,14 @@ export function sortMail(feed: Feed): Line {
 
 type Transfer = { ticket: Ticket; from: number; to: number };
 
-// The manifest follows the feed immediately. On the shared conveyor, only
-// the first transfer is travelling; the rest still wait at their origins.
+// Only the first transfer is travelling; the rest still wait at their origins.
 export function dockStock(line: Line, index: number, queue: Transfer[]) {
   const pending = queue.slice(1);
   const waiting = new Set(pending.map(move => move.ticket.key));
   const mail = line[stops[index].id].filter(ticket => !waiting.has(ticket.key));
-  const outbound = pending.filter(move => move.from === index).map(move => move.ticket);
+  const outbound = pending.filter(move => move.from === index).map(({ ticket, to }) => ({
+    ...ticket, detail: "Leaving for " + stops[to].name + " · " + ticket.detail,
+  }));
   const arrival = queue[0]?.to === index ? queue[0] : undefined;
   return { mail, outbound, arrival };
 }
