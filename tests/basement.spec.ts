@@ -760,6 +760,23 @@ test("Factory triage counts visitor decisions and orders declines by closure, no
   expect(triageSummary({ ...feed, sampleIssues: true })).toEqual({ Held: [], Pending: [], Accepted: [], Declined: [] });
 });
 
+test("Factory triage distinguishes product waits from activity updates and conditional releases", () => {
+  const notes = [
+    "On hold. Do not start until the hold is lifted.",
+    "Waiting for final approval.",
+    "Awaiting input validation tests before merging.",
+    "Holding a playtest tomorrow.",
+  ];
+  const issues = notes.map((snippet, number) => ({
+    ...sampleFeed.issues[0], number: number + 1, labels: ["roadmap"], state: "open" as const,
+    status: "In Progress" as const, dependsOn: [], triageNote: { author: "Factory", snippet, url: repoUrl },
+  }));
+  const feed = { ...sampleFeed, sampleIssues: false, issues, pulls: [] };
+  expect(triageSummary(feed).Held).toEqual(issues.slice(0, 2));
+  expect(triageSummary(feed).Accepted).toEqual(issues.slice(2));
+  expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 2));
+});
+
 test("Factory attention separates dependencies, input requests, triage, and work queued for a builder", () => {
   const task = { ...sampleFeed.issues[1], dependsOn: [], labels: ["roadmap", "status:ready"] };
   const feed: WorldFeed = {
