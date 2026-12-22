@@ -118,12 +118,21 @@ export function createPresenceHandler(deps: {
         case "join": {
           const now = Date.now();
           if (!ctx.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS, now)) return;
-          const previous = ctx.players.get(sender.id);
+          let previous = ctx.players.get(sender.id);
           const visitorId =
             previous?.visitorId ??
             (typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
               ? msg.visitorId
               : undefined);
+          if (ctx.isKicked) {
+            const kicked = await ctx.isKicked(visitorId, sender);
+            if (kicked) {
+              sender.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+              return;
+            }
+            if (sender.readyState !== WebSocket.OPEN) return;
+            previous = ctx.players.get(sender.id);
+          }
           const rawHeldItem = sanitizeOptionalString(msg.heldItem, 40);
           const rawPortionsLeft = rawHeldItem ? sanitizePortions(msg.portionsLeft) : undefined;
           const { heldItem, portionsLeft } = servings.resolveJoinHolding(
@@ -165,24 +174,8 @@ export function createPresenceHandler(deps: {
           // player_joined carries the full snapshot.
           ctx.clearPendingRelay(sender.id, false);
           ctx.players.set(sender.id, player);
+          ctx.announceProfile(sender);
           ctx.broadcast({ type: "player_joined", player });
-          if (ctx.isKicked) {
-            void ctx.isKicked(visitorId, sender).then((kicked) => {
-              if (sender.readyState !== WebSocket.OPEN) return;
-              if (kicked) {
-                if (ctx.kickConnection) {
-                  ctx.kickConnection(sender.id);
-                } else {
-                  ctx.players.delete(sender.id);
-                  sender.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
-                }
-                return;
-              }
-              if (ctx.players.has(sender.id)) ctx.announceProfile(sender);
-            });
-          } else {
-            ctx.announceProfile(sender);
-          }
           return;
         }
 

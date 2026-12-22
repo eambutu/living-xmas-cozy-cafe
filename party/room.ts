@@ -48,6 +48,7 @@ export class CozyRoomServer extends Server<Env> {
   private lastSeen = new Map<string, number>();
   private connectionTokens = new Map<string, string>();
   private connectionIps = new Map<string, string>();
+  private messageQueue = new Map<string, Promise<void>>();
   private nextSweepAt = 0;
   private roomState = new Map<string, Record<string, unknown>>();
   private alarmAt?: number;
@@ -96,7 +97,6 @@ export class CozyRoomServer extends Server<Env> {
           const clientIp = conn ? (this.connectionIps.get(conn.id) ?? null) : null;
           return world.isVisitorKicked(visitorId, clientIp);
         },
-        kickConnection: (id) => this.kickPlayer(id),
       };
     }
     return this._roomContext;
@@ -189,6 +189,7 @@ export class CozyRoomServer extends Server<Env> {
   private cleanupConnection(id: string, code: number) {
     this.lastSeen.delete(id);
     this.connectionIps.delete(id);
+    this.messageQueue.delete(id);
     const ctx = this.getRoomContext();
     for (const handler of this.dispatcher.handlers) handler.onClose?.(ctx, id, code);
     if (this.players.delete(id)) this.broadcastMessage({ type: "player_left", id });
@@ -280,7 +281,19 @@ export class CozyRoomServer extends Server<Env> {
     await this.finishDueActions();
   }
 
-  async onMessage(sender: RoomConnection, raw: WSMessage) {
+  onMessage(sender: RoomConnection, raw: WSMessage) {
+    const id = sender.id;
+    const prev = this.messageQueue.get(id) ?? Promise.resolve();
+    const next = prev.then(() => this.handleMessage(sender, raw));
+    const settled = next.catch(() => {}).finally(() => {
+      if (this.messageQueue.get(id) === settled) this.messageQueue.delete(id);
+    });
+    this.messageQueue.set(id, settled);
+    return next;
+  }
+
+  private async handleMessage(sender: RoomConnection, raw: WSMessage) {
+    if (sender.readyState !== WebSocket.OPEN) return;
     if (!withinFrameLimit(raw, MAX_ROOM_FRAME_BYTES)) {
       sender.send(JSON.stringify({ type: "error", code: "INVALID_JSON", message: "Malformed message" }));
       return;

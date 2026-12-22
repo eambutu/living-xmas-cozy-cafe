@@ -45,7 +45,6 @@ export interface RoomContext {
   killSwitch?: KillSwitchEnv;
   notifyWorldClosed: (token: string, switching: boolean) => void;
   isKicked?: (visitorId?: string, conn?: RoomConnection) => Promise<boolean>;
-  kickConnection?: (id: string) => void;
 }
 
 export interface FeatureHandler<
