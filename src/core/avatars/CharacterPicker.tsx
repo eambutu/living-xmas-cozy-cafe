@@ -6,6 +6,7 @@ import type { PlayerState } from "@/sdk/types";
 import { MenuSwitch } from "../MenuSwitch";
 import { useNotifications } from "../features/notifications/NotificationsProvider";
 import { usePresence } from "../features/presence/PresenceProvider";
+import { useRoomTransport } from "../transport/RoomTransportContext";
 import { hudPill, hudPillAction } from "../hudStyles";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
 import { CharacterModel } from "./CharacterModels";
@@ -55,7 +56,8 @@ const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avat
 });
 
 export function CharacterPicker({ compact }: { compact: boolean }) {
-  const { selfPlayer, updateProfile } = usePresence();
+  const { selfPlayer, updateProfile, hideWisps, setHideWisps } = usePresence();
+  const { send } = useRoomTransport();
   const { soundMuted, setSoundMuted } = useNotifications();
   const selected = resolveAvatar(selfPlayer.avatarId);
   const outfit = resolveOutfit(selected, selfPlayer.outfit);
@@ -184,6 +186,22 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
             title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
             toggle={() => setSoundMuted(!soundMuted)}
           />
+          <MenuSwitch
+            label="Stinky wisps"
+            note="Show little curls around guests on this screen"
+            checked={!hideWisps}
+            toggle={() => setHideWisps(!hideWisps)}
+          />
+          <div className="menu-bar">
+            <span className="menu-note">A little soap clears your wisps for everyone.</span>
+            <MenuAction
+              className="shrink-0"
+              disabled={selfPlayer.wispsAt === undefined}
+              onClick={() => send({ type: "freshen_up" })}
+            >
+              Freshen up
+            </MenuAction>
+          </div>
         </MenuSheet>
       )}
     </div>

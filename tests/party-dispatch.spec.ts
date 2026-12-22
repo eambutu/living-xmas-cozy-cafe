@@ -21,6 +21,7 @@ import { createDmHandler } from "../party/handlers/world/dm";
 import { createFollowHandler } from "../party/handlers/world/follow";
 import { createShoulderTapHandler } from "../party/handlers/world/shoulder-tap";
 import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
+import { wispAgeMs, wispStartAt } from "../party/protocol/presence";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "../party/protocol/emotes";
 import type { WorldEvent, WorldGuest } from "../party/protocol/world";
 import {
@@ -357,6 +358,48 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("wisps wait five online minutes, then triple only the time spent downstairs", () => {
+  const minute = 60_000;
+  const start = wispStartAt(0, "tavern", 0);
+  expect(start).toBe(5 * minute);
+  const carried = wispAgeMs(start, "tavern", 4 * minute);
+  // Two minutes offline between sockets don't count.
+  const downstairs = wispStartAt(carried, "basement", 6 * minute);
+  expect(downstairs).toBe(7 * minute);
+  const afterTwo = wispAgeMs(downstairs, "basement", 9 * minute);
+  expect(afterTwo).toBe(11 * minute);
+  const upstairs = wispStartAt(afterTwo, "tavern", 9 * minute);
+  expect(wispAgeMs(upstairs, "tavern", 10 * minute)).toBe(12 * minute);
+  expect(wispAgeMs(upstairs, "tavern", 100 * minute)).toBe(20 * minute);
+  for (const malformed of [-1, NaN, Infinity, "500000"]) {
+    expect(wispStartAt(malformed, "basement", 0)).toBe(5 * minute);
+  }
+});
+
+test("the room broadcasts a bounded wisp clock and freshens only the sender", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("basement");
+  const dispatcher = createRoomDispatcher();
+  const { conn } = createFakeRoomConnection("alice");
+  const bob = createFakeRoomConnection("bob").conn;
+  await dispatcher.dispatch(ctx, conn, { type: "freshen_up" });
+  expect(broadcasts).toHaveLength(0);
+  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob", wispAgeMs: 600_000 });
+  const before = ctx.players.get(bob.id)!.wispsAt;
+  await dispatcher.dispatch(ctx, conn, { type: "join", name: "Alice", wispAgeMs: 1e20 });
+  const { joinedAt } = ctx.players.get(conn.id)!;
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "player_joined", player: { wispsAt: joinedAt - 300_000 },
+  });
+  await dispatcher.dispatch(ctx, conn, { type: "freshen_up", id: bob.id });
+  const reset = ctx.players.get(conn.id)!.wispsAt!;
+  expect(reset).toBeGreaterThanOrEqual(joinedAt + 300_000);
+  expect(ctx.players.get(bob.id)!.wispsAt).toBe(before);
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "player_updated", player: { id: conn.id, wispsAt: reset, joinedAt },
+  });
+  expect(broadcasts.at(-1)?.exclude).toBeUndefined();
+});
+
 test("validateStickerBody accepts valid stickers and rejects mixed or unknown payloads", () => {
   expect(validateStickerBody({ stickerId: "cocoa" })).toEqual({ stickerId: "cocoa" });
   expect(validateStickerBody({ stickerId: "wave" })).toEqual({ stickerId: "wave" });
@@ -443,6 +486,7 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
   const expectedTypes: ClientMessage["type"][] = [
     "ping",
     "join",
+    "freshen_up",
     "away",
     "look",
     "update_profile",
