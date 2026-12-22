@@ -13,7 +13,9 @@ function holdReason(issue: RoadmapItem) {
   const hold = /^(?:(?:we(?:'re|’re| are)|this is|it is) )?(?:(?:still|currently) )?(?:on hold|holding|held|waiting (?:on|for)|awaiting|pending (?:a |an )?(?:decision|approval|owner))\b/i;
   const [note] = (issue.triageNote?.snippet ?? "").split(/[.,;!?]|\b(?:but|and|while)\b/i, 1);
   const released = /\b(?:no longer|not (?:needed|required|necessary)|(?:hold|block) (?:is |has been )?(?:lifted|cleared|released))\b/i;
-  if (issue.status === "intake" && hold.test(note) && !released.test(note)) {
+  // Outside intake, waiting for a build or tests isn't a product hold.
+  const productHold = /\b(?:on hold|held|holding|approval|decision|owner)\b/i;
+  if ((issue.status === "intake" || productHold.test(note)) && hold.test(note) && !released.test(note)) {
     return "Triage on hold";
   }
 }
