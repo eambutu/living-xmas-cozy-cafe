@@ -79,8 +79,14 @@ for (const workflow of ["merge-train"]) {
     };
     const ci = { name: "build-and-smoke", status: "completed", conclusion: "success" };
     const roadmap = { ...ci, name: "roadmap-issue" };
-    async function merges(statuses, runs = [ci, roadmap], changes = {}, files = [{ filename: "src/content/rooms/cafe/index.tsx" }]) {
-      const merged = [];
+    async function merges(
+      statuses,
+      runs = [ci, roadmap],
+      changes = {},
+      files = [{ filename: "src/content/rooms/cafe/index.tsx" }],
+      issueComments = [],
+    ) {
+      const outputs = {};
       const github = {
         graphql: async (query) => {
           assert.doesNotMatch(query, /mutation/);
@@ -90,11 +96,13 @@ for (const workflow of ["merge-train"]) {
           } };
         },
         paginate: async (method, params) => {
+          if (method === "comments") return issueComments;
           assert.equal(params.ref, "head");
           return method === "checks" ? runs : statuses;
         },
         rest: {
-          pulls: { get: async () => ({ data }), merge: ({ sha }) => merged.push(sha) },
+          git: { getRef: async () => ({ data: { object: { sha: "base" } } }) },
+          pulls: { get: async () => ({ data }), merge: () => {} },
           checks: { listForRef: "checks" },
           repos: {
             listCommitStatusesForRef: "statuses",
@@ -103,11 +111,22 @@ for (const workflow of ["merge-train"]) {
               return { data: { files } };
             },
           },
-          issues: { createLabel() {}, addLabels() {} }, actions: { createWorkflowDispatch() {} },
+          issues: {
+            listComments: "comments",
+            createComment() {},
+            createLabel() {},
+            addLabels() {},
+          },
+          actions: { createWorkflowDispatch() {} },
         },
       };
-      await run(github, context, { info() {}, setOutput() {} }, createRequire(new URL("../package.json", import.meta.url)));
-      return merged;
+      await run(
+        github,
+        context,
+        { info() {}, setOutput(k, v) { outputs[k] = v; } },
+        createRequire(new URL("../package.json", import.meta.url)),
+      );
+      return JSON.parse(outputs.batch_json || "[]").map((p) => p.headRefOid);
     }
     assert.deepEqual(await merges([skipped]), []);
     assert.deepEqual(await merges([main]), []);
@@ -185,6 +204,18 @@ for (const workflow of ["merge-train"]) {
         updatedAt: "2026-12-21T10:00:00Z",
       };
       assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [alertComment] } }), ["head"]);
+
+      // Bot-authored ejection marker skips the failing head SHA; untrusted user comments cannot spoof it.
+      const botEjection = {
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: "<!-- merge-train-batch-failed:head -->\nEjected.",
+      };
+      const spoofedEjection = {
+        user: { login: "random-user", type: "User" },
+        body: "<!-- merge-train-batch-failed:head -->\nSpoofed.",
+      };
+      assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [botEjection]), []);
+      assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [spoofedEjection]), ["head"]);
 
       // Keep regressionBlocker helper unit coverage intact for future re-enablement.
       assert.match(regressionBlocker([alertComment], "head") || "", /unresolved regression alert/);

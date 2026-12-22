@@ -7,6 +7,10 @@ on:
         description: "Optional PR number to prioritize at the front of the merge train"
         required: false
         type: string
+      batch_prs:
+        description: "Optional comma-separated PR numbers for binary-split bisection"
+        required: false
+        type: string
   pull_request:
     types: [labeled]
   pull_request_review:
@@ -26,8 +30,25 @@ permissions:
   pull-requests: write
   issues: write
 
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'ready-to-merge') ||
+      (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, '/merge')) ||
+      (github.event_name == 'status' && startsWith(github.event.context, 'Devin Review') && github.event.state == 'success') ||
+      (github.event_name == 'check_run' && startsWith(github.event.check_run.name, 'Devin Review') && github.event.check_run.conclusion == 'success') ||
+      (github.event_name == 'status' && (github.event.context == 'Vercel' || startsWith(github.event.context, 'Vercel ')) && github.event.state == 'failure') ||
+      (github.event_name == 'check_run' && (github.event.check_run.name == 'Vercel' || startsWith(github.event.check_run.name, 'Vercel ')) && github.event.check_run.conclusion == 'failure') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'))
+      && 'merge-train' || format('merge-train-skip-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
 jobs:
-  merge-train:
+  select-batch:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && github.event.label.name == 'ready-to-merge') ||
@@ -38,18 +59,25 @@ jobs:
       (github.event_name == 'status' && (github.event.context == 'Vercel' || startsWith(github.event.context, 'Vercel ')) && github.event.state == 'failure') ||
       (github.event_name == 'check_run' && (github.event.check_run.name == 'Vercel' || startsWith(github.event.check_run.name, 'Vercel ')) && github.event.check_run.conclusion == 'failure') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success')
-    concurrency:
-      group: merge-train
-      cancel-in-progress: false
     runs-on: ubuntu-latest
+    outputs:
+      batch_json: ${{ steps.select.outputs.batch_json }}
+      batch_size: ${{ steps.select.outputs.batch_size }}
+      base_sha: ${{ steps.select.outputs.base_sha }}
+      skip_full_suite: ${{ steps.select.outputs.skip_full_suite }}
+      remaining_candidates: ${{ steps.select.outputs.remaining_candidates }}
+      ci_image: ${{ steps.ci-image.outputs.ci_image }}
     steps:
-      - name: Load gate from trusted main, never the PR head
+      - name: Load gate and batch helpers from trusted main, never the PR head
         uses: actions/checkout@v7
         with:
           ref: refs/heads/main
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: /scripts/review-gate.cjs
+          sparse-checkout: |
+            /scripts/review-gate.cjs
+            /scripts/merge-train-batch.cjs
+
       - name: Mint optional GitHub App token
         id: app-token
         env:
@@ -61,11 +89,10 @@ jobs:
         with:
           app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
-      - name: Drain eligible PRs one at a time
-        id: drain
+
+      - name: Select next eligible PR batch for pre-merge verification
+        id: select
         uses: actions/github-script@v7
-        env:
-          HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
@@ -73,13 +100,28 @@ jobs:
               isVercelAuthOnlyUnstable,
               mergeBlocker,
             } = require("./scripts/review-gate.cjs");
+            const {
+              failureMarkerForSha,
+              parseBatchPrInput,
+              selectBatch,
+            } = require("./scripts/merge-train-batch.cjs");
             const { owner, repo } = context.repo;
             const CONTENT_RE =
               /^src\/content\/(rooms|interactables)\/[a-z0-9-]{2,48}\//;
+            const DOCS_ONLY_RE = /(^docs\/|^[^/]+\.md$)/;
+            const CI_IMAGE_PATHS = new Set([
+              "Dockerfile.ci",
+              "package.json",
+              "pnpm-lock.yaml",
+              ".github/workflows/build-ci-image.yml",
+            ]);
             const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
             const priorityPrRaw = context.payload.inputs?.pr_number?.trim();
             const priorityPr = priorityPrRaw ? Number(priorityPrRaw) : null;
+            const requestedBatchPrs = parseBatchPrInput(
+              context.payload.inputs?.batch_prs || "",
+            );
 
             const listQuery = `
               query($owner: String!, $repo: String!, $cursor: String) {
@@ -131,15 +173,6 @@ jobs:
                       nodes { author { login } state commit { oid } }
                     }
                     changedFiles
-                    comments(last: 100) {
-                      nodes {
-                        author { login __typename }
-                        authorAssociation
-                        body
-                        createdAt
-                        updatedAt
-                      }
-                    }
                     labels(first: 100) {
                       nodes { name }
                     }
@@ -164,7 +197,9 @@ jobs:
 
             const candidates = openPrs.filter((pr) => {
               if (pr.isDraft) return false;
-              const labels = new Set((pr.labels?.nodes || []).map((l) => l.name));
+              const labels = new Set(
+                (pr.labels?.nodes || []).map((l) => (l.name || "").toLowerCase()),
+              );
               for (const hold of HOLD_LABELS) {
                 if (labels.has(hold)) return false;
               }
@@ -178,20 +213,15 @@ jobs:
             }
 
             if (candidates.length === 0) {
-              core.info("Merge train queue is empty — nothing to merge.");
+              core.info("Merge train queue is empty — nothing to verify or merge.");
+              core.setOutput("batch_size", "0");
+              core.setOutput("batch_json", "[]");
               return;
             }
 
             core.info(
               `Merge train candidates (${candidates.length}): ${candidates.map((p) => `#${p.number}`).join(", ")}`,
             );
-
-            const CI_IMAGE_PATHS = new Set([
-              "Dockerfile.ci",
-              "package.json",
-              "pnpm-lock.yaml",
-              ".github/workflows/build-ci-image.yml",
-            ]);
 
             async function inspectPrFiles(baseRefOid, headRefOid, expectedChangedFiles) {
               const { data: comparison } =
@@ -215,7 +245,15 @@ jobs:
                     CONTENT_RE.test(f.filename) &&
                     (!f.previous_filename || CONTENT_RE.test(f.previous_filename)),
                 );
-              return { contentOnly, touchesCiImage };
+              const docsOnly =
+                files.length > 0 &&
+                files.length === expectedChangedFiles &&
+                files.every(
+                  (f) =>
+                    DOCS_ONLY_RE.test(f.filename) &&
+                    (!f.previous_filename || DOCS_ONLY_RE.test(f.previous_filename)),
+                );
+              return { contentOnly, docsOnly, touchesCiImage };
             }
 
             async function fetchFreshPr(number) {
@@ -242,8 +280,7 @@ jobs:
               return res.repository.pullRequest;
             }
 
-            let mergedCount = 0;
-            let ciImageChanged = false;
+            const eligible = [];
 
             for (const candidate of candidates) {
               const pr = await fetchFreshPr(candidate.number);
@@ -252,25 +289,30 @@ jobs:
                 continue;
               }
 
-              const labels = new Set((pr.labels?.nodes || []).map((l) => l.name));
+              const labels = new Set(
+                (pr.labels?.nodes || []).map((l) => (l.name || "").toLowerCase()),
+              );
               const held = [...HOLD_LABELS].find((hold) => labels.has(hold));
               if (held) {
                 core.info(`PR #${pr.number} has hold label '${held}' — skipping.`);
                 continue;
               }
+              const hasReadyLabel = labels.has("ready-to-merge");
               const isInRepo =
                 (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
-              const { contentOnly, touchesCiImage } = await inspectPrFiles(
+              const { contentOnly, docsOnly, touchesCiImage } = await inspectPrFiles(
                 pr.baseRefOid,
                 pr.headRefOid,
                 pr.changedFiles,
               );
 
-              // Content-only fork PRs auto-merge once CI Guardrails, Roadmap Issue Guardrail, and Devin Review pass.
-              // External fork PRs touching locked paths require current-head repo-owner approval.
+              // Per-PR security boundary: external fork PRs touching locked paths
+              // must have current-head maintainer approval before entering any batch.
               const ownerApproved = pr.latestOpinionatedReviews?.nodes?.some(
-                (review) => review.author?.login?.toLowerCase() === owner.toLowerCase() &&
-                  review.state === "APPROVED" && review.commit?.oid === pr.headRefOid,
+                (review) =>
+                  review.author?.login?.toLowerCase() === owner.toLowerCase() &&
+                  review.state === "APPROVED" &&
+                  review.commit?.oid === pr.headRefOid,
               );
               if (!isInRepo && !contentOnly && (pr.reviewDecision !== "APPROVED" || !ownerApproved)) {
                 core.info(
@@ -283,12 +325,7 @@ jobs:
                 const marker = `<!-- merge-train-conflict:${pr.headRefOid} -->`;
                 const comments = await github.paginate(
                   github.rest.issues.listComments,
-                  {
-                    owner,
-                    repo,
-                    issue_number: pr.number,
-                    per_page: 100,
-                  },
+                  { owner, repo, issue_number: pr.number, per_page: 100 },
                 );
                 const alreadyNotified = comments.some(
                   (c) =>
@@ -300,16 +337,10 @@ jobs:
                     owner,
                     repo,
                     issue_number: pr.number,
-                    body: `${marker}\nMerge train skipped this PR because GitHub reports it is \`CONFLICTING\` with \`main\`. Please resolve conflicts against \`main\` and push once to re-enter the queue.`,
+                    body: `${marker}\nMerge train skipped this PR because GitHub reports it is \`CONFLICTING\` with \`main\`. Please resolve conflicts against \`main\` so it can auto-merge once checks pass.`,
                   });
-                  core.info(
-                    `Commented on CONFLICTING PR #${pr.number} at ${pr.headRefOid}.`,
-                  );
-                } else {
-                  core.info(
-                    `PR #${pr.number} is CONFLICTING at ${pr.headRefOid} (already notified) — skipping.`,
-                  );
                 }
+                core.info(`PR #${pr.number} is CONFLICTING at ${pr.headRefOid} — skipping.`);
                 continue;
               }
 
@@ -318,7 +349,13 @@ jobs:
                 continue;
               }
 
-              const blocker = await mergeBlocker(github, context.repo, pr.number, pr.headRefOid, contentOnly);
+              const blocker = await mergeBlocker(
+                github,
+                context.repo,
+                pr.number,
+                pr.headRefOid,
+                contentOnly,
+              );
               if (blocker) {
                 core.info(`PR #${pr.number} at ${pr.headRefOid}: ${blocker} — skipping.`);
                 continue;
@@ -337,40 +374,524 @@ jobs:
                 continue;
               }
 
+              // Skip a head SHA that was already ejected by the batched merge train
+              // until the contributor pushes a new commit.
+              const failMarker = failureMarkerForSha(pr.headRefOid);
+              const comments = await github.paginate(
+                github.rest.issues.listComments,
+                { owner, repo, issue_number: pr.number, per_page: 100 },
+              );
+              const failedAtHead = comments.some(
+                (c) =>
+                  (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
+                  (c.body || "").includes(failMarker),
+              );
+              if (failedAtHead) {
+                core.info(
+                  `PR #${pr.number} was already ejected at ${pr.headRefOid} — skipping until a new commit is pushed.`,
+                );
+                continue;
+              }
+
+              eligible.push({
+                number: pr.number,
+                headRefOid: pr.headRefOid,
+                hasReadyLabel,
+                docsOnly,
+                touchesCiImage,
+              });
+            }
+
+            if (eligible.length === 0) {
+              core.info("No eligible PRs ready for batched pre-merge verification.");
+              core.setOutput("batch_size", "0");
+              core.setOutput("batch_json", "[]");
+              return;
+            }
+
+            let selection = selectBatch(eligible, { batchPrs: requestedBatchPrs });
+            if (requestedBatchPrs.length > 0 && selection.batch.length === 0) {
+              core.info(
+                `Requested bisection PRs (${requestedBatchPrs.join(",")}) are no longer eligible — falling back to normal batch selection.`,
+              );
+              selection = selectBatch(eligible);
+            }
+
+            const mainRef = await github.rest.git.getRef({
+              owner,
+              repo,
+              ref: "heads/main",
+            });
+            const baseSha = mainRef.data.object.sha;
+
+            core.setOutput("batch_json", JSON.stringify(selection.batch));
+            core.setOutput("batch_size", String(selection.batch.length));
+            core.setOutput("base_sha", baseSha);
+            core.setOutput("skip_full_suite", String(selection.skipFullSuite));
+            core.setOutput("remaining_candidates", String(selection.remainingCount));
+            core.info(
+              `Selected batch (${selection.batch.length}): ${selection.batch.map((p) => `#${p.number}@${p.headRefOid.slice(0, 7)}`).join(", ")} against main@${baseSha.slice(0, 7)} (skip_full_suite=${selection.skipFullSuite}, remaining=${selection.remainingCount}).`,
+            );
+
+      - name: Detect pre-baked GHCR CI image
+        id: ci-image
+        if: steps.select.outputs.batch_size != '0' && steps.select.outputs.batch_size != '' && steps.select.outputs.skip_full_suite != 'true'
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE="ghcr.io/${OWNER}/living-xmas-cozy-cafe-ci:latest"
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "ci_image=$IMAGE" >> "$GITHUB_OUTPUT"
+            echo "Using pre-baked GHCR CI image: $IMAGE"
+          else
+            echo "ci_image=" >> "$GITHUB_OUTPUT"
+            echo "Pre-baked GHCR CI image not yet published — using native ubuntu-latest runner."
+          fi
+
+  build-batch:
+    needs: [select-batch]
+    permissions:
+      contents: read
+    if: >-
+      always() && !cancelled() &&
+      needs.select-batch.result == 'success' &&
+      needs.select-batch.outputs.batch_size != '0' &&
+      needs.select-batch.outputs.batch_size != '' &&
+      needs.select-batch.outputs.skip_full_suite != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      conflict_message: ${{ steps.construct.outputs.conflict_message }}
+    steps:
+      - name: Checkout base main commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select-batch.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Construct exact bundle merge result (main + batch PRs)
+        id: construct
+        env:
+          BATCH_JSON: ${{ needs.select-batch.outputs.batch_json }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const batch = JSON.parse(process.env.BATCH_JSON || "[]");
+            for (const pr of batch) {
+              const refName = `pr-${pr.number}`;
+              execFileSync("git", ["fetch", "origin", `pull/${pr.number}/head:${refName}`], { stdio: "inherit" });
+              const actualSha = execFileSync("git", ["rev-parse", refName], { encoding: "utf8" }).trim();
+              if (actualSha !== pr.headRefOid) {
+                const msg = `PR #${pr.number} head moved (${actualSha.slice(0, 7)} != ${pr.headRefOid.slice(0, 7)})`;
+                fs.appendFileSync(process.env.GITHUB_OUTPUT, `conflict_message=${msg}\n`);
+                console.error(`::error::${msg}`);
+                process.exit(1);
+              }
               try {
-                await github.rest.pulls.merge({
-                  owner,
-                  repo,
-                  pull_number: pr.number,
-                  sha: pr.headRefOid,
-                  merge_method: "squash",
-                });
-                mergedCount += 1;
-                if (touchesCiImage) ciImageChanged = true;
-                core.info(`Squash-merged PR #${pr.number} at ${pr.headRefOid}.`);
-                for (const transientLabel of ["ready-to-merge", "needs-regression-check"]) {
-                  if (!labels.has(transientLabel)) continue;
+                execFileSync("git", ["merge", "--no-ff", "--no-edit", refName], { stdio: "inherit" });
+              } catch {
+                const msg = `Merge conflict while combining PR #${pr.number} into the bundle`;
+                fs.appendFileSync(process.env.GITHUB_OUTPUT, `conflict_message=${msg}\n`);
+                console.error(`::error::${msg}`);
+                process.exit(1);
+              }
+            }
+          '
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify exact bundle merge result (typecheck, lint, unit & content tests)
+        run: pnpm verify
+
+      - name: Cache Next.js build
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: nextjs-train-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
+          restore-keys: |
+            nextjs-train-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
+
+      - name: Production Build (exact bundle merge result)
+        env:
+          CI_SKIP_NEXT_CHECKS: "1"
+        run: pnpm build:ci
+
+      - name: Upload Next.js build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-build-train
+          include-hidden-files: true
+          path: |
+            .next/
+            !.next/cache/
+            !.next/trace
+            src/generated-content.ts
+            src/generated-content-loaders.ts
+            src/generated-slugs.ts
+            src/sdk/generated-exports.ts
+            party/handlers/generated-namespaces.ts
+          retention-days: 1
+
+  verify-batch:
+    needs: [select-batch, build-batch]
+    permissions:
+      contents: read
+    if: always() && !cancelled() && needs.build-batch.result == 'success'
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.select-batch.outputs.ci_image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Checkout base main commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select-batch.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Construct exact bundle merge result (main + batch PRs)
+        env:
+          BATCH_JSON: ${{ needs.select-batch.outputs.batch_json }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const batch = JSON.parse(process.env.BATCH_JSON || "[]");
+            for (const pr of batch) {
+              const refName = `pr-${pr.number}`;
+              execFileSync("git", ["fetch", "origin", `pull/${pr.number}/head:${refName}`], { stdio: "inherit" });
+              const actualSha = execFileSync("git", ["rev-parse", refName], { encoding: "utf8" }).trim();
+              if (actualSha !== pr.headRefOid) {
+                console.error(`::error::PR #${pr.number} head moved (${actualSha} != ${pr.headRefOid}) — aborting unverified merge.`);
+                process.exit(1);
+              }
+              execFileSync("git", ["merge", "--no-ff", "--no-edit", refName], { stdio: "inherit" });
+            }
+          '
+
+      - uses: pnpm/action-setup@v6
+        if: needs.select-batch.outputs.ci_image == ''
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        if: needs.select-batch.outputs.ci_image == ''
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Cache pnpm store (container)
+        if: needs.select-batch.outputs.ci_image != ''
+        uses: actions/cache@v6
+        with:
+          path: /pnpm-store
+          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-container-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build-train
+
+      - name: Read Playwright version
+        if: needs.select-batch.outputs.ci_image == ''
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium Headless Shell
+        if: needs.select-batch.outputs.ci_image == ''
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright Chromium Headless Shell
+        if: needs.select-batch.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: Full 8-shard pre-merge verification (shard ${{ matrix.shard }}/8)
+        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/8
+
+      - name: Summarize Playwright results (train shard ${{ matrix.shard }}/8)
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Merge Train Full Suite (shard ${{ matrix.shard }}/8)" playwright-report/results.json
+
+      - name: Upload Playwright results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: merge-train-results-shard-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  merge-or-bisect:
+    needs: [select-batch, build-batch, verify-batch]
+    if: >-
+      always() && !cancelled() &&
+      needs.select-batch.result == 'success' &&
+      needs.select-batch.outputs.batch_size != '0' &&
+      needs.select-batch.outputs.batch_size != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Load gate and batch helpers from trusted main, never the PR head
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/review-gate.cjs
+            /scripts/merge-train-batch.cjs
+
+      - name: Download Playwright shard results on single-PR failure
+        if: >-
+          needs.select-batch.outputs.batch_size == '1' &&
+          needs.select-batch.outputs.skip_full_suite != 'true' &&
+          (needs.build-batch.result != 'success' || needs.verify-batch.result != 'success')
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: merge-train-results-shard-*
+          path: shard-results
+
+      - name: Mint optional GitHub App token
+        id: app-token
+        env:
+          APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+        if: env.APP_ID != '' && env.APP_PRIVATE_KEY != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+
+      - name: Merge verified batch, bisect failing bundle, or eject offending PR
+        uses: actions/github-script@v7
+        env:
+          HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
+          BATCH_JSON: ${{ needs.select-batch.outputs.batch_json }}
+          BASE_SHA: ${{ needs.select-batch.outputs.base_sha }}
+          SKIP_FULL_SUITE: ${{ needs.select-batch.outputs.skip_full_suite }}
+          REMAINING_CANDIDATES: ${{ needs.select-batch.outputs.remaining_candidates }}
+          BUILD_RESULT: ${{ needs.build-batch.result }}
+          VERIFY_RESULT: ${{ needs.verify-batch.result }}
+          CONFLICT_MESSAGE: ${{ needs.build-batch.outputs.conflict_message }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const {
+              failureMarkerForSha,
+              splitBatchForBisection,
+              extractPlaywrightFailures,
+              formatEjectionComment,
+            } = require("./scripts/merge-train-batch.cjs");
+
+            const { owner, repo } = context.repo;
+            const batch = JSON.parse(process.env.BATCH_JSON || "[]");
+            const baseSha = process.env.BASE_SHA;
+            const skipFull = process.env.SKIP_FULL_SUITE === "true";
+            const verified =
+              skipFull ||
+              (process.env.BUILD_RESULT === "success" &&
+                process.env.VERIFY_RESULT === "success");
+            const remaining = Number(process.env.REMAINING_CANDIDATES || "0");
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+
+            let shouldRequeue = remaining > 0;
+            let bisectionInputs = null;
+            let mergedCount = 0;
+            let anyTouchesCiImage = false;
+
+            if (verified) {
+              const HOLD_LABELS = new Set(["hold", "do-not-merge", "wip"]);
+              const mainRef = await github.rest.git.getRef({
+                owner,
+                repo,
+                ref: "heads/main",
+              });
+
+              if (mainRef.data.object.sha !== baseSha) {
+                core.info(
+                  `main moved from ${baseSha} to ${mainRef.data.object.sha} while verifying batch — re-queuing merge train against latest main.`,
+                );
+                shouldRequeue = true;
+              } else {
+                for (const item of batch) {
+                  const { data: freshPr } = await github.rest.pulls.get({
+                    owner,
+                    repo,
+                    pull_number: item.number,
+                  });
+                  const freshLabels = new Set(
+                    (freshPr.labels || []).map((l) => (l.name || "").toLowerCase()),
+                  );
+                  const heldNow = [...HOLD_LABELS].some((h) => freshLabels.has(h));
+
+                  if (freshPr.state !== "open" || freshPr.draft) {
+                    core.info(`PR #${item.number} is no longer open/ready — skipping merge.`);
+                    continue;
+                  }
+                  if (freshPr.head?.sha !== item.headRefOid) {
+                    core.info(`PR #${item.number} head changed during verification — skipping merge.`);
+                    continue;
+                  }
+                  if (heldNow) {
+                    core.info(`PR #${item.number} gained a hold label during verification — skipping merge.`);
+                    continue;
+                  }
+
                   try {
-                    await github.rest.issues.removeLabel({
+                    await github.rest.pulls.merge({
                       owner,
                       repo,
-                      issue_number: pr.number,
-                      name: transientLabel,
+                      pull_number: item.number,
+                      sha: item.headRefOid,
+                      merge_method: "squash",
                     });
-                  } catch {
-                    // Label already removed
+                    mergedCount += 1;
+                    if (item.touchesCiImage) anyTouchesCiImage = true;
+                    core.info(
+                      skipFull
+                        ? `Squash-merged docs-only PR #${item.number} at ${item.headRefOid}.`
+                        : `Squash-merged PR #${item.number} at ${item.headRefOid} from verified ${batch.length}-PR bundle.`,
+                    );
+
+                    for (const transientLabel of ["ready-to-merge", "needs-regression-check"]) {
+                      if (
+                        transientLabel === "ready-to-merge"
+                          ? !(item.hasReadyLabel || freshLabels.has("ready-to-merge"))
+                          : !freshLabels.has(transientLabel)
+                      ) {
+                        continue;
+                      }
+                      try {
+                        await github.rest.issues.removeLabel({
+                          owner,
+                          repo,
+                          issue_number: item.number,
+                          name: transientLabel,
+                        });
+                      } catch {
+                        // Label already removed
+                      }
+                    }
+                  } catch (err) {
+                    core.warning(
+                      `Could not merge PR #${item.number} (${err.status || "error"}): ${err.message}`,
+                    );
+                    if (mergedCount > 0) {
+                      shouldRequeue = true;
+                    } else {
+                      shouldRequeue = false;
+                    }
+                    break;
                   }
                 }
-              } catch (err) {
+              }
+            } else if (batch.length > 1) {
+              const split = splitBatchForBisection(batch);
+              const leftList = split.left.map((p) => p.number).join(",");
+              const rightList = split.right.map((p) => p.number).join(",");
+              core.warning(
+                `Bundle [${batch.map((p) => `#${p.number}`).join(", ")}] failed (build=${process.env.BUILD_RESULT}, verify=${process.env.VERIFY_RESULT}) — binary-splitting: testing [${leftList}] first, deferring [${rightList}].`,
+              );
+              bisectionInputs = { batch_prs: leftList };
+              shouldRequeue = true;
+            } else if (batch.length === 1) {
+              const offender = batch[0];
+              const { data: freshOffender } = await github.rest.pulls.get({
+                owner,
+                repo,
+                pull_number: offender.number,
+              });
+              if (
+                freshOffender.state !== "open" ||
+                freshOffender.head?.sha !== offender.headRefOid
+              ) {
+                core.info(
+                  `PR #${offender.number} is closed or moved past ${offender.headRefOid.slice(0, 7)} — skipping stale ejection comment and re-queuing.`,
+                );
+                shouldRequeue = true;
+              } else {
+                const reports = [];
+                const resultsRoot = path.resolve("shard-results");
+                if (fs.existsSync(resultsRoot)) {
+                  for (const entry of fs.readdirSync(resultsRoot, { withFileTypes: true })) {
+                    if (!entry.isDirectory()) continue;
+                    const jsonPath = path.join(resultsRoot, entry.name, "results.json");
+                    if (!fs.existsSync(jsonPath)) continue;
+                    try {
+                      reports.push(JSON.parse(fs.readFileSync(jsonPath, "utf8")));
+                    } catch {
+                      // Ignore malformed/partial report
+                    }
+                  }
+                }
+
+                const failures = extractPlaywrightFailures(reports);
+                const marker = failureMarkerForSha(offender.headRefOid);
+                const comments = await github.paginate(
+                  github.rest.issues.listComments,
+                  { owner, repo, issue_number: offender.number, per_page: 100 },
+                );
+                const alreadyNotified = comments.some(
+                  (c) =>
+                    (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
+                    (c.body || "").includes(marker),
+                );
+                if (!alreadyNotified) {
+                  const body = formatEjectionComment({
+                    prNumber: offender.number,
+                    headSha: offender.headRefOid,
+                    buildResult: process.env.BUILD_RESULT,
+                    verifyResult: process.env.VERIFY_RESULT,
+                    runUrl,
+                    failures,
+                    conflictMessage: process.env.CONFLICT_MESSAGE || "",
+                  });
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: offender.number,
+                    body,
+                  });
+                }
                 core.warning(
-                  `Could not merge PR #${pr.number} (${err.status || "error"}): ${err.message}`,
+                  `Ejected PR #${offender.number} at ${offender.headRefOid} after isolated pre-merge verification failure (${failures.length} failing test(s) extracted).`,
                 );
               }
             }
 
-            core.info(`Merge train finished — merged ${mergedCount} PR(s).`);
-
-            if (mergedCount > 0 && ciImageChanged && process.env.HAS_APP_TOKEN !== "true") {
+            if (mergedCount > 0 && anyTouchesCiImage && process.env.HAS_APP_TOKEN !== "true") {
               try {
                 await github.rest.actions.createWorkflowDispatch({
                   owner,
@@ -378,8 +899,27 @@ jobs:
                   workflow_id: "build-ci-image.yml",
                   ref: "main",
                 });
-                core.info("Dispatched build-ci-image.yml on main after GITHUB_TOKEN merge(s).");
+                core.info("Dispatched build-ci-image.yml on main after GITHUB_TOKEN merge.");
               } catch (err) {
                 core.warning(`Could not dispatch build-ci-image.yml: ${err.message}`);
+              }
+            }
+
+            if (shouldRequeue) {
+              try {
+                await github.rest.actions.createWorkflowDispatch({
+                  owner,
+                  repo,
+                  workflow_id: "merge-train.yml",
+                  ref: "main",
+                  ...(bisectionInputs ? { inputs: bisectionInputs } : {}),
+                });
+                core.info(
+                  bisectionInputs
+                    ? `Dispatched bisection merge-train.yml run for batch_prs=${bisectionInputs.batch_prs}.`
+                    : "Dispatched next merge-train.yml run to drain remaining queue.",
+                );
+              } catch (err) {
+                core.warning(`Could not re-dispatch merge-train.yml: ${err.message}`);
               }
             }
