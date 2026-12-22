@@ -59,7 +59,7 @@ export function useLookAround(
     }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
-      (target instanceof Element && !!target.closest("button[data-target]"));
+      (target instanceof Element && !!target.closest("[data-target]"));
     function setZoom(value: number) {
       zoom.current = MathUtils.clamp(value, MIN_ZOOM, MAX_ZOOM);
     }
@@ -242,5 +242,11 @@ export function useLookAround(
     };
   }, [canvas, surface, disabled, pan, canZoom, firstPerson, handlers.seatId]);
 
-  return { pan, zoom, resetLook };
+  function turnHead(steps: number) {
+    pan.x += steps / 6;
+    // The next drag sample rebuilds pan from its starting point.
+    if (start.current) start.current.x += steps / 6;
+  }
+
+  return { pan, zoom, resetLook, turnHead };
 }
