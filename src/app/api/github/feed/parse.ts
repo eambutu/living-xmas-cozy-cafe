@@ -104,12 +104,14 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-function* trustedComments(comments: unknown) {
+function* trustedComments(comments: unknown, order: "created" | "updated" = "updated") {
   if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
     if (!record(entry) || !isTrustedActor(entry)) continue;
-    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const preferred = order === "created" ? entry.created_at : entry.updated_at;
+    const fallback = order === "created" ? entry.updated_at : entry.created_at;
+    const rawTime = typeof preferred === "string" ? preferred : typeof fallback === "string" ? fallback : "";
     const time = Date.parse(rawTime);
     if (!Number.isFinite(time)) continue;
     candidates.push({ row: entry, time });
@@ -126,7 +128,8 @@ function* trustedComments(comments: unknown) {
 }
 
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
-  for (const { author, full } of trustedComments(comments)) {
+  // Match GitHub's page order. Editing an earlier reply doesn't make it the closing comment.
+  for (const { author, full } of trustedComments(comments, "created")) {
     // A question mentioning a duplicate isn't itself a decision.
     if (full.includes("?")) {
       const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));
