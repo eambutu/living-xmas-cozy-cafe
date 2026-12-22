@@ -130,16 +130,13 @@ test("each tab reloads its own last room while a reopened tab restores from loca
     .toBe("arcade");
   await secondTab.close();
 
-  // First tab's sessionStorage still remembers Tavern on reload.
+  // First tab's sessionStorage still remembers Tavern on reload without overwriting
+  // localStorage's newer room from the second tab.
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 15_000 });
+  expect(await page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY)).toBe("arcade");
 
-  // After switching Tab 1 to Arcade and closing, a fresh tab restores Arcade from localStorage.
-  await switchRoom(page, "Backroom Arcade");
-  await expect
-    .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY))
-    .toBe("arcade");
-
+  // A fresh tab still opens the newer shared room (Arcade) from localStorage.
   const reopened = await context.newPage();
   await reopened.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
   await reopened.goto("/", { waitUntil: "domcontentloaded" });

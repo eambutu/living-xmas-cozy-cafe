@@ -24,15 +24,22 @@ function writeTo(getStorage: () => Storage, slug: string): void {
   }
 }
 
-export function readLastRoom(): string | null {
+export function readTabLastRoom(): string | null {
   if (typeof window === "undefined") return null;
-  return readFrom(() => window.sessionStorage) ?? readFrom(() => window.localStorage);
+  return readFrom(() => window.sessionStorage);
 }
 
-export function writeLastRoom(slug: string): void {
+export function readLastRoom(): string | null {
+  if (typeof window === "undefined") return null;
+  return readTabLastRoom() ?? readFrom(() => window.localStorage);
+}
+
+export function writeLastRoom(slug: string, options?: { shared?: boolean }): void {
   if (typeof window === "undefined") return;
   const clean = sanitizeRoomSlug(slug);
   if (!clean) return;
   writeTo(() => window.sessionStorage, clean);
-  writeTo(() => window.localStorage, clean);
+  if (options?.shared !== false) {
+    writeTo(() => window.localStorage, clean);
+  }
 }
