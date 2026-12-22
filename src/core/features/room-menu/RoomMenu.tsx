@@ -189,6 +189,7 @@ export function RoomMenu() {
               {ideaIntake?.Overlay && <><dt><code>/change &lt;idea&gt;</code></dt><dd>Suggest a change</dd></>}
               {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
               <dt><code>/weather</code></dt><dd>Match local weather using your approximate location via <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></dd>
+              <dt><code>/help &lt;question&gt;</code></dt><dd>Ask how to do something here (only visible to you)</dd>
             </dl>
             {onCommands ? (
               <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {

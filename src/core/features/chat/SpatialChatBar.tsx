@@ -13,6 +13,8 @@ import { useModeration } from "../moderation/ModerationProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useChat } from "./ChatProvider";
 import { ReactionCounts } from "./ChatReactions";
+import { HelpCard } from "./HelpCard";
+import { answerHelpQuestion, type HelpResult } from "./helpTopics";
 import { useWeatherCommand } from "./useWeatherCommand";
 
 export function SpatialChatBar() {
@@ -41,6 +43,7 @@ export function SpatialChatBar() {
 
   const chatLog = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"idle" | "compact" | "expanded">("idle");
+  const [helpResult, setHelpResult] = useState<HelpResult | null>(null);
   const expanded = view === "expanded";
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
@@ -112,10 +115,15 @@ export function SpatialChatBar() {
 
   const submitChat = (text: string) => {
     const command = chatCommand(text);
-    if (command?.target === "weather") {
+    if (command?.target === "help") {
+      setHelpResult(answerHelpQuestion(command.draft));
+      setChatInput("");
+    } else if (command?.target === "weather") {
+      setHelpResult(null);
       void weather.run(command.valid);
       setChatInput("");
     } else if (command) {
+      setHelpResult(null);
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
       const submitting = !!document.querySelector('[data-overlay] [aria-busy="true"]');
@@ -212,7 +220,7 @@ export function SpatialChatBar() {
         // so they clear the top bar on short landscape phones.
         className={`absolute inset-x-0 bottom-full ${expanded
           ? `${styles.expandedChat} sm:w-[min(30rem,65vw)] bg-[#fff6e4] shadow-xl`
-          : "max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95"} flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
+          : "max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95"} flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${(helpResult && view === "idle") || (!spatialChat.length && !weather.notice) ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
       >
         <div className={`@container hidden shrink-0 items-center justify-end gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : ""}`}>
           <div className="flex flex-1 flex-wrap items-baseline justify-between gap-x-1 @max-[8rem]:hidden">
@@ -316,6 +324,14 @@ export function SpatialChatBar() {
           </div>
         )}
       </div>
+      {helpResult && view === "idle" && !overlayOpen && (
+        <HelpCard
+          result={helpResult}
+          onSelectTopic={(topic) => setHelpResult(answerHelpQuestion(topic.id))}
+          onShowOverview={() => setHelpResult(answerHelpQuestion(""))}
+          onClose={() => setHelpResult(null)}
+        />
+      )}
     </div>
   );
 }

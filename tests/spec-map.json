@@ -48,6 +48,7 @@
       ],
       "specs": [
         "chat-reactions.spec.ts",
+        "help.spec.ts",
         "intake.spec.ts",
         "stickers.spec.ts",
         "hud.spec.ts",
