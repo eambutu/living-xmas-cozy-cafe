@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { feedCache } from "../src/app/api/github/feed/cache";
-import { parsePrompters } from "../src/app/api/github/feed/parse";
+import { parseIssue, parsePrompters } from "../src/app/api/github/feed/parse";
 import { GET } from "../src/app/api/github/feed/route";
 import { repoUrl, sampleFeed, type Prompter } from "../src/sdk/worldFeed";
 
@@ -31,6 +31,14 @@ test("prompters count each named idea once and publish only reviewed shipments",
     { ...intake(12), pull_request: {} },
     { ...intake(14), labels: ["roadmap"] },
   ])).toEqual([{ name: "Maple", ideas: 8, declined: 2, shipped: [{ number: 1, title: "Add a reading nook" }] }]);
+});
+
+test("closed declines and duplicates aren't shipments on either board", () => {
+  const rows = ["Wontfix", "duplicate"].map((label, i) => ({
+    ...intake(i + 1), labels: ["roadmap", "intake", label],
+  }));
+  expect(rows.flatMap(parseIssue)).toEqual([]);
+  expect(parsePrompters(rows)).toEqual([{ name: "Maple", ideas: 2, declined: 1, shipped: [] }]);
 });
 
 test("screening public text doesn't lose counts or publish promotions", () => {

@@ -414,6 +414,11 @@ function requesterLine(body: unknown) {
   return rawRequester;
 }
 
+function unshippedReason(reason: unknown, labels: string[]) {
+  if (reason === "duplicate" || labels.includes("duplicate")) return "duplicate";
+  if (reason === "not_planned" || labels.includes("wontfix")) return "declined";
+}
+
 // Declined ideas never enter the roadmap. Count outcomes without publishing
 // their titles, contact handles, receipt codes or raw visitor text.
 export function parsePrompters(rows: unknown[]): Prompter[] {
@@ -432,8 +437,10 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
     const person = people.get(key) ?? { name, ideas: 0, declined: 0, shipped: [] };
     people.set(key, person);
     person.ideas++;
-    if (item.state !== "closed" || row.state_reason === "duplicate" || labels.includes("duplicate")) continue;
-    if (row.state_reason === "not_planned" || labels.includes("wontfix")) {
+    if (item.state !== "closed") continue;
+    const reason = unshippedReason(row.state_reason, labels);
+    if (reason === "duplicate") continue;
+    if (reason === "declined") {
       person.declined++;
     } else if (row.state_reason === "completed" && labels.includes("roadmap") && !isTriage(item)) {
       const title = clean(row.title, 256).replace(/^Visitor idea \([a-z-]+\) — /, "");
@@ -462,7 +469,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
     return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
-  if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
+  if (item.state === "closed" && unshippedReason(row.state_reason, labels)) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {
