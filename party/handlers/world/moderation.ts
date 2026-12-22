@@ -360,12 +360,16 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
   }
 
   function getCommunityMutedFor(selfVisitorId?: string): string[] {
-    const list: string[] = [];
+    const overrides: string[] = [];
+    const communityOnly: string[] = [];
     for (const id of mutedTargets) {
       if (selfVisitorId && id === selfVisitorId) continue;
-      list.push(id);
+      if (maintainerMutes.has(id)) overrides.push(id);
+      else communityOnly.push(id);
     }
-    return list.sort();
+    overrides.sort();
+    communityOnly.sort();
+    return [...overrides, ...communityOnly].slice(0, MAX_TRACKED_TARGETS);
   }
 
   function isKicked(visitorId?: string, ipHash?: string): boolean {
