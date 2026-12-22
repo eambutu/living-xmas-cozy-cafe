@@ -20,6 +20,11 @@
   }
 }
 
+/* Clear the court dock, including the extra row for match actions and tips. */
+:global(body:has([data-court-dock])) .expandedChat {
+  --gap: min(13rem, 100dvh - 11rem - env(safe-area-inset-bottom));
+}
+
 /* The court dock needs one shared row for walking and chat, including the log. */
 @media (width < 40rem) {
   :global(body:has([data-court-dock])) .controls {
@@ -43,6 +48,39 @@
     & .chat > [data-compact] {
       max-height: var(--court-log-height);
       padding-block: 4px;
+    }
+
+    & .expandedChat {
+      --gap: 18rem;
+      left: auto;
+      width: calc(100vw - 2 * var(--hud-pad) - env(safe-area-inset-left) - env(safe-area-inset-right));
+    }
+
+    /* When nothing fits above the dock, use the whole chat slot for history. */
+    @media (height <= 31rem) {
+      & .expandedChat {
+        --gap: var(--chat-gap);
+        width: 100%;
+        height: var(--court-log-height);
+        padding: 1px 48px 1px 4px;
+
+        & > div:first-child {
+          position: absolute;
+          top: 1px;
+          right: 1px;
+          padding: 0;
+          margin: 0;
+          border: 0;
+        }
+
+        & > div:first-child > div {
+          display: none;
+        }
+
+        & button[aria-controls="chat-history"] {
+          margin: 0;
+        }
+      }
     }
   }
 }

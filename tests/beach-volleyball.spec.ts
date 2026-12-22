@@ -485,6 +485,17 @@ test("short phones keep court actions clear of the walk zone", async ({ page }) 
   await expect(page.locator("#chat-command-tip")).toBeInViewport({ ratio: 1 });
   await chat.blur();
   await page.setViewportSize({ width: 320, height: 640 });
+  await chat.tap();
+  await page.getByRole("button", { name: "Expand chat" }).tap();
+  const collapse = page.getByRole("button", { name: "Collapse chat" });
+  for (const height of [640, 320]) {
+    await page.setViewportSize({ width: 390, height });
+    await expect(collapse).toBeInViewport({ ratio: 1 });
+    await dock.getByRole("button", { name: "Records" }).tap({ trial: true });
+    await bump.tap({ trial: true });
+  }
+  await collapse.tap();
+  await page.setViewportSize({ width: 320, height: 640 });
   await chat.fill("Great serve!");
   await chat.press("Enter");
   await page.getByRole("button", { name: "Emotes", exact: true }).tap();
