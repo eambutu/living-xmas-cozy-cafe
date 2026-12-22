@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { parseDecisionNote, parseIssue, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
+import { parseDecisionNote, parseIssue, parseRegressionAlert, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -46,6 +46,28 @@ test("Factory triage screens advertising even in trusted replies", () => {
   expect(parseTrustedQuestion(replies, true)).toBeUndefined();
   expect(parseTrustedQuestion(replies, false)?.snippet).toBe("Which filter?");
   expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
+  const promoAlert = parseRegressionAlert([{
+    ...owner,
+    body: `<!-- pr-regression-alert:v1 ${JSON.stringify({
+      headSha: "abc1234",
+      affectedPrs: [40],
+      affectedContributors: ["eambutu"],
+      files: ["src/content/rooms/tavern/index.tsx"],
+      summary: "Sponsored by Acme Coffee.",
+    })} -->`,
+  }], "abc1234");
+  expect(promoAlert?.summary).toBe("May revert changes from #40 in src/content/rooms/tavern/index.tsx — comment before it merges.");
+  const truncatedPromoAlert = parseRegressionAlert([{
+    ...owner,
+    body: `<!-- pr-regression-alert:v1 ${JSON.stringify({
+      headSha: "abc1234",
+      affectedPrs: [40],
+      affectedContributors: ["eambutu"],
+      files: ["src/content/rooms/tavern/index.tsx"],
+      summary: `${"Winter roast blends keep the cafe cozy all season long. ".repeat(4)}Use coupon code WINTER at checkout.`,
+    })} -->`,
+  }], "abc1234");
+  expect(truncatedPromoAlert?.summary).toBe("May revert changes from #40 in src/content/rooms/tavern/index.tsx — comment before it merges.");
 });
 
 test("Factory triage counts visitor decisions and orders declines by closure, not edits", () => {
@@ -71,14 +93,14 @@ test("Factory triage counts visitor decisions and orders declines by closure, no
   const groups = triageSummary(feed);
   expect(groups.Pending.map(item => item.number)).toEqual([5, 11, 12]);
   const pending = attentionItems({ ...feed, samplePulls: false, pulls: [] }).find(item => item.issue.number === 12);
-  expect(pending?.reasons).toEqual(["Awaiting triage"]);
+  expect(pending).toBeUndefined();
   expect(groups.Accepted.map(item => item.number)).toEqual([6, 7, 10]);
   expect(groups.Held.map(item => item.number)).toEqual([9]);
   expect(groups.Declined.map(item => item.number)).toEqual([4, 3, 2, 1]);
   const released = { ...groups.Pending[0], triageNote: { author: "Factory", snippet: "No longer on hold.", url: repoUrl } };
   const resumed = { ...feed, issues: [released] };
   expect(triageSummary(resumed).Held).toEqual([]);
-  expect(attentionItems(resumed)[0].reasons).toEqual(["Awaiting triage"]);
+  expect(attentionItems(resumed)).toEqual([]);
   const cleared = { ...released, triageNote: { ...released.triageNote, snippet: "Waiting for approval is no longer necessary." } };
   expect(triageSummary({ ...feed, issues: [cleared] }).Pending).toEqual([cleared]);
   const building = { ...released, status: "In Progress" as const, labels: ["roadmap", "status:in-progress"] };
@@ -108,6 +130,9 @@ test("Factory triage distinguishes product waits from activity updates and condi
     "Waiting for approval from the build lead.",
     "Waiting for approval by the test coordinator before launch.",
     "Waiting for final approval from the owner of the design system.",
+    "Holding for the build lead.",
+    "On hold until CI passes and owner sign-off.",
+    "On hold until CI passes. Owner sign-off required.",
     "Awaiting input validation tests before merging.",
     "Waiting for approval before launch is no longer required.",
     "Holding a playtest tomorrow.",
@@ -116,19 +141,30 @@ test("Factory triage distinguishes product waits from activity updates and condi
     "Waiting for final approval from the build pipeline.",
     "Waiting for final approval from the CI check suite.",
     "Waiting for approval by the integration test workflow.",
+    "On hold until CI passes.",
+    "Holding for the build pipeline.",
   ];
   const issues = notes.map((snippet, number) => ({
     ...sampleFeed.issues[0], number: number + 1, labels: ["roadmap"], state: "open" as const,
     status: "In Progress" as const, dependsOn: [], triageNote: { author: "Factory", snippet, url: repoUrl },
   }));
   const feed = { ...sampleFeed, sampleIssues: false, issues, pulls: [] };
-  expect(triageSummary(feed).Held).toEqual(issues.slice(0, 7));
-  expect(triageSummary(feed).Accepted).toEqual(issues.slice(7));
-  expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 7));
+  expect(triageSummary(feed).Held).toEqual(issues.slice(0, 10));
+  expect(triageSummary(feed).Accepted).toEqual(issues.slice(10));
+  expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 10));
 });
 
-test("Factory attention separates dependencies, input requests, triage, and work queued for a builder", () => {
+test("Factory attention includes only human-needed items and excludes agent-handled work", () => {
   const task = { ...sampleFeed.issues[1], dependsOn: [], labels: ["roadmap", "status:ready"] };
+  const regressionAlert = {
+    headSha: "abc1234",
+    affectedPrs: [40],
+    affectedIssues: [17],
+    affectedContributors: ["eambutu"],
+    files: ["src/content/rooms/tavern/index.tsx"],
+    summary: "May revert changes from #40 — comment before it merges.",
+    updatedAt: "2026-12-21T12:00:00Z",
+  };
   const feed: WorldFeed = {
     sampleIssues: false, samplePulls: false,
     issues: [
@@ -142,24 +178,42 @@ test("Factory attention separates dependencies, input requests, triage, and work
       { ...task, number: 17 },
       { ...task, number: 18 },
       { ...task, number: 19, labels: ["roadmap", "status:queued"] },
+      { ...task, number: 20, dependsOn: [11, 99] },
+      { ...task, number: 21 },
+      { ...task, number: 22 },
     ],
     pulls: [
-      { ...sampleFeed.pulls[0], state: "open", merged: false, linkedIssues: [17], checks: "passed" },
-      { ...sampleFeed.pulls[1], state: "open", merged: false, linkedIssues: [18], checks: "failed" },
-      { ...sampleFeed.pulls[2], state: "open", merged: false, conflicts: true },
+      { ...sampleFeed.pulls[0], number: 40, state: "open", merged: false, linkedIssues: [17], checks: "passed" },
+      { ...sampleFeed.pulls[1], number: 42, state: "open", merged: false, linkedIssues: [18], checks: "failed" },
+      { ...sampleFeed.pulls[2], number: 41, state: "open", merged: false, conflicts: true },
+      { ...sampleFeed.pulls[0], number: 43, state: "open", merged: false, linkedIssues: [21, 22], regressionAlert },
+      { ...sampleFeed.pulls[1], number: 44, state: "open", merged: false, labels: ["status:on-hold"] },
+      { ...sampleFeed.pulls[2], number: 45, state: "open", merged: false, regressionAlert },
+      { ...sampleFeed.pulls[0], number: 46, state: "open", merged: false, labels: ["do-not-merge"] },
+      { ...sampleFeed.pulls[1], number: 48, state: "open", merged: false, draft: false, labels: ["wip"] },
+      { ...sampleFeed.pulls[2], number: 49, state: "open", merged: false, draft: true, labels: ["wip"] },
     ],
   };
   expect(attentionItems(feed).map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
-    [10, ["Waiting for #11", "Dependency #13 was declined", "Verify #99 (outside this feed)"]],
-    [14, ["Awaiting triage"]],
+    [10, ["Dependency #13 was declined"]],
     [15, ["Needs input"]],
-    [16, ["Queued for a builder · no open PR in this feed"]],
-    [18, ["Fix checks on PR #42"]],
-    [19, ["Queued for a builder · no open PR in this feed"]],
-    [41, ["Resolve conflicts on PR #41"]],
+    [21, ["Review regression alert on PR #43"]],
+    [44, ["PR #44 on hold"]],
+    [45, ["Review regression alert on PR #45"]],
+    [46, ["PR #46 on hold"]],
+    [48, ["PR #48 on hold"]],
   ]);
-  expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([42, 41]);
+  expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([43, 44, 45, 46, 48]);
   expect(attentionItems({ ...feed, sampleIssues: true, samplePulls: true })).toEqual([]);
+
+  // A shared held PR attaches deterministically to an already-held linked issue regardless of feed order.
+  const unblocked = { ...task, number: 30 };
+  const heldIssue = { ...task, number: 31, labels: ["roadmap", "hold"] };
+  const sharedPr = { ...sampleFeed.pulls[0], number: 47, state: "open" as const, merged: false, linkedIssues: [30, 31], regressionAlert };
+  const forward = attentionItems({ sampleIssues: false, samplePulls: false, issues: [unblocked, heldIssue], pulls: [sharedPr] });
+  const reversed = attentionItems({ sampleIssues: false, samplePulls: false, issues: [heldIssue, unblocked], pulls: [sharedPr] });
+  expect(forward.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([[31, ["On hold", "Review regression alert on PR #47"]]]);
+  expect(reversed.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([[31, ["On hold", "Review regression alert on PR #47"]]]);
 });
 
 test.describe("Factory health dashboard on a narrow phone", () => {
@@ -209,13 +263,16 @@ test.describe("Factory health dashboard on a narrow phone", () => {
     await page.screenshot({ path: "smoke-screenshots/factory-triage-phone.png" });
     await page.setViewportSize({ width: 1280, height: 880 });
     await page.screenshot({ path: "smoke-screenshots/factory-triage.png" });
-    await sheet.getByRole("button", { name: "Attention" }).tap();
+    await expect(sheet.getByRole("button", { name: "Attention · 1" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Attention · 1" }).tap();
+    await expect(metrics.getByRole("heading", { name: "Needs human attention · 1" })).toBeVisible();
     const held = sheet.getByRole("button", { name: /Plant a rose garden/ });
     await held.tap();
     await expect(held).toContainText("Triage on hold");
     await expect(held).toContainText("Waiting for an owner decision on location.");
     await expect(idea).toBeHidden();
-    await expect(metrics.getByRole("button", { name: /Snowy path/ })).toContainText("Queued for a builder");
+    await expect(metrics.getByRole("button", { name: /Snowy path/ })).toBeHidden();
+    await expect(metrics.getByRole("button", { name: /An extra bench/ })).toBeHidden();
     await page.screenshot({ path: "smoke-screenshots/factory-attention.png" });
     await metrics.getByRole("button", { name: "Metrics" }).tap();
     await expect(metrics).toContainText(/Median PR to merge\s*12\.5m/);

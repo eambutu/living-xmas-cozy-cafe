@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { MathUtils, Vector2 } from "three";
 import type { Vec3 } from "@/sdk/types";
@@ -7,6 +7,16 @@ import type { Vec3 } from "@/sdk/types";
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.4;
 const ZOOM_STEP = 1.12;
+
+// First-person arrow-key look speeds in pan units per second:
+// pan.x * PI = yaw (~126 deg/s), pan.y * 1.15 = pitch (~66 deg/s).
+const ARROW_YAW_SPEED = 0.7;
+const ARROW_PITCH_SPEED = 1.0;
+// Minimum impulse when an arrow key is tapped and released before the next frame.
+const ARROW_TAP_SECONDS = 0.08;
+const LOOK_ARROW_KEYS = new Set(["arrowleft", "arrowright", "arrowup", "arrowdown"]);
+const TEXT_CONTROL_SELECTOR = 'input, textarea, select, [contenteditable], [role=textbox], [role=log], [role="group"][aria-label="Choose a reaction"], [role="group"][tabindex], [data-chat-bubble][aria-expanded="true"]';
+const MODAL_OR_MENU_SELECTOR = '[aria-expanded="true"]:not([data-chat-bubble]), [role="dialog"], [role="menu"], [role="listbox"]';
 
 function separation(a: PointerEvent, b: PointerEvent) {
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -33,15 +43,73 @@ export function useLookAround(
   const pan = useMemo(() => new Vector2(), []);
   const zoom = useRef(1);
   const start = useRef<Vector2 | null>(null);
+  const heldArrows = useMemo(() => new Map<string, number>(), []);
+  const pendingArrowTap = useMemo(() => new Vector2(), []);
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+
+  const clearKeyboardLook = useCallback(() => {
+    heldArrows.clear();
+    pendingArrowTap.set(0, 0);
+  }, [heldArrows, pendingArrowTap]);
 
   function resetLook() {
     pan.set(0, 0);
     // Keep consuming a held drag's click, but discard its starting offset
     // so neither movement nor release can restore it after walking.
     start.current = null;
+    clearKeyboardLook();
   }
+
+  useEffect(() => {
+    if (disabled || !firstPerson) {
+      clearKeyboardLook();
+      return;
+    }
+    const modalOrMenuOpen = () => document.querySelector(MODAL_OR_MENU_SELECTOR) !== null;
+    function keydown(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      if (!LOOK_ARROW_KEYS.has(key)) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || modalOrMenuOpen()) return;
+      if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      heldArrows.set(key, 0);
+    }
+    function keyup(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      const stepped = heldArrows.get(key);
+      if (stepped === undefined) return;
+      heldArrows.delete(key);
+      const remaining = ARROW_TAP_SECONDS - stepped;
+      if (remaining <= 0) return;
+      if (key === "arrowleft") pendingArrowTap.x -= ARROW_YAW_SPEED * remaining;
+      else if (key === "arrowright") pendingArrowTap.x += ARROW_YAW_SPEED * remaining;
+      else if (key === "arrowup") pendingArrowTap.y -= ARROW_PITCH_SPEED * remaining;
+      else if (key === "arrowdown") pendingArrowTap.y += ARROW_PITCH_SPEED * remaining;
+    }
+    function onFocusIn(event: FocusEvent) {
+      if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) {
+        clearKeyboardLook();
+      }
+    }
+    function onVisibilityChange() {
+      if (document.hidden) clearKeyboardLook();
+    }
+    window.addEventListener("keydown", keydown);
+    window.addEventListener("keyup", keyup);
+    window.addEventListener("focusin", onFocusIn);
+    window.addEventListener("blur", clearKeyboardLook);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      clearKeyboardLook();
+      window.removeEventListener("keydown", keydown);
+      window.removeEventListener("keyup", keyup);
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("blur", clearKeyboardLook);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [disabled, firstPerson, heldArrows, pendingArrowTap, clearKeyboardLook]);
 
   useEffect(() => {
     if (!canZoom) zoom.current = 1;
@@ -244,11 +312,45 @@ export function useLookAround(
     };
   }, [canvas, surface, disabled, pan, canZoom, firstPerson, handlers.seatId]);
 
-  function turnHead(steps: number) {
-    pan.x += steps / 6;
+  function steerLook(dx: number, dy: number) {
+    if (!dx && !dy) return;
+    const nextX = pan.x + dx;
+    const nextY = MathUtils.clamp(pan.y + dy, -1, 1);
+    const appliedY = nextY - pan.y;
+    pan.set(nextX, nextY);
     // The next drag sample rebuilds pan from its starting point.
-    if (start.current) start.current.x += steps / 6;
+    if (start.current) {
+      start.current.x += dx;
+      start.current.y += appliedY;
+    }
   }
 
-  return { pan, zoom, resetLook, turnHead };
+  function turnHead(steps: number) {
+    steerLook(steps / 6, 0);
+  }
+
+  function stepKeyboardLook(dt: number) {
+    if (!firstPerson || disabled) {
+      clearKeyboardLook();
+      return;
+    }
+    if (!heldArrows.size && !pendingArrowTap.x && !pendingArrowTap.y) return;
+    if (document.querySelector(MODAL_OR_MENU_SELECTOR) !== null) {
+      clearKeyboardLook();
+      return;
+    }
+    let dx = pendingArrowTap.x;
+    let dy = pendingArrowTap.y;
+    pendingArrowTap.set(0, 0);
+    if (dt > 0 && heldArrows.size > 0) {
+      const horiz = (heldArrows.has("arrowright") ? 1 : 0) - (heldArrows.has("arrowleft") ? 1 : 0);
+      const vert = (heldArrows.has("arrowdown") ? 1 : 0) - (heldArrows.has("arrowup") ? 1 : 0);
+      dx += horiz * ARROW_YAW_SPEED * dt;
+      dy += vert * ARROW_PITCH_SPEED * dt;
+      for (const [key, stepped] of heldArrows) heldArrows.set(key, stepped + dt);
+    }
+    steerLook(dx, dy);
+  }
+
+  return { pan, zoom, resetLook, turnHead, stepKeyboardLook };
 }

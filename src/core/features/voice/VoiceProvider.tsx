@@ -6,6 +6,7 @@ import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
+import { type VoiceMuteTarget } from "./proximityVoice";
 import { useProximityVoice, type ProximityVoiceState } from "./useProximityVoice";
 
 const VoiceContext = createContext<ProximityVoiceState | null>(null);
@@ -31,7 +32,12 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const isPeerBlocked = useCallback(
-    (peerId: string) => moderation.isBlockedRef.current(presence.presentRef.current.get(peerId) ?? peerId),
+    (target: VoiceMuteTarget) => {
+      if (typeof target === "string") {
+        return moderation.isBlockedRef.current(presence.presentRef.current.get(target) ?? target);
+      }
+      return moderation.isBlockedRef.current(target);
+    },
     [moderation.isBlockedRef, presence.presentRef],
   );
 

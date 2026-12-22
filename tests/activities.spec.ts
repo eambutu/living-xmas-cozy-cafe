@@ -866,11 +866,11 @@ test("Factory presence and chat share the guest's prop and nametag, not drafts",
     await expect(chat).toHaveValue("");
     await expect(selfTag).toContainText("Typing in chat…");
     await expect(peerTag).toContainText("Typing in chat…");
-    await chat.fill("/idea");
+    await chat.fill("/change");
     await expect(selfTag).toContainText("Typing an idea");
     await expect(peerTag).toContainText("Typing an idea", { timeout: 15_000 });
-    await chat.fill("/idea paper cranes");
-    await chat.fill("/idea paper cranes by the window");
+    await chat.fill("/change paper cranes");
+    await chat.fill("/change paper cranes by the window");
     await waitForProp(peer, "phone");
     await waitForProp(page, "phone");
     await page.screenshot({ path: "smoke-screenshots/typing-idea.png" });
