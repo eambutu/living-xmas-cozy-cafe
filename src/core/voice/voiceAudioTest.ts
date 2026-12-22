@@ -138,10 +138,10 @@ export async function applyAudioElementSinkId(el: HTMLAudioElement, deviceId: st
 export async function playSpeakerTestTone(
   outputDeviceId = "",
   signal?: AbortSignal,
-): Promise<{ routed: boolean }> {
-  if (typeof window === "undefined" || signal?.aborted) return { routed: true };
+): Promise<{ routed: boolean; played: boolean }> {
+  if (typeof window === "undefined" || signal?.aborted) return { routed: true, played: false };
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctx) return { routed: true };
+  if (!Ctx) return { routed: true, played: false };
 
   const ctx = new Ctx();
   let tempEl: HTMLAudioElement | null = null;
@@ -149,13 +149,13 @@ export async function playSpeakerTestTone(
     if (ctx.state === "suspended") {
       await ctx.resume().catch(() => {});
     }
-    if (signal?.aborted) return { routed: true };
+    if (signal?.aborted) return { routed: true, played: false };
     const cleanId = sanitizeOutputDeviceId(outputDeviceId);
     let destination: AudioNode = ctx.destination;
 
     if (cleanId) {
       const appliedOnCtx = await applyAudioContextSinkId(ctx, cleanId);
-      if (signal?.aborted) return { routed: true };
+      if (signal?.aborted) return { routed: true, played: false };
       if (!appliedOnCtx) {
         let appliedOnEl = false;
         if (typeof document !== "undefined" && typeof ctx.createMediaStreamDestination === "function") {
@@ -167,10 +167,15 @@ export async function playSpeakerTestTone(
           appliedOnEl = await applyAudioElementSinkId(el, cleanId);
           if (signal?.aborted) {
             el.srcObject = null;
-            return { routed: true };
+            return { routed: true, played: false };
           }
           if (appliedOnEl) {
-            await el.play().catch(() => {});
+            try {
+              await el.play();
+            } catch {
+              el.srcObject = null;
+              return { routed: true, played: false };
+            }
             tempEl = el;
             destination = streamDest;
           } else {
@@ -178,12 +183,12 @@ export async function playSpeakerTestTone(
           }
         }
         if (!appliedOnEl) {
-          return { routed: false };
+          return { routed: false, played: false };
         }
       }
     }
 
-    if (signal?.aborted) return { routed: true };
+    if (signal?.aborted) return { routed: true, played: false };
     const now = ctx.currentTime;
     const notes: readonly [number, number][] = [
       [523.25, 0],     // C5
@@ -218,7 +223,7 @@ export async function playSpeakerTestTone(
       }, 480);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
-    return { routed: true };
+    return { routed: true, played: true };
   } finally {
     if (tempEl) {
       tempEl.pause();

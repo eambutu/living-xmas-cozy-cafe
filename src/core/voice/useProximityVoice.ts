@@ -858,8 +858,12 @@ export function useProximityVoice({
     speakerTestAbortRef.current = controller;
     try {
       const result = await playSpeakerTestTone(outputDeviceIdRef.current, controller.signal);
-      if (!controller.signal.aborted && !result.routed && mountedRef.current) {
-        setOutputRoutingWarning("Could not route to selected speaker; switch to System default.");
+      if (!controller.signal.aborted && mountedRef.current) {
+        if (!result.routed) {
+          setOutputRoutingWarning("Could not route to selected speaker; switch to System default.");
+        } else if (!result.played) {
+          setOutputRoutingWarning("Browser blocked speaker test playback; click Test speaker again.");
+        }
       }
     } finally {
       if (speakerTestAbortRef.current === controller) {
