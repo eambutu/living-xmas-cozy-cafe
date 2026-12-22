@@ -87,7 +87,8 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
     setPanel(null);
   };
   const hud = (
-    <Html fullscreen calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
+    // A fullscreen dock must stay visible even when its world origin is behind the guest.
+    <Html fullscreen onOcclude={() => {}} calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
       <div
         data-court-dock role="region" aria-label="Beach volleyball"
@@ -163,6 +164,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
             <CourtControls
               scopeRef={scopeRef}
               scored={!!active}
+              serving={!!active && !match.winner && !active.rally && serving === selfId}
               rally={active ? active.rally : rally}
               showTips={tips.visible}
               canHit={canHit}
@@ -182,7 +184,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
             <p className="font-normal">
               {!connected ? "Connect to the room to play a match." :
                 active && !team ? "Match in progress. Watch the score here until the court is free." :
-                active ? "Bump from your side to serve or return." :
+                active ? "Press H to serve; bump, set, or spike to return." :
                 !standing ? "Step inside the court lines to play a match." :
                 <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
             </p>
@@ -223,7 +225,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
   return (
     <>
       <Scoreboard match={match} rally={rally} label={matchLabel} onInteract={toggleMatch} />
-      {(standing || team || panel) && hud}
+      {(onAction || standing || team || panel) && hud}
     </>
   );
 }

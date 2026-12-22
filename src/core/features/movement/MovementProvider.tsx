@@ -37,6 +37,7 @@ export interface OverlayBridge {
 export interface MovementContextValue {
   firstPerson: boolean;
   toggleFirstPerson: () => void;
+  pendingHeadTurns: React.RefObject<number>;
   floor: Floor;
   walkInput: React.RefObject<{
     x: number;
@@ -94,6 +95,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
   } = usePresence();
   const { pending } = useServingsStore();
   const [firstPerson, toggleFirstPerson] = useReducer((on: boolean) => !on, false);
+  const pendingHeadTurns = useRef(0);
 
   const walkInput = useRef<{
     x: number;
@@ -252,6 +254,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
     () => ({
       firstPerson,
       toggleFirstPerson,
+      pendingHeadTurns,
       floor,
       walkInput,
       autoWalk,

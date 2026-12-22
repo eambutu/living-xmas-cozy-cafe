@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from "react";
 import { useWorldContext } from "@/core/WorldContext";
 import { useMovement } from "@/core/features/movement/MovementProvider";
-import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "./beachCourt";
+import { BEACH_HOP_MS, beachHopHeight, onBeachCourt, onBeachSand } from "./beachCourt";
 import type { CourtSound } from "@/core/soundEffects";
 import type {
   InteractableDefinition,
@@ -12,10 +12,11 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, beachMoveStart } from "./beachCourt";
+export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BOARDWALK_STEP, beachMoveStart } from "./beachCourt";
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
+export { Precipitation, useRoomWeather } from "./RoomWeather";
 export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
 export { paint, usePainting } from "./painting";
 export { Scenery, Model, falloff } from "./model";
@@ -33,7 +34,7 @@ export { atCooler, waterCooler } from "../../party/water-cooler";
 export { MAX_CLICKS as DISCO_MAX_CLICKS, discoPopTime, discoRadius, readDiscoBall } from "../../party/disco-ball";
 export { snowman } from "../../party/snowman";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
-export { useWorldFeed, confirmIntake } from "./useWorldFeed";
+export { useWorldFeed, usePrompters, confirmIntake } from "./useWorldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
@@ -52,7 +53,7 @@ export {
   type SavedIdeaDraft,
 } from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
-export { areas, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
+export { areas, repoUrl, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
   useFactoryNotifications,
   type FactoryNotification,
@@ -150,10 +151,12 @@ export function useBeachCourt() {
   const { roomSlug, localPlayer, selfPlayer, activeInteractableSlug, activePortalPrompt,
     selectedGuestId, serverNow, emitNamespaceEvent } = useWorldContext();
   const jumpedAt = useRef(-Infinity);
-  const enabled = roomSlug === "beach" && !!selfPlayer.name && !activeInteractableSlug &&
-    !activePortalPrompt && !selectedGuestId && onBeachCourt(selfPlayer);
+  const showControls = roomSlug === "beach" && !!selfPlayer.name && !activeInteractableSlug &&
+    !activePortalPrompt && !selectedGuestId && onBeachSand(selfPlayer);
+  const enabled = showControls && onBeachCourt(selfPlayer);
   const position = () => enabled && onBeachCourt(localPlayer.current) ? localPlayer.current.position : null;
   return {
+    showControls,
     enabled,
     firstPerson,
     position,
