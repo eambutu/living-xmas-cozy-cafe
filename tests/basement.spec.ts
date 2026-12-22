@@ -60,6 +60,7 @@ test("Factory lists open triage issues as intake without treating proposals as r
   expect(parseIssue({ ...row, pull_request: {} })).toEqual([]);
   expect(parseIssue({ ...row, title: "Shop now" })).toEqual([]);
   expect(parseIssue({ ...row, title: "Join our crypto airdrop" })).toEqual([]);
+  expect(parseIssue({ ...row, user: { login: "Free-Crypto" } })).toEqual([]);
   expect(parseIssue({ ...row, body: "Use this discount code" })).toEqual([]);
 
   const [pull] = parsePull({ ...row, number: 51, body: "Closes #50" });
