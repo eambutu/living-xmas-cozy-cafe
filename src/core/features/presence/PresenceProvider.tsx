@@ -11,7 +11,9 @@ import React, {
   useState,
 } from "react";
 import {
+  FRESHEN_COOLDOWN_MS,
   guestName,
+  wispAgeMs,
   type Activity,
   type Gait,
   type PlayerState,
@@ -42,6 +44,9 @@ export interface ServingBridge {
 }
 
 export interface PresenceContextValue {
+  hideWisps: boolean;
+  setHideWisps: (hide: boolean) => void;
+  freshenUp: () => void;
   tutorial: ReturnType<typeof useTutorial>;
   completeRef: React.RefObject<ReturnType<typeof useTutorial>["complete"]>;
   floor: Floor;
@@ -96,6 +101,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     roomInteractables,
     disabledSlugs,
     connected,
+    serverNow,
     send: sendSocket,
     subscribeMessage,
     subscribeOpen,
@@ -115,6 +121,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
   }, [complete]);
 
   const [others, setOthers] = useState<Record<string, PlayerState>>({});
+  const [hideWisps, setHideWisps] = useState(false);
   const presentRef = useRef<Map<string, PlayerState>>(new Map());
   const floor = useMemo(
     () => buildFloor(activeRoom, roomInteractables),
@@ -160,10 +167,25 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // A room switch detaches the old socket without a close event. Pause
+  // progress on either path until the next server supplies its own anchor.
+  const pausedWispAge = useRef<number | undefined>(0);
+  const currentWispAge = useCallback(() => {
+    const { wispsAt } = localPlayer.current;
+    return pausedWispAge.current ?? (wispsAt === undefined ? 0 : wispAgeMs(wispsAt, activeRoom.slug, serverNow()));
+  }, [activeRoom.slug, localPlayer, serverNow]);
+
+  const freshenUp = useCallback(() => {
+    if (currentWispAge() < FRESHEN_COOLDOWN_MS) return;
+    // Carry a fresh age if we leave before the echo, but only show a
+    // successful wash once the room supplies the new anchor.
+    if (sendSocket({ type: "freshen_up" })) pausedWispAge.current = 0;
+  }, [currentWispAge, sendSocket]);
+
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
-    if (!servingBridgeRef.current.pending?.current) reload(activeRoom.slug);
-  }, [activeRoom.slug, reload]);
+    if (!servingBridgeRef.current.pending?.current) reload(activeRoom.slug, currentWispAge());
+  }, [activeRoom.slug, currentWispAge, reload]);
 
   const taste = useCallback(
     (item: Consumable) => {
@@ -256,6 +278,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     const guest = (profile.current ??= readGuestProfile());
     patchLocal(guest.appearance);
     setSoundMuted(guest.soundMuted ?? false);
+    setHideWisps(guest.hideWisps);
   }, [patchLocal, setSoundMuted]);
 
   const { name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff } = selfPlayer;
@@ -287,19 +310,21 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       next.snowballsOff = saved.appearance.snowballsOff;
     }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
-    profile.current = { visitorId: saved.visitorId, appearance, soundMuted };
+    profile.current = { visitorId: saved.visitorId, appearance, soundMuted, hideWisps };
     writeGuestProfile({
       visitorId: saved.visitorId,
       appearance: next,
+      hideWisps: hideWisps === previous.hideWisps ? saved.hideWisps : hideWisps,
       soundMuted:
         soundMuted === previous.soundMuted ? saved.soundMuted ?? soundMuted : soundMuted,
     });
-  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff, soundMuted]);
+  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff, soundMuted, hideWisps]);
 
   // Commit the destination and its occupants together, even offline. Nothing
   // from the departing socket can repopulate this room before its welcome.
   const enterRoom = useCallback(
     (destination: RoomDefinition, snapshot?: ReloadSnapshot | null, from?: string) => {
+      pausedWispAge.current = snapshot?.wispAgeMs ?? currentWispAge();
       enterTransportRoom(destination);
       const layout = buildFloor(
         destination,
@@ -313,7 +338,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       );
       return arrival;
     },
-    [allInteractables, disabledSlugs, enterTransportRoom, resetRoom],
+    [allInteractables, currentWispAge, disabledSlugs, enterTransportRoom, resetRoom],
   );
 
   const initialSnapshot = useRef<ReloadSnapshot | null>(null);
@@ -381,12 +406,14 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       // only the room snapshot can restore it, before any queue advancement.
       const ticket = localPlayer.current.order;
       if (ticket && disabledAtJoin.current.has(ticket.source)) patchLocal({ order: null });
-      join();
+      join(pausedWispAge.current ?? 0);
     });
 
     const unsubClose = subscribeClose((wasWelcomed) => {
       if (!wasWelcomed) return;
       welcomed = false;
+      pausedWispAge.current = currentWispAge();
+      patchLocal({ wispsAt: undefined });
       if (localPlayer.current.order?.phase === "ready") patchLocal({ order: null });
       presentRef.current.clear();
       setOthers({});
@@ -398,6 +425,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       const restoredHandoff = servingBridgeRef.current.onWelcome?.(msg.settings, msg.selfId) ?? false;
       const guests = { ...msg.players };
       const selfSnapshot = guests[msg.selfId];
+      if (selfSnapshot?.wispsAt !== undefined) pausedWispAge.current = undefined;
       delete guests[msg.selfId];
       const reconciled = selfSnapshot
         ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
@@ -413,6 +441,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
         ...(reconciled ?? {}),
         id: msg.selfId,
         joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
+        wispsAt: selfSnapshot?.wispsAt,
         ...(restoreActivity ? {} : { activity: null }),
       });
       setOthers(guests);
@@ -433,6 +462,12 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     ) => {
       const local = localPlayer.current;
       if (msg.player.id === local.id) {
+        const { wispsAt } = msg.player;
+        if (wispsAt !== undefined && (local.wispsAt === undefined || wispsAt > local.wispsAt)) {
+          pausedWispAge.current = undefined;
+          patchLocal({ wispsAt });
+          if (msg.type === "player_updated") notice("Fresh as a daisy!");
+        }
         // Reconcile server-owned order and held item without rewinding
         // predicted motion, seat transitions or in-flight bites.
         const ticket = msg.player.order;
@@ -548,6 +583,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     subscribeClose,
     subscribeMessage,
     join,
+    currentWispAge,
     localPlayer,
     finishedItem,
     patchLocal,
@@ -559,6 +595,9 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<PresenceContextValue>(
     () => ({
+      hideWisps,
+      setHideWisps,
+      freshenUp,
       tutorial,
       completeRef,
       floor,
@@ -589,6 +628,8 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       registerInitialOverlay,
     }),
     [
+      hideWisps,
+      freshenUp,
       tutorial,
       floor,
       selfId,

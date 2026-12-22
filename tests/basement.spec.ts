@@ -9,7 +9,8 @@ import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
-import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
+import { buildFloor, canStand, doorwayArrival, stationRoute, toWorld, walk } from "../src/core/floor";
+import { sortMail, transfers } from "../src/content/interactables/factory-floor/mail";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
@@ -541,7 +542,7 @@ test("Idea Drop replaces the launchpad and leaves the old postbox site walkable"
   expect(canStand([-2.94, 0, 4.51], floor)).toBe(true);
 });
 
-test("the stairwell, spawn and both pod approaches are clear of solid equipment", () => {
+test("the stairwell, spawn and Idea Drop approach are clear of solid equipment", () => {
   const room = ALL_ROOMS.find(room => room.slug === "basement")!;
   const floor = buildFloor(room, ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug));
   const mat = doorwayArrival(room, "tavern", floor)!;
@@ -549,12 +550,11 @@ test("the stairwell, spawn and both pod approaches are clear of solid equipment"
   expect(canStand(room.spawnPosition, floor)).toBe(true);
   expect(walk([0, 0, 3], 0, -5, floor)[2]).toBeCloseTo(1.75);
   for (const obstacle of floor.obstacles) expect(canStand([obstacle.x, 0, obstacle.z], floor)).toBe(false);
-  expect(floor.seats).toHaveLength(2);
-  for (const seat of floor.seats) {
-    expect(seat.lookTarget).toBeDefined();
-    expect(seatRoute(mat.position, seat, floor)).not.toBeNull();
-    expect(seatRoute(room.spawnPosition, seat, floor)).not.toBeNull();
-  }
+  expect(floor.seats.some(seat => seat.id.startsWith("cloud-pod"))).toBe(false);
+  const approach: [number, number, number] = [-3.86, 0, 0.76];
+  expect(canStand(approach, floor)).toBe(true);
+  expect(stationRoute(mat.position, approach, floor)).not.toBeNull();
+  expect(stationRoute(room.spawnPosition, approach, floor)).not.toBeNull();
 });
 
 async function visit(page: Page, roomSlug = "basement", position?: number[]) {
@@ -620,7 +620,7 @@ test("E takes the basement hatch to the upstairs mat and back", async ({ page })
   }
 });
 
-test("wall, holo inspection, console Easter eggs and a pod respond to clicks", async ({ page }) => {
+test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -665,19 +665,8 @@ test("wall, holo inspection, console Easter eggs and a pod respond to clicks", a
     await click(0, 0.75, 0);
     await page.waitForFunction(mode => !!window.cafeScene.getObjectByName("hologram:" + mode), mode);
   }
-  await click(4.43, 1.83, -0.66);
-  const terminal = page.getByRole("dialog", { name: "Devin Command Console" });
-  await terminal.getByRole("button", { name: "coffee" }).click();
-  await expect(terminal.getByRole("status")).toContainText("sudo coffee");
-  await terminal.getByLabel("Devin command").fill("sudo coffee");
-  await terminal.getByLabel("Devin command").press("Enter");
-  await expect(terminal.getByRole("status")).toContainText("Root access");
-  await terminal.getByRole("button", { name: "ship" }).click();
-  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("reaction:ship"));
-  await capture("ship");
-  await page.keyboard.press("Escape");
-  await click(-3.86, 1.1, 0.85);
-  await expect(page.getByRole("button", { name: /Stand/ })).toBeVisible({ timeout: 20_000 });
+  await click(-4.43, 1.83, -0.66);
+  await expect(page.getByRole("dialog", { name: "Prompt a Change" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -787,7 +776,114 @@ test("the inspection shortcut cycles a nearby hologram", async ({ page }) => {
   await page.waitForFunction(() => !!window.cafeScene.getObjectByName("hologram:Live Activity"));
 });
 
-test("rapid console replies stay local after the first room celebration", async () => {
+function factoryFeed(): WorldFeed {
+  const issue = (number: number, title: string, labels: string[]) => parseIssue({
+    number, title, labels, state: "open", updated_at: "2026-12-20T04:51:38Z",
+  })[0];
+  return {
+    sampleIssues: false, samplePulls: false,
+    issues: [
+      issue(61, "Snowflake mail", ["intake"]),
+      issue(62, "A cocoa cart", ["status:triage"]),
+      issue(63, "Rooftop garden", ["roadmap", "status:ready"]),
+      issue(64, "Lantern walk", ["roadmap", "status:in-progress"]),
+    ],
+    pulls: [
+      { ...sampleFeed.pulls[0], number: 65, url: repoUrl + "/pull/65", title: "Warm the hearth", state: "open", merged: false, checks: "running" },
+      { ...sampleFeed.pulls[1], title: "Winter bells" },
+    ],
+  };
+}
+
+test("factory parcels follow the same issue and PR through linked work and merges", () => {
+  const feed = factoryFeed();
+  const start = sortMail(feed);
+  expect(Object.values(start).map(lane => lane.map(t => t.key))).toEqual([
+    ["idea-61"], ["idea-62"], ["idea-63"], ["idea-64"], ["pr-65"], ["pr-42"], [],
+  ]);
+  feed.pulls[0].linkedIssues = [63];
+  feed.pulls[0].draft = true;
+  const drafts = sortMail(feed);
+  expect(drafts.building.map(t => t.key)).toEqual(["idea-63", "idea-64", "pr-65"]);
+  expect(transfers(start, drafts)).toMatchObject([{ from: 2, to: 3 }, { from: 4, to: 3 }]);
+  const pending = transfers(start, drafts);
+  expect(transfers(drafts, sortMail(feed), pending)).toEqual(pending);
+  feed.pulls[0].draft = false;
+  const review = sortMail(feed);
+  expect(transfers(drafts, review, pending)).toEqual(transfers(drafts, review));
+  expect(review.review.map(t => t.key)).toEqual(["idea-63", "pr-65"]);
+  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
+  Object.assign(feed.issues[2], { state: "closed", status: "Shipped" });
+  expect(transfers(review, sortMail(feed))).toMatchObject([{ from: 4, to: 5 }, { from: 4, to: 5 }]);
+  expect(transfers(start, sortMail({ ...feed, sampleIssues: true, samplePulls: true }))).toEqual([]);
+});
+
+test("factory pigeonholes require an explicit ready label, not just the default queue", () => {
+  const feed = factoryFeed();
+  feed.issues[2].labels = ["roadmap"];
+  const line = sortMail(feed);
+  expect(line.ready).toEqual([]);
+  expect(line.triage.map(t => t.key)).toContain("idea-63");
+});
+
+test("factory floor is walkable from spawn, with a clear stop at each machine", () => {
+  const room = ALL_ROOMS.find(room => room.slug === "basement")!;
+  const items = ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug);
+  const floor = buildFloor(room, items);
+  expect(items.some(item => item.slug === "devin-console")).toBe(false);
+  expect(canStand([4.43, 0, -0.66], floor)).toBe(true);
+  const line = items.find(item => item.slug === "factory-floor")!;
+  expect(line.stations).toHaveLength(7);
+  for (const station of line.stations!) {
+    expect(canStand(toWorld(line.position, station.position), floor)).toBe(false);
+    expect(stationRoute(room.spawnPosition, toWorld(line.position, station.approach), floor)).not.toBeNull();
+  }
+});
+
+async function visitFactory(page: Page) {
+  const feed = factoryFeed();
+  const declined = { ...feed.issues[0], number: 66, title: "Summer picnic", state: "closed", status: "Declined", url: repoUrl + "/issues/66" };
+  await page.route("**/api/github/feed", route => route.fulfill({ json: { ...feed, issues: [...feed.issues, declined] } }));
+  await page.routeWebSocket("**:1999/parties/**", () => {});
+  await visit(page, "basement", [15.48, 0, 0.8]);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("parcel:idea-66"));
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+}
+
+test("factory floor opens a station's live manifest from its parcel", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1760, height: 900 });
+  await visitFactory(page);
+  await page.screenshot({ path: "smoke-screenshots/factory-floor.png" });
+  const point = await project(page, [17.64, 1.49, -1.49]);
+  await page.mouse.click(point.x, point.y);
+  const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
+  await expect(sheet.getByRole("combobox")).toHaveValue("review", { timeout: 20_000 });
+  await expect(sheet.getByRole("link", { name: /Warm the hearth/ })).toHaveAttribute("href", repoUrl + "/pull/65");
+  await sheet.getByRole("combobox").selectOption("declined");
+  await expect(sheet.getByRole("link", { name: /Summer picnic/ })).toHaveAttribute("href", repoUrl + "/issues/66");
+});
+
+test.describe("factory floor on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("tap a machine, inspect the issue and switch stations", async ({ page }) => {
+    test.setTimeout(90_000);
+    await visitFactory(page);
+    const point = await project(page, [15.48, 2.5, -2.85]);
+    await page.touchscreen.tap(point.x, point.y);
+    const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
+    await expect(sheet.getByRole("combobox")).toHaveValue("building", { timeout: 20_000 });
+    await expect(sheet.getByRole("link", { name: /Lantern walk/ })).toBeVisible();
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: "smoke-screenshots/factory-phone.png" });
+    await sheet.getByRole("combobox").selectOption("ready");
+    await expect(sheet.getByRole("link", { name: /Rooftop garden/ })).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toBeHidden();
+  });
+});
+
+test("rapid legacy console replies stay local after the first room celebration", async () => {
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },

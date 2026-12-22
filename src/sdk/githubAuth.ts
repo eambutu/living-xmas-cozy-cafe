@@ -13,6 +13,7 @@ export interface GitHubAuthSnapshot {
   loading: boolean;
   configured: boolean;
   signedIn: boolean;
+  signingOut?: boolean;
   botIntakeConfigured?: boolean;
   user?: GitHubUser;
 }
@@ -37,10 +38,9 @@ const listeners = new Set<() => void>();
 
 export function trackGitHubAuthRequest<T>(promise: Promise<T>): Promise<T> {
   inflightAuth.add(promise);
-  void promise.finally(() => {
+  return promise.finally(() => {
     inflightAuth.delete(promise);
   });
-  return promise;
 }
 
 export function clearCachedGitHubSession() {
@@ -55,7 +55,7 @@ export function clearCachedGitHubSession() {
 }
 
 function emit(next: GitHubAuthSnapshot) {
-  snapshot = next;
+  snapshot = { ...next, signingOut: Boolean(signingOut) };
   listeners.forEach(listener => listener());
 }
 
@@ -152,8 +152,10 @@ export async function signOutOfGitHub(): Promise<boolean> {
       return false;
     } finally {
       signingOut = null;
+      emit(snapshot);
     }
   })();
+  emit(snapshot);
   return signingOut;
 }
 
@@ -189,13 +191,11 @@ const IDEA_DRAFT_STORAGE_KEY = "cozy-cafe:github-signin-idea-draft:v1";
 
 export interface SavedIdeaDraft {
   prompt: string;
-  handle: string;
-  anonymous: boolean;
 }
 
 export function saveIdeaDraftForSignIn(draft: SavedIdeaDraft) {
   try {
-    if (!draft.prompt.trim() && !draft.handle.trim() && !draft.anonymous) {
+    if (!draft.prompt.trim()) {
       window.sessionStorage.removeItem(IDEA_DRAFT_STORAGE_KEY);
       return;
     }
@@ -213,8 +213,6 @@ export function consumeIdeaDraftForSignIn(): SavedIdeaDraft | null {
     const parsed = JSON.parse(raw) as Partial<SavedIdeaDraft>;
     return {
       prompt: typeof parsed.prompt === "string" ? parsed.prompt : "",
-      handle: typeof parsed.handle === "string" ? parsed.handle : "",
-      anonymous: Boolean(parsed.anonymous),
     };
   } catch {
     return null;

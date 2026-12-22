@@ -53,7 +53,7 @@ export function LocalPlayerController() {
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const pauseGuestTravel = paused && (activeInteractableSlug !== "idea-intake" || !!activePortalPrompt);
-  const canZoom = !!seat && selfPlayer.order?.phase !== "preparing";
+  const canZoom = selfPlayer.order?.phase !== "preparing";
   const previousSeat = useRef(seat);
 
   const { walkHint, floorSpot, onHint, onWalk, onRecenter } = useTapToWalk({
@@ -79,6 +79,7 @@ export function LocalPlayerController() {
   }, [camera, firstPerson]);
 
   const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, firstPerson, {
+    seatId: seat?.id,
     floorSpot,
     onHint,
     onWalk,
@@ -275,6 +276,10 @@ export function LocalPlayerController() {
     const phoneCourt = !firstPerson && court && size.width < 640;
     // Leave headroom for high sets above the phone controls.
     const courtZoom = phoneCourt ? (size.height <= 420 ? 0.6 : 0.75) : 1;
+    // A table close-up and a walking shot start with their own neutral framing.
+    if (seat !== previousSeat.current) manualZoom.current = 1;
+    // Keep high sets in frame, but let guests widen the court view.
+    if (court) manualZoom.current = Math.min(1, manualZoom.current);
     const targetZoom = (canZoom && !paused ? manualZoom.current : 1) * courtZoom;
     if (camera.zoom !== targetZoom) {
       const nextZoom = firstFrame.current ? targetZoom : THREE.MathUtils.damp(camera.zoom, targetZoom, 12, Math.min(delta, 0.075));
