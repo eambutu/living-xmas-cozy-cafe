@@ -38,12 +38,14 @@ export class ActivityPose {
   pitch = 0;
   glow = 0;
 
-  constructor(readonly activity: Activity, seat: Seat, floorY: number, spot?: Vec3, slide?: CoasterSlide) {
+  constructor(activity: "phone");
+  constructor(activity: Activity, seat: Seat, floorY: number, spot?: Vec3, slide?: CoasterSlide);
+  constructor(readonly activity: Activity, seat?: Seat, floorY = 0, spot?: Vec3, slide?: CoasterSlide) {
     if (activity === "phone" || activity === "book") {
       this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, 0.49);
     } else {
-      const table = spot && relativeTo(seat, floorY, spot);
-      if (spot && table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.21 &&
+      const table = seat && spot && relativeTo(seat, floorY, spot);
+      if (seat && spot && table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.21 &&
           table.y >= 0.5 && table.y <= 0.65) {
         // Stay on the cushion and leave room for the sweater at the near edge.
         this.table = { spot, rotation: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), seat.rotationY), z: table.z };
@@ -56,7 +58,7 @@ export class ActivityPose {
         return;
       }
     }
-    if (slide) {
+    if (seat && slide) {
       this.slide = slide;
       // PlacedServing slides horizontally at the destination's height.
       this.origin = relativeTo(seat, floorY, slide.origin);

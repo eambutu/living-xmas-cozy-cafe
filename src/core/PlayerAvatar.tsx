@@ -10,6 +10,7 @@ import { CourtPose } from "./avatars/courtPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
+import { IdeaWisp } from "./avatars/IdeaWisp";
 import { SnowballToss } from "./avatars/SnowballToss";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { useMovement } from "./features/movement/MovementProvider";
@@ -59,7 +60,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
-    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const hovered = useRef(false);
@@ -79,8 +80,14 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
   const slide = seat ? slides[seat.id] : undefined;
   const spot = seat && activeRoom.servingSpots?.[seat.id];
-  const activityPose = useMemo(() => activity && seat
+  const seatedPose = useMemo(() => activity && seat
     ? new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, spot, slide) : undefined, [activity, seat, spot, slide]);
+  const [ideaPhone, setIdeaPhone] = useState<ActivityPose>();
+  const activityPose = ideaPhone ?? seatedPose;
+  useEffect(() => subscribeNamespaceEvent("idea-intake", "wisp", (payload, { senderId }) => {
+    if (senderId !== player.id || payload !== null || disabledSlugs.has("idea-intake")) return;
+    setIdeaPhone(current => current ?? new ActivityPose("phone"));
+  }), [subscribeNamespaceEvent, player.id, disabledSlugs]);
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -165,7 +172,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
     const distance = gap * follow;
     actor.position.lerp(target, follow);
-    const dancing = song && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
+    const dancing = !ideaPhone && song && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
     motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined);
     if (burst && !motion.emote.active) setBurst(null);
     const angle = poseSource.rotationY - actor.rotation.y;
@@ -279,12 +286,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}
-            lighter={Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
+            lighter={!ideaPhone && Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}
             outfit={player.outfit}
-            heldItem={player.heldItem}
+            heldItem={ideaPhone ? null : player.heldItem}
             portionsLeft={player.portionsLeft}
             item={item}
           />
@@ -345,6 +352,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </Html>}
         </group>
       </group>
+      {ideaPhone && <IdeaWisp actor={root} floor={floor} onDone={() => setIdeaPhone(undefined)} />}
     </group>
   );
 }

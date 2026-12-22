@@ -99,10 +99,10 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
   const display = selfPlayer.name.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N} .’'-]/gu, "").trim().slice(0, 24);
   const authorName = anonymous || !/\p{L}/u.test(display) ? "Guest" : display;
   const validHandle = !handle || publicHandle.test(handle);
-  const inBasement = useRef(false);
+  const currentRoom = useRef<string | null>(null);
   useLayoutEffect(() => {
-    inBasement.current = roomSlug === "basement";
-    return () => { inBasement.current = false; };
+    currentRoom.current = roomSlug;
+    return () => { currentRoom.current = null; };
   }, [roomSlug]);
   const { playSoftChime } = useCozySfx();
   const normalized = prompt.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
@@ -143,8 +143,11 @@ function Prompt({ onClose, section, openFactoryIssue }: InteractableOverlayProps
       setDraft(undefined);
       setImage(undefined);
       setScreenshotUrl(undefined);
-      if (!fromChat && inBasement.current && receipt.mode === "created" && receipt.queued) {
-        emit("pulse", { pulse: receipt.pulse });
+      if (receipt.mode === "created" && currentRoom.current === roomSlug) {
+        emit("wisp", null);
+        if (!fromChat && roomSlug === "basement" && receipt.queued) {
+          emit("pulse", { pulse: receipt.pulse });
+        }
       }
       playSoftChime();
     } catch (reason) {
