@@ -1,17 +1,17 @@
 "use client";
 
-import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
+import { hudParchment, hudEnamel, hudPillAction } from "../../hudStyles";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { activities, hasSnowballs, type Activity } from "../../party/protocol";
-import { needsWorkspace, sharedCounter } from "../../party/servings";
-import { MAX_FRAME } from "./floor";
-import { propActionKeys } from "./interactions";
-import { useRoomTransport } from "./transport/RoomTransportContext";
-import { useActivities } from "./features/activities/ActivitiesProvider";
-import { useInteractions } from "./features/interactions/InteractionsProvider";
-import { useMovement } from "./features/movement/MovementProvider";
-import { usePresence } from "./features/presence/PresenceProvider";
-import { useServingsStore } from "./features/servings/ServingsProvider";
+import { activities, hasSnowballs, type Activity } from "../../../../party/protocol";
+import { needsWorkspace, sharedCounter } from "../../../../party/servings";
+import { MAX_FRAME } from "../../floor";
+import { propActionKeys } from "../../interactions";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useActivities } from "../activities/ActivitiesProvider";
+import { useInteractions } from "../interactions/InteractionsProvider";
+import { useMovement } from "./MovementProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { useServingsStore } from "../servings/ServingsProvider";
 
 const STICK_DEAD_ZONE = 8;
 const MAX_STICK_LEGS = 64;

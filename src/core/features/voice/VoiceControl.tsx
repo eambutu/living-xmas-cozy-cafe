@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { MenuAction, MenuRule, MenuSheet, MenuTabs } from "@/sdk/Menu";
-import { useHudUi } from "./hud/HudUiContext";
-import { hudEnamel, hudParchment, hudPill, hudPillAction } from "./hudStyles";
-import { useWorldContext } from "./WorldProvider";
-import { MicIcon } from "./voice/MicIcon";
-import { avatarDistance, computeVoiceGain, VOICE_SILENCE_THRESHOLD } from "./voice/proximityVoice";
-import type { ProximityVoiceState } from "./voice/useProximityVoice";
+import { useHudUi } from "../../hud/HudUiContext";
+import { hudEnamel, hudParchment, hudPill, hudPillAction } from "../../hudStyles";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useNotifications } from "../notifications/NotificationsProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { MicIcon } from "./MicIcon";
+import { avatarDistance, computeVoiceGain, VOICE_SILENCE_THRESHOLD } from "./proximityVoice";
+import type { ProximityVoiceState } from "./useProximityVoice";
+import { useVoice } from "./VoiceProvider";
 
 function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState, "pttActive" | "setPttActive">) {
   const hold = useRef<number | string | null>(null);
@@ -82,7 +85,10 @@ function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState,
 }
 
 export function VoiceControl() {
-  const { voice, soundMuted, connected, players, selfPlayer, tutorial } = useWorldContext();
+  const voice = useVoice();
+  const { soundMuted } = useNotifications();
+  const { connected } = useRoomTransport();
+  const { players, selfPlayer, tutorial } = usePresence();
   const { talkSlot, overlayOpen } = useHudUi();
   const [open, setOpen] = useState(false);
   const [tipDismissed, setTipDismissed] = useState(false);

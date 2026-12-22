@@ -20,10 +20,23 @@ Only add or edit files inside **`src/content/`** for auto-approved community PRs
 
 Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** need to edit a central registry file—`pnpm generate:content` auto-discovers every module before `dev`, `typecheck`, and `build`.
 
+For maintainer-approved core/SDK/server work, prefer standalone zero-conflict files over editing central hotspots:
+* **SDK exports**: add `src/sdk/exports/<feature>.ts` (auto-re-exported by `@sdk` via `pnpm generate:content` instead of editing `src/sdk/index.ts`).
+* **PartyServer namespace hooks**: add `party/handlers/namespaces/<slug>.ts` default-exporting a `NamespacePlugin` (auto-registered by `createNamespaceHandler()` instead of editing `party/handlers/namespace.ts`).
+* **Playwright specs**: add per-feature `tests/<feature>.spec.ts` files instead of appending to `tests/intake.spec.ts` or `tests/basement.spec.ts`.
+
 ### Locked Paths & Review Policy
 
 * **External / community PRs**: Do **not** edit `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `tests/`, `package.json`, or root config files unless explicitly asked by the maintainer. External fork PRs require maintainer approval (`@eambutu`) before merging — and because almost all in-repo PRs auto-merge, **agents must proactively ping `@eambutu` directly** whenever an external fork PR needs his review so it doesn't sit unnoticed.
 * **In-repo factory PRs**: This is a solo-owner AI software factory (`@eambutu` is the only human owner — there are no other "independent maintainers"). In-repo PRs for roadmap work (including locked paths and mixed `src/core/` + `src/content/` changes) auto-merge via `merge-train.yml` once exact-head `build-and-smoke` and `Devin Review` pass — do **not** hold them waiting for human review. See [`APPROVAL_POLICY.md`](./APPROVAL_POLICY.md).
+
+### Core Feature Modules (In-Repo Engine Work)
+
+Engine features follow a 1:1 folder-to-spec layout to avoid merge conflicts in shared shells (`WorldProvider.tsx`, `HudShell.tsx`, `LocalPlayerController.tsx`, `party/room.ts`):
+
+* **Client feature modules**: Put feature providers, hooks, helpers, and HUD components in `src/core/features/<feature>/` and register HUD widgets in `src/core/hud/slots.ts`.
+* **Server handlers & protocol slices**: Put room/world message handlers in `party/handlers/<feature>.ts` (or `party/handlers/world/<feature>.ts`) and their wire types in `party/protocol/<feature>.ts` (re-exported from `party/protocol.ts`).
+* **Spec ownership**: Register every new `src/core/features/<feature>/`, `party/handlers/<feature>.ts`, and `party/protocol/<feature>.ts` entry in `tests/spec-map.json` with its Playwright specs. Thin core shells stay on the `fallback` list.
 
 ## Shared Roadmap & Agent Coordination (GitHub Issues)
 

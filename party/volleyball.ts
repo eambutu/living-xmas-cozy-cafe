@@ -24,6 +24,12 @@ export const SPIKE_SWEET_MAX_HEIGHT = 3.65;
 export const SPIKE_MAX_HEIGHT = 5.0;
 export const SPIKE_WINDUP_MS = 220;
 export const SPIKE_WINDUP_MAX_MS = 650;
+export const SERVE_TOSS_MS = 380;
+export const SERVE_TOSS_HOLD_MS = 160;
+export const JUMP_SERVE_TOSS_MAX_MS = 900;
+export const JUMP_SERVE_SWING_MS = 180;
+export const SERVE_TOSS_PEAK = 2.15;
+export const JUMP_SERVE_TOSS_PEAK = 3.25;
 export const SERVER_SPIKE_POS_TOLERANCE = 0.65;
 export const SERVER_SPIKE_TIMING_TOLERANCE_MS = 40;
 const SERVER_SPIKE_HOP_TOLERANCE_MS = 150;
@@ -42,7 +48,7 @@ const plushies = new Map([
 
 export const plushieName = (id: string) => plushies.get(id);
 
-export type VolleyHit = "bump" | "set" | "spike" | "block";
+export type VolleyHit = "bump" | "set" | "spike" | "block" | "serve" | "jumpServe";
 export type PointReason = "net" | "out" | "sand" | "4 touches";
 
 export interface VolleyBall {
@@ -135,6 +141,49 @@ export function flightDurationFor(origin: Vec3, x: number, z: number, sameSide: 
   const dist = Math.hypot(x - origin[0], z - origin[2]);
   if (sameSide) return Math.max(1.28, Math.min(1.65, 1.28 + dist * 0.1));
   return Math.max(1.25, Math.min(1.85, 1.15 + dist * 0.065));
+}
+
+export function serveTossHeight(elapsedSec: number, high: boolean): number {
+  const startY = 0.85;
+  const peakY = high ? JUMP_SERVE_TOSS_PEAK : SERVE_TOSS_PEAK;
+  const duration = high ? 0.95 : 0.48;
+  const t = Math.max(0, Math.min(elapsedSec, duration));
+  const u = t / duration;
+  return startY + (peakY - startY) * 4 * u * (1 - u);
+}
+
+export function serveFlight(
+  origin: Vec3, x: number, z: number, now: number, jump: boolean,
+): VolleyBall {
+  const ox = origin[0];
+  const oy = jump ? 2.75 : 1.95;
+  const oz = origin[2];
+  const dist = Math.hypot(x - ox, z - oz);
+  let t = jump
+    ? Math.max(0.86, Math.min(1.16, 0.78 + dist * 0.042))
+    : Math.max(1.22, Math.min(1.68, 1.12 + dist * 0.06));
+  const clearance = NET_TOP + BALL_RADIUS + 0.08;
+  const f = x !== ox ? (NET_X - ox) / (x - ox) : 0;
+  if (f > 0 && f < 1) {
+    const lift = clearance - (oy * (1 - f) + BALL_RADIUS * f);
+    if (lift > 0) t = Math.max(t, Math.sqrt((2 * lift) / (GRAVITY * f * (1 - f))));
+  }
+  t = Math.min(2.1, t);
+  return {
+    origin: [ox, oy, oz],
+    target: [x, BALL_RADIUS, z],
+    velocity: [
+      (x - ox) / t,
+      (BALL_RADIUS - oy + 0.5 * GRAVITY * t * t) / t,
+      (z - oz) / t,
+    ],
+    flightDuration: t,
+    launchedAt: now,
+    rally: 1,
+    lastSide: x < NET_X ? "west" : "east",
+    sideTouches: 0,
+    hit: jump ? "jumpServe" : "serve",
+  };
 }
 
 export function bumpFlight(
@@ -444,7 +493,7 @@ export function courtAction(
   match: BeachMatch | null, player: Pick<PlayerState, "id" | "position">, payload: unknown, now: number,
 ): BeachMatch | null {
   if (!payload || typeof payload !== "object") return match;
-  const { action, side, size, x, z, deadline, at } = payload as Record<string, unknown>;
+  const { action, side, size, x, z, deadline, at, jump } = payload as Record<string, unknown>;
   const { id, position } = player;
   if (action === "leave") return leaveCourt(match, id);
   const standing = courtSide(position);
@@ -572,6 +621,19 @@ export function courtAction(
       sideTouches: 0,
       hit: "spike",
     };
+    const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
+    return { ...match, ball: { ...next, hitterId: id }, point: null, call: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
+  }
+  if (action === "serve") {
+    if (!match?.ball || match.winner || match.ball.rally || deadline !== match.deadline ||
+        typeof x !== "number" || !Number.isFinite(x) || x < -7.2 || x > 7.8 ||
+        typeof z !== "number" || !Number.isFinite(z) || Math.abs(z) > 4.4) return match;
+    const ball = match.ball;
+    if (id !== serverId(match) || standing !== ball.lastSide) return match;
+    const [bx, , bz] = ball.origin;
+    const sameSide = (x < NET_X) === (standing === "west");
+    if (sameSide || Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
+    const next = serveFlight(ball.origin, x, z, now, jump === true);
     const longest = plushieName(id) ? match.longest : Math.max(match.longest, next.rally);
     return { ...match, ball: { ...next, hitterId: id }, point: null, call: null, longest, deadline: now + Math.ceil(contact(next).time * 1000) };
   }

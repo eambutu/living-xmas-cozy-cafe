@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
 import type { ReactNode } from "react";
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
-import { TASTE_MS } from "../useLocalPlayer";
+import { TASTE_MS } from "../features/presence/useLocalPlayer";
 import { resolveAvatar } from "./catalog";
 import { Headphones, Laptop } from "./StudyKit";
 import type { EmoteMotion } from "./emotes";
@@ -15,6 +15,7 @@ import type { ActivityPose } from "./activityPose";
 import type { CourtPose } from "./courtPose";
 import { ActivityProps } from "./ActivityProps";
 import {
+  ARM_LENGTH,
   ARM_SLEEVE_BASE_RADIUS,
   createArmIkScratch,
   createCurvedSleeveGeometry,
@@ -239,7 +240,8 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
     // Keep the stride in phase while IK solves the visible gesture.
     const target = motion.court ? reach.copy(hand) : hand;
     motion.court?.apply(side, target, shoulder.current);
-    solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
+    solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin,
+      activity?.ideaPhone ? ARM_LENGTH : reachLimit);
     const tip = paw.current.position.copy(target);
     updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, tip, model.flippers);
 
