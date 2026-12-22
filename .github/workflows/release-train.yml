@@ -21,6 +21,8 @@ permissions:
   contents: write
   actions: write
   deployments: read
+  issues: write
+  pull-requests: write
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -176,13 +178,230 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: release-train-results-shard-${{ matrix.shard }}
+          name: release-train-results-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 14
           if-no-files-found: ignore
 
-  promote:
+  triage-failures:
     needs: [check, build, full-suite]
+    if: always() && !cancelled() && needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true && needs.build.result == 'success' && needs.full-suite.result != 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      failed_shards: ${{ steps.triage.outputs.failed_shards }}
+      has_failed_shards: ${{ steps.triage.outputs.has_failed_shards }}
+    steps:
+      - name: Checkout pinned candidate SHA
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Download Pass 1 shard results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-train-results-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-*
+          path: artifacts/pass1
+
+      - name: Identify failed shards to rerun once
+        id: triage
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-train-recovery.mjs triage-pass1 \
+            --pass1-dir=artifacts/pass1 \
+            --shard-prefix="release-train-results-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-" \
+            --shard-total=16 \
+            --out=artifacts/triage/pass1-triage.json
+
+      - name: Upload Pass 1 triage summary
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-train-triage-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
+          path: artifacts/triage/pass1-triage.json
+          retention-days: 7
+
+  rerun-failed-shards:
+    needs: [check, build, triage-failures]
+    if: needs.triage-failures.result == 'success' && needs.triage-failures.outputs.has_failed_shards == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.triage-failures.outputs.failed_shards) }}
+    steps:
+      - name: Checkout pinned candidate SHA
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build-release-${{ needs.check.outputs.sha }}
+
+      - name: Read Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium Headless Shell
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright Chromium Headless Shell
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: Rerun failed Playwright shard once (shard ${{ matrix.shard }}/16)
+        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/16
+
+      - name: Summarize Playwright rerun results (shard ${{ matrix.shard }})
+        if: always()
+        continue-on-error: true
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Release Train Rerun (shard ${{ matrix.shard }}/16)" playwright-report/results.json
+
+      - name: Upload Playwright rerun results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  recover:
+    needs: [check, build, full-suite, triage-failures, rerun-failed-shards]
+    if: always() && !cancelled() && needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true && needs.build.result == 'success' && needs.full-suite.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      recovered: ${{ steps.evaluate.outputs.recovered }}
+      outcome: ${{ steps.bisect.outputs.outcome || steps.evaluate.outputs.outcome }}
+      culprit_sha: ${{ steps.bisect.outputs.culprit_sha }}
+      revert_pr_url: ${{ steps.bisect.outputs.revert_pr_url }}
+    steps:
+      - name: Mint optional GitHub App token
+        id: app-token
+        env:
+          APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+        if: env.APP_ID != '' && env.APP_PRIVATE_KEY != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+
+      - name: Checkout pinned candidate SHA
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token || github.token }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Download Pass 1 triage summary
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: release-train-triage-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
+          path: artifacts/triage
+
+      - name: Download Pass 2 rerun results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-*
+          path: artifacts/pass2
+
+      - name: Evaluate rerun results and record flaky specs
+        id: evaluate
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          node scripts/release-train-recovery.mjs evaluate-rerun \
+            --triage-file=artifacts/triage/pass1-triage.json \
+            --pass2-dir=artifacts/pass2 \
+            --shard-prefix="release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-" \
+            --out=artifacts/rerun-evaluation.json \
+            --candidate-sha="${CANDIDATE_SHA}"
+
+      - name: Install dependencies for bisection
+        if: steps.evaluate.outputs.recovered != 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Next.js build for bisection
+        if: steps.evaluate.outputs.recovered != 'true'
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
+
+      - name: Read Playwright version for bisection
+        id: pw-version
+        if: steps.evaluate.outputs.recovered != 'true'
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium Headless Shell for bisection
+        id: pw-cache
+        if: steps.evaluate.outputs.recovered != 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright Chromium Headless Shell for bisection
+        if: steps.evaluate.outputs.recovered != 'true' && steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: Bisect repeated failures and open revert PR
+        id: bisect
+        if: steps.evaluate.outputs.recovered != 'true'
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          PROD_SHA: ${{ needs.check.outputs.prod_sha }}
+          CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          node scripts/release-train-recovery.mjs bisect-and-revert \
+            --eval-file=artifacts/rerun-evaluation.json \
+            --prod-sha="${PROD_SHA}" \
+            --candidate-sha="${CANDIDATE_SHA}"
+
+  promote:
+    needs: [check, build, full-suite, recover]
     if: always() && !cancelled() && needs.check.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -213,6 +432,11 @@ jobs:
           SKIP_TESTS: ${{ inputs.skip_tests == true }}
           BUILD_RESULT: ${{ needs.build.result }}
           SUITE_RESULT: ${{ needs.full-suite.result }}
+          RECOVER_RESULT: ${{ needs.recover.result }}
+          RECOVERED: ${{ needs.recover.outputs.recovered }}
+          RECOVERY_OUTCOME: ${{ needs.recover.outputs.outcome }}
+          CULPRIT_SHA: ${{ needs.recover.outputs.culprit_sha }}
+          REVERT_PR_URL: ${{ needs.recover.outputs.revert_pr_url }}
         run: |
           git fetch origin production 2>/dev/null || true
           PROD_SHA=$(git rev-parse --verify origin/production 2>/dev/null || echo "")
@@ -225,11 +449,19 @@ jobs:
             exit 0
           fi
 
-          if [ "$SKIP_TESTS" != "true" ] && { [ "$BUILD_RESULT" != "success" ] || [ "$SUITE_RESULT" != "success" ]; }; then
+          SUITE_OK=false
+          if [ "$SUITE_RESULT" = "success" ]; then
+            SUITE_OK=true
+          elif [ "$RECOVER_RESULT" = "success" ] && [ "$RECOVERED" = "true" ]; then
+            SUITE_OK=true
+            echo "Full suite recovered after single rerun / active quarantine (outcome=${RECOVERY_OUTCOME:-recovered})."
+          fi
+
+          if [ "$SKIP_TESTS" != "true" ] && { [ "$BUILD_RESULT" != "success" ] || [ "$SUITE_OK" != "true" ]; }; then
             echo "promoted=false" >> "$GITHUB_OUTPUT"
             echo "verification_failed=true" >> "$GITHUB_OUTPUT"
             echo "sha=${PROD_SHA:-$CANDIDATE_SHA}" >> "$GITHUB_OUTPUT"
-            echo "::warning::Verification failed for $CANDIDATE_SHA (build=$BUILD_RESULT, full-suite=$SUITE_RESULT) — keeping production at ${PROD_SHA:-<none>}."
+            echo "::warning::Verification failed for $CANDIDATE_SHA (build=$BUILD_RESULT, full-suite=$SUITE_RESULT, recovery=${RECOVERY_OUTCOME:-none}, culprit=${CULPRIT_SHA:-none}, revert_pr=${REVERT_PR_URL:-none}) — keeping production at ${PROD_SHA:-<none>}."
             exit 0
           fi
 
@@ -324,6 +556,10 @@ jobs:
 
       - name: Fail job if candidate verification failed
         if: steps.promote.outputs.verification_failed == 'true'
+        env:
+          RECOVERY_OUTCOME: ${{ needs.recover.outputs.outcome }}
+          CULPRIT_SHA: ${{ needs.recover.outputs.culprit_sha }}
+          REVERT_PR_URL: ${{ needs.recover.outputs.revert_pr_url }}
         run: |
-          echo "::error::Production promotion blocked because build or full-suite failed for ${{ needs.check.outputs.sha }}."
+          echo "::error::Production promotion blocked because build or full-suite failed for ${{ needs.check.outputs.sha }} (recovery=${RECOVERY_OUTCOME:-none}, culprit=${CULPRIT_SHA:-none}, revert_pr=${REVERT_PR_URL:-none})."
           exit 1
