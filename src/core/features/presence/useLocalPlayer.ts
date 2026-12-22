@@ -82,6 +82,7 @@ export function useLocalPlayer(
     patchLocal({
       id: "local-guest",
       snowball: undefined,
+      snowballMeltsAt: undefined,
       wispsAt: undefined,
       walking: false,
       gait: "walk",
@@ -109,13 +110,14 @@ export function useLocalPlayer(
     }
   }, [patchLocal, clearSprintFlush]);
 
-  const reload = useCallback((roomSlug: string, wispAgeMs: number) => {
+  const reload = useCallback((roomSlug: string, wispAgeMs: number, snowballRemainingMs?: number) => {
     const { name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role } = current.current;
     // Reclaim the cushion on join, with the approach as a safe fallback if
     // it disappeared or somebody else took it during the reload.
     saveReloadSnapshot({
       roomSlug, name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role,
       position: lastStanding.current, wispAgeMs,
+      ...(snowballRemainingMs ? { snowballRemainingMs } : {}),
     });
     window.location.reload();
   }, []);
@@ -292,7 +294,10 @@ export function useLocalPlayer(
     };
   }, [patchLocal, send]);
 
-  const join = useCallback((wispAgeMs: number) => {
+  const join = useCallback((
+    wispAgeMs: number,
+    carriedSnowball?: { snowball: "held" | "aiming"; remainingMs: number },
+  ) => {
     const { name, avatarId, outfit, color, hatColor, position, rotationY, seatId, activity, role, heldItem, portionsLeft, order } = current.current;
     // Send the remaining portions with the item. A later drop from a full
     // cup would appear to other guests as an extra sip on arrival.
@@ -307,6 +312,9 @@ export function useLocalPlayer(
       type: "join", visitorId: current.current.visitorId, wispAgeMs, gait: current.current.gait, away: current.current.away,
       nametagStatus: current.current.nametagStatus,
       preferredActivity: current.current.preferredActivity, snowballsOff: current.current.snowballsOff,
+      ...(carriedSnowball
+        ? { snowball: carriedSnowball.snowball, snowballRemainingMs: carriedSnowball.remainingMs }
+        : {}),
       name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role,
     });
     if (seatId || origin !== position) {

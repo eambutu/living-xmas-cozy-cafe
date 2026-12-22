@@ -451,6 +451,8 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 }
 
 .factory-next-step { color: var(--cocoa); line-height: 1.4; white-space: normal; }
+.factory-summary[aria-expanded="false"] .factory-next-step { display: inline; white-space: nowrap; }
+.factory-summary[aria-expanded="false"] .factory-next-step::before { content: " · "; }
 .factory-next-step strong { font-weight: 680; }
 .factory-next-step[data-owner="Requester"] strong { color: var(--berry); }
 

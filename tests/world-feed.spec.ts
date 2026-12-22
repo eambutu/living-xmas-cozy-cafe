@@ -287,6 +287,38 @@ for (const [device, width, height] of [
     const touch = device !== "desktop";
     test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
 
+    test("expanding an Intake idea reveals its GitHub issue without leaving the feed", async ({ page, context }) => {
+      const issues = parseIssue({
+        number: 104, title: "Add a fireside book nook", state: "open", labels: ["intake", "status:triage"],
+        updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" },
+      });
+      await page.route("**/api/github/feed", route => route.fulfill({ json: {
+        issues, pulls: [], sampleIssues: false, samplePulls: false,
+      } }));
+      const url = repoUrl + "/issues/104";
+      await context.route(url, route => route.fulfill({ body: "Issue #104" }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const press = (control: Locator) => touch ? control.tap() : control.click();
+      await press(sheet.getByRole("button", { name: "1 Intake" }));
+      const summary = sheet.getByRole("button", { name: /Add a fireside book nook/ });
+      const link = sheet.getByRole("link", { name: /View issue #104 on GitHub/ });
+      await expect(link).toBeHidden();
+      await press(summary);
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(link).toHaveAttribute("href", url);
+      await link.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "smoke-screenshots/intake-expanded-" + device + ".png" });
+      const popup = page.waitForEvent("popup");
+      await press(link);
+      const issue = await popup;
+      await expect(issue).toHaveURL(url);
+      await issue.close();
+      await press(summary);
+      await expect(summary).toHaveAttribute("aria-expanded", "false");
+      await expect(link).toBeHidden();
+    });
+
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
       // Leave room to scroll down after Playwright centers the first compact PR.
       const extra = Array.from({ length: 12 }, (_, i) => ({
@@ -360,7 +392,7 @@ for (const mobile of [false, true]) {
       const issue = { ...sampleFeed.issues[0], number: 101, title, author: "Maple", url: repoUrl + "/issues/101",
         dependsOn: [], labels: ["roadmap", "status:in-progress"] };
       const pull = { ...sampleFeed.pulls[0], number: 201, title, linkedIssues: [101], merged: false,
-        state: "open" as const, checks: "failed" as const, url: repoUrl + "/pull/201" };
+        state: "open" as const, checks: "failed" as const, labels: ["status:hold"], url: repoUrl + "/pull/201" };
       const feed: WorldFeed = {
         sampleIssues: false, samplePulls: false,
         issues: [
@@ -431,7 +463,10 @@ for (const mobile of [false, true]) {
       await checkLinked(5);
       await page.screenshot({ path: "smoke-screenshots/task-triage-" + device + ".png" });
       await press(sheet.getByRole("button", { name: "Attention" }));
-      await checkLinked(3);
+      await checkLinked(2);
+      await press(summary);
+      await expect(task.locator(".factory-next-step")).toHaveText("Waiting on a maintainer. Paused until a maintainer lifts the hold.");
+      await expect(task.locator(".factory-next-step")).toHaveCSS("white-space", "normal");
     });
   });
 }

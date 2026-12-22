@@ -62,6 +62,8 @@ export interface PlayerState extends Partial<HeadLook> {
   wispsAt?: number;
   snowballsOff?: boolean;
   snowball?: "held" | "aiming";
+  /** Server clock timestamp when the held snowball finishes melting in this room. */
+  snowballMeltsAt?: number;
   away?: boolean;
   nametagStatus?: NametagStatus | null;
   seatId?: string | null;
@@ -91,6 +93,8 @@ export type PresenceClientMessage =
       visitorId?: string;
       wispAgeMs?: number;
       snowballsOff?: boolean;
+      snowball?: "held" | "aiming";
+      snowballRemainingMs?: number;
       gait?: Gait;
       preferredActivity?: Activity;
       away?: boolean;

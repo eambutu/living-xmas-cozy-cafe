@@ -1,13 +1,13 @@
-import { hasSnowballs, inSnowballRange, type PlayerState } from "../../party/protocol";
+import { inSnowballRange, type PlayerState } from "../../party/protocol";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { usePresence } from "./features/presence/PresenceProvider";
 import { useRoomTransport } from "./transport/RoomTransportContext";
 
 export function SnowballButton({ target, close }: { target?: PlayerState; close: () => void }) {
-  const { connected, roomSlug, send } = useRoomTransport();
+  const { connected, send } = useRoomTransport();
   const { selfPlayer } = usePresence();
-  const { snowballs } = useActivities();
-  if (selfPlayer.snowball !== "aiming" || !connected || !hasSnowballs(roomSlug) || !target || target.id === selfPlayer.id ||
+  const { snowballs, activeSnowball } = useActivities();
+  if (activeSnowball !== "aiming" || !connected || !target || target.id === selfPlayer.id ||
       target.away || target.snowballsOff || selfPlayer.away || selfPlayer.snowballsOff) return null;
 
   const nearby = inSnowballRange(selfPlayer.position, target.position);
