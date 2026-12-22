@@ -361,14 +361,14 @@ export function VoiceControl() {
                     }}
                     onPointerCancel={() => voice.setPttActive(false)}
                     onKeyDown={(event) => {
-                      if (event.key === " " || event.key === "Enter") {
+                      if (event.key === " ") {
                         event.preventDefault();
                         event.stopPropagation();
                         if (!event.repeat) voice.setPttActive(true);
                       }
                     }}
                     onKeyUp={(event) => {
-                      if (event.key === " " || event.key === "Enter") {
+                      if (event.key === " ") {
                         event.preventDefault();
                         event.stopPropagation();
                         voice.setPttActive(false);
