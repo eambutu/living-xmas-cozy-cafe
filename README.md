@@ -85,9 +85,9 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 
 ## Room map
 
-The café menu’s **Map** arranges available rooms around the heart-marked Tavern, grouping connected destinations together. If the Tavern is unavailable, the busiest portal junction takes its place. Each room gets an illustration using its `skyColor` and title. To suggest a spot, add `map: { x: 0.25, y: 0.6, Preview }` to `defineRoom`. Coordinates range from 0 to 1, left to right and top to bottom. The center is reserved for the hub; other rooms snap to the nearest free spot around it.
+The café menu’s **Map** arranges available rooms around the heart-marked Tavern, grouping connected destinations together. If the Tavern is unavailable, the busiest portal junction takes its place. Rooms without artwork get a cabin using their `skyColor` and title. To suggest a spot, add `map: { x: 0.25, y: 0.6, Preview }` to `defineRoom`. Coordinates range from 0 to 1, left to right and top to bottom. The center is reserved for the hub; other rooms snap to the nearest free spot around it.
 
-`Preview` is optional: a no-props component in your room module returning static, non-interactive HTML or SVG (use `viewBox="0 0 160 110"` and fit the available width). The menu supplies the button, title, description and current-room marker. Don’t mount a 3D scene or include controls in the artwork.
+Use `map: { Preview }` to supply a room emblem without changing automatic placement. `Preview` is an optional no-props component in your room module returning static, non-interactive HTML or SVG (use `viewBox="0 0 160 110"` and fit the available width). The menu supplies the button, title, description and current-room marker. Don’t mount a 3D scene or include controls in the artwork.
 
 ## Ice surfaces
 
