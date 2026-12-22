@@ -31,8 +31,7 @@ export type { VolleyballState } from "./ball";
 
 // Observe rather than capture movement: the walk controller still owns WASD.
 // A quick W + H can arrive before the next movement frame updates the avatar.
-const FIRST_PERSON_AIM_KEYS = new Set(["w", "a", "s", "d", "shift"]);
-const ARROW_AIM_KEYS = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright"]);
+const ARROW_AIM_KEYS = ["arrowup", "arrowdown", "arrowleft", "arrowright"];
 
 function useAimKeys(firstPerson: boolean) {
   const held = useRef(new Set<string>());
@@ -48,7 +47,10 @@ function useAimKeys(firstPerson: boolean) {
       if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]")) return;
       const key = event.key.toLowerCase();
-      if (FIRST_PERSON_AIM_KEYS.has(key) || (!firstPersonRef.current && ARROW_AIM_KEYS.has(key))) keys.add(key);
+      if (["w", "a", "s", "d", "shift"].includes(key) ||
+        (!firstPersonRef.current && ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key))) {
+        keys.add(key);
+      }
     }
     const release = (event: KeyboardEvent) => keys.delete(event.key.toLowerCase());
     const reset = () => keys.clear();
