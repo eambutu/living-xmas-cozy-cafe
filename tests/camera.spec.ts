@@ -81,6 +81,54 @@ for (const id of ["coral-lounger", "lagoon-lounger"]) {
   });
 }
 
+test("F toggles first person once per press, hides only self and leaves chat alone", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    const jun = {
+      id: "jun", name: "Jun", color: "#123456", hatColor: "#654321",
+      position: [4, 0, 4], rotationY: 0, role: null, heldItem: null, joinedAt: 1,
+    };
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} }));
+  });
+  await visit(page);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("jun"));
+  const view = () => page.evaluate(() => {
+    const { cafeScene, cafeCamera } = window;
+    return {
+      self: cafeScene.getObjectByName("local-player")?.visible,
+      peer: cafeScene.getObjectByName("jun")?.visible,
+      height: cafeCamera.position.y,
+      lens: cafeCamera.projectionMatrix.elements[5],
+    };
+  });
+  const initial = await view();
+  expect(initial.self).toBe(true);
+  const chat = page.getByLabel("Spatial chat", { exact: true });
+  await chat.press("f");
+  await expect(chat).toHaveValue("f");
+  await chat.press("Escape");
+  await page.keyboard.press("Control+f");
+  await page.keyboard.press("Shift+F");
+  expect(await view()).toEqual(initial);
+
+  await page.keyboard.down("f");
+  await page.keyboard.down("f");
+  await page.keyboard.up("f");
+  await expect.poll(view).toMatchObject({ self: false, peer: true, height: 1.5 });
+  expect((await view()).lens).toBeLessThan(initial.lens);
+  await expect(page.locator("[data-avatar-id]")).toHaveCount(1);
+  const start = await page.evaluate(() => window.cafeCamera.position.z);
+  // Maple faces +Z. Backing up moves toward -Z without reversing the view.
+  await page.keyboard.down("s");
+  await page.waitForFunction((z) => window.cafeCamera.position.z < z - 0.1, start);
+  await page.keyboard.up("s");
+  expect(await page.evaluate(() => Math.cos(window.cafeCamera.rotation.y))).toBeCloseTo(-1);
+  await drag(page, 370, 135, 100, 0);
+  await page.waitForFunction(() => Math.cos(window.cafeCamera.rotation.y) > -0.95);
+  await page.keyboard.press("f");
+  await expect.poll(view).toEqual(initial);
+  await expect(page.locator("[data-avatar-id]")).toHaveCount(2);
+});
+
 test("a trackpad pinch and drag recenter together on empty scenery", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, "bistro-1", "arcade");
@@ -302,6 +350,28 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("the cafe menu toggles first person at seated eye level and restores the table", async ({ page }) => {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+    await visit(page, "east-right");
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const toggle = page.getByRole("button", { name: "First-person view" });
+    const eye = () => page.evaluate(() => window.cafeCamera.position.toArray());
+    const initial = await eye();
+    const seat = seats.find((s) => s.id === "east-right")!;
+    await menu.tap();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(toggle).toHaveAttribute("aria-keyshortcuts", "F");
+    expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await toggle.tap();
+    await expect(toggle).toBeHidden();
+    await expect.poll(eye).toEqual([seat.x, expect.closeTo(seat.height + 1.24), seat.z]);
+    await expect(page.getByRole("button", { name: /Stand up/ })).toBeVisible();
+    await menu.tap();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.tap();
+    await expect.poll(eye).toEqual(initial);
+  });
+
   test("two canvas touches zoom at the table without turning or using the walk stick", async ({ page, context }) => {
     test.setTimeout(90_000);
     await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});

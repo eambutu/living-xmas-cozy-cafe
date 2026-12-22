@@ -22,6 +22,16 @@ export function scheduledStyle(now: Date) {
 
 export const HearthContext = createContext(() => ({ level: 1, flight: 1, sinceLanding: 10 }));
 
+export function isCompactViewport() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse), (max-width: 768px)").matches
+  );
+}
+
+const shadowMapSize = isCompactViewport() ? 1024 : 1536;
+
 export const directionalShadows = {
   "shadow-camera-left": -10,
   "shadow-camera-right": 10,
@@ -30,6 +40,6 @@ export const directionalShadows = {
   "shadow-normalBias": 0.025,
   "shadow-bias": -0.0003,
   castShadow: true,
-  "shadow-mapSize-width": 1536,
-  "shadow-mapSize-height": 1536,
+  "shadow-mapSize-width": shadowMapSize,
+  "shadow-mapSize-height": shadowMapSize,
 };
