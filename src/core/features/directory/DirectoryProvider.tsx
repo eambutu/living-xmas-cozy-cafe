@@ -36,6 +36,7 @@ export function DirectoryProvider({ children }: { children: React.ReactNode }) {
     isBlocked,
     isBlockedRef,
     syncCommunityMuted,
+    handleModActionResult,
     registerWorldModerationSender,
   } = useModeration();
   const directory = useDirectory(
@@ -45,6 +46,7 @@ export function DirectoryProvider({ children }: { children: React.ReactNode }) {
     notice,
     isBlockedRef,
     syncCommunityMuted,
+    handleModActionResult,
   );
   const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
 

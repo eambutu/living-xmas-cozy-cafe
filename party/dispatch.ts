@@ -13,6 +13,7 @@ export interface RoomState {
   player?: PlayerState;
   carried?: boolean;
   seen: number;
+  clientIp?: string;
   readyAt?: number;
   returnAt?: number;
 }
@@ -44,6 +45,7 @@ export interface RoomContext {
   storage: DurableObjectStorage;
   killSwitch?: KillSwitchEnv;
   notifyWorldClosed: (token: string, switching: boolean) => void;
+  isKicked?: (visitorId?: string, conn?: RoomConnection) => Promise<boolean>;
 }
 
 export interface FeatureHandler<
@@ -176,6 +178,7 @@ export interface WorldState {
   nextSync: number;
   connectedAt?: number;
   ipHash?: string;
+  hasClientIp?: boolean;
   token?: string;
   checking?: string;
   pending?: WorldTicket;
@@ -202,6 +205,9 @@ export interface WorldContext {
   onGuestUpdated: (id: string, socket: WorldConnection) => void;
   removeGuest: (socket: WorldConnection) => void;
   syncAlarms: () => void;
+  moderationSecret?: () => string | null;
+  isKicked?: (visitorId?: string, ipHash?: string) => boolean;
+  kickRoomPlayer?: (roomSlug: string, playerId: string, token?: string) => Promise<void> | void;
 }
 
 export interface WorldFeatureHandler extends FeatureHandler<WorldContext, WorldConnection, WorldRequest> {

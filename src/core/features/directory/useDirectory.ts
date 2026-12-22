@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import PartySocket from "partysocket";
-import { SOCKET_BACKOFF } from "../../../../party/protocol";
+import { KICKED_CLOSE_CODE, SOCKET_BACKOFF } from "../../../../party/protocol";
 import type {
   DirectMessage,
   MessageBody,
+  ModerationWorldEvent,
   ModerationWorldRequest,
   WorldEvent,
   WorldGuest,
@@ -35,6 +36,7 @@ export function useDirectory(
   ping: ReturnType<typeof usePings>["ping"], notice: ReturnType<typeof usePings>["notice"],
   isBlockedRef?: React.RefObject<(target: BlockTarget) => boolean>,
   onCommunityMutes?: (visitorIds: readonly string[], selfVisitorId?: string) => void,
+  onModActionResult?: (result: Extract<ModerationWorldEvent, { type: "mod_action_result" }>) => void,
 ) {
   const socket = useRef<PartySocket | null>(null);
   const [selfId, setSelfId] = useState<string>();
@@ -79,8 +81,13 @@ export function useDirectory(
     world.addEventListener("open", () => {
       if (socket.current === world && latest.current) send(world, latest.current);
     });
-    world.addEventListener("close", () => {
-      if (socket.current === world) clear();
+    world.addEventListener("close", (event) => {
+      if (socket.current !== world) return;
+      clear();
+      if (event.code === KICKED_CLOSE_CODE) {
+        world.close(1000);
+        notice("You were removed from the café by a maintainer. Please wait a few minutes before rejoining.");
+      }
     });
     world.addEventListener("message", (event) => {
       if (socket.current !== world) return;
@@ -119,6 +126,9 @@ export function useDirectory(
           break;
         case "community_mutes":
           onCommunityMutes?.(update.visitorIds, meVisitorId);
+          break;
+        case "mod_action_result":
+          onModActionResult?.(update);
           break;
         case "left":
           names.delete(update.id);
@@ -172,7 +182,7 @@ export function useDirectory(
       world.close();
       clear();
     };
-  }, [enabled, host, ping, notice, isBlockedRef, onCommunityMutes]);
+  }, [enabled, host, ping, notice, isBlockedRef, onCommunityMutes, onModActionResult]);
 
   const markRead = useCallback((id: string) => {
     setGuests((list) => list.map((g) => g.id === id ? { ...g, unread: false } : g));
@@ -184,16 +194,20 @@ export function useDirectory(
   }, []);
 
   const sendModeration = useCallback((request: ModerationWorldRequest) => {
+    const queueKey =
+      request.type === "mod_action"
+        ? `mod:${request.action}:${request.visitorId}`
+        : `block:${request.visitorId}`;
     if (socket.current?.readyState === WebSocket.OPEN) {
-      pendingModeration.current.delete(request.visitorId);
+      pendingModeration.current.delete(queueKey);
       send(socket.current, request);
       return;
     }
-    if (pendingModeration.current.size >= 50 && !pendingModeration.current.has(request.visitorId)) {
+    if (pendingModeration.current.size >= 50 && !pendingModeration.current.has(queueKey)) {
       const oldestKey = pendingModeration.current.keys().next().value;
       if (oldestKey) pendingModeration.current.delete(oldestKey);
     }
-    pendingModeration.current.set(request.visitorId, request);
+    pendingModeration.current.set(queueKey, request);
   }, []);
 
   function sendDM(recipientId: string, body: MessageBody) {

@@ -1,14 +1,21 @@
 import type { WorldConnection, WorldContext, WorldFeatureHandler } from "../../dispatch";
+import { verifyModToken } from "../../moderation-token";
 import {
   COMMUNITY_MUTE_DECAY_MS,
   DEFAULT_BLOCK_THRESHOLD,
+  KICK_COOLDOWN_MS,
+  KICKED_CLOSE_CODE,
+  KICKED_CLOSE_REASON,
   MIN_BLOCKER_PRESENCE_MS,
   SMALL_ROOM_BLOCK_THRESHOLD,
   SMALL_ROOM_POPULATION_LIMIT,
+  isMaintainerAction,
 } from "../../protocol/moderation";
 
 export const STORAGE_MODERATION_VOTES_KEY = "moderation:votes:v1";
 export const STORAGE_MODERATION_SALT_KEY = "moderation:ip_salt";
+export const STORAGE_MODERATION_OVERRIDES_KEY = "moderation:overrides:v1";
+export const STORAGE_MODERATION_KICKS_KEY = "moderation:kicks:v1";
 export const MAX_TRACKED_TARGETS = 500;
 export const MAX_VOTES_PER_TARGET = 50;
 const MAX_VOTES_PER_IP_PER_TARGET = 3;
@@ -26,11 +33,15 @@ export interface ModerationHandlerOptions {
   now?: () => number;
   minPresenceMs?: number;
   decayMs?: number;
+  kickCooldownMs?: number;
+  moderationSecret?: string | (() => string | null);
 }
 
 export interface ModerationHandler extends WorldFeatureHandler {
   getCommunityMutedFor: (selfVisitorId?: string) => string[];
   getActiveVotes: (targetVisitorId: string) => readonly BlockVote[];
+  getMaintainerMutes: () => string[];
+  isKicked: (visitorId?: string, ipHash?: string) => boolean;
 }
 
 export function sanitizeVisitorId(value: unknown): string | null {
@@ -146,15 +157,81 @@ function sanitizeStoredVotes(raw: unknown): Map<string, BlockVote[]> {
   return result;
 }
 
+function sanitizeStoredOverrides(raw: unknown): Set<string> {
+  const result = new Set<string>();
+  if (!Array.isArray(raw)) return result;
+  for (const item of raw) {
+    const id = sanitizeVisitorId(item);
+    if (!id) continue;
+    result.add(id);
+    if (result.size >= MAX_TRACKED_TARGETS) break;
+  }
+  return result;
+}
+
+function sanitizeStoredExpiryMap(raw: unknown, maxKeyLen: number): Map<string, number> {
+  const result = new Map<string, number>();
+  if (!raw || typeof raw !== "object") return result;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const trimmed = key.trim();
+    if (!trimmed || trimmed.length > maxKeyLen) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) continue;
+    result.set(trimmed, value);
+    if (result.size >= MAX_TRACKED_TARGETS) break;
+  }
+  return result;
+}
+
+function sanitizeStoredKicks(raw: unknown): {
+  visitors: Map<string, number>;
+  ips: Map<string, number>;
+} {
+  if (!raw || typeof raw !== "object") {
+    return { visitors: new Map(), ips: new Map() };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    visitors: sanitizeStoredExpiryMap(obj.visitors, 128),
+    ips: sanitizeStoredExpiryMap(obj.ips, 64),
+  };
+}
+
+function evictOldestExpiryEntry(map: Map<string, number>, incomingKey: string) {
+  if (map.size < MAX_TRACKED_TARGETS || map.has(incomingKey)) return;
+  let oldestKey: string | null = null;
+  let oldestExp = Infinity;
+  for (const [key, exp] of map) {
+    if (exp < oldestExp) {
+      oldestExp = exp;
+      oldestKey = key;
+    }
+  }
+  if (oldestKey) map.delete(oldestKey);
+}
+
 export function createModerationHandler(options: ModerationHandlerOptions = {}): ModerationHandler {
   const now = options.now ?? (() => Date.now());
   const minPresenceMs = options.minPresenceMs ?? MIN_BLOCKER_PRESENCE_MS;
   const decayMs = options.decayMs ?? COMMUNITY_MUTE_DECAY_MS;
+  const kickCooldownMs = options.kickCooldownMs ?? KICK_COOLDOWN_MS;
 
   const votesByTarget = new Map<string, BlockVote[]>();
+  const maintainerMutes = new Set<string>();
+  const kickedVisitors = new Map<string, number>();
+  const kickedIps = new Map<string, number>();
   const eventTimestampsByKey = new Map<string, number[]>();
   const recentlySeenVisitors = new Map<string, number>();
   let mutedTargets = new Set<string>();
+
+  function resolveSecret(ctx: WorldContext): string | null {
+    if (typeof options.moderationSecret === "function") {
+      return options.moderationSecret();
+    }
+    if (typeof options.moderationSecret === "string") {
+      return options.moderationSecret;
+    }
+    return ctx.moderationSecret?.() ?? null;
+  }
 
   function noteSeenVisitor(visitorId: string | undefined, currentTime: number) {
     const cleaned = sanitizeVisitorId(visitorId);
@@ -196,7 +273,7 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
   }
 
   function isKnownTarget(ctx: WorldContext, targetVisitorId: string, currentTime: number): boolean {
-    if (votesByTarget.has(targetVisitorId)) return true;
+    if (votesByTarget.has(targetVisitorId) || maintainerMutes.has(targetVisitorId)) return true;
     for (const guest of ctx.guests.values()) {
       if (guest.visitorId === targetVisitorId) return true;
     }
@@ -205,7 +282,7 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
     return false;
   }
 
-  function pruneExpired(currentTime: number): boolean {
+  function pruneExpiredVotes(currentTime: number): boolean {
     let changed = false;
     for (const [targetId, votes] of votesByTarget) {
       const kept = votes.filter((vote) => currentTime - vote.createdAt < decayMs);
@@ -213,6 +290,23 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
         changed = true;
         if (kept.length === 0) votesByTarget.delete(targetId);
         else votesByTarget.set(targetId, kept);
+      }
+    }
+    return changed;
+  }
+
+  function pruneExpiredKicks(currentTime: number): boolean {
+    let changed = false;
+    for (const [visitorId, expiresAt] of kickedVisitors) {
+      if (expiresAt <= currentTime) {
+        kickedVisitors.delete(visitorId);
+        changed = true;
+      }
+    }
+    for (const [ipHash, expiresAt] of kickedIps) {
+      if (expiresAt <= currentTime) {
+        kickedIps.delete(ipHash);
+        changed = true;
       }
     }
     return changed;
@@ -230,8 +324,28 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
     await ctx.storage.put(STORAGE_MODERATION_VOTES_KEY, serialized);
   }
 
+  async function persistOverrides(ctx: WorldContext): Promise<void> {
+    if (maintainerMutes.size === 0) {
+      await ctx.storage.delete(STORAGE_MODERATION_OVERRIDES_KEY);
+      return;
+    }
+    await ctx.storage.put(STORAGE_MODERATION_OVERRIDES_KEY, [...maintainerMutes]);
+  }
+
+  async function persistKicks(ctx: WorldContext): Promise<void> {
+    if (kickedVisitors.size === 0 && kickedIps.size === 0) {
+      await ctx.storage.delete(STORAGE_MODERATION_KICKS_KEY);
+      return;
+    }
+    const visitors: Record<string, number> = {};
+    for (const [id, exp] of kickedVisitors) visitors[id] = exp;
+    const ips: Record<string, number> = {};
+    for (const [ip, exp] of kickedIps) ips[ip] = exp;
+    await ctx.storage.put(STORAGE_MODERATION_KICKS_KEY, { visitors, ips });
+  }
+
   function computeMutedTargets(ctx: WorldContext, excludeGuestId?: string): Set<string> {
-    const next = new Set<string>();
+    const next = new Set<string>(maintainerMutes);
     for (const [targetId, votes] of votesByTarget) {
       const uniqueCount = countUniqueBlockers(votes);
       if (uniqueCount <= 0) continue;
@@ -252,6 +366,27 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
       list.push(id);
     }
     return list.sort();
+  }
+
+  function isKicked(visitorId?: string, ipHash?: string): boolean {
+    const currentTime = now();
+    const cleanedVisitor = sanitizeVisitorId(visitorId);
+    if (cleanedVisitor) {
+      const exp = kickedVisitors.get(cleanedVisitor);
+      if (exp !== undefined) {
+        if (exp > currentTime) return true;
+        kickedVisitors.delete(cleanedVisitor);
+      }
+    }
+    const cleanedIp = typeof ipHash === "string" ? ipHash.trim().slice(0, 64) : "";
+    if (cleanedIp) {
+      const exp = kickedIps.get(cleanedIp);
+      if (exp !== undefined) {
+        if (exp > currentTime) return true;
+        kickedIps.delete(cleanedIp);
+      }
+    }
+    return false;
   }
 
   function recomputeAndBroadcast(ctx: WorldContext, excludeGuestId?: string): Set<string> {
@@ -294,6 +429,12 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
         if (expiresAt < earliest) earliest = expiresAt;
       }
     }
+    for (const expiresAt of kickedVisitors.values()) {
+      if (expiresAt < earliest) earliest = expiresAt;
+    }
+    for (const expiresAt of kickedIps.values()) {
+      if (expiresAt < earliest) earliest = expiresAt;
+    }
     return Number.isFinite(earliest) ? earliest : undefined;
   }
 
@@ -320,21 +461,41 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
 
   return {
     name: "moderation",
-    types: ["block_guest", "unblock_guest"],
+    types: ["block_guest", "unblock_guest", "mod_action"],
     getCommunityMutedFor,
     getActiveVotes(targetVisitorId: string) {
       return votesByTarget.get(targetVisitorId) ?? [];
     },
+    getMaintainerMutes() {
+      return [...maintainerMutes].sort();
+    },
+    isKicked,
     nextAlarmAt,
     async onStart(ctx) {
-      const stored = await ctx.storage.get(STORAGE_MODERATION_VOTES_KEY);
+      const [storedVotes, storedOverrides, storedKicks] = await Promise.all([
+        ctx.storage.get(STORAGE_MODERATION_VOTES_KEY),
+        ctx.storage.get(STORAGE_MODERATION_OVERRIDES_KEY),
+        ctx.storage.get(STORAGE_MODERATION_KICKS_KEY),
+      ]);
       votesByTarget.clear();
-      for (const [targetId, votes] of sanitizeStoredVotes(stored)) {
+      for (const [targetId, votes] of sanitizeStoredVotes(storedVotes)) {
         votesByTarget.set(targetId, votes);
       }
-      const pruned = pruneExpired(now());
+      maintainerMutes.clear();
+      for (const id of sanitizeStoredOverrides(storedOverrides)) {
+        maintainerMutes.add(id);
+      }
+      kickedVisitors.clear();
+      kickedIps.clear();
+      const kicks = sanitizeStoredKicks(storedKicks);
+      for (const [id, exp] of kicks.visitors) kickedVisitors.set(id, exp);
+      for (const [ip, exp] of kicks.ips) kickedIps.set(ip, exp);
+
+      const currentTime = now();
+      const votesPruned = pruneExpiredVotes(currentTime);
+      const kicksPruned = pruneExpiredKicks(currentTime);
       mutedTargets = computeMutedTargets(ctx);
-      if (pruned) {
+      if (votesPruned) {
         await persistVotes(ctx);
         for (const socket of ctx.sockets.values()) {
           const recipientVisitorId = socket.state?.guest?.visitorId;
@@ -344,6 +505,9 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
           });
         }
       }
+      if (kicksPruned) {
+        await persistKicks(ctx);
+      }
     },
     onRestore(_ctx, _socket, state) {
       noteSeenVisitor(state.guest?.visitorId, now());
@@ -351,11 +515,11 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
     onGuestJoined(ctx, id, socket) {
       const currentTime = now();
       noteSeenVisitor(socket.state?.guest?.visitorId, currentTime);
-      const pruned = pruneExpired(currentTime);
-      if (pruned) {
-        void persistVotes(ctx);
-        ctx.syncAlarms();
-      }
+      const votesPruned = pruneExpiredVotes(currentTime);
+      const kicksPruned = pruneExpiredKicks(currentTime);
+      if (votesPruned) void persistVotes(ctx);
+      if (kicksPruned) void persistKicks(ctx);
+      if (votesPruned || kicksPruned) ctx.syncAlarms();
       const notified = recomputeAndBroadcast(ctx);
       if (!notified.has(id)) {
         const visible = getCommunityMutedFor(socket.state?.guest?.visitorId);
@@ -365,30 +529,175 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
     onGuestUpdated(ctx, _id, socket) {
       const currentTime = now();
       noteSeenVisitor(socket.state?.guest?.visitorId, currentTime);
-      const pruned = pruneExpired(currentTime);
-      if (pruned) {
-        void persistVotes(ctx);
-        ctx.syncAlarms();
-      }
+      const votesPruned = pruneExpiredVotes(currentTime);
+      const kicksPruned = pruneExpiredKicks(currentTime);
+      if (votesPruned) void persistVotes(ctx);
+      if (kicksPruned) void persistKicks(ctx);
+      if (votesPruned || kicksPruned) ctx.syncAlarms();
       recomputeAndBroadcast(ctx);
     },
     onGuestRemoved(ctx, id, state) {
       const currentTime = now();
       noteSeenVisitor(state?.guest?.visitorId, currentTime);
-      const pruned = pruneExpired(currentTime);
-      if (pruned) {
-        void persistVotes(ctx);
-        ctx.syncAlarms();
-      }
+      const votesPruned = pruneExpiredVotes(currentTime);
+      const kicksPruned = pruneExpiredKicks(currentTime);
+      if (votesPruned) void persistVotes(ctx);
+      if (kicksPruned) void persistKicks(ctx);
+      if (votesPruned || kicksPruned) ctx.syncAlarms();
       recomputeAndBroadcast(ctx, id);
     },
     async onAlarm(ctx, alarmNow) {
-      const pruned = pruneExpired(alarmNow);
-      if (!pruned) return;
-      await persistVotes(ctx);
-      recomputeAndBroadcast(ctx);
+      const votesPruned = pruneExpiredVotes(alarmNow);
+      const kicksPruned = pruneExpiredKicks(alarmNow);
+      if (votesPruned) {
+        await persistVotes(ctx);
+        recomputeAndBroadcast(ctx);
+      }
+      if (kicksPruned) {
+        await persistKicks(ctx);
+      }
     },
     async handle(ctx, sender, msg) {
+      if (msg.type === "mod_action") {
+        if (!isMaintainerAction(msg.action)) return;
+        const targetVisitorId = sanitizeVisitorId(msg.visitorId);
+        if (!targetVisitorId) {
+          ctx.send(sender, {
+            type: "mod_action_result",
+            ok: false,
+            action: msg.action,
+            visitorId: "",
+            error: "invalid_target",
+          });
+          return;
+        }
+
+        const currentTime = now();
+        const verification = await verifyModToken(msg.token, resolveSecret(ctx), currentTime);
+        if (!verification.ok) {
+          ctx.send(sender, {
+            type: "mod_action_result",
+            ok: false,
+            action: msg.action,
+            visitorId: targetVisitorId,
+            error: verification.reason,
+          });
+          return;
+        }
+
+        const senderVisitorId = sanitizeVisitorId(sender.state?.guest?.visitorId);
+        if (
+          senderVisitorId &&
+          senderVisitorId === targetVisitorId &&
+          (msg.action === "shadow_mute" || msg.action === "kick")
+        ) {
+          ctx.send(sender, {
+            type: "mod_action_result",
+            ok: false,
+            action: msg.action,
+            visitorId: targetVisitorId,
+            error: "cannot_target_self",
+          });
+          return;
+        }
+
+        const votesPruned = pruneExpiredVotes(currentTime);
+        const kicksPruned = pruneExpiredKicks(currentTime);
+
+        if (msg.action === "shadow_mute") {
+          if (maintainerMutes.size >= MAX_TRACKED_TARGETS && !maintainerMutes.has(targetVisitorId)) {
+            const oldest = maintainerMutes.values().next().value;
+            if (oldest) maintainerMutes.delete(oldest);
+          }
+          maintainerMutes.add(targetVisitorId);
+          await persistOverrides(ctx);
+          if (votesPruned) await persistVotes(ctx);
+          if (kicksPruned) await persistKicks(ctx);
+          if (votesPruned || kicksPruned) ctx.syncAlarms();
+          recomputeAndBroadcast(ctx);
+          ctx.send(sender, {
+            type: "mod_action_result",
+            ok: true,
+            action: "shadow_mute",
+            visitorId: targetVisitorId,
+          });
+          return;
+        }
+
+        if (msg.action === "unmute") {
+          maintainerMutes.delete(targetVisitorId);
+          votesByTarget.delete(targetVisitorId);
+          await Promise.all([persistOverrides(ctx), persistVotes(ctx)]);
+          if (kicksPruned) await persistKicks(ctx);
+          ctx.syncAlarms();
+          recomputeAndBroadcast(ctx);
+          ctx.send(sender, {
+            type: "mod_action_result",
+            ok: true,
+            action: "unmute",
+            visitorId: targetVisitorId,
+          });
+          return;
+        }
+
+        // kick
+        const expiresAt = currentTime + kickCooldownMs;
+        evictOldestExpiryEntry(kickedVisitors, targetVisitorId);
+        kickedVisitors.set(targetVisitorId, expiresAt);
+
+        const candidateSockets = new Set<WorldConnection>(ctx.sockets.values());
+        for (const conn of ctx.getConnections()) candidateSockets.add(conn);
+
+        const targets: Array<{
+          socket: WorldConnection;
+          roomSlug?: string;
+          playerId?: string;
+          token?: string;
+        }> = [];
+        for (const candidate of candidateSockets) {
+          const state = candidate.state;
+          if (state?.guest?.visitorId !== targetVisitorId) continue;
+          const targetIpHash =
+            state.hasClientIp !== false && typeof state.ipHash === "string"
+              ? state.ipHash.trim().slice(0, 64)
+              : "";
+          if (targetIpHash) {
+            evictOldestExpiryEntry(kickedIps, targetIpHash);
+            kickedIps.set(targetIpHash, expiresAt);
+          }
+          targets.push({
+            socket: candidate,
+            roomSlug: state.guest.roomSlug,
+            playerId: state.guest.playerId,
+            token: state.token,
+          });
+        }
+
+        await persistKicks(ctx);
+        if (votesPruned) await persistVotes(ctx);
+        ctx.syncAlarms();
+
+        for (const target of targets) {
+          ctx.removeGuest(target.socket);
+          target.socket.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+          if (target.roomSlug && target.playerId && ctx.kickRoomPlayer) {
+            try {
+              await ctx.kickRoomPlayer(target.roomSlug, target.playerId, target.token);
+            } catch {
+              // Ignore if the room socket/DO already closed.
+            }
+          }
+        }
+
+        ctx.send(sender, {
+          type: "mod_action_result",
+          ok: true,
+          action: "kick",
+          visitorId: targetVisitorId,
+        });
+        return;
+      }
+
       if (msg.type !== "block_guest" && msg.type !== "unblock_guest") return;
       const state = sender.state;
       const blockerVisitorId = sanitizeVisitorId(state?.guest?.visitorId);
@@ -399,7 +708,7 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
       const senderIpHash = typeof state?.ipHash === "string" ? state.ipHash.slice(0, 64) : "";
       const rateKey = senderIpHash || state?.id || blockerVisitorId;
       if (isRateLimited(rateKey, currentTime)) return;
-      const pruned = pruneExpired(currentTime);
+      const pruned = pruneExpiredVotes(currentTime);
 
       if (msg.type === "block_guest") {
         const connectedAt = state?.connectedAt;

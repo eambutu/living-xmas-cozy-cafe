@@ -15,6 +15,7 @@ import {
   EMOTE_EVENT,
   EMOTE_NAMESPACE,
   HEARTBEAT_INTERVAL_MS,
+  KICKED_CLOSE_CODE,
   PROP_COOLDOWN_MS,
   ROOM_SWITCH_CODE,
   SOCKET_BACKOFF,
@@ -502,8 +503,11 @@ function RoomTransportSession({
       }
     });
 
-    sock.addEventListener("close", () => {
+    sock.addEventListener("close", (event) => {
       if (socketRef.current !== sock) return;
+      if (event.code === KICKED_CLOSE_CODE) {
+        sock.close(1000);
+      }
       setTicket(null);
       setConnected(false);
       const wasWelcomed = welcomed;

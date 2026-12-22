@@ -18,6 +18,8 @@ import {
   hashClientIp,
 } from "./handlers/world/moderation";
 import { createShoulderTapHandler } from "./handlers/world/shoulder-tap";
+import { readModerationSecret } from "./moderation-token";
+import { KICKED_CLOSE_CODE, KICKED_CLOSE_REASON } from "./protocol/moderation";
 import type { WorldEvent, WorldGuest, WorldRequest } from "./protocol/world";
 import type { Env } from "./room";
 
@@ -96,6 +98,12 @@ export class WorldServer extends Server<Env> {
         },
         removeGuest: (socket) => this.removeGuest(socket),
         syncAlarms: () => this.syncAlarms(),
+        moderationSecret: () => readModerationSecret(this.env),
+        isKicked: (visitorId, ipHash) => this.moderation.isKicked(visitorId, ipHash),
+        kickRoomPlayer: async (roomSlug, playerId, token) => {
+          const room = await getServerByName(this.env.CozyRoomServer, roomSlug);
+          await room.kickPlayer(playerId, token);
+        },
       };
     }
     return this._worldContext;
@@ -131,13 +139,20 @@ export class WorldServer extends Server<Env> {
 
   async onConnect(socket: WorldConnection, ctx: ConnectionContext) {
     const salt = await this.getIpSalt();
-    const ipHash = await hashClientIp(extractClientIp(ctx.request), salt);
+    const rawIp = extractClientIp(ctx.request);
+    const hasClientIp = rawIp !== null;
+    const ipHash = await hashClientIp(rawIp, salt);
+    if (hasClientIp && this.moderation.isKicked(undefined, ipHash)) {
+      socket.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+      return;
+    }
     const existing = socket.state;
     socket.setState({
       ...(existing ?? { id: crypto.randomUUID(), revision: 0, nextSync: 0 }),
       id: existing?.id || crypto.randomUUID(),
       connectedAt: existing?.connectedAt ?? Date.now(),
       ipHash,
+      hasClientIp,
     });
   }
 
@@ -178,6 +193,11 @@ export class WorldServer extends Server<Env> {
 
   roomClosed(token: string, switching: boolean) {
     return this.directory.roomClosed(this.getWorldContext(), token, switching);
+  }
+
+  async isVisitorKicked(visitorId?: string, clientIp?: string | null): Promise<boolean> {
+    const ipHash = clientIp ? await hashClientIp(clientIp, await this.getIpSalt()) : undefined;
+    return this.moderation.isKicked(visitorId, ipHash);
   }
 
   onMessage(socket: WorldConnection, raw: WSMessage) {

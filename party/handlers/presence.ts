@@ -8,6 +8,7 @@ import {
   guestName,
   headLook,
 } from "../protocol/common";
+import { KICKED_CLOSE_CODE, KICKED_CLOSE_REASON } from "../protocol/moderation";
 import { FRESHEN_COOLDOWN_MS, wispStartAt, type NametagStatus, type PlayerState } from "../protocol/presence";
 import type { Order } from "../protocol/servings";
 import {
@@ -117,7 +118,21 @@ export function createPresenceHandler(deps: {
         case "join": {
           const now = Date.now();
           if (!ctx.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS, now)) return;
-          const previous = ctx.players.get(sender.id);
+          let previous = ctx.players.get(sender.id);
+          const visitorId =
+            previous?.visitorId ??
+            (typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
+              ? msg.visitorId
+              : undefined);
+          if (ctx.isKicked) {
+            const kicked = await ctx.isKicked(visitorId, sender);
+            if (kicked) {
+              sender.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+              return;
+            }
+            if (sender.readyState !== WebSocket.OPEN) return;
+            previous = ctx.players.get(sender.id);
+          }
           const rawHeldItem = sanitizeOptionalString(msg.heldItem, 40);
           const rawPortionsLeft = rawHeldItem ? sanitizePortions(msg.portionsLeft) : undefined;
           const { heldItem, portionsLeft } = servings.resolveJoinHolding(
@@ -128,11 +143,6 @@ export function createPresenceHandler(deps: {
             rawPortionsLeft,
           );
           if (!previous) movement.initStride(sender.id);
-          const visitorId =
-            previous?.visitorId ??
-            (typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
-              ? msg.visitorId
-              : undefined);
           const player: PlayerState = {
             id: sender.id,
             ...(visitorId ? { visitorId } : {}),

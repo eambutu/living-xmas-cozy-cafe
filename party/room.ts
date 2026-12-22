@@ -3,6 +3,7 @@ import {
   getServerByName,
   routePartykitRequest,
   type Connection,
+  type ConnectionContext,
   type WSMessage,
 } from "partyserver";
 import {
@@ -15,10 +16,13 @@ import {
   type WelcomeDraft,
 } from "./dispatch";
 import { createRoomDispatcher } from "./handlers";
+import { extractClientIp } from "./handlers/world/moderation";
 import type { KillSwitchEnv } from "./kill-switch";
 import {
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
+  KICKED_CLOSE_CODE,
+  KICKED_CLOSE_REASON,
   ROOM_SWITCH_CODE,
 } from "./protocol";
 import type { ClientMessage, PlayerState, ServerMessage } from "./protocol";
@@ -33,6 +37,8 @@ export interface Env extends KillSwitchEnv {
   CozyRoomServer: DurableObjectNamespace<CozyRoomServer>;
   WorldServer: DurableObjectNamespace<WorldServer>;
   CONNECTION_TIMEOUT_MS?: string;
+  MODERATION_SECRET?: string;
+  SESSION_SECRET?: string;
 }
 
 export class CozyRoomServer extends Server<Env> {
@@ -84,6 +90,10 @@ export class CozyRoomServer extends Server<Env> {
             world.roomClosed(token, switching),
           );
         },
+        isKicked: async (visitorId, conn) => {
+          const world = await getServerByName(this.env.WorldServer, "lobby");
+          return world.isVisitorKicked(visitorId, conn?.state?.clientIp ?? null);
+        },
       };
     }
     return this._roomContext;
@@ -96,6 +106,7 @@ export class CozyRoomServer extends Server<Env> {
     const draft: RoomState = {
       token: this.connectionTokens.get(id),
       seen: this.lastSeen.get(id) ?? Date.now(),
+      clientIp: conn.state?.clientIp,
       player: this.players.get(id),
     };
     const ctx = this.getRoomContext();
@@ -205,6 +216,16 @@ export class CozyRoomServer extends Server<Env> {
     return { ...(visitorId ? { visitorId } : {}), name, avatarId, color, hatColor, away: !!player.away };
   }
 
+  kickPlayer(playerId: string, token?: string) {
+    const conn = this.getConnection<RoomState>(playerId);
+    if (!conn) return;
+    if (token && conn.state?.token && conn.state.token !== token) return;
+    const pending = this.cleanupConnection(playerId, KICKED_CLOSE_CODE);
+    if (pending) this.ctx.waitUntil(pending);
+    conn.setState(null);
+    conn.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+  }
+
   async onStart(): Promise<void> {
     this.ctx.setWebSocketAutoResponse(heartbeat());
     this.alarmAt = (await this.ctx.storage.getAlarm()) ?? undefined;
@@ -217,9 +238,10 @@ export class CozyRoomServer extends Server<Env> {
     await this.finishDueActions();
   }
 
-  onConnect(conn: RoomConnection) {
+  onConnect(conn: RoomConnection, connCtx: ConnectionContext) {
     const now = Date.now();
-    conn.setState({ seen: now });
+    const clientIp = extractClientIp(connCtx.request) ?? undefined;
+    conn.setState({ seen: now, clientIp });
     this.lastSeen.set(conn.id, now);
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) playersObj[id] = p;
