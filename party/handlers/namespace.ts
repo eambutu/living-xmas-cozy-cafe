@@ -148,6 +148,18 @@ export function createNamespaceHandler(): NamespaceHandler {
 
   // Built-in room-scoped namespace hooks.
   registerNamespaceEventHook({
+    namespace: "skating-rink",
+    beforeBroadcast(ctx, sender, msg) {
+      if (msg.event !== "trick") return { allow: true };
+      const player = ctx.players.get(sender.id);
+      if (ctx.roomName !== "skating-rink" || player?.gait !== "skate" || player.seatId) return { allow: false };
+      // Observers check the sender's position on receipt, including the first step onto ice.
+      if (ctx.hasPendingRelay(sender.id)) ctx.flushPlayer(sender.id);
+      return { allow: true };
+    },
+  });
+
+  registerNamespaceEventHook({
     namespace: "town-square",
     beforeBroadcast(ctx, sender, msg) {
       if (msg.event !== "smooch") return { allow: true };
