@@ -1,8 +1,8 @@
 import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
-import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
+import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
@@ -50,7 +50,7 @@ async function github(path: string, signal = AbortSignal.timeout(5000), publicPa
     throw error;
   }
   const data: unknown = await response.json();
-  return { data, authenticated, token: activeToken };
+  return { data, authenticated, token: activeToken, more: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
 
 async function list(path: string, signal?: AbortSignal, publicPath?: string, token?: string | null) {
@@ -429,8 +429,43 @@ async function loadPrompters() {
   return parsePrompters(rows);
 }
 
+async function loadComments(number: string, page: string) {
+  // Only the first public-budget slots can fall back to unauthenticated reads.
+  const allowPublic = feedCache.lookupCount <= Math.floor(maxPublicLookupsPerMinute / 2);
+  const token = await resolveFeedToken();
+  if (!token && !allowPublic) return null;
+  // GitHub serves both issue and PR conversation comments here.
+  const path = `issues/${number}/comments?per_page=20&page=${page}`;
+  const { data, more } = await github(path, undefined, allowPublic ? path : undefined, token);
+  if (!Array.isArray(data)) return null;
+  const comments = data.flatMap(parseComment);
+  return { comments, more, hidden: comments.length < data.length };
+}
+
+async function commentPage(number: string, page: string) {
+  if (!/^[1-9]\d{0,9}$/.test(number) || !/^[1-9]\d{0,4}$/.test(page)) {
+    return Response.json({ error: "Invalid thread or page" }, { status: 400 });
+  }
+  const key = number + ":" + page;
+  const cache = feedCache.comments;
+  let entry = cache.get(key);
+  if (!entry || entry.until <= Date.now()) {
+    // Reserve synchronously before either exchanging a token or evicting a page.
+    const configured = !!process.env.GITHUB_TOKEN?.trim() || readGitHubAppConfig().status === "configured";
+    if (!consumeLookupBudget(configured, true)) return Response.json(null, { status: 503 });
+    cache.delete(key);
+    if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+    entry = { until: Date.now() + ttl, result: loadComments(number, page).catch(() => null) };
+    cache.set(key, entry);
+  }
+  const result = await entry.result;
+  return Response.json(result, { status: result ? 200 : 503 });
+}
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  const thread = params.get("comments");
+  if (thread !== null) return commentPage(thread, params.get("page") ?? "1");
   const idsParam = params.get("ids");
   if (idsParam !== null) {
     const ids = parseLookupIds(idsParam);

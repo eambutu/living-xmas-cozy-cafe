@@ -1,4 +1,6 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
+import { feedCache } from "../feed/cache";
+import { parseComment } from "../feed/parse";
 import {
   GITHUB_API_VERSION,
   clearSessionCookie,
@@ -157,6 +159,9 @@ export async function POST(request: Request) {
       );
     }
 
+    for (const key of feedCache.comments.keys()) {
+      if (key.startsWith(payload.number + ":")) feedCache.comments.delete(key);
+    }
     const created = (await commentResponse.json()) as { id?: unknown; html_url?: unknown };
     const id = typeof created?.id === "number" && Number.isSafeInteger(created.id) ? created.id : 0;
     const rawUrl = typeof created?.html_url === "string" ? created.html_url : "";
@@ -171,6 +176,7 @@ export async function POST(request: Request) {
           id,
           url,
           author: resolved.session.user.login,
+          preview: parseComment({ id, user: resolved.session.user, body: payload.body })[0]?.body ?? null,
         },
         { status: 201, headers: { "Cache-Control": "no-store" } },
       ),

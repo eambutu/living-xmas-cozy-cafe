@@ -287,7 +287,7 @@ for (const [device, width, height] of [
     const touch = device !== "desktop";
     test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
 
-    test("expanding an Intake idea reveals its GitHub issue without leaving the feed", async ({ page, context }) => {
+    test("expanding an Intake idea reveals replies and keeps a single GitHub link", async ({ page, context }) => {
       const issues = parseIssue({
         number: 104, title: "Add a fireside book nook", state: "open", labels: ["intake", "status:triage"],
         updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" },
@@ -296,18 +296,34 @@ for (const [device, width, height] of [
         issues, pulls: [], sampleIssues: false, samplePulls: false,
       } }));
       const url = repoUrl + "/issues/104";
+      const reads: string[] = [];
+      await page.route("**/api/github/feed?comments=*", route => {
+        reads.push(route.request().url());
+        return route.fulfill({ json: { comments: [
+          { id: 1, author: "Juniper", body: "Can we put a reading lamp by the window?" },
+          { id: 2, author: "Maple", body: "Yes, and a shelf of winter stories." },
+        ], more: false, hidden: false } });
+      });
       await context.route(url, route => route.fulfill({ body: "Issue #104" }));
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const press = (control: Locator) => touch ? control.tap() : control.click();
       await press(sheet.getByRole("button", { name: "1 Intake" }));
       const summary = sheet.getByRole("button", { name: /Add a fireside book nook/ });
-      const link = sheet.getByRole("link", { name: /View issue #104 on GitHub/ });
-      await expect(link).toBeHidden();
+      const link = sheet.getByRole("link", { name: /^Issue #104/ });
+      const discussion = sheet.getByRole("region", { name: "Comments on #104" });
+      await expect(link).toBeVisible();
+      await expect(discussion).toHaveCount(0);
+      expect(reads).toHaveLength(0);
       await press(summary);
       await expect(summary).toHaveAttribute("aria-expanded", "true");
       await expect(link).toHaveAttribute("href", url);
-      await link.scrollIntoViewIfNeeded();
+      await expect(sheet.getByRole("article").getByRole("link")).toHaveCount(1);
+      await expect(discussion.getByRole("listitem")).toHaveText([
+        /@Juniper.*reading lamp by the window/, /@Maple.*shelf of winter stories/,
+      ]);
+      expect(reads).toHaveLength(1);
+      await discussion.scrollIntoViewIfNeeded();
       await page.screenshot({ path: "smoke-screenshots/intake-expanded-" + device + ".png" });
       const popup = page.waitForEvent("popup");
       await press(link);
@@ -316,7 +332,8 @@ for (const [device, width, height] of [
       await issue.close();
       await press(summary);
       await expect(summary).toHaveAttribute("aria-expanded", "false");
-      await expect(link).toBeHidden();
+      await expect(discussion).toHaveCount(0);
+      await expect(link).toBeVisible();
     });
 
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
@@ -386,6 +403,78 @@ for (const mobile of [false, true]) {
   const device = mobile ? "mobile" : "desktop";
   test.describe("Compact factory lists on " + device, () => {
     test.use({ hasTouch: mobile, isMobile: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 } });
+
+    test("shows confirmed replies in the right discussion even before GitHub reads catch up", async ({ page }) => {
+      const title = "Light the winter garden path";
+      const issue = { ...sampleFeed.issues[0], number: 101, title, author: "Maple", url: repoUrl + "/issues/101", dependsOn: [] };
+      const pull = { ...sampleFeed.pulls[0], number: 201, title, linkedIssues: [101], merged: false,
+        state: "open", url: repoUrl + "/pull/201", checks: "passed" };
+      await page.route("**/api/github/feed", route => route.fulfill({
+        json: { sampleIssues: false, samplePulls: false, issues: [issue], pulls: [pull] },
+      }));
+      await page.route("**/api/auth/github/session", route => route.fulfill({
+        json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+      }));
+      const reply = { id: 91, author: "Maple", body: "The brass lanterns look lovely!" };
+      let synced = false;
+      await page.route("**/api/github/feed?comments=*", route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.get("comments") === "101") return route.fulfill({ status: 503 });
+        const more = params.get("page") === "1";
+        const earlier = { id: 89, author: "Juniper", body: "I moved the first lantern closer to the steps." };
+        const later = { id: 90, author: "Ash", body: "The path is much easier to see now." };
+        return route.fulfill({ json: { comments: more ? [earlier] : synced ? [later, reply] : [later], more, hidden: false } });
+      });
+      let confirm!: () => void;
+      const confirmation = new Promise<void>(resolve => { confirm = resolve; });
+      await page.route("**/api/github/comment", async route => {
+        expect(route.request().postDataJSON()).toEqual({ number: 201, body: reply.body });
+        await confirmation;
+        return route.fulfill({ status: 201, json: {
+          ok: true, id: reply.id, author: reply.author, preview: reply.body, url: pull.url + "#issuecomment-91",
+        } });
+      });
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      await page.goto("/?open=world-feed");
+      const row = page.getByRole("dialog").getByRole("article");
+      const summary = row.getByRole("button", { name: /Light the winter garden path/ });
+      // Compact phones keep only the issue composer in the collapsed row.
+      if (mobile) await press(summary);
+      await press(row.getByRole("button", { name: "Comment on PR #201" }));
+      await row.getByLabel("Comment on #201").fill(reply.body);
+      await press(row.getByRole("button", { name: "Post comment" }));
+      if (!mobile) {
+        await press(page.getByRole("button", { name: "Recent activity" }));
+        await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
+      }
+      confirm();
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
+      const thread = row.getByRole("region", { name: "Comments on #201" });
+      await expect(thread).toContainText(reply.body);
+      await expect(thread).toContainText("first lantern");
+      await press(thread.getByRole("button", { name: "Load more comments" }));
+      await expect(thread.getByRole("listitem")).toHaveCount(3);
+      await thread.scrollIntoViewIfNeeded();
+      expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.screenshot({ path: "smoke-screenshots/factory-reply-" + device + ".png" });
+      await press(thread.getByRole("button", { name: "Issue #101" }));
+      await expect(row).toContainText("Couldn’t load comments");
+      await expect(row).not.toContainText(reply.body);
+      await expect(row.getByRole("link", { name: /^Issue #101/ })).toHaveAttribute("href", issue.url);
+      synced = true;
+      await press(row.getByRole("button", { name: "PR #201", exact: true }));
+      await press(thread.getByRole("button", { name: "Load more comments" }));
+      await expect(thread).toContainText("much easier");
+      await expect(thread.getByRole("listitem").filter({ hasText: reply.body })).toHaveCount(1);
+      await expect(thread.getByRole("listitem").last()).toContainText(reply.body);
+      // GitHub no longer returns the synced reply after deletion.
+      synced = false;
+      await press(summary);
+      await press(summary);
+      await press(thread.getByRole("button", { name: "Load more comments" }));
+      await expect(thread).toContainText("much easier");
+      await expect(thread).not.toContainText(reply.body);
+    });
 
     test("keeps roadmap issues, PRs, completed work and bookmarks full width", async ({ page }) => {
       const title = "Light the winding path from the winter garden to the observatory with brass lanterns";
@@ -458,7 +547,8 @@ for (const mobile of [false, true]) {
       await checkLinked(4);
       await page.screenshot({ path: "smoke-screenshots/task-bookmarks-" + device + ".png" });
       await press(sheet.getByRole("button", { name: /Another teapot/ }));
-      await expect(sheet.getByRole("link", { name: /View issue #105/ })).toHaveAttribute("href", repoUrl + "/issues/105");
+      await expect(sheet.getByRole("link", { name: /^Issue #105/ })).toHaveAttribute("href", repoUrl + "/issues/105");
+      await expect(sheet.getByRole("region", { name: "Comments on #105" })).toBeVisible();
 
       await page.goto("/?open=factory-health");
       await press(sheet.getByRole("button", { name: "Triage" }));

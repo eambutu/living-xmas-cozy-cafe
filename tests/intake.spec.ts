@@ -1345,6 +1345,9 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   });
   older.triageNote = parseTriageNote([{ ...closingReply, body: "Duplicate of " + "lantern".repeat(24) }], older.url);
   await page.route("**/api/github/feed*", route => {
+    if (new URL(route.request().url()).searchParams.has("comments")) {
+      return route.fulfill({ json: { comments: [], hidden: false, more: false } });
+    }
     const ids = new URL(route.request().url()).searchParams.get("ids");
     return route.fulfill({ json: ids
       ? { issues: ids === "124" ? [older] : [] }
@@ -1368,7 +1371,8 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   await toggle.click();
   await expect(card.getByRole("blockquote")).toContainText("“Duplicate of #288. We’re already building this.”");
   await expect(card.getByRole("blockquote")).toContainText("@" + closingReply.user.login);
-  await expect(card.getByRole("link", { name: "View issue #123 on GitHub" })).toHaveAttribute("href", recent.url);
+  await expect(card.getByRole("link", { name: /^Issue #123/ })).toHaveAttribute("href", recent.url);
+  await expect(card.getByRole("region", { name: "Comments on #123" })).toContainText("No comments yet.");
   await page.screenshot({ path: "smoke-screenshots/factory-declined.png" });
   await board.getByRole("button", { name: "Recent activity" }).click();
   await expect(board.getByRole("article")).toHaveCount(1);

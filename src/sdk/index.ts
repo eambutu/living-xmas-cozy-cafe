@@ -37,7 +37,8 @@ export {
   RINK, GOAL_HALF_WIDTH, PUCK_RADIUS, hockeyAim, hockeyCooling, hockeyTeam, onHockeyIce, puckAt, type Hockey, type HockeyTeam,
 } from "../../party/hockey";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
-export { useWorldFeed, usePrompters, confirmIntake } from "./useWorldFeed";
+export { useWorldFeed, usePrompters, confirmIntake, readFeedComments } from "./useWorldFeed";
+export type { FeedComment } from "./worldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
