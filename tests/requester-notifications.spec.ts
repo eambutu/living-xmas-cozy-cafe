@@ -649,6 +649,8 @@ test("dismissed regression stays actionable in the menu without GitHub sign-in",
   await dialog.getByRole("button", { name: "Object", exact: true }).click();
   const copy = dialog.getByRole("button", { name: "Copy reply" });
   await expect(copy).toBeDisabled();
+  await dialog.getByRole("textbox").fill("...");
+  await expect(copy).toBeDisabled();
   await dialog.getByRole("textbox").fill("Restore the spike.");
   await expect(copy).toBeEnabled();
   await expect(dialog).toContainText("Do not merge.");
@@ -703,6 +705,9 @@ for (const choice of ["Approve", "Object"]) {
         await expect(dialog.getByRole("alert")).toContainText("reads as an objection");
         await expect(post).toBeDisabled();
       }
+    } else {
+      await note.fill("!?!");
+      await expect(dialog.getByRole("alert")).toContainText("Use words");
     }
     await expect(post).toBeDisabled();
     await note.fill("Restore the spike in src/core/volleyball.ts");

@@ -29,7 +29,8 @@ export function RegressionReview({ pull, alert, auth }: {
   const normalized = normalizeCommentText(note);
   const body = [prefix, normalized].filter(Boolean).join("\n\n");
   const conflicting = choice === "approve" && regressionObjection.test(normalized.replace(/[‘’]/g, "'"));
-  const valid = choice && !conflicting && body.length <= MAX_GITHUB_COMMENT_LENGTH && (choice === "approve" || !!normalized);
+  const missingReason = choice === "object" && !/\p{L}/u.test(normalized);
+  const valid = choice && !conflicting && !missingReason && body.length <= MAX_GITHUB_COMMENT_LENGTH;
   const mentionsFile = alert.files.some(file => {
     const name = file.split("/").pop();
     return normalized.includes(file) || (name?.includes(".") && normalized.includes(name));
@@ -114,6 +115,7 @@ export function RegressionReview({ pull, alert, auth }: {
                   onChange={event => { setNote(event.target.value); setError(""); }} />
               </label>
               {conflicting && <p role="alert">This reads as an objection. Reword your note or choose Object.</p>}
+              {missingReason && normalized && <p role="alert">Use words to explain what needs fixing.</p>}
               {mentionsFile && auth.signedIn && (
                 <p role="alert">In-game comments can’t include file paths or filenames. Describe the behavior instead, or copy your reply to GitHub.</p>
               )}
