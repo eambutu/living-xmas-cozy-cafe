@@ -119,7 +119,7 @@ export function Match() {
     emit("play", { action: "join", size, freePlay });
   }
   const inPlay = game && !waiting;
-  const court = game && !game.freePlay && serving ? (tennisServeCourt(game) === "deuce" ? "Deuce" : "Ad") : "";
+  const court = game && !game.freePlay && game.served !== undefined && serving ? (tennisServeCourt(game) === "deuce" ? "Deuce" : "Ad") : "";
   const status = !game ? "Frost Pine Tennis" :
     game.freePlay ? "Free play · Rally " + (game.shot?.rally ?? 0) :
     waiting ? "West " + game.teams.west.length + "/" + game.size + " · East " + game.teams.east.length + "/" + game.size :
