@@ -403,6 +403,7 @@ export function validateServerSpike({
     return false;
   }
   if (!prevBall || prevBallUpdatedAt <= 0 || prevBall.flightDuration <= 0.01) return false;
+  if ((prevBall.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) return false;
   const elapsed = Math.max(0, (now - prevBallUpdatedAt) / 1000);
   const ballPos = freeBallPositionAt(prevBall, elapsed);
   if (canSpikeBall(ballPos, player.position, true, SERVER_SPIKE_POS_TOLERANCE)) return true;

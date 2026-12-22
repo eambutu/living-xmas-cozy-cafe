@@ -1816,7 +1816,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     for (const guest of guests) {
       await guest.addInitScript(({ key, phone }) => {
         sessionStorage.setItem(key, JSON.stringify({
-          roomSlug: "basement", position: phone ? [-1.85, 0, 3.15] : [-0.68, 0, 4.83], rotationY: 0,
+          roomSlug: "basement", position: phone ? [-2.68, 0, -0.66] : [-0.68, 0, 4.83], rotationY: 0,
           name: phone ? "Yuzu" : "Maple", avatarId: phone ? "yuzu-shiba" : "honey-bear",
           color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
         }));
@@ -1867,6 +1867,9 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await expectFit(mobile);
     await mobile.getByRole("button", { name: "Close", exact: true }).click();
     // Watch the shared pulse from across the room.
+    await mobile.keyboard.down("s");
+    await mobile.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 2.8);
+    await mobile.keyboard.up("s");
     await mobile.keyboard.down("d");
     await mobile.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > 2.1);
     await mobile.keyboard.up("d");
@@ -1877,7 +1880,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
         author: "Guest", snippet: prompt, pulse: "123." + Date.now() + "." + "a".repeat(43),
       } });
     });
-    const point = await project(page, [-2.94, 1.14, 4.95]);
+    const point = await project(page, [-4.27, 1.83, -0.25]);
     await page.mouse.click(point.x, point.y);
     await fillPrompt(page);
     await page.mouse.move(2, 2);
@@ -1894,7 +1897,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       const matrices = trail.instanceMatrix.array;
       // A lit spark (nonzero scale) has rounded the bend toward the hologram.
       for (let offset = 0; offset < matrices.length; offset += 16) {
-        if (matrices[offset] > 0 && matrices[offset + 12] > 0.6) return true;
+        if (matrices[offset] > 0 && matrices[offset + 12] > 2) return true;
       }
       return false;
     });

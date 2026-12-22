@@ -1,7 +1,8 @@
 "use client";
 
 import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { snowman } from "../../party/snowman";
 import { activities, hasSnowballs, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
@@ -289,6 +290,14 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   const snowball = connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball;
   const target = snowballTarget ? players[snowballTarget] : undefined;
   const cooling = snowballs.some((ball) => ball.senderId === selfPlayer.id || ball.targetId === snowballTarget);
+  const canSmooch = roomSlug === "town-square" && primary?.kind === "prop" && primary.id === snowman.id;
+  const lastSmooch = useRef(-Infinity);
+  const smooch = useCallback(() => {
+    const now = performance.now();
+    if (!canSmooch || now - lastSmooch.current < snowman.cooldownMs) return;
+    lastSmooch.current = now;
+    emitNamespaceEvent("town-square", "smooch", null);
+  }, [canSmooch, emitNamespaceEvent]);
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
@@ -345,6 +354,9 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         const isPrimary = action.dataset.target === primary?.id;
         if ((isPrimary && !snowAction.current) !== (key === "e")) return;
         action.click();
+      } else if (key === "k" && canSmooch) {
+        if (e.defaultPrevented || e.isComposing || hudMenuOpen()) return;
+        smooch();
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
       } else if (key === " " && seatId) {
@@ -360,12 +372,12 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [
-    activeInteractableSlug, activePortalPrompt, canCollect, focusChat, collectOrder, item, nearestInteractable,
+    activeInteractableSlug, activePortalPrompt, canCollect, canSmooch, smooch, focusChat, collectOrder, item, nearestInteractable,
     primary, seatId, canUseActivity, blocked, quickActivity, setActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter && !pickup && !ticket && !snowball) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket && !canSmooch && !snowball) return null;
   return (
     <div
       data-activities={canUseActivity || undefined}
@@ -399,6 +411,11 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
             Drop
           </button>
         </div>
+      )}
+      {canSmooch && (
+        <button type="button" className={actionStyle} onClick={smooch} aria-keyshortcuts="K">
+          <Key>K</Key> Smooch snowman
+        </button>
       )}
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
