@@ -59,7 +59,8 @@ export function tennisTeam(game: Tennis, id: string) {
 // Standard rotation: one server per game, alternating teams and doubles
 // partners. A 6-6 set tiebreak opens with one serve, then two each.
 export function tennisServer(game: Tennis) {
-  const turn = game.served + (game.tiebreak ? Math.ceil((game.score.west + game.score.east) / 2) : 0);
+  const legacy = game.served === undefined;
+  const turn = (game.served ?? 0) + (legacy || game.tiebreak ? Math.ceil((game.score.west + game.score.east) / 2) : 0);
   const side = turn % 2 ? other(game.first) : game.first;
   return game.teams[side][Math.floor(turn / 2) % game.size];
 }
@@ -69,7 +70,7 @@ export function tennisServeCourt(game: Tennis): ServeCourt {
 }
 
 export function tennisServeZ(game: Tennis): number {
-  if (game.freePlay) return 0;
+  if (game.freePlay || game.served === undefined) return 0;
   const side = tennisTeam(game, tennisServer(game)) ?? game.first;
   const right = side === "west" ? 1 : -1;
   return (tennisServeCourt(game) === "deuce" ? right : -right) * 1.0;
@@ -78,6 +79,7 @@ export function tennisServeZ(game: Tennis): number {
 const POINT_LABEL = ["0", "15", "30", "40"] as const;
 
 export function tennisScore(game: Tennis): string {
+  if (!game.sets || !game.games) return "West " + game.score.west + " : " + game.score.east + " East";
   const sets = "Sets " + game.sets.west + "-" + game.sets.east;
   const games = "Games " + game.games.west + "-" + game.games.east;
   if (game.phase === "won") return "West " + game.games.west + "-" + game.games.east + " East · " + sets;

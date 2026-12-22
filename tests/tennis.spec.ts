@@ -144,6 +144,18 @@ test("deuce and ad serving alternates baseline halves and aims diagonally into t
   expect(eastAdDrive.shot!.target[2]).toBeLessThan(0);
 });
 
+test("legacy worker snapshots without sets/games/served stay playable across deploys", () => {
+  const legacy = {
+    size: 1 as const, teams: { west: [west.id], east: [east.id] }, first: "west" as const,
+    score: { west: 1, east: 0 }, phase: "serve" as const, shot: null, point: null, deadline: 1000,
+  } as unknown as Tennis;
+  expect(tennisServer(legacy)).toBe(east.id);
+  expect(tennisServeZ(legacy)).toBe(0);
+  expect(tennisScore(legacy)).toBe("West 1 : 0 East");
+  const legacyFree = { ...legacy, freePlay: true, score: { west: 0, east: 0 } } as unknown as Tennis;
+  expect(tennisServer(legacyFree)).toBe(west.id);
+});
+
 test("ball velocity follows the rendered flight and rebound; longer diagonals take longer", () => {
   const pos: [number, number, number] = [0, 0, 0];
   for (const time of [serve.shot!.start + 1200, serve.shot!.bounce + 400, serve.deadline - 200]) {
