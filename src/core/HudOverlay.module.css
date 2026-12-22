@@ -137,7 +137,7 @@
   }
 
   /* The trick buttons occupy the right edge, opposite the walk stick. */
-  .controls:has([aria-label="Skating tricks"]) .chat > div {
+  .controls:has([aria-label="Skating tricks"]) .chat[data-chat-active] > div {
     --trick-width: 4.75rem;
     right: var(--trick-width);
     max-width: calc(100% - var(--trick-width));

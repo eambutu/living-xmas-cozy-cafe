@@ -166,6 +166,19 @@ test.describe("Rink controls", () => {
       await expect(collapse).toBeInViewport({ ratio: 1 });
       await collapse.tap();
     }
+    await page.setViewportSize({ width: 500, height: 640 });
+    await page.getByRole("button", { name: "Emotes", exact: true }).tap();
+    const picker = page.getByRole("group", { name: "Choose an emote" });
+    await expect(picker).toBeVisible();
+    socket.send(JSON.stringify({ type: "chat", message: {
+      id: "rink", senderId: "jun", senderName: "Jun", text: "Nice spin!", position: [0, 0, 2.3],
+      timestamp: await page.evaluate(() => Date.now()),
+    } }));
+    const log = page.getByRole("log", { name: "Nearby spatial chat" });
+    await expect(log).toContainText("Nice spin!");
+    const box = (await picker.boundingBox())!;
+    expect((await log.boundingBox())!.x).toBeGreaterThan(box.x + box.width);
+    expect((await log.boundingBox())!.width).toBeGreaterThan(50);
   });
 });
 
