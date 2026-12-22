@@ -39,14 +39,44 @@ export function pullLabel(pull: Change) {
   return checkLabels[pull.checks ?? "unknown"];
 }
 
+function names(item: Change | RoadmapItem, linkedPulls?: Map<number, Change[]>, githubOnly = false) {
+  const values = [item.author];
+  if ("area" in item) {
+    const [name, , contact] = item.requester?.split(" · ") ?? [];
+    // A visitor display name is not proof of a GitHub identity.
+    if (!githubOnly && name) values.push(name);
+    if (contact?.startsWith("GitHub ")) values.push(contact.slice(7));
+    for (const pr of linkedPulls?.get(item.number) ?? []) values.push(pr.author);
+  }
+  return values.map(value => value.trim().replace(/^@/, "").replace(/\s+/g, " ").normalize())
+    .filter(value => value && (githubOnly || !/^guest$/i.test(value)));
+}
+
+export function contributors(feed: Feed) {
+  const unique = new Map<string, string>();
+  for (const item of [...(feed.sampleIssues ? [] : feed.issues), ...feed.pulls]) {
+    for (const name of names(item)) {
+      const key = name.toLowerCase();
+      if (!unique.has(key)) unique.set(key, name);
+    }
+  }
+  return [...unique].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function contributed(item: Change | RoadmapItem, key?: string, linkedPulls?: Map<number, Change[]>, githubOnly = false) {
+  return !!key && names(item, linkedPulls, githubOnly).some(name => name.toLowerCase() === key);
+}
+
 export function factory(
   feed: Feed,
   // The Factory floor uses the issue-only Roadmap listing for its parcels.
   view: "Board" | "My Tasks" | "PRs" | "Roadmap" = "Board",
   saved: number[] = [],
   resolved: RoadmapItem[] = [],
+  login?: string,
 ) {
   const mine = view === "My Tasks";
+  const user = login?.toLowerCase();
   const missing = new Set(saved);
   let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
@@ -82,6 +112,7 @@ export function factory(
   }
   let hasHolds = false;
   const represented = new Set<number>();
+  const resolvedPulls = new Set<number>();
   function placeIssue(issue: RoadmapItem) {
     const pulls = linkedPulls.get(issue.number) ?? [];
     // The issue card owns all its PRs, including merges for partial work.
@@ -109,20 +140,26 @@ export function factory(
   }
   for (const issue of feed.issues) {
     const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
-    if (bookmarked && issue.state === "open") activeCount++;
+    const personal = bookmarked || (!feed.sampleIssues && contributed(issue, user, linkedPulls, true));
+    if (personal && issue.state === "open") activeCount++;
     if (view === "PRs" || (view === "Roadmap" && issue.state === "closed")) continue;
-    if (!mine || bookmarked) placeIssue(issue);
+    if (!mine || personal) placeIssue(issue);
   }
   if (!feed.sampleIssues) {
     for (const issue of resolved) {
       if (!missing.delete(issue.number)) continue;
       if (issue.state === "open") activeCount++;
       if (mine) placeIssue(issue);
+      else for (const pr of linkedPulls.get(issue.number) ?? []) resolvedPulls.add(pr.number);
     }
   }
-  if (view === "Board" || view === "PRs") {
+  if (view === "Board" || view === "PRs" || mine) {
     for (const pull of feed.pulls) {
       if (represented.has(pull.number)) continue;
+      const personal = !feed.samplePulls && contributed(pull, user, undefined, true);
+      if (mine && !personal) continue;
+      // A resolved bookmark owns this PR in Mine even when the public board lists it separately.
+      if (personal && pull.state === "open" && !resolvedPulls.has(pull.number)) activeCount++;
       if (pull.merged) lanes.Shipped.push(pull);
       else if (pull.state === "open") lanes[pullStage(pull)].push(pull);
     }
@@ -163,6 +200,7 @@ export function matchesSearch(
   ];
   if ("area" in item) {
     parts.push(item.area);
+    if (item.requester) parts.push(item.requester);
     for (const pr of linkedPulls?.get(item.number) ?? []) {
       parts.push("pull request", `#${pr.number}`, pr.title, `@${pr.author}`, ...pr.labels);
     }
@@ -194,13 +232,14 @@ export function matchesArea(item: RoadmapItem | Change, area: RoadmapItem["area"
 
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
-  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>; receiptNumber?: number } = {},
+  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>; receiptNumber?: number; contributor?: string } = {},
 ): Record<Stage, (RoadmapItem | Change)[]> {
   const { query = "", area, linkedPulls } = options;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
       (!area || matchesArea(item, area))
+      && (!options.contributor || contributed(item, options.contributor, linkedPulls))
       && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
     );
   }

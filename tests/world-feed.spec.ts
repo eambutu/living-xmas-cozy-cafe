@@ -1,10 +1,43 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { addCheckHistory, addStageChanges, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
 import { wallActivity } from "../src/content/interactables/world-feed/activity";
-import { factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { project } from "./world";
+
+const garden = { ...sampleFeed.issues[0], title: "Garden lanterns", area: "Rooms" as const,
+  number: 101, author: "Ivy", status: "Queued" as const, dependsOn: [], updatedAt: "2026-12-20T12:00:00Z" };
+const contributorFeed: WorldFeed = {
+  sampleIssues: false, samplePulls: false,
+  issues: [
+    { ...garden, requester: "Pine · tavern · GitHub maple · abcdef00" },
+    { ...garden, number: 102, author: "Maple", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
+    { ...garden, number: 103, title: "Warm the cider", area: "Social", requester: "Guest · tavern · abcdef01" },
+  ],
+  pulls: [
+    { ...sampleFeed.pulls[0], title: "Light the garden", number: 201, linkedIssues: [101],
+      merged: false, state: "open", author: "Cedar", updatedAt: "2026-12-22T12:00:00Z" },
+  ],
+};
+
+test("contributors include requester handles, authors and linked builders without duplicate tasks", () => {
+  expect(contributors(contributorFeed).map(([key]) => key)).toEqual(["cedar", "ivy", "maple", "pine"]);
+  const { lanes, linkedPulls } = factory(contributorFeed);
+  for (const contributor of ["cedar", "pine"]) {
+    expect(filterLanes(lanes, { contributor, linkedPulls })["Open PR"]).toEqual([contributorFeed.issues[0]]);
+  }
+  const mine = factory(contributorFeed, "My Tasks", [101, 103, 999], [], "MaPlE");
+  expect(mine.activeCount).toBe(3);
+  expect(mine.missing).toEqual([999]);
+  expect(recentActivity(mine.lanes, mine.linkedPulls).map(row => row.item.number)).toEqual([101, 102, 103]);
+  expect(factory(contributorFeed, "My Tasks", [], [], "Cedar").activeCount).toBe(1);
+  expect(factory(contributorFeed, "My Tasks", [], [], "Pine").activeCount).toBe(0);
+  expect(factory({ ...contributorFeed, issues: [] }, "My Tasks", [], [], "Cedar").activeCount).toBe(1);
+  for (const view of ["Board", "My Tasks"] as const) {
+    expect(factory({ ...contributorFeed, issues: [] }, view, [101], [garden], "Cedar").activeCount).toBe(1);
+  }
+});
 
 test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
   const row = {
@@ -275,8 +308,8 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?open=world-feed");
   const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
-  const allIssues = sheet.getByRole("button", { name: "All issues", exact: true });
-  await expect(allIssues).toHaveAttribute("aria-pressed", "true");
+  const view = sheet.getByRole("combobox", { name: "View" });
+  await expect(view).toHaveValue("Group by stage");
   await expect(sheet.getByRole("button", { name: /^(All|PRs|Roadmap)$/ })).toHaveCount(0);
   await expect(sheet.getByRole("article").filter({ hasText: issues[0].title })).toContainText("No linked PR in this feed");
   await expect(sheet.getByRole("link", { name: /PR #111 · Draft/ })).toBeVisible();
@@ -288,7 +321,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   expect(await rows.evaluateAll(nodes => nodes.every((node, index) =>
     !index || node.getBoundingClientRect().top >= nodes[index - 1].getBoundingClientRect().bottom))).toBe(true);
   await page.screenshot({ path: "smoke-screenshots/factory-states.png" });
-  await sheet.getByRole("button", { name: "Recent activity" }).click();
+  await view.selectOption("Sort by recent activity");
   await expect(rows).toHaveCount(6);
   await expect(rows.first()).toContainText("Light the snowy path");
   await expect(rows.first()).toContainText("Open PR");
@@ -297,7 +330,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await sheet.getByRole("button", { name: "Comment on PR #112" }).click();
   const draft = sheet.getByLabel("Comment on #112");
   await draft.fill("Please keep this draft");
-  await allIssues.click();
+  await view.selectOption("Group by stage");
   await expect(rows.first()).toContainText("A book nook");
   await expect(draft).toHaveValue("Please keep this draft");
   await sheet.getByRole("button", { name: "1 Intake" }).click();
@@ -305,7 +338,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await expect(sheet.getByRole("link", { name: /#104.*A book nook/ })).toHaveAttribute("href", repoUrl + "/issues/104");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await sheet.getByRole("button", { name: "Recent activity" }).click();
+  await view.selectOption("Sort by recent activity");
   await sheet.getByRole("button", { name: "1 Open PR" }).click();
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /Light the snowy path/ })).toHaveAttribute("href", issues[2].url);
@@ -585,7 +618,7 @@ for (const mobile of [false, true]) {
       await row.getByLabel("Comment on #201").fill(reply.body);
       await press(row.getByRole("button", { name: "Post comment" }));
       if (!mobile) {
-        await press(page.getByRole("button", { name: "Recent activity" }));
+        await page.getByRole("dialog").getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
         await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
       }
       confirm();
@@ -679,13 +712,13 @@ for (const mobile of [false, true]) {
       await press(task.getByRole("button", { name: "Comment on PR #201" }));
       await expect(task.getByRole("textbox")).toBeVisible();
       await press(task.getByRole("button", { name: "Cancel" }));
-      await press(sheet.getByRole("button", { name: "Recent activity" }));
+      await sheet.getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
       await checkLinked(6);
-      await press(sheet.getByRole("button", { name: /My Tasks/ }));
+      await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
       await expect(sheet.getByRole("heading", { name: /Status unknown/ })).toBeVisible();
       await expect(sheet.getByRole("link", { name: /^Issue #999/ })).toHaveAttribute("href", repoUrl + "/issues/999");
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
-      await checkLinked(4);
+      await checkLinked(6);
       await page.screenshot({ path: "smoke-screenshots/task-bookmarks-" + device + ".png" });
       await press(sheet.getByRole("button", { name: /Another teapot/ }));
       await expect(sheet.getByRole("link", { name: /^Issue #105/ })).toHaveAttribute("href", repoUrl + "/issues/105");
@@ -702,6 +735,50 @@ for (const mobile of [false, true]) {
       await press(summary);
       await expect(task.locator(".factory-next-step")).toHaveText("Waiting on a maintainer. Paused until a maintainer lifts the hold.");
       await expect(task.locator(".factory-next-step")).toHaveCSS("white-space", "normal");
+    });
+
+    test("combines contributor, view, stage, search and area without resetting the filters", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: contributorFeed }));
+      await page.route("**/api/auth/github/session", route => route.fulfill({
+        json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+      }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const person = sheet.getByRole("combobox", { name: "Contributor" });
+      const view = sheet.getByRole("combobox", { name: "View" });
+      const rows = sheet.getByRole("article");
+      await expect(sheet.getByRole("button", { name: /^(All issues|Recent activity|My Tasks)/ })).toHaveCount(0);
+      await expect(person).toHaveValue("all");
+      await expect(view).toHaveValue("Group by stage");
+      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "Cedar", "Ivy", "maple", "Pine"]);
+      for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await person.selectOption("user:cedar");
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("Garden lanterns");
+      await person.selectOption("user:maple");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText("Winter lanterns");
+      await view.selectOption("Sort by recent activity");
+      await expect(rows.first()).toContainText("Garden lanterns");
+      await expectTaskList(sheet, 2);
+      await page.screenshot({ path: "smoke-screenshots/contributors-" + device + ".png" });
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      await press(sheet.getByRole("button", { name: "Rooms", exact: true }));
+      await sheet.getByRole("searchbox").fill("lanterns");
+      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("Winter lanterns");
+      await person.selectOption("user:ivy");
+      await expect(rows).toHaveCount(0);
+      await person.selectOption("mine");
+      await expect(rows).toHaveCount(1);
+      await expect(view).toHaveValue("Sort by recent activity");
+      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      await expect(rows.first()).toContainText("Garden lanterns");
+      await view.selectOption("Group by stage");
+      await expect(rows.first()).toContainText("Winter lanterns");
+      await expect(sheet.getByRole("button", { name: "Rooms", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
     });
   });
 }

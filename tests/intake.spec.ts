@@ -978,7 +978,7 @@ test("Idea Drop opens Factory on the submitted issue before the public feed refr
   await button("View in Factory").click();
   await expect(dialog).toBeHidden();
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
-  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(board.getByRole("combobox", { name: "Contributor" })).toHaveValue("mine");
   await expect(board.getByRole("searchbox")).toHaveValue("#123");
   await expect(board.getByRole("link", { name: /#123.*Fold paper cranes/ })).toHaveAttribute("href", url);
   await expect(board.getByRole("article")).toHaveCount(1);
@@ -1046,7 +1046,8 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123]");
   await send("/factory");
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
-  await board.getByRole("button", { name: /My Tasks.*1/ }).click();
+  await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (1 active)");
+  await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
   await expect(board.getByRole("link", { name: /#123.*Fold paper cranes/ })).toHaveAttribute("href", url);
   await expect(board.getByRole("button", { name: "1 Intake" })).toBeVisible();
   await expect(board).not.toContainText(prompt);
@@ -1056,7 +1057,8 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await send("/factory mine");
   await expect(board).toContainText("Status unknown");
   await expect(board.getByRole("link", { name: /Issue #123/ })).toHaveAttribute("href", url);
-  await expect(board.getByRole("button", { name: /My Tasks.*0/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (0 active)");
+  await expect(board.getByRole("combobox", { name: "Contributor" })).toHaveValue("mine");
   await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
   await expect(board).not.toContainText(prompt);
   await page.screenshot({ path: "smoke-screenshots/my-tasks-unknown.png" });
@@ -1374,12 +1376,13 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   await expect(card.getByRole("link", { name: /^Issue #123/ })).toHaveAttribute("href", recent.url);
   await expect(card.getByRole("region", { name: "Comments on #123" })).toContainText("No comments yet.");
   await page.screenshot({ path: "smoke-screenshots/factory-declined.png" });
-  await board.getByRole("button", { name: "Recent activity" }).click();
+  await board.getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
   await expect(board.getByRole("article")).toHaveCount(1);
   await expect(card).toContainText("Declined");
   await expect(board).not.toContainText("Completed issues");
   await page.setViewportSize({ width: 360, height: 800 });
-  await board.getByRole("button", { name: /My Tasks.*0/ }).click();
+  await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (0 active)");
+  await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
   await expect(board.getByRole("button", { name: "2 Declined" })).toBeVisible();
   await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
   await expect(board.getByRole("heading", { name: "Shipped" })).toHaveCount(0);
@@ -1437,8 +1440,9 @@ test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped sna
 
   await page.goto("/?open=world-feed");
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
-  await expect(board.getByRole("button", { name: /My Tasks.*1/ })).toBeVisible();
-  await board.getByRole("button", { name: /My Tasks/ }).click();
+  await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (1 active)");
+  await expect(board.getByRole("combobox", { name: "Contributor" })).toBeVisible();
+  await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
 
   await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible();
   await expect(board.getByRole("button", { name: "1 Queued" })).toBeVisible();
@@ -1456,7 +1460,7 @@ test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped sna
   lookupAvailable = false;
   requestedIds.length = 0;
   await page.reload();
-  await board.getByRole("button", { name: /My Tasks/ }).click();
+  await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
   await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible();
   await expect(board.getByRole("link", { name: /#260.*Add fireplace poker/ })).toBeVisible();
   await expect(board.getByRole("link", { name: /Issue #262/ })).toBeVisible();
@@ -1553,7 +1557,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await expect(board).toBeHidden();
   await chat.pressSequentially(" mine");
   await chat.press("Enter");
-  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(board.getByRole("combobox", { name: "Contributor" })).toHaveValue("mine");
   expect(requests).toEqual([]);
   expect(broadcasts).toEqual([]);
 });
@@ -1706,13 +1710,13 @@ test("Enter runs slash commands while Factory view or another overlay is open", 
   await chat.fill("/factory mine");
   await chat.press("Enter");
   await expect(board).toBeVisible();
-  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(board.getByRole("combobox", { name: "Contributor" })).toHaveValue("mine");
   await expect(chat).toHaveValue("");
 
   await chat.fill("/factory");
   await chat.press("Enter");
   await expect(board).toBeVisible();
-  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "false");
+  await expect(board.getByRole("combobox", { name: "Contributor" })).toHaveValue("all");
   await expect(chat).toHaveValue("");
 
   // While Factory view is open, Enter on / or /triage switches to Idea Drop.
@@ -1762,7 +1766,8 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   const pipeline = board.getByRole("group", { name: "Factory pipeline" });
 
   // Switch to My Tasks and search across bookmarked live + missing issues.
-  await board.getByRole("button", { name: /My Tasks.*2/ }).click();
+  await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (2 active)");
+  await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
   await search.click();
   await page.keyboard.type("cocoa", { delay: 10 });
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
@@ -1792,7 +1797,7 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
 
   // Stage filter + search + two-step Escape.
-  await board.getByRole("button", { name: "All issues", exact: true }).click();
+  await board.getByRole("combobox", { name: "Contributor" }).selectOption("all");
   await pipeline.getByRole("button", { name: "5 Shipped", exact: true }).click();
   await search.fill("#42");
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
