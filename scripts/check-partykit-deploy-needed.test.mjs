@@ -254,6 +254,10 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
     join(repoRoot, ".github", "workflows", "merge-train.yml"),
     "utf8",
   );
+  const releaseTrain = readFileSync(
+    join(repoRoot, ".github", "workflows", "release-train.yml"),
+    "utf8",
+  );
   const deployPartykit = readFileSync(
     join(repoRoot, ".github", "workflows", "deploy-partykit.yml"),
     "utf8",
@@ -262,6 +266,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   // GitHub Actions rejects secrets.* directly inside if: expressions
   for (const [name, content] of [
     ["merge-train.yml", mergeTrain],
+    ["release-train.yml", releaseTrain],
     ["deploy-partykit.yml", deployPartykit],
   ]) {
     assert.equal(
@@ -271,22 +276,30 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
     );
   }
 
-  // merge-train.yml: permissions, optional App token with GITHUB_TOKEN fallback, post-merge CI + deploy dispatches
+  // merge-train.yml: permissions, optional App token with GITHUB_TOKEN fallback, CI image dispatch
   assert.match(mergeTrain, /^\s*actions:\s*write\b/m);
   assert.match(mergeTrain, /actions\/create-github-app-token@/);
   assert.match(mergeTrain, /steps\.app-token\.outputs\.token\s*\|\|\s*github\.token/);
   assert.match(mergeTrain, /createWorkflowDispatch\(/);
-  assert.match(mergeTrain, /"ci-guardrails\.yml"/);
-  assert.match(mergeTrain, /"deploy-partykit\.yml"/);
   assert.match(mergeTrain, /"build-ci-image\.yml"/);
   assert.match(mergeTrain, /ref:\s*"main"/);
 
-  // deploy-partykit.yml: schedule trigger, concurrency queue, main-only guard, Cloudflare secrets, deployment tracking, path sync
+  // release-train.yml: 15-minute synchronized promotion of main -> production + PartyServer & main CI dispatch
+  assert.match(releaseTrain, /^\s*contents:\s*write\b/m);
+  assert.match(releaseTrain, /^\s*actions:\s*write\b/m);
+  assert.match(releaseTrain, /schedule:\s*\n(?:\s*#.*\n)*\s*-\s*cron:\s*"\*\/15 \* \* \* \*"/);
+  assert.match(releaseTrain, /group:\s*release-train/);
+  assert.match(releaseTrain, /cancel-in-progress:\s*false/);
+  assert.match(releaseTrain, /refs\/heads\/production/);
+  assert.match(releaseTrain, /"deploy-partykit\.yml"/);
+  assert.match(releaseTrain, /"ci-guardrails\.yml"/);
+
+  // deploy-partykit.yml: production-only guard, concurrency queue, Cloudflare secrets, deployment tracking, path sync
   assert.match(deployPartykit, /^\s*deployments:\s*write\b/m);
-  assert.match(deployPartykit, /schedule:\s*\n(?:\s*#.*\n)*\s*-\s*cron:\s*"\*\/10 \* \* \* \*"/);
+  assert.match(deployPartykit, /branches:\s*\[production\]/);
   assert.match(deployPartykit, /group:\s*deploy-partykit/);
   assert.match(deployPartykit, /cancel-in-progress:\s*false/);
-  assert.match(deployPartykit, /if:\s*github\.ref == 'refs\/heads\/main'/);
+  assert.match(deployPartykit, /if:\s*github\.ref == 'refs\/heads\/production'/);
   assert.match(deployPartykit, /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/);
   assert.match(deployPartykit, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
   assert.match(deployPartykit, /node scripts\/check-partykit-deploy-needed\.mjs\b/);

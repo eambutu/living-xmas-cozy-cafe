@@ -1,0 +1,72 @@
+name: Production Release Train
+
+on:
+  schedule:
+    # Promote main -> production in synchronized 15-minute tranches so Vercel
+    # Production and PartyServer deploy the exact same commit together.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fast-forward production branch to main if new commits exist
+        id: promote
+        run: |
+          MAIN_SHA=$(git rev-parse HEAD)
+          git fetch origin production 2>/dev/null || true
+          PROD_SHA=$(git rev-parse --verify origin/production 2>/dev/null || echo "")
+
+          if [ "$MAIN_SHA" = "$PROD_SHA" ]; then
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
+            echo "production is already at $MAIN_SHA — nothing to release."
+            exit 0
+          fi
+
+          if [ -n "$PROD_SHA" ] && ! git merge-base --is-ancestor "$PROD_SHA" "$MAIN_SHA"; then
+            echo "::error::origin/production ($PROD_SHA) is not an ancestor of main ($MAIN_SHA); refusing non-fast-forward push."
+            exit 1
+          fi
+
+          git push origin "$MAIN_SHA:refs/heads/production"
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$MAIN_SHA" >> "$GITHUB_OUTPUT"
+          echo "Promoted production: ${PROD_SHA:-<none>} -> $MAIN_SHA"
+
+      - name: Dispatch PartyServer deploy and main CI for promoted tranche
+        if: steps.promote.outputs.promoted == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const dispatches = [
+              { workflow_id: "deploy-partykit.yml", ref: "production" },
+              { workflow_id: "ci-guardrails.yml", ref: "main" },
+            ];
+            for (const { workflow_id, ref } of dispatches) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner,
+                repo,
+                workflow_id,
+                ref,
+              });
+              core.info(`Dispatched ${workflow_id} on ${ref} for ${process.env.PROMOTED_SHA}.`);
+            }
+        env:
+          PROMOTED_SHA: ${{ steps.promote.outputs.sha }}
