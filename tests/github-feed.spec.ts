@@ -319,7 +319,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
   }
 });
 
-test("optional CI requests never use the public list budget", async () => {
+test("optional CI and lifecycle requests never use the public list budget", async () => {
   const originalFetch = globalThis.fetch;
   const token = process.env.GITHUB_TOKEN;
   try {
@@ -342,7 +342,9 @@ test("optional CI requests never use the public list budget", async () => {
       const feed: WorldFeed = await response.json();
       expect(factory(feed).lanes["Open PR"]).toHaveLength(1);
       expect(factory(feed).lanes["Checks pending"]).toHaveLength(0);
-      expect(calls).toHaveLength(authenticated ? 4 : 2);
+      // Even without issues, the authenticated event window can carry PR draft changes.
+      expect(calls.filter(path => path.endsWith("/issues/events"))).toHaveLength(authenticated ? 1 : 0);
+      expect(calls.filter(path => !path.endsWith("/issues/events"))).toHaveLength(authenticated ? 4 : 2);
     }
   } finally {
     feedCache.until = 0;
