@@ -9,6 +9,7 @@ import { createNamespaceHandler } from "./namespace";
 import { createPresenceHandler } from "./presence";
 import { createServingsHandler } from "./servings";
 import { createSnowballsHandler } from "./snowballs";
+import { createTennisHandler } from "./tennis";
 import { createVoiceHandler } from "./voice";
 
 export function createRoomDispatcher() {
@@ -31,6 +32,7 @@ export function createRoomDispatcher() {
     createHearthHandler(),
     candles,
     namespace,
+    createTennisHandler(namespace),
     createVoiceHandler(),
   ]);
 }

@@ -11,6 +11,7 @@ import {
   factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
+import { DeclineReasonLine } from "./DeclineReason";
 import { clipTitle } from "./SideMonitor";
 import { TaskRow, TaskSection } from "./TaskList";
 import "./board.css";
@@ -229,6 +230,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
       </div>
       {issue && item.status === "Declined" && (
         <div className="factory-details factory-decision">
+          <DeclineReasonLine issue={item} />
           {item.triageNote ? (
             <blockquote>
               “{item.triageNote.snippet}”

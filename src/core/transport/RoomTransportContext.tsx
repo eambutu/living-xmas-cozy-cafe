@@ -663,7 +663,7 @@ function RoomTransportSession({
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
-      if (namespace === "skating-rink" && key === "hockey") return;
+      if ((namespace === "skating-rink" && key === "hockey") || (namespace === "tennis" && key === "match")) return;
       if (
         activeRoom.slug === "tavern" &&
         namespace === "tavern" &&
@@ -724,7 +724,8 @@ function RoomTransportSession({
         // A walk uses undefined until its final, unthrottled move sends
         // null. Flush any pending step first so observers see it in order.
         if (avatarCue || (namespace === "town-square" && event === "smooch") ||
-          (namespace === "skating-rink" && event === "hockey")) {
+          (namespace === "skating-rink" && event === "hockey") ||
+          (namespace === "tennis" && event === "play")) {
           hooksRef.current.flushWalkingPosition?.();
         }
         send({ type: "ns_event", namespace, event, payload });

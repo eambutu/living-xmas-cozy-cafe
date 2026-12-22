@@ -11,6 +11,7 @@ import { useTavernProps } from "../tavern-props/TavernPropsProvider";
 
 export interface ActivitiesContextValue {
   snowballs: Snowball[];
+  hasSnowballTarget: boolean;
   snowballTarget?: string;
   nextSnowballTarget?: () => void;
   setActivity: (activity: Activity | null) => void;
@@ -75,13 +76,16 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
   );
   const [chosen, setChosen] = useState<string>();
   const aim = useMemo(() => {
-    if (selfPlayer.snowball !== "aiming" || selfPlayer.snowballsOff || selfPlayer.away) return;
+    if (!selfPlayer.snowball || selfPlayer.snowballsOff || selfPlayer.away) return;
     const targets = Object.values(players).filter((guest) =>
       guest.id !== selfPlayer.id && !guest.away && !guest.snowballsOff && !isBlocked(guest) &&
       inSnowballRange(selfPlayer.position, guest.position)
     );
+    const hasSnowballTarget = targets.length > 0;
+    if (selfPlayer.snowball !== "aiming") return { hasSnowballTarget };
     const index = Math.max(0, targets.findIndex((guest) => guest.id === chosen));
     return {
+      hasSnowballTarget,
       snowballTarget: targets[index]?.id,
       nextSnowballTarget: targets.length > 1
         ? () => setChosen(targets[(index + 1) % targets.length].id)
@@ -124,7 +128,9 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
   const value = useMemo<ActivitiesContextValue>(
     () => ({
       snowballs,
-      ...aim,
+      hasSnowballTarget: aim?.hasSnowballTarget ?? false,
+      snowballTarget: aim?.snowballTarget,
+      nextSnowballTarget: aim?.nextSnowballTarget,
       setActivity,
       workspaceFull,
     }),

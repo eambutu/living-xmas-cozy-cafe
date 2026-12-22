@@ -5,7 +5,11 @@ import { hoverPoint, observeWorld, project } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-async function snowyRoom(page: Page, room: string, { rejectFirstPickup = false } = {}) {
+async function snowyRoom(
+  page: Page,
+  room: string,
+  { rejectFirstPickup = false, guests = true } = {},
+) {
   const sent: ClientMessage[] = [];
   const jun: PlayerState = {
     id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d",
@@ -21,7 +25,7 @@ async function snowyRoom(page: Page, room: string, { rejectFirstPickup = false }
       sent.push(msg);
       if (msg.type === "join") {
         const lee: PlayerState = { ...jun, id: "lee", name: "Lee", position: [2, 0, 2] };
-        send({ type: "welcome", selfId: "me", players: { jun, lee }, recentChat: [], roomState: {} });
+        send({ type: "welcome", selfId: "me", players: guests ? { jun, lee } : {}, recentChat: [], roomState: {} });
       }
       if (msg.type === "pickup_snowball") {
         if (rejectFirstPickup) rejectFirstPickup = false;
@@ -32,8 +36,8 @@ async function snowyRoom(page: Page, room: string, { rejectFirstPickup = false }
     });
   });
   await page.goto("/?room=" + room);
-  await page.waitForFunction(() => window.cafeScene?.getObjectByName("jun") &&
-    window.cafeScene.getObjectsByProperty("name", "snowball-pile").length === 2);
+  await page.waitForFunction((expectGuests) => (!expectGuests || !!window.cafeScene?.getObjectByName("jun")) &&
+    window.cafeScene?.getObjectsByProperty("name", "snowball-pile").length === 2, guests);
   return { sent, send };
 }
 
@@ -168,4 +172,34 @@ test("E picks up, aims and throws at the rink, with an option to drop instead", 
     { type: "pickup_snowball" }, { type: "drop_snowball" },
     { type: "pickup_snowball" }, { type: "aim_snowball" }, { type: "throw_snowball", targetId: "jun" },
   ]);
+});
+
+test("E still enters a nearby door while holding a snowball with no throw targets", async ({ page }) => {
+  test.slow();
+  const { sent } = await snowyRoom(page, "skating-rink", { guests: false });
+  await expect(page.getByRole("button", { name: "Pick up snowball" })).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  const aim = page.getByRole("button", { name: "Aim snowball" });
+  const door = page.getByRole("button", { name: "Enter Snowy Town Square" });
+  await expect(aim).toBeVisible();
+  await expect(aim).not.toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("players:town-square"), null, { timeout: 25_000 });
+  expect(sent.filter((msg) => msg.type === "aim_snowball")).toEqual([]);
+});
+
+test("E still enters a nearby door while aiming a snowball with no guests in range", async ({ page }) => {
+  test.slow();
+  await snowyRoom(page, "skating-rink", { guests: false });
+  await expect(page.getByRole("button", { name: "Pick up snowball" })).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  await page.getByRole("button", { name: "Aim snowball" }).tap();
+  const empty = page.getByRole("button", { name: "No guests in range" });
+  const door = page.getByRole("button", { name: "Enter Snowy Town Square" });
+  await expect(empty).toBeDisabled();
+  await expect(empty).not.toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("players:town-square"), null, { timeout: 25_000 });
 });

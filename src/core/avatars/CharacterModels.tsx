@@ -32,6 +32,7 @@ export interface Motion {
   phase: number;
   typing: number;
   walk: number;
+  sprint?: number;
   skate: number;
   push: number;
   bank: number;
@@ -194,7 +195,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
     if (!paw.current) return;
     const t = lift.current;
     const hold = carrying && side > 0 ? 1 : t;
-    const swing = -side * Math.cos(motion.phase) * motion.walk * (1 - hold);
+    const swing = -side * Math.cos(motion.phase) * motion.walk * (1 + 0.35 * (motion.sprint ?? 0)) * (1 - hold);
     const hand = restingHand.current;
     const reach = direction.current;
     reach.set(
@@ -386,7 +387,7 @@ export const CharacterModel = memo(function CharacterModel({
     body.current.position.x = -0.065 * shift;
     body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce) + sit * 0.17 * pose.hop;
     body.current.rotation.set(
-      0.085 * walk + 0.21 * motion.skate + pose.rock + (motion.court?.rock ?? 0),
+      0.085 * walk + 0.14 * (motion.sprint ?? 0) + 0.21 * motion.skate + pose.rock + (motion.court?.rock ?? 0),
       Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09) + sit * Math.sin(pose.spin) * 0.54,
       -0.053 * sway + 0.09 * shift - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
     );

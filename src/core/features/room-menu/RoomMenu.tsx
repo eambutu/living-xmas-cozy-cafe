@@ -272,6 +272,7 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
     return (
       <>
         <dt>Joystick</dt><dd>Drag to walk</dd>
+        <dt>Sprint</dt><dd>Tap to toggle sprinting</dd>
         <dt>Drag</dt><dd>Look around with one finger</dd>
         <dt>Side arrows</dt><dd>Turn your head in first person</dd>
         <dt>Pinch</dt><dd>Zoom in and out</dd>
@@ -296,6 +297,7 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
       <dt>/</dt><dd>Show chat commands</dd>
       <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
       <dt>1 – 9</dt><dd>Play an emote from the smile menu</dd>
+      <dt>Shift</dt><dd>Hold while moving to sprint</dd>
       <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
     </>
   );

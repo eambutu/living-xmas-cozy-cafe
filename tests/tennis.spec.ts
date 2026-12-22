@@ -1,0 +1,177 @@
+import { expect, test } from "@playwright/test";
+import { unstable_dev } from "wrangler";
+import { TENNIS, leaveTennis, sampleTennis, tennisAction, tennisServer, tennisTick, type Tennis } from "../party/tennis";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
+import { connectToParty, hoverPoint, observeWorld, waitForParty } from "./world";
+
+function guest(id: string, x: number, z = 0) {
+  return { id, position: [x, 0, z] as [number, number, number] };
+}
+const west = guest("Pip", -4);
+const east = guest("Jun", 4);
+const singles = { action: "join", size: 1 };
+const waiting = tennisAction(null, west, singles, 0)!;
+const game = tennisAction(waiting, east, singles, 100)!;
+const serve = tennisAction(game, west, { action: "drive", deadline: game.deadline }, 200)!;
+function drive(game: Tennis, player: typeof west, now: number) {
+  return tennisAction(game, player, { action: "drive", deadline: game.deadline }, now)!;
+}
+
+test("only the server can start a rally; a serve must bounce and the next shot can be volleyed", () => {
+  expect(tennisAction(null, guest("Pat", 0), singles, 1)).toBeNull();
+  expect(tennisAction(waiting, guest("Pat", -2), singles, 1)).toBe(waiting);
+  expect(drive(game, east, 200)).toBe(game);
+  expect(drive(game, guest(west.id, -1), 200)).toBe(game);
+  expect(serve.shot?.rally).toBe(1);
+  const bounce = serve.shot!.bounce;
+  expect(drive(serve, east, bounce - 10)).toBe(serve);
+  expect(drive(serve, west, bounce + 500)).toBe(serve);
+  expect(drive(serve, guest(east.id, 4, 3), bounce + 500)).toBe(serve);
+  expect(drive(serve, guest(east.id, -4), bounce + 500)).toBe(serve);
+  expect(drive(serve, guest("Spectator", 4), bounce + 500)).toBe(serve);
+  expect(tennisAction(serve, east, { action: "drive", deadline: game.deadline }, bounce + 500)).toBe(serve);
+  const returned = drive(serve, east, bounce + 500);
+  expect(returned.shot?.rally).toBe(2);
+  const volley = drive(returned, guest(west.id, -2), returned.shot!.bounce - 270);
+  expect(volley.shot?.rally).toBe(3);
+  expect(volley.shot!.origin[1]).toBeGreaterThan(TENNIS.radius);
+  expect(drive(volley, east, volley.deadline)).toBe(volley);
+});
+
+test("mistiming sends the ball long; two bounces score once, deuce needs two clear", () => {
+  const rising = drive(serve, east, serve.shot!.bounce + 300);
+  expect(rising.shot!.target[0]).toBeLessThan(-TENNIS.baseline);
+  const late = drive(serve, east, serve.deadline - 50);
+  expect(late.shot!.target[0]).toBeLessThan(-TENNIS.baseline);
+  expect(tennisTick(late, late.deadline)?.point).toEqual({ side: "west", reason: "Out" });
+  const returned = drive(serve, east, serve.shot!.bounce + 550);
+  const early = drive(returned, guest(west.id, -1), returned.shot!.bounce - 525);
+  expect(early.shot!.target[0]).toBeGreaterThan(TENNIS.baseline);
+  expect(tennisTick(early, early.deadline)?.point).toEqual({ side: "east", reason: "Out" });
+  const pos: [number, number, number] = [0, 0, 0];
+  for (const time of [serve.shot!.bounce, serve.deadline]) {
+    sampleTennis(serve, time, pos);
+    expect(pos[1]).toBeCloseTo(TENNIS.radius);
+  }
+  expect(tennisTick(serve, serve.deadline - 1)).toBe(serve);
+  const point = tennisTick({ ...serve, score: { west: 6, east: 6 } }, serve.deadline)!;
+  expect(point.phase).toBe("point");
+  expect(point.score).toEqual({ west: 7, east: 6 });
+  expect(tennisTick(point, point.deadline)?.score).toEqual(point.score);
+  const won = tennisTick({ ...serve, score: point.score }, serve.deadline)!;
+  expect(won.phase).toBe("won");
+  expect(tennisTick(won, won.deadline)).toBeNull();
+});
+
+test("doubles fills both sides, rotates partners and releases the court when a guest leaves", () => {
+  const join = { action: "join", size: 2 };
+  const pair = tennisAction(tennisAction(null, west, join, 1), guest("Sam", -3), join, 2)!;
+  expect(tennisAction(pair, east, singles, 3)).toBe(pair);
+  expect(tennisAction(pair, guest("Lee", -2), join, 3)).toBe(pair);
+  const three = tennisAction(pair, east, join, 4)!;
+  expect(three.phase).toBe("waiting");
+  expect(leaveTennis(three, "Pip")!.teams.west).toEqual(["Sam"]);
+  const four = tennisAction(three, guest("Lee", 3), join, 5)!;
+  expect(four.phase).toBe("serve");
+  expect([0, 1, 2, 3, 4, 5, 6, 7].map(west =>
+    tennisServer({ ...four, score: { west, east: 0 } }))).toEqual(["Pip", "Jun", "Jun", "Sam", "Sam", "Lee", "Lee", "Pip"]);
+  expect(drive(four, guest("Sam", -4), 6)).toBe(four);
+  const wideServe = tennisAction(four, west, { action: "wide", deadline: four.deadline }, 6)!;
+  expect(Math.abs(wideServe.shot!.target[2])).toBeLessThan(TENNIS.singles);
+  const wideReturn = tennisAction(wideServe, guest("Lee", 3, -2), {
+    action: "wide", deadline: wideServe.deadline,
+  }, wideServe.shot!.bounce + 575)!;
+  expect(wideReturn.shot!.target[2]).toBeGreaterThan(TENNIS.singles);
+  expect(wideReturn.shot!.target[2]).toBeLessThan(TENNIS.doubles);
+  const ball = drive(four, west, 6);
+  const returned = drive(ball, guest("Lee", 3), ball.shot!.bounce + 500);
+  expect(returned.shot?.hitter).toBe("Lee");
+  expect(leaveTennis(four, "Spectator")).toBe(four);
+  expect(leaveTennis(four, east.id)).toBeNull();
+  expect(tennisTick(three, three.deadline)).toBeNull();
+  expect(tennisTick(four, four.deadline)).toBeNull();
+});
+
+test("doubles rejoining cannot extend the original waiting window", () => {
+  const join = { action: "join", size: 2 };
+  const first = tennisAction(null, west, join, 0)!;
+  const pair = tennisAction(first, east, join, 20_000)!;
+  const rejoined = tennisAction(leaveTennis(pair, west.id), west, join, first.deadline - 1)!;
+  expect(rejoined.teams.west).toEqual([west.id]);
+  expect(tennisTick(rejoined, first.deadline)).toBeNull();
+});
+
+test("Maple returns reachable serves and takes the next service turn", () => {
+  const solo = tennisAction(waiting, west, { action: "practice", deadline: waiting.deadline }, 10)!;
+  const shot = drive(solo, west, 100);
+  const back = tennisTick(shot, shot.deadline)!;
+  expect(back.shot?.hitter).toBe(TENNIS.bot);
+  expect(Math.abs(back.shot!.target[0])).toBeLessThan(TENNIS.baseline);
+  const point = tennisTick(back, back.deadline)!;
+  const ready = tennisTick(point, point.deadline)!;
+  expect(tennisServer(ready)).toBe(TENNIS.bot);
+  expect(tennisTick(ready, ready.deadline)?.shot?.hitter).toBe(TENNIS.bot);
+});
+
+test("map travel, keyboard serve, touch serve and shared scores over PartyServer", async ({ page, browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const phone = await browser.newPage({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } });
+  try {
+    await connectToParty(page, worker.port);
+    await observeWorld(page);
+    await page.goto("/");
+    await waitForParty(page, "tavern", 30_000);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await page.getByRole("button", { name: "Indoor Tennis Court" }).click();
+    await waitForParty(page, "tennis", 30_000);
+    const dock = page.getByRole("region", { name: "Tennis" });
+    await expect(dock).toContainText("Step onto the court", { timeout: 15000 });
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 15000 });
+    const baseline = await hoverPoint(page, west.position);
+    await page.mouse.dblclick(baseline.x, baseline.y);
+    await page.waitForFunction(() => window.cafeScene?.getObjectByName("local-player")!.position.x > -4.4, null, { timeout: 20000 });
+    await dock.getByRole("button", { name: "Singles" }).click();
+    await expect(dock).toContainText("You: West");
+    await connectToParty(phone, worker.port);
+    await phone.addInitScript(({ key, player }) => {
+      sessionStorage.setItem(key, JSON.stringify({
+        roomSlug: "tennis", position: player.position, rotationY: Math.PI, name: player.id, avatarId: "snow-fox",
+        color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
+      }));
+    }, { key: RELOAD_SNAPSHOT_KEY, player: east });
+    await phone.goto("/?room=tennis");
+    await waitForParty(phone, "tennis", 30_000);
+    const touch = phone.getByRole("region", { name: "Tennis" });
+    await touch.getByRole("button", { name: "Singles" }).tap();
+    await expect(dock.getByRole("button", { name: /Serve/ })).toBeEnabled({ timeout: 15000 });
+    await expect(dock.getByText("Serve", { exact: true })).toBeVisible();
+    await expect(touch.getByRole("button", { name: /Serve/ })).toBeDisabled();
+    await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("tennis-ball"));
+    await page.screenshot({ path: "smoke-screenshots/tennis-desktop.png" });
+    await page.keyboard.press("h");
+    for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText("West 1 : 0 East", { timeout: 15000 });
+    const serveButton = touch.getByRole("button", { name: /Serve/ });
+    await expect(serveButton).toBeEnabled({ timeout: 15000 });
+    await expect(serveButton).toBeInViewport({ ratio: 1 });
+    const bounds = (await touch.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    await phone.screenshot({ path: "smoke-screenshots/tennis-mobile.png" });
+    await serveButton.tap();
+    for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText("West 1 : 1 East", { timeout: 15000 });
+    await touch.getByRole("button", { name: "Leave tennis" }).tap();
+    await expect(dock.getByRole("button", { name: "Doubles" })).toBeVisible();
+    await touch.getByRole("button", { name: "Doubles" }).tap();
+    await expect(dock.getByRole("status")).toHaveText("West 0/2 · East 1/2");
+    await phone.close();
+    await expect(dock.getByRole("button", { name: "Singles" })).toBeVisible({ timeout: 15000 });
+  } finally {
+    await phone.close();
+    await worker.stop();
+  }
+});

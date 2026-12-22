@@ -5,6 +5,8 @@ import type { Footprint, InteractableDefinition, PortalDefinition, RoomDefinitio
 const PLAYER_RADIUS = 0.45;
 const EPSILON = 1e-7;
 export const MOVE_SPEED = 4.6;
+export const SPRINT_MULTIPLIER = 1.6;
+export const SPRINT_SPEED = MOVE_SPEED * SPRINT_MULTIPLIER;
 export const MAX_STEP = 0.075;
 export const MAX_FRAME = 0.5;
 export const SEAT_REACH = 1.35;

@@ -194,6 +194,7 @@ export function createPresenceHandler(deps: {
           // Only throttle entering away. A visible tab must always clear immediately.
           if (msg.away && !ctx.takeCooldown("away:" + sender.id, 5000)) return;
           player.away = msg.away;
+          if (msg.away) player.sprinting = undefined;
           ctx.broadcast({ type: "player_updated", player }, [sender.id]);
           ctx.announceProfile(sender);
           return;

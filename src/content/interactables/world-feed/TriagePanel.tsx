@@ -1,5 +1,6 @@
 import { cleanIdeaTitle, MenuRule, type Change, type RoadmapItem } from "@sdk";
 import { attentionSteps, ownerLabel } from "./attentionHelp";
+import { DeclineReasonLine } from "./DeclineReason";
 import { factory, type Feed } from "./factory";
 import { TaskRow, TaskSection } from "./TaskList";
 import { attentionItems, triageSummary } from "./triage";
@@ -28,6 +29,9 @@ export function TriagePanel({
                 <strong>{ownerLabel[step.owner]}.</strong> {step.next}
               </span>
             ))}
+            {"area" in issue && issue.status === "Declined" && (
+              <> · <DeclineReasonLine issue={issue} compact /></>
+            )}
             {note ? " · " + note.author + ": " + note.snippet
               : alert ? " · " + alert.summary
               : !reasons && " · No public note in this feed."}

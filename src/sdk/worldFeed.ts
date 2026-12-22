@@ -1,3 +1,5 @@
+import type { DeclineReason } from "./declineReason";
+
 export const repository = "eambutu/living-xmas-cozy-cafe";
 export const repoUrl = "https://github.com/" + repository;
 export const areas = ["AI Triage", "Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Factory", "Other"] as const;
@@ -42,6 +44,8 @@ export interface RoadmapItem extends Change {
   requester?: string;
   attentionQuestion?: AttentionQuestion;
   triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };
+  /** Why a Declined idea was closed: duplicate, superseded, rules, out of scope or not planned. */
+  declineReason?: DeclineReason;
   area: typeof areas[number];
   status: "intake" | "In Progress" | "Queued" | "Shipped" | "Declined";
   dependsOn: number[];
