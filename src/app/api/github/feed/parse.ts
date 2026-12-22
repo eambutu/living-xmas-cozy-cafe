@@ -140,6 +140,15 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
   return fallback;
 }
 
+// Match the merge train's comments(last: 100) even across REST page boundaries.
+export async function recentPrComments(number: number, count: number, read: (path: string) => Promise<unknown>) {
+  const last = Math.ceil(count / 100);
+  const pages = last > 1 && count % 100 ? [last - 1, last] : [last];
+  const batches = await Promise.all(pages.map(page => read(`issues/${number}/comments?per_page=100&page=${page}`)));
+  if (!batches.every(Array.isArray)) return null;
+  return batches.flat().slice(-100);
+}
+
 export function parseRegressionAlert(comments: unknown, headSha: string): RegressionAlert | undefined {
   if (!Array.isArray(comments) || typeof headSha !== "string" || !hexSha.test(headSha)) return undefined;
   const normalizedHead = headSha.toLowerCase();

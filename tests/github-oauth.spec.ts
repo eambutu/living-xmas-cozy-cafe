@@ -489,6 +489,9 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
         return Response.json({ number: 386, state: "open", comments: 101, head: { sha: "abcdef1234567890" } });
       }
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386/comments?per_page=100&page=2") {
+        return Response.json([{ body: "Unrelated comment", user: { login: "visitor" }, updated_at: "2026-12-21T11:04:00Z" }]);
+      }
+      if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386/comments?per_page=100&page=1") {
         return Response.json([{
           user: { login: "github-actions[bot]", type: "Bot" },
           updated_at: "2026-12-21T11:00:00Z",

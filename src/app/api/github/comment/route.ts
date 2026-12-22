@@ -1,5 +1,5 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
-import { parseRegressionAlert } from "../feed/parse";
+import { parseRegressionAlert, recentPrComments } from "../feed/parse";
 import {
   GITHUB_API_VERSION,
   clearSessionCookie,
@@ -139,13 +139,14 @@ export async function POST(request: Request) {
       );
       if (target.draft || target.head?.sha !== payload.headSha || !target.comments) return stale();
       // Match the live feed's trusted alert, including edits that kept the same head.
-      const page = Math.ceil(target.comments / 100);
-      const comments = await fetch(
-        `https://api.github.com/repos/${repository}/issues/${payload.number}/comments?per_page=100&page=${page}`,
-        { headers: authHeaders, signal: AbortSignal.timeout(COMMENT_TIMEOUT_MS), redirect: "error", cache: "no-store" },
-      );
-      if (!comments.ok) return withCookie(error(502, "Unable to check the latest merge notice."), resolved.refreshedCookie);
-      const alert = parseRegressionAlert(await comments.json(), payload.headSha);
+      const comments = await recentPrComments(payload.number, target.comments, async path => {
+        const response = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
+          headers: authHeaders, signal: AbortSignal.timeout(COMMENT_TIMEOUT_MS), redirect: "error", cache: "no-store",
+        });
+        return response.ok ? response.json() : null;
+      });
+      if (!comments) return withCookie(error(502, "Unable to check the latest merge notice."), resolved.refreshedCookie);
+      const alert = parseRegressionAlert(comments, payload.headSha);
       if (!alert || alert.updatedAt !== payload.alertUpdatedAt) return stale();
     }
 
