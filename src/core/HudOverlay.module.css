@@ -6,6 +6,20 @@
   max-height: max(6rem, 100dvh - var(--gap) - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
+/* In low landscape windows put history beside the stick instead of stacking. */
+@media (width < 40rem) and (height < 22rem) {
+  :global(body:not(:has([data-court-dock]))) .controls:has([data-chat-active]) {
+    & [data-walk-zone] {
+      right: 0;
+    }
+
+    & .chat > div {
+      left: 128px;
+      --chat-gap: 6px;
+    }
+  }
+}
+
 /* The court dock needs one shared row for walking and chat, including the log. */
 @media (width < 40rem) {
   :global(body:has([data-court-dock])) .controls {

@@ -106,6 +106,12 @@ for (const touch of [false, true]) {
         await expect(rows.last()).toContainText("Count me in!");
         await expect(collapse).toBeVisible();
         await expect(field).toBeFocused();
+        await page.setViewportSize({ width: 480, height: 235 });
+        await expect(collapse).toBeInViewport({ ratio: 1 });
+        await collapse.tap();
+        await expect(expand).toBeInViewport({ ratio: 1 });
+        await expand.tap();
+        await expect(collapse).toBeVisible();
       }
       await page.keyboard.press("Escape");
       await expect(expand).toBeHidden();
