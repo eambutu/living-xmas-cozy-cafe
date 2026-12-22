@@ -15,6 +15,7 @@ test.describe("Dressing room on touch screens", () => {
     await observeWorld(page);
     await page.clock.install();
     const ages: number[] = [];
+    let washes = 0;
     let room!: WebSocketRoute;
     const minute = 60_000;
     const epoch = Date.now();
@@ -38,8 +39,7 @@ test.describe("Dressing room on touch screens", () => {
           socket.send(JSON.stringify({ type: "player_joined", player: { ...self, wispsAt } }));
         }
         if (message.type === "freshen_up") {
-          // Drop the connection before the guest receives their reset echo.
-          void socket.close();
+          washes++;
         }
       });
     });
@@ -63,9 +63,16 @@ test.describe("Dressing room on touch screens", () => {
       JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).hideWisps)).toBe(true);
     await toggle.tap();
     await expect.poll(visible).toEqual([1, 3]);
-    await page.getByRole("button", { name: "Freshen up" }).tap();
+    const soap = page.getByRole("button", { name: "Freshen up" });
+    await soap.tap();
+    await soap.tap();
+    await expect.poll(() => washes).toBe(1);
+    await expect.poll(visible).toEqual([1, 3]);
+    // Drop the connection before the guest receives their reset echo.
+    await room.close();
     await expect.poll(() => ages[2], { timeout: 15_000 }).toBeLessThan(minute);
     await expect.poll(visible, { timeout: 15_000 }).toEqual([0, 3]);
+    expect(washes).toBe(1);
   });
 });
 

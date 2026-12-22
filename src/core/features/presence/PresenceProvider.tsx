@@ -11,9 +11,9 @@ import React, {
   useState,
 } from "react";
 import {
+  FRESHEN_COOLDOWN_MS,
   guestName,
   wispAgeMs,
-  wispStartAt,
   type Activity,
   type Gait,
   type PlayerState,
@@ -169,18 +169,18 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
 
   // A room switch detaches the old socket without a close event. Pause
   // progress on either path until the next server supplies its own anchor.
-  const pausedWispAge = useRef(0);
+  const pausedWispAge = useRef<number | undefined>(0);
   const currentWispAge = useCallback(() => {
     const { wispsAt } = localPlayer.current;
-    return wispsAt === undefined ? pausedWispAge.current : wispAgeMs(wispsAt, activeRoom.slug, serverNow());
+    return pausedWispAge.current ?? (wispsAt === undefined ? 0 : wispAgeMs(wispsAt, activeRoom.slug, serverNow()));
   }, [activeRoom.slug, localPlayer, serverNow]);
 
   const freshenUp = useCallback(() => {
-    if (!sendSocket({ type: "freshen_up" })) return;
-    // A room switch or disconnect can discard the server's echo.
-    patchLocal({ wispsAt: wispStartAt(0, activeRoom.slug, serverNow()) });
-    notice("Fresh as a daisy!");
-  }, [activeRoom.slug, notice, patchLocal, sendSocket, serverNow]);
+    if (currentWispAge() < FRESHEN_COOLDOWN_MS) return;
+    // Carry a fresh age if we leave before the echo, but only show a
+    // successful wash once the room supplies the new anchor.
+    if (sendSocket({ type: "freshen_up" })) pausedWispAge.current = 0;
+  }, [currentWispAge, sendSocket]);
 
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
@@ -406,7 +406,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       // only the room snapshot can restore it, before any queue advancement.
       const ticket = localPlayer.current.order;
       if (ticket && disabledAtJoin.current.has(ticket.source)) patchLocal({ order: null });
-      join(pausedWispAge.current);
+      join(pausedWispAge.current ?? 0);
     });
 
     const unsubClose = subscribeClose((wasWelcomed) => {
@@ -425,6 +425,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       const restoredHandoff = servingBridgeRef.current.onWelcome?.(msg.settings, msg.selfId) ?? false;
       const guests = { ...msg.players };
       const selfSnapshot = guests[msg.selfId];
+      if (selfSnapshot?.wispsAt !== undefined) pausedWispAge.current = undefined;
       delete guests[msg.selfId];
       const reconciled = selfSnapshot
         ? reconcileAuthoritativePlayer(localPlayer.current, selfSnapshot, {
@@ -463,7 +464,9 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       if (msg.player.id === local.id) {
         const { wispsAt } = msg.player;
         if (wispsAt !== undefined && (local.wispsAt === undefined || wispsAt > local.wispsAt)) {
+          pausedWispAge.current = undefined;
           patchLocal({ wispsAt });
+          if (msg.type === "player_updated") notice("Fresh as a daisy!");
         }
         // Reconcile server-owned order and held item without rewinding
         // predicted motion, seat transitions or in-flight bites.

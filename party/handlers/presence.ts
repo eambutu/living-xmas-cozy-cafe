@@ -9,7 +9,7 @@ import {
   headLook,
   type HeadLook,
 } from "../protocol/common";
-import { wispStartAt, type PlayerState } from "../protocol/presence";
+import { FRESHEN_COOLDOWN_MS, wispStartAt, type PlayerState } from "../protocol/presence";
 import type { Order } from "../protocol/servings";
 import {
   COUNTER_CLOSED_CODE,
@@ -141,7 +141,7 @@ export function createPresenceHandler(deps: {
         case "freshen_up": {
           const player = ctx.players.get(sender.id);
           const now = Date.now();
-          if (!player || !ctx.takeCooldown("freshen:" + sender.id, 1000, now)) return;
+          if (!player || !ctx.takeCooldown("freshen:" + sender.id, FRESHEN_COOLDOWN_MS, now)) return;
           player.wispsAt = wispStartAt(0, ctx.roomName, now);
           ctx.relayPlayer(sender.id, true);
           return;

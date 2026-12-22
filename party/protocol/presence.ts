@@ -9,6 +9,7 @@ import type { Order } from "./servings";
 
 export const WISP_DELAY_MS = 5 * 60_000;
 export const WISP_GROWTH_MS = 15 * 60_000;
+export const FRESHEN_COOLDOWN_MS = 1000;
 
 // Carry only the elapsed cosmetic progress between room sockets. Everyone
 // gets five fresh minutes; only growth after that runs faster downstairs.
