@@ -108,21 +108,27 @@ function unwrapExpression(node) {
 
 function findNamedInitializerInFile(sourceFile, name) {
   let found = null;
+  let count = 0;
   function visit(node) {
-    if (found) return;
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === name &&
-      node.initializer
-    ) {
-      found = unwrapExpression(node.initializer);
+    if (count > 1) return;
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) {
+      count += 1;
+      if (count === 1 && node.initializer) {
+        found = unwrapExpression(node.initializer);
+      } else {
+        found = null;
+      }
+      return;
+    }
+    if (ts.isParameter(node) && ts.isIdentifier(node.name) && node.name.text === name) {
+      count += 1;
+      found = null;
       return;
     }
     ts.forEachChild(node, visit);
   }
   visit(sourceFile);
-  return found;
+  return count === 1 ? found : null;
 }
 
 function resolveExpression(expr, sourceFile) {
