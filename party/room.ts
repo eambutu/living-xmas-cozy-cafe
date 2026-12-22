@@ -47,7 +47,6 @@ export class CozyRoomServer extends Server<Env> {
   private players = new Map<string, PlayerState>();
   private lastSeen = new Map<string, number>();
   private connectionTokens = new Map<string, string>();
-  private connectionIps = new Map<string, string>();
   private messageQueue = new Map<string, Promise<void>>();
   private nextSweepAt = 0;
   private roomState = new Map<string, Record<string, unknown>>();
@@ -94,8 +93,7 @@ export class CozyRoomServer extends Server<Env> {
         },
         isKicked: async (visitorId, conn) => {
           const world = await getServerByName(this.env.WorldServer, "lobby");
-          const clientIp = conn ? (this.connectionIps.get(conn.id) ?? null) : null;
-          return world.isVisitorKicked(visitorId, clientIp);
+          return world.isVisitorKicked(visitorId, conn?.state?.ipHash);
         },
       };
     }
@@ -109,6 +107,7 @@ export class CozyRoomServer extends Server<Env> {
     const draft: RoomState = {
       token: this.connectionTokens.get(id),
       seen: this.lastSeen.get(id) ?? Date.now(),
+      ipHash: conn.state?.ipHash,
       player: this.players.get(id),
     };
     const ctx = this.getRoomContext();
@@ -188,7 +187,6 @@ export class CozyRoomServer extends Server<Env> {
 
   private cleanupConnection(id: string, code: number) {
     this.lastSeen.delete(id);
-    this.connectionIps.delete(id);
     this.messageQueue.delete(id);
     const ctx = this.getRoomContext();
     for (const handler of this.dispatcher.handlers) handler.onClose?.(ctx, id, code);
@@ -242,11 +240,21 @@ export class CozyRoomServer extends Server<Env> {
     await this.finishDueActions();
   }
 
-  onConnect(conn: RoomConnection, connCtx: ConnectionContext) {
+  async onConnect(conn: RoomConnection, connCtx: ConnectionContext) {
     const now = Date.now();
-    const clientIp = extractClientIp(connCtx.request);
-    if (clientIp) this.connectionIps.set(conn.id, clientIp);
-    conn.setState({ seen: now });
+    const rawIp = extractClientIp(connCtx.request);
+    let ipHash: string | undefined;
+    if (rawIp) {
+      const world = await getServerByName(this.env.WorldServer, "lobby");
+      const checked = await world.hashClientIpForRoom(rawIp);
+      if (conn.readyState !== WebSocket.OPEN) return;
+      if (checked.kicked) {
+        conn.close(KICKED_CLOSE_CODE, KICKED_CLOSE_REASON);
+        return;
+      }
+      ipHash = checked.ipHash;
+    }
+    conn.setState({ seen: now, ipHash });
     this.lastSeen.set(conn.id, now);
     const playersObj: Record<string, PlayerState> = {};
     for (const [id, p] of this.players.entries()) playersObj[id] = p;

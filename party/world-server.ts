@@ -195,8 +195,12 @@ export class WorldServer extends Server<Env> {
     return this.directory.roomClosed(this.getWorldContext(), token, switching);
   }
 
-  async isVisitorKicked(visitorId?: string, clientIp?: string | null): Promise<boolean> {
-    const ipHash = clientIp ? await hashClientIp(clientIp, await this.getIpSalt()) : undefined;
+  async hashClientIpForRoom(clientIp: string): Promise<{ ipHash: string; kicked: boolean }> {
+    const ipHash = await hashClientIp(clientIp, await this.getIpSalt());
+    return { ipHash, kicked: this.moderation.isKicked(undefined, ipHash) };
+  }
+
+  isVisitorKicked(visitorId?: string, ipHash?: string): boolean {
     return this.moderation.isKicked(visitorId, ipHash);
   }
 
