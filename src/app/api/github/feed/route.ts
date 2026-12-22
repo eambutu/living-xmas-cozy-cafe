@@ -5,6 +5,9 @@ import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
+const promptersTtl = 5 * ttl;
+const promptersPageSize = 100;
+const promptersMaxPages = 10;
 const shippedIssueTtl = 10 * 60_000;
 const maxLookupIds = 25;
 const maxCachedIssues = 500;
@@ -343,8 +346,16 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
 }
 
 async function loadPrompters() {
-  const token = await resolveFeedToken();
-  const { rows } = await list("issues?state=all&labels=intake&sort=created&direction=desc&per_page=100", undefined, undefined, token);
+  const signal = AbortSignal.timeout(7000);
+  let activeToken = await resolveFeedToken();
+  const rows: unknown[] = [];
+  for (let page = 1; page <= promptersMaxPages; page++) {
+    const path = `issues?state=all&labels=intake&sort=created&direction=desc&per_page=${promptersPageSize}&page=${page}`;
+    const result = await list(path, signal, undefined, activeToken);
+    activeToken = result.token;
+    rows.push(...result.rows);
+    if (!result.authenticated || result.rows.length < promptersPageSize) break;
+  }
   return parsePrompters(rows);
 }
 
@@ -356,19 +367,22 @@ export async function GET(request: Request) {
     if (!ids) return Response.json({ error: "Invalid ids parameter" }, { status: 400 });
     return Response.json({ issues: await lookupIssues(ids) });
   }
-  // Fetch only when the leaderboard is opened, not on every world feed poll.
-  if (params.get("prompters") === "1") {
-    if (!feedCache.prompters || feedCache.prompters.until <= Date.now()) {
-      feedCache.prompters = { until: Date.now() + 5 * ttl, result: loadPrompters().catch(() => null) };
-    }
-    const people = await feedCache.prompters.result;
-    return Response.json(people, { status: people ? 200 : 503 });
-  }
   const receipt = request.headers.get("x-intake-pulse");
   if (receipt != null) {
     const issued = verifyPulse(receipt);
     if (!issued) return new Response(null, { status: 403 });
     if (issued > feedCache.until - ttl) feedCache.until = 0;
+    if (feedCache.prompters && issued > feedCache.prompters.until - promptersTtl) {
+      feedCache.prompters = undefined;
+    }
+  }
+  // Fetch only when the leaderboard is opened, not on every world feed poll.
+  if (params.get("prompters") === "1") {
+    if (!feedCache.prompters || feedCache.prompters.until <= Date.now()) {
+      feedCache.prompters = { until: Date.now() + promptersTtl, result: loadPrompters().catch(() => null) };
+    }
+    const people = await feedCache.prompters.result;
+    return Response.json(people, { status: people ? 200 : 503 });
   }
   // Coalesce concurrent visitors and cache failures too, so offline clients
   // cannot turn a rate limit into a retry storm.

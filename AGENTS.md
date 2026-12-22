@@ -20,6 +20,11 @@ Only add or edit files inside **`src/content/`** for auto-approved community PRs
 
 Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** need to edit a central registry file—`pnpm generate:content` auto-discovers every module before `dev`, `typecheck`, and `build`.
 
+For maintainer-approved core/SDK/server work, prefer standalone zero-conflict files over editing central hotspots:
+* **SDK exports**: add `src/sdk/exports/<feature>.ts` (auto-re-exported by `@sdk` via `pnpm generate:content` instead of editing `src/sdk/index.ts`).
+* **PartyServer namespace hooks**: add `party/handlers/namespaces/<slug>.ts` default-exporting a `NamespacePlugin` (auto-registered by `createNamespaceHandler()` instead of editing `party/handlers/namespace.ts`).
+* **Playwright specs**: add per-feature `tests/<feature>.spec.ts` files instead of appending to `tests/intake.spec.ts` or `tests/basement.spec.ts`.
+
 ### Locked Paths & Review Policy
 
 * **External / community PRs**: Do **not** edit `party/`, `src/core/`, `src/sdk/`, `src/app/`, `scripts/`, `.github/`, `supabase/`, `tests/`, `package.json`, or root config files unless explicitly asked by the maintainer. External fork PRs require maintainer approval (`@eambutu`) before merging — and because almost all in-repo PRs auto-merge, **agents must proactively ping `@eambutu` directly** whenever an external fork PR needs his review so it doesn't sit unnoticed.

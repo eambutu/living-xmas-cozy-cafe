@@ -3,6 +3,7 @@
 import { defineRoom, FirstPersonOnly, Precipitation, Scenery, WallLightSwitch, WinterSky } from "@sdk";
 import { TavernGate } from "../town-square/Gate";
 import { SkatingRinkLighting } from "./Lighting";
+import { PickupHockey } from "./Hockey";
 import { colliders, DOOR, DOOR_YAW, seats, surfaces, SWITCH } from "./layout";
 import { SkateHire, SkaterEffects, useSkaters } from "./Rink";
 import { skatingRink, skatingRinkAccents, skatingRinkLights, squareLane } from "./scenery";
@@ -18,6 +19,7 @@ function SkatingRinkRoom() {
       <Scenery build={skatingRink} outdoor />
       <Scenery build={skatingRinkLights} overhead shadows={false} />
       <Scenery build={skatingRinkAccents} shadows={false} />
+      <PickupHockey />
       <WallLightSwitch position={SWITCH} />
       <SkateHire {...skating} />
       <SkaterEffects skaters={skating.skaters} />
@@ -30,7 +32,7 @@ export default defineRoom({
   slug: "skating-rink",
   title: "Snowy Skating Rink",
   description:
-    "A big outdoor rink past the Town Square: lace up skates at the hire stall, glide around the ice with friends, or watch from the benches.",
+    "Lace up at the hire stall, join pickup hockey on the ice, or watch from the benches.",
   hint:
     "Lace up skates at the hire stall, then glide onto the rink. Skaters carve blade tracks and kick up ice spray on sharp turns and sudden stops.",
   spawnPosition: [0, 0, 5.4],

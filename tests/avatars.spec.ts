@@ -7,11 +7,11 @@ import { observeWorld, pauseBeforeWalking } from "./world";
 // Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
 test.use({ viewport: { width: 1024, height: 576 } });
 
-test.describe("Dressing room on touch screens", () => {
+test.describe("Avatar controls on touch screens", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
   test("wisps grow on the room clock, survive reconnection, hide locally and wash off", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     await observeWorld(page);
     await page.clock.install();
     const ages: number[] = [];
@@ -63,8 +63,18 @@ test.describe("Dressing room on touch screens", () => {
       JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).hideWisps)).toBe(true);
     await toggle.tap();
     await expect.poll(visible).toEqual([1, 3]);
-    const soap = page.getByRole("button", { name: "Freshen up" });
+    const character = page.getByRole("region", { name: "Your character" });
+    await expect(character.getByRole("button", { name: "Freshen up" })).toHaveCount(0);
+    await character.getByRole("button", { name: "Close" }).tap();
+    const emotes = page.getByRole("button", { name: "Emotes", exact: true });
+    const tray = page.getByRole("group", { name: "Choose an emote" });
+    const soap = tray.getByRole("button", { name: "Freshen up" });
+    await emotes.tap();
+    await expect(soap).toBeInViewport({ ratio: 1 });
+    expect((await soap.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await soap.tap();
+    await expect(tray).toBeHidden();
+    await emotes.tap();
     await soap.tap();
     await expect.poll(() => washes).toBe(1);
     await expect.poll(visible).toEqual([1, 3]);
@@ -261,7 +271,7 @@ test("switch characters live, see another guest switch, and keep the selection o
   await expect(pip).toHaveAttribute("data-avatar-id", "honey-bear", { timeout: 15_000 });
   await expect.poll(() => isAvatarId(joins[0])).toBe(true);
   await expect(guest).toHaveAttribute("data-avatar-id", joins[0]!);
-  await page.getByRole("button", { name: /change character/ }).press("Enter");
+  await page.getByRole("button", { name: /change character/ }).press("Space");
   await expect(page.getByLabel("Display name")).toBeFocused();
   const picker = page.getByRole("group", { name: "Choose your character" });
   await expect(picker.getByRole("button")).toHaveCount(avatars.length);

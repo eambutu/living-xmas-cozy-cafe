@@ -156,7 +156,10 @@ export async function POST(request: Request) {
             if (!queued) {
               queued = await applyIntakeLabelWithApp(issue.number, Math.min(2500, deadline - Date.now()));
             }
-            if (queued) feedCache.until = 0;
+            if (queued) {
+              feedCache.until = 0;
+              feedCache.prompters = undefined;
+            }
             const pulseSecret = resolvePulseSecret();
             return withCookies(
               Response.json({
@@ -226,7 +229,10 @@ export async function POST(request: Request) {
       if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
         // GitHub can create an issue but silently drop its labels.
         const queued = hasIntakeLabel(issue.labels);
-        if (queued) feedCache.until = 0;
+        if (queued) {
+          feedCache.until = 0;
+          feedCache.prompters = undefined;
+        }
         return withCookies(
           Response.json({
             mode: "created",

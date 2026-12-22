@@ -315,10 +315,19 @@ export function LocalPlayerController() {
     const wide = activeRoom.slug === "tavern" && aspect > 1 && !seat && !player.heldItem && !order;
     const baseDistance = 14.65 * depth;
     const focus = !counter && !paused ? seatedFocus : undefined;
+    const sheet = activeInteractableSlug && size.width < 640;
+    const disco = sheet && activeRoom.slug === "basement" && activeInteractableSlug === "idea-intake" &&
+      nearestInteractable?.slug === "idea-intake"
+      ? targets.find(target => target.kind === "prop" && target.id === "disco-ball") : undefined;
     let zoom = seat || (counter && order?.phase === "preparing") ? 0.64 : player.heldItem ? 0.8 : order ? 0.9 : wide ? 1.14 : 1;
     let focusX = px;
     let focusZ = pz;
-    if (focus && seat) {
+    if (disco) {
+      // Fit both ends of the wisp above the Idea Drop receipt.
+      focusX = (px + disco.position[0]) / 2;
+      focusZ = (pz + disco.position[2]) / 2;
+      zoom = Math.max(1, (Math.abs(px - focusX) + 1) * projectionX / baseDistance);
+    } else if (focus && seat) {
       focusX = focus[0];
       focusZ = focus[2];
       // Fit the near guest as well as the far place setting on narrow screens.
@@ -351,11 +360,10 @@ export function LocalPlayerController() {
     // Keep following through the center aisles, then pan away from the side walls.
     const margin = Math.min(6.8, centerX - floor.bounds.minX);
     const axis = THREE.MathUtils.clamp(px, floor.bounds.minX + margin, floor.bounds.maxX - margin);
-    const offset = counter || focus ? 0 : THREE.MathUtils.clamp((px - axis) * 0.35, -aspect, aspect);
+    const offset = counter || focus || disco ? 0 : THREE.MathUtils.clamp((px - axis) * 0.35, -aspect, aspect);
     const distance = baseDistance * zoom;
     // Pan toward the room center to make space for the side panel without
     // moving the camera outside the wall. On phones, look above the sheet.
-    const sheet = activeInteractableSlug && size.width < 640;
     const panelWidth = Math.min(384, size.width / 2);
     const pan = activeInteractableSlug && !sheet
       ? (panelOnLeft ? -1 : 1) * distance * 0.26 * panelWidth / size.height
@@ -366,7 +374,7 @@ export function LocalPlayerController() {
       targetPitch = SEATED_PITCH;
       height = focus[1] - py - distance * Math.tan(targetPitch);
     } else if (sheet) {
-      targetPitch = -0.56;
+      targetPitch = disco ? -0.52 : -0.56;
     } else if (counter) {
       targetPitch = size.height <= 500 ? -0.44 : -0.46;
     } else if (court || size.width < 640 || size.height < 500) {

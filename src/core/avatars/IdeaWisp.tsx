@@ -6,10 +6,11 @@ import { usePainting } from "@/sdk/painting";
 import { canStand, type Floor } from "../floor";
 import { star } from "./shapes";
 
-const lift = 0.34;
-const dive = lift + 1.42;
-const hit = dive + 0.36;
-const finish = hit + 0.74;
+const lift = 0.16;
+const takeoff = lift + 0.14;
+const snap = takeoff + 0.76;
+const hit = snap + 0.32;
+const finish = hit + 0.56;
 const sparks = 32;
 const { smoothstep } = THREE.MathUtils;
 
@@ -25,19 +26,22 @@ function aim(actor: THREE.Group, floor: Floor, origin: THREE.Vector3, landing: T
 }
 
 // Sample the same arc for the light and its tapered tail, even at low frame rates.
-function trace(out: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3, time: number) {
-  const rise = smoothstep(time, lift, dive);
-  const drop = THREE.MathUtils.clamp((time - dive) / (hit - dive), 0, 1) ** 2;
+function trace(out: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3, time: number, disco: boolean) {
+  const rise = smoothstep(time, takeoff, snap);
+  const dash = THREE.MathUtils.clamp((time - snap) / (hit - snap), 0, 1) ** 2;
   const curl = Math.sin(rise * Math.PI);
-  out.lerpVectors(from, to, rise);
-  out.x += 0.36 * curl * Math.sin(3 * Math.PI * rise);
-  out.z += 0.45 * curl;
-  out.y = THREE.MathUtils.lerp(from.y + 1.85 * rise, to.y, drop);
+  // Stay close to the phone until the final dash across the basement.
+  out.lerpVectors(from, to, disco ? 0 : rise);
+  out.x += 0.53 * curl * Math.sin(2 * Math.PI * rise);
+  out.z += 0.4 * curl;
+  out.y = from.y + (disco ? 0.94 : 1.85) * rise + 0.4 * curl;
+  out.lerp(to, dash);
 }
 
-export function IdeaWisp({ actor, floor, onDone }: {
+export function IdeaWisp({ actor, floor, basement, onDone }: {
   actor: RefObject<THREE.Group | null>;
   floor: Floor;
+  basement: boolean;
   onDone: () => void;
 }) {
   const light = useRef<THREE.Group>(null);
@@ -45,6 +49,7 @@ export function IdeaWisp({ actor, floor, onDone }: {
   const ripple = useRef<THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>>(null);
   const age = useRef(0);
   const launched = useRef(false);
+  const globe = useRef<THREE.Object3D | null>(null);
   const origin = useMemo(() => new THREE.Vector3(), []);
   const landing = useMemo(() => new THREE.Vector3(), []);
   const stamp = useMemo(() => new THREE.Object3D(), []);
@@ -52,7 +57,7 @@ export function IdeaWisp({ actor, floor, onDone }: {
   const glow = usePainting(falloff);
   const reduced = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
 
-  useFrame(({ camera }, delta) => {
+  useFrame(({ camera, scene }, delta) => {
     const head = light.current;
     const dust = trail.current;
     const ring = ripple.current;
@@ -68,7 +73,9 @@ export function IdeaWisp({ actor, floor, onDone }: {
       if (!screen) return;
       screen.localToWorld(origin.set(0, 0.19, 0));
       if (!reduced) {
-        aim(actor.current, floor, origin, landing);
+        if (basement) globe.current = scene.getObjectByName("basement-disco-ball") ?? null;
+        if (globe.current) globe.current.getWorldPosition(landing);
+        else aim(actor.current, floor, origin, landing);
         launched.current = true;
       }
     }
@@ -78,32 +85,38 @@ export function IdeaWisp({ actor, floor, onDone }: {
       head.scale.setScalar(0.6 * Math.sin(Math.PI * (t - lift) / (1.4 - lift)));
       return;
     }
-    trace(head.position, origin, landing, t);
+    const disco = !!globe.current;
+    const globeRadius = globe.current?.scale.x ?? 0;
+    trace(head.position, origin, landing, t, disco);
     const impact = smoothstep(t, hit, finish);
-    const size = smoothstep(t, lift, lift + 0.26) * (1 - smoothstep(impact, 0, 0.48));
-    head.scale.set(size, size * (1 + 1.6 * smoothstep(t, dive, hit)), size);
+    const squash = smoothstep(t, snap - 0.24, snap) * (1 - smoothstep(t, snap, snap + 0.12));
+    const stretch = disco ? 0 : smoothstep(t, snap, hit) * (1 - smoothstep(impact, 0, 0.22));
+    const size = smoothstep(t, lift, takeoff) * (1 - smoothstep(impact, 0, 0.52));
+    head.rotateZ(Math.PI * smoothstep(t, takeoff, snap));
+    head.scale.set(size * (1 + 0.42 * squash), size * (1 - 0.3 * squash + 1.4 * stretch), size);
     ring.visible = t >= hit;
     ring.position.copy(landing);
-    ring.scale.setScalar(0.12 + 0.61 * Math.sqrt(impact));
+    if (disco) ring.quaternion.copy(camera.quaternion);
+    ring.scale.setScalar(globeRadius + 0.12 + 0.61 * Math.sqrt(impact));
     ring.material.opacity = 0.88 * (1 - impact);
 
     dust.visible = true;
     for (let i = 0; i < sparks; i++) {
       const f = i / sparks;
       if (t < hit) {
-        const sample = t - f * 0.4;
-        trace(stamp.position, origin, landing, sample);
-        const radius = 0.078 * (1 - f) * smoothstep(sample, lift, lift + 0.18);
-        stamp.scale.set(radius, radius * (1 + 2 * smoothstep(sample, dive, hit)), radius);
+        const sample = t - f * 0.31;
+        trace(stamp.position, origin, landing, sample, disco);
+        const radius = 0.086 * (1 - f) * smoothstep(sample, lift, takeoff);
+        stamp.scale.set(radius, disco ? radius : radius * (1 + 2 * smoothstep(sample, snap, hit)), radius);
       } else {
         const angle = i * 2.4;
-        const distance = (0.35 + 0.52 * f) * Math.sqrt(impact);
-        stamp.position.copy(landing);
-        stamp.position.x += distance * Math.cos(angle);
-        stamp.position.z += distance * Math.sin(angle);
-        stamp.position.y += (0.25 + 0.15 * (i % 3)) * Math.sin(Math.PI * impact);
-        const radius = 0.06 * (1 - impact);
-        stamp.scale.set(radius, radius * 2, radius);
+        const distance = globeRadius + (0.35 + 0.52 * f) * Math.sqrt(impact);
+        stamp.position.set(distance * Math.cos(angle), distance * Math.sin(angle), 0);
+        stamp.position.applyQuaternion(ring.quaternion).add(landing);
+        if (disco) stamp.position.y -= 0.42 * impact * impact;
+        else stamp.position.y += (0.29 + 0.18 * (i % 3)) * Math.sin(Math.PI * Math.sqrt(impact));
+        const spark = 0.06 * (1 - impact);
+        stamp.scale.set(spark, spark * 2, spark);
       }
       stamp.updateMatrix();
       dust.setMatrixAt(i, stamp.matrix);

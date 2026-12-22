@@ -1,12 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Vector2, Vector3 } from "three";
-import type { ClientMessage } from "../party/protocol";
+import { TRICK_MS, type ClientMessage, type PlayerState } from "../party/protocol";
+import { EmoteMotion } from "../src/core/avatars/emotes";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { buildFloor, canStand, MAX_FRAME, MOVE_SPEED } from "../src/core/floor";
-import { advanceStride, isSkating } from "../src/core/stride";
+import { advanceStride, canSkateTrick, isSkating } from "../src/core/stride";
 import { useLocalPlayer } from "../src/core/features/presence/useLocalPlayer";
 import type { RoomDefinition, Vec3 } from "../src/sdk/types";
+import { observeWorld, pauseBeforeWalking } from "./world";
 
 const room: RoomDefinition = {
   slug: "rink", title: "Rink", description: "Ice", Component: () => null,
@@ -17,6 +20,139 @@ const room: RoomDefinition = {
 const floor = buildFloor(room, []);
 const right = { x: 1, z: 0 };
 const released = { x: 0, z: 0 };
+
+const jun: PlayerState = {
+  id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d", avatarId: "snow-fox",
+  position: [2, 0, 1], rotationY: 0, role: null, heldItem: null, joinedAt: 1, gait: "skate",
+};
+
+test("only standing skaters on the rink's ice can perform tricks", () => {
+  const rink = buildFloor({ ...room, slug: "skating-rink" }, []);
+  expect(canSkateTrick(jun, rink)).toBe(true);
+  expect(canSkateTrick(jun, floor)).toBe(false);
+  expect(canSkateTrick({ ...jun, position: [0, 0, 8] }, rink)).toBe(false);
+  expect(canSkateTrick({ ...jun, gait: "walk" }, rink)).toBe(false);
+  expect(canSkateTrick({ ...jun, seatId: "bench" }, rink)).toBe(false);
+});
+
+test("tricks survive travel, catch up to the room clock and blend out off ice", () => {
+  const motion = new EmoteMotion();
+  expect(motion.playTrick({}, 0, 0)).toBe(false);
+  expect(motion.playTrick("jump", 0, TRICK_MS)).toBe(false);
+  expect(motion.playTrick("spin", 0, 0)).toBe(true);
+  motion.update(TRICK_MS / 2, true, undefined, true);
+  expect(motion.pose.spin).toBeCloseTo(2 * Math.PI);
+  expect(motion.pose.hop).toBe(0);
+  expect(motion.playTrick("jump", TRICK_MS / 2, TRICK_MS / 2)).toBe(false);
+  motion.update(TRICK_MS, false, undefined, true);
+  expect(motion.pose.spin).toBe(0);
+  expect(motion.playTrick("axel", 3000, TRICK_MS / 2)).toBe(true);
+  motion.update(3000, true, undefined, true);
+  expect(motion.pose.spin).toBeCloseTo(Math.PI);
+  expect(motion.pose.hop).toBeGreaterThan(1);
+  motion.update(3100, true);
+  expect(motion.active).toBeNull();
+  motion.update(3350, true);
+  expect(motion.pose.hop).toBe(0);
+  expect(motion.pose.spin).toBe(0);
+});
+
+test("an observer plays both accepted tricks even when its clock trails the server", () => {
+  const motion = new EmoteMotion();
+  expect(motion.playTrick("spin", 0, 0)).toBe(true);
+  const arrival = TRICK_MS - 50;
+  motion.update(arrival, false, undefined, true);
+  expect(motion.playTrick("jump", arrival, -50)).toBe(true);
+  motion.update(arrival + TRICK_MS / 2, false, undefined, true);
+  expect(motion.pose.hop).toBeGreaterThan(0.8);
+});
+
+test.describe("Rink controls", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("keys and taps send one trick each and a peer's jump moves only that guest", async ({ page }) => {
+    await observeWorld(page);
+    await page.clock.install();
+    await page.addInitScript((key) => {
+      sessionStorage.setItem(key, JSON.stringify({
+        name: "Pip", avatarId: "honey-bear", roomSlug: "skating-rink", position: [-2.25, 0, 5.6],
+        rotationY: 0, color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
+      }));
+    }, RELOAD_SNAPSHOT_KEY);
+    let socket!: WebSocketRoute;
+    const sent: unknown[] = [];
+    await page.routeWebSocket("**/parties/cozy-room-server/**", (room) => {
+      socket = room;
+      const atGate = { ...jun, position: [0, 0, 2.5] };
+      room.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun: atGate }, recentChat: [], roomState: {} }));
+      room.onMessage((raw) => {
+        const msg: ClientMessage = JSON.parse(String(raw));
+        if (msg.type === "ns_event" && msg.namespace === "skating-rink" && msg.event === "trick") sent.push(msg.payload);
+      });
+    });
+    await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("jun"));
+    const controls = page.getByRole("group", { name: "Skating tricks" });
+    await page.getByRole("button", { name: /Lace up skates/ }).tap();
+    await expect(page.getByRole("button", { name: /Hand back your skates/ })).toBeVisible();
+    await expect(controls).toHaveCount(0);
+    await page.keyboard.press("x");
+    await pauseBeforeWalking(page);
+    // Cut across the path and through the south gate.
+    await page.keyboard.down("d");
+    await page.clock.fastForward(100);
+    await page.clock.fastForward(400);
+    await page.keyboard.up("d");
+    await page.keyboard.down("w");
+    await page.clock.fastForward(500);
+    await page.clock.fastForward(500);
+    await page.keyboard.up("w");
+    await expect(controls.getByRole("button")).toHaveCount(3);
+    const pose = (id: string) => page.evaluate((id) => {
+      const figure = window.cafeScene.getObjectByName(id)!.getObjectByName("pose")!;
+      return { lift: figure.position.y, turn: figure.rotation.y };
+    }, id);
+    await page.keyboard.press("z");
+    await page.keyboard.press("g");
+    await page.clock.fastForward(500);
+    expect((await pose("local-player")).turn).toBeGreaterThan(2);
+    await page.clock.fastForward(1200);
+    const event = { type: "ns_event", namespace: "skating-rink", event: "trick", timestamp: await page.evaluate(() => Date.now()) };
+    socket.send(JSON.stringify({ ...event, senderId: "me", payload: "spin" }));
+    socket.send(JSON.stringify({ type: "player_updated", player: { ...jun, position: [0, 0, 2.3] } }));
+    socket.send(JSON.stringify({ ...event, senderId: "jun", payload: "jump" }));
+    await page.clock.fastForward(750);
+    expect((await pose("jun")).lift).toBeGreaterThan(0.8);
+    expect((await pose("local-player")).turn).toBe(0);
+    await controls.getByRole("button", { name: "Axel" }).tap();
+    await page.clock.fastForward(750);
+    const axel = await pose("local-player");
+    expect(axel.turn).toBeCloseTo(Math.PI);
+    expect(axel.lift).toBeGreaterThan(1);
+    // Deliver an input ahead of the pending HUD reset after a slow frame.
+    await page.evaluate(() => {
+      window.setTimeout(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" })), 500);
+    });
+    await page.clock.fastForward(1100);
+    await expect.poll(() => sent).toEqual(["spin", "axel", "jump"]);
+
+    // Leave through the gate and skate back before the jump cooldown ends.
+    await page.keyboard.down("s");
+    await page.clock.fastForward(500);
+    await page.clock.fastForward(500);
+    await page.clock.fastForward(200);
+    await page.keyboard.up("s");
+    await expect(controls).toHaveCount(0);
+    await page.keyboard.down("w");
+    await page.clock.fastForward(350);
+    await page.keyboard.up("w");
+    await expect(controls.getByRole("button", { name: "Spin" })).toBeDisabled();
+    await page.keyboard.press("z");
+    await page.clock.fastForward(200);
+    await page.keyboard.press("g");
+    await expect.poll(() => sent).toEqual(["spin", "axel", "jump", "axel"]);
+  });
+});
 
 test("only skaters inside room-local circles and rotated boxes glide", () => {
   const layout = buildFloor({

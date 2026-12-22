@@ -521,7 +521,7 @@ test("two guests see the drink slide before the laptop opens, every activity and
     await visit(peer, false);
     const lightSwitch = peer.locator('[data-target="light-switch"]');
     await expect(lightSwitch).toHaveAccessibleName("Turn off overhead lights", { timeout: 30_000 });
-    await lightSwitch.press("Enter");
+    await lightSwitch.press("Space");
     await expect(lightSwitch).toHaveAccessibleName("Turn on overhead lights", { timeout: 30_000 });
     await visit(page, true);
     await expect(page.getByTestId("guest-count")).toHaveText("2 guests");
@@ -594,7 +594,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   room!.send(JSON.stringify({ type: "serving_changed", settings }));
   await expect(page.getByRole("button", { name: "Clear a side spot" })).toBeDisabled();
   const trigger = page.getByRole("button", { name: "Choose seated activity" });
-  await trigger.press("Enter");
+  await trigger.press("Space");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   const panel = page.getByRole("region", { name: "Activity choices" });
   await expect(panel.getByRole("button", { name: "Laptop" })).toBeDisabled();
@@ -602,7 +602,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
-  await trigger.press("Enter");
+  await trigger.press("Space");
   await expect(panel).toBeVisible();
   await page.mouse.click(5, 5);
   await expect(panel).toBeHidden();
@@ -610,7 +610,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await expect(panel.getByRole("button", { name: "Phone" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(panel.getByRole("button", { name: "Book" })).toBeFocused();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(trigger).toBeFocused();
   await expect(page.getByRole("button", { name: "Read Book" })).toBeEnabled();
@@ -621,7 +621,7 @@ test("a full workspace leaves handheld activities available to the keyboard", as
   await expect(trigger).toBeHidden();
 });
 
-test("Enter chats after clicking a seated action, but activates a tabbed action", async ({ page }) => {
+test("Enter chats even from a tabbed seated action, while Space activates it", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, true);
   const laptop = page.getByRole("button", { name: "Open Laptop" });
@@ -636,6 +636,11 @@ test("Enter chats after clicking a seated action, but activates a tabbed action"
   await page.keyboard.press("Shift+Tab");
   await expect(stand).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(stand).toBeVisible();
+
+  await stand.focus();
+  await page.keyboard.press("Space");
   await expect(stand).toBeHidden();
   await expect(chat).not.toBeFocused();
 });
@@ -709,23 +714,30 @@ test.describe("landscape chat with player actions", () => {
   });
 });
 
-test("short landscape phones keep recent chat above the open emote picker", async ({ page }) => {
-  await page.setViewportSize({ width: 470, height: 270 });
-  await page.routeWebSocket("**/parties/**", (socket) => socket.close());
-  await visit(page, true);
-  const chat = page.getByLabel("Spatial chat", { exact: true });
-  await chat.fill("Welcome!");
-  await chat.press("Enter");
-  await page.getByRole("button", { name: "Emotes" }).click();
-  const picker = page.getByRole("group", { name: "Choose an emote" });
-  const log = page.getByRole("log");
-  await expect(log).toBeInViewport({ ratio: 1 });
-  await expect(picker).toBeInViewport({ ratio: 1 });
-  const messages = (await log.boundingBox())!;
-  expect(messages.y + messages.height).toBeLessThan((await picker.boundingBox())!.y);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("group", { name: "Seated activity" })).toBeVisible();
-});
+for (const viewport of [{ width: 470, height: 270 }, { width: 390, height: 420 }, { width: 700, height: 361 }]) {
+  test(`short phones keep recent chat above the open emote picker at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+    await visit(page, true);
+    const chat = page.getByLabel("Spatial chat", { exact: true });
+    if (viewport.height > 360) {
+      await chat.fill("Hi!");
+      await chat.press("Enter");
+    }
+    await chat.fill("Welcome!");
+    await chat.press("Enter");
+    await page.getByRole("button", { name: "Emotes" }).click();
+    const picker = page.getByRole("group", { name: "Choose an emote" });
+    const log = page.getByRole("log");
+    if (viewport.height > 360) await expect(log.locator("[data-chat-kind]")).toHaveCount(2);
+    await expect(log).toBeInViewport({ ratio: 1 });
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    const messages = (await log.boundingBox())!;
+    expect(messages.y + messages.height).toBeLessThan((await picker.boundingBox())!.y);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("group", { name: "Seated activity" })).toBeVisible();
+  });
+}
 
 async function checkHud(page: Page) {
   const switcher = page.getByRole("group", { name: "Seated activity" });
@@ -790,7 +802,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
         await page.keyboard.press("ArrowUp");
         await page.keyboard.press("ArrowUp");
         await expect(book).toBeFocused();
-        await page.keyboard.press("Enter");
+        await page.keyboard.press("Space");
       }
       await expect(panel).toBeHidden();
       await waitForProp(page, "book");

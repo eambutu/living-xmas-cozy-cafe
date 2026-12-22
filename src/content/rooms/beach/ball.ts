@@ -1,9 +1,10 @@
 import { MathUtils, Vector3 } from "three";
 import {
-  BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, BUMP_REACH,
+  applyBumpTiming, BALL_RADIUS, BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH,
+  BUMP_HIT_REACH, BUMP_REACH, bumpPassQuality, canBumpBall,
   GRAVITY, MAX_SIDE_TOUCHES, NET_BOTTOM, NET_POLE_Z, NET_TOP, NET_X, SPIKE_NET_DIST, SPIKE_REACH,
   SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
-  beachMoveStart, blockFlight, canSpikeBall, netImpact, type Vec3, type VolleyBall, type VolleyHit,
+  beachMoveStart, blockFlight, canSpikeBall, netImpact, type BumpQuality, type Vec3, type VolleyBall, type VolleyHit,
 } from "@sdk";
 import { bumpDuration, contactHeight } from "./aim";
 
@@ -13,7 +14,7 @@ export {
 };
 
 const { clamp } = MathUtils;
-export const BLOCK_WINDOW_MS = 650;
+export const BLOCK_WINDOW_MS = 280;
 export const BLOCK_COOLDOWN_MS = 950;
 const SAND_RESTITUTION_Y = 0.38;
 const SAND_BOUNCE_DRAG = 0.56;
@@ -47,13 +48,16 @@ function isFiniteVec3(v: unknown): v is Vec3 {
 
 export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
   if (!raw || typeof raw !== "object") return INITIAL_BALL;
-  const { origin, target, velocity, flightDuration, launchedAt: start, rally, lastSide, sideTouches, hit } = raw as Partial<VolleyballState>;
+  const { origin, target, velocity, flightDuration, launchedAt: start, rally, lastSide, sideTouches, hit, passQuality } = raw as Partial<VolleyballState>;
   const launchedAt = beachMoveStart(start, now);
   if (!isFiniteVec3(origin) || !isFiniteVec3(target) || !isFiniteVec3(velocity) || launchedAt === null) {
     return INITIAL_BALL;
   }
   const safeHit: Hit =
     hit === "set" || hit === "spike" || hit === "block" || hit === "serve" || hit === "jumpServe" ? hit : "bump";
+  const safeQuality: BumpQuality | undefined =
+    safeHit === "bump" && (passQuality === "sweet" || passQuality === "early" || passQuality === "late")
+      ? passQuality : undefined;
   return {
     origin: [courtX(origin[0]), clamp(origin[1], BALL_RADIUS, 8), courtZ(origin[2])],
     target: [safeHit === "spike" ? spikeOutX(target[0]) : courtX(target[0]), BALL_RADIUS, courtZ(target[2])],
@@ -66,6 +70,7 @@ export function sanitizeBallState(raw: unknown, now: number): VolleyballState {
     sideTouches: typeof sideTouches === "number" && Number.isFinite(sideTouches)
       ? clamp(Math.floor(sideTouches), 0, MAX_SIDE_TOUCHES) : 0,
     hit: safeHit,
+    ...(safeQuality ? { passQuality: safeQuality } : {}),
   };
 }
 
@@ -99,11 +104,13 @@ export function launchBall(
 ): VolleyballState | null {
   if (!bump?.bot && now - lastHit < BEACH_HIT_COOLDOWN_MS) return null;
   if (!bump?.bot && (player[0] < NET_X) !== (cur.x < NET_X)) return null;
-  const inReach = Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
-  if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
-
   const elapsed = ball.launchedAt > 0 ? Math.max(0, (now - ball.launchedAt) / 1000) : Infinity;
   const inRally = !hasHitGround(ball, elapsed);
+  const inReach = hit === "bump"
+    ? canBumpBall([cur.x, cur.y, cur.z], player, inRally ? BUMP_HIT_REACH : BUMP_REACH)
+    : Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
+  if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
+
   const curSide = cur.x < NET_X ? "west" : "east";
   if (!bump?.bot && inRally && curSide !== ball.lastSide) return null;
   const prevTouches = inRally ? (ball.sideTouches ?? 0) : 0;
@@ -115,6 +122,7 @@ export function launchBall(
   let targetX: number;
   let targetZ: number;
   let duration: number;
+  let passQuality: BumpQuality | undefined;
   if (hit === "spike") {
     if (!canSpikeBall([cur.x, cur.y, cur.z], player, airborne)) return null;
     const oppSign = player[0] < NET_X ? 1 : -1;
@@ -146,12 +154,17 @@ export function launchBall(
     duration = 1.85;
   } else {
     if (!bump) return null;
-    [targetX, targetZ] = bump.target;
+    const vy = inRally ? ball.velocity[1] - GRAVITY * elapsed : 0;
+    passQuality = !inRally || bump.bot ? "sweet" : bumpPassQuality(cur.y, vy);
+    const adjusted = applyBumpTiming([x, cur.y, z], bump.target[0], bump.target[1], passQuality);
+    targetX = adjusted.x;
+    targetZ = adjusted.z;
     const sameSide = (x < NET_X) === (targetX < NET_X);
     y = sameSide ? clamp(cur.y + 0.6, 0.95, 2.1) : contactHeight(x, cur.y, BALL_RADIUS);
-    duration = sameSide
+    const baseDuration = sameSide
       ? (bump.dive ? 1.9 : 1.65)
       : bumpDuration(x, y, targetX, bump.dive ? 1.9 : 1.55, BALL_RADIUS, GRAVITY);
+    duration = Math.max(sameSide ? 1.35 : 1.25, baseDuration * adjusted.durationScale);
   }
   x = courtX(x);
   z = courtZ(z);
@@ -167,6 +180,7 @@ export function launchBall(
     lastSide: targetX < NET_X ? "west" : "east",
     sideTouches: sameSide ? prevTouches + 1 : 0,
     hit,
+    ...(passQuality ? { passQuality } : {}),
   };
 }
 

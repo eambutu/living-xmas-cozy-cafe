@@ -49,7 +49,7 @@ test.describe("short landscape", () => {
   test("the guest card receives DM taps above the walk stick", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Participants.*in world/ })).toBeVisible();
-    await page.getByRole("button", { name: "Jun", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "Jun", exact: true }).press("Space");
     await page.getByRole("dialog", { name: "Jun actions" }).getByRole("button", { name: "DM" }).tap();
     await expect(page.getByRole("log", { name: "Direct messages" })).toBeVisible();
   });
@@ -112,7 +112,7 @@ for (const touch of [false, true]) {
       } else {
         await page.keyboard.press("Tab");
         await expect(expand).toBeFocused();
-        await page.keyboard.press("Enter");
+        await page.keyboard.press("Space");
         await log.press("/");
         await expect(field).toBeFocused();
         await expect(field).toHaveValue("/");
