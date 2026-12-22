@@ -28,6 +28,7 @@ Focus findings strictly on real bugs, security/griefing risks, or theme violatio
 4. **Cozy Winter Tavern Spirit**: Warm, welcoming holiday vibe. Flag jump scares, strobing/flashing lights, unsolicited loud audio, NSFW content, ads, or crypto/promo spam.
 5. **Mobile & Touch Parity**: Every new interactive feature (in `src/content/` or `src/core/`) must ship with a usable touch/mobile analog. Flag keyboard-only shortcuts, hover-only interactions without tap fallback, or interactive overlays/controls that are unreachable on narrow touch viewports.
 6. **Test Maintenance & Selector Hygiene (Core / Feature PRs)**: For PRs touching `src/core/`, `party/`, `src/sdk/`, `src/app/`, or `tests/`, verify thoughtful Playwright/unit test updates cover new or changed behavior (including mobile/touch paths for interactive features). Flag weakened or deleted assertions meant only to silence CI, and flag brittle bare `getByText(...)` locators in `tests/` (prefer `getByRole`, `getByLabel`, or `data-testid`).
+7. **Preserve Coexisting Features**: When a PR updates an existing feature, control, or workflow, verify that previously shipped capabilities continue to coexist with the new behavior rather than being silently dropped or overwritten. If both behaviors can be supported together, flag removals so the PR keeps both working.
 
 ## Do Not Flag (Avoid False Positives)
 - Procedural low-poly artistic choices (colors, coordinates, mesh proportions, helper file splits inside `src/content/<kind>/<slug>/`).

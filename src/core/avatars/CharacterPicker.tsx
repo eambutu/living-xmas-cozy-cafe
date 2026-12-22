@@ -55,7 +55,7 @@ const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avat
 });
 
 export function CharacterPicker({ compact }: { compact: boolean }) {
-  const { selfPlayer, updateProfile } = usePresence();
+  const { selfPlayer, updateProfile, hideWisps, setHideWisps, freshenUp } = usePresence();
   const { soundMuted, setSoundMuted } = useNotifications();
   const selected = resolveAvatar(selfPlayer.avatarId);
   const outfit = resolveOutfit(selected, selfPlayer.outfit);
@@ -184,6 +184,22 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
             title={soundMuted ? "Unmute cafe sound" : "Mute cafe sound"}
             toggle={() => setSoundMuted(!soundMuted)}
           />
+          <MenuSwitch
+            label="Stinky wisps"
+            note="Show little curls around guests on this screen"
+            checked={!hideWisps}
+            toggle={() => setHideWisps(!hideWisps)}
+          />
+          <div className="menu-bar">
+            <span className="menu-note">A little soap clears your wisps for everyone.</span>
+            <MenuAction
+              className="min-h-11! shrink-0"
+              disabled={selfPlayer.wispsAt === undefined}
+              onClick={freshenUp}
+            >
+              Freshen up
+            </MenuAction>
+          </div>
         </MenuSheet>
       )}
     </div>

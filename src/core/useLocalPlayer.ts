@@ -71,6 +71,7 @@ export function useLocalPlayer(
     patchLocal({
       id: "local-guest",
       snowball: undefined,
+      wispsAt: undefined,
       walking: false,
       gait: "walk",
       coasting: undefined,
@@ -96,13 +97,13 @@ export function useLocalPlayer(
     }
   }, [patchLocal]);
 
-  const reload = useCallback((roomSlug: string) => {
+  const reload = useCallback((roomSlug: string, wispAgeMs: number) => {
     const { name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role } = current.current;
     // Reclaim the cushion on join, with the approach as a safe fallback if
     // it disappeared or somebody else took it during the reload.
     saveReloadSnapshot({
       roomSlug, name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role,
-      position: lastStanding.current,
+      position: lastStanding.current, wispAgeMs,
     });
     window.location.reload();
   }, []);
@@ -260,7 +261,7 @@ export function useLocalPlayer(
     };
   }, [patchLocal, send]);
 
-  const join = useCallback(() => {
+  const join = useCallback((wispAgeMs: number) => {
     const { name, avatarId, outfit, color, hatColor, position, rotationY, seatId, activity, role, heldItem, portionsLeft, order } = current.current;
     // Send the remaining portions with the item. A later drop from a full
     // cup would appear to other guests as an extra sip on arrival.
@@ -272,7 +273,7 @@ export function useLocalPlayer(
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
     send({
-      type: "join", gait: current.current.gait, away: current.current.away,
+      type: "join", wispAgeMs, gait: current.current.gait, away: current.current.away,
       preferredActivity: current.current.preferredActivity, snowballsOff: current.current.snowballsOff,
       name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role,
     });
