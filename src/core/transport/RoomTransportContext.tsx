@@ -37,6 +37,11 @@ const PARTY_NAME = "cozy-room-server";
 const KILL_SWITCH_RETRY_MS = [2_000, 5_000, 15_000];
 const KILL_SWITCH_TIMEOUT_MS = 10_000;
 
+function predictedGesture(namespace: string, event: string) {
+  return (namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT) ||
+    (namespace === "skating-rink" && event === "trick");
+}
+
 export type EventHandler = (
   payload: unknown,
   meta: { senderId: string; timestamp: number; position?: Vec3 },
@@ -593,12 +598,8 @@ function RoomTransportSession({
           }
           break;
         case "ns_event": {
-          // Emotes play locally on input. A late echo could restart a cancelled gesture.
-          if (
-            msg.namespace === EMOTE_NAMESPACE &&
-            msg.event === EMOTE_EVENT &&
-            msg.senderId === selfIdRef.current
-          ) {
+          // A late echo could restart a cancelled gesture.
+          if (predictedGesture(msg.namespace, msg.event) && msg.senderId === selfIdRef.current) {
             break;
           }
           const key = `${msg.namespace}:${msg.event}`;
@@ -713,10 +714,10 @@ function RoomTransportSession({
   const emitNamespaceEvent = useCallback(
     (namespace: string, event: string, payload: unknown) => {
       if (socketRef.current?.readyState === WebSocket.OPEN) {
-        const emote = namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT;
+        const gesture = predictedGesture(namespace, event);
         // A walk uses undefined until its final, unthrottled move sends
         // null. Flush any pending step first so observers see it in order.
-        if (emote || (namespace === "town-square" && event === "smooch")) {
+        if (gesture || (namespace === "town-square" && event === "smooch")) {
           hooksRef.current.flushWalkingPosition?.();
         }
         send({ type: "ns_event", namespace, event, payload });
@@ -725,7 +726,7 @@ function RoomTransportSession({
           activeRoom.slug === "beach" &&
           namespace === "beach" &&
           (event === "jump" || event === "bump" || event === "block" || event === "spikeWindup");
-        if (!emote && !court) {
+        if (!gesture && !court) {
           return;
         }
       }

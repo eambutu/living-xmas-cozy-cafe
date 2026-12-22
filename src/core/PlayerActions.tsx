@@ -1,10 +1,12 @@
 "use client";
 
 import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
+import { canSkateTrick } from "./stride";
+import { skateTricks, TRICK_MS, type SkateTrick } from "./avatars/emotes";
 import { propActionKeys } from "./interactions";
 import { useRoomTransport } from "./transport/RoomTransportContext";
 import { useActivities } from "./features/activities/ActivitiesProvider";
@@ -276,8 +278,60 @@ function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | 
   );
 }
 
+function SkateActions() {
+  const { emitNamespaceEvent } = useRoomTransport();
+  const { localPlayer, floor } = usePresence();
+  const [active, setActive] = useState<SkateTrick | null>(null);
+  const cooldown = useRef<number | undefined>(undefined);
+
+  const play = useCallback((id: SkateTrick) => {
+    if (cooldown.current !== undefined || !canSkateTrick(localPlayer.current, floor)) return;
+    emitNamespaceEvent("skating-rink", "trick", id);
+    setActive(id);
+    cooldown.current = window.setTimeout(() => {
+      cooldown.current = undefined;
+      setActive(null);
+    }, TRICK_MS + 150);
+  }, [emitNamespaceEvent, localPlayer, floor]);
+
+  useEffect(() => () => window.clearTimeout(cooldown.current), []);
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (event.repeat || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      const trick = skateTricks.find(({ key }) => event.key.toUpperCase() === key);
+      if (!trick || hudMenuOpen()) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
+      event.preventDefault();
+      play(trick.id);
+    }
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [play]);
+
+  return (
+    <div
+      role="group"
+      aria-label="Skating tricks"
+      className="absolute top-1/2 right-[calc(var(--hud-pad)+env(safe-area-inset-right))] flex -translate-y-1/2 flex-col gap-1.5"
+    >
+      {skateTricks.map(({ id, key, label }) => (
+        <button
+          key={id}
+          type="button"
+          aria-keyshortcuts={key}
+          aria-disabled={!!active}
+          onClick={() => play(id)}
+          className={`${actionStyle} touch-manipulation ${active === id ? "brightness-125" : active ? "opacity-70" : ""}`}
+        >
+          <Key>{key}</Key>{label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
-  const { selfPlayer, players, taste, tasting } = usePresence();
+  const { selfPlayer, players, taste, tasting, floor } = usePresence();
   const { setActivity, workspaceFull } = useActivities();
   const {
     primary, targets, interact, nearestInteractable, activeInteractableSlug,
@@ -368,12 +422,14 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter && !pickup && !ticket) return null;
+  const skating = canSkateTrick(selfPlayer, floor);
+  if (!skating && !seatId && !item && !lighter && !pickup && !ticket) return null;
   return (
     <div
       data-activities={canUseActivity || undefined}
       className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 grid-cols-1 min-[25rem]:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
+      {skating && <SkateActions />}
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up

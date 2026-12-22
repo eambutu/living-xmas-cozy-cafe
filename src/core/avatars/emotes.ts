@@ -23,9 +23,49 @@ type Pose = typeof rest;
 const channels = Object.keys(rest) as (keyof Pose)[];
 const turn = 2 * Math.PI;
 
+export const skateTricks = [
+  { id: "spin", label: "Spin", key: "Z" },
+  { id: "jump", label: "Jump", key: "X" },
+  { id: "axel", label: "Axel", key: "G" },
+] as const;
+export type SkateTrick = typeof skateTricks[number]["id"];
+export const TRICK_MS = 1500;
+
 function ease(t: number) {
   const x = Math.max(0, Math.min(1, t));
   return x * x * (3 - 2 * x);
+}
+
+function skatePose(pose: Pose, trick: SkateTrick, t: number) {
+  const weight = ease(t / 0.17) * ease((1 - t) / 0.2);
+  pose.weight = weight;
+  pose.mouth = 0.75 * weight;
+  if (trick === "spin") {
+    // Balance on one blade, drawing the paws in as the turn speeds up.
+    const tuck = Math.sin(Math.PI * t) ** 2;
+    pose.spin = 2 * turn * ease(t);
+    pose.tap = 1.6 * weight;
+    pose.lean = 0.14 * weight;
+    pose.leftOut = pose.rightOut = (0.5 - 0.68 * tuck) * weight;
+    pose.leftForward = pose.rightForward = 0.45 * tuck;
+    pose.leftUp = pose.rightUp = (0.34 + 0.24 * tuck) * weight;
+    pose.stretch = 0.08 * tuck;
+    return;
+  }
+
+  // Crouch before takeoff and absorb the landing on the glide out.
+  const flight = Math.min(1, Math.max(0, (t - 0.16) / 0.68));
+  const lift = 4 * flight * (1 - flight);
+  const axel = trick === "axel";
+  pose.hop = (axel ? 1.05 : 0.86) * lift;
+  pose.spin = axel ? turn * ease(flight) : 0;
+  pose.stretch = 0.21 * lift - 0.1 * weight;
+  pose.nod = -0.24 * lift;
+  pose.tap = (axel ? -1.4 : 1.8) * lift;
+  pose.leftUp = 0.3 * weight + 0.74 * lift;
+  pose.rightUp = 0.3 * weight + (axel ? 0.2 : 0.74) * lift;
+  pose.leftOut = pose.rightOut = 0.45 * weight - (axel ? 0.46 : 0.18) * lift;
+  pose.rightForward = axel ? 0.48 * lift : 0;
 }
 
 function dancePose(pose: Pose, phase: number, weight: number) {
@@ -158,6 +198,7 @@ export class EmoteMotion {
   readonly pose = { ...rest };
   private readonly previous = { ...rest };
   private id: EmoteId | null = null;
+  private trick: SkateTrick | null = null;
   private start = -Infinity;
   private dancing = false;
   progress = 0;
@@ -174,6 +215,7 @@ export class EmoteMotion {
   }
 
   play(id: EmoteId | null, now: number) {
+    this.trick = null;
     this.id = id;
     this.start = now;
     this.progress = 0;
@@ -181,10 +223,21 @@ export class EmoteMotion {
       const key = channels[i];
       this.previous[key] = this.pose[key];
     }
-    if (this.previous.spin > Math.PI) this.previous.spin -= turn;
+    this.previous.spin -= turn * Math.round(this.previous.spin / turn);
   }
 
-  update(now: number, moved: boolean, floorBeat?: number) {
+  playTrick(payload: unknown, now: number, age: number) {
+    const trick = skateTricks.find(({ id }) => id === payload);
+    if (!trick || !Number.isFinite(age) || age >= TRICK_MS) return false;
+    const start = now - Math.max(0, age);
+    if (this.trick && start - this.start < TRICK_MS) return false;
+    // Reuse the spin's ice-blue star burst and sparkling expression.
+    this.play("spin", start);
+    this.trick = trick.id;
+    return true;
+  }
+
+  update(now: number, moved: boolean, floorBeat?: number, skating = false) {
     // A floor loop is not a broadcast emote: no bursts, sound or cooldown.
     if (this.start === -Infinity && floorBeat !== undefined) {
       this.dancing = true;
@@ -196,16 +249,19 @@ export class EmoteMotion {
       if (this.start === -Infinity) this.play(null, now);
     }
     if (this.start === -Infinity) return;
-    if (this.id && moved) this.play(null, now);
+    if (this.id && (this.trick ? !skating : moved)) this.play(null, now);
     const elapsed = now - this.start;
     const fade = 1 - ease(elapsed / 220);
     for (let i = 0; i < channels.length; i++) this.pose[channels[i]] = 0;
-    if (this.id && elapsed < emotes[this.id].duration) {
-      this.progress = elapsed / emotes[this.id].duration;
-      poseAt(this.pose, this.id, this.progress);
+    const duration = this.trick ? TRICK_MS : this.id ? emotes[this.id].duration : 0;
+    if (this.id && elapsed < duration) {
+      this.progress = elapsed / duration;
+      if (this.trick) skatePose(this.pose, this.trick, this.progress);
+      else poseAt(this.pose, this.id, this.progress);
     } else if (!fade) {
       this.start = -Infinity;
       this.id = null;
+      this.trick = null;
     }
     if (fade) {
       for (let i = 0; i < channels.length; i++) {
