@@ -5,11 +5,13 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { defineInteractable, useCozySfx, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
+import { defineInteractable, useCozySfx, useWorld, useWorldFeed, type InteractableComponentProps, type Vec3 } from "@sdk";
 import { paint, Scenery, usePainting, type Model } from "../../rooms/tavern/model";
 import { modes, reels } from "./reels";
 
 const accents = ["#68f8ff", "#ffc066", "#ad91ff"];
+const houseZ = -0.2;
+const switchOffset = { x: 2.06, z: -0.34 };
 
 function projector(m: Model) {
   m.shadow(0, 0, 4.2, 4.2);
@@ -139,6 +141,8 @@ function selector(m: Model) {
 }
 
 function ModeSwitch({ mode, isNear, advance }: { mode: number; isNear: boolean; advance: () => void }) {
+  const { selfPlayer: { position: [x, , z] } } = useWorld();
+  const besideSwitch = Math.hypot(x - switchOffset.x, z - houseZ - switchOffset.z) <= 1.6;
   const face = usePainting(useCallback(() => paint(320, 360, c => {
     c.fillStyle = "#142442";
     c.fillRect(0, 0, 320, 360);
@@ -150,13 +154,13 @@ function ModeSwitch({ mode, isNear, advance }: { mode: number; isNear: boolean; 
     });
   }), [mode]));
   return (
-    <group position={[2.06, 0, -0.34]} rotation-y={-0.18} name="hologram-switch" onClick={event => {
+    <group position={[switchOffset.x, 0, switchOffset.z]} rotation-y={-0.18} name="hologram-switch" onClick={event => {
       if (!(event.nativeEvent.target instanceof HTMLCanvasElement)) return;
       event.stopPropagation();
       advance();
     }}>
       <Scenery build={selector} />
-      {isNear && (
+      {(isNear || besideSwitch) && (
         <Html
           center
           zIndexRange={[5, 4]}
@@ -252,9 +256,9 @@ export default defineInteractable({
   title: "Holographic Tavern",
   hint: "Tap the house for the next issue or PR. Use the switch on the right to change stages.",
   promptLabel: "Next issue or PR",
-  position: [0, 0, -0.2],
+  position: [0, 0, houseZ],
   interactionRadius: 2.7,
   cue: { anchor: [0, 3, 0], radii: [1.63, 1.63] },
-  obstacles: [{ x: 0, z: 0, radius: 1.5 }, { x: 2.06, z: -0.34, radius: 0.54 }],
+  obstacles: [{ x: 0, z: 0, radius: 1.5 }, { ...switchOffset, radius: 0.54 }],
   Component: Hologram,
 });

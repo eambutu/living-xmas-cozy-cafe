@@ -804,7 +804,9 @@ test.describe("house hologram on a phone", () => {
   test("the focused stage button clears the tutorial in landscape", async ({ page }) => {
     await page.setViewportSize({ width: 844, height: 390 });
     await page.addInitScript(() => localStorage.setItem("cozy-cafe:tutorial:v1", "idea"));
-    await visit(page, "basement", [2.18, 0, 0.81]);
+    // Beside the switch but outside the house's interaction radius.
+    await visit(page, "basement", [2.2, 0, -1.9]);
+    await expect(page.locator('[data-target="tavern-hologram"]')).toHaveCount(0);
     const guide = page.getByRole("complementary", { name: "Tavern tutorial" });
     await expect(guide).toBeVisible();
     const stage = page.getByRole("button", { name: /Change stage:/ });
@@ -812,6 +814,8 @@ test.describe("house hologram on a phone", () => {
     await expect(stage).toBeInViewport({ ratio: 1 });
     const tip = (await guide.boundingBox())!;
     expect((await stage.boundingBox())!.y).toBeGreaterThan(tip.y + tip.height);
+    await page.keyboard.press("Enter");
+    await expect(stage).toHaveAccessibleName("Change stage: Building");
   });
 
   test("keyboard focus stays visible even when the physical switch is offscreen", async ({ page }) => {
