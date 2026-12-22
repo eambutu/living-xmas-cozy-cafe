@@ -76,6 +76,10 @@ async function main() {
       "--test",
       "scripts/check-partykit-deploy-needed.test.mjs",
     ]),
+    runStep("test:release-train-recovery", process.execPath, [
+      "--test",
+      "scripts/release-train-recovery.test.mjs",
+    ]),
     runStep("test:vercel-ignore", process.execPath, [
       "--test",
       "scripts/vercel-ignore-build.test.mjs",
