@@ -113,11 +113,15 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
 export function parseComment(row: unknown) {
   if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
       row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || automatedBoilerplate.test(row.body)) return [];
+  // Check destinations before Markdown cleanup leaves only their link labels.
+  if (unsafePublicText(row.body)) return [];
   const author = clean(row.user.login, 64);
   const body = clean(stripCommentMarkdown(row.body), 8000);
   const plain = body.replace(/[*_`~]/g, "");
-  if (!author || !plain.trim() || unsafePublicText(author) || unsafePublicText(body) ||
-      unsafePublicText(plain) || promotionalDecisionText(body) || promotionalDecisionText(plain)) return [];
+  if (!author || !plain.trim() || unsafePublicText(author)) return [];
+  for (const text of [body, plain]) {
+    if (unsafePublicText(text) || promotionalDecisionText(text) || /\bat\W+checkout\b/.test(fold(text))) return [];
+  }
   return [{ id: row.id, author, body }];
 }
 

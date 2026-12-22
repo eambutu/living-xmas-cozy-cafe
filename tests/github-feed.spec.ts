@@ -22,6 +22,9 @@ test("public discussion pages coalesce, screen replies and share the bounded loo
         row, { ...row, id: 72, body: "Buy now at https://example.com" },
         { ...row, id: 73, user: { login: "Free-Crypto" } },
         { ...row, id: 74, body: "<!-- devin-pr-monitoring-controls -->bot controls" },
+        { ...row, id: 76, body: "[Use code MAPLE at checkout](https://shop.example.com)" },
+        { ...row, id: 77, body: "[Special gift for guests](https://shop.example.com)" },
+        { ...row, id: 78, body: "Use code MAPLE at checkout" },
         { ...row, id: 75, body: "x".repeat(8001) }, null,
       ], { headers: { Link: '<https://api.github.com/next>; rel="next"' } });
     };
