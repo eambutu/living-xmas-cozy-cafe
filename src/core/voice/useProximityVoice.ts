@@ -286,7 +286,10 @@ export function useProximityVoice({
       outputDeviceIdRef.current = "";
       setOutputDeviceIdState("");
       savePreferredOutputDeviceId("");
-      void applyOutputRouting("");
+      await applyOutputRouting("");
+      if (mountedRef.current) {
+        setOutputRoutingWarning("Selected speaker was disconnected; switched to system default.");
+      }
     }
   }, [applyOutputRouting]);
 
