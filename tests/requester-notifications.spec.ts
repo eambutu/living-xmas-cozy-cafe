@@ -314,12 +314,24 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
     localStorage.setItem(key, JSON.stringify(saved));
     const fetch = window.fetch.bind(window);
     const lookups: string[] = [];
+    const firstVisit = !sessionStorage.lookupBatches;
+    let releaseScan: () => void;
+    const scan = new Promise<void>(resolve => { releaseScan = resolve; });
     window.fetch = async (input, init) => {
       if (typeof input !== "string" || !input.startsWith("/api/github/feed?ids=")) return fetch(input, init);
       const ids = new URL(input, location.href).searchParams.get("ids")!;
-      lookups.push(new Headers(init?.headers).get("x-bookmark-lookup") + ":" + ids);
+      const mode = new Headers(init?.headers).get("x-bookmark-lookup") ?? "interactive";
+      lookups.push(mode + ":" + ids);
       sessionStorage.setItem("lookupBatches", JSON.stringify(lookups));
-      return Response.json({ issues: ids === "101" ? [older] : [] });
+      if (firstVisit && mode === "background") {
+        await scan;
+        return Response.json({ issues: [], retryIds: [200] });
+      }
+      if (ids === "101") {
+        releaseScan();
+        return Response.json({ issues: [older] });
+      }
+      return Response.json({ issues: [] });
     };
   }, { key: BOOKMARKS_KEY, saved: [...firstBatch, 101, 102], older });
   await page.route("**/api/github/feed", route => route.fulfill({
@@ -338,7 +350,7 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
   await expect(toast).toContainText("Your idea #101 was declined");
   await expect(toast).toContainText(older.triageNote.snippet);
   expect(await page.evaluate(() => JSON.parse(sessionStorage.lookupBatches)))
-    .toEqual(["background:" + firstBatch.join(","), "background:101"]);
+    .toEqual(["background:" + firstBatch.join(","), "interactive:101", "interactive:200"]);
   await expect(toast).toContainText("@eambutu");
   await expect(toast.getByRole("link")).toHaveAttribute("href", older.url);
   await page.screenshot({ path: "smoke-screenshots/decline-notification.png" });
@@ -347,6 +359,8 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
   await page.reload();
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await expect(menu).toHaveAccessibleDescription(/1 Factory update$/, { timeout: 20_000 });
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.lookupBatches)))
+    .toEqual(["background:" + firstBatch.join(","), "background:101"]);
   await expect(toast).toHaveCount(0);
   await menu.click();
   const updates = page.getByRole("region", { name: "Factory updates" });

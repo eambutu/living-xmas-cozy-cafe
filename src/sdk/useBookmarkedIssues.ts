@@ -165,6 +165,7 @@ function syncSnapshots(
 const lookupStore = {
   items: new Map<number, RoadmapItem>(),
   checkedUntil: new Map<number, number>(),
+  backgroundUntil: new Map<number, number>(),
   inFlight: new Set<number>(),
   listeners: new Set<() => void>(),
   version: 0,
@@ -182,26 +183,36 @@ function subscribeLookup(notify: () => void) {
 
 async function fetchMissingIssues(ids: number[], savedSet: Set<number>, background: boolean) {
   const now = Date.now();
-  const eligible = ids.filter(
-    id => !lookupStore.inFlight.has(id) && (lookupStore.checkedUntil.get(id) ?? 0) <= now,
-  );
+  const available = (id: number) =>
+    !lookupStore.inFlight.has(id) && (lookupStore.checkedUntil.get(id) ?? 0) <= Date.now();
+  const eligible = ids.filter(id => available(id) && (!background || (lookupStore.backgroundUntil.get(id) ?? 0) <= now));
   if (!eligible.length) return;
 
-  // Reserve queued batches too: the menu and HUD can request the same bookmarks.
-  for (const id of eligible) lookupStore.inFlight.add(id);
-  notifyLookup();
+  // Coalesce notification scans without reserving their queued batches against My Tasks.
+  for (const id of eligible) {
+    if (background) lookupStore.backgroundUntil.set(id, now + LOOKUP_TTL_MS);
+    else lookupStore.inFlight.add(id);
+  }
   for (let offset = 0; offset < eligible.length; offset += MAX_LOOKUP_IDS) {
-    const batch = eligible.slice(offset, offset + MAX_LOOKUP_IDS);
+    const queued = eligible.slice(offset, offset + MAX_LOOKUP_IDS);
+    const batch = background ? queued.filter(available) : queued;
+    if (!batch.length) continue;
+    if (background) for (const id of batch) lookupStore.inFlight.add(id);
+    notifyLookup();
 
     let batchOk = false;
+    const retryIds = new Set<number>();
     try {
       const response = await fetch(`/api/github/feed?ids=${batch.join(",")}`, {
         headers: background ? { "x-bookmark-lookup": "background" } : undefined,
         signal: AbortSignal.timeout(8000),
       });
       if (response.ok) {
-        batchOk = true;
         const data: unknown = await response.json();
+        if (background && record(data) && Array.isArray(data.retryIds)) {
+          for (const id of data.retryIds) retryIds.add(id);
+        }
+        batchOk = true;
         const returned = record(data) && Array.isArray(data.issues) ? (data.issues as RoadmapItem[]) : [];
         const seen = new Set<number>();
         const shipped: RoadmapItem[] = [];
@@ -214,7 +225,7 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>, backgrou
           else reopened.push(item.number);
         }
         for (const id of batch) {
-          if (!seen.has(id)) lookupStore.items.delete(id);
+          if (!seen.has(id) && !retryIds.has(id)) lookupStore.items.delete(id);
         }
         if (shipped.length || reopened.length) {
           syncSnapshots(shipped, reopened, savedSet);
@@ -229,15 +240,15 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>, backgrou
       const until = Date.now() + LOOKUP_TTL_MS;
       for (const id of batch) {
         lookupStore.inFlight.delete(id);
-        lookupStore.checkedUntil.set(id, until);
+        if (!retryIds.has(id)) lookupStore.checkedUntil.set(id, until);
       }
-      if (!batchOk) {
+      if (!background && !batchOk) {
         for (const id of eligible.slice(offset + MAX_LOOKUP_IDS)) lookupStore.inFlight.delete(id);
       }
       notifyLookup();
     }
 
-    if (!batchOk) break;
+    if (!batchOk || retryIds.size) break;
   }
 }
 
@@ -246,6 +257,8 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryI
   const lookupVersion = useSyncExternalStore(subscribeLookup, () => lookupStore.version, () => 0);
   const snapshots = useMemo(() => parseBookmarkSnapshots(rawSnapshots), [rawSnapshots]);
   const savedKey = saved.join(",");
+  // An open board can pick up IDs released by a quota-limited background scan.
+  const interactiveVersion = background ? 0 : lookupVersion;
 
   useEffect(() => {
     if (feed.sampleIssues) return;
@@ -276,7 +289,7 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryI
     if (missing.length) {
       void fetchMissingIssues(missing, savedSet, background);
     }
-  }, [feed, savedKey, snapshots, temporaryIssue, background]);
+  }, [feed, savedKey, snapshots, temporaryIssue, background, interactiveVersion]);
 
   return useMemo(() => {
     void lookupVersion;
