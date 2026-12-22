@@ -1,5 +1,24 @@
 {
   "$schema": "1:1 feature-to-spec ownership map for selective PR CI (#131, #132)",
+  "version": 1,
+  "maxShards": 8,
+  "targetShardWeightSeconds": 180,
+  "docsOnlyPaths": [
+    "docs/**",
+    "*.md",
+    "**/*.md"
+  ],
+  "skipBrowserPaths": [
+    "docs/**",
+    "*.md",
+    "**/*.md",
+    ".github/**",
+    ".agents/**",
+    "CODEOWNERS",
+    ".gitignore",
+    ".env.example",
+    "scripts/**"
+  ],
   "always": [
     "smoke.spec.ts",
     "floor.spec.ts",
@@ -35,8 +54,23 @@
     "tests/spec-map.json",
     "playwright.config.ts",
     "scripts/run-smoke-shard.mjs",
+    "scripts/select-pr-specs.mjs",
+    "scripts/generate-content-registry.mjs",
+    "scripts/validate-content.mjs",
     "package.json",
-    "pnpm-lock.yaml"
+    "pnpm-lock.yaml",
+    "next.config.ts",
+    "tsconfig.json",
+    "Dockerfile.ci",
+    "src/core/HudOverlay.tsx",
+    "src/core/HudOverlay.module.css",
+    "src/core/TavernApp.tsx",
+    "src/core/WorldTargets.module.css",
+    "src/app/TavernClient.tsx",
+    "src/app/page.tsx",
+    "src/app/layout.tsx",
+    "src/app/globals.css",
+    "party/tsconfig.json"
   ],
   "features": {
     "chat": {
@@ -117,7 +151,8 @@
         "guest-block.spec.ts",
         "community-mute.spec.ts",
         "maintainer-moderation.spec.ts",
-        "participants.spec.ts"
+        "participants.spec.ts",
+        "chat-reactions.spec.ts"
       ]
     },
     "servings": {
@@ -357,5 +392,299 @@
         "factory-triage.spec.ts"
       ]
     }
-  }
+  },
+  "pathMap": [
+    {
+      "pattern": "scripts/summarize-playwright-results.mjs",
+      "specs": ["playwright-summary.spec.ts"]
+    },
+    {
+      "pattern": "party/tavern-layout.ts",
+      "specs": ["tavern-authority.spec.ts", "interactions.spec.ts", "stations.spec.ts", "activities.spec.ts"]
+    },
+    {
+      "pattern": "party/volleyball.ts",
+      "specs": ["volleyball.spec.ts", "volleyball-aim.spec.ts", "rally-feedback.spec.ts", "beach-volleyball.spec.ts"]
+    },
+    {
+      "pattern": "party/water-cooler.ts",
+      "specs": ["water-cooler.spec.ts", "room-state.spec.ts"]
+    },
+    {
+      "pattern": "src/core/reconcilePlayer.ts",
+      "specs": ["walking.spec.ts", "trot.spec.ts", "follow.spec.ts", "presence.spec.ts"]
+    },
+    {
+      "pattern": "src/core/avatars/ActivityProps.tsx",
+      "specs": ["activities.spec.ts"]
+    },
+    {
+      "pattern": "src/core/avatars/StudyKit.tsx",
+      "specs": ["activities.spec.ts"]
+    },
+    {
+      "pattern": "src/core/avatars/outfits.ts",
+      "specs": ["outfits.spec.ts", "avatars.spec.ts"]
+    },
+    {
+      "pattern": "src/core/avatars/clothing.ts",
+      "specs": ["outfits.spec.ts", "avatars.spec.ts"]
+    },
+    {
+      "pattern": "src/core/avatars/DancingPlush.tsx",
+      "specs": ["arcade-disco.spec.ts", "avatars.spec.ts"]
+    },
+    {
+      "pattern": "src/core/avatars/courtPose.ts",
+      "specs": ["beach-volleyball.spec.ts", "volleyball.spec.ts", "avatars.spec.ts"]
+    },
+    {
+      "pattern": "src/core/GuestGuide.tsx",
+      "specs": ["tutorial.spec.ts"]
+    },
+    {
+      "pattern": "src/core/useTutorial.ts",
+      "specs": ["tutorial.spec.ts"]
+    },
+    {
+      "pattern": "src/core/WelcomeCard.tsx",
+      "specs": ["welcome.spec.ts"]
+    },
+    {
+      "pattern": "src/core/WelcomeCard.module.css",
+      "specs": ["welcome.spec.ts"]
+    },
+    {
+      "pattern": "src/core/MenuSwitch.tsx",
+      "specs": ["hud.spec.ts", "mobile-controls.spec.ts"]
+    },
+    {
+      "pattern": "src/core/hudStyles.ts",
+      "specs": ["hud.spec.ts"]
+    },
+    {
+      "pattern": "src/core/TapButton.tsx",
+      "specs": ["mobile-controls.spec.ts", "hud.spec.ts"]
+    },
+    {
+      "pattern": "src/core/ModuleErrorBoundary.tsx",
+      "specs": ["kill-switch.spec.ts"]
+    },
+    {
+      "pattern": "src/core/SceneLabels.tsx",
+      "specs": ["interactions.spec.ts", "presence.spec.ts"]
+    },
+    {
+      "pattern": "src/core/supabase-server.ts",
+      "specs": ["state.spec.ts"]
+    },
+    {
+      "pattern": "src/core/useRoomTransition.tsx",
+      "specs": ["room-switch.spec.ts"]
+    },
+    {
+      "pattern": "src/core/FactoryUpdates.tsx",
+      "specs": ["hud.spec.ts", "intake.spec.ts", "basement.spec.ts"]
+    },
+    {
+      "pattern": "src/app/api/github/feed/**",
+      "specs": ["basement.spec.ts"]
+    },
+    {
+      "pattern": "src/app/api/github/intake/**",
+      "specs": ["intake.spec.ts"]
+    },
+    {
+      "pattern": "src/app/api/kill-switch/**",
+      "specs": ["kill-switch.spec.ts"]
+    },
+    {
+      "pattern": "src/app/api/state/**",
+      "specs": ["state.spec.ts"]
+    },
+    {
+      "pattern": "src/app/api/version/**",
+      "specs": ["live-update.spec.ts"]
+    },
+    {
+      "pattern": "src/app/manifest.ts",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "src/app/opengraph-image.tsx",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "src/app/twitter-image.tsx",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "src/app/icon.svg",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "src/app/apple-icon.png",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "src/app/favicon.ico",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "src/app/cocoa-and-a-heart.jpg",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "public/**",
+      "specs": ["branding.spec.ts"]
+    },
+    {
+      "pattern": "supabase/**",
+      "specs": ["state.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/Menu.tsx",
+      "specs": ["hud.spec.ts", "interactions.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/style.ts",
+      "specs": ["hud.spec.ts", "interactions.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/RoomLighting.ts",
+      "specs": ["lighting.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/WallLightSwitch.tsx",
+      "specs": ["lighting.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/TouchPad.tsx",
+      "specs": ["game-input.spec.ts", "mobile-controls.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/touch-pad.css",
+      "specs": ["game-input.spec.ts", "mobile-controls.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/gameInput.ts",
+      "specs": ["game-input.spec.ts", "mobile-controls.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/WinterSky.tsx",
+      "specs": ["world-clock.spec.ts", "lighting.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/beachCourt.ts",
+      "specs": ["volleyball.spec.ts", "volleyball-aim.spec.ts", "rally-feedback.spec.ts", "beach-volleyball.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/guestbook.ts",
+      "specs": ["state.spec.ts", "interactions.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/intake.ts",
+      "specs": ["intake.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/submitIdea.ts",
+      "specs": ["intake.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/model.tsx",
+      "specs": ["content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/painting.ts",
+      "specs": ["interactions.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/usePersistentState.ts",
+      "specs": ["state.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/useRoomLiveState.ts",
+      "specs": ["room-state.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/useWorldFeed.ts",
+      "specs": ["basement.spec.ts"]
+    },
+    {
+      "pattern": "src/sdk/worldFeed.ts",
+      "specs": ["basement.spec.ts"]
+    },
+    {
+      "pattern": "src/content/rooms/arcade/**",
+      "specs": ["arcade-multiplayer.spec.ts", "arcade-disco.spec.ts", "game-input.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/arcade-*/**",
+      "specs": ["arcade-multiplayer.spec.ts", "game-input.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/rooms/basement/**",
+      "specs": ["basement.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/world-feed/**",
+      "specs": ["basement.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/devin-console/**",
+      "specs": ["basement.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/agent-launchpad/**",
+      "specs": ["basement.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/rooms/beach/**",
+      "specs": ["volleyball.spec.ts", "volleyball-aim.spec.ts", "rally-feedback.spec.ts", "beach-volleyball.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/rooms/tavern/**",
+      "specs": ["interactions.spec.ts", "candles.spec.ts", "lighting.spec.ts", "soundscape.spec.ts", "activities.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/rooms/town-square/**",
+      "specs": ["room-switch.spec.ts", "skating.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/rooms/skating-rink/**",
+      "specs": ["room-switch.spec.ts", "skating.spec.ts", "hockey.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "party/hockey.ts",
+      "specs": ["hockey.spec.ts", "skating.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/bar-counter/**",
+      "specs": ["stations.spec.ts", "serving.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/guestbook/**",
+      "specs": ["state.spec.ts", "interactions.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/idea-intake/**",
+      "specs": ["intake.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/record-player/**",
+      "specs": ["vinyl.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/water-cooler/**",
+      "specs": ["water-cooler.spec.ts", "content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/rooms/**",
+      "specs": ["content-slugs.spec.ts"]
+    },
+    {
+      "pattern": "src/content/interactables/**",
+      "specs": ["content-slugs.spec.ts"]
+    }
+  ]
 }

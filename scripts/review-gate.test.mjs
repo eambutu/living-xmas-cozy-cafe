@@ -135,6 +135,25 @@ for (const workflow of ["merge-train"]) {
     assert.deepEqual(await merges([main, cozy], undefined, { reviewDecision: "CHANGES_REQUESTED" }), []);
     assert.deepEqual(await merges([main, cozy], undefined, { labels: { nodes: [{ name: "hold" }] } }), []);
     assert.deepEqual(await merges([main, cozy]), ["head"]);
+    // Dynamic selective smoke shards (`smoke-test (N)`) are checked by mergeBlocker.
+    assert.deepEqual(
+      await merges([main, cozy], [
+        { name: "smoke-test (1)", status: "completed", conclusion: "success" },
+        { name: "smoke-test (2)", status: "completed", conclusion: "failure" },
+        ci,
+        roadmap,
+      ]),
+      [],
+    );
+    assert.deepEqual(
+      await merges([main, cozy], [
+        { name: "smoke-test (1)", status: "completed", conclusion: "success" },
+        { name: "smoke-test (2)", status: "completed", conclusion: "success" },
+        ci,
+        roadmap,
+      ]),
+      ["head"],
+    );
     if (workflow === "merge-train") {
       assert.match(yaml, /workflows: .*"Roadmap Issue Guardrail"/);
       const fork = { headRepository: { nameWithOwner: "guest/cafe" } };

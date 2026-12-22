@@ -23,6 +23,7 @@
     "test:factory-evals": "node --test scripts/factory-evals.test.mjs",
     "eval:factory": "node scripts/factory-evals.mjs",
     "test:visual-scoring": "node --test scripts/score-visual-satisfaction.test.mjs",
+    "test:spec-selector": "node --test scripts/select-pr-specs.test.mjs",
     "verify": "node scripts/verify.mjs",
     "test:smoke": "playwright test",
     "test:smoke:dev": "SMOKE_MODE=dev playwright test",

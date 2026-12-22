@@ -25,13 +25,23 @@ jobs:
     outputs:
       content_only: ${{ steps.check.outputs.content_only }}
       content_targets: ${{ steps.check.outputs.content_targets }}
-      docs_only: ${{ steps.check.outputs.docs_only }}
+      docs_only: ${{ steps.select.outputs.docs_only }}
       visual_capture: ${{ steps.check.outputs.visual_capture }}
+      skip_browser: ${{ steps.select.outputs.skip_browser }}
+      selection_mode: ${{ steps.select.outputs.selection_mode }}
+      selected_specs: ${{ steps.select.outputs.selected_specs }}
+      shard_count: ${{ steps.select.outputs.shard_count }}
+      shard_matrix: ${{ steps.select.outputs.shard_matrix }}
+      selection_reason: ${{ steps.select.outputs.selection_reason }}
       ci_image: ${{ steps.ci-image.outputs.ci_image }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
 
       - name: Check modified paths
         id: check
@@ -43,7 +53,6 @@ jobs:
           echo "$FILES"
           if [ -z "$FILES" ]; then
             echo "content_only=false" >> "$GITHUB_OUTPUT"
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
             echo "visual_capture=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -53,15 +62,6 @@ jobs:
             echo "::error::Symlinks are not allowed in pull requests:"
             echo "$SYMLINKS"
             exit 1
-          fi
-
-          NON_DOCS=$(echo "$FILES" | grep -Ev '(^docs/|\.md$)' || true)
-          CODE_PATHS=$(echo "$FILES" | grep -E '^(src|party|tests|scripts|supabase|\.github)/' || true)
-          if [ -z "$NON_DOCS" ] && [ -z "$CODE_PATHS" ]; then
-            echo "docs_only=true" >> "$GITHUB_OUTPUT"
-            echo "Docs/markdown-only PR — build and WebGL smoke shards can be skipped."
-          else
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
           fi
 
           VISUAL_PATHS=$(echo "$FILES" | grep -E '^src/(content|core)/' || true)
@@ -88,6 +88,17 @@ jobs:
             echo "content_targets=$TARGETS" >> "$GITHUB_OUTPUT"
             echo "All changes are inside src/content/ (eligible for Autoapprover & auto-merge)."
           fi
+
+      - name: Select PR browser specs and dynamic shard count
+        id: select
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          node scripts/select-pr-specs.mjs \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --github-output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Detect pre-baked GHCR CI image
         id: ci-image
@@ -119,12 +130,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Content contract, Typecheck & Lint (parallel)
+      - name: Content contract, Typecheck, Unit Tests & Lint (parallel)
         run: pnpm verify
 
   build:
     needs: [path-guardrail]
-    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || (needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.docs_only != 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -173,10 +184,20 @@ jobs:
 
   smoke-test:
     needs: [path-guardrail, build]
-    if: always() && !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.path-guardrail.result == 'success' && github.event.pull_request.draft != true && needs.path-guardrail.outputs.content_only != 'true' && needs.path-guardrail.outputs.docs_only != 'true'))
+    if: >-
+      always() && !cancelled() && needs.build.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+        (needs.path-guardrail.result == 'success' &&
+         github.event.pull_request.draft != true &&
+         needs.path-guardrail.outputs.skip_browser != 'true' &&
+         needs.path-guardrail.outputs.shard_count != '0'))
     runs-on: ubuntu-latest
     container:
       image: ${{ needs.path-guardrail.outputs.ci_image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(github.event_name == 'pull_request' && needs.path-guardrail.outputs.shard_matrix != '' && needs.path-guardrail.outputs.shard_matrix != '[]' && needs.path-guardrail.outputs.shard_matrix || '[1]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -225,112 +246,40 @@ jobs:
         if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
-      - name: WebGL Fast Smoke Test
-        run: node scripts/run-smoke-shard.mjs --subset=fast
-
-      - name: Upload Smoke Screenshot
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: tavern-smoke-screenshot
-          path: smoke-screenshots/
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Summarize Playwright results (fast smoke)
-        if: always()
-        continue-on-error: true
-        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Fast Smoke" playwright-report/results.json
-
-      - name: Upload Playwright results
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-results-fast
-          path: playwright-report/
-          retention-days: 14
-          if-no-files-found: ignore
-
-  smoke-test-content:
-    needs: [path-guardrail, build]
-    if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft != true && needs.build.result == 'success' && needs.path-guardrail.result == 'success' && needs.path-guardrail.outputs.content_only == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: ${{ needs.path-guardrail.outputs.ci_image }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-        if: needs.path-guardrail.outputs.ci_image == ''
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v7
-        if: needs.path-guardrail.outputs.ci_image == ''
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Cache pnpm store (container)
-        if: needs.path-guardrail.outputs.ci_image != ''
-        uses: actions/cache@v6
-        with:
-          path: /pnpm-store
-          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-container-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Download Next.js build artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: next-build
-
-      - name: Read Playwright version
-        if: needs.path-guardrail.outputs.ci_image == ''
-        id: pw-version
-        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright Chromium Headless Shell
-        if: needs.path-guardrail.outputs.ci_image == ''
-        id: pw-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
-
-      - name: Install Playwright Chromium Headless Shell
-        if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install chromium --only-shell
-
-      - name: WebGL Smoke Test (content subset and changed modules)
+      - name: Run Playwright browser tests (shard ${{ matrix.shard }})
         env:
-          CONTENT_TARGETS: ${{ needs.path-guardrail.outputs.content_targets }}
-        run: node scripts/run-smoke-shard.mjs --subset=content
+          SELECTED_SPECS: ${{ github.event_name == 'pull_request' && needs.path-guardrail.outputs.selected_specs || '' }}
+          RAW_CONTENT_TARGETS: ${{ github.event_name == 'pull_request' && needs.path-guardrail.outputs.content_targets || '' }}
+        run: |
+          if [ -n "$RAW_CONTENT_TARGETS" ]; then
+            export CONTENT_TARGETS="$RAW_CONTENT_TARGETS"
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/run-smoke-shard.mjs --shard=${{ matrix.shard }}/${{ needs.path-guardrail.outputs.shard_count }}
+          else
+            node scripts/run-smoke-shard.mjs --subset=fast --shard=1/1
+          fi
 
       - name: Upload Smoke Screenshot
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: tavern-smoke-screenshot
+          name: tavern-smoke-screenshot-${{ matrix.shard }}
           path: smoke-screenshots/
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Summarize Playwright results (content subset)
+      - name: Summarize Playwright results (shard ${{ matrix.shard }})
         if: always()
         continue-on-error: true
-        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (content subset)" playwright-report/results.json
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="WebGL Smoke (shard ${{ matrix.shard }})" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-results-content
+          name: playwright-results-shard-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 14
           if-no-files-found: ignore
@@ -450,10 +399,34 @@ jobs:
           if-no-files-found: ignore
 
   build-and-smoke:
-    needs: [path-guardrail, fast-checks, build, smoke-test, smoke-test-content]
+    needs: [path-guardrail, fast-checks, build, smoke-test]
     if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Publish PR selection summary
+        if: always() && github.event_name == 'pull_request'
+        env:
+          SELECTION_MODE: ${{ needs.path-guardrail.outputs.selection_mode }}
+          SELECTION_REASON: ${{ needs.path-guardrail.outputs.selection_reason }}
+          SHARD_COUNT: ${{ needs.path-guardrail.outputs.shard_count }}
+          SELECTED_SPECS: ${{ needs.path-guardrail.outputs.selected_specs }}
+        run: |
+          {
+            echo "### PR Browser Test Selection"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Mode | \`${SELECTION_MODE:-unknown}\` |"
+            echo "| Reason | ${SELECTION_REASON:-n/a} |"
+            echo "| Shards | ${SHARD_COUNT:-0} |"
+            if [ -n "$SELECTED_SPECS" ]; then
+              echo "| Specs | \`${SELECTED_SPECS}\` |"
+            else
+              echo "| Specs | _(none — browser shards skipped)_ |"
+            fi
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify build and smoke shards
         run: |
           if [ "${{ needs.fast-checks.result }}" != "success" ]; then
@@ -472,19 +445,15 @@ jobs:
             echo "Draft PR — WebGL smoke shards skipped until ready for review."
             exit 0
           fi
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.content_only }}" = "true" ]; then
-            if [ "${{ needs.smoke-test-content.result }}" != "success" ]; then
-              echo "smoke-test-content=${{ needs.smoke-test-content.result }}"
-              exit 1
-            fi
-            echo "Production build and content-PR WebGL smoke subset passed."
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.skip_browser }}" = "true" ]; then
+            echo "Non-runtime PR — fast-checks and build passed; WebGL smoke shards skipped."
             exit 0
           fi
           if [ "${{ needs.smoke-test.result }}" != "success" ]; then
             echo "smoke-test=${{ needs.smoke-test.result }}"
             exit 1
           fi
-          echo "Production build and fast WebGL smoke gate passed."
+          echo "Production build and WebGL smoke gate passed."
 
       - name: Checkout summary script
         if: always()
@@ -509,9 +478,11 @@ jobs:
           EXPECTED=1
           if [ "${{ needs.build.result }}" != "success" ]; then
             EXPECTED=0
-          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.docs_only }}" = "true" ]; then
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.path-guardrail.result }}" = "success" ] && [ "${{ needs.path-guardrail.outputs.skip_browser }}" = "true" ]; then
             EXPECTED=0
           elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             EXPECTED=0
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ needs.path-guardrail.outputs.shard_count }}" ]; then
+            EXPECTED="${{ needs.path-guardrail.outputs.shard_count }}"
           fi
           node scripts/summarize-playwright-results.mjs --allow-empty --expected-reports="$EXPECTED" --title="CI Guardrails Playwright Summary" downloaded-playwright-results

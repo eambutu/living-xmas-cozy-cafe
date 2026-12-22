@@ -53,9 +53,10 @@ function reviewBlocker(statuses, runs, prUrl) {
 async function mergeBlocker(github, { owner, repo }, number, ref, contentOnly) {
   const params = { owner, repo, ref, per_page: 100 };
   const runs = await github.paginate(github.rest.checks.listForRef, { ...params, filter: "latest" });
-  const ci = runs.filter((run) =>
-    ["path-guardrail", "fast-checks", "build", "smoke-test", "smoke-test-content", "build-and-smoke"].includes(run.name),
-  );
+  const isCiJob = (name) =>
+    ["path-guardrail", "fast-checks", "build", "smoke-test", "smoke-test-content", "build-and-smoke"].includes(name) ||
+    /^smoke-test \(\d+\)$/.test(name || "");
+  const ci = runs.filter((run) => isCiJob(run.name));
   if (ci.some((run) => run.status !== "completed" || !["success", "skipped"].includes(run.conclusion)) ||
       !ci.some((run) => run.name === "build-and-smoke" && run.conclusion === "success")) {
     return "CI Guardrails has not cleanly completed";
