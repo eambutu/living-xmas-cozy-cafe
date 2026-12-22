@@ -119,6 +119,20 @@ function extractPlaywrightFailures(reportObjects, { maxFailures = 8 } = {}) {
 
   for (const report of reports) {
     if (!report || typeof report !== "object") continue;
+    for (const err of report.errors || []) {
+      const errFile = err?.location?.file || "playwright-collection";
+      const errMsg = cleanErrorLine(err?.message || err?.stack || "Test collection error");
+      const key = `error::${errFile}::${errMsg}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      failures.push({
+        file: errFile,
+        title: "Test collection / setup error",
+        error: errMsg,
+      });
+      if (failures.length >= maxFailures) break;
+    }
+    if (failures.length >= maxFailures) break;
     for (const suite of report.suites || []) {
       walkSuite(suite, [], suite.file || "");
       if (failures.length >= maxFailures) break;

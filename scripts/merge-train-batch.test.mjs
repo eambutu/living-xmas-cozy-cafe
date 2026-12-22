@@ -141,6 +141,23 @@ test("extractPlaywrightFailures extracts failed and timed-out tests with clean e
     title: "hibernation › restores presence after sleep",
     error: "Error: Timeout 5000ms exceeded",
   });
+
+  const collectionReport = {
+    errors: [
+      {
+        message: "SyntaxError: Unexpected token",
+        location: { file: "tests/broken.spec.ts" },
+      },
+    ],
+    suites: [],
+  };
+  assert.deepEqual(extractPlaywrightFailures([collectionReport]), [
+    {
+      file: "tests/broken.spec.ts",
+      title: "Test collection / setup error",
+      error: "SyntaxError: Unexpected token",
+    },
+  ]);
 });
 
 test("formatEjectionComment includes marker, failing tests, run link, and re-entry guidance", () => {
