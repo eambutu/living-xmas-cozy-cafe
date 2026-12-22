@@ -8,6 +8,11 @@ import { factory } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
 
+test("discussion text distinguishes literal comparisons from HTML tags", () => {
+  const row = { id: 11, user: { login: "Ash" }, body: "Try <b>this</b>: `x < 5 && y > 2`" };
+  expect(parseComment(row)).toEqual([{ id: 11, author: "Ash", body: "Try this : `x < 5 && y > 2`" }]);
+});
+
 test("discussion replies keep the explanation without rendering screenshot attachments", () => {
   const row = { id: 10, user: { login: "Ash" } };
   for (const image of ["![Screenshot](https://github.com/user-attachments/assets/example)", '<img src="https://example.org/photo.png">']) {

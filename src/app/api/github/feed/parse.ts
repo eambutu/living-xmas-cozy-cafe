@@ -82,13 +82,13 @@ function stripEmbeds(body: string): string {
 function stripCommentMarkdown(body: string): string {
   return body
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<\/?[a-z][a-z0-9:-]*(?:\s+[^<>]*)?\/?>/gi, " ")
     .replace(/^\s*>.*$/gm, " ")
     .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "");
 }
 
 function stripQuestionMarkdown(body: string): string {
-  return stripCommentMarkdown(stripEmbeds(body)).replace(/[*_`~]/g, "");
+  return stripCommentMarkdown(stripEmbeds(body)).replace(/<[^>]+>/g, " ").replace(/[*_`~]/g, "");
 }
 
 function unsafePublicText(text: string): boolean {
