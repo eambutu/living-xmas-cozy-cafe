@@ -108,7 +108,7 @@ function Screen({ pose, shadows = true }: { pose: ActivityPose; shadows?: boolea
         <planeGeometry args={phone ? [0.229, 0.416] : [0.757, 0.441]} />
         <meshBasicMaterial map={image} />
       </mesh>
-      <sprite position-z={-0.12} scale={phone ? [0.84, 0.94, 1] : [1.46, 1.14, 1]}>
+      <sprite position-z={-0.12} scale={phone ? [0.84, 0.94, 1] : [1.46, 1.14, 1]} raycast={() => null}>
         <spriteMaterial ref={light} map={halo} color="#a7e6ff" blending={THREE.AdditiveBlending} transparent depthWrite={false} />
       </sprite>
     </>
@@ -156,6 +156,10 @@ function frameLaptop(prop: THREE.Group, camera: THREE.Camera, open: number, widt
   prop.scale.setScalar(open * scale);
 }
 
+function stopAtLaptop(event: { stopPropagation(): void }) {
+  event.stopPropagation();
+}
+
 export function ActivityProps({ pose, firstPersonLaptop }: { pose: ActivityPose; firstPersonLaptop?: boolean }) {
   const scene = useThree((state) => state.scene);
   const prop = useRef<THREE.Group>(null);
@@ -184,7 +188,12 @@ export function ActivityProps({ pose, firstPersonLaptop }: { pose: ActivityPose;
     }
   });
   const model = (
-    <group ref={prop} name={"activity:" + activity} visible={false}>
+    <group
+      ref={prop} name={"activity:" + activity} visible={false}
+      onPointerDown={firstPersonLaptop ? stopAtLaptop : undefined}
+      onPointerOver={firstPersonLaptop ? stopAtLaptop : undefined}
+      onClick={firstPersonLaptop ? stopAtLaptop : undefined}
+    >
       {activity === "laptop" && (
         <group scale={pose.onLap && !firstPersonLaptop ? 0.8 : 1}>
           <Scenery build={keyboard} shadows={!firstPersonLaptop} />

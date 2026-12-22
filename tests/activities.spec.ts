@@ -528,6 +528,35 @@ for (const mobile of [false, true]) {
   });
 }
 
+test("clicks on the first-person laptop do not inspect the guest behind it", async ({ page }) => {
+  const seat = seats.find(s => s.id === "east-left")!;
+  const jun = {
+    id: "jun", name: "Jun", color: "#123456", hatColor: "#654321", role: null, heldItem: null, joinedAt: 1,
+    position: [seat.x + 2 * Math.sin(seat.rotationY), 0, seat.z + 2 * Math.cos(seat.rotationY)],
+    rotationY: seat.rotationY + Math.PI,
+  };
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} }));
+    socket.onMessage(raw => {
+      const { type, activity, seatId } = JSON.parse(String(raw));
+      if (type === "set_activity") socket.send(JSON.stringify({ type: "player_updated", player: { id: "me", activity, seatId } }));
+    });
+  });
+  await visit(page, true);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("jun"));
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Open Laptop" }).click();
+  await expectFirstPersonLaptop(page);
+  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const card = page.getByTestId("guest-card");
+  await canvas.click();
+  await expect(card).toBeHidden();
+  await page.getByRole("button", { name: "Put Away" }).click();
+  await page.waitForFunction(() => !window.cafeScene.getObjectByName("activity:laptop"));
+  await canvas.click();
+  await expect(card).toBeVisible();
+});
+
 test("a window guest scoots to the ledge, clears their drink and eases back on put-away", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/**", (socket) => socket.close());
