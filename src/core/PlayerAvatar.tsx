@@ -19,7 +19,8 @@ import { EmoteMotion } from "./avatars/emotes";
 import { GUEST_SOUND_RADIUS } from "./features/notifications/soundEffects";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
-import { ChatText } from "./features/chat/Mentions";
+import { ChatBubble } from "./features/chat/ChatReactions";
+import { useChat } from "./features/chat/ChatProvider";
 import { MicIcon } from "./features/voice/MicIcon";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
@@ -56,6 +57,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
   const { snowballs } = useActivities();
+  const { reactToChat } = useChat();
   const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
   const walkEpoch = useRef(player.walkEpoch);
@@ -67,7 +69,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     phase: 0, typing: 0, walk: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
-    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, roomSlug, floor,
+    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
@@ -153,7 +155,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }, [court, player.id, serverNow, subscribeNamespaceEvent, motion]);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
     // Local +Z follows the seat yaw without moving the network or walk target.
     motion.scootZ = THREE.MathUtils.damp(motion.scootZ, activityPose?.scootZ ?? 0, 11, Math.min(delta, 0.08));
@@ -206,8 +208,13 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     if (court) {
       const onCourt = onBeachCourt(poseSource);
       const time = serverNow();
-      if (onCourt) figure.current.position.y += beachHopHeight(time - jumpedAt.current);
-      const playing = onCourt && !transitioning && !prop && !poseSource.heldItem && lighterSpark === undefined;
+      if (onCourt) {
+        const hop = beachHopHeight(time - jumpedAt.current);
+        figure.current.position.y += hop;
+        // The controller sets the base eye position at priority -1 each frame.
+        if (hidden) camera.position.y += hop;
+      }
+      const playing = onCourt && !transitioning && !prop && (hidden || !poseSource.heldItem) && lighterSpark === undefined;
       court.update(time, playing);
       // Keep the same stride radius between hits without shortening unrelated emotes.
       motion.court = playing && (court.weight || !motion.emote.pose.weight) ? court : undefined;
@@ -303,6 +310,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {!hideWisps && player.wispsAt !== undefined && <StinkyWisps startAt={player.wispsAt} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
+            firstPersonCourt={hidden && !!court}
             motion={motion}
             gait={player.gait}
             activity={activityPose}
@@ -316,17 +324,11 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             portionsLeft={player.portionsLeft}
             item={item}
           />
-          {!hidden && <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
+          {!hidden && <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]}
+            wrapperClass="has-[[aria-expanded=true]]:z-[9]!" style={{ pointerEvents: "none" }}>
             {isSelf ? (
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
-                {bubble && (
-                  <div
-                    className="absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
-                    style={{ opacity: Math.max(0.25, bubble.clarity) }}
-                  >
-                    <ChatText message={bubble} stickerSize={64} />
-                  </div>
-                )}
+                {bubble && <ChatBubble key={bubble.id} message={bubble} selfId={selfId} reactToChat={reactToChat} />}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
                 {mic}
                 {statusBadge}
@@ -335,14 +337,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
               </div>
             ) : (
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center">
-                {bubble && (
-                  <div
-                    className="pointer-events-none absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded-2xl bg-[#fff7df] px-3 py-2 text-center text-sm whitespace-normal text-[#472b22] shadow-lg wrap-anywhere"
-                    style={{ opacity: Math.max(0.25, bubble.clarity) }}
-                  >
-                    <ChatText message={bubble} stickerSize={64} />
-                  </div>
-                )}
+                {bubble && <ChatBubble key={bubble.id} message={bubble} selfId={selfId} reactToChat={reactToChat} />}
                 <button
                   type="button"
                   data-guest-nametag={guestId}

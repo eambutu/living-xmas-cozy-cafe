@@ -16,6 +16,7 @@ export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BOARDWALK_STEP, beachMoveStart } fr
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
+export { Precipitation, useRoomWeather } from "./RoomWeather";
 export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
 export { paint, usePainting } from "./painting";
 export { Scenery, Model, falloff } from "./model";

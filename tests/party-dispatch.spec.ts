@@ -228,6 +228,19 @@ test("storage persistence helpers hydrate valid data and garbage-collect stale r
   expect(storage.data.has(`${STORAGE_STATE_PREFIX}tavern:note`)).toBe(false);
 });
 
+test("weather hydration keeps cooldowns but discards old values with location fields", async () => {
+  const storage = createMemoryStorage();
+  const weather = { condition: "rain", changedAt: Date.now() };
+  await persistRoomStateKey(storage, "tavern", "roomWeather", weather);
+  await persistRoomStateKey(storage, "guestbook", "roomWeather", "custom");
+  const restored = await loadRoomState(storage, "tavern");
+  expect(restored.get("tavern")?.roomWeather).toEqual(weather);
+  expect(restored.get("guestbook")?.roomWeather).toBe("custom");
+  await persistRoomStateKey(storage, "tavern", "roomWeather", { ...weather, latitude: 42 });
+  expect((await loadRoomState(storage, "tavern")).get("tavern")).toBeUndefined();
+  expect(storage.data.has(`${STORAGE_STATE_PREFIX}tavern:roomWeather`)).toBe(false);
+});
+
 test("world handlers manage follow, shoulder-tap, and dm state and cleanup", () => {
   const ctx = createFakeWorldContext();
   const aliceGuest: WorldGuest = {

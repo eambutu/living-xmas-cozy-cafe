@@ -2,7 +2,7 @@ import { useContext, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Color, type MeshBasicMaterial } from "three";
 import { paint, usePainting } from "./model";
-import { OverheadPower, useCafeStyle, useWorldClock } from "@sdk";
+import { OverheadPower, useCafeStyle, useRoomWeather, useWorldClock } from "@sdk";
 
 import { bay } from "./layout";
 
@@ -52,6 +52,8 @@ const sunlight = new Color("#ffffff");
 const apricot = new Color("#ff9c50");
 
 export function Sunlight() {
+  const weather = useRoomWeather();
+  const direct = weather !== "cloudy" && weather !== "rain";
   const morning = useCafeStyle() === "morning";
   const world = useWorldClock();
   const power = useContext(OverheadPower);
@@ -76,12 +78,12 @@ export function Sunlight() {
           <meshBasicMaterial map={voile} opacity={0.38} transparent depthWrite={false} />
         </mesh>
       )}
-      <mesh name="window-rays" position={[bay.x + 4.8, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
+      <mesh visible={direct} name="window-rays" position={[bay.x + 4.8, 2.61, -1.93]} rotation={[-1.08, 0, 0]}>
         <planeGeometry args={[20, 10.34]} />
         <meshBasicMaterial ref={raysMaterial} map={shafts}
           transparent depthWrite={false} blending={AdditiveBlending} />
       </mesh>
-      <mesh position={[bay.x + 4.8, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh visible={direct} position={[bay.x + 4.8, 0.03, -0.82]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[20, 10]} />
         <meshBasicMaterial ref={panesMaterial} map={panes}
           transparent depthWrite={false} blending={AdditiveBlending} />

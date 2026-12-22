@@ -50,7 +50,8 @@
         "intake.spec.ts",
         "stickers.spec.ts",
         "hud.spec.ts",
-        "notifications.spec.ts"
+        "notifications.spec.ts",
+        "weather.spec.ts"
       ]
     },
     "stickers": {
@@ -282,6 +283,15 @@
       ],
       "specs": [
         "snowman.spec.ts"
+      ]
+    },
+    "weather": {
+      "paths": [
+        "party/weather.ts",
+        "src/sdk/RoomWeather.tsx"
+      ],
+      "specs": [
+        "weather.spec.ts"
       ]
     }
   }
