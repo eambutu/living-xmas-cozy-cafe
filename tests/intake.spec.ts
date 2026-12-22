@@ -1016,6 +1016,14 @@ test("declines show the latest safe trusted reply, not an earlier question or vi
     { ...closingReply, created_at: closingReply.updated_at },
   ], url)).toEqual(parseTriageNote([closingReply], url));
   expect(parseTriageNote([comments[0]], url)).toBeUndefined();
+  const courtesy = {
+    ...closingReply, user: { login: "maintainer" }, author_association: "OWNER",
+    body: "Thanks for the suggestion!", updated_at: "2026-12-21T16:00:00Z",
+  };
+  expect(parseTriageNote([courtesy], url)).toBeUndefined();
+  expect(parseTriageNote([closingReply, courtesy], url)).toEqual(parseTriageNote([closingReply], url));
+  const explanation = "Thanks for the suggestion, but this is a duplicate of #288.";
+  expect(parseTriageNote([{ ...courtesy, body: explanation }], url)?.snippet).toBe(explanation);
   for (const body of ["Is this a duplicate of #288?", "Thanks! Which room?"]) {
     expect(parseTriageNote([{ ...closingReply, body }], url)).toBeUndefined();
   }
