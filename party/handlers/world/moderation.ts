@@ -668,23 +668,11 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
             kickedIps.set(targetIpHash, expiresAt);
           }
           const roomTargets: Array<{ roomSlug: string; playerId: string; token?: string }> = [];
-          if (state.guest.roomSlug && state.guest.playerId) {
+          if (state.guest.roomSlug && state.guest.playerId && state.token) {
             roomTargets.push({
               roomSlug: state.guest.roomSlug,
               playerId: state.guest.playerId,
               token: state.token,
-            });
-          }
-          if (
-            state.pending?.roomSlug &&
-            state.pending.playerId &&
-            (state.pending.roomSlug !== state.guest.roomSlug ||
-              state.pending.playerId !== state.guest.playerId)
-          ) {
-            roomTargets.push({
-              roomSlug: state.pending.roomSlug,
-              playerId: state.pending.playerId,
-              token: state.pending.token,
             });
           }
           targets.push({ socket: candidate, roomTargets });

@@ -223,7 +223,7 @@ export class CozyRoomServer extends Server<Env> {
   kickPlayer(playerId: string, token?: string) {
     const conn = this.getConnection<RoomState>(playerId);
     if (!conn) return;
-    if (token && conn.state?.token && conn.state.token !== token) return;
+    if (token !== undefined && conn.state?.token !== token) return;
     const pending = this.cleanupConnection(playerId, KICKED_CLOSE_CODE);
     if (pending) this.ctx.waitUntil(pending);
     conn.setState(null);
