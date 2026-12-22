@@ -833,23 +833,20 @@ export function useProximityVoice({
       const Ctx = typeof window !== "undefined"
         ? (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
         : undefined;
-      if (Ctx) {
-        const ctx = new Ctx();
-        micTestCtxRef.current = ctx;
-        if (ctx.state === "suspended") {
-          void ctx.resume().catch(() => {});
-        }
-        try {
-          const source = ctx.createMediaStreamSource(testStream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 256;
-          source.connect(analyser);
-          micTestSourceRef.current = source;
-          micTestAnalyserRef.current = analyser;
-        } catch {
-          micTestAnalyserRef.current = null;
-        }
+      if (!Ctx) {
+        throw new Error("Microphone level meter is unavailable in this browser.");
       }
+      const ctx = new Ctx();
+      micTestCtxRef.current = ctx;
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
+      const source = ctx.createMediaStreamSource(testStream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      micTestSourceRef.current = source;
+      micTestAnalyserRef.current = analyser;
 
       const samples = new Uint8Array(128);
       micTestTimerRef.current = window.setInterval(() => {
