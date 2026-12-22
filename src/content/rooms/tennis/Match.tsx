@@ -21,7 +21,7 @@ function PlayerRacket({ side, lastSwing }: { side: CourtSide; lastSwing: number 
   const sign = side === "west" ? 1 : -1;
   useFrame(() => {
     const t = Math.max(0, Math.min(1, (serverNow() - lastSwing) / TENNIS.swingMs));
-    if (pivot.current) pivot.current.rotation.y = sign * (-0.6 + Math.sin(t * Math.PI) * 2);
+    if (pivot.current) pivot.current.rotation.y = sign * (-0.6 + Math.sin(t * Math.PI) * TENNIS.swingArc);
   });
   return <>
     <mesh rotation-x={-Math.PI / 2} position-y={0.02}>
@@ -29,7 +29,7 @@ function PlayerRacket({ side, lastSwing }: { side: CourtSide; lastSwing: number 
       <meshBasicMaterial color={color[side]} />
     </mesh>
     <group ref={pivot} position={[sign * 0.34, 0.89, 0.29]}>
-      <group rotation-z={-sign * 0.9}>
+      <group rotation-z={-sign * TENNIS.racketTilt}>
         <Racket side={side} />
       </group>
     </group>
@@ -44,6 +44,9 @@ export function Match() {
   const ball = useRef<Group>(null);
   const shadow = useRef<Mesh>(null);
   const marker = useRef<SVGCircleElement>(null);
+  const maple = useRef<Group>(null);
+  const mapleMarker = useRef<SVGCircleElement>(null);
+  const maplePos = useRef<Vec3>([0, 0, 0]);
   const pos = useRef<Vec3>([0, 0, 0]);
   const [cue, setCue] = useState("");
   const [tips, setTips] = useState(false);
@@ -81,6 +84,15 @@ export function Match() {
   useFrame(() => {
     if (!game || waiting || !ball.current || !shadow.current) return;
     const now = serverNow();
+    if (maple.current) {
+      const side = tennisTeam(game, TENNIS.bot)!;
+      const m = maplePosition(side, game, now, maplePos.current);
+      maple.current.position.set(m[0], 0, m[2]);
+      if (mapleMarker.current) {
+        mapleMarker.current.cx.baseVal.value = m[0] * 10;
+        mapleMarker.current.cy.baseVal.value = m[2] * 10;
+      }
+    }
     const p = pos.current;
     const contact = tennisContact(game, selfPlayer, p, now);
     ball.current.position.set(p[0], p[1], p[2]);
@@ -126,7 +138,8 @@ export function Match() {
       {game && sides.map(side => game.teams[side].map(id => {
         const p = position(id, side);
         if (!p) return null;
-        return <group key={id} position={p}>
+        return <group key={id} position={p} ref={id === TENNIS.bot ? maple : undefined}
+          name={id === TENNIS.bot ? "tennis-maple" : undefined}>
           {id === TENNIS.bot && <group rotation-y={side === "west" ? 1.3 : -1.3}>
             <DancingPlush avatarId="honey-bear" color="#cc8547" hatColor="#b13d35" />
           </group>}
@@ -167,7 +180,9 @@ export function Match() {
             <path d="M-50 -34H50V34H-50ZM0 -36V36" stroke="#f3d7a9" strokeWidth="2" fill="none" />
             {sides.map(side => game.teams[side].map(id => {
               const p = position(id, side);
-              return p && <circle key={id} cx={p[0] * 10} cy={p[2] * 10} r="6" fill={color[side]}
+              return p && <circle key={id} ref={id === TENNIS.bot ? mapleMarker : undefined}
+                aria-label={id === TENNIS.bot ? "Maple" : undefined}
+                cx={p[0] * 10} cy={p[2] * 10} r="6" fill={color[side]}
                 strokeWidth="3" stroke={id === selfId ? "white" : "none"} />;
             }))}
             <circle ref={marker} r="5" fill="#f4ff4e" />
