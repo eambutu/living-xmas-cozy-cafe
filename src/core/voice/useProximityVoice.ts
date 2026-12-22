@@ -922,8 +922,7 @@ export function useProximityVoice({
   // Push-to-Talk hotkey: hold V when not typing in an input.
   useEffect(() => {
     if (!enabled || mode !== "ptt") return;
-    const isPttKey = (event: KeyboardEvent) =>
-      event.code === "KeyV" || event.key.toLowerCase() === "v";
+    const isPttKey = (event: KeyboardEvent) => event.key.toLowerCase() === "v";
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
