@@ -13,21 +13,27 @@ const SDK_EXPORTS_OUT = path.join(ROOT, "src", "sdk", "generated-exports.ts");
 const PARTY_NS_DIR = path.join(ROOT, "party", "handlers", "namespaces");
 const PARTY_NS_OUT = path.join(ROOT, "party", "handlers", "generated-namespaces.ts");
 const SLUG_RE = /^[a-z0-9-]{2,48}$/;
-const MODULE_FILE_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]*\.(?:ts|tsx)$/;
-const TEST_FILE_RE = /\.(?:test|spec)\.(?:ts|tsx)$/;
+const MODULE_FILE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:ts|tsx)$/;
+const IGNORED_MODULE_RE = /(?:\.(?:test|spec)\.(?:ts|tsx)|\.d\.ts)$/;
 
 function discoverModuleFiles(dir, { allowTsx = true } = {}) {
   if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => {
-      if (!entry.isFile()) return false;
-      if (!MODULE_FILE_RE.test(entry.name) || TEST_FILE_RE.test(entry.name)) return false;
-      if (!allowTsx && entry.name.endsWith(".tsx")) return false;
-      return true;
-    })
-    .map((entry) => entry.name.replace(/\.(?:ts|tsx)$/, ""))
-    .sort();
+  const stems = new Map();
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    if (!MODULE_FILE_RE.test(entry.name) || entry.name.includes("..") || IGNORED_MODULE_RE.test(entry.name)) {
+      continue;
+    }
+    if (!allowTsx && entry.name.endsWith(".tsx")) continue;
+    const stem = entry.name.replace(/\.(?:ts|tsx)$/, "");
+    if (stems.has(stem)) {
+      throw new Error(
+        `Duplicate module stem "${stem}" in ${path.relative(ROOT, dir)} (${stems.get(stem)} and ${entry.name}).`,
+      );
+    }
+    stems.set(stem, entry.name);
+  }
+  return [...stems.keys()].sort();
 }
 
 function discover(kind) {
