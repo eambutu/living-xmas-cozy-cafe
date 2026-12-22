@@ -140,7 +140,7 @@ function Basement() {
 export default defineRoom({
   slug: "basement",
   title: "Devin Cloud Basement",
-  hint: "Follow the brass arrows to the factory on the right.",
+  hint: "Visit the factory on the right to see what’s being built.",
   description: "Share a suggestion at the Idea Drop, inspect the tavern hologram and follow work from the World Feed through the factory.",
   customLighting: true,
   skyColor: "#10182f",

@@ -1,5 +1,5 @@
 import type { Model } from "@sdk";
-import { origin, spacing, span, stationX, stops, type Stop } from "./mail";
+import { spacing, span, stationX, stops, type Stop } from "./mail";
 
 const brass = "#e9ab52";
 const oak = "#b76c39";
@@ -33,10 +33,6 @@ export function workshop(m: Model) {
   for (const side of [-1, 1]) {
     for (const edge of [1.26, 1.4]) {
       m.add("box", brass, [0, 0.028, 3.4 + edge * side], [span, 0.01, 0.044]);
-    }
-    for (let i = 0; i < 5; i++) {
-      const x = 3.55 + i * 0.85 - origin[0];
-      m.add("glow", brass, [x, 0.025, 3.4 + side * 0.2], [0.13, 0.012, 0.58], [0, -side * 0.78, 0]);
     }
   }
   for (let i = 0; i < 14; i++) {
