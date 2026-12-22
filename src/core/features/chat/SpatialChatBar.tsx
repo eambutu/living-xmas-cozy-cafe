@@ -39,30 +39,38 @@ export function SpatialChatBar() {
   const expanded = view === "expanded";
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
-  const reading = useRef<{ row: Element; offset: number } | null>(null);
-  const firstMessage = spatialChat[0]?.id;
-  const lastMessage = spatialChat.at(-1)?.id;
+  const reading = useRef<{ row: Element; offset: number }[]>([]);
+  const messageIds = messages.map(message => message.id).join(",");
+
+  function rememberPosition(log: HTMLDivElement) {
+    reading.current = [];
+    if (log.scrollHeight - log.clientHeight - log.scrollTop < 2) return;
+    const { top, bottom } = log.getBoundingClientRect();
+    for (const row of log.children) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.top >= bottom) break;
+      if (bounds.bottom > top) reading.current.push({ row, offset: bounds.top - top });
+    }
+  }
+
   function showLatest() {
     const log = chatLog.current;
     if (log) log.scrollTop = log.scrollHeight;
   }
   useLayoutEffect(() => {
-    reading.current = null;
+    reading.current = [];
     showLatest();
   }, [view]);
   useLayoutEffect(() => {
     const log = chatLog.current;
-    const anchor = reading.current;
-    if (!anchor) showLatest();
-    else if (log) {
-      // The oldest row may have been evicted. Account for native scroll anchoring too.
-      if (log.contains(anchor.row)) {
-        log.scrollTop += anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
-      } else {
-        log.scrollTop = 0;
-      }
+    if (!log || !reading.current.length) return showLatest();
+    // A guest walking out of earshot can remove several rows, including the first visible one.
+    const anchor = reading.current.find(({ row }) => log.contains(row));
+    if (anchor) {
+      log.scrollTop += anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
     }
-  }, [firstMessage, lastMessage]);
+    rememberPosition(log);
+  }, [messageIds]);
 
   const idleTimer = useRef<number | undefined>(undefined);
   const stopTyping = useCallback(() => {
@@ -113,7 +121,7 @@ export function SpatialChatBar() {
       if (text.trim() !== "/") {
         sendChat(text);
         if (expanded) {
-          reading.current = null;
+          reading.current = [];
           chatFieldRef.current?.focus();
           stopTyping();
           return;
@@ -220,12 +228,7 @@ export function SpatialChatBar() {
             ref={chatLog}
             role="log"
             onScroll={(event) => {
-              const log = event.currentTarget;
-              reading.current = null;
-              if (!expanded || log.scrollHeight - log.clientHeight - log.scrollTop < 2) return;
-              const top = log.getBoundingClientRect().top;
-              const row = Array.from(log.children).find(child => child.getBoundingClientRect().bottom > top);
-              if (row) reading.current = { row, offset: row.getBoundingClientRect().top - top };
+              if (expanded) rememberPosition(event.currentTarget);
             }}
             tabIndex={0}
             onKeyDown={(event) => {

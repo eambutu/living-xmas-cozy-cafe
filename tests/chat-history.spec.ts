@@ -64,12 +64,17 @@ for (const touch of [false, true]) {
       test.setTimeout(90_000);
       await observeWorld(page);
       let sendMessage!: (text: string, distance?: number) => void;
+      let walkAway!: () => void;
       await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
         const message = (text: string, i: number) => ({
-          id: String(i), senderId: i % 2 ? "jun" : "maple", senderName: i % 2 ? "Jun" : "Maple",
+          id: String(i), senderId: i === 2 || i === 4 ? "jun" : "maple", senderName: i === 2 || i === 4 ? "Jun" : "Maple",
           text, position: [0, 0, 0], timestamp: Date.now() - 60_000,
         });
         let nextId = 30;
+        walkAway = () => socket.send(JSON.stringify({
+          type: "player_updated",
+          player: { id: "jun", name: "Jun", position: [50, 0, 0], rotationY: 0, color: "#123456", hatColor: "#654321", heldItem: null },
+        }));
         sendMessage = (text, distance = 0) => socket.send(JSON.stringify({
           type: "chat", message: { ...message(text, nextId++), position: [distance, 0, 0] },
         }));
@@ -149,6 +154,11 @@ for (const touch of [false, true]) {
       await expect(rows).toHaveCount(29);
       await expect(rows.nth(2)).toContainText(conversation[4]);
       expect(Math.abs((await rows.nth(2).boundingBox())!.y - top)).toBeLessThan(1);
+      const nextTop = (await rows.nth(3).boundingBox())!.y;
+      walkAway();
+      await expect(rows).toHaveCount(27);
+      await expect(rows.nth(1)).toContainText(conversation[5]);
+      expect(Math.abs((await rows.nth(1).boundingBox())!.y - nextTop)).toBeLessThan(1);
       if (touch) await collapse.tap();
       else await collapse.press("Space");
       await expect(rows).toHaveCount(12);
