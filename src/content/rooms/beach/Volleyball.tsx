@@ -92,6 +92,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     high: boolean;
     jumped: boolean;
     strikeAt: number;
+    struckAt?: number;
     deadline: number;
   } | null>(null);
   const remoteServeToss = useRef<{
@@ -294,7 +295,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   function handleAction(action: string) {
     if (action === "jump") {
       const toss = serveToss.current;
-      if (toss && !toss.jumped && match?.ball && !match.ball.rally && canBlock && court.jump()) {
+      if (toss && !toss.jumped && !toss.struckAt && match?.ball && !match.ball.rally && canBlock && court.jump()) {
         const now = serverNow();
         toss.jumped = true;
         toss.high = true;
@@ -335,9 +336,10 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     }
     const toss = serveToss.current;
     if (toss !== null) {
-      if (!match?.ball || match.winner || match.ball.rally || match.deadline !== toss.deadline || !canHit || selfPlayer.seatId) {
+      if (!match?.ball || match.winner || match.ball.rally || match.deadline !== toss.deadline || !canHit || selfPlayer.seatId ||
+          (toss.struckAt !== undefined && now - toss.struckAt > 300)) {
         serveToss.current = null;
-      } else {
+      } else if (toss.struckAt === undefined) {
         if (!toss.jumped && !toss.high && serveHeld.current && now - toss.startedAt >= SERVE_TOSS_HOLD_MS) {
           toss.high = true;
           toss.strikeAt = toss.startedAt + JUMP_SERVE_TOSS_MAX_MS;
@@ -347,10 +349,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
           toss.strikeAt = now;
         }
         if (now >= toss.strikeAt) {
-          const jumped = toss.jumped;
-          const target = toss.target;
-          serveToss.current = null;
-          finishServe(jumped, target);
+          toss.struckAt = now;
+          finishServe(toss.jumped, toss.target);
         }
       }
     }
@@ -363,13 +363,13 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     }
     const elapsed = ball.launchedAt ? Math.max(0, (now - ball.launchedAt) / 1000) : 0;
     sampleBallPosition(ball, elapsed, livePos.current, !!match?.ball);
-    const activeToss = match?.ball && !match.ball.rally ? (serveToss.current ?? remoteServeToss.current) : null;
+    const localToss = match?.ball && !match.ball.rally ? serveToss.current : null;
+    const activeToss = localToss ?? (match?.ball && !match.ball.rally ? remoteServeToss.current : null);
     if (activeToss) {
-      livePos.current.set(
-        activeToss.origin[0],
-        serveTossHeight((now - activeToss.startedAt) / 1000, activeToss.high),
-        activeToss.origin[2],
-      );
+      const tossY = localToss?.struckAt !== undefined
+        ? (localToss.jumped ? 2.75 : 1.95)
+        : serveTossHeight((now - activeToss.startedAt) / 1000, activeToss.high);
+      livePos.current.set(activeToss.origin[0], tossY, activeToss.origin[2]);
     }
     const liveWest = livePos.current.x < NET_X;
     if (liveWest !== ballOnWestRef.current) {
