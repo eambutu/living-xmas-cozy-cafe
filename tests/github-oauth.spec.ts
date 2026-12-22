@@ -803,6 +803,28 @@ test("intake honors anonymous submissions and signals cleared expired sessions",
   }
 });
 
+test("signed-in contributors see regression alerts without a typed handle or bookmarked issue", async ({ page }) => {
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn: true, user: { login: "maple-dev" } },
+  }));
+  const updatedAt = "2026-12-21T11:00:00.000Z";
+  await page.route("**/api/github/feed", route => route.fulfill({
+    json: {
+      ...sampleFeed, samplePulls: false, sampleIssues: false, issues: [],
+      pulls: [{
+        number: 610, title: "Cozy lanterns", state: "open", merged: false,
+        author: "guest", updatedAt, url: repoUrl + "/pull/610", labels: ["needs-regression-check"],
+        regressionAlert: {
+          headSha: "abcdef1234567890", affectedPrs: [365], affectedIssues: [],
+          affectedContributors: ["maple-dev"], files: [], summary: "Check the lanterns.", updatedAt,
+        },
+      }],
+    },
+  }));
+  await page.goto("/");
+  await expect(page.getByTestId("factory-toast")).toHaveAttribute("data-notification-kind", "pr_regression", { timeout: 20_000 });
+});
+
 test("Idea Drop preserves the prompt through GitHub sign-in and returns to anonymous posting on sign-out", async ({ page }) => {
   let signedIn = false;
   await page.route("**/api/auth/github/session", route => route.fulfill({
