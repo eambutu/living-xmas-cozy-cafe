@@ -285,7 +285,7 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  test("two canvas touches zoom seated or standing without involving the walk stick", async ({ page, context }) => {
+  test("two canvas touches zoom at the table without turning or using the walk stick", async ({ page, context }) => {
     test.setTimeout(90_000);
     await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
     await visit(page, "east-right");
