@@ -61,11 +61,13 @@ export function EmoteBar() {
     document.addEventListener("keydown", keydown);
     if (open) {
       document.addEventListener("pointerdown", dismiss);
+      document.addEventListener("click", dismiss);
       document.addEventListener("focusin", dismiss);
     }
     return () => {
       document.removeEventListener("keydown", keydown);
       document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("click", dismiss);
       document.removeEventListener("focusin", dismiss);
     };
   }, [open, play, activeInteractableSlug, activePortalPrompt]);
