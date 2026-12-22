@@ -61,6 +61,13 @@ test("selectSmokeSpecs maps party-only edits without requiring WebGL smoke.spec.
   });
   assert.equal(weather.reason, "selective");
   assert.deepEqual(weather.specs, ["room-state.spec.ts", "weather.spec.ts"]);
+
+  const dispatch = selectSmokeSpecs({
+    changedFiles: ["party/dispatch.ts"],
+    availableSpecs: AVAILABLE,
+  });
+  assert.equal(dispatch.reason, "selective");
+  assert.deepEqual(dispatch.specs, ["party-dispatch.spec.ts", "rate-limits.spec.ts", "room-state.spec.ts"]);
 });
 
 test("selectSmokeSpecs includes smoke.spec.ts for focused client edits", () => {
