@@ -7,19 +7,21 @@ import * as THREE from "three";
 import {
   defineRoom,
   FirstPersonOnly,
+  paint,
   Precipitation,
   RoomPropTarget,
   Scenery,
   snowman,
   useCozySfx,
   useEmitRoomEvent,
+  usePainting,
   WallLightSwitch,
   WinterSky,
 } from "@sdk";
 import { TavernGate } from "./Gate";
 import { TownSquareLighting } from "./Lighting";
 import { Smooch } from "./Smooch";
-import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SWITCH } from "./layout";
+import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SWITCH, TENNIS_DOOR } from "./layout";
 import { tavernLane, townSquare, townSquareAccents, townSquareLights } from "./scenery";
 
 const SNOW = "#eef7ff";
@@ -129,7 +131,22 @@ function Snowman() {
   );
 }
 
+function tennisSign() {
+  return paint(640, 160, c => {
+    c.fillStyle = "#193d39";
+    c.fillRect(0, 0, 640, 160);
+    c.strokeStyle = "#e4ad58";
+    c.lineWidth = 6;
+    c.strokeRect(10, 10, 620, 140);
+    c.fillStyle = "#ffefcf";
+    c.font = "bold 92px serif";
+    c.textAlign = "center";
+    c.fillText("TENNIS", 320, 112);
+  });
+}
+
 function TownSquareRoom() {
+  const sign = usePainting(tennisSign);
   return (
     <>
       <FirstPersonOnly fallback={<group position={[0, -6, -30]}><WinterSky width={140} height={40} /></group>}>
@@ -139,6 +156,10 @@ function TownSquareRoom() {
       <Scenery build={townSquare} outdoor />
       <Scenery build={townSquareLights} overhead shadows={false} />
       <Scenery build={townSquareAccents} shadows={false} />
+      <mesh position={[TENNIS_DOOR[0], 3.75, TENNIS_DOOR[2]]}>
+        <boxGeometry args={[2.56, 0.64, 0.12]} />
+        <meshBasicMaterial map={sign} />
+      </mesh>
       <WallLightSwitch position={SWITCH} />
       <Snowman />
       <Precipitation snowy position={[0, 3.75, 0]} size={[22, 7.5, 18]} count={900} />
@@ -168,7 +189,7 @@ export default defineRoom({
   map: { Preview: SnowmanEmblem },
   title: "Snowy Town Square",
   description:
-    "A hushed square behind the Tavern: stroll around the frozen pond, warm up on a bench under the streetlamps, boop or smooch the snowman, or head through the east gate to the skating rink.",
+    "Stroll around the frozen pond, boop or smooch the snowman, visit the tennis court beside the bakery, or take the east gate to the skating rink.",
   spawnPosition: [-0.9, 0, 1.6],
   bounds: { minX: -8.6, maxX: 8.6, minZ: -6.6, maxZ: 6.8 },
   Lighting: TownSquareLighting,
@@ -192,6 +213,12 @@ export default defineRoom({
       rotationY: RINK_DOOR_YAW,
       targetRoomSlug: "skating-rink",
       Component: TavernGate,
+    },
+    {
+      id: "to-tennis",
+      label: "Indoor Tennis Court",
+      position: TENNIS_DOOR,
+      targetRoomSlug: "tennis",
     },
   ],
   Component: TownSquareRoom,

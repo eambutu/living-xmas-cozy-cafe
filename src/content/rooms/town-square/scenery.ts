@@ -193,7 +193,7 @@ function shopfronts(m: Model) {
   m.add("drum", BRASS, [-1.45, 2.64, SHOPS_Z + 0.72], [0.17, 0.06, 0.17], [0, 0, Math.PI / 2]);
 
   // Mullioned windows and snowy flower boxes.
-  for (const x of [-8.1, -4.4, 4.4, 8.1]) {
+  for (const x of [-8.1, -4.4, 8.1]) {
     m.add("box", WALNUT, [x, 1.75, SHOPS_Z + 0.02], [1.6, 1.5, 0.1]);
     m.add("glow", LANTERN, [x, 1.75, SHOPS_Z + 0.06], [1.4, 1.3, 0.04]);
     m.add("box", WALNUT, [x, 1.75, SHOPS_Z + 0.09], [0.05, 1.3, 0.04]);

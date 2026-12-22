@@ -312,6 +312,7 @@ function CourtArms({ motion, children }: { motion: Motion; children: ReactNode }
 
 type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait" | "snowball" | "snowballMeltsAt"> & {
   firstPersonCourt?: boolean;
+  firstPersonLaptop?: boolean;
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
@@ -322,7 +323,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, snowballMeltsAt, portionsLeft, item, preview, lighter, firstPersonCourt,
+  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, snowballMeltsAt, portionsLeft, item, preview, lighter, firstPersonCourt, firstPersonLaptop,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -461,7 +462,7 @@ export const CharacterModel = memo(function CharacterModel({
       <Boot side={1} geometry={model.feet} motion={motion} skates={gait === "skate"} />
       {activity && (
         <group key={activity.activity} ref={activity.activity === "book" || activity.activity === "phone" ? handheld : undefined}>
-          <ActivityProps pose={activity} />
+          <ActivityProps pose={activity} firstPersonLaptop={firstPersonLaptop} />
         </group>
       )}
       {!activity && (studying || kitVisible) && <Laptop motion={motion} />}
