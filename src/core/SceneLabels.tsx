@@ -93,22 +93,34 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
       }
     };
 
+    // Coalesce rapid DOM/style mutations from Drei Html projections into one
+    // layout pass per animation frame to avoid synchronous reflow thrashing.
+    let frame = 0;
+    const scheduleUpdate = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+
     // Recheck after Drei moves or mounts a label, and when the chat expands.
-    const labels = new MutationObserver(update);
+    const labels = new MutationObserver(scheduleUpdate);
     labels.observe(container, {
       childList: true, subtree: true, attributes: true,
       attributeFilter: ["style", "hidden", "aria-hidden", "aria-keyshortcuts", "data-idle"],
     });
     // Keyboard focus reveals an idle prompt without changing its attributes.
-    container.addEventListener("focusin", update);
-    container.addEventListener("focusout", update);
-    const layout = new ResizeObserver(update);
+    container.addEventListener("focusin", scheduleUpdate);
+    container.addEventListener("focusout", scheduleUpdate);
+    const layout = new ResizeObserver(scheduleUpdate);
     layout.observe(container);
     controls.forEach((bar) => layout.observe(bar));
     update();
     return () => {
-      container.removeEventListener("focusin", update);
-      container.removeEventListener("focusout", update);
+      if (frame) window.cancelAnimationFrame(frame);
+      container.removeEventListener("focusin", scheduleUpdate);
+      container.removeEventListener("focusout", scheduleUpdate);
       labels.disconnect();
       layout.disconnect();
     };
