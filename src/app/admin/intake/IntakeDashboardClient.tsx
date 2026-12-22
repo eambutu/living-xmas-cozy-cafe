@@ -5,6 +5,7 @@ import Link from "next/link";
 import { repoUrl } from "@/sdk/worldFeed";
 import {
   formatEvalFixtureCase,
+  isPromptPolicyEvalEligible,
   type IntakeAuditCounts,
   type IntakeAuditEvent,
   type IntakeAuditWindow,
@@ -15,6 +16,8 @@ import type { IntakeVerdict } from "@/app/api/github/intake/guard";
 interface AdminIntakeResponse {
   events: IntakeAuditEvent[];
   counts: IntakeAuditCounts;
+  countsTruncated?: boolean;
+  hasMore?: boolean;
   reasonCodes: string[];
   window: IntakeAuditWindow;
   storage: "supabase" | "memory";
@@ -125,20 +128,25 @@ export function IntakeDashboardClient() {
   const [reasonFilter, setReasonFilter] = useState<string>("all");
   const [state, setState] = useState<AuthGateState>({ kind: "loading" });
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [pendingOverrideId, setPendingOverrideId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lastCopiedJson, setLastCopiedJson] = useState<string | null>(null);
+  const [lastCopiedTruncated, setLastCopiedTruncated] = useState(false);
 
   const loadData = useCallback(
-    async (opts?: { silent?: boolean }) => {
-      if (opts?.silent) setRefreshing(true);
+    async (opts?: { silent?: boolean; appendOffset?: number }) => {
+      const appendOffset = opts?.appendOffset ?? 0;
+      if (appendOffset > 0) setLoadingMore(true);
+      else if (opts?.silent) setRefreshing(true);
       else setState({ kind: "loading" });
       setActionError(null);
 
       const params = new URLSearchParams({ window: windowFilter });
       if (verdictFilter !== "all") params.set("verdict", verdictFilter);
       if (reasonFilter !== "all") params.set("reason_code", reasonFilter);
+      if (appendOffset > 0) params.set("offset", String(appendOffset));
 
       try {
         const res = await fetch(`/api/admin/intake?${params.toString()}`, {
@@ -166,23 +174,64 @@ export function IntakeDashboardClient() {
           return;
         }
         if (!res.ok) {
-          setState({
-            kind: "error",
-            message:
+          if (appendOffset > 0) {
+            setActionError(
               typeof payload?.error === "string"
                 ? payload.error
-                : "Could not load intake audit telemetry.",
-          });
+                : "Could not load older submissions.",
+            );
+          } else {
+            setState({
+              kind: "error",
+              message:
+                typeof payload?.error === "string"
+                  ? payload.error
+                  : "Could not load intake audit telemetry.",
+            });
+          }
           return;
         }
-        setState({ kind: "ready", data: payload as AdminIntakeResponse });
+        const nextData = payload as AdminIntakeResponse;
+        if (
+          appendOffset === 0 &&
+          reasonFilter !== "all" &&
+          !nextData.reasonCodes.includes(reasonFilter)
+        ) {
+          // Reset stale reason filter when the selected window no longer contains it.
+          setReasonFilter("all");
+          return;
+        }
+        if (appendOffset > 0) {
+          setState(prev => {
+            if (prev.kind !== "ready") return { kind: "ready", data: nextData };
+            const seen = new Set(prev.data.events.map(item => item.id));
+            const merged = [
+              ...prev.data.events,
+              ...nextData.events.filter(item => !seen.has(item.id)),
+            ];
+            return {
+              kind: "ready",
+              data: {
+                ...nextData,
+                events: merged,
+              },
+            };
+          });
+        } else {
+          setState({ kind: "ready", data: nextData });
+        }
       } catch {
-        setState({
-          kind: "error",
-          message: "Network error while loading intake audit telemetry.",
-        });
+        if (appendOffset > 0) {
+          setActionError("Network error while loading older submissions.");
+        } else {
+          setState({
+            kind: "error",
+            message: "Network error while loading intake audit telemetry.",
+          });
+        }
       } finally {
         setRefreshing(false);
+        setLoadingMore(false);
       }
     },
     [windowFilter, verdictFilter, reasonFilter],
@@ -252,6 +301,7 @@ export function IntakeDashboardClient() {
     const json = JSON.stringify(fixture, null, 2);
     const ok = await copyText(json);
     setLastCopiedJson(json);
+    setLastCopiedTruncated(event.snippet.endsWith("…"));
     if (ok) {
       setCopiedId(event.id);
       window.setTimeout(() => {
@@ -435,8 +485,12 @@ export function IntakeDashboardClient() {
             >
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>
-                  <strong className="font-semibold text-[#392014]">{state.data.counts.total}</strong>{" "}
+                  <strong className="font-semibold text-[#392014]">
+                    {state.data.counts.total}
+                    {state.data.countsTruncated ? "+" : ""}
+                  </strong>{" "}
                   total in {state.data.window}
+                  {state.data.countsTruncated ? " (summary capped at 5,000)" : ""}
                 </span>
                 <span>
                   <strong className="font-semibold text-[#392014]">
@@ -470,7 +524,10 @@ export function IntakeDashboardClient() {
                           key={win}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => setWindowFilter(win)}
+                          onClick={() => {
+                            setReasonFilter("all");
+                            setWindowFilter(win);
+                          }}
                           className={`min-h-[40px] rounded-lg px-3 py-1.5 font-mono text-xs font-medium transition ${
                             active
                               ? "bg-[#234a3a] text-[#fff4d9] shadow-sm"
@@ -687,8 +744,14 @@ export function IntakeDashboardClient() {
                         </button>
                         <button
                           type="button"
+                          disabled={!isPromptPolicyEvalEligible(event)}
+                          title={
+                            isPromptPolicyEvalEligible(event)
+                              ? "Copy eval fixture JSON for tests/fixtures/factory-evals/abuse-injection.json"
+                              : "Throttled or metadata-only block — override first before exporting a prompt eval fixture"
+                          }
                           onClick={() => void handleCopyFixture(event)}
-                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#d6ba8b] bg-[#f7ecda] px-3.5 py-2 font-mono text-xs font-medium text-[#4a2b1c] transition hover:bg-[#eedec4] sm:ml-auto"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#d6ba8b] bg-[#f7ecda] px-3.5 py-2 font-mono text-xs font-medium text-[#4a2b1c] transition hover:bg-[#eedec4] disabled:cursor-not-allowed disabled:opacity-50 sm:ml-auto"
                         >
                           {isCopied ? "Copied Eval Fixture JSON" : "Copy Eval Fixture JSON"}
                         </button>
@@ -696,6 +759,21 @@ export function IntakeDashboardClient() {
                     </article>
                   );
                 })
+              )}
+              {state.data.hasMore && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    data-testid="load-more-audit-events"
+                    disabled={loadingMore}
+                    onClick={() =>
+                      void loadData({ appendOffset: state.data.events.length })
+                    }
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#d6ba8b] bg-[#fff9ed] px-5 py-2.5 text-sm font-semibold text-[#4a2b1c] shadow-sm transition hover:bg-[#f5e8d4] disabled:opacity-60"
+                  >
+                    {loadingMore ? "Loading older submissions…" : "Load older submissions"}
+                  </button>
+                </div>
               )}
             </section>
 
@@ -717,6 +795,11 @@ export function IntakeDashboardClient() {
                     Dismiss
                   </button>
                 </div>
+                {lastCopiedTruncated && (
+                  <p className="mt-1.5 text-xs text-[#8c4e0e]">
+                    Note: audit snippets are capped at 500 characters; verify the triggering phrase before committing.
+                  </p>
+                )}
                 <pre className="mt-2 overflow-x-auto rounded-xl border border-[#e3cda7] bg-[#2a1911] p-3 font-mono text-xs text-[#ffefd4]">
                   {lastCopiedJson}
                 </pre>

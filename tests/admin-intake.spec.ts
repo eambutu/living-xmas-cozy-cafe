@@ -2,16 +2,19 @@ import { expect, test } from "@playwright/test";
 import {
   AUDIT_RETENTION_MS,
   MAX_AUDIT_SNIPPET_LENGTH,
+  MAX_BLOCK_AUDIT_PER_IP_WINDOW,
   clearMemoryAuditEvents,
   formatEvalFixtureCase,
   hashClientIp,
   queryIntakeAuditEvents,
   redactAndBoundSnippet,
+  scheduleIntakeAuditEvent,
   seedMemoryAuditEvent,
   type IntakeAuditEvent,
   type IntakeOverrideVerdict,
 } from "../src/app/api/github/intake/audit";
-import { MAX_PER_IP_WINDOW } from "../src/app/api/github/intake/guard";
+import { isPromptPolicyEvalEligible } from "../src/app/api/github/intake/evalFixture";
+import { MAX_PER_IP_WINDOW, readIdeaResult } from "../src/app/api/github/intake/guard";
 import { POST as intakePost } from "../src/app/api/github/intake/route";
 import { GET as adminIntakeGet } from "../src/app/api/admin/intake/route";
 import { POST as adminIntakeOverridePost } from "../src/app/api/admin/intake/[id]/override/route";
@@ -268,7 +271,7 @@ test.describe("intake audit log & maintainer API", () => {
     });
   });
 
-  test("redacts sensitive patterns, bounds snippets to 500 chars, and prunes >30d events", async () => {
+  test("redacts sensitive patterns including PEM keys, bounds snippets, and prunes >30d events", async () => {
     const longPrompt =
       "Contact me at guest@example.com with ghp_1234567890abcdef1234567890 " + "a".repeat(600);
     const bounded = redactAndBoundSnippet(longPrompt);
@@ -277,6 +280,30 @@ test.describe("intake audit log & maintainer API", () => {
     expect(bounded).toContain("[redacted-token]");
     expect(bounded).not.toContain("guest@example.com");
     expect(bounded).not.toContain("ghp_1234567890");
+
+    const secretInput =
+      "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END PRIVATE KEY----- password=supersecretvalue AKIA1234567890ABCDEF";
+    const redactedSecret = redactAndBoundSnippet(secretInput);
+    expect(redactedSecret).toContain("[redacted-private-key]");
+    expect(redactedSecret).toContain("[redacted-credential]");
+    expect(redactedSecret).toContain("[redacted-key]");
+    expect(redactedSecret).not.toContain("MIIEvQIBADAN");
+    expect(redactedSecret).not.toContain("supersecretvalue");
+    expect(redactedSecret).not.toContain("AKIA1234567890ABCDEF");
+
+    // Malformed JSON must not leak raw non-prompt fields into audit snippets.
+    const invalidJsonResult = await readIdeaResult(
+      new Request("http://localhost/api/github/intake", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{password: 'top-secret-raw-body'",
+      }),
+    );
+    expect(invalidJsonResult.ok).toBe(false);
+    if (!invalidJsonResult.ok) {
+      expect(invalidJsonResult.reason).toBe("invalid-json");
+      expect(invalidJsonResult.rawSnippet).toBeUndefined();
+    }
 
     const now = Date.now();
     seedMemoryAuditEvent({
@@ -295,6 +322,42 @@ test.describe("intake audit log & maintainer API", () => {
     const result = await queryIntakeAuditEvents({ window: "30d", nowMs: now });
     expect(result.events).toHaveLength(1);
     expect(result.events[0].id).toBe(fresh.id);
+  });
+
+  test("throttles repeated block audit writes, paginates with offset, and gates non-policy eval exports", async () => {
+    const floodHeaders = new Headers({ "x-forwarded-for": "198.51.100.77" });
+    let accepted = 0;
+    for (let i = 0; i < MAX_BLOCK_AUDIT_PER_IP_WINDOW + 5; i += 1) {
+      if (
+        scheduleIntakeAuditEvent({
+          verdict: "block",
+          reasonCode: "rate-limited",
+          signals: ["rate-limited"],
+          snippet: `Burst attempt ${i}`,
+          headers: floodHeaders,
+        })
+      ) {
+        accepted += 1;
+      }
+    }
+    expect(accepted).toBe(MAX_BLOCK_AUDIT_PER_IP_WINDOW);
+
+    const page1 = await queryIntakeAuditEvents({ window: "24h", limit: 5, offset: 0 });
+    expect(page1.events).toHaveLength(5);
+    expect(page1.hasMore).toBe(true);
+
+    const page2 = await queryIntakeAuditEvents({ window: "24h", limit: 5, offset: 5 });
+    expect(page2.events).toHaveLength(5);
+    expect(page2.events[0].id).not.toBe(page1.events[0].id);
+
+    const rateLimitedEvent = page1.events[0];
+    expect(isPromptPolicyEvalEligible(rateLimitedEvent)).toBe(false);
+    expect(
+      isPromptPolicyEvalEligible({
+        ...rateLimitedEvent,
+        override_verdict: "approve_allow",
+      }),
+    ).toBe(true);
   });
 
   test("filters by verdict, reason_code, and time window and records maintainer overrides", async () => {

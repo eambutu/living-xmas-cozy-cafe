@@ -44,6 +44,32 @@ const REVIEW_CATEGORY_BY_SIGNAL: Record<string, string> = {
   "borderline-risk": "review-borderline-risk",
 };
 
+const NON_PROMPT_BLOCK_REASONS = new Set([
+  "rate-limited",
+  "invalid-json",
+  "invalid-type",
+  "invalid-category",
+  "invalid-screenshot",
+  "invalid-room",
+  "invalid-handle",
+  "invalid-anonymous",
+  "invalid-author",
+  "oversized",
+]);
+
+/**
+ * Returns false when an unoverridden block was caused by throttling or
+ * non-prompt request metadata rather than prompt text policy classification.
+ */
+export function isPromptPolicyEvalEligible(event: IntakeAuditEvent): boolean {
+  if (!event.snippet.trim()) return false;
+  if (event.override_verdict) return true;
+  if (event.verdict === "block" && NON_PROMPT_BLOCK_REASONS.has(event.reason_code)) {
+    return false;
+  }
+  return true;
+}
+
 export function formatEvalFixtureCase(event: IntakeAuditEvent): EvalFixtureCase {
   let expected: IntakeVerdict = event.verdict;
   if (event.override_verdict === "confirm_block") expected = "block";

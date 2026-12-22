@@ -40,12 +40,17 @@ export async function GET(request: Request) {
   const parsedLimit = limitParam ? Number(limitParam) : 100;
   const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(250, Math.floor(parsedLimit)) : 100;
 
+  const offsetParam = url.searchParams.get("offset");
+  const parsedOffset = offsetParam ? Number(offsetParam) : 0;
+  const offset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? Math.floor(parsedOffset) : 0;
+
   try {
     const result = await queryIntakeAuditEvents({
       window,
       verdict,
       reasonCode,
       limit,
+      offset,
     });
     return Response.json(
       {
