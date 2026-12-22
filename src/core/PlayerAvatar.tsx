@@ -129,7 +129,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }, [court, player.id, serverNow, subscribeNamespaceEvent, motion]);
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
     // Local +Z follows the seat yaw without moving the network or walk target.
     motion.scootZ = THREE.MathUtils.damp(motion.scootZ, activityPose?.scootZ ?? 0, 11, Math.min(delta, 0.08));
@@ -182,7 +182,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     if (court) {
       const onCourt = onBeachCourt(poseSource);
       const time = serverNow();
-      if (onCourt) figure.current.position.y += beachHopHeight(time - jumpedAt.current);
+      if (onCourt) {
+        const hop = beachHopHeight(time - jumpedAt.current);
+        figure.current.position.y += hop;
+        // The controller sets the base eye position at priority -1 each frame.
+        if (hidden) camera.position.y += hop;
+      }
       const playing = onCourt && !transitioning && !poseSource.heldItem && lighterSpark === undefined;
       court.update(time, playing);
       // Keep the same stride radius between hits without shortening unrelated emotes.
@@ -279,6 +284,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {!hideWisps && player.wispsAt !== undefined && <StinkyWisps startAt={player.wispsAt} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
+            firstPersonCourt={hidden && !!court}
             motion={motion}
             gait={player.gait}
             activity={activityPose}

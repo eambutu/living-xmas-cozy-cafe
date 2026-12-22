@@ -87,7 +87,8 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
     setPanel(null);
   };
   const hud = (
-    <Html fullscreen calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
+    // A fullscreen dock must stay visible even when its world origin is behind the guest.
+    <Html fullscreen onOcclude={() => {}} calculatePosition={(_, _camera, { width, height }) => [width / 2, height / 2]}
       style={{ pointerEvents: "none" }} zIndexRange={[9, 9]}>
       <div
         data-court-dock role="region" aria-label="Beach volleyball"
