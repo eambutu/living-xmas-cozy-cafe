@@ -891,6 +891,10 @@ test("Idea Drop preserves the prompt through GitHub sign-in and returns to anony
   await expect(dialog).toContainText("public under your GitHub account");
   await expect(dialog).not.toContainText("@maple-dev");
   await expect(idea).toHaveValue(prompt);
+  await idea.fill("short");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog).toContainText("public under your GitHub account");
+  await idea.fill(prompt);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
   await page.getByRole("button", { name: "Sign out of GitHub" }).click();
