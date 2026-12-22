@@ -173,6 +173,15 @@ function FirstPersonSip({ lift, children }: { lift: RefObject<number>; children:
   );
 }
 
+export function PlainCup() {
+  return (
+    <mesh name="plain-cup" castShadow>
+      <cylinderGeometry args={[0.144, 0.115, 0.223, 20]} />
+      <meshStandardMaterial color="#fff0cb" />
+    </mesh>
+  );
+}
+
 function HeldItem({ item, count, sipLift }: { item?: Consumable; count: number; sipLift?: RefObject<number> }) {
   const [visible, setVisible] = useState(count);
   // Change the model as it touches the snout, not at the start of the lift.
@@ -182,15 +191,7 @@ function HeldItem({ item, count, sipLift }: { item?: Consumable; count: number; 
     return () => window.clearTimeout(timer);
   }, [count, visible]);
 
-  if (!item) {
-    // Legacy plugins can still set a heldItem without supplying a model.
-    return (
-      <mesh castShadow>
-        <cylinderGeometry args={[0.144, 0.115, 0.223, 20]} />
-        <meshStandardMaterial color="#fff0cb" />
-      </mesh>
-    );
-  }
+  if (!item) return <PlainCup />;
   if (!visible && item.kind === "food") return null;
   const model = (
     <ModuleErrorBoundary mode="3d" moduleSlug={item.name}>

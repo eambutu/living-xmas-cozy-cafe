@@ -102,6 +102,29 @@ for (const mobile of [false, true]) {
   });
 }
 
+test("a closed counter still lifts the plain cup without mounting the disabled recipe", async ({ page }) => {
+  let closed = false;
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: closed ? ["bar-counter"] : [] } }));
+  await visit(page, "Hot Cocoa");
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("espresso-machine"));
+  closed = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForFunction(() => !window.cafeScene.getObjectByName("espresso-machine"));
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => !window.cafeScene.getObjectByName("local-player")!.visible);
+  await pauseBeforeWalking(page);
+  await page.keyboard.press("c");
+  await expect(page.getByRole("button", { name: "Sip Hot Cocoa, 1 sip left" })).toBeDisabled();
+  await page.clock.fastForward(500);
+  expect(await page.evaluate(() => {
+    const cup = window.cafeScene.getObjectByName("first-person-sip");
+    const plain = cup?.getObjectByName("plain-cup");
+    if (!cup?.visible || !plain?.visible || cup.getObjectByName("saucer")) return false;
+    const center = plain.getWorldPosition(plain.position.clone()).project(window.cafeCamera);
+    return Math.max(Math.abs(center.x), Math.abs(center.y), Math.abs(center.z)) < 1;
+  })).toBe(true);
+});
+
 test("eating in first person does not lift a drink", async ({ page }) => {
   await visit(page, "Butter Croissant");
   await page.keyboard.press("f");
