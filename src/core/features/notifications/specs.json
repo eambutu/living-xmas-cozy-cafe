@@ -1,0 +1,7 @@
+{
+  "specs": [
+    "notifications.spec.ts",
+    "chimes.spec.ts",
+    "soundscape.spec.ts"
+  ]
+}

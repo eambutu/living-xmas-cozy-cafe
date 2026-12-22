@@ -1,7 +1,10 @@
 import { MathUtils, Vector3 } from "three";
 import { BEACH_HIT_COOLDOWN_MS, BEACH_HOP_MS, beachMoveStart } from "@/sdk/beachCourt";
 
-type Gesture = { kind: "bump" | "set" | "spike" | "spikeWindup" | "block" | "serveToss" | "serve" | "jumpServe" } | { kind: "dive"; yaw: number };
+type Gesture =
+  | { kind: "bump" | "set"; reach?: "miss" | "pending" }
+  | { kind: "spike" | "spikeWindup" | "block" | "serveToss" | "serve" | "jumpServe" }
+  | { kind: "dive"; yaw: number };
 const { smoothstep } = MathUtils;
 const DURATION = 490; // Finish before the next legal hit.
 
@@ -16,6 +19,16 @@ export class CourtPose {
   private readonly right = new Vector3();
   weight = 0;
   rock = 0;
+
+  // Switch between misses, but never let a miss interrupt a pending or confirmed hit.
+  reach(kind: "bump" | "set", now: number, reason: "miss" | "pending") {
+    if (now - this.start < DURATION) {
+      if (!("reach" in this.gesture)) return;
+      if (reason === "miss" && (this.gesture.reach === "pending" || this.gesture.kind === kind)) return;
+    }
+    this.start = now;
+    this.gesture = { kind, reach: reason };
+  }
 
   // Raising the shield isn't a ball contact and doesn't consume the hit cooldown.
   brace(at: unknown, now: number) {
@@ -66,7 +79,10 @@ export class CourtPose {
     this.launchedAt = launchedAt;
     // The interception counts as a hit but shouldn't restart an active brace.
     if (hit === "block" && this.gesture.kind === "block" && start - this.start < DURATION) return;
-    this.start = start;
+    // Only match replies carry hitterId. Keep the original swing even if it already ended.
+    const confirming = "hitterId" in payload && this.start !== -Infinity &&
+      "reach" in this.gesture && this.gesture.reach === "pending" && this.gesture.kind === hit;
+    if (!confirming) this.start = start;
     this.gesture = hit === "bump" && typeof diveYaw === "number" && Number.isFinite(diveYaw)
       ? { kind: "dive", yaw: diveYaw } : { kind: hit };
   }
@@ -77,8 +93,8 @@ export class CourtPose {
     return Math.atan2(Math.sin(angle), Math.cos(angle)) * this.weight;
   }
 
-  update(now: number, playing: boolean) {
-    if (!playing) this.start = -Infinity;
+  update(now: number, playing: boolean, firstPerson = false) {
+    if (!playing || (!firstPerson && "reach" in this.gesture)) this.start = -Infinity;
     const age = now - this.start;
     this.weight = 0;
     this.rock = 0;
@@ -88,7 +104,8 @@ export class CourtPose {
     switch (this.gesture.kind) {
       case "bump": {
         const lift = smoothstep(age, 75, 215);
-        this.right.set(-0.135, -0.16 + 0.27 * lift, 0.27 + 0.04 * lift);
+        const inward = firstPerson ? 0.135 + 0.065 * lift : 0.135;
+        this.right.set(-inward, -0.16 + 0.27 * lift, 0.27 + 0.04 * lift);
         this.rock = 0.18 - 0.3 * lift;
         break;
       }
@@ -96,7 +113,8 @@ export class CourtPose {
         const push = smoothstep(age, 125, 265);
         const settle = smoothstep(age, 265, 350);
         this.weight = smoothstep(age, 0, 155) * release;
-        this.right.set(0.19 - 0.03 * push, 0.08 + 0.17 * push - 0.06 * settle, 0.27 - 0.08 * push);
+        const gather = firstPerson ? 0.14 : 0.03;
+        this.right.set(0.19 - gather * push, 0.08 + 0.17 * push - 0.06 * settle, 0.27 - 0.08 * push);
         this.rock = -0.2 * push;
         break;
       }

@@ -1,0 +1,22 @@
+{
+  "paths": [
+    "src/core/features/movement/**",
+    "src/core/floor.ts",
+    "src/core/stride.ts",
+    "party/handlers/movement.ts",
+    "party/protocol/movement.ts",
+    "party/movement.ts"
+  ],
+  "specs": [
+    "floor.spec.ts",
+    "walking.spec.ts",
+    "sprint.spec.ts",
+    "trot.spec.ts",
+    "skating.spec.ts",
+    "mobile-controls.spec.ts",
+    "camera.spec.ts",
+    "first-person-doors.spec.ts",
+    "snowman.spec.ts",
+    "tutorial.spec.ts"
+  ]
+}

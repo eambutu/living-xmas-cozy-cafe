@@ -1,0 +1,6 @@
+{
+  "specs": [
+    "basement.spec.ts",
+    "factory-triage.spec.ts"
+  ]
+}

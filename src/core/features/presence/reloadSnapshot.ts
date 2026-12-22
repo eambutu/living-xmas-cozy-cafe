@@ -20,6 +20,7 @@ export interface ReloadSnapshot {
   activity?: Activity | null;
   role: string | null;
   wispAgeMs?: number;
+  snowballRemainingMs?: number;
   savedAt: number;
 }
 
@@ -119,6 +120,10 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
       activity,
       role,
       wispAgeMs: typeof obj.wispAgeMs === "number" ? obj.wispAgeMs : undefined,
+      snowballRemainingMs:
+        typeof obj.snowballRemainingMs === "number" && Number.isFinite(obj.snowballRemainingMs) && obj.snowballRemainingMs > 0
+          ? obj.snowballRemainingMs
+          : undefined,
       savedAt: obj.savedAt,
     };
   } catch {

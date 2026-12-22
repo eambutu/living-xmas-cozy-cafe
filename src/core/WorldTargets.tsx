@@ -8,8 +8,9 @@ import { MathUtils, Matrix4, PlaneGeometry, type Mesh, type MeshBasicMaterial, t
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
-import { hasSnowballs } from "../../party/protocol";
-import type { propActionKeys, RoomProp, Target } from "./interactions";
+import { useActivities } from "./features/activities/ActivitiesProvider";
+import { useMovement } from "./features/movement/MovementProvider";
+import { snowballOwnsInteractKey, type propActionKeys, type RoomProp, type Target } from "./interactions";
 import { propPresses } from "./features/presence/useLookAround";
 import styles from "./WorldTargets.module.css";
 
@@ -117,7 +118,7 @@ export function RoomPropTarget({
   return target ? render(target, children, cue, rotationY, actions) : null;
 }
 
-function placement(target: Target): Cue {
+function placement(target: Target, firstPerson: boolean): Cue {
   switch (target.kind) {
     case "prop":
       return { anchor: [0, 1.5, 0], radii: [0.6, 0.6] };
@@ -135,7 +136,7 @@ function placement(target: Target): Cue {
       return { anchor: [0, height + 0.78, 0], radii: [radius, radius], height: height + 0.05 };
     }
     case "portal":
-      return { anchor: [0, 2.84, 0.25], radii: [1.27, 0.92] };
+      return { anchor: firstPerson ? [0, 1.5, 0.15] : [0, 2.84, 0.25], radii: [1.27, 0.92] };
     case "station":
       return target.station.cue ?? { anchor: [0, 1.5, 0], radii: [0.6, 0.6] };
     case "serving":
@@ -166,9 +167,10 @@ function useSettled(walking: boolean) {
   return !walking && settled;
 }
 
-function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }: ComponentProps<"button"> & {
+function PromptButton({ autoFade, deferFade, firstPerson, seatId, label, children, ...props }: ComponentProps<"button"> & {
   autoFade: boolean;
   deferFade: boolean;
+  firstPerson: boolean;
   seatId?: string | null;
   label: string;
 }) {
@@ -176,7 +178,7 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
-  }, [autoFade, seatId, label]);
+  }, [autoFade, firstPerson, seatId, label]);
   useEffect(() => {
     const button = ref.current;
     if (!button || !autoFade) return;
@@ -199,7 +201,7 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [autoFade, deferFade, seatId, label]);
+  }, [autoFade, deferFade, firstPerson, seatId, label]);
 
   return (
     <button {...props} ref={ref} data-idle={(autoFade && idle) || undefined}>
@@ -263,15 +265,21 @@ function PropMenu({ target, actions, quiet, interact, primaryShortcut }: {
 
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
-    roomSlug, connected, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
+    roomSlug, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk, connected,
   } = useWorldContext();
-  const snowball = connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball;
+  const { hasSnowballTarget, activeSnowball } = useActivities();
+  const { firstPerson } = useMovement();
+  const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away ? activeSnowball : undefined;
+  const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
   // The controller sends undefined during a walk and null on its final step.
   const settled = useSettled(selfPlayer.seatId === undefined);
   const [hover, setHover] = useState<{ id: string; hintOnly: boolean } | null>(null);
+  const hoverRef = useRef(hover);
+  hoverRef.current = hover;
+  const hoverButton = useRef<string | null>(null);
   const timer = useRef<number>(undefined);
   const paused = !selfPlayer.name || !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some((target) =>
@@ -290,6 +298,25 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   const lastView = useMemo(() => new Matrix4(), []);
   const lastProjection = useMemo(() => new Matrix4(), []);
   const cameraMovingRef = useRef(false);
+  const replaying = useRef(false);
+  const replayHit = useRef(false);
+  const lastPointer = useRef<PointerEvent | null>(null);
+  useEffect(() => {
+    const track = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") lastPointer.current = e;
+    };
+    const clear = () => { lastPointer.current = null; };
+    window.addEventListener("pointermove", track, { passive: true, capture: true });
+    window.addEventListener("pointerenter", track, { passive: true, capture: true });
+    document.documentElement.addEventListener("pointerleave", clear);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerenter", track, true);
+      document.documentElement.removeEventListener("pointerleave", clear);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
   const [cameraMoving, setCameraMoving] = useState(false);
   useFrame(({ camera, events }) => {
     if (paused) return;
@@ -303,17 +330,51 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
-    if (canvas.matches(":hover")) events.update?.();
+    const pointer = lastPointer.current;
+    const underPointer = pointer ? document.elementFromPoint(pointer.clientX, pointer.clientY) : null;
+    const overHoverButton = !!(
+      hoverButton.current &&
+      underPointer?.closest?.("[data-target]")?.getAttribute("data-target") === hoverButton.current
+    );
+    if (overHoverButton) return;
+    if (hoverButton.current) {
+      const id = hoverButton.current;
+      hoverButton.current = null;
+      leave(id);
+    }
+    const overCanvas = pointer ? underPointer === canvas : canvas.matches(":hover");
+    if (overCanvas) {
+      replaying.current = true;
+      replayHit.current = false;
+      try {
+        if (pointer && movePointer) movePointer(pointer);
+        else events.update?.();
+      } finally {
+        replaying.current = false;
+      }
+      if (hoverRef.current && !replayHit.current && timer.current === undefined) {
+        leave(hoverRef.current.id);
+      }
+    } else if (hoverRef.current && timer.current === undefined) {
+      leave(hoverRef.current.id);
+    }
   });
 
-  function promote(id: string, hintOnly = false) {
+  function promote(id: string, hintOnly = false, fromButton = false) {
     window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (replaying.current) replayHit.current = true;
+    hoverButton.current = fromButton ? id : null;
     setHover(prev => prev?.id === id && prev.hintOnly === hintOnly ? prev : { id, hintOnly });
   }
   function leave(id: string) {
+    if (hoverButton.current === id) hoverButton.current = null;
     // Bridge the gap between a mesh and its projected DOM button.
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setHover((prev) => prev?.id === id ? null : prev), 220);
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      setHover((prev) => prev?.id === id ? null : prev);
+    }, 220);
   }
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -322,7 +383,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     return () => { canvas.style.cursor = ""; };
   }, [canvas, hovering]);
 
-  function renderTarget(target: Target, content: ReactNode, cue = placement(target), rotationY = 0, actions?: PropActions) {
+  function renderTarget(target: Target, content: ReactNode, cue = placement(target, firstPerson), rotationY = 0, actions?: PropActions) {
     const { id, position, kind } = target;
     if (kind === "object" && target.inactive) {
       return <group key={id} position={position}>{content}</group>;
@@ -330,7 +391,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     const { anchor, radii, height = 0.05, vertical = false } = cue;
     const promoted = hovering && hover.id === id;
     const hint = isHint(target);
-    const ownsKey = target === primary && !snowball;
+    const ownsKey = target === primary && !snowOwnsKey;
     const shortcut = ownsKey ? "E" : promoted && !hint ? "Q" : undefined;
     const lit = !paused && (target.nearby || promoted);
     const bright = promoted || target === primary || target === nearestHint;
@@ -366,7 +427,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
         rotation={[0, rotation, 0]}
         onPointerDown={(e) => propPresses.add(e.nativeEvent)}
         onPointerMove={(e) => {
-          if (paused || e.nativeEvent.target !== canvas) return;
+          if (paused || (e.nativeEvent.target !== canvas && !replaying.current)) return;
           // Fiber also replays wheel events, which have no pointerType.
           if (e.pointerType !== "mouse" && !(e.nativeEvent instanceof WheelEvent)) return;
           e.stopPropagation();
@@ -396,6 +457,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
             <PromptButton
               autoFade={settled && !promoted}
               deferFade={cameraMoving}
+              firstPerson={kind === "portal" && firstPerson}
               seatId={selfPlayer.seatId}
               label={actions?.[0].label ?? target.label}
               type="button"
@@ -404,7 +466,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
               aria-keyshortcuts={shortcut}
               aria-hidden={quiet || undefined}
               tabIndex={quiet ? -1 : undefined}
-              onPointerEnter={(e) => { if (e.pointerType === "mouse") promote(id); }}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse" && !cameraMovingRef.current) promote(id, false, true); }}
               onPointerLeave={() => leave(id)}
               onPointerMove={(e) => e.stopPropagation()}
               onClick={(e) => {

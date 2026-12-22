@@ -1,11 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
+import {
+  SNOWBALL_MELT_MS,
+  snowballMeltsAt,
+  type ClientMessage,
+  type PlayerState,
+  type ServerMessage,
+} from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { hoverPoint, observeWorld, project } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-async function snowyRoom(page: Page, room: string, { rejectFirstPickup = false } = {}) {
+async function snowyRoom(
+  page: Page,
+  room: string,
+  { rejectFirstPickup = false, guests = true } = {},
+) {
   const sent: ClientMessage[] = [];
   const jun: PlayerState = {
     id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d",
@@ -21,7 +31,7 @@ async function snowyRoom(page: Page, room: string, { rejectFirstPickup = false }
       sent.push(msg);
       if (msg.type === "join") {
         const lee: PlayerState = { ...jun, id: "lee", name: "Lee", position: [2, 0, 2] };
-        send({ type: "welcome", selfId: "me", players: { jun, lee }, recentChat: [], roomState: {} });
+        send({ type: "welcome", selfId: "me", players: guests ? { jun, lee } : {}, recentChat: [], roomState: {} });
       }
       if (msg.type === "pickup_snowball") {
         if (rejectFirstPickup) rejectFirstPickup = false;
@@ -32,8 +42,8 @@ async function snowyRoom(page: Page, room: string, { rejectFirstPickup = false }
     });
   });
   await page.goto("/?room=" + room);
-  await page.waitForFunction(() => window.cafeScene?.getObjectByName("jun") &&
-    window.cafeScene.getObjectsByProperty("name", "snowball-pile").length === 2);
+  await page.waitForFunction((expectGuests) => (!expectGuests || !!window.cafeScene?.getObjectByName("jun")) &&
+    window.cafeScene?.getObjectsByProperty("name", "snowball-pile").length === 2, guests);
   return { sent, send };
 }
 
@@ -168,4 +178,181 @@ test("E picks up, aims and throws at the rink, with an option to drop instead", 
     { type: "pickup_snowball" }, { type: "drop_snowball" },
     { type: "pickup_snowball" }, { type: "aim_snowball" }, { type: "throw_snowball", targetId: "jun" },
   ]);
+});
+
+test("E still enters a nearby door while holding a snowball with no throw targets", async ({ page }) => {
+  test.slow();
+  const { sent } = await snowyRoom(page, "skating-rink", { guests: false });
+  await expect(page.getByRole("button", { name: "Pick up snowball" })).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  const aim = page.getByRole("button", { name: "Aim snowball" });
+  const door = page.getByRole("button", { name: "Enter Snowy Town Square" });
+  await expect(aim).toBeVisible();
+  await expect(aim).not.toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("players:town-square"), null, { timeout: 25_000 });
+  expect(sent.filter((msg) => msg.type === "aim_snowball")).toEqual([]);
+});
+
+test("E still enters a nearby door while aiming a snowball with no guests in range", async ({ page }) => {
+  test.slow();
+  await snowyRoom(page, "skating-rink", { guests: false });
+  await expect(page.getByRole("button", { name: "Pick up snowball" })).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  await page.getByRole("button", { name: "Aim snowball" }).tap();
+  const empty = page.getByRole("button", { name: "No guests in range" });
+  const door = page.getByRole("button", { name: "Enter Snowy Town Square" });
+  await expect(empty).toBeDisabled();
+  await expect(empty).not.toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(door).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("players:town-square"), null, { timeout: 25_000 });
+});
+
+test("carrying a snowball into another room keeps it throwable and melts visibly in sync for peers", async ({ page }) => {
+  test.slow();
+  await observeWorld(page);
+  const joins: Extract<ClientMessage, { type: "join" }>[] = [];
+  const throws: Extract<ClientMessage, { type: "throw_snowball" }>[] = [];
+  const sockets = new Map<string, (msg: ServerMessage) => void>();
+  let tavernJoinedAt = 0;
+
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    const room = new URL(socket.url()).pathname.split("/").pop() ?? "town-square";
+    const send = (msg: ServerMessage) => socket.send(JSON.stringify(msg));
+    sockets.set(room, send);
+    let me: PlayerState = {
+      id: "me", name: "Me", color: "#c2410c", hatColor: "#b91c1c",
+      position: [0, 0, 2], rotationY: 0, role: null, heldItem: null, joinedAt: Date.now(),
+    };
+    socket.onMessage((raw) => {
+      const msg: ClientMessage = JSON.parse(String(raw));
+      if (msg.type === "join") {
+        joins.push(msg);
+        const now = Date.now();
+        if (room === "tavern") tavernJoinedAt = now;
+        const jun: PlayerState = {
+          id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d",
+          position: [0.8, 0, 2.2], rotationY: 0, role: null, heldItem: null, joinedAt: now,
+          ...(room === "tavern"
+            ? { snowball: "held" as const, snowballMeltsAt: snowballMeltsAt(30_000, room, now) }
+            : {}),
+        };
+        const meltsAt = msg.snowball ? snowballMeltsAt(msg.snowballRemainingMs, room, now) : undefined;
+        me = {
+          ...me,
+          name: msg.name,
+          position: msg.position ?? me.position,
+          joinedAt: now,
+          ...(meltsAt !== undefined ? { snowball: "held" as const, snowballMeltsAt: meltsAt } : {}),
+        };
+        send({
+          type: "welcome",
+          selfId: "me",
+          players: { jun, me },
+          recentChat: [],
+          roomState: {},
+        });
+      }
+      if (msg.type === "pickup_snowball") {
+        me = { ...me, snowball: "held", snowballMeltsAt: snowballMeltsAt(SNOWBALL_MELT_MS, room, Date.now()) };
+        send({ type: "player_updated", player: me });
+      }
+      if (msg.type === "aim_snowball") {
+        me = { ...me, snowball: "aiming" };
+        send({ type: "player_updated", player: me });
+      }
+      if (msg.type === "throw_snowball") {
+        throws.push(msg);
+        me = { ...me, snowball: undefined, snowballMeltsAt: undefined };
+        send({ type: "player_updated", player: me });
+      }
+    });
+  });
+
+  await page.goto("/?room=town-square");
+  await page.waitForFunction(() => window.cafeScene?.getObjectsByProperty("name", "snowball-pile").length === 2);
+
+  // Pick up in Town Square and switch to Cozy Tavern via the room menu (touch-friendly path).
+  await page.getByRole("button", { name: "Pick up snowball" }).tap();
+  await expect(page.getByRole("button", { name: "Aim snowball" })).toBeVisible();
+  await page.getByRole("button", { name: /^Menu/ }).tap();
+  await page.getByRole("navigation", { name: "Switch room" }).getByText("Rooms").tap();
+  await page.getByRole("navigation", { name: "Switch room" }).getByRole("button", { name: /Tavern/i }).tap();
+  await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("players:tavern"), null, { timeout: 25_000 });
+
+  // Verify the Tavern join carried the snowball and its remaining melt time.
+  await expect.poll(() => joins.at(-1)).toMatchObject({
+    type: "join",
+    snowball: "held",
+    snowballRemainingMs: expect.any(Number),
+  });
+  expect(joins.at(-1)!.snowballRemainingMs).toBeGreaterThan(0);
+
+  // In Tavern, the snowball controls, melt bar, and Snowball play switch remain available.
+  const aim = page.getByRole("button", { name: "Aim snowball" });
+  await expect(aim).toBeVisible();
+  await expect(page.locator("[data-snowball-melt-bar]")).toBeVisible();
+
+  const snowballMetrics = (actor: string) => page.evaluate((name) => {
+    const ball = window.cafeScene.getObjectByName(name)?.getObjectByName("held-snowball");
+    const drips = window.cafeScene.getObjectByName(name)?.getObjectByName("snowball-drips");
+    return {
+      visible: !!ball?.visible,
+      scaleY: ball?.scale.y ?? 0,
+      dripsVisible: !!drips?.visible,
+    };
+  }, actor);
+
+  // Both self and peer ("jun") visibly shrink and drip as time advances in the warm Tavern.
+  await expect.poll(async () => (await snowballMetrics("local-player")).visible).toBe(true);
+  await expect.poll(async () => (await snowballMetrics("jun")).visible).toBe(true);
+  const initialSelf = await snowballMetrics("local-player");
+  const initialPeer = await snowballMetrics("jun");
+
+  // Advance 14s in the warm Tavern (1.5x melt rate): both snowballs shrink & show melt drips.
+  await page.clock.setFixedTime(tavernJoinedAt + 14_000);
+  await expect
+    .poll(async () => (await snowballMetrics("local-player")).scaleY, { timeout: 15_000 })
+    .toBeLessThan(initialSelf.scaleY * 0.72);
+  await expect
+    .poll(async () => (await snowballMetrics("jun")).scaleY, { timeout: 15_000 })
+    .toBeLessThan(initialPeer.scaleY * 0.65);
+  expect((await snowballMetrics("local-player")).dripsVisible).toBe(true);
+  expect((await snowballMetrics("jun")).dripsVisible).toBe(true);
+
+  // Still throwable in the Tavern before it finishes melting!
+  await aim.tap();
+  const toss = page.getByRole("button", { name: "Throw at Jun" });
+  await expect(toss).toBeEnabled();
+  await toss.tap();
+  await expect.poll(() => throws).toEqual([{ type: "throw_snowball", targetId: "jun" }]);
+
+  // Shared flight & splat work in the Tavern too.
+  const thrownAt = tavernJoinedAt + 14_000;
+  await page.clock.setFixedTime(thrownAt + 200);
+  sockets.get("tavern")?.({
+    type: "snowball", senderId: "me", targetId: "jun", from: [0, 0, 2], at: thrownAt,
+  });
+  await page.waitForFunction(() => window.cafeScene.getObjectByName("snowball")?.visible, null, { timeout: 10_000 });
+  const splatAt = thrownAt + 1_000;
+  await page.clock.setFixedTime(splatAt + 800);
+  sockets.get("tavern")?.({
+    type: "snowball", senderId: "jun", targetId: "me", from: [0.8, 0, 2.2], at: splatAt,
+  });
+  await page.waitForFunction(
+    () => window.cafeScene.getObjectsByProperty("name", "snowball-splat").some((o) => o.visible),
+    null,
+    { timeout: 10_000 },
+  );
+
+  // Once time passes Jun's snowballMeltsAt (tavernJoinedAt + 20_000), Jun's snowball melts away cleanly.
+  await page.clock.setFixedTime(tavernJoinedAt + 21_000);
+  await expect.poll(async () => (await snowballMetrics("jun")).visible).toBe(false);
+  expect((await snowballMetrics("jun")).dripsVisible).toBe(false);
+
+  // Participants in the Tavern also offers the Snowball play opt-out switch.
+  await page.getByRole("button", { name: /^Participants/ }).tap();
+  await expect(page.getByRole("switch", { name: /^Snowball play/ })).toBeChecked();
 });

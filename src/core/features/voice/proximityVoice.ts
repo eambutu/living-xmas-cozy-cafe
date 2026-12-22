@@ -1,5 +1,5 @@
-export const VOICE_FULL_CLARITY_RADIUS = 3.5;
-export const VOICE_HEARING_RADIUS = 12;
+export const VOICE_FULL_CLARITY_RADIUS = 4.9;
+export const VOICE_HEARING_RADIUS = 16.8;
 export const VOICE_SILENCE_THRESHOLD = 0.001;
 export const VOICE_MUTES_STORAGE_KEY = "cozy-cafe:voice-mutes:v1";
 export const VOICE_SETTINGS_STORAGE_KEY = "cozy-cafe:voice-settings:v1";
@@ -92,6 +92,63 @@ export function avatarDistance(
   return Math.hypot(a[0] - b[0], a[2] - b[2]);
 }
 
+export interface VoiceMuteIdentity {
+  visitorId?: string | null;
+  playerId?: string | null;
+  id?: string | null;
+}
+
+export type VoiceMuteTarget = string | VoiceMuteIdentity | null | undefined;
+
+function cleanMuteId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 128) return null;
+  return trimmed;
+}
+
+/**
+ * Pick the canonical persistence key for a voice mute: durable visitorId first,
+ * falling back to room/world connection id when a guest has no visitorId.
+ */
+export function resolveVoiceMuteKey(target: VoiceMuteTarget): string | null {
+  if (!target) return null;
+  if (typeof target === "string") return cleanMuteId(target);
+  return cleanMuteId(target.visitorId) ?? cleanMuteId(target.playerId) ?? cleanMuteId(target.id);
+}
+
+export function collectVoiceMuteKeys(target: VoiceMuteTarget): string[] {
+  if (!target) return [];
+  if (typeof target === "string") {
+    const id = cleanMuteId(target);
+    return id ? [id] : [];
+  }
+  const keys: string[] = [];
+  for (const candidate of [target.visitorId, target.playerId, target.id]) {
+    const id = cleanMuteId(candidate);
+    if (id && !keys.includes(id)) keys.push(id);
+  }
+  return keys;
+}
+
+export function isVoiceTargetMuted(
+  mutedIds: ReadonlySet<string>,
+  target: VoiceMuteTarget,
+): boolean {
+  if (!target || mutedIds.size === 0) return false;
+  if (typeof target === "string") {
+    const id = cleanMuteId(target);
+    return id !== null && mutedIds.has(id);
+  }
+  const visitorId = cleanMuteId(target.visitorId);
+  if (visitorId && mutedIds.has(visitorId)) return true;
+  const playerId = cleanMuteId(target.playerId);
+  if (playerId && mutedIds.has(playerId)) return true;
+  const id = cleanMuteId(target.id);
+  if (id && mutedIds.has(id)) return true;
+  return false;
+}
+
 export function loadMutedVoiceIds(): string[] {
   if (typeof window === "undefined") return [];
   try {
@@ -102,11 +159,10 @@ export function loadMutedVoiceIds(): string[] {
     const unique: string[] = [];
     const seen = new Set<string>();
     for (const item of parsed) {
-      if (typeof item !== "string") continue;
-      const trimmed = item.trim();
-      if (!trimmed || trimmed.length > 128 || seen.has(trimmed)) continue;
-      seen.add(trimmed);
-      unique.push(trimmed);
+      const id = cleanMuteId(item);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      unique.push(id);
       if (unique.length >= MAX_STORED_MUTES) break;
     }
     return unique;
@@ -125,11 +181,44 @@ export function saveMutedVoiceIds(ids: Iterable<string>): void {
   }
 }
 
-export function toggleMutedVoiceId(current: readonly string[], peerId: string): string[] {
-  const trimmed = peerId.trim();
-  if (!trimmed) return [...current];
-  if (current.includes(trimmed)) {
-    return current.filter((id) => id !== trimmed);
+export function toggleMutedVoiceId(
+  current: readonly string[],
+  target: VoiceMuteTarget,
+): string[] {
+  const keys = collectVoiceMuteKeys(target);
+  const canonical = keys[0];
+  if (!canonical) return [...current];
+  const keySet = new Set(keys);
+  if (current.some((id) => keySet.has(id))) {
+    return current.filter((id) => !keySet.has(id));
   }
-  return [trimmed, ...current].slice(0, MAX_STORED_MUTES);
+  return [canonical, ...current].slice(0, MAX_STORED_MUTES);
+}
+
+/**
+ * Upgrade any legacy connection-id mutes to the peer's durable visitorId once both are known.
+ */
+export function upgradeLegacyMutedVoiceIds(
+  current: readonly string[],
+  targets: Iterable<VoiceMuteTarget>,
+): string[] {
+  if (current.length === 0) return [...current];
+  let next: string[] | null = null;
+  for (const target of targets) {
+    if (!target || typeof target === "string") continue;
+    const visitorId = cleanMuteId(target.visitorId);
+    if (!visitorId) continue;
+    const legacyIds = [cleanMuteId(target.playerId), cleanMuteId(target.id)].filter(
+      (id): id is string => Boolean(id && id !== visitorId),
+    );
+    if (legacyIds.length === 0) continue;
+    const list: readonly string[] = next ?? current;
+    const legacySet = new Set(legacyIds);
+    if (!list.some((id) => legacySet.has(id))) continue;
+    const filtered = list.filter((id) => !legacySet.has(id));
+    next = filtered.includes(visitorId)
+      ? filtered
+      : [visitorId, ...filtered].slice(0, MAX_STORED_MUTES);
+  }
+  return next ?? [...current];
 }

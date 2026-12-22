@@ -29,11 +29,14 @@ abstract class Fixture<T extends Room | World> extends DurableObject<Env> {
 export class CozyRoomServer extends Fixture<Room> {
   create() { return new Room(this.ctx, this.env); }
   worldProfile(id: string, token: string) { return this.server.worldProfile(id, token); }
+  kickPlayer(playerId: string, token?: string) { return this.server.kickPlayer(playerId, token); }
 }
 
 export class WorldServer extends Fixture<World> {
   create() { return new World(this.ctx, this.env); }
   roomClosed(token: string, switching: boolean) { return this.server.roomClosed(token, switching); }
+  isVisitorKicked(visitorId?: string, ipHash?: string) { return this.server.isVisitorKicked(visitorId, ipHash); }
+  hashClientIpForRoom(rawIp: string) { return this.server.hashClientIpForRoom(rawIp); }
 }
 
 type FixtureEnv = {

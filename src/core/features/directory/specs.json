@@ -1,0 +1,13 @@
+{
+  "paths": [
+    "src/core/features/directory/**",
+    "party/handlers/world/directory.ts",
+    "party/handlers/world/dm.ts",
+    "party/handlers/world/shoulder-tap.ts"
+  ],
+  "specs": [
+    "participants.spec.ts",
+    "presence.spec.ts",
+    "stickers.spec.ts"
+  ]
+}

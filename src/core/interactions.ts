@@ -33,6 +33,18 @@ export type Target = {
   | CandleTarget
 );
 
+/** Yield the E shortcut to nearby targets when aiming with no throw target, or to a nearby door while holding. */
+export function snowballOwnsInteractKey(
+  snowball: "held" | "aiming" | false | undefined,
+  hasSnowballTarget: boolean,
+  primary: Target | null,
+): boolean {
+  if (!snowball) return false;
+  if (hasSnowballTarget) return true;
+  if (snowball === "aiming") return !primary;
+  return primary?.kind !== "portal";
+}
+
 /** A station can be in reach even if its counter's origin is across the room. */
 export function orderCameraTarget(source: string, targets: Target[], nearest: InteractableDefinition | null) {
   for (const target of targets) {

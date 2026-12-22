@@ -12,6 +12,14 @@ test("rooms can replace the sky-colored fallback with their own artwork", () => 
   expect(renderToStaticMarkup(createElement(RoomPreview, { room: { ...room, map } }))).toBe("<span>Carousel</span>");
 });
 
+test("artwork alone keeps the automatic portal layout", () => {
+  const rooms = ALL_ROOMS.map(room => ({ ...room, map: undefined }));
+  const illustrated = rooms.map(room => ({ ...room, map: { Preview: () => null } }));
+  const positions = (layout: ReturnType<typeof mapSlots>) =>
+    layout.destinations.map(({ room, x, y }) => [room.slug, x, y]);
+  expect(positions(mapSlots(illustrated))).toEqual(positions(mapSlots(rooms)));
+});
+
 test("the hearth keeps the center and colliding preferences use free places around it", () => {
   const tavern = ALL_ROOMS.find(room => room.slug === "tavern")!;
   for (let size = 1; size <= 16; size++) {
@@ -30,12 +38,40 @@ test("the hearth keeps the center and colliding preferences use free places arou
   }
 });
 
+test("Town Square sits between the rink and court so neither trail runs through the other destination", () => {
+  const { destinations } = mapSlots(ALL_ROOMS);
+  const row = (slug: string) => destinations.find(({ room }) => room.slug === slug)!.y;
+  const rink = row("skating-rink");
+  const court = row("tennis");
+  const square = row("town-square");
+  expect(square).toBeGreaterThan(Math.min(rink, court));
+  expect(square).toBeLessThan(Math.max(rink, court));
+});
+
 test("the fallback hub ignores portals to unavailable rooms", () => {
   const rooms = ["arcade", "basement", "town-square", "skating-rink"].map(slug =>
     ALL_ROOMS.find(room => room.slug === slug)!);
   const { destinations } = mapSlots(rooms);
   expect(destinations[0].room.slug).toBe("town-square");
 });
+
+async function expectRoomEmblems(map: Locator) {
+  const emblems = {
+    arcade: "Arcade joystick",
+    basement: "Cloud console",
+    beach: "Volleyball",
+    "skating-rink": "Ice skate",
+    tavern: "Hot cocoa",
+    "town-square": "Snowman",
+  };
+  for (const [slug, emblem] of Object.entries(emblems)) {
+    const room = ALL_ROOMS.find(room => room.slug === slug)!;
+    const card = map.getByRole("button", { name: room.title, exact: true });
+    const art = card.locator('[aria-hidden="true"][inert] > svg');
+    await expect(art).toBeVisible();
+    await expect(art.locator("title")).toHaveText(emblem);
+  }
+}
 
 async function expectCenteredMap(map: Locator) {
   const chart = map.getByRole("navigation", { name: "Switch room" }).locator(":scope > div");
@@ -49,7 +85,9 @@ async function expectCenteredMap(map: Locator) {
   for (const [i, box] of boxes.entries()) {
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     for (const other of boxes.slice(i + 1)) {
-      expect(box.right <= other.left || box.left >= other.right || box.bottom <= other.top || box.top >= other.bottom).toBeTruthy();
+      // The menu's focus outline extends 4px outside the button.
+      const gap = Math.max(other.left - box.right, box.left - other.right, other.top - box.bottom, box.top - other.bottom);
+      expect(gap).toBeGreaterThanOrEqual(4);
     }
   }
 }
@@ -75,6 +113,7 @@ test("the café map lists available destinations, describes them and travels by 
   const here = destinations.locator('[aria-current="location"]');
   await expect(here).toHaveAccessibleName("The Hearth & Mug Tavern");
   await expect(here).toContainText("You are here");
+  await expectRoomEmblems(map);
   await expectCenteredMap(map);
   await page.mouse.move(1, 1);
   await page.screenshot({ path: "smoke-screenshots/room-map.png" });
@@ -140,7 +179,9 @@ test.describe("touch map", () => {
       await expect(map.locator('[aria-current="location"]')).toBeInViewport({ ratio: 0.95 });
       expect(await map.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       if (label === "Close") {
+        await expectRoomEmblems(map);
         await expectCenteredMap(map);
+        await expect(map.getByRole("button", { name: "Indoor Tennis Court" })).toBeInViewport({ ratio: 1 });
         await page.screenshot({ path: "smoke-screenshots/room-map-phone.png" });
       }
       await map.getByRole("button", { name: label }).tap();

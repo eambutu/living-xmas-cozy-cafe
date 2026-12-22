@@ -6,7 +6,7 @@ import * as THREE from "three";
 import {
   BUMP_HIT_REACH, BUMP_REACH, JUMP_SERVE_SWING_MS, JUMP_SERVE_TOSS_MAX_MS, MAX_SIDE_TOUCHES, NET_X,
   SERVE_TOSS_HOLD_MS, SERVE_TOSS_MS,
-  beachMoveStart, courtSide, serverId, serveTossHeight, returnAnchor, type BeachMatch,
+  beachMoveStart, playSide, serveSpot, serverId, serviceSide, serveTossHeight, returnAnchor, type BeachMatch,
   RoomPropTarget,
   useBeachCourt,
   useCozySfx,
@@ -31,15 +31,26 @@ export type { VolleyballState } from "./ball";
 
 // Observe rather than capture movement: the walk controller still owns WASD.
 // A quick W + H can arrive before the next movement frame updates the avatar.
-function useAimKeys() {
+const ARROW_AIM_KEYS = ["arrowup", "arrowdown", "arrowleft", "arrowright"];
+
+function useAimKeys(firstPerson: boolean) {
   const held = useRef(new Set<string>());
+  const firstPersonRef = useRef(firstPerson);
+  firstPersonRef.current = firstPerson;
+  useEffect(() => {
+    if (!firstPerson) return;
+    for (const key of ARROW_AIM_KEYS) held.current.delete(key);
+  }, [firstPerson]);
   useEffect(() => {
     const keys = held.current;
     function press(event: KeyboardEvent) {
       if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]")) return;
       const key = event.key.toLowerCase();
-      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(key)) keys.add(key);
+      if (["w", "a", "s", "d", "shift"].includes(key) ||
+        (!firstPersonRef.current && ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key))) {
+        keys.add(key);
+      }
     }
     const release = (event: KeyboardEvent) => keys.delete(event.key.toLowerCase());
     const reset = () => keys.clear();
@@ -60,17 +71,48 @@ function useAimKeys() {
 export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeometry | null> }) {
   const [rawBall, setBall] = useRoomLiveState<VolleyballState>("beach", "volleyball", INITIAL_BALL);
   const [snapshot] = useRoomLiveState<BeachMatch | null>("beach", "match", null);
-  const court = useBeachCourt();
-  const camera = useThree((state) => state.camera);
-  const { serverNow } = court;
   const { selfId, selfPlayer, players, connected } = useWorld();
   const match = connected ? snapshot : null;
+  const court = useBeachCourt(!!match?.ball && !match.winner);
+  const camera = useThree((state) => state.camera);
+  const { serverNow, placeAtServe } = court;
   // Match events by wire time; clamp only the local animation clock, once per launch.
   const launchId = rawBall.launchedAt;
   const receivedAt = useMemo(() => launchId ? serverNow() : 0, [launchId, serverNow]);
   const freeBall = useMemo(() => sanitizeBallState(rawBall, receivedAt), [rawBall, receivedAt]);
   const ball = match?.ball ?? freeBall;
-  const standing = courtSide(selfPlayer.position);
+  const standing = playSide(selfPlayer.position);
+  const serveKey = match?.ball && !match.winner && !match.ball.rally && serverId(match) === selfId
+    ? `${match.deadline}:${match.score.west}:${match.score.east}:${match.serving}:${match.rotation[match.serving]}`
+    : null;
+  const placedServeKey = useRef<string | null>(null);
+  const wasInMatch = useRef(false);
+  useEffect(() => {
+    if (!serveKey || !match) {
+      placedServeKey.current = null;
+      return;
+    }
+    if (placedServeKey.current === serveKey) return;
+    placedServeKey.current = serveKey;
+    if (selfPlayer.seatId) return;
+    const spot = serveSpot(match.serving, match.rotation[match.serving], match.size);
+    placeAtServe(spot, match.serving === "west" ? Math.PI / 2 : -Math.PI / 2);
+  }, [serveKey, match, selfPlayer.seatId, placeAtServe]);
+  useEffect(() => {
+    if (!connected) {
+      wasInMatch.current = false;
+      return;
+    }
+    const inActiveMatch = !!match?.ball && (match.teams.west.includes(selfId) || match.teams.east.includes(selfId));
+    if (wasInMatch.current && !inActiveMatch) {
+      const side = serviceSide(selfPlayer.position);
+      if (side) {
+        const [, , z] = selfPlayer.position;
+        placeAtServe([side === "west" ? -4.0 : 6.0, 0, z], side === "west" ? Math.PI / 2 : -Math.PI / 2);
+      }
+    }
+    wasInMatch.current = inActiveMatch;
+  }, [connected, match, selfId, placeAtServe, selfPlayer.position]);
   const canHit = !match?.ball || (!match.winner && standing === ball.lastSide &&
     (ball.rally ? match.teams[standing].includes(selfId) : serverId(match) === selfId));
   const canBlock = !match?.ball || (!match.winner && !!standing && match.teams[standing].includes(selfId));
@@ -106,7 +148,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const activeBlock = useRef<{ startedAt: number; until: number; x: number; z: number; intercepted?: boolean } | null>(null);
   const remoteBlock = useRef<{ x: number; z: number; at: number } | null>(null);
   const remoteBlockBySender = useRef(new Map<string, number>());
-  const aimKeys = useAimKeys();
+  const aimKeys = useAimKeys(court.firstPerson);
   const blockShield = useRef<THREE.Group>(null);
   const practice = usePractice(anchorX, anchorZ, !!match?.ball, freeBall.launchedAt);
   const lastRemoteEvent = useRef(-Infinity);
@@ -294,6 +336,13 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     emitEvent("court", { action: "serve", deadline: match.deadline, x: target[0], z: target[1], jump });
   }
 
+  function pass(hit: "set" | "bump", sendOver = false) {
+    if (!canHit || (match?.ball && !match.ball.rally)) return;
+    // Scored passes can be rejected silently if the ball moves before receipt.
+    const launched = hitBall(hit, false, sendOver);
+    if (!launched || match?.ball) court.reach(hit, launched ? "pending" : "miss");
+  }
+
   function handleAction(action: string) {
     if (action === "jump") {
       const toss = serveToss.current;
@@ -311,11 +360,11 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
         playWoodTap();
       }
     }
-    if (action === "set") hitBall("set");
+    if (action === "set") pass("set");
     if (action === "spike") startSpikeWindup();
     if (action === "serve") startServeToss();
-    if ((action === "bump" || action === "send") && !(match?.ball && !match.ball.rally)) {
-      hitBall("bump", false, action === "send" || aimKeys.current.has("shift"));
+    if (action === "bump" || action === "send") {
+      pass("bump", action === "send" || aimKeys.current.has("shift"));
     }
     if (action === "block") triggerBlock();
   }
@@ -466,9 +515,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
           id="beach-volleyball"
           label={rally > 1 ? `Bump volleyball (${rally})` : "Bump volleyball"}
           position={[anchorX, 0, anchorZ]}
-          interactionRadius={canHit && sameSideAnchor ? (match?.ball ? BUMP_HIT_REACH : 2.4) : 0}
+          interactionRadius={canHit && sameSideAnchor ? (match?.ball || freeActive ? BUMP_HIT_REACH : BUMP_REACH) : 0}
           cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
-          onInteract={() => hitBall("bump")}
+          onInteract={() => pass("bump")}
         >
           {ballVisuals}
         </RoomPropTarget>

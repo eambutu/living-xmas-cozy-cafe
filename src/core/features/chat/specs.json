@@ -1,0 +1,18 @@
+{
+  "paths": [
+    "src/core/features/chat/**",
+    "party/handlers/chat.ts",
+    "party/protocol/chat.ts",
+    "party/mentions.ts"
+  ],
+  "specs": [
+    "chat-reactions.spec.ts",
+    "help.spec.ts",
+    "intake-commands.spec.ts",
+    "intake-drop.spec.ts",
+    "stickers.spec.ts",
+    "hud.spec.ts",
+    "notifications.spec.ts",
+    "weather.spec.ts"
+  ]
+}

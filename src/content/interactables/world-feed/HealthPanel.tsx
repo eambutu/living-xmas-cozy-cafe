@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { MenuRule, MenuTabs } from "@sdk";
 import { TriagePanel } from "./TriagePanel";
-import type { Feed } from "./factory";
+import { factory, type Feed } from "./factory";
+import { TaskRow, TaskSection } from "./TaskList";
 import { factoryHealth, type Health } from "./health";
+import { attentionItems } from "./triage";
 
 function Throughput({ buckets, peak, hasMergeTimes, reportBuckets }: Health) {
   return (
@@ -27,20 +29,30 @@ function Throughput({ buckets, peak, hasMergeTimes, reportBuckets }: Health) {
 
 export function HealthPanel({ feed }: { feed: Feed }) {
   const [view, setView] = useState("Metrics");
+  const attention = attentionItems(feed);
+  const liveAttention = !feed.sampleIssues || !feed.samplePulls;
   return (
     <section className="factory-health" aria-label="Factory health">
       <MenuTabs label="Health view">
         {["Metrics", "Triage", "Attention"].map(name => (
-          <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>
+          <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>
+            {name === "Attention" && liveAttention ? `${name} · ${attention.length}` : name}
+          </button>
         ))}
       </MenuTabs>
-      {view === "Metrics" ? <Metrics feed={feed} /> : <TriagePanel feed={feed} attention={view === "Attention"} />}
+      {view === "Metrics"
+        ? <Metrics feed={feed} />
+        : <TriagePanel feed={feed} attention={view === "Attention"} items={attention} />}
     </section>
   );
 }
 
 function Metrics({ feed }: { feed: Feed }) {
   const h = factoryHealth(feed);
+  const { linkedPulls } = factory(feed);
+  const optimizations = h.optimizations.map(item => (
+    <TaskRow key={item.number} item={item} linkedPulls={linkedPulls.get(item.number)} />
+  ));
   const metrics = [
     ["Merges / hr", h.rate, h.rateDetail],
     ["CI pass rate", h.ci, h.ciDetail],
@@ -90,14 +102,15 @@ function Metrics({ feed }: { feed: Feed }) {
           )) : <p className="menu-aside">No live tasks in this feed.</p>}
         </section>
       </div>
-      <MenuRule>Recent Factory optimizations</MenuRule>
-      {h.optimizations.length ? h.optimizations.slice(0, 5).map(item => (
-        <a className="menu-row" key={item.number} href={item.url} target="_blank" rel="noopener noreferrer">
-          <b className="font-mono text-xs whitespace-nowrap">{"area" in item ? "Issue" : "PR"} #{item.number}</b>
-          <strong>{item.title}</strong>
-          <span className="ml-auto" aria-hidden="true">↗</span>
-        </a>
-      )) : <p className="menu-aside">{h.emptyWork}.</p>}
+      <TaskSection name="Recent Factory optimizations" count={optimizations.length}>
+        {optimizations.length ? optimizations.slice(0, 5) : <p className="menu-aside">{h.emptyWork}.</p>}
+        {optimizations.length > 5 && (
+          <details>
+            <summary className="cursor-pointer menu-note py-3">Show {optimizations.length - 5} more</summary>
+            {optimizations.slice(5)}
+          </details>
+        )}
+      </TaskSection>
     </>
   );
 }

@@ -12,8 +12,9 @@ export const COURT_HALF_Z = 3.2;
 export const COURT_LINE_HALF = 0.06;
 export const BALL_RADIUS = 0.24;
 export const GRAVITY = 8.4;
-export const BUMP_REACH = 3.2;
-export const BUMP_HIT_REACH = 2.6;
+export const BUMP_REACH = 1.9;
+export const BUMP_HIT_REACH = 1.65;
+export const SERVICE_ZONE_DEPTH = 1.6;
 export const BUMP_MAX_HEIGHT = 2.85;
 export const BUMP_SWEET_MIN_HEIGHT = 0.65;
 export const BUMP_SWEET_MAX_HEIGHT = 2.0;
@@ -112,6 +113,22 @@ const other = (side: Side) => side === "west" ? "east" : "west";
 export function courtSide([x, , z]: Vec3): Side | null {
   if (x < COURT_MIN_X || x > COURT_MAX_X || Math.abs(z) > COURT_HALF_Z) return null;
   return x < NET_X ? "west" : "east";
+}
+
+export function serviceSide([x, , z]: Vec3): Side | null {
+  if (Math.abs(z) > COURT_HALF_Z) return null;
+  if (x >= COURT_MIN_X - SERVICE_ZONE_DEPTH && x < COURT_MIN_X) return "west";
+  if (x > COURT_MAX_X && x <= COURT_MAX_X + SERVICE_ZONE_DEPTH) return "east";
+  return null;
+}
+
+export function playSide(position: Vec3): Side | null {
+  return courtSide(position) ?? serviceSide(position);
+}
+
+export function serveSpot(side: Side, slot = 0, size: 1 | 2 = 1): Vec3 {
+  const z = size === 2 ? (slot === 1 ? 1.1 : -1.1) : 0;
+  return [side === "west" ? COURT_MIN_X - 0.75 : COURT_MAX_X + 0.75, 0, z];
 }
 
 export function isLineCall([x, , z]: Vec3): boolean {
@@ -284,7 +301,7 @@ export function blockFlight(
 
 function serve(side: Side, slot = 0, size: 1 | 2 = 1): VolleyBall {
   const z = size === 2 ? (slot === 1 ? 1.1 : -1.1) : 0;
-  const spot: Vec3 = [side === "west" ? -3.2 : 5.2, BALL_RADIUS, z];
+  const spot: Vec3 = [side === "west" ? COURT_MIN_X - 0.35 : COURT_MAX_X + 0.35, BALL_RADIUS, z];
   return {
     origin: spot, target: spot, velocity: [0, 0, 0], flightDuration: 0,
     launchedAt: 0, rally: 0, lastSide: side,
@@ -535,16 +552,17 @@ export function courtAction(
   const { action, side, size, x, z, deadline, at, jump } = payload as Record<string, unknown>;
   const { id, position } = player;
   if (action === "leave") return leaveCourt(match, id);
-  const standing = courtSide(position);
+  const inCourt = courtSide(position);
+  const standing = playSide(position);
   if (!standing || (match && now >= match.deadline)) return match;
   if (action === "fill") {
-    if (!match || match.ball || ![...match.teams.west, ...match.teams.east].includes(id)) return match;
+    if (!inCourt || !match || match.ball || ![...match.teams.west, ...match.teams.east].includes(id)) return match;
     const fill = (side: Side) => Array.from({ length: match.size }, (_, i) =>
       match.teams[side][i] ?? bearId(side, i));
     return start(match.size, { west: fill("west"), east: fill("east") }, "west", now);
   }
   if (action === "join") {
-    if (match?.ball || (side !== "west" && side !== "east") || (size !== 1 && size !== 2)) return match;
+    if (!inCourt || match?.ball || (side !== "west" && side !== "east") || (size !== 1 && size !== 2)) return match;
     const teams = match?.teams ?? { west: [], east: [] };
     if ((match && match.size !== size) || teams[side].length >= size ||
         teams.west.includes(id) || teams.east.includes(id)) return match;
@@ -579,7 +597,7 @@ export function courtAction(
     if (elapsed >= ball.flightDuration) return match;
     const [bx, by, bz] = positionAt(ball, elapsed);
     if ((bx < NET_X) !== (standing === "west") ||
-        Math.hypot(position[0] - bx, position[2] - bz) > BUMP_REACH) return match;
+        Math.hypot(position[0] - bx, position[2] - bz) > BUMP_HIT_REACH) return match;
     if ((ball.sideTouches ?? 0) >= MAX_SIDE_TOUCHES) {
       return awardPoint(match, other(standing), "4 touches", "4-touches", [bx, by, bz], ball.rally, now);
     }

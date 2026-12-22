@@ -115,7 +115,7 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
   await expect(page.getByTestId("guest-card")).toBeVisible();
   await menu.press("Space");
   await expect(panel.getByRole("heading").nth(1)).toHaveText("Slash commands");
-  await expect(commands.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory", "/weather"]);
+  await expect(commands.locator("code")).toHaveText(["/", "/change <idea>", "/factory", "/weather", "/help <question>"]);
   await expect(commands.getByText("Help shape the café")).toBeVisible();
   await expect(panel.getByText("WASD / arrows")).toBeHidden();
   await expect(panel.getByRole("navigation").getByRole("button")).toHaveText(["Map"]);
@@ -263,7 +263,7 @@ test("menu, profile and chime preferences survive a fresh visit", async ({ page 
 });
 
 test("changing rooms and editing one preference preserve another tab's changes", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },

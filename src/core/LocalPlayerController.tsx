@@ -10,7 +10,7 @@ import { useWorldContext } from "./WorldProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import {
   followRoute, guestRoute,
-  MAX_FRAME, MAX_STEP, MOVE_SPEED,
+  MAX_FRAME, MAX_STEP, MOVE_SPEED, SPRINT_SPEED,
 } from "./floor";
 import { isSkating } from "./stride";
 import { orderCameraTarget } from "./interactions";
@@ -40,9 +40,11 @@ export function LocalPlayerController() {
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
   const { camera, size } = useThree();
-  const { firstPerson, pendingHeadTurns } = useMovement();
+  const { firstPerson, touchSprint, pendingHeadTurns } = useMovement();
   const heading = useRef(0);
   const wasWalking = useRef(false);
+  const routeSpeed = useRef(MOVE_SPEED);
+  const lastRoute = useRef<Vec3[] | null>(null);
   const camTarget = useMemo(() => new THREE.Vector3(), []);
   const pivot = useMemo(() => new THREE.Vector3(), []);
   const firstFrame = useRef(true);
@@ -78,7 +80,7 @@ export function LocalPlayerController() {
     };
   }, [camera, firstPerson]);
 
-  const { pan: look, zoom: manualZoom, resetLook, turnHead } = useLookAround(paused, canZoom, firstPerson, {
+  const { pan: look, zoom: manualZoom, resetLook, turnHead, stepKeyboardLook } = useLookAround(paused, canZoom, firstPerson, {
     seatId: seat?.id,
     floorSpot,
     onHint,
@@ -97,10 +99,12 @@ export function LocalPlayerController() {
     moveLocalPlayer,
   });
 
-  const { pendingStride, skipMovement, velocity, readInput, stepManualWalk } = useKeyboardWalk({
+  const { pendingStride, skipMovement, velocity, isSprinting, readInput, stepManualWalk } = useKeyboardWalk({
     paused,
     pauseGuestTravel,
     seated: !!selfPlayer.seatId,
+    touchSprint,
+    firstPerson,
     localPlayer,
     walkInput,
     autoWalk,
@@ -108,24 +112,38 @@ export function LocalPlayerController() {
     cancelTransition,
     stopFollowing,
     onCancelFollow: resetFollow,
+    onStopSprint: () => {
+      const p = localPlayer.current;
+      if (p.sprinting) {
+        moveLocalPlayer(p.position, p.rotationY, null);
+        wasWalking.current = false;
+      }
+    },
   });
 
-  function advance(route: Vec3[], dt: number) {
+  function advance(route: Vec3[], dt: number, sprinting = false) {
+    if (lastRoute.current !== route) {
+      lastRoute.current = route;
+      routeSpeed.current = MOVE_SPEED;
+    }
     const { position } = localPlayer.current;
     // Each collision check starts at the previous substep, even around corners.
     const steps = Math.ceil(dt / MAX_STEP);
+    const targetSpeed = sprinting ? SPRINT_SPEED : MOVE_SPEED;
+    const step = steps ? dt / steps : 0;
     let next = position;
     let heading = localPlayer.current.rotationY;
     for (let i = 0; i < steps && route.length; i++) {
+      routeSpeed.current = THREE.MathUtils.damp(routeSpeed.current, targetSpeed, 14, step);
       const from = next;
-      next = followRoute(from, route, MOVE_SPEED * dt / steps, floor);
+      next = followRoute(from, route, routeSpeed.current * step, floor);
       if (next[0] !== from[0] || next[2] !== from[2]) {
         heading = Math.atan2(next[0] - from[0], next[2] - from[2]);
       }
     }
     if (next === position) return;
     if (!followingGuest && (next[0] !== position[0] || next[2] !== position[2])) tutorial.complete("move");
-    moveLocalPlayer(next, heading);
+    moveLocalPlayer(next, heading, undefined, undefined, sprinting || undefined);
     wasWalking.current = true;
   }
 
@@ -135,20 +153,21 @@ export function LocalPlayerController() {
       resetLook();
       heading.current = player.rotationY;
     }
+    // Routes already consume short, collision-checked segments. Bound catch-up
+    // after a stall without slowing ordinary low-frame-rate walks.
+    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, MAX_FRAME);
+    skipMovement.current = false;
     // The avatar faces +Z, the camera faces -Z. Keep the view independent
     // of travel direction so strafing or backing up never spins the camera.
     if (firstPerson && !paused && pendingHeadTurns.current) turnHead(pendingHeadTurns.current);
     pendingHeadTurns.current = 0;
+    if (firstPerson && !paused) stepKeyboardLook(dt);
     const yawFromEyes = heading.current + Math.PI - look.x * Math.PI;
     const walkYaw = firstPerson ? yawFromEyes : undefined;
     const input = readInput(walkYaw);
     const { x: dx, z: dz } = input;
 
     const steering = dx !== 0 || dz !== 0;
-    // Routes already consume short, collision-checked segments. Bound catch-up
-    // after a stall without slowing ordinary low-frame-rate walks.
-    const dt = skipMovement.current || document.hidden ? 0 : Math.min(delta, MAX_FRAME);
-    skipMovement.current = false;
     if (!dt) pendingStride.current = 0;
     let nextPosition = player.position;
     if (steering || pauseGuestTravel || (paused && autoWalk.current && !("playerId" in autoWalk.current))) {
@@ -169,6 +188,10 @@ export function LocalPlayerController() {
     }
     const followingActive = !!(followingGuest && !pauseGuestTravel && !trip);
     if (!followingActive) resetFollow();
+    if (!trip && !followingActive) {
+      lastRoute.current = null;
+      routeSpeed.current = MOVE_SPEED;
+    }
     const crossing = driveTransition(steering || pauseGuestTravel, dt);
     if (crossing) {
       velocity.set(0, 0);
@@ -215,7 +238,7 @@ export function LocalPlayerController() {
         moveLocalPlayer(player.position, player.rotationY, null);
         wasWalking.current = false;
       } else {
-        advance(trip.route, tripTime);
+        advance(trip.route, tripTime, isSprinting());
       }
     } else if (trip) {
       velocity.set(0, 0);
@@ -243,12 +266,13 @@ export function LocalPlayerController() {
     const moved = nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2];
     // Peers may still be crossing ice on their way to a stop or an off-ice endpoint.
     const coasting = player.gait === "skate" && !steering ? true : undefined;
+    const sprinting = steering && isSprinting() ? true : undefined;
     if (velocity.lengthSq() > 0) {
       const skating = isSkating(player.gait, nextPosition, floor);
       const angle = skating ? Math.atan2(velocity.x, velocity.y) : steering ? Math.atan2(dx, dz) : player.rotationY;
       if (steering && moved) tutorial.complete("move");
-      if (moved || angle !== player.rotationY) {
-        moveLocalPlayer(nextPosition, angle, undefined, coasting);
+      if (moved || angle !== player.rotationY || sprinting !== player.sprinting) {
+        moveLocalPlayer(nextPosition, angle, undefined, coasting, sprinting);
         wasWalking.current = true;
       }
     } else if (!trip && !followingActive && !crossing) {

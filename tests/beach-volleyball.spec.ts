@@ -114,7 +114,8 @@ test("high sets stay put; spikes clear the tape both ways and stop inside the li
   for (const side of [-1, 1]) {
     const x = 1 + side * 1.25;
     pos.set(x, 3, 3.2);
-    const spike = launchBall("spike", pass, pos, [x, 0, 3.2], true, 2000, 1000)!;
+    const sidePass = { ...pass, lastSide: side === -1 ? "west" as const : "east" as const };
+    const spike = launchBall("spike", sidePass, pos, [x, 0, 3.2], true, 2000, 1000)!;
     expect(spike.velocity[1]).toBeLessThan(0);
     expect(spike.flightDuration).toBeLessThan(0.65);
     sampleBallPosition(spike, (1 - x) / spike.velocity[0], pos);
@@ -144,7 +145,8 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
   // 1. Off-net spikes up to SPIKE_NET_DIST (2.8m) connect and clear the net tape cleanly; beyond misses.
   for (const side of [-1, 1]) {
     const x = 1 + side * SPIKE_NET_DIST;
-    const sweet = launchBall("spike", pass, new Vector3(x, 2.9, 0.2), [x, 0, 0], true, 2000, 1000)!;
+    const sidePass = { ...pass, lastSide: side === -1 ? "west" as const : "east" as const };
+    const sweet = launchBall("spike", sidePass, new Vector3(x, 2.9, 0.2), [x, 0, 0], true, 2000, 1000)!;
     expect(sweet).not.toBeNull();
     expect(sweet.flightDuration).toBeGreaterThan(0.58);
     expect(sweet.velocity[1]).toBeLessThan(0);
@@ -154,7 +156,7 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
 
     // Beyond SPIKE_NET_DIST misses.
     const tooFarX = 1 + side * (SPIKE_NET_DIST + 0.15);
-    expect(launchBall("spike", pass, new Vector3(tooFarX, 2.9, 0), [tooFarX, 0, 0], true, 2000, 1000)).toBeNull();
+    expect(launchBall("spike", sidePass, new Vector3(tooFarX, 2.9, 0), [tooFarX, 0, 0], true, 2000, 1000)).toBeNull();
   }
 
   // 2. Mistimed spikes: too low (< 2.15m) drives into the net mesh and rebounds short on hitter's side;
@@ -162,8 +164,9 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
   for (const side of [-1, 1]) {
     const x = 1 + side * 1.4;
     const hitterSide = side === -1 ? "west" : "east";
+    const sidePass = { ...pass, lastSide: hitterSide as "west" | "east" };
     const lowSpike = launchBall(
-      "spike", pass, new Vector3(x, SPIKE_SWEET_MIN_HEIGHT - 0.2, 0.1), [x, 0, 0], true, 2000, 1000,
+      "spike", sidePass, new Vector3(x, SPIKE_SWEET_MIN_HEIGHT - 0.2, 0.1), [x, 0, 0], true, 2000, 1000,
     )!;
     expect(lowSpike).not.toBeNull();
     expect(netImpact(lowSpike)?.kind).toBe("mesh");
@@ -172,7 +175,7 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
     expect(Math.abs(pos.x - 1)).toBeLessThanOrEqual(2);
 
     const highSpike = launchBall(
-      "spike", pass, new Vector3(x, SPIKE_SWEET_MAX_HEIGHT + 0.35, 0.1), [x, 0, 0], true, 2000, 1000,
+      "spike", sidePass, new Vector3(x, SPIKE_SWEET_MAX_HEIGHT + 0.35, 0.1), [x, 0, 0], true, 2000, 1000,
     )!;
     expect(highSpike).not.toBeNull();
     const safeHigh = sanitizeBallState(highSpike, 2000);
@@ -191,7 +194,8 @@ test("off-net spikes scale flight to clear the net, mistimed spikes fault into n
   expect(launchBall("bump", pass, eastBall, westPlayer, false, 2000, 1000, { target: [-2, 0], dive: false, bot: true })).not.toBeNull();
 
   // Net block still intercepts an incoming attack crossing NET_X.
-  const incoming = launchBall("spike", pass, new Vector3(2.0, 2.9, 0), [2.0, 0, 0], true, 2000, 1000)!;
+  const eastPass = { ...pass, lastSide: "east" as const };
+  const incoming = launchBall("spike", eastPass, new Vector3(2.0, 2.9, 0), [2.0, 0, 0], true, 2000, 1000)!;
   expect(canBlockBall(incoming, new Vector3(1.2, 2.6, 0), [0.3, 0, 0], 2200, 1000)).toBe(true);
   expect(blockBall(incoming, new Vector3(1.2, 2.6, 0), [0.3, 0, 0], 2200, 1000)).not.toBeNull();
 });
@@ -303,6 +307,66 @@ test("rapid hit events cannot restart a pose before the shared hit cooldown", ()
   expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
 });
 
+test("a first-person miss yields to contact and never carries into third person", () => {
+  const pose = new CourtPose();
+  pose.reach("bump", 1000, "miss");
+  pose.update(1220, true, true);
+  expect(courtPaw(pose, 1).x).toBeLessThan(0.14);
+  pose.play({ hit: "set", launchedAt: 1230 }, 1230, -Infinity);
+  pose.reach("bump", 1300, "miss");
+  pose.update(1495, true, true);
+  const set = courtPaw(pose, 1);
+  expect(set.x).toBeCloseTo(0.35);
+  expect(set.y).toBeGreaterThan(1);
+  pose.update(1495, true);
+  expect(courtPaw(pose, 1).x).toBeCloseTo(0.46);
+  pose.reach("set", 1800, "miss");
+  pose.update(1950, true, true);
+  expect(pose.weight).toBeGreaterThan(0);
+  pose.update(1960, true);
+  pose.update(1970, true, true);
+  expect(pose.weight).toBe(0);
+});
+
+test("alternating misses switch gestures without repeated taps restarting the swing", () => {
+  const pose = new CourtPose();
+  pose.reach("bump", 1000, "miss");
+  pose.reach("set", 1150, "miss");
+  pose.update(1415, true, true);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
+  pose.reach("bump", 1420, "miss");
+  pose.update(1640, true, true);
+  expect(courtPaw(pose, 1).x).toBeLessThan(0.14);
+  pose.reach("bump", 1650, "miss");
+  pose.update(1920, true, true);
+  expect(pose.weight).toBe(0);
+});
+
+test("a match confirmation does not replay a first-person reach", () => {
+  const pose = new CourtPose();
+  pose.reach("set", 1000, "pending");
+  pose.play({ hit: "set", hitterId: "me", launchedAt: 1140 }, 1200, -Infinity);
+  pose.update(1265, true, true);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
+  pose.update(1500, true, true);
+  expect(pose.weight).toBe(0);
+});
+
+test("a delayed match reply cannot replay a finished reach or hide a later free-play hit", () => {
+  const pose = new CourtPose();
+  pose.reach("bump", 1000, "pending");
+  pose.update(1500, true, true);
+  expect(pose.weight).toBe(0);
+  pose.play({ hit: "bump", hitterId: "me", launchedAt: 1300 }, 1510, -Infinity);
+  pose.update(1520, true, true);
+  expect(pose.weight).toBe(0);
+
+  pose.reach("set", 1900, "pending");
+  pose.play({ hit: "set", launchedAt: 2500 }, 2500, -Infinity);
+  pose.update(2765, true, true);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
+});
+
 test("a missed block can follow a hit and does not suppress the next legal hit", () => {
   const pose = new CourtPose();
   pose.play({ hit: "set", launchedAt: 1000 }, 1000, -Infinity);
@@ -375,7 +439,8 @@ test("same-side bumps pop high on the hitter's court and net blocks stuff incomi
     const oppSign = blockerWest ? 1 : -1;
     const attackStart = 1 + oppSign * 1.1;
     const attackPos = new Vector3(attackStart, 3.1, 0.5);
-    const spike = launchBall("spike", pass, attackPos, [attackStart, 0, 0.5], true, 2000, 1000)!;
+    const attackPass = { ...pass, lastSide: oppSign < 0 ? "west" as const : "east" as const };
+    const spike = launchBall("spike", attackPass, attackPos, [attackStart, 0, 0.5], true, 2000, 1000)!;
     const crossTime = (1 - spike.origin[0]) / spike.velocity[0];
     const atNet = new Vector3();
     sampleBallPosition(spike, crossTime, atNet);
@@ -444,7 +509,7 @@ test("court dock keeps action labels on one line at phone, tablet and desktop wi
 test("volleyball tips collapse locally without hiding the controls", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
-  await enter(page, -1.8, -2);
+  await enter(page, -1.8, -1.5);
   const dock = page.getByRole("region", { name: "Beach volleyball" });
   const tips = dock.locator("#volleyball-tips");
   const toggle = dock.getByRole("button", { name: "Volleyball tips" });
@@ -472,7 +537,7 @@ test("volleyball tips collapse locally without hiding the controls", async ({ pa
 
 test("short phones keep court actions clear of the walk zone", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
-  await enter(page, -1.8, -2);
+  await enter(page, -1.8, -1.5);
   const dock = page.getByRole("region", { name: "Beach volleyball" });
   const bump = dock.getByRole("button", { name: "Bump / dive · H" });
   for (const [width, height] of [[480, 320], [390, 320], [390, 520], [320, 480]]) {
@@ -521,10 +586,9 @@ async function firstPersonPose(page: Page) {
     const actor = window.cafeScene.getObjectByName("local-player")!;
     const camera = window.cafeCamera;
     const sides = ["left", "right"];
-    const paws = sides.map(side => {
+    const points = sides.map(side => {
       const paw = arms.getObjectByName(`${side}-paw`)!;
-      const point = paw.getWorldPosition(paw.position.clone()).project(camera);
-      return Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) < 1;
+      return paw.getWorldPosition(paw.position.clone()).project(camera);
     });
     const reach = sides.map(side => {
       const upper = arms.getObjectByName(`${side}-upper-arm`)!;
@@ -538,7 +602,9 @@ async function firstPersonPose(page: Page) {
       hop: actor.getObjectByName("pose")!.position.y,
       body: actor.visible,
       arms: arms.visible,
-      paws,
+      paws: points.map(p => Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1),
+      spread: Math.abs(points[1].x - points[0].x),
+      lift: Math.min(points[0].y, points[1].y),
       reach,
       aspect: Math.abs(scale.x / scale.y),
     };
@@ -552,6 +618,87 @@ function expectPlushArms(pose: Awaited<ReturnType<typeof firstPersonPose>>) {
     expect(span).toBeLessThanOrEqual(0.36 + 1e-6);
   }
 }
+
+test("out-of-reach sets push up and touch bumps gather low without a hit", async ({ page }) => {
+  await page.clock.install();
+  const hits: string[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.namespace === "beach" && (frame.type === "ns_state_set" || frame.type === "ns_event")) {
+        hits.push(frame.key ?? frame.event);
+      }
+    });
+  });
+  await enter(page, 5.4, -3);
+  const controls = page.getByRole("group", { name: "Volleyball controls" });
+  await expect(controls).toBeVisible();
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await pauseBeforeWalking(page);
+  await page.keyboard.press("j");
+  await page.clock.fastForward(155);
+  const ready = await firstPersonPose(page);
+  await page.clock.fastForward(110);
+  const set = await firstPersonPose(page);
+  expect(set).toMatchObject({ body: false, arms: true, paws: [true, true] });
+  expectPlushArms(set);
+  expect(set.lift).toBeGreaterThan(ready.lift);
+  expect(set.spread).toBeLessThan(ready.spread);
+  await page.screenshot({ path: "smoke-screenshots/first-person-set-reach.png" });
+  await page.clock.fastForward(250);
+  expect((await firstPersonPose(page)).arms).toBe(false);
+  await controls.getByRole("button", { name: /Bump/ }).tap();
+  await page.clock.fastForward(95);
+  const low = await firstPersonPose(page);
+  await page.clock.fastForward(125);
+  const bump = await firstPersonPose(page);
+  expect(bump).toMatchObject({ body: false, arms: true, paws: [true, true] });
+  expectPlushArms(bump);
+  expect(bump.lift).toBeGreaterThan(low.lift);
+  expect(bump.lift).toBeLessThan(set.lift);
+  expect(bump.spread).toBeLessThan(set.spread / 2);
+  await page.screenshot({ path: "smoke-screenshots/first-person-bump-reach.png" });
+  await page.clock.fastForward(300);
+  expect((await firstPersonPose(page)).arms).toBe(false);
+  await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 0");
+  expect(hits).toEqual([]);
+});
+
+test("match passes show a reach even when the server ignores the request", async ({ page }) => {
+  await page.clock.install();
+  const actions: string[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type === "join") {
+        const match = {
+          size: 1, teams: { west: ["me"], east: ["peer"] }, serving: "east",
+          score: { west: 0, east: 0 }, rotation: { west: 0, east: 0 },
+          ball: { ...INITIAL_BALL, rally: 1, lastSide: "west" }, deadline: Date.now() + 30000,
+          point: null, winner: null, longest: 1,
+        };
+        socket.send(JSON.stringify({
+          type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: { beach: { match } },
+        }));
+      }
+      if (frame.type === "ns_event" && frame.event === "court") actions.push(frame.payload.action);
+    });
+  });
+  await enter(page, -1.8, -0.5);
+  await expect(page.getByRole("region", { name: "Beach volleyball" }).getByRole("status")).toContainText("Rally 1");
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => window.cafeCamera.position.y === 1.5);
+  await pauseBeforeWalking(page);
+  for (const key of ["j", "h"]) {
+    await page.keyboard.press(key);
+    await page.clock.fastForward(250);
+    expect(await firstPersonPose(page)).toMatchObject({ arms: true, paws: [true, true] });
+    await page.clock.fastForward(300);
+    expect((await firstPersonPose(page)).arms).toBe(false);
+  }
+  expect(actions).toEqual(["set", "bump"]);
+});
 
 test("touch bump brings both paws into view and a jump returns to eye level", async ({ page }) => {
   await page.clock.install();
@@ -649,11 +796,11 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     const peer = await context.newPage();
     await peer.setViewportSize({ width: 1280, height: 800 });
     const guests = [page, peer];
-    const junX = 4.6;
+    const junX = 5.2;
     for (const [i, tab] of guests.entries()) {
       await connectToParty(tab, worker.port);
       // Pip can set the first ball, but needs a dive for Jun's deep return.
-      await enter(tab, i ? junX : 0, i ? 0.8 : -2.3);
+      await enter(tab, i ? junX : 0, i ? -1.4 : -1.0);
       await waitForParty(tab, "beach");
     }
     await Promise.all(guests.map(tab => tab.waitForFunction(() =>
@@ -735,7 +882,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }
     await step(265);
     for (const tab of guests) {
-      await expect.poll(async () => (await paws(tab)).height).toBeGreaterThan(1);
+      await expect.poll(async () => (await paws(tab)).height, { timeout: 15_000 }).toBeGreaterThan(1);
       expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await paws(tab, junX)).height).toBeLessThan(0.7);
     }
@@ -750,8 +897,11 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }
     // Start a fresh set, jump, and spike wind-up with keyboard presses so PartyServer's
     // real-time hop, wind-up, and flight timers stay in sync under software WebGL.
+    // Wait past PartyServer's 750 ms real-time jump cooldown from the earlier hop before setting up the spike.
+    await page.waitForTimeout(800);
     await step(1600);
     await page.keyboard.press("j");
+    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 2");
     await Promise.all(guests.map(tab => tab.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
     }, start + 2700)));
@@ -766,9 +916,9 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }, start + 3000);
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-      return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }, start + 3000);
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3", { timeout: 15_000 });
     await step(3130);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.24);
@@ -799,10 +949,10 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       expect((await paws(tab, junX)).length).toBeLessThanOrEqual(0.360001);
     }
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
-    await step(7000);
+    await step(6480);
     await page.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 1");
-    await step(7120);
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 2");
+    await step(6600);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.32);
       expect((await paws(tab)).width).toBeGreaterThan(0.8);
@@ -810,12 +960,12 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       expect((await paws(tab)).floor).toBe(0);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-dive.png" });
-    await step(7600);
+    await step(7080);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeLessThan(0.2);
     }
     await page.keyboard.press("l");
-    await step(7850);
+    await step(7330);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).width).toBeGreaterThan(1.06);
       expect((await paws(tab)).height).toBeGreaterThan(0.98);
@@ -839,8 +989,9 @@ test.describe("desktop sand controls", () => {
     const jump = controls.getByRole("button", { name: "Jump" });
     await expect(jump).toBeEnabled();
     await page.keyboard.down("a");
-    await expect(jump).toBeDisabled();
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < -4.7);
     await page.keyboard.up("a");
+    await expect(jump).toBeDisabled();
     await expect(controls.locator("button:disabled")).toHaveCount(6);
     await expect(dock).toContainText("Step inside the court lines");
     await page.screenshot({ path: "smoke-screenshots/volleyball-sand-desktop.png" });
@@ -848,7 +999,10 @@ test.describe("desktop sand controls", () => {
     await expect(dock).toHaveCount(0);
     await page.keyboard.up("a");
     await page.keyboard.down("d");
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > -7.0);
+    await page.keyboard.up("d");
     await expect(jump).toBeDisabled();
+    await page.keyboard.down("d");
     await expect(jump).toBeEnabled();
     await page.keyboard.up("d");
   });

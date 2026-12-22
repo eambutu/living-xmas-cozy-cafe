@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { TapButton } from "../../TapButton";
-import { hasSnowballs } from "../../../../party/protocol";
 import { MenuSwitch } from "../../MenuSwitch";
 import { SnowballButton } from "../../SnowballButton";
 import { Sticker } from "../stickers/Sticker";
@@ -205,14 +204,6 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
         >
           {peer ? <Thread key={peer.id} peer={peer} back={() => onThreadChange(undefined)} /> : (
             <>
-              {hasSnowballs(roomSlug) && (
-                <MenuSwitch
-                  label="Snowball play"
-                  note="Pick one up at a pile, aim, then throw at a nearby guest."
-                  checked={!selfPlayer.snowballsOff}
-                  toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
-                />
-              )}
               <MenuRule><span className="font-mono">{count}</span> {label} here</MenuRule>
               <ul>
                 {guests.map((guest) => {
@@ -221,6 +212,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                   const isFollowing = followingGuest?.id === guest.id;
                   const guestKey = resolveBlockKey(guest) ?? guest.id;
                   const mutedByRoom = !self && isCommunityMuted(guest);
+                  const voiceMuted = !self && voice.isPeerMuted(guest);
                   return (
                     <li key={guest.id} className="menu-row flex-wrap">
                       <div className="grid shrink-0 place-items-center rounded-full border-2 bg-[#fff4d9]" style={{ borderColor: guest.color }}>
@@ -261,11 +253,11 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                           }}>Locate</button>
                           <button
                             type="button"
-                            className={voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}
-                            aria-pressed={voice.isPeerMuted(guest.playerId)}
-                            onClick={() => voice.toggleMutePeer(guest.playerId)}
+                            className={voiceMuted ? "menu-action" : "menu-key"}
+                            aria-pressed={voiceMuted}
+                            onClick={() => voice.toggleMutePeer(guest)}
                           >
-                            {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
+                            {voiceMuted ? "Unmute voice" : "Mute voice"}
                           </button>
                           {guest.roomSlug === roomSlug && (
                             <SnowballButton target={players[guest.playerId]} close={close} />
@@ -413,6 +405,12 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                   </ul>
                 </>
               )}
+              <MenuSwitch
+                label="Snowball play"
+                note="Pick one up at a snowy pile, carry it anywhere, and throw before it melts."
+                checked={!selfPlayer.snowballsOff}
+                toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
+              />
             </>
           )}
         </MenuSheet>

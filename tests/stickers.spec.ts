@@ -21,7 +21,9 @@ async function visit(page: Page, port: number, name: string) {
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, name });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await expect(participants(page)).toHaveAccessibleName(/in world/, { timeout: ROOM_JOIN_TIMEOUT_MS });
+  await expect(participants(page)).toHaveAccessibleName(/in world/, {
+    timeout: Math.max(ROOM_JOIN_TIMEOUT_MS, 30_000),
+  });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
 

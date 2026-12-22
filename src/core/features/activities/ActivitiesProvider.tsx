@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { hasSnowballs, inSnowballRange, SNOWBALL_COOLDOWN_MS, type Activity, type Snowball } from "../../../../party/protocol";
+import { inSnowballRange, SNOWBALL_COOLDOWN_MS, type Activity, type Snowball } from "../../../../party/protocol";
 import { prepareActivity } from "../../../../party/servings";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useModeration } from "../moderation/ModerationProvider";
@@ -11,6 +11,8 @@ import { useTavernProps } from "../tavern-props/TavernPropsProvider";
 
 export interface ActivitiesContextValue {
   snowballs: Snowball[];
+  activeSnowball?: "held" | "aiming";
+  hasSnowballTarget: boolean;
   snowballTarget?: string;
   nextSnowballTarget?: () => void;
   setActivity: (activity: Activity | null) => void;
@@ -34,7 +36,7 @@ function useSnowballs() {
   const [throws, setThrows] = useState<Snowball[]>([]);
 
   useEffect(() => {
-    if (!connected || !hasSnowballs(roomSlug)) return;
+    if (!connected) return;
     const timers = new Set<number>();
     const unsubscribe = subscribeMessage("snowball", (ball) => {
       if (
@@ -62,10 +64,27 @@ function useSnowballs() {
 }
 
 export function ActivitiesProvider({ children }: { children: React.ReactNode }) {
-  const { send: sendSocket } = useRoomTransport();
+  const { send: sendSocket, serverNow } = useRoomTransport();
   const rawSnowballs = useSnowballs();
   const { selfPlayer, players, localPlayer, patchLocal, savePreferredActivity } = usePresence();
   const { isBlocked } = useModeration();
+  const [expiredMeltsAt, setExpiredMeltsAt] = useState<number>();
+  const meltsAt = selfPlayer.snowball ? selfPlayer.snowballMeltsAt : undefined;
+  useEffect(() => {
+    if (meltsAt === undefined) return;
+    const remaining = meltsAt - serverNow();
+    if (remaining <= 0) {
+      setExpiredMeltsAt(meltsAt);
+      return;
+    }
+    const timer = window.setTimeout(() => setExpiredMeltsAt(meltsAt), remaining);
+    return () => window.clearTimeout(timer);
+  }, [meltsAt, serverNow]);
+  const activeSnowball =
+    selfPlayer.snowball &&
+    (meltsAt === undefined || (expiredMeltsAt !== meltsAt && serverNow() < meltsAt))
+      ? selfPlayer.snowball
+      : undefined;
   const snowballs = useMemo(
     () =>
       rawSnowballs.filter(
@@ -75,19 +94,22 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
   );
   const [chosen, setChosen] = useState<string>();
   const aim = useMemo(() => {
-    if (selfPlayer.snowball !== "aiming" || selfPlayer.snowballsOff || selfPlayer.away) return;
+    if (!activeSnowball || selfPlayer.snowballsOff || selfPlayer.away) return;
     const targets = Object.values(players).filter((guest) =>
       guest.id !== selfPlayer.id && !guest.away && !guest.snowballsOff && !isBlocked(guest) &&
       inSnowballRange(selfPlayer.position, guest.position)
     );
+    const hasSnowballTarget = targets.length > 0;
+    if (activeSnowball !== "aiming") return { hasSnowballTarget };
     const index = Math.max(0, targets.findIndex((guest) => guest.id === chosen));
     return {
+      hasSnowballTarget,
       snowballTarget: targets[index]?.id,
       nextSnowballTarget: targets.length > 1
         ? () => setChosen(targets[(index + 1) % targets.length].id)
         : undefined,
     };
-  }, [selfPlayer, players, chosen, isBlocked]);
+  }, [activeSnowball, selfPlayer, players, chosen, isBlocked]);
   const { settings, pending, slideCoaster } = useServingsStore();
   const { candles } = useTavernProps();
 
@@ -124,11 +146,14 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
   const value = useMemo<ActivitiesContextValue>(
     () => ({
       snowballs,
-      ...aim,
+      activeSnowball,
+      hasSnowballTarget: aim?.hasSnowballTarget ?? false,
+      snowballTarget: aim?.snowballTarget,
+      nextSnowballTarget: aim?.nextSnowballTarget,
       setActivity,
       workspaceFull,
     }),
-    [snowballs, aim, setActivity, workspaceFull],
+    [snowballs, activeSnowball, aim, setActivity, workspaceFull],
   );
 
   return (

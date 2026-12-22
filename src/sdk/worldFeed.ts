@@ -1,3 +1,5 @@
+import type { DeclineReason } from "./declineReason";
+
 export const repository = "eambutu/living-xmas-cozy-cafe";
 export const repoUrl = "https://github.com/" + repository;
 export const areas = ["AI Triage", "Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Factory", "Other"] as const;
@@ -18,8 +20,14 @@ export interface Change {
   title: string;
   state: "open" | "closed";
   merged: boolean;
+  createdAt?: string;
   mergedAt?: string;
   closedAt?: string;
+  stageChanges?: {
+    stage: "Intake" | "Queued" | "Building" | "Open PR" | "Checks pending" | "Needs Fix" | "Checks canceled" | "Checks passed"
+      | "Closed" | "Reopened";
+    at: string;
+  }[];
   author: string;
   updatedAt: string;
   url: string;
@@ -38,10 +46,24 @@ export interface AttentionQuestion {
   url?: string;
 }
 
+export interface FeedComment {
+  id: number;
+  author: string;
+  body: string;
+}
+
+export interface CommentPage {
+  comments: FeedComment[];
+  more: boolean;
+  hidden: boolean;
+}
+
 export interface RoadmapItem extends Change {
   requester?: string;
   attentionQuestion?: AttentionQuestion;
   triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };
+  /** Why a Declined idea was closed: duplicate, superseded, rules, out of scope or not planned. */
+  declineReason?: DeclineReason;
   area: typeof areas[number];
   status: "intake" | "In Progress" | "Queued" | "Shipped" | "Declined";
   dependsOn: number[];
@@ -72,7 +94,7 @@ export interface WorldFeed {
 
 function archived(number: number, title: string, updatedAt: string): Change {
   return {
-    number, title, state: "closed", merged: true, updatedAt, author: "devin-ai-integration[bot]",
+    number, title, state: "closed", merged: true, mergedAt: updatedAt, updatedAt, author: "devin-ai-integration[bot]",
     url: repoUrl + "/pull/" + number, labels: [],
   };
 }

@@ -268,7 +268,9 @@ for (const mobile of [false, true]) {
         samplePulls: false,
         sampleIssues: false,
         issues: [],
-        pulls: Array.from({ length: 30 }, (_, i) => pr(300 + i, { checks: i === 0 ? "failed" : "running" })),
+        pulls: Array.from({ length: 30 }, (_, i) => pr(300 + i, {
+          checks: i === 0 ? "failed" : "running", labels: i < 6 ? ["area:factory"] : [],
+        })),
         recentCi: { passed: 19, completed: 20 },
         health: {
           mergesPerHour: 12,
@@ -280,11 +282,8 @@ for (const mobile of [false, true]) {
       };
 
       await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
-      await page.goto("/?open=world-feed");
-      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
-      const healthTab = sheet.getByRole("button", { name: "Health", exact: true });
-      if (mobile) await healthTab.tap();
-      else await healthTab.click();
+      await page.goto("/?open=factory-health");
+      const sheet = page.getByRole("dialog", { name: "Factory Health" });
 
       const panel = sheet.getByRole("region", { name: "Factory health" });
       await expect(panel).toContainText("Needs Attention");
@@ -299,6 +298,13 @@ for (const mobile of [false, true]) {
       ).toBeVisible();
 
       if (mobile) await page.setViewportSize({ width: 320, height: 640 });
+      await expect(panel.getByRole("heading", { name: "Recent Factory optimizations · 6" })).toBeVisible();
+      await expect(panel.getByRole("article")).toHaveCount(5);
+      const more = panel.locator("summary").filter({ hasText: "Show 1 more" });
+      if (mobile) await more.tap();
+      else await more.click();
+      await expect(panel.getByRole("article")).toHaveCount(6);
+      await expect(panel.getByRole("link", { name: /^PR #305/ })).toHaveAttribute("href", feed.pulls[5].url);
       expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     });
   });

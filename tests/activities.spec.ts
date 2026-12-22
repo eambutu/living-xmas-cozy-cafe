@@ -23,9 +23,8 @@ import {
 import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
 import { EmoteMotion } from "../src/core/avatars/emotes";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
-import { sampleFeed } from "../src/sdk/worldFeed";
-import { connectToParty, observeWorld } from "./world";
+import { connectToParty } from "./world";
+import { expectSeatedPose, expectSlide, visit, waitForProp, watchSlide } from "./activities-helpers";
 
 test("workspaces conserve portions, respect occupied coasters and reject competing set-downs", () => {
   const seat = seats.find((seat) => seat.id === "east-right")!;
@@ -389,87 +388,110 @@ test("arm IK and curved sleeve stay clear of foot keep-out volumes across all av
   }
 });
 
-async function visit(page: Page, seated: boolean, seatId = "east-left", heldItem: string | null = null) {
-  await observeWorld(page);
-  await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript(({ key, seated, seatId, heldItem }) => {
-    sessionStorage.setItem(key, JSON.stringify({
-      roomSlug: "tavern", position: seated ? [4.25, 0, 0.85] : [0.32, 0, -5.47],
-      seatId: seated ? seatId : null, rotationY: 0, name: seated ? "Maple" : "Jun",
-      color: "#387779", hatColor: "#b33732", avatarId: seated ? "honey-bear" : "snow-fox",
-      heldItem, savedAt: Date.now(),
-    }));
-  }, { key: RELOAD_SNAPSHOT_KEY, seated, seatId, heldItem });
-  await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => !!window.cafeCamera);
-}
-
-async function waitForProp(page: Page, activity: string) {
-  await page.waitForFunction((activity) => {
-    const prop = window.cafeScene?.getObjectByName("activity:" + activity);
-    return prop?.visible && prop.scale.x === 1 && (activity === "book" || prop.rotation.x === 0);
-  }, activity);
-}
-
-async function expectSeatedPose(page: Page, activity: string, seatId = "east-left") {
-  const seat = seats.find(({ id }) => id === seatId)!;
-  const spot = servingSpots[seat.id];
-  const tabletop = activity === "laptop" || activity === "journal";
-  const scoot = tabletop ? Math.min(0.28, seat.tableEdge! - 0.38) : 0;
-  await page.waitForFunction(({ activity, scoot }) => {
-    const prop = window.cafeScene.getObjectByName("activity:" + activity);
-    const pose = prop?.parent?.parent;
-    return pose?.name === "pose" && Math.abs(pose.position.z - scoot) < 0.001;
-  }, { activity, scoot });
-  const state = await page.evaluate((activity) => {
-    const prop = window.cafeScene.getObjectByName("activity:" + activity)!;
-    const pose = prop.parent!.parent!;
-    const center = prop.getWorldPosition(prop.position.clone());
-    return {
-      actor: pose.parent!.name,
-      center: center.toArray(),
-      paws: ["left-paw", "right-paw"].map(name => {
-        const paw = pose.getObjectByName(name)!;
-        return prop.worldToLocal(paw.getWorldPosition(paw.position.clone())).toArray();
-      }),
-    };
-  }, activity);
-  if (tabletop) {
-    expect(new THREE.Vector3(...state.center).distanceTo(new THREE.Vector3(...spot))).toBeLessThan(0.005);
-    for (const [x, y, z] of state.paws) {
-      expect(Math.abs(x)).toBeLessThan(0.41);
-      expect(y).toBeGreaterThan(0.1);
-      expect(y).toBeLessThan(0.34);
-      expect(z).toBeGreaterThan(-0.28);
-      expect(z).toBeLessThan(0);
-    }
-  }
-  return state.actor;
-}
-
-async function watchSlide(page: Page, activity: string) {
-  return page.evaluateHandle((activity) => {
-    const samples: { offset: number; visible: boolean }[] = [];
+async function expectFirstPersonLaptop(page: Page) {
+  await page.waitForFunction(() => {
     const scene = window.cafeScene;
-    const render = scene.onAfterRender;
-    scene.onAfterRender = function (...args) {
-      render.apply(this, args);
-      const coaster = scene.getObjectByName("setting:east-front");
-      if (!coaster) return;
-      const visible = !!scene.getObjectByName("activity:" + activity)?.visible;
-      samples.push({ offset: coaster.position.length(), visible });
-      if (visible) scene.onAfterRender = render;
-    };
-    return samples;
-  }, activity);
+    const camera = window.cafeCamera;
+    const prop = scene.getObjectByName("activity:laptop");
+    const lid = prop?.getObjectByName("laptop-lid");
+    const screen = lid?.getObjectByName("screen") as THREE.Mesh | undefined;
+    if (!screen || !lid || lid.rotation.x < 0.23 || scene.getObjectByName("local-player")!.visible) return false;
+    // A visible mesh under a hidden avatar is still invisible to the renderer.
+    for (let node: THREE.Object3D | null = screen; node; node = node.parent) {
+      if (!node.visible) return false;
+    }
+    const vertices = screen.geometry.getAttribute("position");
+    const corners = Array.from({ length: vertices.count }, (_, i) =>
+      screen.localToWorld(screen.position.clone().fromBufferAttribute(vertices, i)).project(camera));
+    return corners.every(({ x, y, z }) => Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 1)
+      && corners[1].x - corners[0].x > 0.25;
+  });
 }
 
-function expectSlide(samples: { offset: number; visible: boolean }[]) {
-  const start = samples[0].offset;
-  expect(start).toBeGreaterThan(0.5);
-  expect(samples.some(({ offset, visible }) => !visible && offset > 0 && offset < start)).toBe(true);
-  expect(samples.at(-1)).toEqual({ offset: 0, visible: true });
+for (const mobile of [false, true]) {
+  test.describe(`first-person laptop on ${mobile ? "touch" : "desktop"}`, () => {
+    test.use({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 }, isMobile: mobile, hasTouch: mobile });
+
+    test("opens in view, follows the camera and disappears on put-away", async ({ page }) => {
+      await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+      await visit(page, true, mobile ? "reading-center" : "east-left");
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      if (mobile) {
+        await button("Menu").tap();
+        await button("First-person view").tap();
+        await button("Open Laptop").tap();
+      } else {
+        await page.keyboard.press("f");
+        await button("Open Laptop").click();
+      }
+      await expectFirstPersonLaptop(page);
+      await page.screenshot({ path: `smoke-screenshots/first-person-laptop-${mobile ? "mobile" : "desktop"}.png` });
+      if (mobile) {
+        const yaw = await page.evaluate(() => window.cafeCamera.rotation.y);
+        await button("Turn head right").tap();
+        await page.waitForFunction(yaw => window.cafeCamera.rotation.y !== yaw, yaw);
+        await expectFirstPersonLaptop(page);
+        await page.setViewportSize({ width: 390, height: 270 });
+        const menu = await button("Menu").boundingBox();
+        await page.waitForFunction(top => {
+          const camera = window.cafeCamera;
+          const laptop = window.cafeScene.getObjectByName("activity:laptop")!;
+          const lid = laptop.getObjectByName("laptop-lid")!;
+          const back = lid.localToWorld(lid.position.clone().set(0, 0.51, 0)).project(camera);
+          const front = laptop.localToWorld(laptop.position.clone().set(0, 0, -0.255)).project(camera);
+          const controls = document.querySelector("[data-player-actions]")!.getBoundingClientRect();
+          return (1 - back.y) * innerHeight / 2 > top && (1 - front.y) * innerHeight / 2 < controls.top;
+        }, menu!.y + menu!.height);
+        await page.screenshot({ path: "smoke-screenshots/first-person-laptop-short.png" });
+        await button("Put Away").tap();
+      } else {
+        const yaw = await page.evaluate(() => window.cafeCamera.rotation.y);
+        await button("Turn head right").click();
+        await page.waitForFunction(yaw => window.cafeCamera.rotation.y !== yaw, yaw);
+        await page.getByTestId("world-canvas").locator("canvas").dblclick();
+        await page.evaluate(() => new Promise<void>(done =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        expect(await page.evaluate(() => window.cafeCamera.rotation.y)).not.toBe(yaw);
+        await page.keyboard.press("f");
+        await waitForProp(page, "laptop");
+        await expectSeatedPose(page, "laptop");
+        await page.keyboard.press("f");
+        await expectFirstPersonLaptop(page);
+        await button("Put Away").click();
+      }
+      await page.waitForFunction(() => !window.cafeScene.getObjectByName("activity:laptop"));
+    });
+  });
 }
+
+test("clicks on the first-person laptop do not inspect the guest behind it", async ({ page }) => {
+  const seat = seats.find(s => s.id === "east-left")!;
+  const jun = {
+    id: "jun", name: "Jun", color: "#123456", hatColor: "#654321", role: null, heldItem: null, joinedAt: 1,
+    position: [seat.x + 2 * Math.sin(seat.rotationY), 0, seat.z + 2 * Math.cos(seat.rotationY)],
+    rotationY: seat.rotationY + Math.PI,
+  };
+  await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: { jun }, recentChat: [], roomState: {} }));
+    socket.onMessage(raw => {
+      const { type, activity, seatId } = JSON.parse(String(raw));
+      if (type === "set_activity") socket.send(JSON.stringify({ type: "player_updated", player: { id: "me", activity, seatId } }));
+    });
+  });
+  await visit(page, true);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("jun"));
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Open Laptop" }).click();
+  await expectFirstPersonLaptop(page);
+  const canvas = page.getByTestId("world-canvas").locator("canvas");
+  const card = page.getByTestId("guest-card");
+  await canvas.click();
+  await expect(card).toBeHidden();
+  await page.getByRole("button", { name: "Put Away" }).click();
+  await page.waitForFunction(() => !window.cafeScene.getObjectByName("activity:laptop"));
+  await canvas.click();
+  await expect(card).toBeVisible();
+});
 
 test("a window guest scoots to the ledge, clears their drink and eases back on put-away", async ({ page }) => {
   test.setTimeout(90_000);
@@ -683,429 +705,4 @@ test("the latest seated choice across tabs wins even with delayed room replies",
   await page.getByRole("button", { name: "Read Book" }).click();
   await page.getByRole("button", { name: "Stand up" }).click();
   expect(await readProfile()).toEqual({ ...newer, preferredActivity: "book" });
-});
-
-test.describe("landscape chat with player actions", () => {
-  test.use({ viewport: { width: 390, height: 320 }, hasTouch: true, isMobile: true });
-
-  test("a single sip action leaves the history in view", async ({ page }) => {
-    await page.setViewportSize({ width: 480, height: 220 });
-    await page.routeWebSocket("**/parties/**", socket => socket.close());
-    await visit(page, false, undefined, "Hot Cocoa");
-    const chat = page.getByRole("textbox", { name: "Spatial chat" });
-    await chat.fill("Cheers!");
-    await chat.press("Enter");
-    await chat.tap();
-    await page.getByRole("button", { name: "Expand chat" }).tap();
-    await expect(page.getByRole("log", { name: "Nearby spatial chat" })).toBeInViewport({ ratio: 1 });
-    const sip = page.getByRole("button", { name: /Sip Hot Cocoa/ });
-    await sip.click();
-    await expect(sip).toHaveAccessibleName(/2 sips left/);
-  });
-
-  test("expanded history leaves both seated actions tappable", async ({ page }) => {
-    await page.routeWebSocket("**/parties/**", socket => socket.close());
-    await visit(page, true);
-    await page.getByRole("textbox", { name: "Spatial chat" }).tap();
-    await page.getByRole("button", { name: "Expand chat" }).tap();
-    await page.getByRole("button", { name: "Stand up" }).tap({ trial: true });
-    await page.getByRole("button", { name: "Choose seated activity" }).tap({ trial: true });
-    await page.getByRole("button", { name: "Collapse chat" }).tap();
-  });
-});
-
-for (const viewport of [{ width: 470, height: 270 }, { width: 390, height: 420 }, { width: 700, height: 361 }]) {
-  test(`short phones keep recent chat above the open emote picker at ${viewport.width}×${viewport.height}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.routeWebSocket("**/parties/**", (socket) => socket.close());
-    await visit(page, true);
-    const chat = page.getByLabel("Spatial chat", { exact: true });
-    if (viewport.height > 360) {
-      await chat.fill("Hi!");
-      await chat.press("Enter");
-    }
-    await chat.fill("Welcome!");
-    await chat.press("Enter");
-    await page.getByRole("button", { name: "Emotes" }).click();
-    const picker = page.getByRole("group", { name: "Choose an emote" });
-    const log = page.getByRole("log");
-    if (viewport.height > 360) await expect(log.locator("[data-chat-kind]")).toHaveCount(2);
-    await expect(log).toBeInViewport({ ratio: 1 });
-    await expect(picker).toBeInViewport({ ratio: 1 });
-    const messages = (await log.boundingBox())!;
-    expect(messages.y + messages.height).toBeLessThan((await picker.boundingBox())!.y);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("group", { name: "Seated activity" })).toBeVisible();
-  });
-}
-
-async function checkHud(page: Page) {
-  const switcher = page.getByRole("group", { name: "Seated activity" });
-  await expect(switcher.getByRole("button")).toHaveCount(2);
-  const controls = [
-    ...await switcher.getByRole("button").all(),
-    page.getByRole("button", { name: "Stand up" }),
-    page.locator("form").filter({ has: page.getByLabel("Spatial chat") }),
-    ...await page.getByRole("group", { name: "Drag to walk" }).all(),
-    ...await page.getByRole("group", { name: "Choose an emote" }).all(),
-    ...await page.getByRole("region", { name: "Your character" }).all(),
-  ];
-  const boxes = [];
-  for (const control of controls) {
-    await expect(control).toBeInViewport({ ratio: 1 });
-    const box = (await control.boundingBox())!;
-    expect(box.width).toBeGreaterThanOrEqual(44);
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    for (const other of boxes) {
-      expect(box.x >= other.x + other.width || other.x >= box.x + box.width ||
-        box.y >= other.y + other.height || other.y >= box.y + box.height,
-      `Overlapping controls ${JSON.stringify({ box, other })}`).toBe(true);
-    }
-    boxes.push(box);
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-}
-
-for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
-  test.describe(`seated HUD at ${viewport.width}×${viewport.height}`, () => {
-    const mobile = viewport.width < 640;
-    test.use({ viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
-
-    test("switch in place, clear the journal space and remember the choice", async ({ page }) => {
-      test.setTimeout(120_000);
-      await page.routeWebSocket("**/parties/**", (socket) => socket.close());
-      await visit(page, true);
-      const choices = page.getByRole("group", { name: "Seated activity" });
-      await expect(choices).toBeVisible();
-      const profile = page.getByRole("button", { name: /change character/ });
-      for (const control of [profile, choices, page.getByRole("button", { name: "Stand up" })]) {
-        await expect(control).toHaveCSS("background-image", /linear-gradient.*54, 98, 77.*25, 62, 52/);
-        await expect(control).toHaveCSS("border-top-color", "rgb(229, 189, 121)");
-      }
-      await profile.click();
-      const character = page.getByRole("region", { name: "Your character" });
-      await expect(character).toBeVisible();
-      await expect(character.getByRole("group", { name: "Seated activity" })).toHaveCount(0);
-      await checkHud(page);
-      await page.keyboard.press("Escape");
-
-      const trigger = choices.getByRole("button", { name: "Choose seated activity" });
-      const panel = choices.getByRole("region", { name: "Activity choices" });
-      await trigger.click();
-      await expect(panel).toBeInViewport({ ratio: 1 });
-      await expect(panel).toHaveCSS("background-color", "rgb(255, 246, 228)");
-      await expect(panel.getByRole("button")).toHaveCount(4);
-      await expect(panel.getByRole("button", { name: "Laptop", pressed: true })).toBeFocused();
-      const book = panel.getByRole("button", { name: "Book" });
-      if (mobile) await book.tap();
-      else {
-        await page.keyboard.press("ArrowUp");
-        await page.keyboard.press("ArrowUp");
-        await expect(book).toBeFocused();
-        await page.keyboard.press("Space");
-      }
-      await expect(panel).toBeHidden();
-      await waitForProp(page, "book");
-      const slide = await watchSlide(page, "journal");
-      await trigger.click();
-      await expect(book).toHaveAttribute("aria-pressed", "true");
-      const journal = panel.getByRole("button", { name: "Journal" });
-      if (mobile) await journal.tap();
-      else await journal.click();
-      await waitForProp(page, "journal");
-      expectSlide(await slide.jsonValue());
-      await expect(panel).toBeHidden();
-      await trigger.click();
-      await expect(journal).toBeInViewport({ ratio: 1 });
-      await expect(journal).toHaveAttribute("aria-pressed", "true");
-      await page.screenshot({ path: `smoke-screenshots/seated-${viewport.width}.png` });
-      await page.getByRole("button", { name: "Emotes" }).click();
-      await expect(panel).toBeHidden();
-      await expect(page.getByRole("group", { name: "Choose an emote" })).toBeVisible();
-      await checkHud(page);
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Put Away" }).click();
-      await expect(page.getByRole("button", { name: "Write in Journal" })).toBeEnabled();
-      if (!mobile) {
-        await page.reload({ waitUntil: "domcontentloaded" });
-        await expect(page.getByRole("button", { name: "Write in Journal" })).toBeEnabled();
-        await page.keyboard.press("r");
-        await waitForProp(page, "journal");
-      }
-    });
-  });
-}
-
-test("Factory presence and chat share the guest's prop and nametag, not drafts", async ({ page, context }) => {
-  test.setTimeout(120_000);
-  const worker = await unstable_dev("party/room.ts", {
-    port: 0, persist: false, logLevel: "error",
-    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
-  });
-  try {
-    const peer = await context.newPage();
-    const frames: string[] = [];
-    page.on("websocket", socket => {
-      if (socket.url().includes("/parties/cozy-room-server/")) {
-        socket.on("framesent", ({ payload }) => frames.push(String(payload)));
-      }
-    });
-    await context.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
-    await page.setViewportSize({ width: 800, height: 500 });
-    await peer.setViewportSize({ width: 480, height: 270 });
-    await connectToParty(page, worker.port);
-    await connectToParty(peer, worker.port);
-    await visit(peer, true);
-    await visit(page, false);
-    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
-
-    const selfTag = page.locator('[data-avatar-id="snow-fox"]');
-    const peerTag = peer.locator("[data-guest-nametag]").filter({ hasText: "Jun" });
-    const chat = page.getByRole("textbox", { name: "Spatial chat" });
-    await chat.click();
-    await expect(chat).toHaveValue("");
-    await expect(selfTag).toContainText("Typing in chat…");
-    await expect(peerTag).toContainText("Typing in chat…");
-    await chat.fill("/idea");
-    await expect(selfTag).toContainText("Typing an idea");
-    await expect(peerTag).toContainText("Typing an idea", { timeout: 15_000 });
-    await chat.fill("/idea paper cranes");
-    await chat.fill("/idea paper cranes by the window");
-    await waitForProp(peer, "phone");
-    await waitForProp(page, "phone");
-    await page.screenshot({ path: "smoke-screenshots/typing-idea.png" });
-    expect(frames.map(raw => JSON.parse(raw)).filter(msg => msg.type === "nametag_status"))
-      .toEqual([
-        { type: "nametag_status", status: "typing_chat" },
-        { type: "nametag_status", status: "typing_idea" },
-      ]);
-    await chat.press("Enter");
-    const idea = page.getByLabel("Your idea");
-    await expect(idea).toBeFocused();
-    await idea.clear();
-    await expect(peerTag).not.toContainText("Typing an idea");
-    await idea.blur();
-    await idea.focus();
-    await expect(idea).toHaveValue("");
-    await expect(peerTag).toContainText("Typing an idea");
-    await waitForProp(peer, "phone");
-    await idea.fill("More paper cranes");
-    await expect(peerTag).toContainText("Typing an idea");
-    await waitForProp(page, "phone");
-    await idea.blur();
-    await expect(peerTag).not.toContainText("Typing an idea");
-    await chat.fill("/factory");
-    await chat.press("Enter");
-    await expect(selfTag).toContainText("Viewing the Factory");
-    await expect(peerTag).toContainText("Viewing the Factory");
-    await waitForProp(peer, "book");
-    await waitForProp(page, "book");
-    await page.screenshot({ path: "smoke-screenshots/viewing-factory.png" });
-    await page.keyboard.press("Escape");
-    await expect(peerTag).toHaveText("Jun");
-    await peer.waitForFunction(() => !window.cafeScene.getObjectByName("activity:book"));
-    expect(frames.join("")).not.toContain("paper cranes");
-
-    await test.step("Chat typing clears on idle, blur, deletion and send", async () => {
-      const typing = "Typing in chat…";
-      await chat.fill("unsent message");
-      await expect(peerTag).toContainText(typing);
-      await expect(selfTag).toContainText(typing);
-      await page.screenshot({ path: "smoke-screenshots/typing-chat.png" });
-      await expect(peerTag).toHaveText("Jun", { timeout: 12_000 });
-      await chat.fill("unsent message!");
-      await expect(peerTag).toContainText(typing);
-      await chat.blur();
-      await expect(peerTag).toHaveText("Jun");
-      await chat.fill("unsent message!!");
-      await expect(peerTag).toContainText(typing);
-      await chat.clear();
-      await expect(peerTag).toHaveText("Jun");
-      expect(frames.join("")).not.toContain("unsent message");
-      await chat.fill("Hello there");
-      await expect(peerTag).toContainText(typing);
-      await chat.press("Enter");
-      await expect(peerTag).toHaveText("Jun");
-      await expect(selfTag).not.toContainText(typing);
-    });
-  } finally {
-    await worker.stop();
-  }
-});
-
-test("seated laptop stays open for self and peer after a socket reconnect", async ({ page, context }) => {
-  test.setTimeout(180_000);
-  await page.setViewportSize({ width: 640, height: 360 });
-  const worker = await unstable_dev("party/room.ts", {
-    port: 0, persist: false, logLevel: "error",
-    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
-  });
-  const errors: string[] = [];
-  try {
-    const peer = await context.newPage();
-    for (const guest of [peer, page]) guest.on("pageerror", (error) => errors.push(error.message));
-    await peer.setViewportSize({ width: 480, height: 270 });
-
-    await page.addInitScript(() => {
-      const sockets: WebSocket[] = [];
-      Object.assign(window, { __roomSockets: sockets });
-      const NativeWebSocket = window.WebSocket;
-      window.WebSocket = class extends NativeWebSocket {
-        constructor(url: string | URL, protocols?: string | string[]) {
-          super(url, protocols);
-          if (new URL(url).pathname.includes("/parties/cozy-room-server/")) {
-            sockets.push(this);
-          }
-        }
-      };
-    });
-
-    await connectToParty(peer, worker.port);
-    await connectToParty(page, worker.port);
-    await visit(peer, false);
-    await visit(page, true);
-    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
-    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("setting:east-left")?.getObjectByName("saucer"));
-
-    const openLaptop = page.getByRole("button", { name: "Open Laptop" });
-    await expect(openLaptop).toBeEnabled();
-    await openLaptop.click();
-
-    for (const guest of [page, peer]) {
-      await guest.waitForFunction(() => {
-        const prop = window.cafeScene.getObjectByName("activity:laptop");
-        return prop?.visible && prop.scale.x === 1;
-      });
-    }
-
-    const beforeReconnect = await page.evaluate(() => {
-      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
-      const active = sockets.at(-1);
-      if (!active) throw new Error("Expected an active room WebSocket");
-      active.close(4000, "test-reconnect");
-      return sockets.length;
-    });
-
-    await page.waitForFunction((previousCount) => {
-      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
-      const latest = sockets.at(-1);
-      return sockets.length > previousCount && latest?.readyState === WebSocket.OPEN;
-    }, beforeReconnect, { timeout: 30_000 });
-
-    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
-    await expect(page.getByRole("button", { name: "Put Away" })).toBeVisible({ timeout: 15_000 });
-
-    for (const guest of [page, peer]) {
-      await guest.waitForFunction(() => {
-        const prop = window.cafeScene.getObjectByName("activity:laptop");
-        return prop?.visible && prop.scale.x === 1;
-      }, undefined, { timeout: 15_000 });
-    }
-    expect(errors).toEqual([]);
-  } finally {
-    await worker.stop();
-  }
-});
-
-test("background reconnect preserves explicit activity while keeping automatic away pose separate", async ({ page, context }) => {
-  test.setTimeout(180_000);
-  await page.setViewportSize({ width: 640, height: 360 });
-  const worker = await unstable_dev("party/room.ts", {
-    port: 0, persist: false, logLevel: "error",
-    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
-  });
-  const errors: string[] = [];
-  const setHidden = (target: Page, hidden: boolean) => target.evaluate((value) => {
-    Object.defineProperties(document, {
-      hidden: { configurable: true, value },
-      visibilityState: { configurable: true, value: value ? "hidden" : "visible" },
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, hidden);
-  const reconnectSocket = async (target: Page) => {
-    const previousCount = await target.evaluate(() => {
-      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
-      const active = sockets.at(-1);
-      if (!active) throw new Error("Expected an active room WebSocket");
-      active.close(4000, "test-background-reconnect");
-      return sockets.length;
-    });
-    await target.waitForFunction((count) => {
-      const sockets = (window as unknown as { __roomSockets: WebSocket[] }).__roomSockets;
-      const latest = sockets.at(-1);
-      return sockets.length > count && latest?.readyState === WebSocket.OPEN;
-    }, previousCount, { timeout: 30_000 });
-  };
-  try {
-    const peer = await context.newPage();
-    for (const guest of [peer, page]) guest.on("pageerror", (error) => errors.push(error.message));
-    await peer.setViewportSize({ width: 480, height: 270 });
-
-    await page.addInitScript(() => {
-      const sockets: WebSocket[] = [];
-      Object.assign(window, { __roomSockets: sockets });
-      const NativeWebSocket = window.WebSocket;
-      window.WebSocket = class extends NativeWebSocket {
-        constructor(url: string | URL, protocols?: string | string[]) {
-          super(url, protocols);
-          if (new URL(url).pathname.includes("/parties/cozy-room-server/")) {
-            sockets.push(this);
-          }
-        }
-      };
-      // Accelerate the 20s visibility away timer so the test exercises real away activation.
-      const nativeSetTimeout = window.setTimeout.bind(window);
-      window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) =>
-        nativeSetTimeout(handler, timeout === 20_000 ? 50 : timeout, ...args)) as typeof window.setTimeout;
-    });
-
-    await connectToParty(peer, worker.port);
-    await connectToParty(page, worker.port);
-    await visit(peer, false);
-    await visit(page, true);
-    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
-    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("setting:east-left")?.getObjectByName("saucer"));
-
-    // 1. With no explicit activity, backgrounding activates the away state, persists it across
-    //    reconnect while hidden, and clears it on return without leaking an explicit laptop.
-    await setHidden(page, true);
-    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
-    await reconnectSocket(page);
-    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
-    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
-    await setHidden(page, false);
-    await expect(peer.getByText("Away from tab")).toBeHidden({ timeout: 15_000 });
-    await expect(page.getByRole("button", { name: "Open Laptop" })).toBeVisible({ timeout: 15_000 });
-    await page.waitForFunction(() => {
-      const prop = window.cafeScene.getObjectByName("activity:laptop");
-      return !prop || !prop.visible;
-    });
-
-    // 2. With an explicit activity, backgrounding + away activation + reconnect + returning
-    //    keeps the explicit laptop open for self and peer while clearing away on return.
-    await page.getByRole("button", { name: "Open Laptop" }).click();
-    for (const guest of [page, peer]) {
-      await guest.waitForFunction(() => {
-        const prop = window.cafeScene.getObjectByName("activity:laptop");
-        return prop?.visible && prop.scale.x === 1;
-      });
-    }
-    await setHidden(page, true);
-    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
-    await reconnectSocket(page);
-    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
-    await expect(peer.getByText("Away from tab")).toBeVisible({ timeout: 15_000 });
-    await setHidden(page, false);
-    await expect(peer.getByText("Away from tab")).toBeHidden({ timeout: 15_000 });
-    await expect(page.getByRole("button", { name: "Put Away" })).toBeVisible({ timeout: 15_000 });
-    for (const guest of [page, peer]) {
-      await guest.waitForFunction(() => {
-        const prop = window.cafeScene.getObjectByName("activity:laptop");
-        return prop?.visible && prop.scale.x === 1;
-      }, undefined, { timeout: 15_000 });
-    }
-    expect(errors).toEqual([]);
-  } finally {
-    await worker.stop();
-  }
 });

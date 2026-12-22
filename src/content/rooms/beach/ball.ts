@@ -108,7 +108,7 @@ export function launchBall(
   const inRally = !hasHitGround(ball, elapsed);
   const inReach = hit === "bump"
     ? canBumpBall([cur.x, cur.y, cur.z], player, inRally ? BUMP_HIT_REACH : BUMP_REACH)
-    : Math.hypot(player[0] - cur.x, player[2] - cur.z) <= BUMP_REACH;
+    : Math.hypot(player[0] - cur.x, player[2] - cur.z) <= (inRally ? BUMP_HIT_REACH : BUMP_REACH);
   if (!inReach && !(hit === "bump" && (bump?.bot || bump?.dive))) return null;
 
   const curSide = cur.x < NET_X ? "west" : "east";

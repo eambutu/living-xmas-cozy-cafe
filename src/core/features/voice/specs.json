@@ -1,0 +1,11 @@
+{
+  "paths": [
+    "src/core/features/voice/**",
+    "party/handlers/voice.ts",
+    "party/protocol/voice.ts"
+  ],
+  "specs": [
+    "voice.spec.ts",
+    "mobile-voice.spec.ts"
+  ]
+}

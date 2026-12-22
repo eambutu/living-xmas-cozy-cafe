@@ -1,24 +1,27 @@
 "use client";
 
+import { MapEmblem } from "../tavern/MapEmblem";
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineRoom,
   FirstPersonOnly,
+  paint,
   Precipitation,
   RoomPropTarget,
   Scenery,
   snowman,
   useCozySfx,
   useEmitRoomEvent,
+  usePainting,
   WallLightSwitch,
   WinterSky,
 } from "@sdk";
 import { TavernGate } from "./Gate";
 import { TownSquareLighting } from "./Lighting";
 import { Smooch } from "./Smooch";
-import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SWITCH } from "./layout";
+import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SWITCH, TENNIS_DOOR } from "./layout";
 import { tavernLane, townSquare, townSquareAccents, townSquareLights } from "./scenery";
 
 const SNOW = "#eef7ff";
@@ -128,7 +131,22 @@ function Snowman() {
   );
 }
 
+function tennisSign() {
+  return paint(640, 160, c => {
+    c.fillStyle = "#193d39";
+    c.fillRect(0, 0, 640, 160);
+    c.strokeStyle = "#e4ad58";
+    c.lineWidth = 6;
+    c.strokeRect(10, 10, 620, 140);
+    c.fillStyle = "#ffefcf";
+    c.font = "bold 92px serif";
+    c.textAlign = "center";
+    c.fillText("TENNIS", 320, 112);
+  });
+}
+
 function TownSquareRoom() {
+  const sign = usePainting(tennisSign);
   return (
     <>
       <FirstPersonOnly fallback={<group position={[0, -6, -30]}><WinterSky width={140} height={40} /></group>}>
@@ -138,6 +156,10 @@ function TownSquareRoom() {
       <Scenery build={townSquare} outdoor />
       <Scenery build={townSquareLights} overhead shadows={false} />
       <Scenery build={townSquareAccents} shadows={false} />
+      <mesh position={[TENNIS_DOOR[0], 3.75, TENNIS_DOOR[2]]}>
+        <boxGeometry args={[2.56, 0.64, 0.12]} />
+        <meshBasicMaterial map={sign} />
+      </mesh>
       <WallLightSwitch position={SWITCH} />
       <Snowman />
       <Precipitation snowy position={[0, 3.75, 0]} size={[22, 7.5, 18]} count={900} />
@@ -145,11 +167,29 @@ function TownSquareRoom() {
   );
 }
 
+function SnowmanEmblem() {
+  return (
+    <MapEmblem title="Snowman">
+      <path d="M58 73 27 55m76 18 29-23" strokeWidth="6" />
+      <ellipse cx="80" cy="76" rx="32" ry="23" fill="#deedf1" />
+      <circle cx="80" cy="42" r="23" />
+      <path d="M62 26 60 7h40l-2 19Z" fill="#644034" />
+      <path d="M62 20h36" stroke="#e4aa43" strokeWidth="6" />
+      <path d="M51 27h58" strokeWidth="7" />
+      <path d="M64 61 55 83l11 3 8-22Z" fill="#bd363a" />
+      <path d="M58 54q21 8 44 0l3 11q-25 9-50 0Z" fill="#d4473f" />
+      <path d="M80 41 98 48l-18 2Z" fill="#fc8f2b" strokeWidth="2" />
+      <path d="M71 38h.1M88 38h.1M82 78h.1M82 89h.1" strokeWidth="7" />
+    </MapEmblem>
+  );
+}
+
 export default defineRoom({
   slug: "town-square",
+  map: { x: 1, y: 0.5, Preview: SnowmanEmblem },
   title: "Snowy Town Square",
   description:
-    "A hushed square behind the Tavern: stroll around the frozen pond, warm up on a bench under the streetlamps, boop or smooch the snowman, or head through the east gate to the skating rink.",
+    "Stroll around the frozen pond, boop or smooch the snowman, visit the tennis court beside the bakery, or take the east gate to the skating rink.",
   spawnPosition: [-0.9, 0, 1.6],
   bounds: { minX: -8.6, maxX: 8.6, minZ: -6.6, maxZ: 6.8 },
   Lighting: TownSquareLighting,
@@ -173,6 +213,12 @@ export default defineRoom({
       rotationY: RINK_DOOR_YAW,
       targetRoomSlug: "skating-rink",
       Component: TavernGate,
+    },
+    {
+      id: "to-tennis",
+      label: "Indoor Tennis Court",
+      position: TENNIS_DOOR,
+      targetRoomSlug: "tennis",
     },
   ],
   Component: TownSquareRoom,

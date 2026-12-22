@@ -1,6 +1,6 @@
 # AGENTS.md — Contributor Guide for Coding Agents
 
-**Visitors:** In [the café](https://cozytavern.club), type `/` in chat for commands, use `/idea <your idea>` or Idea Drop to review and submit a public suggestion, and follow selected projects with `/factory`. The Tavern Factory screens submissions; not every idea ships.
+**Visitors:** In [the café](https://cozytavern.club), type `/` in chat for commands, use `/change <idea>` or Idea Drop to review and submit a public suggestion, and follow selected projects with `/factory`. The Tavern Factory screens submissions; not every idea ships.
 
 **External agents proposing ideas:** Inspect `eambutu/living-xmas-cozy-cafe`, read `DESIGN.md` and relevant rooms, check for duplicates and file one scoped [GitHub Issue](https://github.com/eambutu/living-xmas-cozy-cafe/issues/new/choose) with a clear title, cozy guest behavior and testable acceptance criteria. Stop there. The builder rules below apply to implementation work.
 
@@ -23,7 +23,7 @@ Folder slugs must match `^[a-z0-9-]{2,48}$`. You **never** need to edit a centra
 For maintainer-approved core/SDK/server work, prefer standalone zero-conflict files over editing central hotspots:
 * **SDK exports**: add `src/sdk/exports/<feature>.ts` (auto-re-exported by `@sdk` via `pnpm generate:content` instead of editing `src/sdk/index.ts`).
 * **PartyServer namespace hooks**: add `party/handlers/namespaces/<slug>.ts` default-exporting a `NamespacePlugin` (auto-registered by `createNamespaceHandler()` instead of editing `party/handlers/namespace.ts`).
-* **Playwright specs**: add per-feature `tests/<feature>.spec.ts` files instead of appending to `tests/intake.spec.ts` or `tests/basement.spec.ts`.
+* **Playwright specs**: add per-feature `tests/<feature>.spec.ts` files instead of appending to `tests/intake-*.spec.ts` or `tests/basement.spec.ts`.
 
 ### Locked Paths & Review Policy
 
@@ -36,7 +36,7 @@ Engine features follow a 1:1 folder-to-spec layout to avoid merge conflicts in s
 
 * **Client feature modules**: Put feature providers, hooks, helpers, and HUD components in `src/core/features/<feature>/` and register HUD widgets in `src/core/hud/slots.ts`.
 * **Server handlers & protocol slices**: Put room/world message handlers in `party/handlers/<feature>.ts` (or `party/handlers/world/<feature>.ts`) and their wire types in `party/protocol/<feature>.ts` (re-exported from `party/protocol.ts`).
-* **Spec ownership**: Register every new `src/core/features/<feature>/`, `party/handlers/<feature>.ts`, and `party/protocol/<feature>.ts` entry in `tests/spec-map.json` with its Playwright specs. Thin core shells stay on the `fallback` list.
+* **Spec ownership**: Declare each feature's Playwright specs next to its code in `specs.json` (e.g. `src/core/features/<feature>/specs.json`) or `<feature>.specs.json` for flat folders (`party/`, `src/sdk/`). `pnpm generate:content` builds `tests/spec-map.json` automatically—never edit `tests/spec-map.json` by hand. Thin core shells stay on `tests/spec-map.base.json`.
 
 ## Shared Roadmap & Agent Coordination (GitHub Issues)
 
@@ -141,10 +141,11 @@ pnpm screenshot:content --changed
 pnpm screenshot:content --room=<your-slug> --interactable=<your-slug>
 ```
 
-### Branch & CI Etiquette (No Churn)
+### Branch & CI Etiquette (Single-Push Discipline)
 
+* **Verify locally before marking Ready:** Run `pnpm verify`, `pnpm build`, the targeted Playwright spec(s) for your area, and a quick `REVIEW.md` self-check *before* opening a Ready PR. If you want an early remote branch/preview while iterating, open as a **Draft PR** (which skips `build` and `smoke-test`) and mark Ready once local checks are green.
+* **One push per review round:** Batch all `Devin Review` fixes into a single commit/push instead of pushing per finding.
 * Do not merge/rebase `main` into your branch unless GitHub reports `CONFLICTING` or a failing check is fixed on `main`.
-* Batch review fixes into one push.
 * Don't push while CI is running unless the push fixes a failure.
 
 ## 6. Test Reliability & Maintenance

@@ -1,9 +1,102 @@
-import { expect, test } from "@playwright/test";
-import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
-import { factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { expect, test, type Locator } from "@playwright/test";
+import { addCheckHistory, addStageChanges, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { wallActivity } from "../src/content/interactables/world-feed/activity";
+import { contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { project } from "./world";
+
+const garden = { ...sampleFeed.issues[0], title: "Garden lanterns", area: "Rooms" as const,
+  number: 101, author: "Ivy", status: "Queued" as const, dependsOn: [], updatedAt: "2026-12-20T12:00:00Z" };
+const contributorFeed: WorldFeed = {
+  sampleIssues: false, samplePulls: false,
+  issues: [
+    { ...garden, author: "Maple", requester: "Pine · tavern · GitHub Ivy · abcdef00" },
+    { ...garden, number: 102, author: "maple", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
+    { ...garden, number: 103, title: "Warm the cider", area: "Social", requester: "Guest · tavern · abcdef01" },
+  ],
+  pulls: [
+    { ...sampleFeed.pulls[0], title: "Light the garden", number: 201, linkedIssues: [101],
+      merged: false, state: "open", author: "Cedar", updatedAt: "2026-12-22T12:00:00Z" },
+  ],
+};
+
+test("contributors include requester handles, authors and linked builders without duplicate tasks", () => {
+  expect(contributors(contributorFeed).map(([key]) => key).sort()).toEqual([
+    "contact:ivy", "github:cedar", "github:ivy", "github:maple", "visitor:pine",
+  ]);
+  const { lanes, linkedPulls } = factory(contributorFeed);
+  for (const contributor of ["github:cedar", "visitor:pine", "contact:ivy"]) {
+    expect(filterLanes(lanes, { contributor, linkedPulls })["Open PR"]).toEqual([contributorFeed.issues[0]]);
+  }
+  const mine = factory(contributorFeed, "My Tasks", [101, 103, 999], [], "MaPlE");
+  expect(mine.activeCount).toBe(3);
+  expect(mine.missing).toEqual([999]);
+  expect(recentActivity(mine.lanes, mine.linkedPulls).map(row => row.item.number)).toEqual([101, 102, 103]);
+  expect(factory(contributorFeed, "My Tasks", [], [], "Cedar").activeCount).toBe(1);
+  expect(factory(contributorFeed, "My Tasks", [], [], "Pine").activeCount).toBe(0);
+  expect(factory({ ...contributorFeed, issues: [] }, "My Tasks", [], [], "Cedar").activeCount).toBe(1);
+  for (const view of ["Board", "My Tasks"] as const) {
+    expect(factory({ ...contributorFeed, issues: [] }, view, [101], [garden], "Cedar").activeCount).toBe(1);
+  }
+});
+
+test("a real contributor named sample never inherits the fictional roadmap", () => {
+  const pull = { ...contributorFeed.pulls[0], author: "sample" };
+  const feed = { ...sampleFeed, samplePulls: false, pulls: [pull] };
+  const { lanes } = factory(feed);
+  expect(contributors(feed)).toEqual([["github:sample", "@sample"]]);
+  expect(Object.values(filterLanes(lanes, { sampleIssues: true })).flat()).toHaveLength(feed.issues.length + 1);
+  const contributor = "github:sample";
+  expect(Object.values(filterLanes(lanes, { contributor, sampleIssues: true })).flat()).toEqual([pull]);
+  const issue = { ...garden, author: "sample" };
+  const live = factory({ ...contributorFeed, issues: [issue], pulls: [] });
+  expect(filterLanes(live.lanes, { contributor, sampleIssues: false }).Queued).toEqual([issue]);
+});
+
+test("missing GitHub authors do not create a shared ghost contributor", () => {
+  const issue = { ...garden, author: "ghost" };
+  const feed = { ...contributorFeed, issues: [issue], pulls: [{ ...contributorFeed.pulls[0], author: "ghost" }] };
+  expect(contributors(feed)).toEqual([]);
+  expect(factory(feed, "My Tasks", [], [], "ghost").activeCount).toBe(0);
+  expect(factory(feed, "My Tasks", [101]).lanes["Open PR"]).toEqual([issue]);
+});
+
+test("Mine counts an authored follow-up PR once even on a closed or resolved task", () => {
+  const closed = { ...garden, state: "closed" as const, status: "Shipped" as const };
+  const feed = { ...contributorFeed, issues: [closed] };
+  for (const view of ["Board", "My Tasks"] as const) {
+    const result = factory(feed, view, [], [], "Cedar");
+    expect(result.activeCount).toBe(1);
+    expect(result.lanes.Shipped).toEqual([closed]);
+    expect(result.lanes["Open PR"]).toEqual([]);
+    expect(factory({ ...feed, issues: [] }, view, [101], [closed], "Cedar").activeCount).toBe(1);
+    expect(factory(feed, view, [101], [], "Ivy").activeCount).toBe(0);
+    const open = { ...garden, number: 102 };
+    const pull = { ...feed.pulls[0], linkedIssues: [101, 102] };
+    expect(factory({ ...feed, pulls: [pull], issues: [closed, open] }, view, [], [], "Cedar").activeCount).toBe(1);
+  }
+});
+
+test("an explicit GitHub contact named Guest is distinct from the visitor placeholder", () => {
+  const issue = { ...garden, requester: "Guest · tavern · GitHub Guest · abcdef03" };
+  const feed = { ...contributorFeed, issues: [issue], pulls: [] };
+  expect(contributors(feed)).toEqual([["github:ivy", "@Ivy"], ["contact:guest", "Guest (contact)"]]);
+  expect(filterLanes(factory(feed).lanes, { contributor: "contact:guest" }).Queued).toEqual([issue]);
+  expect(factory(feed, "My Tasks", [], [], "Guest").activeCount).toBe(0);
+});
+
+test("matching visitor names and contacts never claim another GitHub user's tasks", () => {
+  const visitor = { ...garden, number: 105, author: "Birch", requester: "IVY · tavern · GitHub Ivy · abcdef02" };
+  const feed = { ...contributorFeed, issues: [garden, visitor], pulls: [] };
+  const { lanes } = factory(feed);
+  expect(factory(feed, "My Tasks", [], [], "ivy").lanes.Queued).toEqual([garden]);
+  expect(filterLanes(lanes, { contributor: "github:ivy" }).Queued).toEqual([garden]);
+  for (const contributor of ["visitor:ivy", "contact:ivy"]) {
+    expect(filterLanes(lanes, { contributor }).Queued).toEqual([visitor]);
+  }
+  expect(factory(feed, "My Tasks", [105], [], "ivy").activeCount).toBe(2);
+});
 
 test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
   const row = {
@@ -94,6 +187,146 @@ test("Factory counts completed tasks once and keeps standalone merges and partia
   }
 });
 
+function activityFeed(): WorldFeed {
+  const at = (minute: number) => "2026-12-20T18:" + minute + ":00Z";
+  const row = { state: "open", labels: ["area:rooms"], updated_at: at(59) };
+  const issues = [
+    { ...row, number: 42, title: "Hang lanterns on the snowy path", state: "closed", closed_at: at(48) },
+    { ...row, number: 43, title: "Add window seats to the reading nook" },
+    { ...row, number: 44, title: "Light the observatory at dusk", labels: ["area:rooms", "status:in-progress"] },
+    { ...row, number: 45, title: "Send a postcard to a friend", labels: ["area:social", "status:ready"] },
+    { ...row, number: 46, title: "An unrelated comment" },
+  ].flatMap(parseIssue);
+  issues[2].stageChanges = [{ stage: "Building", at: at(45) }, { stage: "Queued", at: at(33) }];
+  issues[3].stageChanges = [{ stage: "Queued", at: at(52) }, { stage: "Queued", at: at(55) }];
+  const [pull] = parsePull({ ...row, number: 47, title: "Add window seats to the reading nook", body: "Closes #43", created_at: at(40) });
+  return { sampleIssues: false, samplePulls: false, issues, pulls: [
+    { ...pull, checks: "passed", stageChanges: [
+      { stage: "Checks pending", at: at(42) }, { stage: "Checks passed", at: at(50) },
+    ] },
+  ] };
+}
+
+test("TV keeps four stage changes without promoting edits or reassigning PR history", () => {
+  const feed = activityFeed();
+  const events = () => wallActivity(feed).rows.map(row => [row.item.number, row.stage]);
+  expect(events()).toEqual([[45, "Queued"], [47, "Checks passed"], [42, "Shipped"], [44, "Building"]]);
+  feed.issues[4].updatedAt = "2026-12-21T00:00:00Z";
+  feed.issues = [feed.issues[1], feed.issues[4]];
+  const history = [[47, "Checks passed"], [47, "Checks pending"], [47, "PR opened"]];
+  expect(events()).toEqual(history);
+  feed.issues[1].createdAt = "2026-12-20T18:55:00Z";
+  feed.pulls[0].linkedIssues = [46];
+  expect(events()).toEqual(history);
+  feed.issues[0] = { ...feed.issues[0], state: "closed", status: "Shipped", closedAt: "2026-12-20T18:38:00Z",
+    stageChanges: [{ stage: "Queued", at: "2026-12-20T18:39:00Z" }] };
+  expect(events()).toEqual([...history, [43, "Shipped"]]);
+  feed.issues.shift();
+  feed.pulls = [];
+  expect(events()).toEqual([]);
+  expect(wallActivity(sampleFeed).rows).toHaveLength(4);
+});
+
+test("TV dates intake and queue entries to labels, not creation or today's blockers", () => {
+  const created_at = "2026-12-20T09:00:00Z";
+  const row = { state: "open", title: "Window seats", updated_at: created_at, created_at };
+  const issues = [
+    ...parseIssue({ ...row, number: 1, labels: ["status:triage"] }),
+    ...parseIssue({ ...row, number: 2, labels: ["roadmap", "status:queued"], body: "Depends on #1" }),
+  ];
+  const feed = { issues, pulls: [], sampleIssues: false, samplePulls: false };
+  expect(wallActivity(feed).rows).toEqual([]);
+  const intake = "2026-12-20T10:00:00Z";
+  const queued = "2026-12-20T11:00:00Z";
+  addStageChanges(issues, [], [
+    { issue: { number: 1 }, event: "labeled", label: { name: "status:triage" }, created_at: intake },
+    { issue: { number: 2 }, event: "labeled", label: { name: "status:queued" }, created_at: queued },
+  ]);
+  const { rows, lanes } = wallActivity(feed);
+  expect(lanes.Blocked).toEqual([issues[1]]);
+  expect(rows.map(({ stage, at }) => [stage, at])).toEqual([["Queued", Date.parse(queued)], ["Intake", Date.parse(intake)]]);
+});
+
+test("TV retains draft and workflow transitions through a new head and merge", () => {
+  const at = (hour: number) => "2026-12-20T" + hour + ":00:00Z";
+  const row = { number: 51, state: "open", title: "Window seats", labels: ["area:rooms"],
+    created_at: at(10), updated_at: at(17), head: { sha: "new" } };
+  const pulls = parsePull(row);
+  const feed = { issues: [], pulls, sampleIssues: false, samplePulls: false };
+  const events = () => wallActivity(feed).rows.map(({ stage, at }) => [stage, at]);
+  addStageChanges([], pulls, [
+    { issue: { number: 51 }, event: "ready_for_review", created_at: at(12) },
+    { issue: { number: 51 }, event: "convert_to_draft", created_at: at(11) },
+  ]);
+  expect(events()).toEqual([["Open PR", Date.parse(at(12))], ["Building", Date.parse(at(11))], ["PR opened", Date.parse(at(10))]]);
+  const run = { status: "completed", conclusion: "failure", pull_requests: [{ number: 51 }], head_sha: "old",
+    created_at: at(13), updated_at: at(14) };
+  const runs = { workflow_runs: [
+    { ...run, head_sha: "new", created_at: at(15), updated_at: at(16), conclusion: "success" },
+    { ...run, pull_requests: [{ number: 52 }] },
+    run,
+    { ...run, created_at: at(12), updated_at: at(16) },
+  ] };
+  pulls[0].checks = "passed";
+  addCheckHistory(pulls[0], row, runs);
+  expect(events()).toEqual([["Checks passed", Date.parse(at(16))], ["Checks pending", Date.parse(at(15))],
+    ["Needs Fix", Date.parse(at(14))], ["Checks pending", Date.parse(at(12))]]);
+  pulls[0] = parsePull({ ...row, state: "closed", merged_at: at(17) })[0];
+  addCheckHistory(pulls[0], row, runs);
+  expect(events()).toEqual([["Shipped", Date.parse(at(17))], ["Checks passed", Date.parse(at(16))],
+    ["Checks pending", Date.parse(at(15))], ["Needs Fix", Date.parse(at(14))]]);
+});
+
+test("TV preserves same-second draft order, groups proposal labels and retains reopened history", () => {
+  const created_at = "2026-12-20T11:00:00Z";
+  const row = { title: "Night lights", state: "open", updated_at: created_at };
+  const issues = parseIssue({ ...row, number: 21, labels: ["roadmap", "status:triage"] });
+  const pulls = parsePull({ ...row, number: 22, labels: ["area:rooms"], draft: true });
+  const feed = { issues, pulls, sampleIssues: false, samplePulls: false };
+  const label = { issue: { number: 21 }, event: "labeled", created_at };
+  addStageChanges(issues, pulls, [
+    { issue: { number: 22 }, event: "convert_to_draft", created_at },
+    { issue: { number: 22 }, event: "ready_for_review", created_at },
+    { ...label, label: { name: "status:triage" } },
+    { ...label, label: { name: "roadmap" } },
+  ]);
+  expect(wallActivity(feed).rows.map(row => row.stage)).toEqual(["Building", "Open PR", "Intake"]);
+  addStageChanges(issues, [], [
+    { issue: { number: 21 }, event: "reopened", created_at: "2026-12-20T13:00:00Z" },
+    { issue: { number: 21 }, event: "closed", created_at: "2026-12-20T12:00:00Z" },
+  ]);
+  expect(wallActivity(feed).rows.map(row => row.stage)).toEqual(["Reopened", "Closed", "Building", "Open PR"]);
+});
+
+test("the curved TV paints four stage changes and all counts instead of mode tabs", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.route("**/api/github/feed", route => route.fulfill({ json: activityFeed() }));
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (text === "Factory activity") this.canvas.dataset.feed = "";
+      if (this.canvas.dataset.feed !== undefined) this.canvas.dataset.feed += text + "\n";
+      draw.call(this, text, ...args);
+    };
+  });
+  await visit(page, "basement", [1.6, 0, -1]);
+  const screen = () => page.evaluate(() => {
+    const wall = window.cafeScene.getObjectByName("world-feed-display") as
+      import("three").Mesh<import("three").BufferGeometry, import("three").MeshBasicMaterial>;
+    return (wall?.material.map?.image as HTMLCanvasElement | undefined)?.dataset.feed ?? "";
+  });
+  await expect.poll(screen).toContain("Issue #45");
+  const lines = (await screen()).split("\n");
+  expect(lines.filter(line => line.startsWith("→"))).toEqual(["→ Queued", "→ Checks passed", "→ Shipped", "→ Building"]);
+  expect(lines).toContain("PR #47 · @ghost");
+  expect(lines.slice(2, 12)).toEqual(["0 Intake", "0 Blocked", "2 Queued", "1 Building", "0 Open PR",
+    "0 Pending", "0 Needs Fix", "1 In Review", "1 Shipped", "0 Declined"]);
+  expect(lines).not.toContain("All issues");
+  expect(lines).not.toContain("Recent activity");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.screenshot({ path: "smoke-screenshots/factory-activity.png" });
+});
+
 test("Factory recent activity orders tasks across stages by the newest issue or PR update", () => {
   const base = { state: "open", title: "Light the path", updated_at: "2026-12-20T18:00:00Z", labels: ["area:rooms"] };
   const [issue] = parseIssue({ ...base, number: 10 });
@@ -134,8 +367,8 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?open=world-feed");
   const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
-  const allIssues = sheet.getByRole("button", { name: "All issues", exact: true });
-  await expect(allIssues).toHaveAttribute("aria-pressed", "true");
+  const view = sheet.getByRole("combobox", { name: "View" });
+  await expect(view).toHaveValue("Group by stage");
   await expect(sheet.getByRole("button", { name: /^(All|PRs|Roadmap)$/ })).toHaveCount(0);
   await expect(sheet.getByRole("article").filter({ hasText: issues[0].title })).toContainText("No linked PR in this feed");
   await expect(sheet.getByRole("link", { name: /PR #111 · Draft/ })).toBeVisible();
@@ -147,7 +380,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   expect(await rows.evaluateAll(nodes => nodes.every((node, index) =>
     !index || node.getBoundingClientRect().top >= nodes[index - 1].getBoundingClientRect().bottom))).toBe(true);
   await page.screenshot({ path: "smoke-screenshots/factory-states.png" });
-  await sheet.getByRole("button", { name: "Recent activity" }).click();
+  await view.selectOption("Sort by recent activity");
   await expect(rows).toHaveCount(6);
   await expect(rows.first()).toContainText("Light the snowy path");
   await expect(rows.first()).toContainText("Open PR");
@@ -156,7 +389,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await sheet.getByRole("button", { name: "Comment on PR #112" }).click();
   const draft = sheet.getByLabel("Comment on #112");
   await draft.fill("Please keep this draft");
-  await allIssues.click();
+  await view.selectOption("Group by stage");
   await expect(rows.first()).toContainText("A book nook");
   await expect(draft).toHaveValue("Please keep this draft");
   await sheet.getByRole("button", { name: "1 Intake" }).click();
@@ -164,10 +397,11 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await expect(sheet.getByRole("link", { name: /#104.*A book nook/ })).toHaveAttribute("href", repoUrl + "/issues/104");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await sheet.getByRole("button", { name: "Recent activity" }).click();
+  await view.selectOption("Sort by recent activity");
   await sheet.getByRole("button", { name: "1 Open PR" }).click();
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /Light the snowy path/ })).toHaveAttribute("href", issues[2].url);
+  await sheet.getByRole("button", { name: /Light the snowy path/ }).click();
   await expect(sheet.getByRole("link", { name: "Checks for PR #112" })).toHaveAttribute("href", pulls[1].url + "/checks");
   await expect(sheet.getByRole("button", { name: "Comment on issue #102" })).toBeVisible();
   await expect(draft).toHaveValue("Please keep this draft");
@@ -286,11 +520,67 @@ for (const [device, width, height] of [
     const touch = device !== "desktop";
     test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
 
+    test("expanding an Intake idea reveals replies and keeps a single GitHub link", async ({ page, context }) => {
+      const issues = parseIssue({
+        number: 104, title: "Add a fireside book nook", state: "open", labels: ["intake", "status:triage"],
+        updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" },
+      });
+      await page.route("**/api/github/feed", route => route.fulfill({ json: {
+        issues, pulls: [], sampleIssues: false, samplePulls: false,
+      } }));
+      const url = repoUrl + "/issues/104";
+      const reads: string[] = [];
+      await page.route("**/api/github/feed?comments=*", route => {
+        reads.push(route.request().url());
+        return route.fulfill({ json: { comments: [
+          { id: 1, author: "Juniper", body: "Can we put a reading lamp by the window?" },
+          { id: 2, author: "Maple", body: "Yes, and a shelf of winter stories." },
+        ], more: false, hidden: false } });
+      });
+      await context.route(url, route => route.fulfill({ body: "Issue #104" }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const press = (control: Locator) => touch ? control.tap() : control.click();
+      await press(sheet.getByRole("button", { name: "1 Intake" }));
+      const summary = sheet.getByRole("button", { name: /Add a fireside book nook/ });
+      const link = sheet.getByRole("link", { name: /^Issue #104/ });
+      const discussion = sheet.getByRole("region", { name: "Comments on #104" });
+      await expect(link).toBeVisible();
+      await expect(discussion).toHaveCount(0);
+      expect(reads).toHaveLength(0);
+      await press(summary);
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(link).toHaveAttribute("href", url);
+      await expect(sheet.getByRole("article").getByRole("link")).toHaveCount(1);
+      await expect(discussion.getByRole("listitem")).toHaveText([
+        /@Juniper.*reading lamp by the window/, /@Maple.*shelf of winter stories/,
+      ]);
+      expect(reads).toHaveLength(1);
+      await discussion.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "smoke-screenshots/intake-expanded-" + device + ".png" });
+      const popup = page.waitForEvent("popup");
+      await press(link);
+      const issue = await popup;
+      await expect(issue).toHaveURL(url);
+      await issue.close();
+      await press(summary);
+      await expect(summary).toHaveAttribute("aria-expanded", "false");
+      await expect(discussion).toHaveCount(0);
+      await expect(link).toBeVisible();
+    });
+
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
-      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      // Leave room to scroll down after Playwright centers the first compact PR.
+      const extra = Array.from({ length: 12 }, (_, i) => ({
+        ...sampleFeed.pulls[0], number: 300 + i, title: "Archived task " + i, url: repoUrl + "/pull/" + (300 + i),
+      }));
+      await page.route("**/api/github/feed", route => route.fulfill({ json: {
+        ...sampleFeed, pulls: [...sampleFeed.pulls, ...extra],
+      } }));
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const cards = sheet.getByRole("article");
+      await expect(cards).toHaveCount(sampleFeed.pulls.length + extra.length + sampleFeed.issues.length);
       const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
       if (touch) await card.scrollIntoViewIfNeeded();
       else await card.hover();
@@ -311,6 +601,248 @@ for (const [device, width, height] of [
       await sheet.evaluate(el => el.scrollTop = el.scrollHeight);
       await expect(cards.last()).toBeInViewport({ ratio: 1 });
       await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
+
+async function expectTaskList(sheet: Locator, count: number) {
+  await expect(sheet.getByRole("article")).toHaveCount(count);
+  const geometry = await sheet.evaluate(dialog => {
+    const paper = dialog.querySelector(".menu-paper")!;
+    const style = getComputedStyle(paper);
+    const full = paper.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const sections = [...paper.querySelectorAll(".factory-section")].filter(el => el.clientWidth);
+    const rows = [...paper.querySelectorAll("article")];
+    const links = rows.flatMap(row => [...row.querySelectorAll<HTMLAnchorElement>("a[data-link]")]);
+    return {
+      fits: [dialog, ...sections, ...rows].every(el => el.scrollWidth <= el.clientWidth),
+      sections: sections.length > 0 && sections.every(section => {
+        const total = section.querySelectorAll("article").length;
+        return Math.abs(section.clientWidth - full) < 2 && section.querySelector("h3")?.textContent?.endsWith(" · " + total);
+      }),
+      rows: rows.every(row => Math.abs(row.clientWidth - full) < 2 && row.clientHeight <= 56),
+      icons: links.length > 0 && links.every(link => {
+        const rect = link.getBoundingClientRect();
+        const right = link.closest("article")!.getBoundingClientRect().right;
+        return rect.width >= 36 && rect.height >= 36 && right - rect.left <= 96 && rect.right <= right &&
+          !!link.querySelector("svg") && !!link.title && link.title === link.getAttribute("aria-label");
+      }),
+    };
+  });
+  expect(geometry).toEqual({ fits: true, sections: true, rows: true, icons: true });
+}
+
+for (const mobile of [false, true]) {
+  const device = mobile ? "mobile" : "desktop";
+  test.describe("Compact factory lists on " + device, () => {
+    test.use({ hasTouch: mobile, isMobile: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 } });
+
+    test("shows confirmed replies in the right discussion even before GitHub reads catch up", async ({ page }) => {
+      const title = "Light the winter garden path";
+      const issue = { ...sampleFeed.issues[0], number: 101, title, author: "Maple", url: repoUrl + "/issues/101", dependsOn: [] };
+      const pull = { ...sampleFeed.pulls[0], number: 201, title, linkedIssues: [101], merged: false,
+        state: "open", url: repoUrl + "/pull/201", checks: "passed" };
+      await page.route("**/api/github/feed", route => route.fulfill({
+        json: { sampleIssues: false, samplePulls: false, issues: [issue], pulls: [pull] },
+      }));
+      await page.route("**/api/auth/github/session", route => route.fulfill({
+        json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+      }));
+      const reply = { id: 91, author: "Maple", body: "The brass lanterns look lovely!" };
+      let synced = false;
+      await page.route("**/api/github/feed?comments=*", route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.get("comments") === "101") return route.fulfill({ status: 503 });
+        const more = params.get("page") === "1";
+        const earlier = { id: 89, author: "Juniper", body: "I moved the first lantern closer to the steps." };
+        const later = { id: 90, author: "Ash", body: "The path is much easier to see now." };
+        return route.fulfill({ json: { comments: more ? [earlier] : synced ? [later, reply] : [later], more, hidden: false } });
+      });
+      let confirm!: () => void;
+      const confirmation = new Promise<void>(resolve => { confirm = resolve; });
+      await page.route("**/api/github/comment", async route => {
+        expect(route.request().postDataJSON()).toEqual({ number: 201, body: reply.body });
+        await confirmation;
+        return route.fulfill({ status: 201, json: {
+          ok: true, id: reply.id, author: reply.author, preview: reply.body, url: pull.url + "#issuecomment-91",
+        } });
+      });
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      await page.goto("/?open=world-feed");
+      const row = page.getByRole("dialog").getByRole("article");
+      const summary = row.getByRole("button", { name: /Light the winter garden path/ });
+      // Compact phones keep only the issue composer in the collapsed row.
+      if (mobile) await press(summary);
+      await press(row.getByRole("button", { name: "Comment on PR #201" }));
+      await row.getByLabel("Comment on #201").fill(reply.body);
+      await press(row.getByRole("button", { name: "Post comment" }));
+      if (!mobile) {
+        await page.getByRole("dialog").getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
+        await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
+      }
+      confirm();
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
+      const thread = row.getByRole("region", { name: "Comments on #201" });
+      await expect(thread).toContainText(reply.body);
+      await expect(thread).toContainText("first lantern");
+      await press(thread.getByRole("button", { name: "Load more comments" }));
+      await expect(thread.getByRole("listitem")).toHaveCount(3);
+      await thread.scrollIntoViewIfNeeded();
+      expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.screenshot({ path: "smoke-screenshots/factory-reply-" + device + ".png" });
+      await press(thread.getByRole("button", { name: "Issue #101" }));
+      await expect(row).toContainText("Couldn’t load comments");
+      await expect(row).not.toContainText(reply.body);
+      await expect(row.getByRole("link", { name: /^Issue #101/ })).toHaveAttribute("href", issue.url);
+      synced = true;
+      await press(row.getByRole("button", { name: "PR #201", exact: true }));
+      await press(thread.getByRole("button", { name: "Load more comments" }));
+      await expect(thread).toContainText("much easier");
+      await expect(thread.getByRole("listitem").filter({ hasText: reply.body })).toHaveCount(1);
+      await expect(thread.getByRole("listitem").last()).toContainText(reply.body);
+      // GitHub no longer returns the synced reply after deletion.
+      synced = false;
+      await press(summary);
+      await press(summary);
+      await press(thread.getByRole("button", { name: "Load more comments" }));
+      await expect(thread).toContainText("much easier");
+      await expect(thread).not.toContainText(reply.body);
+    });
+
+    test("keeps roadmap issues, PRs, completed work and bookmarks full width", async ({ page }) => {
+      const title = "Light the winding path from the winter garden to the observatory with brass lanterns";
+      const issue = { ...sampleFeed.issues[0], number: 101, title, author: "Maple", url: repoUrl + "/issues/101",
+        dependsOn: [], labels: ["roadmap", "status:in-progress"] };
+      const pull = { ...sampleFeed.pulls[0], number: 201, title, linkedIssues: [101], merged: false,
+        state: "open" as const, checks: "failed" as const, labels: ["status:hold"], url: repoUrl + "/pull/201" };
+      const feed: WorldFeed = {
+        sampleIssues: false, samplePulls: false,
+        issues: [
+          issue,
+          { ...issue, number: 102, title: "Hang stars above the bar", url: repoUrl + "/issues/102" },
+          { ...issue, number: 103, title: "Share a pot of tea", url: repoUrl + "/issues/103", state: "closed", status: "Shipped" },
+          { ...issue, number: 104, title: "Fold a paper crane", url: repoUrl + "/issues/104", status: "Queued", labels: ["roadmap", "status:ready"] },
+          { ...issue, number: 105, title: "Another teapot", url: repoUrl + "/issues/105", state: "closed", status: "Declined", labels: ["intake"] },
+        ],
+        pulls: [
+          pull,
+          { ...pull, number: 202, title: "Polish the windows", url: repoUrl + "/pull/202", linkedIssues: [99, 98] },
+          { ...pull, number: 203, title: "Add more lanterns", url: repoUrl + "/pull/203" },
+        ],
+      };
+      await page.addInitScript(() => localStorage.setItem("cozy-cafe:submitted-issues:v1", "[101,103,105,999]"));
+      await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+      await page.route("**/api/github/feed?ids=*", route => route.fulfill({ json: { issues: [] } }));
+      await page.route("**/api/auth/github/session", route => route.fulfill({
+        json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+      }));
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      const sheet = page.getByRole("dialog");
+      const task = sheet.getByRole("article").filter({ hasText: title });
+      async function checkLinked(count: number) {
+        const issueLink = task.getByRole("link", { name: /^Issue #101/ });
+        const prLink = task.getByRole("link", { name: /^PR #201/ });
+        await expect(issueLink).toHaveAttribute("href", issue.url);
+        await expect(issueLink.getByText("Issue", { exact: true })).toBeVisible();
+        await expect(prLink).toHaveAttribute("href", pull.url);
+        await expect(prLink.getByText("PR", { exact: true })).toBeVisible();
+        await expectTaskList(sheet, count);
+      }
+      await page.goto("/?open=world-feed");
+      await expect(task.getByRole("button", { name: "Comment on issue #101" })).toBeVisible();
+      await checkLinked(6);
+      await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();
+      await expect(sheet.getByRole("link", { name: "Issue #99", exact: true })).toHaveAttribute("href", repoUrl + "/issues/99");
+      await expect(sheet.getByRole("link", { name: /^PR #202/ })).toHaveAttribute("href", feed.pulls[1].url);
+      await expect(sheet.getByRole("article").filter({ hasText: "Hang stars" }).getByRole("link")).toHaveCount(1);
+      await expect(sheet.getByRole("heading", { name: "Shipped · 1" })).toBeVisible();
+      if (mobile) await task.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: /Polish the windows/ }));
+      await expect(sheet.getByRole("link", { name: "Issue #98" })).toHaveAttribute("href", repoUrl + "/issues/98");
+      const summary = task.getByRole("button", { name: new RegExp(title) });
+      await expect(summary).toHaveAttribute("title", title);
+      await expect(summary.locator("strong")).toHaveCSS("text-overflow", "ellipsis");
+      await press(summary);
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(task.getByRole("link", { name: /^PR #203/ })).toHaveAttribute("href", repoUrl + "/pull/203");
+      await expect(task.getByRole("button", { name: "Comment on PR #203" })).toBeVisible();
+      await expect(task.getByRole("link", { name: "Checks for PR #201" })).toHaveAttribute("href", pull.url + "/checks");
+      await press(task.getByRole("button", { name: "Comment on PR #201" }));
+      await expect(task.getByRole("textbox")).toBeVisible();
+      await press(task.getByRole("button", { name: "Cancel" }));
+      await sheet.getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
+      await checkLinked(6);
+      await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
+      await expect(sheet.getByRole("heading", { name: /Status unknown/ })).toBeVisible();
+      await expect(sheet.getByRole("link", { name: /^Issue #999/ })).toHaveAttribute("href", repoUrl + "/issues/999");
+      if (mobile) await page.setViewportSize({ width: 320, height: 720 });
+      await checkLinked(6);
+      await page.screenshot({ path: "smoke-screenshots/task-bookmarks-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: /Another teapot/ }));
+      await expect(sheet.getByRole("link", { name: /^Issue #105/ })).toHaveAttribute("href", repoUrl + "/issues/105");
+      await expect(sheet.getByRole("region", { name: "Comments on #105" })).toBeVisible();
+
+      await page.goto("/?open=factory-health");
+      await press(sheet.getByRole("button", { name: "Triage" }));
+      await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();
+      await press(sheet.locator("summary").filter({ hasText: "Show 1 more" }));
+      await checkLinked(5);
+      await page.screenshot({ path: "smoke-screenshots/task-triage-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: "Attention" }));
+      await checkLinked(2);
+      await press(summary);
+      await expect(task.locator(".factory-next-step")).toHaveText("Waiting on a maintainer. Paused until a maintainer lifts the hold.");
+      await expect(task.locator(".factory-next-step")).toHaveCSS("white-space", "normal");
+    });
+
+    test("combines contributor, view, stage, search and area without resetting the filters", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: contributorFeed }));
+      await page.route("**/api/auth/github/session", route => route.fulfill({
+        json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+      }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const person = sheet.getByRole("combobox", { name: "Contributor" });
+      const view = sheet.getByRole("combobox", { name: "View" });
+      const rows = sheet.getByRole("article");
+      await expect(sheet.getByRole("button", { name: /^(All issues|Recent activity|My Tasks)/ })).toHaveCount(0);
+      await expect(person).toHaveValue("all");
+      await expect(view).toHaveValue("Group by stage");
+      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "@Cedar", "@Ivy", "@Maple", "Ivy (contact)", "Pine (visitor)"]);
+      for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const recentLink = sheet.getByRole("link", { name: /Recently updated PR #201/ });
+      await expect(recentLink).toBeVisible();
+      await person.selectOption("github:cedar");
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("Garden lanterns");
+      await person.selectOption("github:maple");
+      await expect(recentLink).toHaveCount(0);
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText("Winter lanterns");
+      await view.selectOption("Sort by recent activity");
+      await expect(rows.first()).toContainText("Garden lanterns");
+      await expectTaskList(sheet, 2);
+      await page.screenshot({ path: "smoke-screenshots/contributors-" + device + ".png" });
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      await press(sheet.getByRole("button", { name: "Rooms", exact: true }));
+      await sheet.getByRole("searchbox").fill("lanterns");
+      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("Winter lanterns");
+      await person.selectOption("github:ivy");
+      await expect(rows).toHaveCount(0);
+      await person.selectOption("mine");
+      await expect(rows).toHaveCount(1);
+      await expect(view).toHaveValue("Sort by recent activity");
+      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      await expect(rows.first()).toContainText("Garden lanterns");
+      await view.selectOption("Group by stage");
+      await expect(rows.first()).toContainText("Winter lanterns");
+      await expect(sheet.getByRole("button", { name: "Rooms", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
+      await person.selectOption("all");
+      await expect(recentLink).toBeVisible();
     });
   });
 }

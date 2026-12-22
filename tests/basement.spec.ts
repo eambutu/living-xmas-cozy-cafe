@@ -150,26 +150,30 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
   await click(-2.8, 2.86, -4.7);
   const wall = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(wall).toBeVisible();
-  await expect(wall.getByRole("button", { name: /Health|Prompters/ })).toHaveCount(0);
-  await expect(wall.getByRole("button", { name: /My Tasks/ })).toBeVisible();
+  const tabs = wall.getByRole("group", { name: "World feed", exact: true });
+  await expect(tabs.getByRole("button", { name: /Health|Prompters/ })).toHaveCount(0);
+  await expect(tabs.getByRole("combobox", { name: "Contributor" })).toBeVisible();
   await expect(wall.getByRole("link").first()).toHaveAttribute("href", feed.pulls[0].url);
   const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
   for (const [stage, items] of Object.entries(factory(feed).lanes)) {
     await expect(pipeline.getByRole("button", { name: items.length + " " + stage, exact: true })).toBeVisible();
   }
   await capture("feed");
-  await expect(wall.getByRole("button", { name: "All issues", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(tabs.getByRole("combobox", { name: "View" })).toHaveValue("Group by stage");
   await expect(wall.getByRole("link", { name: /Propose an Idea/ })).toHaveAttribute("href", repoUrl + "/issues/new");
   if (feed.issues.length) {
     await expect(wall.getByRole("heading", { name: feed.issues[0].area, exact: true })).toBeVisible();
   }
   await page.keyboard.press("Escape");
-  // Aim at Recent activity on the curved screen, then open the wall again.
+  // The stage counts are part of the TV, not a separate mode switch.
   await page.waitForFunction(x => Math.abs(window.cafeCamera.position.x - x) < 0.05, originalCameraX);
   await click(3.07, 3.68, -4.61);
-  await click(-2.8, 2.86, -4.7);
-  await expect(wall.getByRole("button", { name: "Recent activity" })).toHaveAttribute("aria-pressed", "true");
-  await wall.getByRole("button", { name: "All issues", exact: true }).click();
+  await expect(wall).toBeVisible();
+  const view = tabs.getByRole("combobox", { name: "View" });
+  await expect(view).toHaveValue("Group by stage");
+  await view.selectOption("Sort by recent activity");
+  await expect(view).toHaveValue("Sort by recent activity");
+  await view.selectOption("Group by stage");
   await expect(pipeline).toBeVisible();
   await page.keyboard.press("Escape");
   for (const mode of ["Building", "Queued", "Shipped"]) {

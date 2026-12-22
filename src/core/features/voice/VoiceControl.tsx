@@ -139,7 +139,7 @@ export function VoiceControl() {
     Object.values(players).some((peer) =>
       peer.id !== selfPlayer.id && !isBlocked(peer) && peer.voiceEnabled && computeVoiceGain(
         avatarDistance(selfPlayer.position, peer.position),
-        voice.isPeerMuted(peer.id), soundMuted, voice.muteAll, voice.volume,
+        voice.isPeerMuted(peer), soundMuted, voice.muteAll, voice.volume,
       ) > VOICE_SILENCE_THRESHOLD,
     );
 

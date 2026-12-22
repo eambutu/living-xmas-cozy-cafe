@@ -1,0 +1,13 @@
+{
+  "feature": "github-feed",
+  "paths": [
+    "src/app/api/github/feed/**"
+  ],
+  "specs": [
+    "github-feed.spec.ts",
+    "world-feed.spec.ts",
+    "factory-triage.spec.ts",
+    "factory-health.spec.ts",
+    "decline-reasons.spec.ts"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "paths": [
+    "src/core/features/tavern-props/**",
+    "party/handlers/hearth.ts",
+    "party/handlers/candles.ts",
+    "party/protocol/hearth.ts",
+    "party/protocol/candles.ts",
+    "party/hearth.ts",
+    "party/candles.ts"
+  ],
+  "specs": [
+    "candles.spec.ts",
+    "lighting.spec.ts",
+    "interactions.spec.ts",
+    "room-state.spec.ts",
+    "soundscape.spec.ts"
+  ]
+}

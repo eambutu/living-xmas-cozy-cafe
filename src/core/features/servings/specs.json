@@ -1,0 +1,15 @@
+{
+  "paths": [
+    "src/core/features/servings/**",
+    "src/core/avatars/useHeldItems.tsx",
+    "party/handlers/servings.ts",
+    "party/protocol/servings.ts",
+    "party/servings.ts",
+    "party/barista.ts"
+  ],
+  "specs": [
+    "serving.spec.ts",
+    "stations.spec.ts",
+    "tavern-authority.spec.ts"
+  ]
+}

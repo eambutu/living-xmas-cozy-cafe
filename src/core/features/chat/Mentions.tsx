@@ -30,13 +30,14 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
 }
 
 type Command =
-  | { name: string; aliases?: readonly string[]; argument: string; description: string; target: "ideaIntake" }
+  | { name: string; aliases?: readonly string[]; argument: string; description: string; target: "ideaIntake" | "help" }
   | { name: string; aliases?: readonly string[]; description: string; target: "worldFeed" | "weather" };
 
 const commands: readonly Command[] = [
-  { name: "/idea", aliases: ["/triage"], argument: "your idea", description: "Suggest a world change", target: "ideaIntake" },
+  { name: "/change", aliases: ["/idea", "/triage"], argument: "idea", description: "Suggest a world change", target: "ideaIntake" },
   { name: "/factory", description: "Open the Basement board", target: "worldFeed" },
   { name: "/weather", description: "Match local weather · Open-Meteo uses your approximate location", target: "weather" },
+  { name: "/help", argument: "question", description: "Ask how to do something here", target: "help" },
 ];
 
 export function chatCommand(value: string) {
@@ -101,7 +102,7 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
   const matches: { id: string; prefix: string; label: ReactNode }[] = [];
   if (isCommand) {
     for (const command of commands) {
-      if (command.target !== "weather" && !interactions[command.target]?.Overlay) continue;
+      if (command.target !== "weather" && command.target !== "help" && !interactions[command.target]?.Overlay) continue;
       const prefix = command.name + ("argument" in command ? " " : "");
       if (!prefix.startsWith(value.toLowerCase()) || prefix === value.toLowerCase()) continue;
       matches.push({
@@ -209,7 +210,7 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
           const insertion = pasted.replace(/[\r\n]+/g, " ");
           const next = value.slice(0, start) + insertion + value.slice(input.selectionEnd ?? start);
           const command = chatCommand(next);
-          if (command?.target !== "ideaIntake" && command?.target !== "weather") return;
+          if (command?.target !== "ideaIntake" && command?.target !== "weather" && command?.target !== "help") return;
           event.preventDefault();
           flushSync(() => onChange(next));
           const end = start + insertion.length;

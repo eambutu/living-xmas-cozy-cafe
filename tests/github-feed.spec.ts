@@ -1,12 +1,82 @@
 import { expect, test } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
-import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
+import { addCheckHistory, addStageChanges, parseComment, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
+
+test("discussion screening distinguishes checkout failures from coupon offers", () => {
+  const row = { id: 12, user: { login: "Ash" }, body: "CI fails at checkout on forks" };
+  expect(parseComment(row)).toEqual([{ id: 12, author: "Ash", body: row.body }]);
+  const moderation = "Use promo screening for GitHub replies too.";
+  expect(parseComment({ ...row, body: moderation })).toEqual([{ id: 12, author: "Ash", body: moderation }]);
+  for (const body of ["Use coupon MAPLE for 20 dollars off your next order", "Redeem your voucher now", "Use code MAPLE at checkout"]) {
+    expect(parseComment({ ...row, body })).toEqual([]);
+  }
+});
+
+test("discussion text distinguishes literal comparisons from HTML tags", () => {
+  const row = { id: 11, user: { login: "Ash" }, body: "Try <b>this</b>: `x < 5 && y > 2`" };
+  expect(parseComment(row)).toEqual([{ id: 11, author: "Ash", body: "Try this : `x < 5 && y > 2`" }]);
+});
+
+test("discussion replies keep the explanation without rendering screenshot attachments", () => {
+  const row = { id: 10, user: { login: "Ash" } };
+  for (const image of ["![Screenshot](https://github.com/user-attachments/assets/example)", '<img src="https://example.org/photo.png">']) {
+    expect(parseComment({ ...row, body: "The path is clear now. " + image })).toEqual([
+      { id: 10, author: "Ash", body: "The path is clear now." },
+    ]);
+    expect(parseComment({ ...row, body: image })).toEqual([]);
+  }
+});
+
+test("public discussion pages coalesce, screen replies and share the bounded lookup window", async () => {
+  const original = globalThis.fetch;
+  const { lookupCount, lookupWindowStart } = feedCache;
+  const calls: string[] = [];
+  try {
+    feedCache.lookupWindowStart = Date.now();
+    feedCache.lookupCount = 0;
+    globalThis.fetch = async input => {
+      calls.push(String(input));
+      const row = { id: 71, user: { login: "Maple", email: "private" }, body: "Try `draw_lantern` at 2 * size <!-- hidden -->" };
+      return Response.json([
+        row, { ...row, id: 72, body: "Buy now at https://example.com" },
+        { ...row, id: 73, user: { login: "Free-Crypto" } },
+        { ...row, id: 74, body: "<!-- devin-pr-monitoring-controls -->bot controls" },
+        { ...row, id: 76, body: "[Use code MAPLE at checkout](https://shop.example.com)" },
+        { ...row, id: 77, body: "[Special gift for guests](https://shop.example.com)" },
+        { ...row, id: 78, body: "Use code MAPLE at checkout" },
+        { ...row, id: 75, body: "x".repeat(8001) }, null,
+      ], { headers: { Link: '<https://api.github.com/next>; rel="next"' } });
+    };
+    const read = (query: string) => GET(new Request("https://cafe.test/api/github/feed?comments=" + query));
+    for (const query of ["", "0", "1/labels", "-1", "42&page=0", "42&page=1.1"]) {
+      expect((await read(query)).status).toBe(400);
+    }
+    const responses = await Promise.all([read("642&page=2"), read("642&page=2")]);
+    for (const response of responses) {
+      expect(await response.json()).toEqual({
+        comments: [{ id: 71, author: "Maple", body: "Try `draw_lantern` at 2 * size" }], more: true, hidden: true,
+      });
+    }
+    expect(calls).toEqual([`https://api.github.com/repos/${repository}/issues/642/comments?per_page=20&page=2`]);
+    feedCache.lookupCount = 60;
+    const cached = feedCache.comments.get("642:2")!;
+    for (let i = 1; i < 64; i++) feedCache.comments.set(i + ":1", cached);
+    expect((await read("642")).status).toBe(503);
+    expect(feedCache.comments.has("642:1")).toBe(false);
+    expect((await read("642&page=2")).status).toBe(200);
+    expect(calls).toHaveLength(1);
+  } finally {
+    globalThis.fetch = original;
+    feedCache.comments.clear();
+    Object.assign(feedCache, { lookupCount, lookupWindowStart });
+  }
+});
 
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
@@ -25,7 +95,7 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
   expect(parseIssue({ ...row, labels: [] })).toEqual([]);
   expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
   for (const state_reason of ["not_planned", "duplicate"]) {
-    expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
+    expect(parseIssue({ ...row, state: "closed", state_reason })[0]).toMatchObject({ status: "Declined", dependsOn: [] });
   }
   const [item] = parseIssue(row);
   expect(item).toEqual({
@@ -101,6 +171,79 @@ test("only fresh CI Guardrails on the current PR head can signal readiness", () 
   expect(pullChecks(row, null, { ...row, mergeable: false }).conflicts).toBe(true);
   expect(pullChecks(row, { workflow_runs: [run] }, null).checks).toBe("merge-unconfirmed");
   expect(pullChecks(row, { workflow_runs: [run] }, { ...row, head: { sha: "new" } }).checks).toBe("unknown");
+});
+
+test("TV matches unique fork runs and reports cancellations without inferring mergeability", () => {
+  const start = "2026-01-01T01:00:00.000Z";
+  const end = "2026-01-01T02:00:00.000Z";
+  const row = { number: 167, state: "open", title: "Lamp", labels: ["area:rooms"], created_at: start,
+    updated_at: end, head: { sha: "sha", repo: { id: 12 }, ref: "room" } };
+  const run = { pull_requests: [], head_repository: { id: 12 }, head_branch: "room", head_sha: "sha",
+    created_at: start, updated_at: end, status: "completed", conclusion: "failure" };
+  function history(change: object, others: unknown[] = []) {
+    const [item] = parsePull(row);
+    addCheckHistory(item, row, { workflow_runs: [{ ...run, ...change }] }, others);
+    return item.stageChanges ?? [];
+  }
+  const pending = { stage: "Checks pending", at: start };
+  expect(history({})).toEqual([pending, { stage: "Needs Fix", at: end }]);
+  expect(history({ conclusion: "cancelled" })).toEqual([pending, { stage: "Checks canceled", at: end }]);
+  expect(history({ conclusion: "success" })).not.toContainEqual({ stage: "Checks passed", at: end });
+  expect(history({ head_sha: "different" })).toEqual([]);
+  expect(history({}, [{ ...row, number: 168 }])).toEqual([]);
+});
+
+test("roadmap sync cannot announce Building until triage clears", () => {
+  const row = { number: 52, title: "Lantern", state: "open", updated_at: "2026-01-01T01:00:00Z" };
+  const progress = { issue: { number: 52 }, event: "labeled", created_at: row.updated_at, label: { name: "status:in-progress" } };
+  const clear = { ...progress, event: "unlabeled", created_at: "2026-01-01T02:00:00.000Z", label: { name: "status:triage" } };
+  const labels = ["roadmap", "status:in-progress"];
+  const triage = parseIssue({ ...row, labels: [...labels, "status:triage"] });
+  addStageChanges(triage, [], [progress]);
+  expect(triage[0].stageChanges).toBeUndefined();
+  const building = parseIssue({ ...row, labels });
+  addStageChanges(building, [], [clear, progress]);
+  expect(building[0].stageChanges).toEqual([{ stage: "Building", at: clear.created_at }]);
+});
+
+test("removing the last progress status returns a roadmap task to the default queue", () => {
+  const at = "2026-01-01T02:00:00.000Z";
+  for (const labels of [["roadmap"], ["roadmap", "intake"], ["area:rooms"]]) {
+    const issues = parseIssue({ number: 52, title: "Lantern", state: "open", labels, updated_at: at });
+    addStageChanges(issues, [], [
+      { issue: { number: 52 }, event: "unlabeled", created_at: at, label: { name: "status:in-progress" } },
+    ]);
+    expect(issues[0].stageChanges).toEqual([{ stage: "Queued", at }]);
+  }
+});
+
+test("CI retry activity uses attempt order rather than original run creation order", () => {
+  const at = (hour: number) => "2026-01-01T" + hour + ":00:00.000Z";
+  const row = { number: 167, state: "open", title: "Lamp", labels: ["area:rooms"], created_at: at(10),
+    updated_at: at(17), head: { sha: "sha" } };
+  const [pr] = parsePull(row);
+  const run = { pull_requests: [{ number: 167 }], head_sha: "sha", status: "completed" };
+  addCheckHistory(pr, row, { workflow_runs: [
+    { ...run, created_at: at(12), updated_at: at(13), conclusion: "failure" },
+    { ...run, run_attempt: 2, created_at: at(11), run_started_at: at(14), updated_at: at(15), conclusion: "success" },
+  ] });
+  expect(pr.stageChanges).toEqual([
+    { stage: "Checks pending", at: at(14) }, { stage: "Checks passed", at: at(15) },
+    { stage: "Checks pending", at: at(12) }, { stage: "Needs Fix", at: at(13) },
+  ]);
+});
+
+test("a replacement queues before its runner starts and suppresses obsolete cancellations", () => {
+  const at = (hour: number) => "2026-01-01T" + hour + ":00:00.000Z";
+  const row = { number: 167, state: "open", title: "Lamp", labels: ["area:rooms"], created_at: at(10),
+    updated_at: at(17), head: { sha: "sha" } };
+  const [pr] = parsePull(row);
+  const run = { pull_requests: [{ number: 167 }], head_sha: "sha", run_attempt: 1 };
+  addCheckHistory(pr, row, { workflow_runs: [
+    { ...run, created_at: at(12), run_started_at: at(14), status: "in_progress" },
+    { ...run, created_at: at(11), updated_at: at(13), status: "completed", conclusion: "cancelled" },
+  ] });
+  expect(pr.stageChanges).toEqual([{ stage: "Checks pending", at: at(12) }, { stage: "Checks pending", at: at(11) }]);
 });
 
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {
@@ -208,6 +351,24 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     clearInstallationTokenCache();
     feedCache.until = 0;
 
+    const { lookupCount, lookupWindowStart } = feedCache;
+    try {
+      feedCache.lookupCount = 29;
+      feedCache.lookupWindowStart = Date.now();
+      let exchanges = 0;
+      globalThis.fetch = async () => {
+        exchanges++;
+        return new Response(null, { status: 503 });
+      };
+      for (const number of [777, 778]) {
+        expect((await GET(new Request("https://cafe.test/api/github/feed?comments=" + number))).status).toBe(503);
+      }
+      expect(exchanges).toBe(1);
+    } finally {
+      feedCache.comments.clear();
+      Object.assign(feedCache, { lookupCount, lookupWindowStart });
+    }
+
     let tokenPermissions: Record<string, string> | undefined;
     let sawCreatorFallback = false;
     globalThis.fetch = async (input, init) => {
@@ -222,6 +383,16 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
       }
       const authHeader = new Headers(init?.headers).get("Authorization");
       expect(authHeader).toBe("Bearer ghs_feed_read_token");
+      if (url.pathname.endsWith("/issues/events")) {
+        const event = { event: "labeled", issue: { number: 501, body: "Not for display" }, created_at: nowIso };
+        return Response.json([
+          { ...event, label: { name: "status:ready" } },
+          { ...event, label: { name: "area:factory" } },
+          { ...event, label: { name: "intake" }, created_at: "invalid" },
+          { ...event, event: "unlabeled", label: { name: "status:triage" } },
+          { ...event, issue: { number: 999 }, label: { name: "status:in-progress" } },
+        ]);
+      }
       if (url.pathname.endsWith("/issues")) {
         if (url.searchParams.get("creator") === "github-actions[bot]") {
           sawCreatorFallback = true;
@@ -269,7 +440,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
       if (url.pathname.includes("/actions/workflows/ci-guardrails.yml/runs")) {
         return Response.json({
           workflow_runs: [
-            { status: "in_progress", conclusion: null, head_sha: "abc123", updated_at: nowIso, pull_requests: [{ number: 400 }] },
+            { status: "in_progress", conclusion: null, head_sha: "abc123", created_at: nowIso, updated_at: nowIso, pull_requests: [{ number: 400 }] },
             { status: "completed", conclusion: "success", head_sha: "prev1", updated_at: nowIso, pull_requests: [{ number: 399 }] },
             { status: "completed", conclusion: "failure", head_sha: "prev2", updated_at: nowIso, pull_requests: [{ number: 398 }] },
           ],
@@ -285,6 +456,8 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.health).toEqual({ queueMinutes: 0.25, mergesPerHour: 6.5, redMinutes: 0, generatedAt: nowIso });
     expect(feed.recentCi).toEqual({ passed: 1, completed: 2 });
     expect(feed.pulls[0].checks).toBe("running");
+    expect(feed.pulls[0].stageChanges).toEqual([{ stage: "Checks pending", at: nowIso }]);
+    expect(feed.issues.flatMap(item => item.stageChanges ?? [])).toEqual([{ stage: "Queued", at: nowIso }]);
     expect(feed.issues[0].triageNote?.snippet).toBe("Waiting on an owner decision.");
     expect(feed.issues[0].attentionQuestion).toBeUndefined();
     expect(feed.issues[1].attentionQuestion?.snippet).toBe("Which garden?");
@@ -307,7 +480,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
   }
 });
 
-test("optional CI requests never use the public list budget", async () => {
+test("optional CI and lifecycle requests never use the public list budget", async () => {
   const originalFetch = globalThis.fetch;
   const token = process.env.GITHUB_TOKEN;
   try {
@@ -330,7 +503,9 @@ test("optional CI requests never use the public list budget", async () => {
       const feed: WorldFeed = await response.json();
       expect(factory(feed).lanes["Open PR"]).toHaveLength(1);
       expect(factory(feed).lanes["Checks pending"]).toHaveLength(0);
-      expect(calls).toHaveLength(authenticated ? 4 : 2);
+      // Even without issues, the authenticated event window can carry PR draft changes.
+      expect(calls.filter(path => path.endsWith("/issues/events"))).toHaveLength(authenticated ? 1 : 0);
+      expect(calls.filter(path => !path.endsWith("/issues/events"))).toHaveLength(authenticated ? 4 : 2);
     }
   } finally {
     feedCache.until = 0;
@@ -350,6 +525,7 @@ test("a full page of PRs does not hide the public roadmap", async () => {
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    if (url.pathname.endsWith("/issues/events")) return new Response(null, { status: 403 });
     const size = Number(url.searchParams.get("per_page"));
     const page = Number(url.searchParams.get("page"));
     sizes.push(size);

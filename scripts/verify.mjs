@@ -59,6 +59,10 @@ async function main() {
     runStep("test:visual-scoring", process.execPath, ["--test", "scripts/score-visual-satisfaction.test.mjs"]),
     runStep("test:holdout-scenarios", process.execPath, ["--test", "scripts/holdout-scenarios.test.mjs"]),
     runStep("test:review-gate", process.execPath, ["--test", "scripts/review-gate.test.mjs"]),
+    runStep("test:merge-train-batch", process.execPath, [
+      "--test",
+      "scripts/merge-train-batch.test.mjs",
+    ]),
     runStep("test:pr-regression", process.execPath, ["--test", "scripts/detect-pr-regression.test.mjs"]),
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
@@ -71,6 +75,30 @@ async function main() {
     runStep("test:deploy-check", process.execPath, [
       "--test",
       "scripts/check-partykit-deploy-needed.test.mjs",
+    ]),
+    runStep("test:full-regression-check", process.execPath, [
+      "--test",
+      "scripts/check-full-regression-needed.test.mjs",
+    ]),
+    runStep("test:release-train-recovery", process.execPath, [
+      "--test",
+      "scripts/release-train-recovery.test.mjs",
+    ]),
+    runStep("test:vercel-ignore", process.execPath, [
+      "--test",
+      "scripts/vercel-ignore-build.test.mjs",
+    ]),
+    runStep("test:select-smoke", process.execPath, [
+      "--test",
+      "scripts/select-smoke-specs.test.mjs",
+    ]),
+    runStep("test:spec-map", process.execPath, [
+      "--test",
+      "scripts/generate-spec-map.test.mjs",
+    ]),
+    runStep("test:shard-weights", process.execPath, [
+      "--test",
+      "scripts/shard-weights.test.mjs",
     ]),
     runStep("test:issue-triage", process.execPath, ["scripts/test-issue-triage.mjs"]),
     runStep("eval:factory", process.execPath, ["scripts/factory-evals.mjs"]),

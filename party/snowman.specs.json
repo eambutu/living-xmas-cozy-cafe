@@ -1,0 +1,9 @@
+{
+  "feature": "snowman",
+  "paths": [
+    "party/snowman.ts"
+  ],
+  "specs": [
+    "snowman.spec.ts"
+  ]
+}

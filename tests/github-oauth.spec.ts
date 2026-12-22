@@ -508,8 +508,16 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
 
     // Open PR/issue succeeds with 201 and never leaks token.
     issueState = "open";
+    const cached = { until: Date.now() + 60_000, result: Promise.resolve(null) };
+    feedCache.comments.set("386:1", cached);
+    feedCache.comments.set("386:2", cached);
+    feedCache.comments.set("3860:1", cached);
     const okRes = await sendComment({ number: 386, body: "Love this cozy detail!" }, { "x-real-ip": "198.51.100.52" });
     expect(okRes.status).toBe(201);
+    expect(feedCache.comments.has("386:1")).toBe(false);
+    expect(feedCache.comments.has("386:2")).toBe(false);
+    expect(feedCache.comments.get("3860:1")).toBe(cached);
+    feedCache.comments.delete("3860:1");
     const okText = await okRes.text();
     expect(okText).not.toContain("ghu_comment_token");
     expect(JSON.parse(okText)).toEqual({
@@ -517,8 +525,11 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
       id: 777,
       url: `${repoUrl}/issues/386#issuecomment-777`,
       author: "maple-dev",
+      preview: "Love this cozy detail!",
     });
     expect(postedBody).toBe("Love this cozy detail!");
+    const ad = await sendComment({ number: 386, body: "Sponsored by Maple" }, { "x-real-ip": "198.51.100.53" });
+    expect(await ad.json()).toMatchObject({ ok: true, preview: null });
 
     // Rate limit enforces MAX_PER_IP_WINDOW per IP.
     for (let i = 2; i <= MAX_PER_IP_WINDOW; i++) {
@@ -928,7 +939,7 @@ test("Idea Drop opened during cafe menu sign-out waits before sending", async ({
   await expect(page.getByRole("button", { name: "Signing out…" })).toBeDisabled();
   await menu.click();
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
-  await chat.fill("/idea Add a brass lantern to the bar");
+  await chat.fill("/change Add a brass lantern to the bar");
   await chat.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
   const send = dialog.getByRole("button", { name: /^Send/ });

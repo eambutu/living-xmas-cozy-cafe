@@ -7,7 +7,7 @@ Meet friends in a multiplayer 3D winter café, chat with nearby guests or serve 
 ## Shape the café from chat
 
 1. Type `/` in [café chat](https://cozytavern.club) to see commands.
-2. Use `/idea <your idea>` (try `/idea Add a window seat by the fire`) or visit Idea Drop. Review the public GitHub preview and leave out personal details. If you receive a prefilled draft, post it on GitHub to finish.
+2. Use `/change <idea>` (try `/change Add a window seat by the fire`) or visit Idea Drop. Review the public GitHub preview and leave out personal details. If you receive a prefilled draft, post it on GitHub to finish.
 3. Follow selected projects with `/factory`. Use `/factory mine` for submissions bookmarked in this browser. Keep your issue link, especially if you posted a draft yourself.
 4. Run `/weather` to match the current room to your local weather. Only then does your browser request location, once. It sends coordinates rounded to the nearest 0.25° directly to [Open-Meteo](https://open-meteo.com/). The café never stores or shares your location. The room receives only clear, cloudy, rain or snow, with a 30-second cooldown. Denying permission leaves the room unchanged.
 
@@ -85,9 +85,9 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 
 ## Room map
 
-The café menu’s **Map** arranges available rooms around the heart-marked Tavern, grouping connected destinations together. If the Tavern is unavailable, the busiest portal junction takes its place. Each room gets an illustration using its `skyColor` and title. To suggest a spot, add `map: { x: 0.25, y: 0.6, Preview }` to `defineRoom`. Coordinates range from 0 to 1, left to right and top to bottom. The center is reserved for the hub; other rooms snap to the nearest free spot around it.
+The café menu’s **Map** arranges available rooms around the heart-marked Tavern, grouping connected destinations together. If the Tavern is unavailable, the busiest portal junction takes its place. Rooms without artwork get a cabin using their `skyColor` and title. To suggest a spot, add `map: { x: 0.25, y: 0.6, Preview }` to `defineRoom`. Coordinates range from 0 to 1, left to right and top to bottom. The center is reserved for the hub; other rooms snap to the nearest free spot around it.
 
-`Preview` is optional: a no-props component in your room module returning static, non-interactive HTML or SVG (use `viewBox="0 0 160 110"` and fit the available width). The menu supplies the button, title, description and current-room marker. Don’t mount a 3D scene or include controls in the artwork.
+Use `map: { Preview }` to supply a room emblem without changing automatic placement. `Preview` is an optional no-props component in your room module returning static, non-interactive HTML or SVG (use `viewBox="0 0 160 110"` and fit the available width). The menu supplies the button, title, description and current-room marker. Don’t mount a 3D scene or include controls in the artwork.
 
 ## Ice surfaces
 

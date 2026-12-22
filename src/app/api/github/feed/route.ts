@@ -1,14 +1,16 @@
+import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
-import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
+import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
 
 const ttl = 60_000;
+const closedIssueTtl = 10 * 60_000;
+const maxRecentDeclines = 6;
 const promptersTtl = 5 * ttl;
 const promptersPageSize = 100;
 const promptersMaxPages = 10;
-const shippedIssueTtl = 10 * 60_000;
 const maxLookupIds = 25;
 const maxCachedIssues = 500;
 const lookupConcurrency = 5;
@@ -48,13 +50,41 @@ async function github(path: string, signal = AbortSignal.timeout(5000), publicPa
     throw error;
   }
   const data: unknown = await response.json();
-  return { data, authenticated, token: activeToken };
+  return { data, authenticated, token: activeToken, more: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
 
 async function list(path: string, signal?: AbortSignal, publicPath?: string, token?: string | null) {
   const { data, authenticated, token: activeToken } = await github(path, signal, publicPath ?? path, token);
   if (!Array.isArray(data)) throw new Error("Invalid list");
   return { rows: data as unknown[], authenticated, token: activeToken };
+}
+
+function commentCount(row: unknown) {
+  const count = row && typeof row === "object" && "comments" in row ? row.comments : 0;
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
+async function addTriageNote(
+  item: RoadmapItem, count: number, signal: AbortSignal, token: string, canRead?: () => boolean,
+) {
+  // A visitor reply can push the closing note just off the last page.
+  const last = Math.ceil(count / 100);
+  for (let page = last; page >= Math.max(1, last - 1); page--) {
+    if (canRead && !canRead()) return;
+    const path = `issues/${item.number}/comments?per_page=100&page=${page}`;
+    const { data } = await github(path, signal, undefined, token);
+    const parsed = parseTriageNoteWithFull(data, item.url);
+    item.triageNote = parsed?.note;
+    if (parsed) {
+      // Refine the label-only reason with the full trusted closing note (e.g. "superseded by #12").
+      item.declineReason = classifyDecline({
+        stateReason: item.declineReason?.kind === "duplicate" ? "duplicate" : undefined,
+        labels: item.labels,
+        note: parsed.full,
+      });
+      return;
+    }
+  }
 }
 
 async function roadmap(token: string | null) {
@@ -87,16 +117,21 @@ async function roadmap(token: string | null) {
       if (!parsed.length) continue;
       const item = parsed[0];
       if (items.has(item.number)) continue;
-      const bucket = isTriage(item) ? "triage" : item.status === "intake" ? "intake" : "curated";
-      if (counts[bucket] >= pageSize) continue;
-      counts[bucket]++;
-      items.set(item.number, item);
-      if (row && typeof row === "object" && "comments" in row) {
-        const count = (row as { comments?: unknown }).comments;
-        if (typeof count === "number" && Number.isSafeInteger(count) && count > 0) {
-          commentCounts.set(item.number, count);
-        }
+      if (item.status !== "Declined") {
+        const bucket = isTriage(item) ? "triage" : item.status === "intake" ? "intake" : "curated";
+        if (counts[bucket] >= pageSize) continue;
+        counts[bucket]++;
       }
+      items.set(item.number, item);
+      const count = commentCount(row);
+      if (count) commentCounts.set(item.number, count);
+    }
+    // GitHub orders by edits, but the dashboard shows the most recent closures.
+    const declines = [...items.values()].filter(item => item.status === "Declined")
+      .sort((a, b) => (b.closedAt ?? b.updatedAt).localeCompare(a.closedAt ?? a.updatedAt));
+    for (const item of declines.slice(maxRecentDeclines)) {
+      items.delete(item.number);
+      commentCounts.delete(item.number);
     }
     if (!authenticated || rows.length < pageSize) break;
     if (page === maxPages || Object.values(counts).every(count => count >= pageSize)) {
@@ -104,6 +139,11 @@ async function roadmap(token: string | null) {
       break;
     }
   }
+  // One optional read per cached window, sharing the roadmap deadline. Keep
+  // the public quota for the two lists even when authentication fails.
+  const events = activeToken
+    ? github("issues/events?per_page=100", signal, undefined, activeToken).then(res => res.data).catch(() => null)
+    : null;
   if (authenticated && !health && truncated) {
     const fallback = await list(
       "issues?state=open&creator=github-actions%5Bbot%5D&per_page=10&sort=updated&direction=desc",
@@ -113,13 +153,19 @@ async function roadmap(token: string | null) {
     ).catch(() => null);
     health ??= fallback?.rows.map(row => parseHealth(row)).find(Boolean);
   }
-  if (authenticated && commentCounts.size) {
+  if (activeToken && commentCounts.size) {
+    const notes: Promise<void>[] = [];
     const labeled: RoadmapItem[] = [];
     const requesterOpen: RoadmapItem[] = [];
     const proposals: RoadmapItem[] = [];
     const decisions: RoadmapItem[] = [];
     for (const item of items.values()) {
-      if (!commentCounts.has(item.number)) continue;
+      const count = commentCounts.get(item.number);
+      if (!count) continue;
+      if (item.status === "Declined") {
+        notes.push(addTriageNote(item, count, signal, activeToken).catch(() => {}));
+        continue;
+      }
       if (item.state === "closed") {
         if (item.requester || item.labels.some(label => /^(intake|roadmap)$/i.test(label))) decisions.push(item);
       } else if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
@@ -128,7 +174,7 @@ async function roadmap(token: string | null) {
       else if (item.labels.some(label => /^(intake|roadmap)$/i.test(label))) decisions.push(item);
     }
     const candidates = [...labeled, ...requesterOpen, ...proposals, ...decisions].slice(0, 8);
-    await Promise.all(candidates.map(async item => {
+    const questions = candidates.map(async item => {
       const count = commentCounts.get(item.number) ?? 1;
       const lastPage = Math.max(1, Math.ceil(count / 30));
       const commentsPath = `issues/${item.number}/comments?per_page=30&page=${lastPage}`;
@@ -137,9 +183,10 @@ async function roadmap(token: string | null) {
       if (decisions.includes(item)) return;
       const question = parseTrustedQuestion(comments, !labeled.includes(item));
       if (question) item.attentionQuestion = question;
-    }));
+    });
+    await Promise.all([...notes, ...questions]);
   }
-  return { health, issues: [...items.values()] };
+  return { health, issues: [...items.values()], events: await events };
 }
 
 async function pullWindow(token: string | null) {
@@ -186,7 +233,9 @@ async function pullWindow(token: string | null) {
       const alert = parseRegressionAlert(comments, headSha);
       if (alert) item.regressionAlert = alert;
     }));
-    recentCi = parseRecentCi(await runsPromise);
+    const runs = await runsPromise;
+    for (const { item, row } of parsed) addCheckHistory(item, row, runs, rows);
+    recentCi = parseRecentCi(runs);
   }
   return {
     pulls: [...open, ...merged.slice(0, Math.max(0, 30 - open.length))]
@@ -197,11 +246,12 @@ async function pullWindow(token: string | null) {
 
 async function load(): Promise<WorldFeed> {
   const token = await resolveFeedToken();
-  const [pullData, { issues, health }] = await Promise.all([
+  const [pullData, { issues, health, events }] = await Promise.all([
     pullWindow(token).catch(() => null),
     roadmap(token),
   ]);
   const pulls = pullData?.pulls;
+  addStageChanges(issues ?? [], pulls ?? [], events);
   return {
     health,
     ...(pullData?.recentCi ? { recentCi: pullData.recentCi } : {}),
@@ -238,20 +288,22 @@ function setCachedIssue(id: number, entry: CachedIssue) {
   }
 }
 
-function consumeLookupBudget(authenticated: boolean): boolean {
+function consumeLookupBudget(authenticated: boolean, background: boolean): boolean {
   const now = Date.now();
   if (now - feedCache.lookupWindowStart >= ttl) {
     feedCache.lookupWindowStart = now;
     feedCache.lookupCount = 0;
   }
   const limit = authenticated ? maxAuthLookupsPerMinute : maxPublicLookupsPerMinute;
-  if (feedCache.lookupCount >= limit) return false;
+  // Leave half the shared window for guests explicitly opening My Tasks.
+  if (feedCache.lookupCount >= (background ? Math.floor(limit / 2) : limit)) return false;
   feedCache.lookupCount++;
   return true;
 }
 
-async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
+async function lookupIssues(ids: number[], background: boolean) {
   const now = Date.now();
+  const retryIds = new Set<number>();
   const resolved = new Map<number, RoadmapItem>();
   const pending: Promise<void>[] = [];
   const toFetch: number[] = [];
@@ -271,7 +323,12 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
     if (resolved.has(id)) continue;
     const cached = feedCache.issues.get(id);
     if (cached && cached.until > now) {
-      pending.push(cached.result.then(item => { if (item) resolved.set(id, item); }));
+      // An interactive caller upgrades only the shared IDs, including pending comment reads.
+      if (!background) cached.background = false;
+      pending.push(cached.result.then(item => {
+        if (!cached.until) retryIds.add(id);
+        if (item) resolved.set(id, item);
+      }));
     } else {
       toFetch.push(id);
     }
@@ -282,14 +339,15 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
     const signal = AbortSignal.timeout(5000);
     let rateLimited = false;
     let nextIndex = 0;
-    const deferred = new Map<number, (item: RoadmapItem | null) => void>();
+    const deferred = new Map<number, { entry: CachedIssue; settle: (item: RoadmapItem | null) => void }>();
 
     // Register cache entries up front so concurrent callers coalesce onto one lookup.
     for (const id of toFetch) {
       let settle!: (item: RoadmapItem | null) => void;
       const result = new Promise<RoadmapItem | null>(resolve => { settle = resolve; });
-      deferred.set(id, settle);
-      setCachedIssue(id, { until: now + ttl, result });
+      const entry = { until: now + ttl, background, result };
+      deferred.set(id, { entry, settle });
+      setCachedIssue(id, entry);
       pending.push(result.then(item => { if (item) resolved.set(id, item); }));
     }
 
@@ -298,10 +356,15 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
       let activeToken = token;
       while (nextIndex < toFetch.length) {
         const id = toFetch[nextIndex++];
-        const settle = deferred.get(id)!;
-        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken)) {
-          feedCache.issues.delete(id);
-          settle(null);
+        const { entry, settle } = deferred.get(id)!;
+        const deferRetry = (item: RoadmapItem | null) => {
+          retryIds.add(id);
+          entry.until = 0;
+          if (feedCache.issues.get(id) === entry) feedCache.issues.delete(id);
+          settle(item);
+        };
+        if (rateLimited || signal.aborted || !consumeLookupBudget(!!activeToken, entry.background)) {
+          deferRetry(null);
           continue;
         }
         try {
@@ -312,9 +375,8 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
             const status = (error as { status?: number } | null)?.status;
             if (activeToken && status === 401) {
               activeToken = null;
-              if (!consumeLookupBudget(false)) {
-                feedCache.issues.delete(id);
-                settle(null);
+              if (!consumeLookupBudget(false, entry.background)) {
+                deferRetry(null);
                 continue;
               }
               result = await github("issues/" + id, signal, undefined, null);
@@ -324,10 +386,25 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
           }
           activeToken = result.token;
           const item = parseIssue(result.data)[0] ?? null;
-          if (item?.state === "closed") {
-            const entry = feedCache.issues.get(id);
-            if (entry) entry.until = Date.now() + shippedIssueTtl;
+          const count = commentCount(result.data);
+          if (item?.status === "Declined" && count && activeToken) {
+            try {
+              await addTriageNote(item, count, signal, activeToken, () => {
+                if (!rateLimited && consumeLookupBudget(true, entry.background)) return true;
+                retryIds.add(id);
+                return false;
+              });
+            } catch (error) {
+              retryIds.add(id);
+              const status = (error as { status?: number } | null)?.status;
+              if (status === 403 || status === 429) rateLimited = true;
+            }
           }
+          if (retryIds.has(id)) {
+            deferRetry(item);
+            continue;
+          }
+          if (item?.state === "closed") entry.until = Date.now() + closedIssueTtl;
           settle(item);
         } catch (error) {
           const status = (error as { status?: number } | null)?.status;
@@ -342,7 +419,8 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
   }
 
   await Promise.all(pending);
-  return [...resolved.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const issues = [...resolved.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return background && retryIds.size ? { issues, retryIds: [...retryIds] } : { issues };
 }
 
 async function loadPrompters() {
@@ -359,13 +437,48 @@ async function loadPrompters() {
   return parsePrompters(rows);
 }
 
+async function loadComments(number: string, page: string) {
+  // Only the first public-budget slots can fall back to unauthenticated reads.
+  const allowPublic = feedCache.lookupCount <= Math.floor(maxPublicLookupsPerMinute / 2);
+  const token = await resolveFeedToken();
+  if (!token && !allowPublic) return null;
+  // GitHub serves both issue and PR conversation comments here.
+  const path = `issues/${number}/comments?per_page=20&page=${page}`;
+  const { data, more } = await github(path, undefined, allowPublic ? path : undefined, token);
+  if (!Array.isArray(data)) return null;
+  const comments = data.flatMap(parseComment);
+  return { comments, more, hidden: comments.length < data.length };
+}
+
+async function commentPage(number: string, page: string) {
+  if (!/^[1-9]\d{0,9}$/.test(number) || !/^[1-9]\d{0,4}$/.test(page)) {
+    return Response.json({ error: "Invalid thread or page" }, { status: 400 });
+  }
+  const key = number + ":" + page;
+  const cache = feedCache.comments;
+  let entry = cache.get(key);
+  if (!entry || entry.until <= Date.now()) {
+    // Reserve synchronously before either exchanging a token or evicting a page.
+    const configured = !!process.env.GITHUB_TOKEN?.trim() || readGitHubAppConfig().status === "configured";
+    if (!consumeLookupBudget(configured, true)) return Response.json(null, { status: 503 });
+    cache.delete(key);
+    if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+    entry = { until: Date.now() + ttl, result: loadComments(number, page).catch(() => null) };
+    cache.set(key, entry);
+  }
+  const result = await entry.result;
+  return Response.json(result, { status: result ? 200 : 503 });
+}
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  const thread = params.get("comments");
+  if (thread !== null) return commentPage(thread, params.get("page") ?? "1");
   const idsParam = params.get("ids");
   if (idsParam !== null) {
     const ids = parseLookupIds(idsParam);
     if (!ids) return Response.json({ error: "Invalid ids parameter" }, { status: 400 });
-    return Response.json({ issues: await lookupIssues(ids) });
+    return Response.json(await lookupIssues(ids, request.headers.get("x-bookmark-lookup") === "background"));
   }
   const receipt = request.headers.get("x-intake-pulse");
   if (receipt != null) {

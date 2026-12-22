@@ -13,6 +13,8 @@ import { useModeration } from "../moderation/ModerationProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useChat } from "./ChatProvider";
 import { ReactionCounts } from "./ChatReactions";
+import { HelpCard } from "./HelpCard";
+import { answerHelpQuestion, type HelpResult } from "./helpTopics";
 import { useWeatherCommand } from "./useWeatherCommand";
 
 export function SpatialChatBar() {
@@ -41,20 +43,22 @@ export function SpatialChatBar() {
 
   const chatLog = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"idle" | "compact" | "expanded">("idle");
+  const [helpResult, setHelpResult] = useState<HelpResult | null>(null);
   const expanded = view === "expanded";
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
   const reading = useRef<{ row: Element; offset: number }[]>([]);
+  const settlingScroll = useRef<number | null>(null);
   const messageIds = messages.map(message => message.id).join(",");
 
-  function rememberPosition(log: HTMLDivElement) {
+  function rememberPosition(log: HTMLDivElement, drift = 0) {
     reading.current = [];
     if (log.scrollHeight - log.clientHeight - log.scrollTop < 2) return;
     const { top, bottom } = log.getBoundingClientRect();
     for (const row of log.children) {
       const bounds = row.getBoundingClientRect();
       if (bounds.top >= bottom) break;
-      if (bounds.bottom > top) reading.current.push({ row, offset: bounds.top - top });
+      if (bounds.bottom > top) reading.current.push({ row, offset: bounds.top - top - drift });
     }
   }
 
@@ -64,6 +68,7 @@ export function SpatialChatBar() {
   }
   useLayoutEffect(() => {
     reading.current = [];
+    settlingScroll.current = null;
     showLatest();
   }, [view]);
   useLayoutEffect(() => {
@@ -72,7 +77,16 @@ export function SpatialChatBar() {
     // A guest walking out of earshot can remove several rows, including the first visible one.
     const anchor = reading.current.find(({ row }) => log.contains(row));
     if (anchor) {
-      log.scrollTop += anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      const target = log.scrollTop + anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      const rounded = Math.round(target);
+      const before = log.scrollTop;
+      log.scrollTop = rounded;
+      settlingScroll.current = log.scrollTop !== before ? log.scrollTop : null;
+      // Only carry subpixel rounding error when scrollTop was not clamped by scroll bounds.
+      const rawDrift = anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      const drift = log.scrollTop === rounded && Math.abs(rawDrift) < 1 ? rawDrift : 0;
+      rememberPosition(log, drift);
+      return;
     }
     rememberPosition(log);
   }, [messageIds]);
@@ -101,10 +115,15 @@ export function SpatialChatBar() {
 
   const submitChat = (text: string) => {
     const command = chatCommand(text);
-    if (command?.target === "weather") {
+    if (command?.target === "help") {
+      setHelpResult(answerHelpQuestion(command.draft));
+      setChatInput("");
+    } else if (command?.target === "weather") {
+      setHelpResult(null);
       void weather.run(command.valid);
       setChatInput("");
     } else if (command) {
+      setHelpResult(null);
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
       const submitting = !!document.querySelector('[data-overlay] [aria-busy="true"]');
@@ -196,12 +215,12 @@ export function SpatialChatBar() {
         )}
       </form>
       <div
-        data-compact={!expanded || undefined}
+        data-compact={(!expanded && !(helpResult && view === "idle")) || undefined}
         // Let messages sit beside the 280px picker when there is room,
         // so they clear the top bar on short landscape phones.
         className={`absolute inset-x-0 bottom-full ${expanded
           ? `${styles.expandedChat} sm:w-[min(30rem,65vw)] bg-[#fff6e4] shadow-xl`
-          : "max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95"} flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
+          : `max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] ${helpResult && view === "idle" ? "z-30 max-h-[calc(100dvh-var(--chat-gap,0.5rem)-7.5rem)] sm:w-[min(25rem,65vw)] [@media(max-height:420px)]:mb-2 [@media(max-height:420px)]:max-h-[calc(100dvh-8.5rem)]" : "max-h-[min(9rem,20dvh)]"} group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95`} flex-col gap-1.5 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice && !helpResult ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice && !helpResult ? "hidden" : "flex"}`}
       >
         <div className={`@container hidden shrink-0 items-center justify-end gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : ""}`}>
           <div className="flex flex-1 flex-wrap items-baseline justify-between gap-x-1 @max-[8rem]:hidden">
@@ -232,6 +251,9 @@ export function SpatialChatBar() {
             ref={chatLog}
             role="log"
             onScroll={(event) => {
+              const expected = settlingScroll.current;
+              settlingScroll.current = null;
+              if (expected !== null && event.currentTarget.scrollTop === expected) return;
               if (expanded) rememberPosition(event.currentTarget);
             }}
             tabIndex={0}
@@ -254,10 +276,11 @@ export function SpatialChatBar() {
                 <div
                   key={m.id}
                   data-chat-kind={action ? "action" : "chat"}
+                  tabIndex={blockKey && view !== "idle" ? 0 : undefined}
                   style={{ "--clarity": Math.max(0.35, m.clarity) } as React.CSSProperties}
-                  className={`w-fit rounded-2xl px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-data-chat-active:flex group-data-chat-active:w-full group-data-chat-active:items-start group-data-chat-active:justify-between group-data-chat-active:gap-2 group-data-chat-active:bg-transparent group-data-chat-active:p-0 group-data-chat-active:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
+                  className={`group/message w-fit rounded-2xl focus-visible:outline-offset-[-2px] px-3 py-1.5 leading-snug wrap-anywhere transition-opacity duration-1000 group-data-chat-active:flex group-data-chat-active:w-full group-data-chat-active:items-start group-data-chat-active:justify-between group-data-chat-active:gap-2 group-data-chat-active:bg-transparent group-data-chat-active:p-0 group-data-chat-active:opacity-(--clarity) ${action ? "bg-[#fff5e2]/85 italic text-[#6d4f3c]" : "bg-[#fff5e2]/95"} ${recent ? "" : "hidden"} ${age >= 7000 ? "opacity-0" : "opacity-(--clarity)"}`}
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 self-center">
                     {action ? (
                       <>
                         <span className="font-semibold text-[#7b4c33]">{m.senderName}</span> {m.text}
@@ -276,8 +299,16 @@ export function SpatialChatBar() {
                       data-testid={`chat-block-${m.id}`}
                       aria-label={`Block ${m.senderName}`}
                       onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => blockGuest(blockKey, m.senderName)}
-                      className="chat-focus hidden shrink-0 cursor-pointer items-center rounded-full border border-[#bd392d]/40 bg-[#fff9ec] px-2 py-0.5 text-[11px] font-semibold text-[#9a2b22] transition hover:bg-[#fbe8e5] group-data-chat-active:inline-flex"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.stopPropagation();
+                      }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        chatFieldRef.current?.focus();
+                        stopTyping();
+                        blockGuest(blockKey, m.senderName);
+                      }}
+                      className="invisible hidden min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#bd392d]/40 bg-[#fff9ec] px-2 py-0.5 text-[11px] font-semibold text-[#9a2b22] not-italic group-data-chat-active:inline-flex group-hover/message:visible group-focus-within/message:visible hover:bg-[#fbe8e5] focus-visible:outline-offset-[-2px] pointer-coarse:min-h-11"
                     >
                       Block
                     </button>
@@ -286,6 +317,15 @@ export function SpatialChatBar() {
               );
             })}
           </div>
+        )}
+        {helpResult && view === "idle" && (
+          <HelpCard
+            result={helpResult}
+            overlayOpen={overlayOpen}
+            onSelectTopic={(topic) => setHelpResult(answerHelpQuestion(topic.id))}
+            onShowOverview={() => setHelpResult(answerHelpQuestion(""))}
+            onClose={() => setHelpResult(null)}
+          />
         )}
         {weather.notice && view === "idle" && (
           <div role="status" className="w-fit shrink-0 rounded-2xl bg-[#fff6e4] px-3 py-2 font-semibold text-[#325545]">

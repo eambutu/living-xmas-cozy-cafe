@@ -1,0 +1,14 @@
+{
+  "feature": "admin-intake",
+  "paths": [
+    "src/app/admin/intake/**",
+    "src/app/api/admin/intake/**",
+    "src/app/api/github/intake/audit.ts",
+    "src/app/api/github/intake/evalFixture.ts",
+    "supabase/migrations/20261222_intake_audit_events.sql",
+    "supabase/schema.sql"
+  ],
+  "specs": [
+    "admin-intake.spec.ts"
+  ]
+}

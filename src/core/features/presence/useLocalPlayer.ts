@@ -44,6 +44,14 @@ export function useLocalPlayer(
   const approach = useRef<{ slug: string; position: Vec3 } | null>(null);
   const lastMoveSent = useRef(0);
   const lastLookSent = useRef(0);
+  const lastSentSprinting = useRef<boolean | undefined>(undefined);
+  const sprintFlushTimer = useRef<number | null>(null);
+  const clearSprintFlush = useCallback(() => {
+    if (sprintFlushTimer.current !== null) {
+      window.clearTimeout(sprintFlushTimer.current);
+      sprintFlushTimer.current = null;
+    }
+  }, []);
   const patchLocal = useCallback((patch: Partial<PlayerState>) => {
     if (patch.heldItem) finishedItem.current = null;
     current.current = { ...current.current, ...patch };
@@ -57,7 +65,8 @@ export function useLocalPlayer(
       hatColor: HATS[Math.floor(Math.random() * HATS.length)],
       joinedAt: Date.now(),
     });
-  }, [patchLocal]);
+    return clearSprintFlush;
+  }, [patchLocal, clearSprintFlush]);
 
   const resetRoom = useCallback((destination: Vec3, arrival: Pose | null, saved?: { snapshot: ReloadSnapshot; floor: Floor }) => {
     const snapshot = saved?.snapshot;
@@ -65,16 +74,20 @@ export function useLocalPlayer(
     lastStanding.current = saved ? restorePosition(saved.snapshot.position, saved.floor, destination) : arrival?.position ?? destination;
     lastMoveSent.current = 0;
     lastLookSent.current = 0;
+    lastSentSprinting.current = undefined;
+    clearSprintFlush();
     approach.current = null;
     const seat = snapshot?.seatId && saved?.floor.seats.find(({ id }) => id === snapshot.seatId);
     const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
     patchLocal({
       id: "local-guest",
       snowball: undefined,
+      snowballMeltsAt: undefined,
       wispsAt: undefined,
       walking: false,
       gait: "walk",
       coasting: undefined,
+      sprinting: undefined,
       walkEpoch: (current.current.walkEpoch ?? 0) + 1,
       position: seat ? [seat.x, 0, seat.z] : lastStanding.current,
       rotationY: seat ? seat.rotationY : snapshot?.rotationY ?? arrival?.rotationY ?? 0,
@@ -95,15 +108,16 @@ export function useLocalPlayer(
         portionsLeft: portionsLeft || undefined,
       });
     }
-  }, [patchLocal]);
+  }, [patchLocal, clearSprintFlush]);
 
-  const reload = useCallback((roomSlug: string, wispAgeMs: number) => {
+  const reload = useCallback((roomSlug: string, wispAgeMs: number, snowballRemainingMs?: number) => {
     const { name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role } = current.current;
     // Reclaim the cushion on join, with the approach as a safe fallback if
     // it disappeared or somebody else took it during the reload.
     saveReloadSnapshot({
       roomSlug, name, avatarId, outfit, color, hatColor, rotationY, seatId, activity, heldItem, portionsLeft, role,
       position: lastStanding.current, wispAgeMs,
+      ...(snowballRemainingMs ? { snowballRemainingMs } : {}),
     });
     window.location.reload();
   }, []);
@@ -114,21 +128,40 @@ export function useLocalPlayer(
     send({ type: "set_gait", gait });
   }, [patchLocal, send]);
 
-  const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false, coasting?: boolean) => {
+  const move = useCallback((position: Vec3, rotationY: number, seatId: string | null | undefined, walking = false, coasting?: boolean, sprinting?: boolean) => {
     if (!seatId) lastStanding.current = position;
     const epoch = current.current.walkEpoch ?? 0;
-    patchLocal({ position, rotationY, seatId, activity: null, walking, coasting, walkEpoch: walking ? epoch : epoch + 1 });
+    const nextSprinting = walking && sprinting ? true : undefined;
+    patchLocal({ position, rotationY, seatId, activity: null, walking, coasting, sprinting: nextSprinting, walkEpoch: walking ? epoch : epoch + 1 });
     const now = performance.now();
     // Never throttle a seat claim, release or the final step of a walk.
     if (seatId !== undefined || now - lastMoveSent.current >= 50) {
-      send({ type: "move", position, rotationY, seatId, walking, coasting });
+      clearSprintFlush();
+      send({ type: "move", position, rotationY, seatId, walking, coasting, sprinting: nextSprinting });
       lastMoveSent.current = now;
+      lastSentSprinting.current = nextSprinting;
+    } else if (nextSprinting !== lastSentSprinting.current && sprintFlushTimer.current === null) {
+      sprintFlushTimer.current = window.setTimeout(() => {
+        sprintFlushTimer.current = null;
+        const p = current.current;
+        if (p.sprinting === lastSentSprinting.current) return;
+        send({
+          type: "move",
+          position: p.position,
+          rotationY: p.rotationY,
+          walking: p.walking,
+          coasting: p.coasting,
+          sprinting: p.sprinting,
+        });
+        lastMoveSent.current = performance.now();
+        lastSentSprinting.current = p.sprinting;
+      }, Math.max(0, 50 - (now - lastMoveSent.current)));
     }
-  }, [patchLocal, send]);
+  }, [patchLocal, send, clearSprintFlush]);
 
   // Controller travel and its unthrottled final step share one continuous path.
-  const walk = useCallback((position: Vec3, rotationY: number, seatId?: null, coasting?: boolean) => {
-    move(position, rotationY, seatId, true, coasting);
+  const walk = useCallback((position: Vec3, rotationY: number, seatId?: null, coasting?: boolean, sprinting?: boolean) => {
+    move(position, rotationY, seatId, true, coasting, sprinting);
   }, [move]);
 
   // Poll from the render loop so the final pose (including a return to
@@ -261,7 +294,10 @@ export function useLocalPlayer(
     };
   }, [patchLocal, send]);
 
-  const join = useCallback((wispAgeMs: number) => {
+  const join = useCallback((
+    wispAgeMs: number,
+    carriedSnowball?: { snowball: "held" | "aiming"; remainingMs: number },
+  ) => {
     const { name, avatarId, outfit, color, hatColor, position, rotationY, seatId, activity, role, heldItem, portionsLeft, order } = current.current;
     // Send the remaining portions with the item. A later drop from a full
     // cup would appear to other guests as an extra sip on arrival.
@@ -276,6 +312,9 @@ export function useLocalPlayer(
       type: "join", visitorId: current.current.visitorId, wispAgeMs, gait: current.current.gait, away: current.current.away,
       nametagStatus: current.current.nametagStatus,
       preferredActivity: current.current.preferredActivity, snowballsOff: current.current.snowballsOff,
+      ...(carriedSnowball
+        ? { snowball: carriedSnowball.snowball, snowballRemainingMs: carriedSnowball.remainingMs }
+        : {}),
       name, avatarId, outfit, color, hatColor, position: origin, rotationY, heldItem, portionsLeft, role,
     });
     if (seatId || origin !== position) {

@@ -1,5 +1,6 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { classifyDecline } from "@/sdk/declineReason";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -67,7 +68,7 @@ const hexSha = /^[0-9a-f]{7,40}$/i;
 const safeRepoPath = /^[a-zA-Z0-9._/@-]+$/;
 export const regressionCheckLabel = /^needs-regression-check$/i;
 
-function stripQuestionMarkdown(body: string): string {
+function stripEmbeds(body: string): string {
   return body
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -75,11 +76,19 @@ function stripQuestionMarkdown(body: string): string {
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/~~~[\s\S]*?~~~/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/<img\b[^>]*>/gi, " ");
+}
+
+function stripCommentMarkdown(body: string): string {
+  return body
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<\/?[a-z][a-z0-9:-]*(?:\s+[^<>]*)?\/?>/gi, " ")
     .replace(/^\s*>.*$/gm, " ")
-    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
-    .replace(/[*_`~]/g, "");
+    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "");
+}
+
+function stripQuestionMarkdown(body: string): string {
+  return stripCommentMarkdown(stripEmbeds(body)).replace(/<[^>]+>/g, " ").replace(/[*_`~]/g, "");
 }
 
 function unsafePublicText(text: string): boolean {
@@ -104,18 +113,40 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-// Extra screening for replies shown verbatim, not an intake rule for guest ideas.
-function promotionalReply(text: string) {
+// Public replies are not trusted triage decisions. Return only screened text,
+// never GitHub markup, embedded media or arbitrary links.
+export function parseComment(row: unknown) {
+  if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
+      row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || automatedBoilerplate.test(row.body)) return [];
+  // Images disappear entirely. Screen remaining links before dropping destinations.
+  const source = stripEmbeds(row.body);
+  if (unsafePublicText(source)) return [];
+  const author = clean(row.user.login, 64);
+  const body = clean(stripCommentMarkdown(source), 8000);
+  const plain = body.replace(/[*_`~]/g, "");
+  if (!author || !plain.trim() || unsafePublicText(author)) return [];
+  for (const text of [body, plain]) {
+    if (unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text))) return [];
+  }
+  return [{ id: row.id, author, body }];
+}
+
+const couponOffer = /\b(?:use|enter|apply|redeem|claim)\W+(?:(?:our|my|your|the|this|a)\W+)?(?:coupon|voucher)\b|\bcode\W+[\w-]+\W+at\W+checkout\b|\b(?:dollars?|usd|euros?|pounds?)\W+off\b/;
+
+// Extra screening for public decisions, not an intake rule for guest ideas.
+function promotionalDecisionText(text: string) {
   const words = fold(text).replace(/[^\p{L}\p{N}]+/gu, " ");
   return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
 }
 
-function* trustedComments(comments: unknown, preferQuestion = false) {
+function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" = "latest") {
   if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
     if (!record(entry) || !isTrustedActor(entry)) continue;
-    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const preferred = mode === "closing" ? entry.created_at : entry.updated_at;
+    const fallback = mode === "closing" ? entry.updated_at : entry.created_at;
+    const rawTime = typeof preferred === "string" ? preferred : typeof fallback === "string" ? fallback : "";
     const time = Date.parse(rawTime);
     if (!Number.isFinite(time)) continue;
     candidates.push({ row: entry, time });
@@ -127,13 +158,35 @@ function* trustedComments(comments: unknown, preferQuestion = false) {
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
     if (!full) continue;
-    if (unsafePublicText(full) || promotionalReply(full)) {
-      // Only an explicit input label can keep an earlier question active.
-      if (preferQuestion) continue;
-      return;
+    if (unsafePublicText(full) || promotionalDecisionText(full)) {
+      // Don't revive a stale question when the dashboard requires the latest reply.
+      if (mode === "latest") return;
+      continue;
     }
     yield { row, time, author, full };
   }
+}
+
+const courtesyOnly = /^(?:hi|hello|(?:thanks|thank you)(?: so much)?(?: for (?:sharing|(?:the|your|this) (?:suggestion|idea|feedback|proposal)))?)[.!]*$/i;
+
+export function parseTriageNoteWithFull(
+  comments: unknown,
+  issueUrl: string,
+): { note: NonNullable<RoadmapItem["triageNote"]>; full: string } | undefined {
+  // Match GitHub's page order. Editing an earlier reply doesn't make it the closing comment.
+  for (const { author, full } of trustedComments(comments, "closing")) {
+    if (courtesyOnly.test(full)) continue;
+    // A question mentioning a duplicate isn't itself a decision.
+    if (full.includes("?")) {
+      const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));
+      if (!statements.some(sentence => !/^(?:thanks|thank you|hi|hello)\b[^.!]*[.!]?$/i.test(sentence))) continue;
+    }
+    return { note: { author, snippet: truncateSnippet(full, 240), url: issueUrl }, full };
+  }
+}
+
+export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+  return parseTriageNoteWithFull(comments, issueUrl)?.note;
 }
 
 export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
@@ -146,7 +199,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
 
 export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
   let fallback: AttentionQuestion | undefined;
-  for (const { row, time, author, full } of trustedComments(comments, !requireQuestionMark)) {
+  for (const { row, time, author, full } of trustedComments(comments, requireQuestionMark ? "latest" : "question")) {
     const hasQuestion = full.includes("?");
     if (requireQuestionMark && !hasQuestion) return undefined;
     const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
@@ -273,8 +326,11 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
     files.length ? `in ${files.slice(0, 2).join(", ")}` : "",
     "— comment before it merges.",
   ].filter(Boolean).join(" ");
+  const rawSummary = typeof latest.payload.summary === "string"
+    ? clean(stripQuestionMarkdown(latest.payload.summary), 2000)
+    : "";
   const summary =
-    sanitizeQuestionSnippet(latest.payload.summary, 160) ||
+    (rawSummary && !promotionalDecisionText(rawSummary) ? sanitizeQuestionSnippet(rawSummary, 160) : "") ||
     sanitizeQuestionSnippet(fallbackSummary, 160) ||
     "May revert recently merged changes — comment before it merges.";
   const rawUrl = typeof latest.row.html_url === "string" ? latest.row.html_url : "";
@@ -318,6 +374,8 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
       : undefined;
   return {
     ...item, title, merged,
+    ...(typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at))
+      ? { createdAt: new Date(row.created_at).toISOString() } : {}),
     ...(mergedAt ? { mergedAt } : {}),
     ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
       ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
@@ -359,30 +417,125 @@ export function parsePull(row: unknown): Change[] {
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
+function labelStage(labels: Set<string>, includeDefault = false) {
+  if (labels.has("status:triage")) return "Intake";
+  if (labels.has("status:in-progress")) return "Building";
+  if (labels.has("status:ready") || labels.has("status:queued")) return "Queued";
+  if (labels.has("roadmap") || [...labels].some(label => groups.has(label))) return includeDefault ? "Queued" : undefined;
+  if (labels.has("intake")) return "Intake";
+}
+
+// Only project lifecycle events onto already-screened items. Never publish
+// the event's nested issue, actor, or arbitrary label text.
+export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: unknown) {
+  if (!Array.isArray(events)) return;
+  const items = new Map([...issues, ...pulls].map(item => [item.number, item]));
+  const labels = new Map(issues.map(issue => [issue.number, new Set(issue.labels.map(label => label.toLowerCase()))]));
+  const lastLabelChange = new Map<number, string>();
+  // GitHub sends newest first. Undo each label edit to recover triage
+  // precedence at the time of the event, not the time of this refresh.
+  for (const event of events) {
+    if (!record(event) || !record(event.issue) || typeof event.issue.number !== "number" ||
+        typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) continue;
+    const item = items.get(event.issue.number);
+    if (!item) continue;
+    const at = new Date(event.created_at).toISOString();
+    if ((item.createdAt && at < item.createdAt) || (item.mergedAt && at > item.mergedAt)) continue;
+    if (!("area" in item)) {
+      const stage = event.event === "ready_for_review" ? "Open PR" : event.event === "convert_to_draft" ? "Building" : null;
+      if (stage) (item.stageChanges ??= []).unshift({ stage, at });
+      continue;
+    }
+    if (event.event === "closed" || event.event === "reopened") {
+      // Only the final closure has a screened disposition (Shipped or Declined).
+      if (event.event === "closed" && item.closedAt === at) continue;
+      (item.stageChanges ??= []).unshift({ stage: event.event === "closed" ? "Closed" : "Reopened", at });
+      continue;
+    }
+    if (!record(event.label) || typeof event.label.name !== "string") continue;
+    const label = event.label.name.toLowerCase();
+    const active = labels.get(item.number);
+    if (!active) continue;
+    const membership = label === "roadmap" || groups.has(label);
+    if (!membership && !["intake", "status:triage", "status:in-progress", "status:ready", "status:queued"].includes(label)) continue;
+    if (event.event === "labeled") active.add(label);
+    else if (event.event === "unlabeled") active.delete(label);
+    else continue;
+    // Removing a status can expose the default roadmap queue. Still keep
+    // an explicit ready/queued event when no earlier status is recorded.
+    const includeDefault = membership || event.event === "unlabeled";
+    const stage = labelStage(active, includeDefault);
+    if (event.event === "labeled") active.delete(label);
+    else active.add(label);
+    if (!stage || stage === labelStage(active, includeDefault)) continue;
+    // One update can attach both roadmap and triage. Keep its final stage.
+    if (lastLabelChange.get(item.number) === at) continue;
+    lastLabelChange.set(item.number, at);
+    (item.stageChanges ??= []).unshift({ stage, at });
+  }
+}
+
+// Across heads, only an explicit PR association proves ownership. For fork
+// runs without one, require a unique source branch, exact head and lifetime.
+function matchesPull(row: Record<string, unknown>, rows: unknown[]) {
+  const { sha, repo, ref } = record(row.head) ? row.head : {};
+  const unique = typeof sha === "string" && sha && record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
+    !rows.some(other => record(other) && other.number !== row.number &&
+      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
+      other.head.ref === ref && other.head.sha === sha);
+  return (run: Record<string, unknown>) => {
+    if (!Array.isArray(run.pull_requests)) return false;
+    if (run.pull_requests.length) return run.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
+    return unique && run.head_sha === sha && record(repo) && record(run.head_repository) && run.head_repository.id === repo.id &&
+      run.head_branch === ref && typeof run.created_at === "string" && typeof row.created_at === "string" &&
+      Date.parse(run.created_at) >= Date.parse(row.created_at);
+  };
+}
+
+export function addCheckHistory(item: Change, row: unknown, runs: unknown, rows: unknown[] = []) {
+  if (!record(row) || !record(row.head) || !record(runs) || !Array.isArray(runs.workflow_runs)) return;
+  const matches = matchesPull(row, rows);
+  const opened = item.createdAt ? Date.parse(item.createdAt) : -Infinity;
+  const until = Math.min(Date.now(), item.mergedAt ? Date.parse(item.mergedAt) : Infinity);
+  // GitHub orders by creation, but a retry keeps its original creation date.
+  const attempts = runs.workflow_runs.flatMap((run: unknown) => {
+    if (!record(run) || !matches(run)) return [];
+    const retry = typeof run.run_attempt === "number" && run.run_attempt > 1;
+    const time = retry ? run.run_started_at : run.created_at;
+    const start = typeof time === "string" ? Date.parse(time) : NaN;
+    return start >= opened && start <= until ? [{ run, start }] : [];
+  }).sort((a, b) => b.start - a.start);
+  let nextStart = Infinity;
+  for (const { run, start } of attempts) {
+    const changes = item.stageChanges ??= [];
+    changes.push({ stage: "Checks pending", at: new Date(start).toISOString() });
+    const end = typeof run.updated_at === "string" ? Date.parse(run.updated_at) : NaN;
+    // A superseded run finishing late doesn't change the newer run's stage.
+    if (run.status === "completed" && end >= start && end <= until && end < nextStart) {
+      const at = new Date(end).toISOString();
+      if (run.conclusion === "failure" || run.conclusion === "timed_out") changes.push({ stage: "Needs Fix", at });
+      if (run.conclusion === "cancelled") changes.push({ stage: "Checks canceled", at });
+      // Neither historical mergeability nor readiness is in the workflow response.
+      if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length)
+        changes.push({ stage: "Checks passed", at });
+    }
+    nextStart = start;
+  }
+}
+
 // Only CI Guardrails for this PR and this exact head can indicate readiness.
 // GitHub returns newest runs first; never fall through a cancellation to older green CI.
 export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts"> {
   if (!record(row) || !record(row.head) || typeof row.head.sha !== "string" || !row.head.sha) {
     return { checks: "unknown" };
   }
-  const { sha, repo, ref } = row.head;
+  const { sha } = row.head;
   const current = record(detail) && detail.number === row.number && record(detail.head) && detail.head.sha === sha;
   if (record(detail) && !current) return { checks: "unknown" };
   const conflicts = current && detail.mergeable === false;
-  // As in factory health, an unassociated fork run needs a unique matching
-  // source branch and must have started during this PR's lifetime.
-  const unique = record(repo) && typeof repo.id === "number" && typeof ref === "string" && ref &&
-    !rows.some(other => record(other) && other.number !== row.number &&
-      record(other.head) && record(other.head.repo) && other.head.repo.id === repo.id &&
-      other.head.ref === ref && other.head.sha === sha);
   if (!record(runs) || !Array.isArray(runs.workflow_runs)) return { conflicts, checks: "unknown" };
-  const run: unknown = runs.workflow_runs.find((r: unknown) => {
-    if (!record(r) || r.head_sha !== sha || !Array.isArray(r.pull_requests)) return false;
-    if (r.pull_requests.length) return r.pull_requests.some((pr: unknown) => record(pr) && pr.number === row.number);
-    return unique && record(repo) && record(r.head_repository) && r.head_repository.id === repo.id &&
-      r.head_branch === ref && typeof r.created_at === "string" && typeof row.created_at === "string" &&
-      Date.parse(r.created_at) >= Date.parse(row.created_at);
-  });
+  const matches = matchesPull(row, rows);
+  const run: unknown = runs.workflow_runs.find((r: unknown) => record(r) && r.head_sha === sha && matches(r));
   if (!record(run)) return { conflicts, checks: "not-found" };
   const age = typeof run.updated_at === "string" ? Date.now() - Date.parse(run.updated_at) : NaN;
   if (!Number.isFinite(age) || age < 0) return { conflicts, checks: "unknown" };
@@ -441,7 +594,7 @@ function requesterLine(body: unknown) {
 
 function unshippedReason(reason: unknown, labels: string[]) {
   if (reason === "duplicate" || labels.includes("duplicate")) return "duplicate";
-  if (reason === "not_planned" || labels.includes("wontfix")) return "declined";
+  if (reason === "not_planned" || labels.includes("wontfix") || labels.includes("status:declined")) return "declined";
 }
 
 function prompterGithubFallback(row: Record<string, unknown>): string | undefined {
@@ -453,7 +606,7 @@ function prompterGithubFallback(row: Record<string, unknown>): string | undefine
   return login;
 }
 
-// Declined ideas never enter the roadmap. Count outcomes without publishing
+// Count outcomes on the leaderboard without publishing
 // their titles, contact handles, receipt codes or raw visitor text.
 export function parsePrompters(rows: unknown[]): Prompter[] {
   const people = new Map<string, Prompter>();
@@ -503,14 +656,21 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
-  if (triage || (!area && !labels.includes("roadmap"))) {
+  if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !unshippedReason(undefined, labels)) return [];
+  const declined = item.state === "closed" && !!unshippedReason(row.state_reason, labels);
+  if (declined || triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
-    if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
-    if (triage ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
+    if (!declined && (item.state !== "open" || (!triage && !labels.includes("intake")))) return [];
+    if (triage || declined ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
-    return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
+    // Ideas about blocking ads can mention coupon codes too. Keep the decision, not the flagged title.
+    const title = declined && promotionalDecisionText(item.title) ? "Declined idea" : item.title;
+    const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
+    return [{
+      ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...(declineReason ? { declineReason } : {}),
+    }];
   }
-  if (item.state === "closed" && unshippedReason(row.state_reason, labels.includes("intake") ? labels : [])) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {
