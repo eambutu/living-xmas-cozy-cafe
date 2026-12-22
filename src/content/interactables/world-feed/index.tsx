@@ -93,6 +93,12 @@ function CommentComposer({
   const showThread = useContext(ShowThread);
   const key = row + ":" + number;
   const { open, body, sending, error, postedUrl } = forms[key] ?? emptyForm;
+  // The submitting row may have unmounted while the guest switched tabs.
+  const wasSending = useRef(sending);
+  useEffect(() => {
+    if (wasSending.current && !sending && !open && postedUrl) showThread(number);
+    wasSending.current = sending;
+  }, [sending, open, postedUrl, showThread, number]);
   const trimmed = body.trim();
   const valid = trimmed.length >= 2 && body.length <= MAX_GITHUB_COMMENT_LENGTH;
   if (!open && !signedIn && !showSignIn) return null;
@@ -105,7 +111,6 @@ function CommentComposer({
       const result = await postGitHubComment(number, trimmed);
       update(key, { ...emptyForm, postedUrl: result.url });
       if (result.preview) addComment(number, { id: result.id, author: result.author, body: result.preview });
-      showThread(number);
     } catch (reason) {
       update(key, { sending: false, error: reason instanceof Error ? reason.message : "Unable to post comment right now." });
     }

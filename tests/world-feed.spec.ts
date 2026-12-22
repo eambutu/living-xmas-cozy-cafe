@@ -425,8 +425,11 @@ for (const mobile of [false, true]) {
         const later = { id: 90, author: "Ash", body: "The path is much easier to see now." };
         return route.fulfill({ json: { comments: more ? [earlier] : synced ? [later, reply] : [later], more, hidden: false } });
       });
-      await page.route("**/api/github/comment", route => {
+      let confirm!: () => void;
+      const confirmation = new Promise<void>(resolve => { confirm = resolve; });
+      await page.route("**/api/github/comment", async route => {
         expect(route.request().postDataJSON()).toEqual({ number: 201, body: reply.body });
+        await confirmation;
         return route.fulfill({ status: 201, json: {
           ok: true, id: reply.id, author: reply.author, preview: reply.body, url: pull.url + "#issuecomment-91",
         } });
@@ -440,6 +443,11 @@ for (const mobile of [false, true]) {
       await press(row.getByRole("button", { name: "Comment on PR #201" }));
       await row.getByLabel("Comment on #201").fill(reply.body);
       await press(row.getByRole("button", { name: "Post comment" }));
+      if (!mobile) {
+        await press(page.getByRole("button", { name: "Recent activity" }));
+        await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
+      }
+      confirm();
       await expect(summary).toHaveAttribute("aria-expanded", "true");
       const thread = row.getByRole("region", { name: "Comments on #201" });
       await expect(thread).toContainText(reply.body);
