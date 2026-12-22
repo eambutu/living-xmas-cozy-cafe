@@ -198,8 +198,8 @@ export function SpatialChatBar() {
           ? `${styles.expandedChat} sm:w-[min(30rem,65vw)] bg-[#fff6e4] shadow-xl`
           : "max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95"} flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
       >
-        <div className={`hidden shrink-0 items-center gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : ""}`}>
-          <div className="flex flex-1 flex-wrap items-baseline justify-between gap-x-1">
+        <div className={`@container hidden shrink-0 items-center justify-end gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : ""}`}>
+          <div className="flex flex-1 flex-wrap items-baseline justify-between gap-x-1 @max-[8rem]:hidden">
             <span className={expanded ? "text-sm font-bold" : ""}>Nearby · {hearingRadius}m</span>
             <span id="chat-command-tip" className="font-normal text-[#866a52] group-has-[input[aria-controls]]:hidden">Type / for commands</span>
           </div>
@@ -208,7 +208,7 @@ export function SpatialChatBar() {
             aria-label={toggleLabel}
             title={toggleLabel}
             aria-controls={messages.length || expanded ? "chat-history" : undefined}
-            className={`chat-focus -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-[#325545] focus-visible:outline-offset-[-2px] ${expanded ? "bg-[#f4e4ca] hover:bg-[#eed5af]" : "-mt-2 hover:bg-[#f4e4ca]"}`}
+            className={`chat-focus -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-[#325545] focus-visible:outline-offset-[-2px] ${expanded ? "bg-[#f4e4ca] hover:bg-[#eed5af]" : "-mt-1 hover:bg-[#f4e4ca]"}`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();

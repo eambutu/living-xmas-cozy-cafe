@@ -156,11 +156,15 @@ test.describe("Rink controls", () => {
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 640 });
       await page.getByRole("textbox", { name: "Spatial chat" }).focus();
-      await page.getByRole("button", { name: "Expand chat" }).tap({ timeout: 5000 });
+      const expand = page.getByRole("button", { name: "Expand chat" });
+      await expect(expand).toBeInViewport({ ratio: 1 });
+      await expand.tap();
       for (const name of ["Spin", "Jump", "Axel"]) {
         await controls.getByRole("button", { name }).tap({ trial: true, timeout: 3000 });
       }
-      await page.getByRole("button", { name: "Collapse chat" }).tap({ timeout: 5000 });
+      const collapse = page.getByRole("button", { name: "Collapse chat" });
+      await expect(collapse).toBeInViewport({ ratio: 1 });
+      await collapse.tap();
     }
   });
 });
