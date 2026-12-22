@@ -22,7 +22,7 @@ export function Racket({ side }: { side: CourtSide }) {
       <cylinderGeometry args={[0.057, 0.057, 0.06, 8]} />
       <meshBasicMaterial color={color[side]} />
     </mesh>
-    <group position-y={0.81} scale-y={1.25}>
+    <group position-y={TENNIS.racketHead} scale-y={1.25}>
       <mesh>
         <torusGeometry args={[0.28, 0.035, 6, 24]} />
         <meshBasicMaterial color={color[side]} />

@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
-import { TENNIS, leaveTennis, sampleTennis, tennisAction, tennisServer, tennisTick, type Tennis } from "../party/tennis";
+import { TENNIS, leaveTennis, maplePosition, sampleTennis, tennisAction, tennisServer, tennisTick, type Tennis } from "../party/tennis";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
-import { clickPoint, connectToParty, hoverPoint, observeWorld, waitForParty } from "./world";
+import { clickPoint, connectToParty, hoverPoint, observeWorld, waitForParty, watchRender } from "./world";
 
 function guest(id: string, x: number, z = 0) {
   return { id, position: [x, 0, z] as [number, number, number] };
@@ -64,6 +64,44 @@ test("mistiming sends the ball long; two bounces score once, deuce needs two cle
   expect(tennisTick(won, won.deadline)).toBeNull();
 });
 
+test("ball velocity follows the rendered flight and rebound; longer diagonals take longer", () => {
+  const pos: [number, number, number] = [0, 0, 0];
+  for (const time of [serve.shot!.start + 1200, serve.shot!.bounce + 400, serve.deadline - 200]) {
+    sampleTennis(serve, time - 1, pos);
+    const before = pos[1];
+    sampleTennis(serve, time + 1, pos);
+    const measured = (pos[1] - before) / 0.002;
+    expect(sampleTennis(serve, time, pos)).toBeCloseTo(measured);
+  }
+  const now = serve.shot!.bounce + 900;
+  const straight = drive(serve, east, now);
+  const wide = tennisAction(serve, east, { action: "wide", deadline: serve.deadline }, now)!;
+  expect(wide.shot!.bounce).toBeGreaterThan(straight.shot!.bounce);
+  const out = drive(serve, east, serve.deadline - 50);
+  expect(sampleTennis(out, out.deadline + 1, pos)).toBe(0);
+});
+
+test("most reachable drives and wide swings land in across the entire return window", () => {
+  for (const incoming of [serve, drive(serve, east, serve.shot!.bounce + 575)]) {
+    const shot = incoming.shot!;
+    const player = shot.hitter === west.id ? east : west;
+    for (const action of ["drive", "wide"]) {
+      let inside = 0;
+      let outside = 0;
+      for (let now = shot.start; now < incoming.deadline; now += 10) {
+        const hit = tennisAction(incoming, player, { action, deadline: incoming.deadline }, now)!;
+        if (hit === incoming) continue;
+        const [x, , z] = hit.shot!.target;
+        if (Math.abs(x) <= TENNIS.baseline && Math.abs(z) <= TENNIS.singles) inside++;
+        else outside++;
+      }
+      expect(outside).toBeGreaterThan(0);
+      expect(inside + outside).toBeGreaterThanOrEqual(TENNIS.bounceMs / 10);
+      expect(inside / (inside + outside)).toBeGreaterThan(0.6);
+    }
+  }
+});
+
 test("doubles fills both sides, rotates partners and releases the court when a guest leaves", () => {
   const join = { action: "join", size: 2 };
   const pair = tennisAction(tennisAction(null, west, join, 1), guest("Sam", -3), join, 2)!;
@@ -112,6 +150,48 @@ test("Maple returns reachable serves and takes the next service turn", () => {
   const ready = tennisTick(point, point.deadline)!;
   expect(tennisServer(ready)).toBe(TENNIS.bot);
   expect(tennisTick(ready, ready.deadline)?.shot?.hitter).toBe(TENNIS.bot);
+});
+
+test("Maple tracks both wide lanes, strikes from the moving position and recovers on either side", () => {
+  for (const side of ["west", "east"] as const) {
+    for (const z of [-0.3, 0.3]) {
+      const player = guest("Pip", side === "west" ? 4 : -4, z);
+      const solo = tennisAction(null, player, { ...singles, freePlay: true }, 0)!;
+      const incoming = tennisAction(solo, player, { action: "wide", deadline: solo.deadline }, 100)!;
+      const home = maplePosition(side);
+      const mid = maplePosition(side, incoming, 800);
+      const contact = maplePosition(side, incoming, incoming.deadline - 1);
+      expect(Math.abs(mid[2] - home[2])).toBeGreaterThan(0.5);
+      expect(Math.abs(contact[2] - mid[2])).toBeGreaterThan(0.5);
+      expect(Math.abs(contact[2] - incoming.shot!.target[2])).toBeLessThan(1);
+      const back = tennisTick(incoming, incoming.deadline)!;
+      expect(back.shot!.hitter).toBe(TENNIS.bot);
+      expect(maplePosition(side, back, back.shot!.start)).toEqual(contact);
+      const recovered = maplePosition(side, back, back.deadline);
+      expect(recovered[0]).toBeCloseTo(home[0]);
+      expect(recovered[2]).toBeCloseTo(home[2]);
+    }
+  }
+});
+
+test("a steady receiver can win against Maple while free play keeps rallying", () => {
+  for (const freePlay of [false, true]) {
+    const solo = freePlay ? tennisAction(null, west, { ...singles, freePlay }, 0)! :
+      tennisAction(waiting, west, { action: "practice", deadline: waiting.deadline }, 10)!;
+    let rally = drive(solo, west, 100);
+    for (let turn = 0; turn < 4; turn++) {
+      rally = tennisTick(rally, rally.deadline)!;
+      expect(rally.shot!.hitter).toBe(TENNIS.bot);
+      if (turn < 3) {
+        const player = guest(west.id, -4, rally.shot!.target[2]);
+        rally = drive(rally, player, rally.shot!.bounce + 575);
+        expect(rally.shot!.hitter).toBe(west.id);
+      }
+    }
+    expect(rally.shot!.rally).toBe(8);
+    if (freePlay) expect(Math.abs(rally.shot!.target[0])).toBeLessThan(TENNIS.baseline);
+    else expect(tennisTick(rally, rally.deadline)!.point).toEqual({ side: "west", reason: "Out" });
+  }
 });
 
 test("free play only opens on an empty court and gives every new ball to the guest", () => {
@@ -306,9 +386,17 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await phone.screenshot({ path: "smoke-screenshots/tennis-compact-serve.png" });
     const wide = dock.getByRole("button", { name: "Wide" });
     await expect(wide).toHaveAttribute("data-mode", "hold");
+    const chased = await watchRender(phone, "maple-wide", scene => {
+      const maple = scene.getObjectByName("tennis-maple");
+      const dot = document.querySelector<SVGCircleElement>('[aria-label="Court radar"] [aria-label="Maple"]');
+      return !!maple && !!dot && maple.position.z < -2 &&
+        Math.abs(dot.cy.baseVal.value - maple.position.z * 10) < 0.01;
+    });
     await wide.tap({ timeout: 10_000 });
     await expect(guide).toBeHidden();
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 1");
+    await chased();
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 2", { timeout: 15_000 });
   } finally {
     await phone.close();
     await worker.stop();
@@ -352,6 +440,22 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     await page.waitForFunction(() => window.cafeScene?.getObjectByName("local-player")!.position.x > -4.4, null, { timeout: 20000 });
     await expect(dock.getByRole("button", { name: "Free play" })).toBeEnabled();
     await page.screenshot({ path: "smoke-screenshots/tennis-kit-desktop.png" });
+    await dock.getByRole("button", { name: "Free play" }).click();
+    await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve");
+    // Frame both baselines for the rally screenshots.
+    await page.keyboard.press("-");
+    await page.keyboard.press("-");
+    await page.waitForFunction(() => window.cafeCamera.zoom < 0.81);
+    await page.screenshot({ path: "smoke-screenshots/tennis-maple-ready.png" });
+    await page.keyboard.press("j");
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 1");
+    await page.waitForFunction(() => Math.abs(window.cafeScene.getObjectByName("tennis-maple")!.position.z) > 1.5);
+    await page.screenshot({ path: "smoke-screenshots/tennis-maple-chase.png" });
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 2", { timeout: 15_000 });
+    await page.screenshot({ path: "smoke-screenshots/tennis-maple-return.png" });
+    await page.keyboard.press("=");
+    await page.keyboard.press("=");
+    await dock.getByRole("button", { name: "Leave tennis" }).click();
     await dock.getByRole("button", { name: "Singles" }).click();
     await expect(dock).toContainText("You: West");
     await connectToParty(phone, worker.port);
