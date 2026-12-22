@@ -280,11 +280,11 @@ test("bisectCommits identifies the single culprit commit using only failing spec
   for (const specs of seenSpecs) {
     assert.deepEqual(specs, ["tests/hud.spec.ts"]);
   }
-  // Baseline + log2(7) <= 4 steps
-  assert.ok(result.tested.length <= 5, `Expected <=5 tested commits, got ${result.tested.length}`);
+  // Baseline + candidate + log2(7) <= 6 steps
+  assert.ok(result.tested.length <= 6, `Expected <=6 tested commits, got ${result.tested.length}`);
 });
 
-test("bisectCommits returns inconclusive when production baseline also fails or commits are unbuildable", async () => {
+test("bisectCommits returns inconclusive when production baseline fails, candidate passes, or commits are unbuildable", async () => {
   const baselineFail = await bisectCommits({
     commits: ["prod000", "c1", "cand002"],
     failingSpecs: ["tests/hud.spec.ts"],
@@ -293,11 +293,20 @@ test("bisectCommits returns inconclusive when production baseline also fails or 
   assert.equal(baselineFail.status, "inconclusive");
   assert.equal(baselineFail.reason, "baseline_failed");
 
+  const candidatePasses = await bisectCommits({
+    commits: ["prod000", "c1", "cand002"],
+    failingSpecs: ["tests/hud.spec.ts"],
+    testCommit: async () => ({ outcome: "pass", detail: "did not reproduce" }),
+  });
+  assert.equal(candidatePasses.status, "inconclusive");
+  assert.equal(candidatePasses.reason, "candidate_passed_on_bisect");
+
   const unbuildable = await bisectCommits({
     commits: ["prod000", "c1", "c2", "cand003"],
     failingSpecs: ["tests/hud.spec.ts"],
     testCommit: async (sha) => {
       if (sha === "prod000") return { outcome: "pass" };
+      if (sha === "cand003") return { outcome: "fail" };
       return { outcome: "skip", detail: "build failed" };
     },
   });

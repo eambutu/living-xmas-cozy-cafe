@@ -458,6 +458,39 @@ export async function bisectCommits({
     };
   }
 
+  // Verify the candidate itself reproduces the failure on these failing specs before blaming any commit.
+  const candResult = await testCommit(candidateSha, specs, {
+    role: "candidate",
+    index: commits.length - 1,
+  });
+  tested.push({
+    sha: candidateSha,
+    role: "candidate",
+    outcome: candResult.outcome,
+    detail: candResult.detail || "",
+  });
+
+  if (candResult.outcome === "pass") {
+    return {
+      status: "inconclusive",
+      reason: "candidate_passed_on_bisect",
+      baselineSha,
+      candidateSha,
+      failingSpecs: specs,
+      tested,
+    };
+  }
+  if (candResult.outcome !== "fail") {
+    return {
+      status: "inconclusive",
+      reason: "candidate_unbuildable",
+      baselineSha,
+      candidateSha,
+      failingSpecs: specs,
+      tested,
+    };
+  }
+
   let lo = 0;
   let hi = commits.length - 1;
   const skipped = new Set();
@@ -569,9 +602,20 @@ export function getCommitRange(repoRoot, prodSha, candidateSha) {
   return [prodSha, ...between];
 }
 
+function readPlaywrightVersion(repoRoot) {
+  try {
+    const pkgPath = path.join(repoRoot, "node_modules", "@playwright", "test", "package.json");
+    if (!fs.existsSync(pkgPath)) return "";
+    return String(JSON.parse(fs.readFileSync(pkgPath, "utf8")).version || "");
+  } catch {
+    return "";
+  }
+}
+
 export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
   const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   let lastLockHash = hashFileIfExists(path.join(repoRoot, "pnpm-lock.yaml"));
+  let installedPwVersion = readPlaywrightVersion(repoRoot);
 
   return async function testCommit(sha, failingSpecs) {
     const checkout = runCommand("git", ["checkout", "--detach", "--force", sha], { cwd: repoRoot });
@@ -582,7 +626,7 @@ export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
     const existingSpecs = failingSpecs.filter((spec) => fs.existsSync(path.join(repoRoot, spec)));
     if (existingSpecs.length === 0) {
       return {
-        outcome: "pass",
+        outcome: "skip",
         detail: "failing spec(s) did not exist at this commit",
       };
     }
@@ -597,6 +641,19 @@ export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
         return { outcome: "skip", detail: "pnpm install failed" };
       }
       lastLockHash = lockHash;
+
+      const nextPwVersion = readPlaywrightVersion(repoRoot);
+      if (nextPwVersion && nextPwVersion !== installedPwVersion) {
+        const browserInstall = runCommand(
+          pnpmBin,
+          ["exec", "playwright", "install", "chromium", "--only-shell"],
+          { cwd: repoRoot, inherit: true },
+        );
+        if (!browserInstall.ok) {
+          return { outcome: "skip", detail: "playwright browser install failed" };
+        }
+        installedPwVersion = nextPwVersion;
+      }
     }
 
     const build = runCommand(pnpmBin, ["build:ci"], {
