@@ -77,23 +77,27 @@ async function stepAxisIntoRange(
   return waitAxisSettled(page, axis);
 }
 
+// Freeze the native transitions past halfway, before a slow WebGL frame can finish them.
+function pauseNextIdleFade() {
+  const observer = new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      if (!(target instanceof HTMLButtonElement) || !target.hasAttribute("data-idle")) continue;
+      observer.disconnect();
+      for (const animation of target.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 150;
+      }
+    }
+  });
+  observer.observe(document, { subtree: true, attributeFilter: ["data-idle"] });
+}
+
 for (const input of ["mouse", "touch"]) {
   test.describe(`Idea Drop with ${input}`, () => {
     test.use({ hasTouch: input === "touch" });
 
     test("the prompt still opens the form late in the idle fade", async ({ page }) => {
-      // Freeze the native transitions past halfway, before a slow WebGL frame can finish them.
-      await page.addInitScript(() => {
-        new MutationObserver((changes) => {
-          for (const { target } of changes) {
-            if (!(target instanceof HTMLButtonElement) || !target.hasAttribute("data-idle")) continue;
-            for (const animation of target.getAnimations()) {
-              animation.pause();
-              animation.currentTime = 150;
-            }
-          }
-        }).observe(document, { subtree: true, attributeFilter: ["data-idle"] });
-      });
+      await page.addInitScript(pauseNextIdleFade);
       const world = await visit(page, [-3.34, 0, -0.74], false, "basement");
       const prompt = world.getByRole("button", { name: "Prompt a Change" });
       await expect(prompt).toHaveAttribute("data-idle", { timeout: 25_000 });
@@ -223,7 +227,12 @@ test("a faded E prompt frees its space for the hovered candle without losing its
       primary.y < hovered.y + hovered.height && hovered.y < primary.y + primary.height;
   };
   await expect.poll(promptsOverlap).toBe(false);
+  await page.evaluate(pauseNextIdleFade);
   await page.clock.fastForward(7000);
+  await expect(book).toHaveAttribute("data-idle");
+  await expect(book).toHaveCSS("pointer-events", "auto");
+  expect(await promptsOverlap()).toBe(false);
+  await book.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
   await expect(book).toHaveCSS("opacity", "0");
   await expect(candle).toHaveCSS("opacity", "1");
   await expect.poll(promptsOverlap).toBe(true);

@@ -88,10 +88,10 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
           button.dataset.offset = offset;
           button.style.translate = offset;
         }
-        // Faded prompts stay measurable for E, but only reserve space when visible.
-        if (button.ariaHidden !== "true" && !button.matches("[data-idle]:not(:focus-visible)")) {
-          blocked.push(best);
-        }
+        // Keep neighbors clear until the idle prompt stops accepting clicks.
+        const faded = button.matches("[data-idle]:not(:focus-visible)") &&
+          getComputedStyle(button).pointerEvents === "none";
+        if (button.ariaHidden !== "true" && !faded) blocked.push(best);
       }
     };
 
@@ -101,6 +101,12 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
       childList: true, subtree: true, attributes: true,
       attributeFilter: ["style", "hidden", "aria-hidden", "aria-keyshortcuts", "data-idle"],
     });
+    const onFade = (event: TransitionEvent) => {
+      if (event.propertyName === "pointer-events" && event.target instanceof HTMLButtonElement &&
+        event.target.hasAttribute("data-idle")) update();
+    };
+    container.addEventListener("transitionend", onFade);
+    container.addEventListener("transitioncancel", onFade);
     // Keyboard focus reveals an idle prompt without changing its attributes.
     container.addEventListener("focusin", update);
     container.addEventListener("focusout", update);
@@ -109,6 +115,8 @@ export function SceneLabels({ pose }: { pose: RefObject<Group | null> }) {
     controls.forEach((bar) => layout.observe(bar));
     update();
     return () => {
+      container.removeEventListener("transitionend", onFade);
+      container.removeEventListener("transitioncancel", onFade);
       container.removeEventListener("focusin", update);
       container.removeEventListener("focusout", update);
       labels.disconnect();
