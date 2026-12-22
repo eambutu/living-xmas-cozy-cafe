@@ -180,6 +180,41 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   await expect.poll(() => joins).toEqual([arcade.spawnPosition, tavernMat, arcadeMat, tavernMat, arcadeMat]);
 });
 
+test("the bakery-side tennis door and court exit take guests to each other's mats", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
+  await page.addInitScript((key) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "town-square", position: [4.4, 0, -3.6], rotationY: Math.PI, name: "Maple",
+      color: "#387779", hatColor: "#97435a", avatarId: "honey-bear", heldItem: null, savedAt: Date.now(),
+    }));
+  }, RELOAD_SNAPSHOT_KEY);
+  await page.goto("/?room=town-square");
+  const court = page.getByRole("button", { name: "Enter Indoor Tennis Court" });
+  const square = page.getByRole("button", { name: "Enter Snowy Town Square" });
+  await expect(court).toHaveAttribute("aria-keyshortcuts", "E", { timeout: 15_000 });
+  await page.screenshot({ path: "smoke-screenshots/town-square-tennis-door.png" });
+
+  async function checkArrival(room: string, x: number, z: number, yaw: number) {
+    await page.waitForFunction(slug => {
+      const frame = window.roomFrames.at(-1);
+      return frame?.room === slug && frame.veil === 0;
+    }, room, { timeout: 15_000 });
+    const arrival = await page.evaluate(slug => window.roomFrames.find(frame => frame.room === slug), room);
+    expect(arrival?.position).toEqual([expect.closeTo(x), 0, expect.closeTo(z)]);
+    expect(arrival?.facing).toBeCloseTo(yaw);
+  }
+
+  await court.click();
+  await checkArrival("tennis", -7.15, 2.5, Math.PI / 2);
+  await expect(square).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.screenshot({ path: "smoke-screenshots/tennis-town-square-door.png" });
+  await page.evaluate(() => window.roomFrames.length = 0);
+  await page.keyboard.press("e");
+  await checkArrival("town-square", 4.4, -6.29, 0);
+  await expect(court).toBeVisible();
+});
+
 test("walk through both doors, joining on the return mat and stepping into each room", async ({ page }) => {
   const errors: string[] = [];
   const messages: ClientMessage[][] = [];

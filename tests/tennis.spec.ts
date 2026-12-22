@@ -123,8 +123,8 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
   try {
     await connectToParty(page, worker.port);
     await observeWorld(page);
-    await page.goto("/");
-    await waitForParty(page, "tavern", 30_000);
+    await page.goto("/?room=town-square");
+    await waitForParty(page, "town-square", 30_000);
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "Map", exact: true }).click();
     await page.getByRole("button", { name: "Indoor Tennis Court" }).click();

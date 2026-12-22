@@ -6,6 +6,7 @@ import { snowman as SNOWMAN, type Footprint, type Seat } from "@sdk";
 // square toward a row of snowy shopfronts.
 
 export const SHOPS_Z = -7.35;
+export const TENNIS_DOOR: [number, number, number] = [4.4, 0, SHOPS_Z + 0.16];
 export const DOOR: [number, number, number] = [0, 0, 7.2];
 /** Faces north into the square. */
 export const DOOR_YAW = Math.PI;
