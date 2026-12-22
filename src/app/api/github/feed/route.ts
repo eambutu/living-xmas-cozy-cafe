@@ -103,12 +103,14 @@ async function roadmap(token: string | null) {
   if (authenticated && commentCounts.size) {
     const labeled: RoadmapItem[] = [];
     const requesterOpen: RoadmapItem[] = [];
+    const proposals: RoadmapItem[] = [];
     for (const item of items.values()) {
       if (item.state !== "open" || !commentCounts.has(item.number)) continue;
-      if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
+      if (isTriage(item)) proposals.push(item);
+      else if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
       else if (item.requester || item.status === "intake") requesterOpen.push(item);
     }
-    const candidates = [...labeled, ...requesterOpen].slice(0, 8);
+    const candidates = [...labeled, ...requesterOpen, ...proposals].slice(0, 8);
     await Promise.all(candidates.map(async item => {
       const count = commentCounts.get(item.number) ?? 1;
       const lastPage = Math.max(1, Math.ceil(count / 30));

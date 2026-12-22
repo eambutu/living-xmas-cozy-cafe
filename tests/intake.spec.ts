@@ -183,14 +183,18 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...tasks.flatMap(parseIssue), ...parseIssue(issue)]);
 
-    const proposals = ideas.map(row => ({ ...row, labels: ["roadmap", "Status:Triage"] }));
+    const proposals = ideas.map(row => ({ ...row, labels: ["roadmap", "Status:Triage"], comments: 1 }));
+    const lookups: string[] = [];
     globalThis.fetch = async input => {
       const url = new URL(String(input));
-      if (url.pathname.endsWith("/pulls")) return Response.json([]);
-      return Response.json(url.searchParams.get("page") === "1" ? proposals : [issue]);
+      if (url.pathname.endsWith("/comments")) lookups.push(url.pathname);
+      if (!url.pathname.endsWith("/issues")) return Response.json([]);
+      return Response.json(url.searchParams.get("page") === "1" ? proposals : [{ ...issue, comments: 1 }]);
     };
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...proposals.flatMap(parseIssue), ...parseIssue(issue)]);
+    expect(lookups).toHaveLength(8);
+    expect(lookups[0]).toMatch(/\/issues\/123\/comments$/);
 
     expect(MAX_PER_IP_WINDOW).toBe(9);
     expect(MAX_PER_HOUR).toBe(45);
