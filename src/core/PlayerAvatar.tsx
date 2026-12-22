@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { Consumable, PlayerState, Seat, SpatialChatEntry } from "@/sdk/types";
 import { ActivityPose } from "./avatars/activityPose";
 import { CourtPose } from "./avatars/courtPose";
-import { CharacterModel, type Motion } from "./avatars/CharacterModels";
+import { CharacterModel, PlainCup, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
 import { IdeaWisp } from "./avatars/IdeaWisp";
@@ -91,8 +91,13 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
-    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs, blockGuest,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs, blockGuest, heldConsumable,
   } = useWorldContext();
+  const serving = useMemo<Consumable | undefined>(() => {
+    // Closed counters still honor sips. Use only their metadata, never the disabled model.
+    if (item || !isSelf || heldConsumable?.kind !== "drink" || heldConsumable.name !== player.heldItem) return item;
+    return { name: heldConsumable.name, kind: "drink", portions: heldConsumable.portions, Component: PlainCup };
+  }, [item, isSelf, heldConsumable, player.heldItem]);
   const canvas = useThree((state) => state.gl.domElement);
   const { hideWisps, presentRef } = usePresence();
   const hovered = useRef(false);
@@ -358,6 +363,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           <CharacterModel
             firstPersonCourt={hidden && !!court}
             firstPersonLaptop={hidden && activityPose?.activity === "laptop"}
+            firstPersonDrink={hidden && serving?.kind === "drink"}
             motion={motion}
             snowball={player.snowball}
             snowballMeltsAt={player.snowballMeltsAt}
@@ -371,7 +377,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             outfit={player.outfit}
             heldItem={prop ? null : player.heldItem}
             portionsLeft={player.portionsLeft}
-            item={item}
+            item={serving}
           />
           {!hidden && <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]}
             wrapperClass="has-[[aria-expanded=true]]:z-[9]!" style={{ pointerEvents: "none" }}>

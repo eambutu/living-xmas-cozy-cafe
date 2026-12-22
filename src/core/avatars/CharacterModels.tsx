@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
@@ -140,7 +140,49 @@ function Boot({ side, geometry, motion, skates }: { side: number; geometry: THRE
   );
 }
 
-function HeldItem({ item, count }: { item?: Consumable; count: number }) {
+function FirstPersonSip({ lift, children }: { lift: RefObject<number>; children: ReactNode }) {
+  const scene = useThree((state) => state.scene);
+  const cup = useRef<THREE.Group>(null);
+  useLayoutEffect(() => {
+    // A camera-relative prop shouldn't cast moving shadows on the room.
+    cup.current?.traverse(part => { part.castShadow = part.receiveShadow = false; });
+  }, [children]);
+  useFrame(({ camera }) => {
+    const prop = cup.current;
+    if (!prop) return;
+    const raised = lift.current;
+    prop.visible = raised > 0;
+    if (!raised) return;
+
+    // Approach from below the frame, keeping the rim in view at any zoom or aspect.
+    const projection = camera.projectionMatrix.elements;
+    const depth = 0.2;
+    const scale = depth / Math.max(1, 0.6 * projection[5], 0.46 * projection[0]);
+    prop.position.set(
+      0.22 * (1 - raised) * scale,
+      (-1.65 + 1.32 * raised) * depth / projection[5],
+      -depth,
+    ).applyQuaternion(camera.quaternion).add(camera.position);
+    prop.quaternion.copy(camera.quaternion);
+    prop.rotateX(0.44 * raised);
+    prop.scale.setScalar(scale * (0.65 + 0.35 * raised));
+  });
+  return createPortal(
+    <group ref={cup} name="first-person-sip" visible={false} raycast={() => false}>{children}</group>,
+    scene,
+  );
+}
+
+export function PlainCup() {
+  return (
+    <mesh name="plain-cup" castShadow>
+      <cylinderGeometry args={[0.144, 0.115, 0.223, 20]} />
+      <meshStandardMaterial color="#fff0cb" />
+    </mesh>
+  );
+}
+
+function HeldItem({ item, count, sipLift }: { item?: Consumable; count: number; sipLift?: RefObject<number> }) {
   const [visible, setVisible] = useState(count);
   // Change the model as it touches the snout, not at the start of the lift.
   useEffect(() => {
@@ -149,21 +191,14 @@ function HeldItem({ item, count }: { item?: Consumable; count: number }) {
     return () => window.clearTimeout(timer);
   }, [count, visible]);
 
-  if (!item) {
-    // Legacy plugins can still set a heldItem without supplying a model.
-    return (
-      <mesh castShadow>
-        <cylinderGeometry args={[0.144, 0.115, 0.223, 20]} />
-        <meshStandardMaterial color="#fff0cb" />
-      </mesh>
-    );
-  }
+  if (!item) return <PlainCup />;
   if (!visible && item.kind === "food") return null;
-  return (
+  const model = (
     <ModuleErrorBoundary mode="3d" moduleSlug={item.name}>
       <item.Component remaining={visible} />
     </ModuleErrorBoundary>
   );
+  return sipLift ? <FirstPersonSip lift={sipLift}>{model}</FirstPersonSip> : model;
 }
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -313,6 +348,7 @@ function CourtArms({ motion, children }: { motion: Motion; children: ReactNode }
 type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait" | "snowball" | "snowballMeltsAt"> & {
   firstPersonCourt?: boolean;
   firstPersonLaptop?: boolean;
+  firstPersonDrink?: boolean;
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
@@ -323,7 +359,8 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, snowballMeltsAt, portionsLeft, item, preview, lighter, firstPersonCourt, firstPersonLaptop,
+  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, snowballMeltsAt, portionsLeft, item,
+  preview, lighter, firstPersonCourt, firstPersonLaptop, firstPersonDrink,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -482,7 +519,7 @@ export const CharacterModel = memo(function CharacterModel({
         {heldItem && (
           <>
             <group ref={held}>
-              <HeldItem key={heldItem} item={item} count={count} />
+              <HeldItem key={heldItem} item={item} count={count} sipLift={firstPersonDrink ? lift : undefined} />
             </group>
             <group ref={sparks} position={[0.77, 1.55, 0]}>
               <mesh scale={[0.07, 0.14, 0.07]}>
