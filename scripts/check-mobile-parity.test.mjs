@@ -389,6 +389,62 @@ test("accepts cross-file TouchPad even when the hook's file renders an unrelated
   assert.deepEqual(errors, []);
 });
 
+test("accepts Escape-only short-circuit and switch dismissal handlers while rejecting non-Escape switch cases", () => {
+  const validErrors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/dialog/index.tsx": `
+        import { useEffect } from "react";
+        export function Dialog({ onClose }: { onClose: () => void }) {
+          useEffect(() => {
+            const onShort = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+            const onSwitch = (e: KeyboardEvent) => {
+              switch (e.key) {
+                case "Escape":
+                case "Esc":
+                  onClose();
+                  break;
+              }
+            };
+            window.addEventListener("keydown", onShort);
+            window.addEventListener("keydown", onSwitch);
+            return () => {
+              window.removeEventListener("keydown", onShort);
+              window.removeEventListener("keydown", onSwitch);
+            };
+          }, [onClose]);
+          return <div onKeyDown={(e) => { e.key === "Escape" && onClose(); }} />;
+        }
+      `,
+    }),
+  );
+  assert.deepEqual(validErrors, []);
+
+  const invalidErrors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/dialog-bad/index.tsx": `
+        import { useEffect } from "react";
+        export function DialogBad({ onClose, fire }: { onClose: () => void; fire: () => void }) {
+          useEffect(() => {
+            const onSwitch = (e: KeyboardEvent) => {
+              switch (e.key) {
+                case "Escape":
+                  onClose();
+                  break;
+                default:
+                  fire();
+              }
+            };
+            window.addEventListener("keydown", onSwitch);
+            return () => window.removeEventListener("keydown", onSwitch);
+          }, [onClose, fire]);
+          return null;
+        }
+      `,
+    }),
+  );
+  assert.equal(invalidErrors.length, 1);
+});
+
 test("live repository passes mobile parity checks", () => {
   const result = checkRepoMobileParity(process.cwd());
   assert.deepEqual(result.errors, []);

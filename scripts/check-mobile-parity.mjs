@@ -196,13 +196,49 @@ function getEscapeComparisonKind(expr) {
   return null;
 }
 
+function isNoopExpr(expr) {
+  if (!expr) return false;
+  if (ts.isParenthesizedExpression(expr)) return isNoopExpr(expr.expression);
+  if (ts.isIdentifier(expr) && expr.text === "undefined") return true;
+  if (expr.kind === ts.SyntaxKind.NullKeyword) return true;
+  if (ts.isVoidExpression(expr)) return true;
+  return false;
+}
+
+function isShortCircuitEscapeExpr(expr) {
+  if (!expr) return false;
+  if (ts.isParenthesizedExpression(expr)) return isShortCircuitEscapeExpr(expr.expression);
+  if (
+    ts.isBinaryExpression(expr) &&
+    expr.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+  ) {
+    return getEscapeComparisonKind(expr.left) === "eq-escape";
+  }
+  if (ts.isConditionalExpression(expr)) {
+    return getEscapeComparisonKind(expr.condition) === "eq-escape" && isNoopExpr(expr.whenFalse);
+  }
+  return false;
+}
+
+function isEscapeOnlySwitch(stmt) {
+  if (!ts.isSwitchStatement(stmt)) return false;
+  if (!isKeyOrCodeAccess(stmt.expression)) return false;
+  const clauses = stmt.caseBlock.clauses;
+  if (clauses.length === 0) return false;
+  return clauses.every((clause) => {
+    if (!ts.isCaseClause(clause)) return false;
+    const val = readStaticString(clause.expression);
+    return val !== null && ESCAPE_KEYS.has(val);
+  });
+}
+
 /**
  * Returns true only when we can statically verify that a keyboard handler
  * exclusively runs its actions for Escape/Esc:
- * - Either an early guard `if (event.key !== "Escape") return;` at the top of
- *   the handler body (with no other key checks), OR
- * - Top-level `if (event.key === "Escape") { ... }` with no else branch (or
- *   an early-return else branch).
+ * - Concise short-circuit/ternary `(e) => e.key === "Escape" && onClose()`,
+ * - Early guard `if (event.key !== "Escape") return;` at the top of the body, OR
+ * - Top-level `if (event.key === "Escape")`, `event.key === "Escape" && ...`,
+ *   or Escape-only `switch (event.key)` with no default/non-Escape branch.
  * Fails closed to false otherwise (e.g. `if (event.key !== "Escape") fire()`).
  */
 export function isEscapeOnlyHandler(expr, sourceFile) {
@@ -213,6 +249,18 @@ export function isEscapeOnlyHandler(expr, sourceFile) {
   let sawNonEscapeKeyAccess = false;
   function checkKeyAccesses(node) {
     if (sawNonEscapeKeyAccess) return;
+    if (ts.isSwitchStatement(node) && isKeyOrCodeAccess(node.expression)) {
+      if (!isEscapeOnlySwitch(node)) {
+        sawNonEscapeKeyAccess = true;
+        return;
+      }
+      for (const clause of node.caseBlock.clauses) {
+        for (const stmt of clause.statements) {
+          checkKeyAccesses(stmt);
+        }
+      }
+      return;
+    }
     if (ts.isBinaryExpression(node)) {
       const op = node.operatorToken.kind;
       if (
@@ -242,7 +290,9 @@ export function isEscapeOnlyHandler(expr, sourceFile) {
   checkKeyAccesses(fn.body);
   if (sawNonEscapeKeyAccess) return false;
 
-  if (!ts.isBlock(fn.body)) return false;
+  if (!ts.isBlock(fn.body)) {
+    return isShortCircuitEscapeExpr(fn.body);
+  }
   const stmts = fn.body.statements;
   if (stmts.length === 0) return false;
 
@@ -269,9 +319,9 @@ export function isEscapeOnlyHandler(expr, sourceFile) {
     break;
   }
 
-  // Pattern B: every statement after pure early-return guards is `if (event.key === "Escape") { ... }`
-  // with no else branch (or an early-return else branch).
-  let sawEqEscapeIf = false;
+  // Pattern B: every statement after pure early-return guards is an Escape-only
+  // `if`, short-circuit expression, or `switch` statement.
+  let sawEqEscape = false;
   for (const stmt of stmts) {
     if (ts.isIfStatement(stmt)) {
       const kind = getEscapeComparisonKind(stmt.expression);
@@ -279,17 +329,25 @@ export function isEscapeOnlyHandler(expr, sourceFile) {
         kind === "eq-escape" &&
         (!stmt.elseStatement || isEarlyReturnStatement(stmt.elseStatement))
       ) {
-        sawEqEscapeIf = true;
+        sawEqEscape = true;
         continue;
       }
       if (isEarlyReturnStatement(stmt.thenStatement) && !stmt.elseStatement) {
         continue;
       }
     }
+    if (ts.isExpressionStatement(stmt) && isShortCircuitEscapeExpr(stmt.expression)) {
+      sawEqEscape = true;
+      continue;
+    }
+    if (isEscapeOnlySwitch(stmt)) {
+      sawEqEscape = true;
+      continue;
+    }
     return false;
   }
 
-  return sawEqEscapeIf;
+  return sawEqEscape;
 }
 
 /**
