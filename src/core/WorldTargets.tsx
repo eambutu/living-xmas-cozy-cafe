@@ -458,7 +458,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
             <PromptButton
               autoFade={settled && !promoted}
               deferFade={cameraMoving}
-              firstPerson={firstPerson}
+              firstPerson={kind === "portal" && firstPerson}
               seatId={selfPlayer.seatId}
               label={actions?.[0].label ?? target.label}
               type="button"
