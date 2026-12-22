@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -337,12 +337,27 @@ async function lookupIssues(ids: number[]): Promise<RoadmapItem[]> {
   return [...resolved.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+async function loadPrompters() {
+  const token = await resolveFeedToken();
+  const { rows } = await list("issues?state=all&labels=intake&sort=created&direction=desc&per_page=100", undefined, undefined, token);
+  return parsePrompters(rows);
+}
+
 export async function GET(request: Request) {
-  const idsParam = new URL(request.url).searchParams.get("ids");
+  const params = new URL(request.url).searchParams;
+  const idsParam = params.get("ids");
   if (idsParam !== null) {
     const ids = parseLookupIds(idsParam);
     if (!ids) return Response.json({ error: "Invalid ids parameter" }, { status: 400 });
     return Response.json({ issues: await lookupIssues(ids) });
+  }
+  // Fetch only when the leaderboard is opened, not on every world feed poll.
+  if (params.get("prompters") === "1") {
+    if (!feedCache.prompters || feedCache.prompters.until <= Date.now()) {
+      feedCache.prompters = { until: Date.now() + 5 * ttl, result: loadPrompters().catch(() => null) };
+    }
+    const people = await feedCache.prompters.result;
+    return Response.json(people, { status: people ? 200 : 503 });
   }
   const receipt = request.headers.get("x-intake-pulse");
   if (receipt != null) {

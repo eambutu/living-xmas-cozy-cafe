@@ -486,7 +486,7 @@ test.describe("mobile HUD at 844×390", () => {
     await expect(panel.getByText("WASD / arrows")).toBeHidden();
     await expect(panel.getByText("Drag to walk")).toBeVisible();
     await expect(panel.getByText("Look around with one finger")).toBeVisible();
-    await expect(panel.getByText("Zoom in and out when seated")).toBeVisible();
+    await expect(panel.getByText("Zoom in and out", { exact: true })).toBeVisible();
     await expect(panel.getByText("Tap prompts")).toBeVisible();
     await panel.getByText("Tap prompts").scrollIntoViewIfNeeded();
     await page.screenshot({ path: "smoke-screenshots/mobile-touch-controls.png" });

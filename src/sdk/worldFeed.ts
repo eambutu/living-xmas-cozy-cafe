@@ -45,6 +45,13 @@ export interface RoadmapItem extends Change {
   dependsOn: number[];
 }
 
+export interface Prompter {
+  name: string;
+  ideas: number;
+  declined: number;
+  shipped: Pick<Change, "number" | "title">[];
+}
+
 export interface WorldFeed {
   health?: {
     queueMinutes: number | null;

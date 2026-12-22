@@ -36,15 +36,16 @@ export function readGuestProfile(fallbackId?: string) {
   return {
     visitorId: typeof visitorId === "string" && uuid.test(visitorId) ? visitorId : fallbackId ?? newVisitorId(),
     soundMuted: typeof soundMuted === "boolean" ? soundMuted : undefined,
+    hideWisps: stored.hideWisps === true,
     appearance,
   };
 }
 
 export type StoredGuestProfile = ReturnType<typeof readGuestProfile>;
 
-export function writeGuestProfile({ visitorId, appearance, soundMuted }: StoredGuestProfile) {
+export function writeGuestProfile({ visitorId, appearance, soundMuted, hideWisps }: StoredGuestProfile) {
   try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId, ...appearance, soundMuted }));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ visitorId, ...appearance, soundMuted, hideWisps }));
   } catch {
     // Storage is optional. Keep the current preferences for this visit.
   }

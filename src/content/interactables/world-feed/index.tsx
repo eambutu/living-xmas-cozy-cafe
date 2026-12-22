@@ -12,6 +12,7 @@ import {
   type Feed, type Stage,
 } from "./factory";
 import { HealthPanel } from "./HealthPanel";
+import { Prompters } from "./Prompters";
 import { factoryHealth } from "./health";
 import { clipTitle, dashboard, ribbon } from "./healthWall";
 import "./board.css";
@@ -47,12 +48,12 @@ const descriptions: Record<Stage, string> = {
 function CommentComposer({
   number,
   signedIn,
-  author,
+  signingOut,
   onSignIn,
 }: {
   number: number;
   signedIn: boolean;
-  author?: string;
+  signingOut?: boolean;
   onSignIn: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -65,7 +66,7 @@ function CommentComposer({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || !valid || !signedIn) return;
+    if (sending || !valid || !signedIn || signingOut) return;
     setSending(true);
     setError("");
     try {
@@ -83,7 +84,7 @@ function CommentComposer({
   return (
     <div className="factory-comment">
       {!open ? (
-        signedIn && author ? (
+        signedIn ? (
           <div className="factory-comment-actions">
             <button
               type="button"
@@ -117,7 +118,7 @@ function CommentComposer({
             rows={2}
             maxLength={MAX_GITHUB_COMMENT_LENGTH}
             disabled={sending}
-            placeholder={author ? "Comment as @" + author + "…" : "Your comment…"}
+            placeholder="Your comment…"
             value={body}
             onChange={event => {
               setBody(event.target.value);
@@ -127,7 +128,7 @@ function CommentComposer({
           {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
           <div className="factory-comment-actions">
             {signedIn ? (
-              <button type="submit" className="menu-key" disabled={sending || !valid}>
+              <button type="submit" className="menu-key" disabled={sending || signingOut || !valid}>
                 {sending ? "Posting…" : "Post comment"}
               </button>
             ) : (
@@ -242,7 +243,7 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
         <CommentComposer
           number={item.number}
           signedIn={auth.signedIn}
-          author={auth.user?.login}
+          signingOut={auth.signingOut}
           onSignIn={() => auth.signIn("/?open=world-feed")}
         />
       )}
@@ -257,7 +258,8 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
   const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
-  const [mine, setMine] = useState(section === "mine" || !!issue);
+  const [panel, setPanel] = useState<"My Tasks" | "Prompters" | null>(section === "mine" || issue ? "My Tasks" : null);
+  const mine = panel === "My Tasks";
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
@@ -317,7 +319,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   function ticket(item: Change | RoadmapItem) {
     return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
   }
-  const body = !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
+  const body = panel === "Prompters" ? <Prompters /> : !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
     <>
       <div className="factory-search menu-bar" role="search">
         <input
@@ -411,13 +413,16 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     </>
   );
   return (
-    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + (panel === "Prompters" ? "Idea Drop" : feedSource(feed))} onClose={onClose}>
       <div className="factory-tools">
         <MenuTabs label="World feed">
-          {[...tabs, "My Tasks" as const].map(name => (
-            <button key={name} aria-pressed={name === "My Tasks" ? mine : !mine && !focus && tab === name} onClick={() => {
-              setMine(name === "My Tasks");
-              if (name !== "My Tasks") select(name);
+          {([...tabs, "Prompters", "My Tasks"] as const).map(name => (
+            <button key={name} aria-pressed={panel ? panel === name : !focus && tab === name} onClick={() => {
+              if (name === "My Tasks" || name === "Prompters") setPanel(name);
+              else {
+                setPanel(null);
+                select(name);
+              }
               setFocus(undefined);
               setArea(undefined);
             }}>{name}{name === "My Tasks" && (
@@ -443,23 +448,12 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           Propose an Idea ↗
         </a>
       </div>
-      {githubAuth.configured && (
+      {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          {githubAuth.signedIn && githubAuth.user ? (
-            <>
-              <span>Signed in as <strong>@{githubAuth.user.login}</strong></span>
-              <button type="button" className="menu-key" onClick={() => void githubAuth.signOut()}>
-                Sign out
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
-              <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
-                Sign in with GitHub
-              </button>
-            </>
-          )}
+          <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
+          <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
+            Sign in with GitHub
+          </button>
         </div>
       )}
       {body}

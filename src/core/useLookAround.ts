@@ -3,8 +3,7 @@ import { useThree } from "@react-three/fiber";
 import { MathUtils, Vector2 } from "three";
 import type { Vec3 } from "@/sdk/types";
 
-// The seated shot already fits the table and guest. Keep the lens between
-// roughly 44° for the room and 19° for the place setting (27° at rest).
+// Magnify the current shot without moving the camera through scenery.
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.4;
 const ZOOM_STEP = 1.12;
@@ -20,7 +19,9 @@ export const propPresses = new WeakSet<PointerEvent>();
 export function useLookAround(
   disabled: boolean,
   canZoom: boolean,
+  firstPerson: boolean,
   handlers: {
+    seatId: string | undefined;
     floorSpot: (event: PointerEvent) => Vec3 | undefined;
     onHint: (spot: Vec3) => void;
     onWalk: (spot: Vec3) => boolean;
@@ -56,9 +57,9 @@ export function useLookAround(
         tapTimer = undefined;
       }
     }
-    const menuOpen = () => document.querySelector('[aria-expanded="true"]') !== null;
+    const menuOpen = () => document.querySelector('[aria-expanded="true"]:not([data-chat-bubble])') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
-      (target instanceof Element && !!target.closest("button[data-target]"));
+      (target instanceof Element && !!target.closest("[data-target]"));
     function setZoom(value: number) {
       zoom.current = MathUtils.clamp(value, MIN_ZOOM, MAX_ZOOM);
     }
@@ -125,7 +126,9 @@ export function useLookAround(
       if (!sceneTarget(event.target) || (event.button !== 0 && event.button !== 2)) return;
       // The menu dismisses on pointerdown, before Fiber sees the click.
       // Give that whole gesture to the menu, even if it ends back on a prop.
-      consumeClick = menuOpen();
+      consumeClick = event.pointerType === "touch"
+        ? document.querySelector('[aria-expanded="true"]') !== null
+        : menuOpen();
       if (consumeClick) {
         emptyTap = undefined;
         return;
@@ -157,8 +160,9 @@ export function useLookAround(
       if (!start.current || (origin.pointerType === "touch" && propPresses.has(origin))) return;
       if (menuOpen()) return cancel();
       // Drag the scenery under the pointer. Scale travel with the viewport.
-      pan.set(start.current.x - dx / (canvas.clientWidth * 0.52), start.current.y - dy / (canvas.clientHeight * 0.55))
-        .clampScalar(-1, 1);
+      pan.set(start.current.x - dx / (canvas.clientWidth * 0.52), start.current.y - dy / (canvas.clientHeight * 0.55));
+      if (firstPerson) pan.y = MathUtils.clamp(pan.y, -1, 1);
+      else pan.clampScalar(-1, 1);
     }
     function up(event: PointerEvent) {
       // Lifting either finger ends the gesture. The other cannot become a drag.
@@ -238,7 +242,13 @@ export function useLookAround(
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
-  }, [canvas, surface, disabled, pan, canZoom]);
+  }, [canvas, surface, disabled, pan, canZoom, firstPerson, handlers.seatId]);
 
-  return { pan, zoom, resetLook };
+  function turnHead(steps: number) {
+    pan.x += steps / 6;
+    // The next drag sample rebuilds pan from its starting point.
+    if (start.current) start.current.x += steps / 6;
+  }
+
+  return { pan, zoom, resetLook, turnHead };
 }
