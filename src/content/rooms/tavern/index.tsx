@@ -24,7 +24,7 @@ export default defineRoom({
   title: "The Hearth & Mug Tavern",
   hint: "Settle into a chair and pick a seated activity.",
   description:
-    "Order cocoa, chat nearby or suggest a room with /idea in chat. Follow projects with /factory.",
+    "Order cocoa, chat nearby or suggest a room with /change in chat. Follow projects with /factory.",
   spawnPosition: [0, 0, 0.65],
   bounds: { minX: -15.2, maxX: 6.8, minZ: -5.8, maxZ: 12.6 },
   Lighting: TavernLighting,

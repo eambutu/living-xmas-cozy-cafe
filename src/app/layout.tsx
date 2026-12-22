@@ -26,7 +26,7 @@ const plexMono = IBM_Plex_Mono({
 const siteUrl = "https://cozytavern.club";
 const title = "Cozy Tavern";
 const description =
-  "A multiplayer 3D winter tavern. Suggest ideas with /idea in chat or via GitHub Issues, then follow selected projects with /factory.";
+  "A multiplayer 3D winter tavern. Suggest ideas with /change in chat or via GitHub Issues, then follow selected projects with /factory.";
 
 export const viewport: Viewport = {
   width: "device-width",

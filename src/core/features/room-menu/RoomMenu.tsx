@@ -186,7 +186,7 @@ export function RoomMenu() {
               {ideaIntake?.Overlay && "Want a reading nook or a new game? "}Type <code>/</code> in chat to get started.
             </p>
             <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
-              {ideaIntake?.Overlay && <><dt><code>/idea &lt;your idea&gt;</code></dt><dd>Suggest a change</dd></>}
+              {ideaIntake?.Overlay && <><dt><code>/change &lt;idea&gt;</code></dt><dd>Suggest a change</dd></>}
               {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
               <dt><code>/weather</code></dt><dd>Match local weather using your approximate location via <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></dd>
             </dl>
