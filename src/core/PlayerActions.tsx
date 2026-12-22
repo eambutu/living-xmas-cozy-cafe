@@ -1,7 +1,8 @@
 "use client";
 
 import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { snowman } from "../../party/snowman";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
@@ -284,7 +285,15 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   } = useInteractions();
   const { stand, autoWalk } = useMovement();
   const { heldConsumable: item, canCollect, collectOrder, canServeClosedBar } = useServingsStore();
-  const { disabledSlugs, emitNamespaceEvent } = useRoomTransport();
+  const { disabledSlugs, emitNamespaceEvent, roomSlug } = useRoomTransport();
+  const canSmooch = roomSlug === "town-square" && primary?.kind === "prop" && primary.id === snowman.id;
+  const lastSmooch = useRef(-Infinity);
+  const smooch = useCallback(() => {
+    const now = performance.now();
+    if (!canSmooch || now - lastSmooch.current < snowman.cooldownMs) return;
+    lastSmooch.current = now;
+    emitNamespaceEvent("town-square", "smooch", null);
+  }, [canSmooch, emitNamespaceEvent]);
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
@@ -338,6 +347,9 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         const isPrimary = action.dataset.target === primary?.id;
         if (isPrimary !== (key === "e")) return;
         action.click();
+      } else if (key === "k" && canSmooch) {
+        if (e.defaultPrevented || e.isComposing || hudMenuOpen()) return;
+        smooch();
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
       } else if (key === " " && seatId) {
@@ -345,25 +357,30 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         if (e.target instanceof HTMLElement && e.target.closest("button, input")) return;
         stand();
       } else if (key === "b" && nearestInteractable) setActiveInteractableSlug(nearestInteractable.slug);
-      else if (key === "f" && item) taste(item);
-      else if (key === "f" && canCollect) collectOrder();
+      else if (key === "c" && item) taste(item);
+      else if (key === "c" && canCollect) collectOrder();
       else return;
       e.preventDefault();
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [
-    activeInteractableSlug, activePortalPrompt, canCollect, focusChat, collectOrder, item, nearestInteractable,
+    activeInteractableSlug, activePortalPrompt, canCollect, canSmooch, smooch, focusChat, collectOrder, item, nearestInteractable,
     primary, seatId, canUseActivity, blocked, quickActivity, setActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter && !pickup && !ticket) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket && !canSmooch) return null;
   return (
     <div
       data-activities={canUseActivity || undefined}
       className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 grid-cols-1 min-[25rem]:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
+      {canSmooch && (
+        <button type="button" className={actionStyle} onClick={smooch} aria-keyshortcuts="K">
+          <Key>K</Key> Smooch snowman
+        </button>
+      )}
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up
@@ -387,8 +404,8 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         </button>
       )}
       {pickup && (
-        <button type="button" className={actionStyle} onClick={collectOrder} aria-keyshortcuts="F">
-          <Key>F</Key> Pick up {selfPlayer.order?.item}
+        <button type="button" className={actionStyle} onClick={collectOrder} aria-keyshortcuts="C">
+          <Key>C</Key> Pick up {selfPlayer.order?.item}
         </button>
       )}
       {item && (
@@ -396,11 +413,11 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
           type="button"
           className={actionStyle}
           aria-label={`${sip ? "Sip" : "Eat"} ${item.name}, ${remaining} ${portion}${remaining === 1 ? "" : "s"} left`}
-          aria-keyshortcuts="F"
+          aria-keyshortcuts="C"
           onClick={() => taste(item)}
           disabled={tasting}
         >
-          <Key>F</Key>
+          <Key>C</Key>
           {sip ? "Sip" : "Eat"}
           <span className="flex gap-1">
             {Array.from({ length: item.portions }, (_, i) => (

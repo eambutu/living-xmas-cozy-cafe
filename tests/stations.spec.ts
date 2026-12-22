@@ -203,7 +203,7 @@ for (const { name, position, verb, portion, slot } of [
     await expect(action).toBeEnabled();
     await expect.poll(saucers).toEqual({ surface: 0, coaster: 0, held: 1 });
     await page.screenshot({ path: `smoke-screenshots/held-${slot}.png` });
-    await page.keyboard.press("f");
+    await page.keyboard.press("c");
     await expect(action).toHaveAccessibleName(new RegExp("2 " + portion + " left"));
     // Both aisle approaches are closer to the back coaster than the vacated setting.
     const setDown = page.getByRole("button", { name: "Set down " + name });

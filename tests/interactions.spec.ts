@@ -256,7 +256,7 @@ test("Q opens only the hovered guestbook and expires after leaving it", async ({
   await expect(record).toHaveAttribute("aria-keyshortcuts", "E");
   await expect(book).toHaveAttribute("aria-keyshortcuts", "Q");
   await expect(book.locator("kbd")).toBeVisible();
-  await expect(sip).toHaveAttribute("aria-keyshortcuts", "F");
+  await expect(sip).toHaveAttribute("aria-keyshortcuts", "C");
   await page.keyboard.press("q");
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -353,7 +353,7 @@ test("the empty table spot keeps its halo through a sip and a walk out of reach"
   const haloId = () => page.evaluate(() => window.cafeScene.getObjectByName("halo:setting:east-front")?.uuid);
   const initial = await haloId();
   await expect(page.getByRole("button", { name: /^Sip Hot Cocoa/ })).toBeEnabled({ timeout: 15_000 });
-  await page.keyboard.press("f");
+  await page.keyboard.press("c");
   await expect(page.getByRole("button", { name: /Sip Hot Cocoa, 2 sips left/ })).toBeEnabled({ timeout: 15_000 });
   await expect(spot).toHaveAttribute("aria-keyshortcuts", "E");
   expect(await haloId()).toBe(initial);
