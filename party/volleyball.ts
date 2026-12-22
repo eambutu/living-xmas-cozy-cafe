@@ -168,6 +168,7 @@ export function serveFlight(
     const lift = clearance - (oy * (1 - f) + BALL_RADIUS * f);
     if (lift > 0) t = Math.max(t, Math.sqrt((2 * lift) / (GRAVITY * f * (1 - f))));
   }
+  t = Math.min(2.1, t);
   return {
     origin: [ox, oy, oz],
     target: [x, BALL_RADIUS, z],

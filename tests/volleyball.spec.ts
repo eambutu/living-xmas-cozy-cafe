@@ -67,6 +67,10 @@ test("standing serves and jump serves clear the net, toss higher on hold, and en
     expect(flight.hit).toBe("jumpServe");
   }
 
+  // Near-net serve targets stay bounded instead of stalling the match.
+  const nearNet = serveFlight([-3.2, 0.24, 0], 1.001, 0, 2000, true);
+  expect(nearNet.flightDuration).toBeLessThanOrEqual(2.1);
+
   // Non-server and same-side serve targets are rejected.
   expect(courtAction(match, guest("b", "east"), {
     action: "serve", deadline: match.deadline, x: -2, z: 0, jump: false,
