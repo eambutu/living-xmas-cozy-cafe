@@ -86,17 +86,23 @@ test("bumps require horizontal and vertical range, block window is tight, and bu
     action: "serve", deadline: match.deadline, x: 4, z: 0, jump: false,
   }, 2000)!;
   const ball = match.ball!;
-  // Mid-flight near peak on east side (ball still too high to bump).
-  const highAt = ball.launchedAt + Math.round(ball.flightDuration * 500);
-  expect(courtAction(match, guest("b", "east"), {
-    action: "bump", deadline: match.deadline, x: -2, z: 0,
-  }, highAt)).toBe(match);
   // Falling through the sweet spot on east side -> clean sweet pass.
   const sweetAt = ball.launchedAt + Math.round(ball.flightDuration * 850);
   const returned = courtAction(match, guest("b", "east"), {
     action: "bump", deadline: match.deadline, x: -2, z: 0,
   }, sweetAt)!;
   expect(returned.ball?.passQuality).toBe("sweet");
+
+  // High set on east side directly above player b (same side, <1m horizontal, y > BUMP_MAX_HEIGHT) -> rejected by height cap.
+  const setMatch = courtAction(match, guest("b", "east"), {
+    action: "set", deadline: match.deadline,
+  }, sweetAt)!;
+  const setBall = setMatch.ball!;
+  expect(setBall.hit).toBe("set");
+  const apexAt = setBall.launchedAt + Math.round(setBall.flightDuration * 450);
+  expect(courtAction(setMatch, guest("b", "east"), {
+    action: "bump", deadline: setMatch.deadline, x: -2, z: 0,
+  }, apexAt)).toBe(setMatch);
 });
 
 test("standing serves and jump serves clear the net, toss higher on hold, and enforce server rules", () => {
