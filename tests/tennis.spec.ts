@@ -113,6 +113,110 @@ test("Maple returns reachable serves and takes the next service turn", () => {
   expect(tennisTick(ready, ready.deadline)?.shot?.hitter).toBe(TENNIS.bot);
 });
 
+test("free play only opens on an empty court and gives every new ball to the guest", () => {
+  const practice = { ...singles, freePlay: true };
+  expect(tennisAction(waiting, east, practice, 10)).toBe(waiting);
+  expect(tennisAction(game, west, practice, 200)).toBe(game);
+  expect(tennisAction(null, west, { ...practice, size: 2 }, 0)).toBeNull();
+  expect(tennisAction(null, guest("Pat", 0), practice, 0)).toBeNull();
+  expect(tennisAction(null, { ...west, away: true }, practice, 0)).toBeNull();
+  for (const player of [west, east]) {
+    const solo = tennisAction(null, player, practice, 0)!;
+    expect(tennisServer(solo)).toBe(player.id);
+    const shot = drive(solo, player, 100);
+    const back = tennisTick(shot, shot.deadline)!;
+    expect(back.shot?.hitter).toBe(TENNIS.bot);
+    const end = tennisTick(back, back.deadline)!;
+    expect(end.score).toEqual({ west: 0, east: 0 });
+    const next = tennisTick(end, end.deadline)!;
+    expect(next.phase).toBe("serve");
+    expect(tennisServer(next)).toBe(player.id);
+    expect(tennisTick(next, next.deadline)).toBeNull();
+    expect(leaveTennis(next, player.id)).toBeNull();
+  }
+});
+
+test("touch guests can learn, start free play, rally with Maple and release the court", async ({ browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const phone = await browser.newPage({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } });
+  try {
+    await connectToParty(phone, worker.port);
+    await observeWorld(phone);
+    await phone.goto("/?room=tennis");
+    await waitForParty(phone, "tennis", 30_000);
+    const dock = phone.getByRole("region", { name: "Tennis", exact: true });
+    const guide = dock.getByRole("region", { name: "How to play tennis" });
+    const tips = dock.getByRole("button", { name: "How to play" });
+    const start = dock.getByRole("button", { name: "Free play" });
+    await expect(start).toBeEnabled({ timeout: 15_000 });
+    await expect(phone.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 15_000 });
+    await tips.tap();
+    await expect(guide).toContainText("joystick");
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await expect(start).toBeInViewport({ ratio: 1 });
+    await phone.screenshot({ path: "smoke-screenshots/tennis-guide-mobile.png" });
+    await tips.tap();
+    await expect(guide).toBeHidden();
+    await phone.screenshot({ path: "smoke-screenshots/tennis-kit-mobile.png" });
+    await start.tap();
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
+    await phone.waitForFunction(() => !window.cafeScene.getObjectByName("tennis-kit") &&
+      ["tennis-ball", "tennis-racket-west", "tennis-racket-east"].every(name => window.cafeScene.getObjectByName(name)?.visible));
+    await tips.tap();
+    await expect(guide).toBeVisible();
+    await dock.getByRole("button", { name: /Serve/ }).tap();
+    await expect(guide).toBeHidden();
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 2", { timeout: 15_000 });
+    await dock.getByRole("button", { name: "Leave tennis" }).tap();
+    await expect(start).toBeEnabled();
+    await phone.waitForFunction(() => !!window.cafeScene.getObjectByName("tennis-kit"));
+
+    await phone.evaluate(() => localStorage.setItem("cozy-cafe:tutorial:v1", "move"));
+    await phone.setViewportSize({ width: 568, height: 320 });
+    await phone.reload();
+    await waitForParty(phone, "tennis", 30_000);
+    await expect(phone.getByRole("complementary", { name: "Tavern tutorial" })).toBeVisible();
+    await tips.tap();
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    expect((await guide.boundingBox())!.height).toBeGreaterThanOrEqual(64);
+    const lastTip = guide.locator("p").last();
+    await lastTip.scrollIntoViewIfNeeded();
+    await expect(lastTip).toBeInViewport();
+    await phone.screenshot({ path: "smoke-screenshots/tennis-landscape.png" });
+    await tips.tap({ timeout: 10_000 });
+    await expect(guide).toBeHidden();
+    await phone.setViewportSize({ width: 480, height: 270 });
+    await tips.tap({ timeout: 10_000 });
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await phone.screenshot({ path: "smoke-screenshots/tennis-compact.png" });
+    await tips.tap({ timeout: 10_000 });
+    await expect(guide).toBeHidden();
+    await phone.screenshot({ path: "smoke-screenshots/tennis-compact-start.png" });
+    await start.tap({ timeout: 10_000 });
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
+    const radar = dock.getByLabel("Court radar");
+    await expect(radar).toBeInViewport({ ratio: 1 });
+    await tips.tap();
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await expect(radar).toBeInViewport({ ratio: 1 });
+    await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve");
+    await expect(dock.getByTestId("tennis-cue")).toBeInViewport({ ratio: 1 });
+    await phone.screenshot({ path: "smoke-screenshots/tennis-compact-serve.png" });
+    const wide = dock.getByRole("button", { name: "Wide" });
+    await expect(wide).toHaveAttribute("data-mode", "hold");
+    await wide.tap({ timeout: 10_000 });
+    await expect(guide).toBeHidden();
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 1");
+  } finally {
+    await phone.close();
+    await worker.stop();
+  }
+});
+
 test("map travel, keyboard serve, touch serve and shared scores over PartyServer", async ({ page, browser, baseURL }) => {
   test.setTimeout(150_000);
   const worker = await unstable_dev("party/room.ts", {
@@ -129,12 +233,27 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     await page.getByRole("button", { name: "Map", exact: true }).click();
     await page.getByRole("button", { name: "Indoor Tennis Court" }).click();
     await waitForParty(page, "tennis", 30_000);
-    const dock = page.getByRole("region", { name: "Tennis" });
+    const dock = page.getByRole("region", { name: "Tennis", exact: true });
     await expect(dock).toContainText("Step onto the court", { timeout: 15000 });
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 15000 });
+    await page.waitForFunction(() => {
+      const kit = window.cafeScene?.getObjectByName("tennis-kit");
+      return ["tennis-ball", "tennis-racket-west", "tennis-racket-east"].every(name => kit?.getObjectByName(name)?.visible);
+    });
+    await expect(dock.getByRole("button", { name: "Free play" })).toBeDisabled();
+    await page.screenshot({ path: "smoke-screenshots/tennis-entry-desktop.png" });
+    const tips = dock.getByRole("button", { name: "How to play" });
+    await tips.click();
+    const guide = dock.getByRole("region", { name: "How to play tennis" });
+    await expect(guide).toContainText("Drive (H)");
+    await expect(guide).toContainText("Wide (J)");
+    await tips.click();
+    await expect(guide).toBeHidden();
     const baseline = await hoverPoint(page, west.position);
     await page.mouse.dblclick(baseline.x, baseline.y);
     await page.waitForFunction(() => window.cafeScene?.getObjectByName("local-player")!.position.x > -4.4, null, { timeout: 20000 });
+    await expect(dock.getByRole("button", { name: "Free play" })).toBeEnabled();
+    await page.screenshot({ path: "smoke-screenshots/tennis-kit-desktop.png" });
     await dock.getByRole("button", { name: "Singles" }).click();
     await expect(dock).toContainText("You: West");
     await connectToParty(phone, worker.port);
@@ -149,9 +268,11 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     const touch = phone.getByRole("region", { name: "Tennis" });
     await touch.getByRole("button", { name: "Singles" }).tap();
     await expect(dock.getByRole("button", { name: /Serve/ })).toBeEnabled({ timeout: 15000 });
-    await expect(dock.getByText("Serve", { exact: true })).toBeVisible();
+    await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve");
+    await expect(dock.getByTestId("tennis-cue")).toBeVisible();
     await expect(touch.getByRole("button", { name: /Serve/ })).toBeDisabled();
-    await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("tennis-ball"));
+    await page.waitForFunction(() => !window.cafeScene?.getObjectByName("tennis-kit") &&
+      !!window.cafeScene?.getObjectByName("tennis-ball"));
     await page.screenshot({ path: "smoke-screenshots/tennis-desktop.png" });
     await page.keyboard.press("h");
     for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText("West 1 : 0 East", { timeout: 15000 });
