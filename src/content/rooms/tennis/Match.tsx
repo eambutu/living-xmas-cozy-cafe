@@ -5,23 +5,45 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import type { Group, Mesh } from "three";
 import {
-  DancingPlush, TENNIS, TouchPad, maplePosition, tennisContact, tennisScore, tennisServeCourt,
+  DancingPlush, TENNIS, TouchPad, maplePosition, sampleTennis, tennisContact, tennisScore, tennisServeCourt,
   tennisServer, tennisSide, tennisTeam, tennisTurn, useCozySfx, useEmitRoomEvent, useGameInput,
-  useRoomLiveState, useWorld, type CourtSide, type Tennis, type Vec3,
+  useRoomLiveState, useWorld, type CourtSide, type ShotType, type Tennis, type Vec3,
 } from "@sdk";
 import { Ball, color, Equipment, Racket } from "./Equipment";
 
 const sides = ["west", "east"] as const;
 const label = { west: "West", east: "East" };
 const key = "min-h-11 min-w-11 cursor-pointer rounded-xl px-2.5 bg-[#ffefcf] text-[#482c1e] hover:bg-white disabled:cursor-default disabled:opacity-60";
+const TRAIL_COUNT = 6;
+const shotColor: Record<ShotType, string> = {
+  serve: "#f8f790",
+  topspin: "#ffb347",
+  slice: "#72f6e1",
+  drop: "#ff8d99",
+  volley: "#e7ff46",
+};
+const shotLabel: Record<ShotType, string> = {
+  serve: "Serve",
+  topspin: "Topspin",
+  slice: "Slice",
+  drop: "Drop",
+  volley: "Volley",
+};
 
-function PlayerRacket({ side, lastSwing }: { side: CourtSide; lastSwing: number }) {
+function PlayerRacket({ side, lastSwing, shotType }: { side: CourtSide; lastSwing: number; shotType?: ShotType }) {
   const pivot = useRef<Group>(null);
   const { serverNow } = useWorld();
   const sign = side === "west" ? 1 : -1;
   useFrame(() => {
     const t = Math.max(0, Math.min(1, (serverNow() - lastSwing) / TENNIS.swingMs));
-    if (pivot.current) pivot.current.rotation.y = sign * (-0.6 + Math.sin(t * Math.PI) * TENNIS.swingArc);
+    if (!pivot.current) return;
+    const swing = Math.sin(t * Math.PI);
+    const arc = shotType === "drop" ? 1.1 : shotType === "volley" ? 1.3 : TENNIS.swingArc;
+    pivot.current.rotation.y = sign * (-0.6 + swing * arc);
+    pivot.current.rotation.x =
+      shotType === "topspin" ? -swing * 0.45 :
+      shotType === "slice" ? swing * 0.4 :
+      shotType === "drop" ? swing * 0.25 : 0;
   });
   return <>
     <mesh rotation-x={-Math.PI / 2} position-y={0.02}>
@@ -43,6 +65,8 @@ export function Match() {
   const { playSoftChime, playWoodTap } = useCozySfx();
   const ball = useRef<Group>(null);
   const shadow = useRef<Mesh>(null);
+  const trail = useRef<(Mesh | null)[]>([]);
+  const trailPos = useRef<Vec3>([0, 0, 0]);
   const marker = useRef<SVGCircleElement>(null);
   const maple = useRef<Group>(null);
   const mapleMarker = useRef<SVGCircleElement>(null);
@@ -50,7 +74,7 @@ export function Match() {
   const pos = useRef<Vec3>([0, 0, 0]);
   const [cue, setCue] = useState("");
   const [tips, setTips] = useState(false);
-  const [swing, setSwing] = useState({ at: -Infinity, feedback: "" });
+  const [swing, setSwing] = useState<{ at: number; feedback: string; type?: ShotType }>({ at: -Infinity, feedback: "" });
   const standing = selfPlayer.seatId || selfPlayer.away ? null : tennisSide(selfPlayer.position);
   const team = game && tennisTeam(game, selfId);
   const waiting = game?.phase === "waiting";
@@ -61,13 +85,24 @@ export function Match() {
   const canSwing = connected && !!team && team === standing && active && team === turn && (!serving || server === selfId);
 
   const input = useGameInput({
-    directions: "none", enabled: canSwing, actionKeys: { h: "drive", j: "wide" },
+    directions: "none", enabled: canSwing, actionKeys: { h: "drive", j: "wide", k: "slice", l: "drop" },
     onAction(action) {
       const now = serverNow();
-      if (!game || now - swing.at < TENNIS.swingMs) return;
+      if (!game || (serving && action === "drop") || now - swing.at < TENNIS.swingMs) return;
       const result = tennisContact(game, selfPlayer, pos.current, now);
       setTips(false);
-      setSwing({ at: now, feedback: result === "early" || result === "late" ? "Too " + result : result });
+      const type: ShotType | undefined =
+        serving ? (action === "slice" ? "slice" : "serve") :
+        action === "drop" ? "drop" :
+        action === "slice" ? "slice" :
+        result === "Volley" ? "volley" : "topspin";
+      const feedback =
+        result === "early" || result === "late" ? "Too " + result :
+        result === "Volley" ? (action === "slice" ? "Slice volley" : action === "drop" ? "Drop volley" : "Volley") :
+        result === "Serve" ? (action === "slice" ? "Slice serve" : action === "wide" ? "Wide serve" : "Serve") :
+        result === "Return" ? (action === "slice" ? "Slice" : action === "drop" ? "Drop" : action === "wide" ? "Wide" : "Topspin") :
+        result;
+      setSwing({ at: now, feedback, type });
       playWoodTap();
       emit("play", { action, deadline: game.deadline });
     },
@@ -96,6 +131,28 @@ export function Match() {
     const p = pos.current;
     const contact = tennisContact(game, selfPlayer, p, now);
     ball.current.position.set(p[0], p[1], p[2]);
+    if (game.shot) {
+      const dt = Math.max(0, (now - game.shot.start) / 1000);
+      const kind = game.shot.type ?? "topspin";
+      const dir = Math.sign(game.shot.target[0] - game.shot.origin[0]) || 1;
+      const spin = kind === "topspin" ? 14 : kind === "slice" ? -12 : kind === "drop" ? -6 : kind === "volley" ? 4 : 8;
+      ball.current.rotation.z = -dt * spin * dir;
+      ball.current.rotation.y = kind === "slice" ? dt * 10 * (Math.sign(game.shot.curve || 1)) : 0;
+    } else {
+      ball.current.rotation.set(0, 0, 0);
+    }
+    for (let i = 0; i < TRAIL_COUNT; i++) {
+      const dot = trail.current[i];
+      if (!dot) continue;
+      const sampleAt = now - (i + 1) * 45;
+      if (game.shot && active && sampleAt > game.shot.start && now < game.deadline) {
+        sampleTennis(game, sampleAt, trailPos.current);
+        dot.visible = true;
+        dot.position.set(trailPos.current[0], trailPos.current[1], trailPos.current[2]);
+      } else {
+        dot.visible = false;
+      }
+    }
     shadow.current.position.set(p[0], 0.026, p[2]);
     if (marker.current) {
       marker.current.cx.baseVal.value = p[0] * 10;
@@ -124,8 +181,12 @@ export function Match() {
     game.freePlay ? "Free play · Rally " + (game.shot?.rally ?? 0) :
     waiting ? "West " + game.teams.west.length + "/" + game.size + " · East " + game.teams.east.length + "/" + game.size :
     tennisScore(game);
+  const activeShotType: ShotType = game?.shot?.type ?? (serving ? "serve" : "topspin");
+  const activeShotTag = game?.shot?.type && game.shot.type !== "serve" ? shotLabel[game.shot.type] : "";
+  const volleyReady = !serving && cue === "Volley now!";
   const serveHint = court && cue === "Serve" ? "Serve · " + court :
-    court && cue === "Go to the ball" ? "Serve from " + court : cue;
+    court && cue === "Go to the ball" ? "Serve from " + court :
+    !serving && activeShotTag && cue ? activeShotTag + " · " + cue : cue;
   const pointLabel = game?.point && (
     game.point.won === "match" ? label[game.point.side] + " wins!" :
     game.point.won === "set" ? "Set " + label[game.point.side] + " · " + game.point.reason :
@@ -140,7 +201,7 @@ export function Match() {
     team && team !== standing ? "Back to " + label[team] :
     canSwing ? serveHint :
     serving ? playerName(server) + " to serve" + (court ? " (" + court + ")" : "") :
-    turn ? label[turn] + " to return" : "";
+    turn ? (activeShotTag ? activeShotTag + " · " : "") + label[turn] + " to return" : "";
 
   return <>
     <Equipment game={game} playing={!!team} />
@@ -153,18 +214,26 @@ export function Match() {
           {id === TENNIS.bot && <group rotation-y={side === "west" ? 1.3 : -1.3}>
             <DancingPlush avatarId="honey-bear" color="#cc8547" hatColor="#b13d35" />
           </group>}
-          <PlayerRacket side={side} lastSwing={id === selfId ? swing.at : game.shot?.hitter === id ? game.shot.start : -Infinity} />
+          <PlayerRacket side={side}
+            lastSwing={id === selfId ? swing.at : game.shot?.hitter === id ? game.shot.start : -Infinity}
+            shotType={id === selfId ? swing.type : game.shot?.hitter === id ? game.shot.type : undefined} />
         </group>;
       }))}
       {inPlay && <>
         <group ref={ball}><Ball /></group>
+        {Array.from({ length: TRAIL_COUNT }, (_, i) => (
+          <mesh key={i} ref={el => { trail.current[i] = el; }} visible={false} name={"tennis-trail-" + i}>
+            <sphereGeometry args={[0.095 - i * 0.011, 8, 6]} />
+            <meshBasicMaterial color={shotColor[activeShotType]} transparent opacity={0.58 - i * 0.075} depthWrite={false} />
+          </mesh>
+        ))}
         <mesh ref={shadow} rotation-x={-Math.PI / 2}>
           <circleGeometry args={[0.19, 20]} />
           <meshBasicMaterial transparent opacity={0.52} color="#1a1c24" depthWrite={false} />
         </mesh>
         {game.shot && active && <mesh rotation-x={-Math.PI / 2} position={[game.shot.target[0], 0.018, game.shot.target[2]]}>
           <ringGeometry args={[0.31, 0.36, 24]} />
-          <meshBasicMaterial color="#f8f790" />
+          <meshBasicMaterial color={shotColor[activeShotType]} />
         </mesh>}
       </>}
     </group>
@@ -222,10 +291,14 @@ export function Match() {
           {team && waiting && game.size === 1 && team === standing &&
             <button className={key} onClick={() => emit("play", { action: "practice", deadline: game.deadline })}>Play Maple</button>}
           {team && active && <TouchPad input={input} layout="none" label="Tennis shots"
-            className="my-0! [@media(max-height:480px)]:order-last [&_.touch-pad-actions]:gap-1! [&_button]:min-w-11! [&_button]:px-1! [&_button]:text-xs! [&_button]:cursor-pointer"
+            className="my-0! [@media(max-height:480px)]:order-last [&_.touch-pad-actions]:gap-1!
+              max-sm:[@media(max-height:480px)]:[&_.touch-pad-actions]:grid! max-sm:[@media(max-height:480px)]:[&_.touch-pad-actions]:grid-cols-2!
+              [&_button]:min-w-11! [&_button]:px-1.5! [&_button]:text-xs! [&_button]:cursor-pointer"
             actions={[
-              { id: "drive", disabled: !canSwing, label: <>{serving ? "Serve" : "Drive"}<span className="max-sm:hidden"> · H</span></> },
+              { id: "drive", disabled: !canSwing, label: <>{serving ? "Serve" : volleyReady ? "Volley" : "Topspin"}<span className="max-sm:hidden"> · H</span></> },
               { id: "wide", disabled: !canSwing, label: <>Wide<span className="max-sm:hidden"> · J</span></> },
+              { id: "slice", disabled: !canSwing, label: <>Slice<span className="max-sm:hidden"> · K</span></> },
+              { id: "drop", disabled: !canSwing || serving, label: <>Drop<span className="max-sm:hidden"> · L</span></> },
             ]} />}
           {team && <button aria-label="Leave tennis" className="min-h-11 min-w-11 cursor-pointer rounded-xl hover:bg-white/15"
             onClick={() => emit("play", { action: "leave" })}>Leave</button>}
@@ -241,8 +314,8 @@ export function Match() {
           <h3 className="mb-2 border-b border-[#dcb97c] pb-1 font-serif text-base font-bold text-[#245444] [@media(max-height:480px)]:hidden">How to play</h3>
           <p><strong>Move</strong> with WASD or the joystick. Grab a racket and ball from the wall by the West bench, or join on either side to equip automatically.</p>
           <p className="my-2"><strong>Free play</strong> with Maple has no score. Singles and Doubles use real tennis scoring (0, 15, 30, 40, Deuce/Ad, 6-game sets with 7-point tiebreaks, best of 3).</p>
-          <p><strong>Serve from Deuce/Ad.</strong> Stand by the yellow ball on the right (Deuce) or left (Ad) side of the baseline. Tap Serve or Drive (H) down the T, or Wide (J) out wide.</p>
-          <p className="mt-2"><strong>Let serves bounce once.</strong> Follow the yellow marker. Swing on “Return now!” or “Volley now!” before the second bounce.</p>
+          <p><strong>Serve from Deuce/Ad.</strong> Stand by the yellow ball on the right (Deuce) or left (Ad) side of the baseline. Tap Serve or Topspin Drive (H) down the T, Wide (J) out wide, or Slice (K) to curve it.</p>
+          <p className="mt-2"><strong>Shot types &amp; volleys.</strong> Let serves bounce once, then mix <strong>Topspin</strong> (H, high kick), <strong>Wide</strong> (J), <strong>Slice</strong> (K, curving low skid), and <strong>Drop</strong> (L, short over the net). Take a rally ball before the bounce for a crisp <strong>Volley</strong>.</p>
         </div>
       </div>
     </Html>

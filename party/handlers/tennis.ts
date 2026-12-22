@@ -1,5 +1,5 @@
 import type { RoomContext, RoomFeatureHandler } from "../dispatch";
-import { TENNIS, leaveTennis, tennisAction, tennisTick, type Tennis } from "../tennis";
+import { TENNIS, isTennisSwingAction, leaveTennis, tennisAction, tennisTick, type Tennis } from "../tennis";
 import type { NamespaceHookRegistrar } from "./namespace";
 
 const namespace = "tennis";
@@ -33,7 +33,7 @@ export function createTennisHandler(hooks: NamespaceHookRegistrar): RoomFeatureH
       if (ctx.roomName !== namespace || !player) return "drop";
       const action = (msg.payload as { action?: unknown } | null)?.action;
       if (action === "join" && !ctx.takeCooldown("tennis-join:" + sender.id, 1000)) return "drop";
-      if ((action === "drive" || action === "wide") &&
+      if (isTennisSwingAction(action) &&
           !ctx.takeCooldown("tennis-swing:" + sender.id, TENNIS.swingMs)) return "drop";
       update(ctx, tennisAction(match, player, msg.payload, Date.now()));
       return "handled";
