@@ -264,7 +264,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     const ownsKey = target === primary && !selfPlayer.snowball;
     const shortcut = ownsKey ? "E" : promoted && !hint ? "Q" : undefined;
     const lit = !paused && (target.nearby || promoted);
-    const bright = promoted || ownsKey || target === nearestHint;
+    const bright = promoted || target === primary || target === nearestHint;
     const quiet = !settled && !promoted;
     const highlight = (
       <Halo

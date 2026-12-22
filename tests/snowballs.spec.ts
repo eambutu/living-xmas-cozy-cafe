@@ -109,8 +109,12 @@ test("E picks up, aims and throws at the rink, with an option to drop instead", 
   await expect(pile).toBeVisible();
   await page.keyboard.press("e");
   await expect(page.getByRole("button", { name: "Aim snowball" })).toBeVisible();
+  const door = page.getByRole("button", { name: "Enter Snowy Town Square" });
+  await expect(door).toBeVisible();
+  await expect(door).not.toHaveAttribute("aria-keyshortcuts", "E");
   await page.keyboard.press("e");
   await expect(page.getByRole("button", { name: "Throw at Jun" })).toBeVisible();
+  await expect(door).toBeVisible();
   await page.keyboard.press("e");
   await expect.poll(() => sent.filter((msg) => msg.type.endsWith("_snowball"))).toEqual([
     { type: "pickup_snowball" }, { type: "drop_snowball" },
