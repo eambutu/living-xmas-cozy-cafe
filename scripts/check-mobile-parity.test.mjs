@@ -308,6 +308,9 @@ test("accepts JSX onKeyDown on native form/button elements and pointer-equipped 
             <div>
               <input onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
               <textarea onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+              <form onSubmit={submit}>
+                <button onKeyDown={(e) => { if (e.key === "Enter") submit(); }}>Implicit Submit</button>
+              </form>
               <button type="button" onKeyDown={(e) => { if (e.key === "Enter") submit(); }} onClick={submit}>Send</button>
               <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === " ") tap(); }} onPointerDown={tap}>Tap</div>
               <div role="log" tabIndex={0} onKeyDown={(e) => { if (e.key === " ") e.stopPropagation(); }}>Log</div>

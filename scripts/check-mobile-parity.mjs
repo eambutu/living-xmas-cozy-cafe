@@ -517,6 +517,17 @@ function getJsxAttrValue(attr) {
   return null;
 }
 
+function isInsideFormElement(node) {
+  let cur = node.parent;
+  while (cur) {
+    if (ts.isJsxElement(cur) && getJsxTagName(cur.openingElement.tagName) === "form") {
+      return true;
+    }
+    cur = cur.parent;
+  }
+  return false;
+}
+
 function getJsxTagName(tagName) {
   if (ts.isIdentifier(tagName)) return tagName.text;
   if (ts.isPropertyAccessExpression(tagName)) return tagName.getText();
@@ -713,8 +724,13 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
         }
       }
 
-      const typeVal = readStaticString(getJsxAttrValue(getJsxAttr(attrs, "type")));
-      const isSubmitButton = Boolean(tagName && BUTTON_TAGS.has(tagName) && typeVal === "submit");
+      const typeAttr = getJsxAttr(attrs, "type");
+      const typeVal = readStaticString(getJsxAttrValue(typeAttr));
+      const isSubmitButton = Boolean(
+        tagName &&
+          BUTTON_TAGS.has(tagName) &&
+          (typeVal === "submit" || (tagName === "button" && !typeAttr && isInsideFormElement(node))),
+      );
 
       if (keyAttrs.length > 0 && tagName) {
         const allEscapeOrA11yOnly = keyAttrs.every((attr) => {
