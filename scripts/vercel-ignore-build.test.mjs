@@ -161,6 +161,25 @@ test("evaluateVercelBuildNeeded handles branch, environment, SHA, and file cases
     true,
   );
 
+  // Production deploys with omitted branch metadata proceed to diff / fail-open checks
+  const prodNoRefWeb = evaluateVercelBuildNeeded({
+    vercelEnv: "production",
+    commitRef: "",
+    commitSha: "def",
+    previousSha: "abc",
+    changedFiles: ["src/app/page.tsx"],
+  });
+  assert.equal(prodNoRefWeb.shouldBuild, true);
+  assert.deepEqual(prodNoRefWeb.matchedFiles, ["src/app/page.tsx"]);
+
+  const prodNoRefMissingSha = evaluateVercelBuildNeeded({
+    vercelEnv: "production",
+    commitRef: undefined,
+    commitSha: "def",
+    previousSha: "",
+  });
+  assert.equal(prodNoRefMissingSha.shouldBuild, true);
+
   // Manual redeploy of the same SHA fails open to build
   assert.equal(
     evaluateVercelBuildNeeded({
@@ -334,6 +353,15 @@ test("CLI exit codes follow Vercel ignoreCommand contract in a real git reposito
     });
     assert.equal(unicodeRes.status, 1);
     assert.deepEqual(unicodeRes.json.matchedFiles, ["src/app/café.tsx"]);
+
+    // Missing branch metadata on production deploy -> exit 1 (do not skip)
+    const prodNoRef = runIgnore({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_PREVIOUS_SHA: beforeUnicodeSha,
+      VERCEL_GIT_COMMIT_SHA: afterUnicodeSha,
+    });
+    assert.equal(prodNoRef.status, 1);
+    assert.equal(prodNoRef.json.shouldBuild, true);
 
     // Missing previous SHA -> exit 1 (fail-open build)
     const missingPrev = runIgnore({

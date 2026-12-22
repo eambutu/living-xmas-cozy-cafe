@@ -83,13 +83,15 @@ export function evaluateVercelBuildNeeded({
     };
   }
 
-  if (!ref || !DEPLOY_BRANCHES.has(ref)) {
+  if (ref ? !DEPLOY_BRANCHES.has(ref) : envName !== "production") {
     return {
       shouldBuild: false,
       reason: `skipping non-deploy branch (${ref || "unset"})`,
       matchedFiles: [],
     };
   }
+
+  const targetLabel = ref || "production";
 
   if (!previousSha) {
     return {
@@ -127,14 +129,14 @@ export function evaluateVercelBuildNeeded({
   if (matchedFiles.length > 0) {
     return {
       shouldBuild: true,
-      reason: `${matchedFiles.length} web-build path(s) changed on ${ref}`,
+      reason: `${matchedFiles.length} web-build path(s) changed on ${targetLabel}`,
       matchedFiles,
     };
   }
 
   return {
     shouldBuild: false,
-    reason: `no web-build paths changed on ${ref}`,
+    reason: `no web-build paths changed on ${targetLabel}`,
     matchedFiles: [],
   };
 }
@@ -207,7 +209,11 @@ function main() {
   const previousSha = (process.env.VERCEL_GIT_PREVIOUS_SHA || "").trim();
 
   // Short-circuit before running git for preview environments and non-deploy branches.
-  if ((vercelEnv && vercelEnv !== "production") || !DEPLOY_BRANCHES.has(commitRef)) {
+  const isNonProductionEnv = Boolean(vercelEnv && vercelEnv !== "production");
+  const isDisallowedBranch = commitRef
+    ? !DEPLOY_BRANCHES.has(commitRef)
+    : vercelEnv !== "production";
+  if (isNonProductionEnv || isDisallowedBranch) {
     const result = evaluateVercelBuildNeeded({ vercelEnv, commitRef });
     if (args.json) {
       console.log(JSON.stringify({ vercelEnv, commitRef, ...result }));
