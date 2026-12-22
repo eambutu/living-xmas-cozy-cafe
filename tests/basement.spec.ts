@@ -1135,10 +1135,20 @@ test("factory parcels follow the same issue and PR through linked work and merge
   expect(transfers(drafts, sortMail(feed), pending)).toEqual(pending);
   feed.pulls[0].draft = false;
   const review = sortMail(feed);
-  expect(transfers(drafts, review, pending)).toEqual(transfers(drafts, review));
+  // The PR is still at Review, so returning there cancels its queued trip.
+  expect(transfers(drafts, review, pending)).toEqual([
+    { from: 3, to: 4, ticket: review.review[0] },
+  ]);
   expect(review.review.map(t => t.key)).toEqual(["idea-63", "pr-65"]);
   Object.assign(feed.pulls[0], { merged: true, state: "closed" });
   Object.assign(feed.issues[2], { state: "closed", status: "Shipped" });
+  const shipped = sortMail(feed);
+  const rerouted = transfers(drafts, shipped, pending);
+  expect(rerouted).toMatchObject([
+    { from: 3, to: 5, ticket: { key: "idea-63" } },
+    { from: 4, to: 5, ticket: { key: "pr-65" } },
+  ]);
+  expect(dockStock(shipped, 4, rerouted).outbound[0].detail).toContain("Leaving for Merged");
   expect(transfers(review, sortMail(feed))).toMatchObject([{ from: 4, to: 5 }, { from: 4, to: 5 }]);
   expect(transfers(start, sortMail({ ...feed, sampleIssues: true, samplePulls: true }))).toEqual([]);
 });

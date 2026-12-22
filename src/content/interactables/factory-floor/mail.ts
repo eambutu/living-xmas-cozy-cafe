@@ -76,9 +76,12 @@ export function dockStock(line: Line, index: number, queue: Transfer[]) {
 export function transfers(before: Line, after: Line, pending: Transfer[] = []): Transfer[] {
   const origins = new Map<string, number>();
   stops.forEach(({ id }, i) => before[id].forEach(ticket => origins.set(ticket.key, i)));
-  const remaining = pending.flatMap(move => {
+  const remaining = pending.flatMap((move, index) => {
     const ticket = after[stops[move.to].id].find(item => item.key === move.ticket.key);
-    return ticket ? [{ ...move, ticket }] : [];
+    if (ticket) return [{ ...move, ticket }];
+    // A rerouted box still on the rack never reached its old destination.
+    if (index > 0) origins.set(move.ticket.key, move.from);
+    return [];
   });
   return remaining.concat(stops.flatMap(({ id }, to) => after[id].flatMap(ticket => {
     const from = origins.get(ticket.key);
