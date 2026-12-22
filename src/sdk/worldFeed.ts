@@ -19,6 +19,7 @@ export interface Change {
   state: "open" | "closed";
   merged: boolean;
   mergedAt?: string;
+  closedAt?: string;
   author: string;
   updatedAt: string;
   url: string;
@@ -40,8 +41,9 @@ export interface AttentionQuestion {
 export interface RoadmapItem extends Change {
   requester?: string;
   attentionQuestion?: AttentionQuestion;
+  triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };
   area: typeof areas[number];
-  status: "intake" | "In Progress" | "Queued" | "Shipped";
+  status: "intake" | "In Progress" | "Queued" | "Shipped" | "Declined";
   dependsOn: number[];
 }
 
@@ -55,6 +57,8 @@ export interface Prompter {
 export interface WorldFeed {
   health?: {
     queueMinutes: number | null;
+    mergeMinutes?: number;
+    mergeBuckets?: number[];
     mergesPerHour: number;
     redMinutes: number | null;
     generatedAt?: string;

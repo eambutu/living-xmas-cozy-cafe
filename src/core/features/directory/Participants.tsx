@@ -168,7 +168,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
               {hasSnowballs(roomSlug) && (
                 <MenuSwitch
                   label="Snowball play"
-                  note="Throw and receive snowballs with nearby guests."
+                  note="Pick one up at a pile, aim, then throw at a nearby guest."
                   checked={!selfPlayer.snowballsOff}
                   toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
                 />
