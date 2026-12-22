@@ -344,7 +344,14 @@ test("shouldDispatchReleaseTrain throttles to >=15m, skips active runs, and igno
   );
 
   const throttled = shouldDispatchReleaseTrain(
-    [{ status: "completed", conclusion: "success", created_at: "2026-12-22T05:50:00Z" }],
+    [
+      {
+        status: "completed",
+        conclusion: "success",
+        created_at: "2026-12-22T05:30:00Z",
+        run_started_at: "2026-12-22T05:50:00Z",
+      },
+    ],
     { nowMs: now },
   );
   assert.equal(throttled.shouldDispatch, false);

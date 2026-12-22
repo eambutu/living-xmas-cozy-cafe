@@ -271,7 +271,7 @@ function shouldDispatchReleaseTrain(
   let latestCreatedMs = -Infinity;
   for (const r of list) {
     if (!r || r.conclusion === "cancelled" || r.conclusion === "skipped") continue;
-    const ts = Date.parse(r.created_at || "");
+    const ts = Date.parse(r.run_started_at || r.created_at || "");
     if (Number.isFinite(ts) && ts > latestCreatedMs) {
       latestCreatedMs = ts;
     }
