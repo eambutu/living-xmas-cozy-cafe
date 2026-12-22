@@ -127,8 +127,11 @@ function* trustedComments(comments: unknown) {
 
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
   for (const { author, full } of trustedComments(comments)) {
-    // A closing decision can also ask the guest a follow-up question.
-    if (full.includes("?") && !/\b(?:clos(?:ing|ed)|duplicate|declin(?:ing|ed)|not planned|out of scope|already (?:covered|tracked|built)|won['’]t|can['’]t)\b/i.test(full)) continue;
+    // A question mentioning a duplicate isn't itself a decision.
+    if (full.includes("?")) {
+      const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));
+      if (!statements.some(sentence => !/^(?:thanks|thank you|hi|hello)\b[^.!]*[.!]?$/i.test(sentence))) continue;
+    }
     return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
   }
 }

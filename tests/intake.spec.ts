@@ -922,6 +922,9 @@ test("declines show the latest safe trusted reply, not an earlier question or vi
   });
   expect(parseTriageNote(comments.slice(2), url)).toBeUndefined();
   expect(parseTriageNote([comments[0]], url)).toBeUndefined();
+  for (const body of ["Is this a duplicate of #288?", "Thanks! Which room?"]) {
+    expect(parseTriageNote([{ ...closingReply, body }], url)).toBeUndefined();
+  }
   const mixed = "Closing as a duplicate of #288. Could you add details there?";
   expect(parseTriageNote([{ ...closingReply, body: mixed }], url)?.snippet).toBe(mixed);
   expect(parseTriageNote([closingReply, { ...comments[0], updated_at: "2026-12-21T16:00:00Z" }], url))
