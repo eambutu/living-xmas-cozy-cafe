@@ -194,3 +194,31 @@ export function toggleMutedVoiceId(
   }
   return [canonical, ...current].slice(0, MAX_STORED_MUTES);
 }
+
+/**
+ * Upgrade any legacy connection-id mutes to the peer's durable visitorId once both are known.
+ */
+export function upgradeLegacyMutedVoiceIds(
+  current: readonly string[],
+  targets: Iterable<VoiceMuteTarget>,
+): string[] {
+  if (current.length === 0) return [...current];
+  let next: string[] | null = null;
+  for (const target of targets) {
+    if (!target || typeof target === "string") continue;
+    const visitorId = cleanMuteId(target.visitorId);
+    if (!visitorId) continue;
+    const legacyIds = [cleanMuteId(target.playerId), cleanMuteId(target.id)].filter(
+      (id): id is string => Boolean(id && id !== visitorId),
+    );
+    if (legacyIds.length === 0) continue;
+    const list: readonly string[] = next ?? current;
+    const legacySet = new Set(legacyIds);
+    if (!list.some((id) => legacySet.has(id))) continue;
+    const filtered = list.filter((id) => !legacySet.has(id));
+    next = filtered.includes(visitorId)
+      ? filtered
+      : [visitorId, ...filtered].slice(0, MAX_STORED_MUTES);
+  }
+  return next ?? [...current];
+}

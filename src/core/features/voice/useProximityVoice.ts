@@ -21,6 +21,7 @@ import {
   saveMutedVoiceIds,
   saveVoiceSettings,
   toggleMutedVoiceId,
+  upgradeLegacyMutedVoiceIds,
 } from "./proximityVoice";
 import {
   type AudioOutputDevice,
@@ -1257,6 +1258,20 @@ export function useProximityVoice({
       }
     }
   }, [blockedIds, globalSoundMuted, isPeerBlocked, muteAll, mutedIds, volume]);
+
+  // Upgrade any legacy connection-id mutes for currently visible peers to their durable visitorId.
+  useEffect(() => {
+    const peers = Object.values(players);
+    if (peers.length === 0) return;
+    setMutedList((prev) => {
+      const upgraded = upgradeLegacyMutedVoiceIds(prev, peers);
+      if (upgraded.length === prev.length && upgraded.every((id, i) => id === prev[i])) {
+        return prev;
+      }
+      saveMutedVoiceIds(upgraded);
+      return upgraded;
+    });
+  }, [players]);
 
   const toggleMutePeer = useCallback((target: VoiceMuteTarget) => {
     const enriched = enrichVoiceMuteTarget(target, playersRef.current);

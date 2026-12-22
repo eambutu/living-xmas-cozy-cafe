@@ -15,6 +15,7 @@ import {
   resolveVoiceMuteKey,
   sanitizeVoiceSettings,
   toggleMutedVoiceId,
+  upgradeLegacyMutedVoiceIds,
 } from "../src/core/features/voice/proximityVoice";
 import { openRooms } from "./world";
 import {
@@ -103,6 +104,13 @@ test("voice mute list toggle and signal sanitizer enforce safety bounds", () => 
 
   const bothForms = ["vis-jun", "peer-old", "world-old", "vis-other"];
   expect(toggleMutedVoiceId(bothForms, { visitorId: "vis-jun", playerId: "peer-old", id: "world-old" })).toEqual(["vis-other"]);
+
+  // Legacy connection-id mutes upgrade to durable visitorId once both are known.
+  expect(upgradeLegacyMutedVoiceIds(["peer-old", "vis-other"], [{ visitorId: "vis-jun", id: "peer-old" }]))
+    .toEqual(["vis-jun", "vis-other"]);
+  expect(upgradeLegacyMutedVoiceIds(["vis-jun", "peer-old"], [{ visitorId: "vis-jun", id: "peer-old" }]))
+    .toEqual(["vis-jun"]);
+  expect(upgradeLegacyMutedVoiceIds(["peer-old"], [{ id: "peer-old" }])).toEqual(["peer-old"]);
 
   expect(sanitizeVoiceSignal({ type: "offer", sdp: "v=0\r\n" })).toEqual({ type: "offer", sdp: "v=0\r\n" });
   expect(sanitizeVoiceSignal({ type: "offer", sdp: "x".repeat(20_000) })).toBeNull();
@@ -967,10 +975,17 @@ test("per-person voice mute persists when the muted guest reconnects with a new 
   const storedAfterUnmute = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[], VOICE_MUTES_STORAGE_KEY);
   expect(storedAfterUnmute).toEqual([]);
 
-  // 5. Legacy connection-id entry in storage is still honoured and removed on unmute.
+  // 5. Legacy connection-id entry in storage is upgraded to visitorId, survives reconnect, and clears on unmute.
   await page.evaluate((key) => localStorage.setItem(key, JSON.stringify(["a-jun-3"])), VOICE_MUTES_STORAGE_KEY);
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("voice-trigger")).toBeVisible({ timeout: 35_000 });
+  await expect.poll(async () =>
+    page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[], VOICE_MUTES_STORAGE_KEY),
+  ).toEqual(["vis-jun"]);
+
+  activeJunId = "a-jun-4";
+  roomSocket!.send(JSON.stringify({ type: "player_left", id: "a-jun-3" }));
+  roomSocket!.send(JSON.stringify({ type: "player_joined", player: makeJun("a-jun-4") }));
   await page.getByRole("button", { name: /Participants/ }).click();
   await expect(page.getByRole("button", { name: "Unmute voice" })).toBeVisible();
   await page.getByRole("button", { name: "Unmute voice" }).click();
