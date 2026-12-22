@@ -89,25 +89,28 @@ function Rack({ game, borrowed }: { game: Tennis | null; borrowed?: CourtSide })
   </group>;
 }
 
-// A loan is local until joining. Unmount it when the match takes over the gear.
+// Choose the color at pickup, not when other guests change the roster.
 function Loaner({ game }: { game: Tennis | null }) {
   const { selfPlayer } = useWorld();
   const { playSoftChime, playWoodTap } = useCozySfx();
-  const [carrying, setCarrying] = useState(false);
-  const side = game && game.teams.west.length === game.size ? "east" : "west";
+  const [borrowed, setBorrowed] = useState<CourtSide>();
   return <>
     <RoomPropTarget id="tennis-rack" position={rack} interactionRadius={2.25}
-      label={carrying ? "Return racket and ball" : "Grab racket and ball"}
+      label={borrowed ? "Return racket and ball" : "Grab racket and ball"}
       cue={{ anchor: [0, 1.24, 0], radii: [1.55, 1.14], vertical: true }}
       onInteract={() => {
-        if (carrying) playWoodTap();
-        else playSoftChime();
-        setCarrying(!carrying);
+        if (borrowed) {
+          playWoodTap();
+          setBorrowed(undefined);
+        } else {
+          playSoftChime();
+          setBorrowed(game && game.teams.west.length === game.size ? "east" : "west");
+        }
       }}>
-      <Rack game={game} borrowed={carrying ? side : undefined} />
+      <Rack game={game} borrowed={borrowed} />
     </RoomPropTarget>
-    {carrying && <group name="tennis-loaner" position={selfPlayer.position}>
-      <group position={[0.36, 0.89, 0.29]} rotation-z={-0.9}><Racket side={side} /></group>
+    {borrowed && <group name="tennis-loaner" position={selfPlayer.position}>
+      <group position={[0.36, 0.89, 0.29]} rotation-z={-0.9}><Racket side={borrowed} /></group>
       <group position={[-0.49, 0.94, 0.36]} rotation-z={0.55}><Ball /></group>
     </group>}
   </>;

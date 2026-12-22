@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import { TENNIS, leaveTennis, sampleTennis, tennisAction, tennisServer, tennisTick, type Tennis } from "../party/tennis";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
@@ -193,6 +194,16 @@ test("wall rack lends and takes back a set, then hands off to the match", async 
     await page.getByRole("button", { name: "Return racket and ball" }).tap();
     await expectRack(page, 4);
     await grab.tap();
+    await expectRack(page, 3, true);
+    const other = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tennis`);
+    try {
+      await once(other, "open");
+      other.send(JSON.stringify({ type: "join", name: "Sam", position: west.position }));
+      other.send(JSON.stringify({ type: "ns_event", namespace: "tennis", event: "play", payload: singles }));
+      await expectRack(page, 2, true);
+    } finally {
+      other.close();
+    }
     await expectRack(page, 3, true);
     await page.getByRole("button", { name: "Free play" }).tap();
     await expectSinglesGear(page);
