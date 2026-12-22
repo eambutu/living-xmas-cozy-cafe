@@ -12,6 +12,7 @@ import {
   MAX_STATE_BYTES,
   NAMESPACE_RE,
   STATE_NAMESPACES,
+  discoBallKey,
   jsonByteLength,
   namespaceUsage,
   overQuota,
@@ -35,6 +36,7 @@ import {
   type VolleyResult,
 } from "../volleyball";
 import { atCooler } from "../water-cooler";
+import { growDiscoBall } from "../disco-ball";
 import { snowman } from "../snowman";
 import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
 
@@ -452,6 +454,17 @@ export function createNamespaceHandler(): NamespaceHandler {
   });
 
   registerNamespaceStateHook({
+    namespace: "basement",
+    beforePersist(ctx, _sender, msg) {
+      if (msg.key !== "discoBall") return { allow: true };
+      if (ctx.roomName !== "basement" || msg.value !== "grow") return { allow: false };
+      const serverTime = Date.now();
+      const value = growDiscoBall(ctx.roomState.get("basement")?.discoBall, serverTime);
+      return { allow: true, value, serverTime };
+    },
+  });
+
+  registerNamespaceStateHook({
     namespace: "arcade-disco",
     beforePersist(ctx, _sender, msg) {
       const pick = msg.value;
@@ -612,14 +625,16 @@ export function createNamespaceHandler(): NamespaceHandler {
         return;
       }
       const existing = bucket ?? {};
-      // The room's boolean light switch is exempt so guest data can't disable it.
+      // Guest data cannot crowd out the room's built-in controls.
+      const discoBall = discoBallKey(ctx.roomName, msg.namespace);
       if (
-        !overhead &&
+        !overhead && msg.key !== discoBall &&
         overQuota(
           namespaceUsage(
             existing,
             msg.key,
             msg.namespace === ctx.roomName ? "overheadLightsOn" : undefined,
+            discoBall,
           ),
           size,
         )

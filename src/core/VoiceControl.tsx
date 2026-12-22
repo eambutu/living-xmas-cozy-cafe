@@ -93,12 +93,15 @@ export function VoiceControl() {
   const { voice, soundMuted } = useWorldContext();
   const { talkSlot } = useHudUi();
   const [open, setOpen] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const { setPttActive } = voice;
+  const { setPttActive, stopMicTest, refreshOutputDevices, subscribeMicLevel } = voice;
   useEffect(() => {
     if (!open) return;
+    const unsubscribeMic = subscribeMicLevel(setMicLevel);
+    void refreshOutputDevices();
     function dismiss(event: Event) {
       if (!panel.current?.contains(event.target as Node)) setOpen(false);
     }
@@ -114,15 +117,25 @@ export function VoiceControl() {
     return () => {
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", escape);
+      unsubscribeMic();
+      setMicLevel(0);
       setPttActive(false);
+      stopMicTest();
     };
-  }, [open, setPttActive]);
+  }, [open, refreshOutputDevices, setPttActive, stopMicTest, subscribeMicLevel]);
+
+  const micPercent = Math.round(Math.max(0, Math.min(1, micLevel)) * 100);
+  const hasExplicitDefault = voice.outputDevices.some((d) => d.deviceId === "" || d.deviceId === "default");
+  const hasSavedOutputInList = !voice.outputDeviceId || voice.outputDevices.some((d) => d.deviceId === voice.outputDeviceId);
+  const selectedOutputValue = voice.outputDeviceId;
 
   const volumePercent = Math.round(voice.volume * 100);
 
   const statusLabel = !voice.enabled
     ? "Voice"
-    : voice.micMuted
+    : voice.micTestActive
+      ? "Testing mic"
+      : voice.micMuted
       ? "Mic off"
       : voice.mode === "ptt"
         ? voice.pttActive ? "Talking" : voice.muteAll || soundMuted ? "PTT · Deafened" : "PTT · V"
@@ -131,6 +144,114 @@ export function VoiceControl() {
           : voice.muteAll || soundMuted
             ? "Mic live · Deafened"
             : "Mic live";
+
+  const audioCheckSection = (
+    <>
+      <MenuRule>Audio check</MenuRule>
+      <div className="menu-row">
+        <div className="min-w-0 flex-1">
+          <strong>Microphone test</strong>
+          <p className="menu-note">
+            {voice.micTestActive
+              ? micPercent >= 8
+                ? "Mic is picking up audio"
+                : "Speak into your mic to check level"
+              : "Verify your mic without broadcasting"}
+          </p>
+        </div>
+        <button
+          type="button"
+          className={voice.micTestActive ? "menu-action" : "menu-key"}
+          aria-pressed={voice.micTestActive}
+          onClick={() => {
+            if (voice.micTestActive) {
+              voice.stopMicTest();
+            } else {
+              void voice.startMicTest();
+            }
+          }}
+        >
+          {voice.micTestActive ? "Stop test" : "Test mic"}
+        </button>
+      </div>
+      {(voice.micTestActive || voice.enabled) && (
+        <div className="mt-1.5 mb-2 px-0.5">
+          <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-[var(--ink-soft)]">
+            <span>Input level</span>
+            <span className="font-mono">{micPercent}%</span>
+          </div>
+          <div
+            role="meter"
+            aria-label="Microphone input level"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={micPercent}
+            aria-valuetext={`${micPercent}%`}
+            className="h-2 w-full overflow-hidden rounded-full bg-[#38271b22]"
+          >
+            <div
+              className="h-full rounded-full transition-[width] duration-75"
+              style={{
+                width: `${micPercent}%`,
+                backgroundColor: micPercent >= 75 ? "#c87d2e" : "#2f6f5e",
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {voice.micTestError && (
+        <p role="alert" className="mt-1 text-xs font-semibold text-[#933529]">
+          {voice.micTestError}
+        </p>
+      )}
+
+      <div className="menu-row">
+        <div className="min-w-0 flex-1">
+          <strong>Output speaker</strong>
+          <p className="menu-note">
+            {soundMuted
+              ? "Cafe sound is muted globally"
+              : voice.outputSelectionSupported
+                ? "Pick a speaker and play a test chime"
+                : "Play a test chime on your system speaker"}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="menu-key"
+          disabled={voice.testingSpeaker || soundMuted}
+          onClick={() => void voice.testSpeaker()}
+        >
+          {voice.testingSpeaker ? "Playing…" : "Test speaker"}
+        </button>
+      </div>
+      {voice.outputSelectionSupported && voice.outputDevices.length > 0 && (
+        <div className="mt-1.5 mb-2">
+          <select
+            aria-label="Output speaker"
+            value={selectedOutputValue}
+            onChange={(event) => voice.setOutputDeviceId(event.target.value)}
+            className="w-full rounded-lg border border-[#38271b33] bg-[#fffaf0] px-2.5 py-1.5 text-xs font-medium text-[#2c1e14] outline-none focus:border-[#2f6f5e]"
+          >
+            {!hasExplicitDefault && <option value="">System default speaker</option>}
+            {!hasSavedOutputInList && (
+              <option value={voice.outputDeviceId}>Saved speaker (reconnect or pick another)</option>
+            )}
+            {voice.outputDevices.map((device) => (
+              <option key={device.deviceId || "default"} value={device.deviceId}>
+                {device.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {voice.outputRoutingWarning && (
+        <p role="alert" className="mt-1 text-xs font-semibold text-[#933529]">
+          {voice.outputRoutingWarning}
+        </p>
+      )}
+    </>
+  );
 
   return (
     <div ref={panel} className="relative shrink-0">
@@ -192,6 +313,7 @@ export function VoiceControl() {
                 </p>
               )}
               {voice.error && <p role="alert" className="mt-2 text-sm font-semibold text-[#933529]">{voice.error}</p>}
+              {audioCheckSection}
               <div className="mt-3 flex justify-end">
                 <MenuAction disabled={voice.joining} onClick={() => void voice.joinVoice()}>
                   {voice.joining ? "Requesting mic…" : "Join Voice"}
@@ -226,15 +348,47 @@ export function VoiceControl() {
                     <p className="menu-note hidden any-pointer-coarse:block">Close this panel and hold the mic beside chat.</p>
                   </div>
                   <MenuAction
-                    onPointerDown={() => voice.setPttActive(true)}
-                    onPointerUp={() => voice.setPttActive(false)}
-                    onPointerLeave={() => voice.setPttActive(false)}
+                    onPointerDown={(event) => {
+                      try {
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                      } catch {
+                        // Synthetic pointer events may not have a capturable pointerId
+                      }
+                      voice.setPttActive(true);
+                    }}
+                    onPointerUp={(event) => {
+                      try {
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                          event.currentTarget.releasePointerCapture(event.pointerId);
+                        }
+                      } catch {
+                        // ignore
+                      }
+                      voice.setPttActive(false);
+                    }}
                     onPointerCancel={() => voice.setPttActive(false)}
+                    onKeyDown={(event) => {
+                      if (event.key === " " || event.key === "Enter") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (!event.repeat) voice.setPttActive(true);
+                      }
+                    }}
+                    onKeyUp={(event) => {
+                      if (event.key === " " || event.key === "Enter") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        voice.setPttActive(false);
+                      }
+                    }}
+                    onBlur={() => voice.setPttActive(false)}
                   >
                     {voice.pttActive ? "Talking…" : "Hold to talk"}
                   </MenuAction>
                 </div>
               )}
+
+              {audioCheckSection}
 
               <MenuRule>Safety &amp; audio</MenuRule>
               <label className="menu-row music-volume">

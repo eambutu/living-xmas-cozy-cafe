@@ -3,36 +3,36 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Vec3 } from "./types";
-import { paint, usePainting } from "./painting";
+import { paint } from "./painting";
 import { OverheadPower, useCafeStyle, type CafeStyle } from "./style";
 import { useWorldClock } from "./worldClock";
 
 const shapes = {
   box: () => new THREE.BoxGeometry(),
   cushion: () => new RoundedBoxGeometry(1, 1, 1, 1, 0.19),
-  ball: () => new THREE.SphereGeometry(1, 12, 8),
-  drum: () => new THREE.CylinderGeometry(1, 1, 1, 16),
-  pot: () => new THREE.CylinderGeometry(1, 0.74, 1, 16),
+  ball: () => new THREE.SphereGeometry(1, 8, 6),
+  drum: () => new THREE.CylinderGeometry(1, 1, 1, 12),
+  pot: () => new THREE.CylinderGeometry(1, 0.74, 1, 12),
   mug: () => new THREE.LatheGeometry(
     [[0, -0.18], [0.13, -0.18], [0.155, -0.155], [0.19, -0.045], [0.195, 0.15],
       [0.19, 0.161], [0.176, 0.161], [0.17, 0.15], [0.16, -0.035], [0.125, -0.14], [0, -0.14]]
       .map(([x, y]) => new THREE.Vector2(x, y)),
-    24,
+    14,
   ),
-  drift: () => new THREE.SphereGeometry(1, 9, 6),
+  drift: () => new THREE.SphereGeometry(1, 7, 5),
   bough: () => {
-    const segments = 14;
+    const segments = 10;
     const geometry = new THREE.ConeGeometry(1, 1, segments, 1, true);
     const rim = geometry.attributes.position;
     for (let i = segments + 1; i < rim.count; i += 2) rim.setY(i, -0.39);
     geometry.computeVertexNormals();
     return geometry;
   },
-  cone: () => new THREE.CylinderGeometry(0.08, 1, 1, 20),
-  ring: () => new THREE.TorusGeometry(1, 0.12, 6, 24),
-  bulb: () => new THREE.SphereGeometry(1, 10, 8),
+  cone: () => new THREE.CylinderGeometry(0.08, 1, 1, 12),
+  ring: () => new THREE.TorusGeometry(1, 0.12, 5, 16),
+  bulb: () => new THREE.SphereGeometry(1, 6, 4),
   flame: () => {
-    const geometry = new THREE.SphereGeometry(1, 10, 10);
+    const geometry = new THREE.SphereGeometry(1, 7, 6);
     const p = geometry.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
@@ -47,8 +47,59 @@ const shapes = {
   steam: () => new THREE.PlaneGeometry(),
   shade: () => new THREE.PlaneGeometry(),
 };
-type Shape = keyof typeof shapes;
+export type Shape = keyof typeof shapes;
 type Part = { matrix: THREE.Matrix4; color: THREE.Color };
+
+const sharedGeometries = new Map<Shape, THREE.BufferGeometry>();
+
+/** Reuse immutable unit BufferGeometries across all Scenery instances. */
+export function getSharedShapeGeometry(shape: Shape): THREE.BufferGeometry {
+  let geometry = sharedGeometries.get(shape);
+  if (!geometry) {
+    geometry = shapes[shape]();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    sharedGeometries.set(shape, geometry);
+  }
+  return geometry;
+}
+
+function attachSharedShapeAttributes(geometry: THREE.BufferGeometry, shape: Shape) {
+  const source = getSharedShapeGeometry(shape);
+  geometry.index = source.index;
+  for (const [name, attr] of Object.entries(source.attributes)) {
+    geometry.setAttribute(name, attr);
+  }
+  if (source.boundingBox) geometry.boundingBox = source.boundingBox.clone();
+  if (source.boundingSphere) geometry.boundingSphere = source.boundingSphere.clone();
+}
+
+/**
+ * Create a lightweight BufferGeometry wrapper with its own geometry.id so each
+ * InstancedMesh keeps a stable WebGL VAO while sharing the cached GPU
+ * BufferAttribute buffers (position/normal/uv/index) from getSharedShapeGeometry.
+ */
+export function createSharedShapeGeometry(shape: Shape): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  attachSharedShapeAttributes(geometry, shape);
+  return geometry;
+}
+
+export function disposeSharedShapeGeometry(geometry: THREE.BufferGeometry) {
+  // Detach shared attributes before dispose so Three.js releases this batch's
+  // VAO without deleting the cached vertex/index GPU buffers.
+  geometry.index = null;
+  geometry.attributes = {};
+  geometry.dispose();
+}
+
+let sharedFalloffTexture: THREE.Texture | null = null;
+function getSharedFalloffTexture(): THREE.Texture {
+  if (!sharedFalloffTexture) {
+    sharedFalloffTexture = falloff();
+  }
+  return sharedFalloffTexture;
+}
 
 export function falloff() {
   return paint(128, 128, (c) => {
@@ -116,47 +167,42 @@ export class Model {
   }
 }
 
-export function Scenery({ build, shadows = true, overhead = false, outdoor = false }: {
-  build: (model: Model) => void;
-  shadows?: boolean;
-  overhead?: boolean;
-  outdoor?: boolean;
+type SceneryBatch = {
+  shape: Shape;
+  batch: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial | THREE.MeshLambertMaterial>;
+  parts: Part[];
+};
+
+export function hasAnimatedScenery(
+  shapesPresent: Iterable<Shape>,
+  style: CafeStyle,
+  overhead: boolean,
+  outdoor: boolean,
+) {
+  if (overhead || outdoor) return true;
+  for (const shape of shapesPresent) {
+    if (shape === "steam" || shape === "flame" || (shape === "haze" && style === "holiday")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function SceneryAnimator({
+  batches,
+  style,
+  overhead,
+  outdoor,
+}: {
+  batches: SceneryBatch[];
+  style: CafeStyle;
+  overhead: boolean;
+  outdoor: boolean;
 }) {
-  const style = useCafeStyle();
   const world = useWorldClock();
   const power = useContext(OverheadPower);
-  const fade = usePainting(falloff);
-  const batches = useMemo(() => {
-    const model = new Model(style);
-    build(model);
-    return Array.from(model.parts, ([shape, parts]) => {
-      const lit = shape === "bulb" || shape === "glow" || shape === "flame";
-      const overlay = shape === "haze" || shape === "shade" || shape === "steam";
-      const material = overlay
-        ? new THREE.MeshBasicMaterial({
-            map: fade,
-            transparent: true,
-            depthWrite: false,
-            opacity: shape === "shade" ? 0.84 : 0.52,
-            blending: shape === "haze" ? THREE.AdditiveBlending : THREE.NormalBlending,
-          })
-        : lit
-          ? new THREE.MeshBasicMaterial()
-          : new THREE.MeshLambertMaterial();
-      const batch = new THREE.InstancedMesh(shapes[shape](), material, parts.length);
-      if (overhead) batch.name = "pendant-" + shape;
-      // Let pointer hits pass through shadows and light halos to the props below.
-      if (overlay) batch.raycast = () => {};
-      batch.castShadow = batch.receiveShadow = shadows && !overlay && !lit;
-      parts.forEach(({ matrix, color }, index) => {
-        batch.setMatrixAt(index, matrix);
-        batch.setColorAt(index, color);
-      });
-      return { shape, batch, parts };
-    });
-  }, [build, fade, shadows, style, overhead]);
-
   const transform = useMemo(() => new THREE.Matrix4(), []);
+
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     const { daylight, golden, dawn } = world.current;
@@ -204,18 +250,71 @@ export function Scenery({ build, shadows = true, overhead = false, outdoor = fal
     }
   });
 
-  useEffect(
-    () => () =>
+  return null;
+}
+
+export function Scenery({ build, shadows = true, overhead = false, outdoor = false }: {
+  build: (model: Model) => void;
+  shadows?: boolean;
+  overhead?: boolean;
+  outdoor?: boolean;
+}) {
+  const style = useCafeStyle();
+  const batches = useMemo<SceneryBatch[]>(() => {
+    const model = new Model(style);
+    build(model);
+    let fade: THREE.Texture | null = null;
+    return Array.from(model.parts, ([shape, parts]) => {
+      const lit = shape === "bulb" || shape === "glow" || shape === "flame";
+      const overlay = shape === "haze" || shape === "shade" || shape === "steam";
+      if (overlay && !fade) fade = getSharedFalloffTexture();
+      const material = overlay
+        ? new THREE.MeshBasicMaterial({
+            map: fade,
+            transparent: true,
+            depthWrite: false,
+            opacity: shape === "shade" ? 0.84 : 0.52,
+            blending: shape === "haze" ? THREE.AdditiveBlending : THREE.NormalBlending,
+          })
+        : lit
+          ? new THREE.MeshBasicMaterial()
+          : new THREE.MeshLambertMaterial();
+      const batch = new THREE.InstancedMesh(createSharedShapeGeometry(shape), material, parts.length);
+      if (overhead) batch.name = "pendant-" + shape;
+      // Let pointer hits pass through shadows and light halos to the props below.
+      if (overlay) batch.raycast = () => {};
+      batch.castShadow = batch.receiveShadow = shadows && !overlay && !lit;
+      parts.forEach(({ matrix, color }, index) => {
+        batch.setMatrixAt(index, matrix);
+        batch.setColorAt(index, color);
+      });
+      return { shape, batch, parts };
+    });
+  }, [build, shadows, style, overhead]);
+
+  const animated = useMemo(
+    () => hasAnimatedScenery(batches.map((b) => b.shape), style, overhead, outdoor),
+    [batches, style, overhead, outdoor],
+  );
+
+  useEffect(() => {
+    // Re-attach shared attributes if React Strict Mode replayed cleanup on the same memoized batches.
+    batches.forEach(({ shape, batch }) => {
+      if (!batch.geometry.getAttribute("position")) {
+        attachSharedShapeAttributes(batch.geometry, shape);
+      }
+    });
+    return () =>
       batches.forEach(({ batch }) => {
-        batch.geometry.dispose();
+        disposeSharedShapeGeometry(batch.geometry);
         batch.material.dispose();
         batch.dispose();
-      }),
-    [batches],
-  );
+      });
+  }, [batches]);
 
   return (
     <>
+      {animated && <SceneryAnimator batches={batches} style={style} overhead={overhead} outdoor={outdoor} />}
       {batches.map(({ batch }) => (
         <primitive key={batch.uuid} object={batch} />
       ))}
