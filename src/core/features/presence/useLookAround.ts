@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { MathUtils, Vector2 } from "three";
 import type { Vec3 } from "@/sdk/types";
@@ -7,6 +7,16 @@ import type { Vec3 } from "@/sdk/types";
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.4;
 const ZOOM_STEP = 1.12;
+
+// First-person arrow-key look speeds in pan units per second:
+// pan.x * PI = yaw (~126 deg/s), pan.y * 1.15 = pitch (~66 deg/s).
+const ARROW_YAW_SPEED = 0.7;
+const ARROW_PITCH_SPEED = 1.0;
+// Minimum impulse when an arrow key is tapped and released before the next frame.
+const ARROW_TAP_SECONDS = 0.08;
+const LOOK_ARROW_KEYS = new Set(["arrowleft", "arrowright", "arrowup", "arrowdown"]);
+const TEXT_CONTROL_SELECTOR = "input, textarea, select, [contenteditable], [role=textbox], [role=log]";
+const MODAL_OR_MENU_SELECTOR = '[aria-expanded="true"]:not([data-chat-bubble]), [role="dialog"], [role="menu"], [role="listbox"]';
 
 function separation(a: PointerEvent, b: PointerEvent) {
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -33,14 +43,22 @@ export function useLookAround(
   const pan = useMemo(() => new Vector2(), []);
   const zoom = useRef(1);
   const start = useRef<Vector2 | null>(null);
+  const heldArrows = useMemo(() => new Map<string, boolean>(), []);
+  const pendingArrowTap = useMemo(() => new Vector2(), []);
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+
+  const clearKeyboardLook = useCallback(() => {
+    heldArrows.clear();
+    pendingArrowTap.set(0, 0);
+  }, [heldArrows, pendingArrowTap]);
 
   function resetLook() {
     pan.set(0, 0);
     // Keep consuming a held drag's click, but discard its starting offset
     // so neither movement nor release can restore it after walking.
     start.current = null;
+    clearKeyboardLook();
   }
 
   useEffect(() => {
@@ -58,6 +76,7 @@ export function useLookAround(
       }
     }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]:not([data-chat-bubble])') !== null;
+    const modalOrMenuOpen = () => document.querySelector(MODAL_OR_MENU_SELECTOR) !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
       (target instanceof Element && !!target.closest("[data-target]"));
     function setZoom(value: number) {
@@ -84,6 +103,15 @@ export function useLookAround(
     }
     function keydown(event: KeyboardEvent) {
       clearTapTimer();
+      const key = event.key.toLowerCase();
+      if (firstPerson && LOOK_ARROW_KEYS.has(key)) {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || modalOrMenuOpen()) return;
+        if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) return;
+        event.preventDefault();
+        if (event.repeat) return;
+        heldArrows.set(key, false);
+        return;
+      }
       if (!canZoom) return;
       if (event.key !== "=" && event.key !== "+" && event.key !== "-") return;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || menuOpen()) return;
@@ -92,8 +120,29 @@ export function useLookAround(
       const factor = event.key === "-" ? 1 / ZOOM_STEP : ZOOM_STEP;
       setZoom(zoom.current * factor);
     }
+    function keyup(event: KeyboardEvent) {
+      if (!firstPerson) return;
+      const key = event.key.toLowerCase();
+      const stepped = heldArrows.get(key);
+      if (stepped === undefined) return;
+      heldArrows.delete(key);
+      if (stepped) return;
+      if (key === "arrowleft") pendingArrowTap.x -= ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
+      else if (key === "arrowright") pendingArrowTap.x += ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
+      else if (key === "arrowup") pendingArrowTap.y -= ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
+      else if (key === "arrowdown") pendingArrowTap.y += ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
+    }
+    function onFocusIn(event: FocusEvent) {
+      if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) {
+        clearKeyboardLook();
+      }
+    }
+    function onVisibilityChange() {
+      if (document.hidden) clearKeyboardLook();
+    }
     function cancel() {
       clearTapTimer();
+      clearKeyboardLook();
       emptyTap = undefined;
       if (press && canvas.hasPointerCapture(press.origin.pointerId)) canvas.releasePointerCapture(press.origin.pointerId);
       press = undefined;
@@ -213,6 +262,9 @@ export function useLookAround(
     canvas.addEventListener("lostpointercapture", lost);
     const touchAction = surface.style.touchAction;
     window.addEventListener("keydown", keydown);
+    window.addEventListener("keyup", keyup);
+    window.addEventListener("focusin", onFocusIn);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     if (canZoom) {
       surface.style.touchAction = "none";
       // Drei portals the scene's prop buttons beside the WebGL canvas.
@@ -233,6 +285,9 @@ export function useLookAround(
       window.removeEventListener("pointercancel", lost, true);
       canvas.removeEventListener("lostpointercapture", lost);
       window.removeEventListener("keydown", keydown);
+      window.removeEventListener("keyup", keyup);
+      window.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (canZoom) surface.style.touchAction = touchAction;
       surface.removeEventListener("wheel", wheel);
       surface.removeEventListener("gesturestart", gesture);
@@ -242,13 +297,47 @@ export function useLookAround(
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
-  }, [canvas, surface, disabled, pan, canZoom, firstPerson, handlers.seatId]);
+  }, [canvas, surface, disabled, pan, heldArrows, pendingArrowTap, clearKeyboardLook, canZoom, firstPerson, handlers.seatId]);
 
-  function turnHead(steps: number) {
-    pan.x += steps / 6;
+  function steerLook(dx: number, dy: number) {
+    if (!dx && !dy) return;
+    const nextX = pan.x + dx;
+    const nextY = MathUtils.clamp(pan.y + dy, -1, 1);
+    const appliedY = nextY - pan.y;
+    pan.set(nextX, nextY);
     // The next drag sample rebuilds pan from its starting point.
-    if (start.current) start.current.x += steps / 6;
+    if (start.current) {
+      start.current.x += dx;
+      start.current.y += appliedY;
+    }
   }
 
-  return { pan, zoom, resetLook, turnHead };
+  function turnHead(steps: number) {
+    steerLook(steps / 6, 0);
+  }
+
+  function stepKeyboardLook(dt: number) {
+    if (!firstPerson || disabled) {
+      clearKeyboardLook();
+      return;
+    }
+    if (!heldArrows.size && !pendingArrowTap.x && !pendingArrowTap.y) return;
+    if (document.querySelector(MODAL_OR_MENU_SELECTOR) !== null) {
+      clearKeyboardLook();
+      return;
+    }
+    let dx = pendingArrowTap.x;
+    let dy = pendingArrowTap.y;
+    pendingArrowTap.set(0, 0);
+    if (dt > 0 && heldArrows.size > 0) {
+      const horiz = (heldArrows.has("arrowright") ? 1 : 0) - (heldArrows.has("arrowleft") ? 1 : 0);
+      const vert = (heldArrows.has("arrowdown") ? 1 : 0) - (heldArrows.has("arrowup") ? 1 : 0);
+      dx += horiz * ARROW_YAW_SPEED * dt;
+      dy += vert * ARROW_PITCH_SPEED * dt;
+      for (const key of heldArrows.keys()) heldArrows.set(key, true);
+    }
+    steerLook(dx, dy);
+  }
+
+  return { pan, zoom, resetLook, turnHead, stepKeyboardLook };
 }

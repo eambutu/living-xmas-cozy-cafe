@@ -112,7 +112,7 @@ export function RoomMenu() {
           key={direction}
           type="button"
           aria-label={direction < 0 ? "Turn head left" : "Turn head right"}
-          aria-keyshortcuts={direction < 0 ? "," : "."}
+          aria-keyshortcuts={direction < 0 ? ", ArrowLeft" : ". ArrowRight"}
           onClick={() => { pendingHeadTurns.current += direction; }}
           className={`${hudPillAction} pointer-events-auto absolute z-10 top-1/2 [@media(max-height:540px)]:top-[calc(env(safe-area-inset-top)+5.5rem)] -mt-5.5 grid size-11 touch-manipulation place-items-center rounded-full border border-[#fff3db]/50 bg-[#39201a]/50 text-[#fff3d9] shadow-md hover:bg-[#39201a]/75 ${direction < 0 ? "left-[max(env(safe-area-inset-left),0.5rem)]" : "right-[max(env(safe-area-inset-right),0.5rem)]"}`}
         >
@@ -282,14 +282,14 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
   }
   return (
     <>
-      <dt>WASD / arrows</dt><dd>Walk</dd>
+      <dt>WASD / arrows</dt><dd>Walk (WASD in first person)</dd>
       <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
       <dt>Zoom</dt><dd>Scroll, pinch or press + / −</dd>
       <dt>Double-click</dt><dd>Walk to open floor, or reset the view on other scenery</dd>
       <dt>E / Q</dt><dd>Use primary / hovered target</dd>
       <dt>B</dt><dd>Open nearby object</dd>
       <dt>F</dt><dd>Toggle first-person view</dd>
-      <dt>Comma / period</dt><dd>Turn your head left or right in first person</dd>
+      <dt>Arrows / , .</dt><dd>Look around or turn your head in first person</dd>
       <dt>C</dt><dd>Pick up, sip or eat</dd>
       <dt>R</dt><dd>Start or put away your seated activity</dd>
       <dt>Space</dt><dd>Stand up or activate focused control</dd>

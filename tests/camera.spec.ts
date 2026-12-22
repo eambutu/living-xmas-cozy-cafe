@@ -178,6 +178,125 @@ test("comma and period turn in place in first person without stealing chat input
   await expect(page.getByRole("button", { name: /Turn head/ })).toHaveCount(0);
 });
 
+test("arrow keys steer first-person yaw and pitch without walking, while keeping WASD and third-person walking", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page);
+  const rotation = () => page.evaluate(() => ({
+    yaw: window.cafeCamera.rotation.y,
+    pitch: window.cafeCamera.rotation.x,
+  }));
+  const playerPos = () => page.evaluate(() => window.cafeScene.getObjectByName("local-player")!.position.toArray());
+
+  // In third person, arrow keys still walk.
+  const thirdPersonStart = await playerPos();
+  await page.keyboard.down("ArrowUp");
+  await page.waitForFunction((z) => window.cafeScene.getObjectByName("local-player")!.position.z < z - 0.1, thirdPersonStart[2]);
+  await page.keyboard.up("ArrowUp");
+  await page.waitForTimeout(120);
+
+  // Enter first person; arrow keys now steer camera angle without moving the player.
+  await page.keyboard.press("f");
+  await expect.poll(() => page.evaluate(() => window.cafeCamera.position.y)).toBeCloseTo(1.5, 2);
+  const startPos = await playerPos();
+  const initial = await rotation();
+
+  // Quick taps nudge yaw left/right and pitch up/down without walking.
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => rotation().then((r) => r.yaw)).toBeGreaterThan(initial.yaw + 0.08);
+  const afterLeftTap = (await rotation()).yaw;
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => rotation().then((r) => r.yaw)).toBeLessThan(afterLeftTap - 0.08);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => rotation().then((r) => r.pitch)).toBeGreaterThan(initial.pitch + 0.04);
+  const afterUpTap = (await rotation()).pitch;
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => rotation().then((r) => r.pitch)).toBeLessThan(afterUpTap - 0.04);
+  expect(await playerPos()).toEqual(startPos);
+
+  // Holding ArrowUp and ArrowDown smoothly pitches and clamps within first-person limits.
+  await page.keyboard.down("ArrowUp");
+  await expect.poll(() => rotation().then((r) => r.pitch), { timeout: 5_000 }).toBeGreaterThan(0.95);
+  await page.keyboard.up("ArrowUp");
+  expect((await rotation()).pitch).toBeLessThanOrEqual(1.02);
+
+  await page.keyboard.down("ArrowDown");
+  await expect.poll(() => rotation().then((r) => r.pitch), { timeout: 5_000 }).toBeLessThan(-1.2);
+  await page.keyboard.up("ArrowDown");
+  expect((await rotation()).pitch).toBeGreaterThanOrEqual(-1.3);
+  expect(await playerPos()).toEqual(startPos);
+
+  // Chat input and open menus keep arrow keys to themselves.
+  const beforeChat = await rotation();
+  const chat = page.getByLabel("Spatial chat", { exact: true });
+  await chat.click();
+  await chat.type("hi");
+  await chat.press("ArrowLeft");
+  await chat.press("ArrowRight");
+  await chat.press("Escape");
+  expect((await rotation()).yaw).toBeCloseTo(beforeChat.yaw, 4);
+
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Cafe menu" })).toBeVisible();
+  await page.keyboard.down("ArrowLeft");
+  await page.waitForTimeout(120);
+  await page.keyboard.up("ArrowLeft");
+  expect((await rotation()).yaw).toBeCloseTo(beforeChat.yaw, 4);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Cafe menu" })).toBeHidden();
+
+  // Two-handed keyboard play: steer with ArrowLeft and walk forward with W along the new heading.
+  await page.keyboard.down("ArrowLeft");
+  await expect.poll(() => rotation().then((r) => r.yaw), { timeout: 5_000 }).toBeGreaterThan(beforeChat.yaw + 0.7);
+  await page.keyboard.up("ArrowLeft");
+  const turnedYaw = (await rotation()).yaw;
+  const beforeWalk = await playerPos();
+  await page.keyboard.down("w");
+  await page.waitForFunction(
+    ([x, , z]) => {
+      const p = window.cafeScene.getObjectByName("local-player")!.position;
+      return Math.hypot(p.x - x, p.z - z) > 0.25;
+    },
+    beforeWalk,
+  );
+  await page.keyboard.up("w");
+  const afterWalk = await playerPos();
+  const moveDx = afterWalk[0] - beforeWalk[0];
+  const moveDz = afterWalk[2] - beforeWalk[2];
+  // Forward in camera space points along (-sin(yaw), -cos(yaw)).
+  const forwardDot = moveDx * -Math.sin(turnedYaw) + moveDz * -Math.cos(turnedYaw);
+  expect(forwardDot).toBeGreaterThan(0.2);
+
+  // Exiting first person restores third-person arrow-key walking.
+  await page.keyboard.press("f");
+  await expect.poll(() => rotation().then((r) => r.yaw)).toBeCloseTo(0);
+  const afterExit = await playerPos();
+  await page.keyboard.down("ArrowDown");
+  await page.waitForFunction((z) => window.cafeScene.getObjectByName("local-player")!.position.z > z + 0.1, afterExit[2]);
+  await page.keyboard.up("ArrowDown");
+});
+
+test("arrow keys look around while seated in first person without standing up", async ({ page }) => {
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await visit(page, "east-right");
+  const stand = page.getByRole("button", { name: /Stand up/ });
+  await expect(stand).toBeVisible();
+  await page.keyboard.press("f");
+  const rotation = () => page.evaluate(() => ({
+    yaw: window.cafeCamera.rotation.y,
+    pitch: window.cafeCamera.rotation.x,
+  }));
+  await expect.poll(() => rotation().then((r) => r.pitch)).toBeCloseTo(-0.36, 2);
+  const initial = await rotation();
+
+  await page.keyboard.down("ArrowLeft");
+  await page.keyboard.down("ArrowUp");
+  await expect.poll(() => rotation().then((r) => r.yaw)).toBeGreaterThan(initial.yaw + 0.2);
+  await expect.poll(() => rotation().then((r) => r.pitch)).toBeGreaterThan(initial.pitch + 0.15);
+  await page.keyboard.up("ArrowLeft");
+  await page.keyboard.up("ArrowUp");
+  await expect(stand).toBeVisible();
+});
+
 test("a trackpad pinch and drag recenter together on empty scenery", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await visit(page, "bistro-1", "arcade");
@@ -399,7 +518,7 @@ test("a six-pixel excursion consumes the prop click, double click restores frami
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  test("the cafe menu toggles first person at seated eye level and restores the table", async ({ page }) => {
+  test("the cafe menu toggles first person at seated eye level and restores the table", async ({ page, context }) => {
     await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
     await visit(page, "east-right");
     const menu = page.getByRole("button", { name: "Menu", exact: true });
@@ -415,11 +534,19 @@ test.describe("touch", () => {
     await expect(toggle).toBeHidden();
     await expect.poll(eye).toEqual([seat.x, expect.closeTo(seat.height + 1.24), seat.z]);
     const yaw = () => page.evaluate(() => window.cafeCamera.rotation.y);
+    const pitch = () => page.evaluate(() => window.cafeCamera.rotation.x);
     const facing = await yaw();
+    const neutralPitch = await pitch();
     const right = page.getByRole("button", { name: "Turn head right" });
     expect((await right.boundingBox())!.width).toBeGreaterThanOrEqual(44);
     await right.tap();
     await expect.poll(yaw).toBeCloseTo(facing - Math.PI / 6);
+    // One-finger touch drag steers pitch up/down alongside the side-arrow buttons.
+    const session = await context.newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 195, y: 420 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 195, y: 540 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(pitch).toBeGreaterThan(neutralPitch + 0.15);
     await page.setViewportSize({ width: 720, height: 320 });
     await page.getByRole("button", { name: "Turn head left" }).tap();
     await expect.poll(yaw).toBeCloseTo(facing);
