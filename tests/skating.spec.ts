@@ -43,7 +43,7 @@ test("tricks survive travel, catch up to the room clock and blend out off ice", 
   motion.update(TRICK_MS / 2, true, undefined, true);
   expect(motion.pose.spin).toBeCloseTo(2 * Math.PI);
   expect(motion.pose.hop).toBe(0);
-  expect(motion.playTrick("jump", TRICK_MS / 2, 0)).toBe(false);
+  expect(motion.playTrick("jump", TRICK_MS / 2, TRICK_MS / 2)).toBe(false);
   motion.update(TRICK_MS, false, undefined, true);
   expect(motion.pose.spin).toBe(0);
   expect(motion.playTrick("axel", 3000, TRICK_MS / 2)).toBe(true);
@@ -55,6 +55,16 @@ test("tricks survive travel, catch up to the room clock and blend out off ice", 
   motion.update(3350, true);
   expect(motion.pose.hop).toBe(0);
   expect(motion.pose.spin).toBe(0);
+});
+
+test("an observer plays both accepted tricks even when its clock trails the server", () => {
+  const motion = new EmoteMotion();
+  expect(motion.playTrick("spin", 0, 0)).toBe(true);
+  const arrival = TRICK_MS - 50;
+  motion.update(arrival, false, undefined, true);
+  expect(motion.playTrick("jump", arrival, -50)).toBe(true);
+  motion.update(arrival + TRICK_MS / 2, false, undefined, true);
+  expect(motion.pose.hop).toBeGreaterThan(0.8);
 });
 
 test.describe("Rink controls", () => {

@@ -228,7 +228,8 @@ export class EmoteMotion {
     const trick = skateTricks.find(({ id }) => id === payload);
     if (!trick || !Number.isFinite(age) || age >= TRICK_MS) return false;
     const start = now - Math.max(0, age);
-    if (this.trick && start - this.start < TRICK_MS) return false;
+    // The HUD and server enforce cooldowns. Estimated start times can be closer together.
+    if (this.trick && start <= this.start) return false;
     // Reuse the spin's ice-blue star burst and sparkling expression.
     this.play("spin", start);
     this.trick = trick.id;
