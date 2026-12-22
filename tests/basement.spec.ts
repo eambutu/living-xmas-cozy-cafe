@@ -793,8 +793,8 @@ test("hologram reels show recent work first, skipping triage, unmerged closures 
   feed.issues.push({ ...feed.issues[0], number: 93, state: "closed", status: "Shipped" });
   feed.pulls.push({ ...feed.pulls[0], number: 94, state: "closed" });
   expect(reels(feed).map(items => items.map(item => item.number))).toEqual([[93, 40, 42], [88, 80], [81]]);
-  feed.pulls[0].linkedIssues = [80];
-  expect(reels(feed)[1].map(item => item.number)).toEqual([88]);
+  feed.pulls[0].linkedIssues = [80, 93];
+  expect(reels(feed).map(items => items.map(item => item.number))).toEqual([[40, 42], [88], [81]]);
   expect(reels(sampleFeed)).toEqual([sampleFeed.pulls, [], []]);
   expect(reels({ ...feed, issues: [], pulls: [] })).toEqual([[], [], []]);
 });

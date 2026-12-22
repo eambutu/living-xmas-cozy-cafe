@@ -12,10 +12,11 @@ export function reels(feed: Feed): Change[][] {
   const issues = feed.sampleIssues ? [] : feed.issues;
   const { lanes, linkedPulls } = factory(feed, "Roadmap");
   // The PR itself represents linked work, including drafts in the Building lane.
-  const building = feed.sampleIssues ? [] : lanes.Building.filter(issue =>
-    !linkedPulls.get(issue.number)?.some(pr => pr.state === "open"));
+  const withoutOpenPR = (issue: Change) => !linkedPulls.get(issue.number)?.some(pr => pr.state === "open");
+  const shipped = issues.filter(issue => issue.status === "Shipped" && withoutOpenPR(issue));
+  const building = feed.sampleIssues ? [] : lanes.Building.filter(withoutOpenPR);
   return [
-    [...feed.pulls.filter(pr => pr.merged), ...issues.filter(issue => issue.status === "Shipped")].sort(recent),
+    [...feed.pulls.filter(pr => pr.merged), ...shipped].sort(recent),
     [...feed.pulls.filter(pr => !pr.merged && pr.state === "open"), ...building].sort(recent),
     feed.sampleIssues ? [] : [...lanes.Queued].sort(recent),
   ];
