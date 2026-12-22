@@ -641,6 +641,7 @@ test.describe("PartyServer maintainer moderation actions", () => {
       position: [0, 0, 3],
       rotationY: 0,
     });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(roomClosedWith).toEqual({ code: KICKED_CLOSE_CODE, reason: KICKED_CLOSE_REASON });
     expect(fakeRoomCtx.players.size).toBe(0);
 

@@ -96,6 +96,7 @@ export class CozyRoomServer extends Server<Env> {
           const clientIp = conn ? (this.connectionIps.get(conn.id) ?? null) : null;
           return world.isVisitorKicked(visitorId, clientIp);
         },
+        kickConnection: (id) => this.kickPlayer(id),
       };
     }
     return this._roomContext;
