@@ -39,6 +39,7 @@ test("isRelevantVercelBuildPath matches web-build paths and ignores non-web path
     "vercel.json",
     "scripts/generate-content-registry.mjs",
     "scripts/validate-content.mjs",
+    "scripts/check-mobile-parity.mjs",
     "party/protocol.ts",
     "party/protocol/chat.ts",
     "party/stickers.ts",

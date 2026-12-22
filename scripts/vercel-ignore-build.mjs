@@ -21,6 +21,7 @@ export const VERCEL_BUILD_PATHS = [
   "vercel.json",
   "scripts/generate-content-registry.mjs",
   "scripts/validate-content.mjs",
+  "scripts/check-mobile-parity.mjs",
   // Shared party modules imported directly by src/
   "party/protocol.ts",
   "party/protocol/**",
