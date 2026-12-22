@@ -173,6 +173,24 @@ test("lap laptops clear the boots and ignore distant or off-axis coasters", () =
   }
 });
 
+test("idea typing moves the phone and both paws forward together throughout a swipe", () => {
+  const seat = seats.find(s => s.id === "east-left")!;
+  const regular = new ActivityPose("phone", seat, seat.height - 0.26);
+  const idea = new ActivityPose("phone");
+  expect(regular.center.z).toBeCloseTo(0.49);
+  expect(idea.center.z - regular.center.z).toBeCloseTo(0.06);
+  for (const time of [0, 0.35, 0.7, 1.2, 1.86]) {
+    regular.update(time);
+    idea.update(time);
+    for (const side of [-1, 1]) {
+      const paw = side < 0 ? "left" : "right";
+      const shoulder = new THREE.Vector3(side * 0.3, 0.78, 0);
+      expect(idea[paw].distanceTo(shoulder)).toBeLessThan(ARM_LENGTH);
+      expect(idea[paw].z - regular[paw].z).toBeCloseTo(0.06);
+    }
+  }
+});
+
 test("arm IK curves softly forward and down for laptop and other poses without clipping the torso", () => {
   const seat = seats.find((s) => s.id === "east-left")!;
   const floorY = seat.height - 0.26;

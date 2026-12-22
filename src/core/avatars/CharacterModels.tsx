@@ -15,6 +15,7 @@ import type { ActivityPose } from "./activityPose";
 import type { CourtPose } from "./courtPose";
 import { ActivityProps } from "./ActivityProps";
 import {
+  ARM_LENGTH,
   ARM_SLEEVE_BASE_RADIUS,
   createArmIkScratch,
   createCurvedSleeveGeometry,
@@ -239,7 +240,8 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
     // Keep the stride in phase while IK solves the visible gesture.
     const target = motion.court ? reach.copy(hand) : hand;
     motion.court?.apply(side, target, shoulder.current);
-    solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
+    solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin,
+      activity?.ideaPhone ? ARM_LENGTH : reachLimit);
     if (firstPersonCourt) {
       // Keep the contact pose, but extend the sleeve out of the bottom of the frame.
       shoulder.current.set(side * 0.55, 0, 0);
