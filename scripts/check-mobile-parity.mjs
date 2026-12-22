@@ -590,6 +590,17 @@ function extractStaticActionKeyIds(keysExpr) {
   return ids;
 }
 
+function isAlwaysTrueLiteral(node) {
+  const unwrapped = unwrapExpression(node);
+  return Boolean(unwrapped && unwrapped.kind === ts.SyntaxKind.TrueKeyword);
+}
+
+function isAlwaysTrueJsxBoolAttr(attr) {
+  if (!attr) return false;
+  if (!attr.initializer) return true;
+  return isAlwaysTrueLiteral(getJsxAttrValue(attr));
+}
+
 function extractStaticTouchPadActionIds(actionsVal) {
   if (!ts.isArrayLiteralExpression(actionsVal)) return null;
   const ids = new Set();
@@ -598,6 +609,8 @@ function extractStaticTouchPadActionIds(actionsVal) {
     const idExpr = getObjectProp(el, "id");
     const idStr = readStaticString(idExpr);
     if (!idStr) return null;
+    const disabledExpr = getObjectProp(el, "disabled");
+    if (isAlwaysTrueLiteral(disabledExpr)) continue;
     ids.add(idStr);
   }
   return ids;
@@ -719,8 +732,15 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
         const inputVal = getJsxAttrValue(getJsxAttr(attrs, "input"));
         const inputName = inputVal && ts.isIdentifier(inputVal) ? inputVal.text : null;
 
+        const directionsAlwaysDisabled = isAlwaysTrueJsxBoolAttr(
+          getJsxAttr(attrs, "directionsDisabled"),
+        );
         const layoutVal = resolveExpression(getJsxAttrValue(getJsxAttr(attrs, "layout")), sourceFile);
-        const layout = layoutVal ? (readStaticString(layoutVal) ?? "dynamic") : "four-way";
+        const layout = directionsAlwaysDisabled
+          ? "none"
+          : layoutVal
+            ? (readStaticString(layoutVal) ?? "dynamic")
+            : "four-way";
 
         const actionsAttr = getJsxAttr(attrs, "actions");
         let hasActions = false;

@@ -480,6 +480,36 @@ test("resolves local constant useGameInput options and rejects empty TouchPads f
   assert.match(emptyPadErrors[0], /renders neither directions nor action buttons/);
 });
 
+test("ignores always-disabled TouchPad directions and action buttons", () => {
+  const errors = checkContentModuleMobileParity(
+    parseModules({
+      "src/content/interactables/disabled-pad/index.tsx": `
+        import { useGameInput, TouchPad } from "@sdk";
+        export function DisabledPad() {
+          const input = useGameInput({
+            directions: "four-way",
+            actionKeys: { Space: "jump", KeyR: "restart" },
+          });
+          return (
+            <TouchPad
+              input={input}
+              layout="four-way"
+              directionsDisabled
+              actions={[
+                { id: "jump", label: "Jump", disabled: true },
+                { id: "restart", label: "Restart", disabled: false },
+              ]}
+            />
+          );
+        }
+      `,
+    }),
+  );
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /four-way directional keys/);
+  assert.match(errors[1], /\[jump\] missing from <TouchPad/);
+});
+
 test("live repository passes mobile parity checks", () => {
   const result = checkRepoMobileParity(process.cwd());
   assert.deepEqual(result.errors, []);
