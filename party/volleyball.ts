@@ -524,8 +524,11 @@ export function courtAction(
     const earlierPos = positionAt(ball, Math.max(0, elapsed - SERVER_SPIKE_RTT_LOOKBACK_SEC));
     const currentValid = onSide(contactPos) && canSpikeBall(contactPos, position, true, SERVER_SPIKE_POS_TOLERANCE);
     const earlierValid = onSide(earlierPos) && canSpikeBall(earlierPos, position, true, SERVER_SPIKE_POS_TOLERANCE);
+    const inSweetSpot = (y: number) => y >= SPIKE_SWEET_MIN_HEIGHT && y <= SPIKE_SWEET_MAX_HEIGHT;
     if (!currentValid) {
       if (!earlierValid) return match;
+      contactPos = earlierPos;
+    } else if (!inSweetSpot(contactPos[1]) && earlierValid && inSweetSpot(earlierPos[1])) {
       contactPos = earlierPos;
     }
     const [bx, by, bz] = contactPos;
