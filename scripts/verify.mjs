@@ -62,6 +62,11 @@ async function main() {
     runStep("test:pr-regression", process.execPath, ["--test", "scripts/detect-pr-regression.test.mjs"]),
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
+    runStep("test:mobile-parity", process.execPath, ["scripts/check-mobile-parity.mjs"]),
+    runStep("test:mobile-parity-unit", process.execPath, [
+      "--test",
+      "scripts/check-mobile-parity.test.mjs",
+    ]),
     runStep("test:worker-imports", process.execPath, ["scripts/check-worker-imports.mjs"]),
     runStep("test:deploy-check", process.execPath, [
       "--test",
