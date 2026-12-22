@@ -41,6 +41,14 @@ test("contributors include requester handles, authors and linked builders withou
   }
 });
 
+test("missing GitHub authors do not create a shared ghost contributor", () => {
+  const issue = { ...garden, author: "ghost" };
+  const feed = { ...contributorFeed, issues: [issue], pulls: [{ ...contributorFeed.pulls[0], author: "ghost" }] };
+  expect(contributors(feed)).toEqual([]);
+  expect(factory(feed, "My Tasks", [], [], "ghost").activeCount).toBe(0);
+  expect(factory(feed, "My Tasks", [101]).lanes["Open PR"]).toEqual([issue]);
+});
+
 test("Mine counts an authored follow-up PR once even on a closed or resolved task", () => {
   const closed = { ...garden, state: "closed" as const, status: "Shipped" as const };
   const feed = { ...contributorFeed, issues: [closed] };
