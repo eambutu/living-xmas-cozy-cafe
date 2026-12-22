@@ -112,7 +112,12 @@ export function factory(
   }
   let hasHolds = false;
   const represented = new Set<number>();
-  const resolvedPulls = new Set<number>();
+  const countedPulls = new Set<number>();
+  function countTask(issue: RoadmapItem) {
+    if (issue.state !== "open") return;
+    activeCount++;
+    for (const pr of linkedPulls.get(issue.number) ?? []) countedPulls.add(pr.number);
+  }
   function placeIssue(issue: RoadmapItem) {
     const pulls = linkedPulls.get(issue.number) ?? [];
     // The issue card owns all its PRs, including merges for partial work.
@@ -141,25 +146,23 @@ export function factory(
   for (const issue of feed.issues) {
     const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
     const personal = bookmarked || (!feed.sampleIssues && user && names(issue, linkedPulls).has(user));
-    if (personal && issue.state === "open") activeCount++;
+    if (personal) countTask(issue);
     if (view === "PRs" || (view === "Roadmap" && issue.state === "closed")) continue;
     if (!mine || personal) placeIssue(issue);
   }
   if (!feed.sampleIssues) {
     for (const issue of resolved) {
       if (!missing.delete(issue.number)) continue;
-      if (issue.state === "open") activeCount++;
+      countTask(issue);
       if (mine) placeIssue(issue);
-      else for (const pr of linkedPulls.get(issue.number) ?? []) resolvedPulls.add(pr.number);
     }
   }
   if (view === "Board" || view === "PRs" || mine) {
     for (const pull of feed.pulls) {
-      if (represented.has(pull.number)) continue;
       const personal = !feed.samplePulls && user && names(pull).has(user);
-      if (mine && !personal) continue;
-      // A resolved bookmark owns this PR in Mine even when the public board lists it separately.
-      if (personal && pull.state === "open" && !resolvedPulls.has(pull.number)) activeCount++;
+      // A closed card still displays its follow-up PRs but doesn't count as active.
+      if (personal && pull.state === "open" && !countedPulls.has(pull.number)) activeCount++;
+      if (represented.has(pull.number) || (mine && !personal)) continue;
       if (pull.merged) lanes.Shipped.push(pull);
       else if (pull.state === "open") lanes[pullStage(pull)].push(pull);
     }

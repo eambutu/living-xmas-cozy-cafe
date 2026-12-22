@@ -41,6 +41,22 @@ test("contributors include requester handles, authors and linked builders withou
   }
 });
 
+test("Mine counts an authored follow-up PR once even on a closed or resolved task", () => {
+  const closed = { ...garden, state: "closed" as const, status: "Shipped" as const };
+  const feed = { ...contributorFeed, issues: [closed] };
+  for (const view of ["Board", "My Tasks"] as const) {
+    const result = factory(feed, view, [], [], "Cedar");
+    expect(result.activeCount).toBe(1);
+    expect(result.lanes.Shipped).toEqual([closed]);
+    expect(result.lanes["Open PR"]).toEqual([]);
+    expect(factory({ ...feed, issues: [] }, view, [101], [closed], "Cedar").activeCount).toBe(1);
+    expect(factory(feed, view, [101], [], "Ivy").activeCount).toBe(0);
+    const open = { ...garden, number: 102 };
+    const pull = { ...feed.pulls[0], linkedIssues: [101, 102] };
+    expect(factory({ ...feed, pulls: [pull], issues: [closed, open] }, view, [], [], "Cedar").activeCount).toBe(1);
+  }
+});
+
 test("an explicit GitHub contact named Guest is distinct from the visitor placeholder", () => {
   const issue = { ...garden, requester: "Guest · tavern · GitHub Guest · abcdef03" };
   const feed = { ...contributorFeed, issues: [issue], pulls: [] };
