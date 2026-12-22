@@ -274,6 +274,7 @@
     "namespace": {
       "paths": [
         "party/handlers/namespace.ts",
+        "party/handlers/generated-namespaces.ts",
         "party/protocol/namespace.ts"
       ],
       "specs": [
