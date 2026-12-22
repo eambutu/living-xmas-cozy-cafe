@@ -1,7 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
-import { TENNIS, leaveTennis, maplePosition, sampleTennis, tennisAction, tennisServer, tennisTick, type Tennis } from "../party/tennis";
+import {
+  TENNIS, leaveTennis, maplePosition, sampleTennis, tennisAction, tennisScore,
+  tennisServeCourt, tennisServeZ, tennisServer, tennisTick, type Tennis,
+} from "../party/tennis";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { clickPoint, connectToParty, hoverPoint, observeWorld, waitForParty, watchRender } from "./world";
 
@@ -55,13 +58,105 @@ test("mistiming sends the ball long; two bounces score once, deuce needs two cle
     expect(pos[1]).toBeCloseTo(TENNIS.radius);
   }
   expect(tennisTick(serve, serve.deadline - 1)).toBe(serve);
-  const point = tennisTick({ ...serve, score: { west: 6, east: 6 } }, serve.deadline)!;
-  expect(point.phase).toBe("point");
-  expect(point.score).toEqual({ west: 7, east: 6 });
-  expect(tennisTick(point, point.deadline)?.score).toEqual(point.score);
-  const won = tennisTick({ ...serve, score: point.score }, serve.deadline)!;
-  expect(won.phase).toBe("won");
-  expect(tennisTick(won, won.deadline)).toBeNull();
+  // Real tennis point progression: 0, 15, 30, 40, Deuce, Ad, back to Deuce, Game win.
+  expect(tennisScore(serve)).toBe("West 0-0 East · Games 0-0 · Sets 0-0");
+  const p15 = tennisTick(serve, serve.deadline)!;
+  expect(p15.phase).toBe("point");
+  expect(p15.score).toEqual({ west: 1, east: 0 });
+  expect(tennisScore(p15)).toBe("West 15-0 East · Games 0-0 · Sets 0-0");
+  expect(tennisTick(p15, p15.deadline)?.score).toEqual(p15.score);
+  const deuce = tennisTick({ ...serve, score: { west: 2, east: 3 } }, serve.deadline)!;
+  expect(deuce.score).toEqual({ west: 3, east: 3 });
+  expect(tennisScore(deuce)).toBe("Deuce · Games 0-0 · Sets 0-0");
+  const adWest = tennisTick({ ...serve, score: deuce.score }, serve.deadline)!;
+  expect(adWest.phase).toBe("point");
+  expect(tennisScore(adWest)).toBe("Ad West · Games 0-0 · Sets 0-0");
+  // Losing the point from Ad West returns to Deuce.
+  const backToDeuce = tennisTick({ ...early, score: adWest.score }, early.deadline)!;
+  expect(backToDeuce.score).toEqual({ west: 3, east: 3 });
+  expect(tennisScore(backToDeuce)).toBe("Deuce · Games 0-0 · Sets 0-0");
+  const adEast = tennisTick({ ...early, score: backToDeuce.score }, early.deadline)!;
+  expect(tennisScore(adEast)).toBe("Ad East · Games 0-0 · Sets 0-0");
+  // Winning from Ad West wins the game and rotates the server.
+  const gameWon = tennisTick({ ...serve, score: adWest.score }, serve.deadline)!;
+  expect(gameWon.phase).toBe("point");
+  expect(gameWon.point?.won).toBe("game");
+  expect(gameWon.games).toEqual({ west: 1, east: 0 });
+  expect(gameWon.score).toEqual({ west: 0, east: 0 });
+  expect(gameWon.served).toBe(1);
+  expect(tennisScore(gameWon)).toBe("West 0-0 East · Games 1-0 · Sets 0-0");
+  // Winning a set by 2 (6-4), entering a 6-6 tiebreak, and winning best-of-3 sets.
+  const setWon = tennisTick({ ...serve, games: { west: 5, east: 4 }, score: { west: 3, east: 0 }, served: 9 }, serve.deadline)!;
+  expect(setWon.point?.won).toBe("set");
+  expect(setWon.sets).toEqual({ west: 1, east: 0 });
+  expect(setWon.games).toEqual({ west: 0, east: 0 });
+  expect(setWon.served).toBe(10);
+  const toTiebreak = tennisTick({ ...serve, games: { west: 5, east: 6 }, score: { west: 3, east: 0 }, served: 11 }, serve.deadline)!;
+  expect(toTiebreak.games).toEqual({ west: 6, east: 6 });
+  expect(toTiebreak.tiebreak).toBe(true);
+  expect(tennisScore(toTiebreak)).toBe("Tiebreak 0-0 · Games 6-6 · Sets 0-0");
+  const tbDeuce = tennisTick({ ...serve, games: { west: 6, east: 6 }, score: { west: 6, east: 6 }, tiebreak: true, served: 12 }, serve.deadline)!;
+  expect(tbDeuce.phase).toBe("point");
+  expect(tbDeuce.score).toEqual({ west: 7, east: 6 });
+  expect(tennisScore(tbDeuce)).toBe("Tiebreak 7-6 · Games 6-6 · Sets 0-0");
+  const matchWon = tennisTick({
+    ...serve, sets: { west: 1, east: 1 }, games: { west: 6, east: 6 },
+    score: tbDeuce.score, tiebreak: true, served: 12,
+  }, serve.deadline)!;
+  expect(matchWon.phase).toBe("won");
+  expect(matchWon.point?.won).toBe("match");
+  expect(matchWon.sets).toEqual({ west: 2, east: 1 });
+  expect(matchWon.games).toEqual({ west: 7, east: 6 });
+  expect(tennisScore(matchWon)).toBe("West 7-6 East · Sets 2-1");
+  expect(tennisTick(matchWon, matchWon.deadline)).toBeNull();
+});
+
+test("deuce and ad serving alternates baseline halves and aims diagonally into the service box", () => {
+  const pos: [number, number, number] = [0, 0, 0];
+  // West serving at 0-0 (even) -> Deuce court (+Z); serve lands in East's deuce box (-Z).
+  expect(tennisServeCourt(game)).toBe("deuce");
+  expect(tennisServeZ(game)).toBe(1);
+  sampleTennis(game, 0, pos);
+  expect(pos[2]).toBe(1);
+  expect(drive(game, guest(west.id, -4.5, -1.2), 200)).toBe(game);
+  // Even within 1.45m reach of the ball, standing on the wrong half is rejected.
+  expect(drive(game, guest(west.id, -4.9, -0.2), 200)).toBe(game);
+  const westDeuceDrive = drive(game, guest(west.id, -4.5, 1), 200);
+  expect(westDeuceDrive.shot!.target[2]).toBeLessThan(0);
+  const westDeuceWide = tennisAction(game, guest(west.id, -4.5, 1), { action: "wide", deadline: game.deadline }, 200)!;
+  expect(westDeuceWide.shot!.target[2]).toBeLessThan(westDeuceDrive.shot!.target[2]);
+  expect(Math.abs(westDeuceWide.shot!.target[2])).toBeLessThan(TENNIS.singles);
+  // West serving at 15-0 (odd) -> Ad court (-Z); serve lands in East's ad box (+Z).
+  const westAd: Tennis = { ...game, score: { west: 1, east: 0 } };
+  expect(tennisServeCourt(westAd)).toBe("ad");
+  expect(tennisServeZ(westAd)).toBe(-1);
+  expect(drive(westAd, guest(west.id, -4.5, 1.2), 200)).toBe(westAd);
+  expect(drive(westAd, guest(west.id, -4.9, 0.2), 200)).toBe(westAd);
+  const westAdDrive = drive(westAd, guest(west.id, -4.5, -1), 200);
+  expect(westAdDrive.shot!.target[2]).toBeGreaterThan(0);
+  // East serving at 0-0 (Deuce = -Z) and Ad East (Ad = +Z).
+  const eastDeuce: Tennis = { ...game, served: 1, score: { west: 0, east: 0 } };
+  expect(tennisServer(eastDeuce)).toBe(east.id);
+  expect(tennisServeZ(eastDeuce)).toBe(-1);
+  const eastDeuceDrive = drive(eastDeuce, guest(east.id, 4.5, -1), 200);
+  expect(eastDeuceDrive.shot!.target[2]).toBeGreaterThan(0);
+  const eastAd: Tennis = { ...eastDeuce, score: { west: 3, east: 4 } };
+  expect(tennisServeCourt(eastAd)).toBe("ad");
+  expect(tennisServeZ(eastAd)).toBe(1);
+  const eastAdDrive = drive(eastAd, guest(east.id, 4.5, 1), 200);
+  expect(eastAdDrive.shot!.target[2]).toBeLessThan(0);
+});
+
+test("legacy worker snapshots without sets/games/served stay playable across deploys", () => {
+  const legacy = {
+    size: 1 as const, teams: { west: [west.id], east: [east.id] }, first: "west" as const,
+    score: { west: 1, east: 0 }, phase: "serve" as const, shot: null, point: null, deadline: 1000,
+  } as unknown as Tennis;
+  expect(tennisServer(legacy)).toBe(east.id);
+  expect(tennisServeZ(legacy)).toBe(0);
+  expect(tennisScore(legacy)).toBe("West 1 : 0 East");
+  const legacyFree = { ...legacy, freePlay: true, score: { west: 0, east: 0 } } as unknown as Tennis;
+  expect(tennisServer(legacyFree)).toBe(west.id);
 });
 
 test("ball velocity follows the rendered flight and rebound; longer diagonals take longer", () => {
@@ -112,8 +207,15 @@ test("doubles fills both sides, rotates partners and releases the court when a g
   expect(leaveTennis(three, "Pip")!.teams.west).toEqual(["Sam"]);
   const four = tennisAction(three, guest("Lee", 3), join, 5)!;
   expect(four.phase).toBe("serve");
+  expect([0, 1, 2, 3, 4].map(served =>
+    tennisServer({ ...four, served }))).toEqual(["Pip", "Jun", "Sam", "Lee", "Pip"]);
+  // Same player serves the entire game, including deuce and ad points.
+  expect([0, 1, 2, 3, 4].map(west =>
+    tennisServer({ ...four, score: { west, east: 3 } }))).toEqual(["Pip", "Pip", "Pip", "Pip", "Pip"]);
+  // Set tiebreak at 6-6 opens with one serve, then two each, alternating partners.
   expect([0, 1, 2, 3, 4, 5, 6, 7].map(west =>
-    tennisServer({ ...four, score: { west, east: 0 } }))).toEqual(["Pip", "Jun", "Jun", "Sam", "Sam", "Lee", "Lee", "Pip"]);
+    tennisServer({ ...four, games: { west: 6, east: 6 }, tiebreak: true, served: 12, score: { west, east: 0 } })))
+    .toEqual(["Pip", "Jun", "Jun", "Sam", "Sam", "Lee", "Lee", "Pip"]);
   expect(drive(four, guest("Sam", -4), 6)).toBe(four);
   const wideServe = tennisAction(four, west, { action: "wide", deadline: four.deadline }, 6)!;
   expect(Math.abs(wideServe.shot!.target[2])).toBeLessThan(TENNIS.singles);
@@ -140,16 +242,29 @@ test("doubles rejoining cannot extend the original waiting window", () => {
   expect(tennisTick(rejoined, first.deadline)).toBeNull();
 });
 
-test("Maple returns reachable serves and takes the next service turn", () => {
+test("Maple returns reachable serves and serves the next game from deuce and ad courts", () => {
   const solo = tennisAction(waiting, west, { action: "practice", deadline: waiting.deadline }, 10)!;
   const shot = drive(solo, west, 100);
   const back = tennisTick(shot, shot.deadline)!;
   expect(back.shot?.hitter).toBe(TENNIS.bot);
   expect(Math.abs(back.shot!.target[0])).toBeLessThan(TENNIS.baseline);
+  // After one point in game 1, West keeps serving on the Ad court.
   const point = tennisTick(back, back.deadline)!;
-  const ready = tennisTick(point, point.deadline)!;
-  expect(tennisServer(ready)).toBe(TENNIS.bot);
-  expect(tennisTick(ready, ready.deadline)?.shot?.hitter).toBe(TENNIS.bot);
+  const nextPoint = tennisTick(point, point.deadline)!;
+  expect(tennisServer(nextPoint)).toBe(west.id);
+  expect(tennisServeCourt(nextPoint)).toBe("ad");
+  // When Maple wins game 1, Maple serves game 2 from the Deuce court (-Z), then Ad (+Z).
+  const gameOver = tennisTick({ ...back, score: { west: 0, east: 3 } }, back.deadline)!;
+  const mapleDeuce = tennisTick(gameOver, gameOver.deadline)!;
+  expect(tennisServer(mapleDeuce)).toBe(TENNIS.bot);
+  expect(maplePosition("east", mapleDeuce)[2]).toBe(-1);
+  const mapleServe = tennisTick(mapleDeuce, mapleDeuce.deadline)!;
+  expect(mapleServe.shot?.hitter).toBe(TENNIS.bot);
+  expect(mapleServe.shot!.target[2]).toBeGreaterThan(0);
+  const maplePoint = tennisTick(mapleServe, mapleServe.deadline)!;
+  const mapleAd = tennisTick(maplePoint, maplePoint.deadline)!;
+  expect(tennisServer(mapleAd)).toBe(TENNIS.bot);
+  expect(maplePosition("east", mapleAd)[2]).toBe(1);
 });
 
 test("Maple tracks both wide lanes, strikes from the moving position and recovers on either side", () => {
@@ -470,22 +585,39 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     const touch = phone.getByRole("region", { name: "Tennis" });
     await touch.getByRole("button", { name: "Singles" }).tap();
     await expect(dock.getByRole("button", { name: /Serve/ })).toBeEnabled({ timeout: 15000 });
-    await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve");
+    await expect(dock.getByRole("status")).toHaveText("West 0-0 East · Games 0-0 · Sets 0-0");
+    await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve · Deuce");
     await expect(dock.getByTestId("tennis-cue")).toBeVisible();
     await expect(touch.getByRole("button", { name: /Serve/ })).toBeDisabled();
     await expectSinglesGear(page);
     await page.screenshot({ path: "smoke-screenshots/tennis-desktop.png" });
     await page.keyboard.press("h");
-    for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText("West 1 : 0 East", { timeout: 15000 });
+    for (const panel of [dock, touch]) {
+      await expect(panel.getByRole("status")).toHaveText("West 15-0 East · Games 0-0 · Sets 0-0", { timeout: 15000 });
+    }
+    // Same server stays on for the rest of game 1, alternating Ad / Deuce courts.
+    await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve · Ad", { timeout: 15000 });
+    for (const expected of [
+      "West 30-0 East · Games 0-0 · Sets 0-0",
+      "West 40-0 East · Games 0-0 · Sets 0-0",
+      "West 0-0 East · Games 1-0 · Sets 0-0",
+    ]) {
+      await expect(dock.getByRole("button", { name: /Serve/ })).toBeEnabled({ timeout: 15000 });
+      await page.keyboard.press("h");
+      for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText(expected, { timeout: 15000 });
+    }
     const serveButton = touch.getByRole("button", { name: /Serve/ });
     await expect(serveButton).toBeEnabled({ timeout: 15000 });
+    await expect(touch.getByTestId("tennis-cue")).toHaveText("Serve · Deuce");
     await expect(serveButton).toBeInViewport({ ratio: 1 });
     const bounds = (await touch.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
     await phone.screenshot({ path: "smoke-screenshots/tennis-mobile.png" });
     await serveButton.tap();
-    for (const panel of [dock, touch]) await expect(panel.getByRole("status")).toHaveText("West 1 : 1 East", { timeout: 15000 });
+    for (const panel of [dock, touch]) {
+      await expect(panel.getByRole("status")).toHaveText("West 0-15 East · Games 1-0 · Sets 0-0", { timeout: 15000 });
+    }
     await touch.getByRole("button", { name: "Leave tennis" }).tap();
     await expect(dock.getByRole("button", { name: "Doubles" })).toBeVisible();
     await touch.getByRole("button", { name: "Doubles" }).tap();

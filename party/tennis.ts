@@ -25,15 +25,21 @@ interface Shot {
   mapleStart?: Vec3;
 }
 
+export type ServeCourt = "deuce" | "ad";
+
 export interface Tennis {
   size: 1 | 2;
   freePlay?: boolean;
   teams: Record<Side, string[]>;
   first: Side;
+  sets: Record<Side, number>;
+  games: Record<Side, number>;
   score: Record<Side, number>;
+  tiebreak?: boolean;
+  served: number;
   phase: "waiting" | "serve" | "rally" | "point" | "won";
   shot: Shot | null;
-  point: { side: Side; reason: "Out" | "Two bounces" } | null;
+  point: { side: Side; reason: "Out" | "Two bounces"; won?: "game" | "set" | "match" } | null;
   deadline: number;
 }
 
@@ -50,11 +56,39 @@ export function tennisTeam(game: Tennis, id: string) {
   return game.teams.west.includes(id) ? "west" : game.teams.east.includes(id) ? "east" : null;
 }
 
-// Tiebreak: one serve to open, then two each, alternating partners.
+// Standard rotation: one server per game, alternating teams and doubles
+// partners. A 6-6 set tiebreak opens with one serve, then two each.
 export function tennisServer(game: Tennis) {
-  const turn = Math.ceil((game.score.west + game.score.east) / 2);
+  const legacy = game.served === undefined;
+  const turn = (game.served ?? 0) + (legacy || game.tiebreak ? Math.ceil((game.score.west + game.score.east) / 2) : 0);
   const side = turn % 2 ? other(game.first) : game.first;
   return game.teams[side][Math.floor(turn / 2) % game.size];
+}
+
+export function tennisServeCourt(game: Tennis): ServeCourt {
+  return (game.score.west + game.score.east) % 2 === 0 ? "deuce" : "ad";
+}
+
+export function tennisServeZ(game: Tennis): number {
+  if (game.freePlay || game.served === undefined) return 0;
+  const side = tennisTeam(game, tennisServer(game)) ?? game.first;
+  const right = side === "west" ? 1 : -1;
+  return (tennisServeCourt(game) === "deuce" ? right : -right) * 1.0;
+}
+
+const POINT_LABEL = ["0", "15", "30", "40"] as const;
+
+export function tennisScore(game: Tennis): string {
+  if (!game.sets || !game.games) return "West " + game.score.west + " : " + game.score.east + " East";
+  const sets = "Sets " + game.sets.west + "-" + game.sets.east;
+  const games = "Games " + game.games.west + "-" + game.games.east;
+  if (game.phase === "won") return "West " + game.games.west + "-" + game.games.east + " East · " + sets;
+  if (game.tiebreak) return "Tiebreak " + game.score.west + "-" + game.score.east + " · " + games + " · " + sets;
+  const { west, east } = game.score;
+  const points = west >= 3 && east >= 3
+    ? west === east ? "Deuce" : west > east ? "Ad West" : "Ad East"
+    : "West " + (POINT_LABEL[west] ?? west) + "-" + (POINT_LABEL[east] ?? east) + " East";
+  return points + " · " + games + " · " + sets;
 }
 
 export function tennisTurn(game: Tennis) {
@@ -69,7 +103,7 @@ export function maplePosition(side: Side, game?: Tennis, now = 0, pos: Vec3 = [0
   const serving = game?.phase === "serve" && tennisServer(game) === TENNIS.bot;
   pos[0] = sign * (serving ? 5.45 : 3.7);
   pos[1] = 0;
-  pos[2] = -0.6;
+  pos[2] = serving ? tennisServeZ(game) : -0.6;
   if (!game || !shot?.mapleStart) return pos;
   const receiving = shot.hitter !== TENNIS.bot && !out(game);
   if (receiving) {
@@ -95,7 +129,7 @@ export function sampleTennis(game: Tennis, now: number, pos: Vec3) {
   if (!shot) {
     pos[0] = tennisTurn(game) === "west" ? -4.9 : 4.9;
     pos[1] = 2.55;
-    pos[2] = 0;
+    pos[2] = tennisServeZ(game);
     return 0;
   }
   const t = Math.max(0, Math.min(1, (now - shot.start) / (shot.bounce - shot.start)));
@@ -121,7 +155,10 @@ export function tennisContact(game: Tennis, player: Guest, pos: Vec3, now: numbe
   if (player.seatId || player.away || tennisTeam(game, player.id) !== side ||
       tennisSide(player.position) !== side || now >= game.deadline) return "Wait";
   const shot = game.shot;
-  if (!shot) return player.id === tennisServer(game) && canBumpBall(pos, player.position, 1.45) ? "Serve" : "Baseline";
+  if (!shot) {
+    const rightHalf = pos[2] === 0 || player.position[2] * pos[2] >= 0;
+    return player.id === tennisServer(game) && rightHalf && canBumpBall(pos, player.position, 1.45) ? "Serve" : "Baseline";
+  }
   if (shot.rally === 1 && now < shot.bounce) return "Let it bounce";
   if (tennisSide(pos) !== side || !canBumpBall(pos, player.position, TENNIS.reach)) return "Miss";
   // A tennis racket can take a rising ball, unlike a volleyball bump.
@@ -151,7 +188,9 @@ function strike(game: Tennis, player: Guest, wide: boolean, now: number): Tennis
   const serve = !game.shot;
   const sign = origin[0] < 0 ? 1 : -1;
   const lane = serve || game.size === 1 ? TENNIS.singles : TENNIS.doubles;
-  const targetZ = wide ? (player.position[2] >= 0 ? -1 : 1) * (lane - 0.25) : 0;
+  const targetZ = serve && !game.freePlay
+    ? -Math.sign(origin[2]) * (wide ? lane - 0.35 : 0.45)
+    : wide ? (player.position[2] >= 0 ? -1 : 1) * (lane - 0.25) : 0;
   const depth = serve ? 2.75 : bad ? 5.75 : 3.9;
   const distance = Math.hypot(sign * depth - origin[0], targetZ - origin[2]);
   // Keep a playable reaction window on short volleys and long diagonals.
@@ -184,8 +223,9 @@ export function tennisAction(game: Tennis | null, player: Guest, payload: unknow
     if (game && (game.phase !== "waiting" || game.size !== payload.size ||
         tennisTeam(game, player.id) || game.teams[side].length >= game.size)) return game;
     const next: Tennis = game ?? {
-      teams: { west: [], east: [] }, size: payload.size, score: { west: 0, east: 0 },
-      first: side, phase: "waiting", shot: null, point: null, deadline: now + WAIT_MS,
+      teams: { west: [], east: [] }, size: payload.size,
+      sets: { west: 0, east: 0 }, games: { west: 0, east: 0 }, score: { west: 0, east: 0 },
+      served: 0, first: side, phase: "waiting", shot: null, point: null, deadline: now + WAIT_MS,
     };
     const teams = { ...next.teams, [side]: [...next.teams[side], player.id] };
     const joined = { ...next, teams };
@@ -206,6 +246,38 @@ export function tennisAction(game: Tennis | null, player: Guest, payload: unknow
   return game;
 }
 
+function scorePoint(game: Tennis, side: Side) {
+  if (game.freePlay) {
+    return { sets: game.sets, games: game.games, score: game.score, tiebreak: false, served: game.served };
+  }
+  const opp = other(side);
+  const raw = { ...game.score, [side]: game.score[side] + 1 };
+  const score = !game.tiebreak && raw.west === 4 && raw.east === 4 ? { west: 3, east: 3 } : raw;
+  const needed = game.tiebreak ? 7 : 4;
+  if (score[side] < needed || score[side] - score[opp] < 2) {
+    return { sets: game.sets, games: game.games, score, tiebreak: !!game.tiebreak, served: game.served };
+  }
+  const games = { ...game.games, [side]: game.games[side] + 1 };
+  const served = game.served + 1;
+  const wonSet = !!game.tiebreak || (games[side] >= 6 && games[side] - games[opp] >= 2);
+  if (!wonSet) {
+    return {
+      sets: game.sets, games, score: { west: 0, east: 0 },
+      tiebreak: games.west === 6 && games.east === 6, served, won: "game" as const,
+    };
+  }
+  const sets = { ...game.sets, [side]: game.sets[side] + 1 };
+  const wonMatch = sets[side] >= 2;
+  return {
+    sets,
+    games: wonMatch ? games : { west: 0, east: 0 },
+    score: { west: 0, east: 0 },
+    tiebreak: false,
+    served,
+    won: (wonMatch ? "match" : "set") as "match" | "set",
+  };
+}
+
 export function tennisTick(game: Tennis, now: number): Tennis | null {
   if (now < game.deadline) return game;
   if (game.phase === "point") return ready(game, now);
@@ -220,11 +292,11 @@ export function tennisTick(game: Tennis, now: number): Tennis | null {
   }
   if (!shot) return null;
   const side = out(game) ? receiving : other(receiving);
-  // With no points accumulated the guest always serves the next practice ball.
-  const score = game.freePlay ? game.score : { ...game.score, [side]: game.score[side] + 1 };
-  const won = score[side] >= 7 && score[side] - score[other(side)] >= 2;
+  const { sets, games, score, tiebreak, served, won } = scorePoint(game, side);
+  const matchWon = won === "match";
   return {
-    ...game, score, phase: won ? "won" : "point", deadline: now + (won ? 8000 : 2000),
-    point: { side, reason: out(game) ? "Out" : "Two bounces" },
+    ...game, sets, games, score, tiebreak: tiebreak || undefined, served,
+    phase: matchWon ? "won" : "point", deadline: now + (matchWon ? 8000 : 2000),
+    point: { side, reason: out(game) ? "Out" : "Two bounces", ...(won ? { won } : {}) },
   };
 }
