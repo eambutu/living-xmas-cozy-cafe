@@ -67,7 +67,7 @@ export function attentionItems(feed: Feed) {
     if (hold) reasons.push(hold);
     else {
       if (pendingTriage(issue)) reasons.push("Awaiting triage");
-      if (issue.triageNote?.snippet.includes("?")) reasons.push("Review public question");
+      if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) reasons.push("Review public question");
     }
     for (const pr of pulls) {
       represented.add(pr.number);

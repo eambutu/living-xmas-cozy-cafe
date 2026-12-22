@@ -41,7 +41,7 @@ export interface AttentionQuestion {
 export interface RoadmapItem extends Change {
   requester?: string;
   attentionQuestion?: AttentionQuestion;
-  triageNote?: { author: string; snippet: string; url: string };
+  triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };
   area: typeof areas[number];
   status: "intake" | "In Progress" | "Queued" | "Shipped" | "Declined";
   dependsOn: number[];

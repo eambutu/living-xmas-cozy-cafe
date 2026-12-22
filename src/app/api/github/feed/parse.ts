@@ -129,7 +129,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
   // The notification feed prefers questions; the dashboard needs the latest reply.
   for (const { author, full } of trustedComments(comments)) {
     if (item.state === "closed" && full.endsWith("?")) continue;
-    return { author, snippet: truncateSnippet(full, 240), url: item.url };
+    return { author, snippet: truncateSnippet(full, 240), url: item.url, hasQuestion: full.includes("?") };
   }
 }
 

@@ -455,7 +455,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
       }
       if (url.pathname.endsWith("/issues/502/comments")) {
         return Response.json([{
-          user: { login: "eambutu" }, author_association: "OWNER", updated_at: nowIso, body: "Which path?",
+          user: { login: "eambutu" }, author_association: "OWNER", updated_at: nowIso, body: "Garden path. ".repeat(20) + "Which path?",
         }]);
       }
       if (url.pathname.endsWith("/issues/503/comments")) {
@@ -496,7 +496,8 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.issues[0].attentionQuestion).toBeUndefined();
     expect(feed.issues[1].attentionQuestion?.snippet).toBe("Which garden?");
     expect(feed.issues[1].triageNote?.snippet).toBe("Waiting on the winter garden.");
-    expect(feed.issues[2].triageNote?.snippet).toBe("Which path?");
+    expect(feed.issues[2].triageNote?.snippet).not.toContain("?");
+    expect(feed.issues[2].triageNote?.hasQuestion).toBe(true);
     expect(feed.issues[2].attentionQuestion).toBeUndefined();
     expect(feed.issues[3].triageNote?.snippet).toBe("Added to the garden.");
     expect(feed.issues[3].attentionQuestion).toBeUndefined();
