@@ -399,6 +399,8 @@ jobs:
                 hasReadyLabel,
                 docsOnly,
                 touchesCiImage,
+                isInRepo,
+                contentOnly,
               });
             }
 
@@ -460,6 +462,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       conflict_message: ${{ steps.construct.outputs.conflict_message }}
+      failure_stage: ${{ steps.record-stage.outputs.failure_stage }}
     steps:
       - name: Checkout base main commit
         uses: actions/checkout@v7
@@ -473,6 +476,7 @@ jobs:
         env:
           BATCH_JSON: ${{ needs.select-batch.outputs.batch_json }}
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node -e '
@@ -513,6 +517,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify exact bundle merge result (typecheck, lint, unit & content tests)
+        id: verify-step
         run: pnpm verify
 
       - name: Cache Next.js build
@@ -526,9 +531,28 @@ jobs:
             nextjs-${{ runner.os }}-
 
       - name: Production Build (exact bundle merge result)
+        id: build-step
         env:
           CI_SKIP_NEXT_CHECKS: "1"
         run: pnpm build:ci
+
+      - name: Record failure stage
+        id: record-stage
+        if: failure()
+        env:
+          CONSTRUCT_OUTCOME: ${{ steps.construct.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify-step.outcome }}
+          BUILD_OUTCOME: ${{ steps.build-step.outcome }}
+        run: |
+          if [ "$CONSTRUCT_OUTCOME" = "failure" ]; then
+            echo "failure_stage=construct" >> "$GITHUB_OUTPUT"
+          elif [ "$VERIFY_OUTCOME" = "failure" ]; then
+            echo "failure_stage=verify" >> "$GITHUB_OUTPUT"
+          elif [ "$BUILD_OUTCOME" = "failure" ]; then
+            echo "failure_stage=build" >> "$GITHUB_OUTPUT"
+          else
+            echo "failure_stage=infra" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload Next.js build artifact
         uses: actions/upload-artifact@v7
@@ -570,6 +594,7 @@ jobs:
         env:
           BATCH_JSON: ${{ needs.select-batch.outputs.batch_json }}
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node -e '
@@ -703,6 +728,7 @@ jobs:
           BUILD_RESULT: ${{ needs.build-batch.result }}
           VERIFY_RESULT: ${{ needs.verify-batch.result }}
           CONFLICT_MESSAGE: ${{ needs.build-batch.outputs.conflict_message }}
+          BUILD_FAILURE_STAGE: ${{ needs.build-batch.outputs.failure_stage }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
@@ -745,6 +771,10 @@ jobs:
                 );
                 shouldRequeue = true;
               } else {
+                // Pre-validate every member of the verified bundle BEFORE merging any of them
+                // so a revoked approval, retargeted base, or newly-added hold label never lands an untested subset.
+                const validated = [];
+                let bundleStillValid = true;
                 for (const item of batch) {
                   const { data: freshPr } = await github.rest.pulls.get({
                     owner,
@@ -757,63 +787,99 @@ jobs:
                   const heldNow = [...HOLD_LABELS].some((h) => freshLabels.has(h));
 
                   if (freshPr.state !== "open" || freshPr.draft) {
-                    core.info(`PR #${item.number} is no longer open/ready — skipping merge.`);
-                    continue;
+                    core.info(`PR #${item.number} is no longer open/ready — aborting batch merge and re-queuing.`);
+                    bundleStillValid = false;
+                    break;
+                  }
+                  if (freshPr.base?.ref !== "main") {
+                    core.info(`PR #${item.number} was retargeted to '${freshPr.base?.ref}' — aborting batch merge and re-queuing.`);
+                    bundleStillValid = false;
+                    break;
                   }
                   if (freshPr.head?.sha !== item.headRefOid) {
-                    core.info(`PR #${item.number} head changed during verification — skipping merge.`);
-                    continue;
+                    core.info(`PR #${item.number} head changed during verification — aborting batch merge and re-queuing.`);
+                    bundleStillValid = false;
+                    break;
                   }
                   if (heldNow) {
-                    core.info(`PR #${item.number} gained a hold label during verification — skipping merge.`);
-                    continue;
-                  }
-
-                  try {
-                    await github.rest.pulls.merge({
-                      owner,
-                      repo,
-                      pull_number: item.number,
-                      sha: item.headRefOid,
-                      merge_method: "squash",
-                    });
-                    mergedCount += 1;
-                    if (item.touchesCiImage) anyTouchesCiImage = true;
-                    core.info(
-                      skipFull
-                        ? `Squash-merged docs-only PR #${item.number} at ${item.headRefOid}.`
-                        : `Squash-merged PR #${item.number} at ${item.headRefOid} from verified ${batch.length}-PR bundle.`,
-                    );
-
-                    for (const transientLabel of ["ready-to-merge", "needs-regression-check"]) {
-                      if (
-                        transientLabel === "ready-to-merge"
-                          ? !(item.hasReadyLabel || freshLabels.has("ready-to-merge"))
-                          : !freshLabels.has(transientLabel)
-                      ) {
-                        continue;
-                      }
-                      try {
-                        await github.rest.issues.removeLabel({
-                          owner,
-                          repo,
-                          issue_number: item.number,
-                          name: transientLabel,
-                        });
-                      } catch {
-                        // Label already removed
-                      }
-                    }
-                  } catch (err) {
-                    core.warning(
-                      `Could not merge PR #${item.number} (${err.status || "error"}): ${err.message}`,
-                    );
-                    if (mergedCount > 0) {
-                      shouldRequeue = true;
-                    } else {
-                      shouldRequeue = false;
-                    }
+                    core.info(`PR #${item.number} gained a hold label during verification — aborting batch merge and re-queuing.`);
+                    bundleStillValid = false;
                     break;
+                  }
+                  if (!item.isInRepo && !item.contentOnly) {
+                    const reviews = await github.paginate(
+                      github.rest.pulls.listReviews,
+                      { owner, repo, pull_number: item.number, per_page: 100 },
+                    );
+                    const latestOwnerReview = [...reviews]
+                      .reverse()
+                      .find(
+                        (r) =>
+                          r.user?.login?.toLowerCase() === owner.toLowerCase() &&
+                          ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state),
+                      );
+                    const stillOwnerApproved =
+                      latestOwnerReview?.state === "APPROVED" &&
+                      latestOwnerReview?.commit_id === item.headRefOid;
+                    if (!stillOwnerApproved) {
+                      core.info(`Fork PR #${item.number} lost current-head maintainer approval during verification — aborting batch merge and re-queuing.`);
+                      bundleStillValid = false;
+                      break;
+                    }
+                  }
+                  validated.push({ item, freshLabels });
+                }
+
+                if (!bundleStillValid) {
+                  shouldRequeue = true;
+                } else {
+                  for (const { item, freshLabels } of validated) {
+                    try {
+                      await github.rest.pulls.merge({
+                        owner,
+                        repo,
+                        pull_number: item.number,
+                        sha: item.headRefOid,
+                        merge_method: "squash",
+                      });
+                      mergedCount += 1;
+                      if (item.touchesCiImage) anyTouchesCiImage = true;
+                      core.info(
+                        skipFull
+                          ? `Squash-merged docs-only PR #${item.number} at ${item.headRefOid}.`
+                          : `Squash-merged PR #${item.number} at ${item.headRefOid} from verified ${batch.length}-PR bundle.`,
+                      );
+
+                      for (const transientLabel of ["ready-to-merge", "needs-regression-check"]) {
+                        if (
+                          transientLabel === "ready-to-merge"
+                            ? !(item.hasReadyLabel || freshLabels.has("ready-to-merge"))
+                            : !freshLabels.has(transientLabel)
+                        ) {
+                          continue;
+                        }
+                        try {
+                          await github.rest.issues.removeLabel({
+                            owner,
+                            repo,
+                            issue_number: item.number,
+                            name: transientLabel,
+                          });
+                        } catch {
+                          // Label already removed
+                        }
+                      }
+                    } catch (err) {
+                      core.warning(
+                        `Could not merge PR #${item.number} (${err.status || "error"}): ${err.message}`,
+                      );
+                      if (mergedCount > 0) {
+                        shouldRequeue = true;
+                      } else {
+                        shouldRequeue = false;
+                      }
+                      break;
+                    }
                   }
                 }
               }
@@ -828,11 +894,24 @@ jobs:
               shouldRequeue = true;
             } else if (batch.length === 1) {
               const offender = batch[0];
-              const { data: freshOffender } = await github.rest.pulls.get({
-                owner,
-                repo,
-                pull_number: offender.number,
-              });
+              const [freshPrRes, mainRef] = await Promise.all([
+                github.rest.pulls.get({
+                  owner,
+                  repo,
+                  pull_number: offender.number,
+                }),
+                github.rest.git.getRef({
+                  owner,
+                  repo,
+                  ref: "heads/main",
+                }),
+              ]);
+              const freshOffender = freshPrRes.data;
+              const buildStage = process.env.BUILD_FAILURE_STAGE || "";
+              const isBuildInfraFailure =
+                process.env.BUILD_RESULT !== "success" &&
+                !["construct", "verify", "build"].includes(buildStage);
+
               if (
                 freshOffender.state !== "open" ||
                 freshOffender.head?.sha !== offender.headRefOid
@@ -841,6 +920,15 @@ jobs:
                   `PR #${offender.number} is closed or moved past ${offender.headRefOid.slice(0, 7)} — skipping stale ejection comment and re-queuing.`,
                 );
                 shouldRequeue = true;
+              } else if (mainRef.data.object.sha !== baseSha) {
+                core.info(
+                  `main moved from ${baseSha.slice(0, 7)} to ${mainRef.data.object.sha.slice(0, 7)} during singleton run for PR #${offender.number} — skipping ejection and re-queuing against latest main.`,
+                );
+                shouldRequeue = true;
+              } else if (isBuildInfraFailure) {
+                core.warning(
+                  `PR #${offender.number} failed in build-batch infrastructure stage (${buildStage || "infra"}) — not permanently ejecting commit ${offender.headRefOid.slice(0, 7)}.`,
+                );
               } else {
                 const reports = [];
                 const resultsRoot = path.resolve("shard-results");
@@ -857,37 +945,43 @@ jobs:
                   }
                 }
 
-                const failures = extractPlaywrightFailures(reports);
-                const marker = failureMarkerForSha(offender.headRefOid);
-                const comments = await github.paginate(
-                  github.rest.issues.listComments,
-                  { owner, repo, issue_number: offender.number, per_page: 100 },
-                );
-                const alreadyNotified = comments.some(
-                  (c) =>
-                    (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
-                    (c.body || "").includes(marker),
-                );
-                if (!alreadyNotified) {
-                  const body = formatEjectionComment({
-                    prNumber: offender.number,
-                    headSha: offender.headRefOid,
-                    buildResult: process.env.BUILD_RESULT,
-                    verifyResult: process.env.VERIFY_RESULT,
-                    runUrl,
-                    failures,
-                    conflictMessage: process.env.CONFLICT_MESSAGE || "",
-                  });
-                  await github.rest.issues.createComment({
-                    owner,
-                    repo,
-                    issue_number: offender.number,
-                    body,
-                  });
+                if (process.env.BUILD_RESULT === "success" && reports.length === 0) {
+                  core.warning(
+                    `PR #${offender.number} verify-batch failed without any Playwright JSON reports (likely runner/install infrastructure failure) — not permanently ejecting commit ${offender.headRefOid.slice(0, 7)}.`,
+                  );
+                } else {
+                  const failures = extractPlaywrightFailures(reports);
+                  const marker = failureMarkerForSha(offender.headRefOid);
+                  const comments = await github.paginate(
+                    github.rest.issues.listComments,
+                    { owner, repo, issue_number: offender.number, per_page: 100 },
+                  );
+                  const alreadyNotified = comments.some(
+                    (c) =>
+                      (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
+                      (c.body || "").includes(marker),
+                  );
+                  if (!alreadyNotified) {
+                    const body = formatEjectionComment({
+                      prNumber: offender.number,
+                      headSha: offender.headRefOid,
+                      buildResult: process.env.BUILD_RESULT,
+                      verifyResult: process.env.VERIFY_RESULT,
+                      runUrl,
+                      failures,
+                      conflictMessage: process.env.CONFLICT_MESSAGE || "",
+                    });
+                    await github.rest.issues.createComment({
+                      owner,
+                      repo,
+                      issue_number: offender.number,
+                      body,
+                    });
+                  }
+                  core.warning(
+                    `Ejected PR #${offender.number} at ${offender.headRefOid} after isolated pre-merge verification failure (${failures.length} failing test(s) extracted).`,
+                  );
                 }
-                core.warning(
-                  `Ejected PR #${offender.number} at ${offender.headRefOid} after isolated pre-merge verification failure (${failures.length} failing test(s) extracted).`,
-                );
               }
             }
 
