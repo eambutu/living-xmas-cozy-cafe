@@ -29,17 +29,20 @@ export function WalkStick() {
   const anchor = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
+  const sprintButton = useRef<HTMLButtonElement>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    if (!touchSprint || typeof window.matchMedia !== "function") return;
-    const hidden = window.matchMedia("(min-width: 40rem) and (not (pointer: coarse))");
+    const button = sprintButton.current;
+    if (!touchSprint || !button) return;
     const sync = () => {
-      if (hidden.matches) clearTouchSprint();
+      if (button.getClientRects().length === 0) clearTouchSprint();
     };
     sync();
-    hidden.addEventListener("change", sync);
-    return () => hidden.removeEventListener("change", sync);
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(button);
+    return () => observer.disconnect();
   }, [touchSprint, clearTouchSprint]);
 
   useEffect(() => {
@@ -147,6 +150,7 @@ export function WalkStick() {
         </div>
       </div>
       <button
+        ref={sprintButton}
         type="button"
         data-sprint-toggle
         aria-label="Sprint"

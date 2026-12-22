@@ -339,6 +339,14 @@ test("Sprint toggle stays clear of the beach volleyball dock on compact 390x320 
       a.y + a.height > b.y;
     expect(boxesOverlap(sprintBox, dockBox)).toBe(false);
     expect(boxesOverlap(sprintBox, chatBox)).toBe(false);
+
+    // Focusing court chat hides the Sprint toggle on narrow screens; clear touchSprint so it cannot get stuck on.
+    const sprintToggle = page.locator("[data-sprint-toggle]");
+    await sprint.click();
+    await expect(sprintToggle).toHaveAttribute("aria-pressed", "true");
+    await chat.click();
+    await expect(sprintToggle).toBeHidden();
+    await expect(sprintToggle).toHaveAttribute("aria-pressed", "false");
   } finally {
     await context.close();
   }
