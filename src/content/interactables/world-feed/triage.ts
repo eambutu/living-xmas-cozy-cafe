@@ -19,7 +19,7 @@ function decisionWait(lead: string) {
   if (!wait) return false;
   // Match an automated actor, not a prefix of a person's title (e.g. build lead).
   const actor = lead.match(/\b(?:from|by) (?:the )?(.+?)(?: (?:on|for|to|before|about|regarding)\b|$)/i)?.[1];
-  if (actor && /^(?:ci|automation|github actions|(?:[\w-]+ )*bot|(?:ci|build|test) (?:checks?|pipeline|system))$/i.test(actor)) return false;
+  if (actor && /\b(?:ci|automation|github actions|bot|checks?|pipeline|suite|workflow|system)$/i.test(actor)) return false;
   const [object] = wait[1].split(/:| (?:of|on|for|from|to|before|about|regarding|by)\b/i, 1);
   return /^(?:(?:final|owner['’]?s?|product|design|manual) ){0,2}(?:approval|decision|input|clarification|sign-off|owner)$/i.test(object);
 }
