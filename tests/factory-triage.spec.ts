@@ -186,16 +186,25 @@ test("attentionSteps maps each reason to its owner and keeps requester questions
     status: "In Progress" as const,
     triageNote: { author: "eambutu", snippet: "Waiting for input from the requester before starting.", url: repoUrl + "/issues/52" },
   };
+  const maintainerHoldMentioningRequester = {
+    ...sampleFeed.issues[1],
+    number: 53,
+    dependsOn: [],
+    labels: ["roadmap"],
+    status: "In Progress" as const,
+    triageNote: { author: "eambutu", snippet: "Waiting on product approval, mockups from the requester look great.", url: repoUrl + "/issues/53" },
+  };
   const items = attentionItems({
     sampleIssues: false,
     samplePulls: false,
-    issues: [blockedWithQuestion, blockedWithStatement, requesterHold],
+    issues: [blockedWithQuestion, blockedWithStatement, requesterHold, maintainerHoldMentioningRequester],
     pulls: [],
   });
   expect(items.map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
     [50, ["Marked blocked", "Needs input"]],
     [51, ["Marked blocked"]],
     [52, ["Needs input"]],
+    [53, ["Triage on hold"]],
   ]);
   expect(attentionSteps(items[0]!.reasons).map(step => step.owner)).toEqual(["Maintainer", "Requester"]);
 

@@ -9,8 +9,9 @@ function holdReason(issue: RoadmapItem) {
   if (issue.attentionQuestion || labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {
     return "Needs input";
   }
-  if (publicHold(issue.triageNote?.snippet ?? "")) {
-    if (/\b(?:from|by) (?:the )?(?:requester|suggester|visitor|submitter|author)\b/i.test(issue.triageNote?.snippet ?? "")) {
+  const holdLead = publicHoldLead(issue.triageNote?.snippet ?? "");
+  if (holdLead) {
+    if (/\b(?:from|by) (?:the )?(?:requester|suggester|visitor|submitter|author)\b/i.test(holdLead)) {
       return "Needs input";
     }
     return "Triage on hold";
@@ -41,11 +42,14 @@ function assertsRelease(sentence: string) {
 }
 
 // Labels take precedence; infer only a limited set of leading public statuses.
-function publicHold(note: string) {
+function publicHoldLead(note: string) {
   const sentences = note.split(/[.;!?]/);
   const [lead] = sentences[0].replace(statusPrefix, "").split(/,|\b(?:but|and|while)\b/i, 1);
+  const trimmed = lead.trim();
   const explicitHold = /^(?:on hold\b|(?:holding|held)(?:$|:| (?:for|until|pending|on|back)\b))/i;
-  return (explicitHold.test(lead.trim()) || decisionWait(lead.trim())) && !sentences.some(assertsRelease);
+  return (explicitHold.test(trimmed) || decisionWait(trimmed)) && !sentences.some(assertsRelease)
+    ? trimmed
+    : undefined;
 }
 
 function pendingTriage(issue: RoadmapItem) {
