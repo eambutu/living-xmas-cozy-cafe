@@ -614,14 +614,14 @@ export async function syncPrCommentAndLabel({ repository, prNumber, headSha, hit
   const payload = buildRegressionAlertPayload({ headSha, hits });
   const previous = existing && regressionCheck(comments);
   // Preserve the response only for work the contributor already reviewed.
-  const satisfied = previous?.resolved && previous.comment === existing &&
+  const satisfied = hits.length > 0 && previous?.resolved && previous.comment === existing &&
     hits.every(hit => Array.isArray(previous.payload.affectedCommits)
       ? previous.payload.affectedCommits.includes(hit.commitSha)
       : hit.prNumber && previous.payload.affectedPrs?.includes(hit.prNumber)) &&
     ["affectedPrs", "affectedIssues", "affectedContributors", "files"].every(key =>
       payload[key].every(value => Array.isArray(previous.payload[key]) && previous.payload[key].includes(value)));
   if (!hits.length || satisfied) {
-    if (satisfied && hits.length && previous.payload.headSha !== headSha) {
+    if (satisfied && previous.payload.headSha !== headSha) {
       // Update the existing marker without a new mention. Keep evaluating actual
       // replies since the original alert, including any subsequent objection.
       const marker = regressionMarker({ ...previous.payload, headSha, alertedAt: previous.alertedAt });
@@ -629,7 +629,7 @@ export async function syncPrCommentAndLabel({ repository, prNumber, headSha, hit
         method: "PATCH",
         body: { body: marker + "\nRegression check satisfied for the previously flagged work." },
       });
-    } else if (!satisfied && existing && existing.body.includes(REGRESSION_ALERT_PREFIX)) {
+    } else if (!hits.length && existing && existing.body.includes(REGRESSION_ALERT_PREFIX)) {
       const body = `${REGRESSION_RESOLVED_MARKER}\nPrevious regression check cleared on \`${headSha.slice(0, 7)}\`.`;
       await githubRequest(`repos/${repository}/issues/comments/${existing.id}`, token, {
         method: "PATCH",

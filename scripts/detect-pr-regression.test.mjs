@@ -13,6 +13,7 @@ import {
   parseRequesterHandleFromIssueBody,
   parseUnifiedDiff,
   REGRESSION_ALERT_PREFIX,
+  REGRESSION_RESOLVED_MARKER,
   syncPrCommentAndLabel,
 } from "./detect-pr-regression.mjs";
 
@@ -39,10 +40,8 @@ test("a satisfied check stays silent on reruns and pushes, but new affected work
     return Response.json({});
   });
   const sync = (headSha, hits) => syncPrCommentAndLabel({ repository: "example/cafe", prNumber: 7, headSha, hits, token: "test" });
-  for (const [head, hits] of [["old", [hit]], ["next", []]]) {
-    assert.equal(await sync(head, hits), null);
-    assert.deepEqual(writes.splice(0), ["DELETE /repos/example/cafe/issues/7/labels/needs-regression-check"]);
-  }
+  assert.equal(await sync("old", [hit]), null);
+  assert.deepEqual(writes.splice(0), ["DELETE /repos/example/cafe/issues/7/labels/needs-regression-check"]);
   assert.equal(await sync("new", [hit]), null);
   assert.deepEqual(writes.splice(0), [
     "PATCH /repos/example/cafe/issues/comments/10",
@@ -57,7 +56,10 @@ test("a satisfied check stays silent on reruns and pushes, but new affected work
   assert.ok(await sync("new", [{ ...hit, prNumber: 366 }]));
   assert.ok(await sync("new", [{ ...hit, commitSha: "111111111" }]));
   assert.ok(writes.includes("PATCH /repos/example/cafe/issues/comments/10"));
+  assert.equal(await sync("old", []), null);
+  assert.ok(edited.startsWith(REGRESSION_RESOLVED_MARKER));
   comments.push({ ...approval, updated_at: "2026-12-21T10:06:00Z", body: "Do not merge." });
+  assert.equal(regressionBlocker([{ ...alert, body: edited }, ...comments.slice(1)], "old"), null);
   assert.ok(await sync("new", [hit]));
 });
 
