@@ -96,10 +96,10 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
   const githubAuth = useGitHubAuth();
   const { signedIn, signingOut } = githubAuth;
   const privacyNote = `Ideas are public${signedIn ? " under your GitHub account" : ""}. Don’t include your name, email address or phone number.`;
-  const inBasement = useRef(false);
+  const currentRoom = useRef<string | null>(null);
   useLayoutEffect(() => {
-    inBasement.current = roomSlug === "basement";
-    return () => { inBasement.current = false; };
+    currentRoom.current = roomSlug;
+    return () => { currentRoom.current = null; };
   }, [roomSlug]);
   const { playSoftChime } = useCozySfx();
   const normalized = prompt.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
@@ -142,8 +142,12 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
       setDraft(undefined);
       setImage(undefined);
       setScreenshotUrl(undefined);
-      if (!fromChat && inBasement.current && receipt.mode === "created" && receipt.queued) {
-        emit("pulse", { pulse: receipt.pulse });
+      if (receipt.mode === "created" && currentRoom.current === roomSlug) {
+        // Give the queue pulse priority under the shared room event limit.
+        if (!fromChat && roomSlug === "basement" && receipt.queued) {
+          emit("pulse", { pulse: receipt.pulse });
+        }
+        emit("wisp", null);
       }
       playSoftChime();
     } catch (reason) {

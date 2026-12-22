@@ -10,6 +10,7 @@ import { CourtPose } from "./avatars/courtPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
+import { IdeaWisp } from "./avatars/IdeaWisp";
 import { StinkyWisps } from "./avatars/StinkyWisps";
 import { usePresence } from "./features/presence/PresenceProvider";
 import { SnowballToss } from "./avatars/SnowballToss";
@@ -56,7 +57,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
-  const { snowballs } = useActivities();
+  const { snowballs, snowballTarget } = useActivities();
   const { reactToChat } = useChat();
   const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
@@ -70,7 +71,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
-    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const { hideWisps } = usePresence();
@@ -101,8 +102,13 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const statusBadge = status && (
     <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">{status}</span>
   );
+  const [ideaWisp, setIdeaWisp] = useState(0);
+  useEffect(() => subscribeNamespaceEvent("idea-intake", "wisp", (payload, { senderId }) => {
+    if (senderId !== player.id || payload !== null || disabledSlugs.has("idea-intake")) return;
+    setIdeaWisp(current => current + 1);
+  }), [subscribeNamespaceEvent, player.id, disabledSlugs]);
   // Keep the current seat, serving and selected activity intact under this temporary pose.
-  const prop = cue?.prop;
+  const prop = ideaWisp ? "phone" : cue?.prop;
   const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
   const slide = seat ? slides[seat.id] : undefined;
   const spot = seat && activeRoom.servingSpots?.[seat.id];
@@ -279,6 +285,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
         ))}
       </group>
       <group ref={root} name={isSelf ? "local-player" : player.id} visible={!hidden} position={start.current} rotation-y={facing.current}>
+        {snowballTarget === player.id && (
+          <mesh name="snowball-target" position-y={0.05} rotation-x={-Math.PI / 2} raycast={() => null}>
+            <ringGeometry args={[0.53, 0.59, 32]} />
+            <meshBasicMaterial color="#ffce70" toneMapped={false} />
+          </mesh>
+        )}
         <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[0.456, 32]} />
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
@@ -312,6 +324,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           <CharacterModel
             firstPersonCourt={hidden && !!court}
             motion={motion}
+            snowball={player.snowball}
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}
@@ -364,6 +377,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </Html>}
         </group>
       </group>
+      {ideaWisp > 0 && <IdeaWisp key={ideaWisp} actor={root} floor={floor} onDone={() => setIdeaWisp(0)} />}
     </group>
   );
 }

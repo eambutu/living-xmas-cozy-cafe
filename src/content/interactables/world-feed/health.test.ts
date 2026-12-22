@@ -44,7 +44,7 @@ check(factoryHealth({ ...base, pulls: [pull(11, "passed"), cancelled] }).ci === 
 check(factoryHealth({ ...base, pulls: [cancelled] }).status !== "Healthy", "Cancellation alone is not a green result");
 check(
   factoryHealth({ ...base, pulls: [cancelled], recentCi: { passed: 5, completed: 5 } }).status !== "Healthy",
-  "Cancelled open PR checks do not fall back to recent CI for Healthy status",
+  "Recent runs do not clear a cancelled open PR",
 );
 
 const issue: RoadmapItem = { ...pull(6), area: "Factory", status: "Queued", dependsOn: [], updatedAt: merges[2].updatedAt };
@@ -76,7 +76,7 @@ const recentCiOnly = factoryHealth({
   pulls: [pull(30, "running")],
   recentCi: { passed: 8, completed: 10 },
 }, now);
-check(recentCiOnly.ci === "80%" && recentCiOnly.ciDetail === "8 of 10 recent runs", "Fall back to recent CI runs when open PRs have no completed checks");
+check(recentCiOnly.ci === "80%" && recentCiOnly.ciDetail === "8 of 10 recent runs", "Use recent runs when open checks are pending");
 check(recentCiOnly.status === "Busy", "Running open PR checks still report Busy");
 
 const recentCiIdle = factoryHealth({

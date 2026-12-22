@@ -7,7 +7,7 @@ import type { MovementClientMessage } from "./protocol/movement";
 import type { NamespaceClientMessage, NamespaceServerMessage } from "./protocol/namespace";
 import type { PresenceClientMessage, PresenceServerMessage } from "./protocol/presence";
 import type { ServingsClientMessage, ServingsServerMessage } from "./protocol/servings";
-import type { Snowball, SnowballThrow } from "./protocol/snowballs";
+import type { Snowball, SnowballClientMessage } from "./protocol/snowballs";
 import type { VoiceClientMessage, VoiceServerMessage } from "./protocol/voice";
 import type { WorldTicket } from "./protocol/world";
 
@@ -33,7 +33,7 @@ export type ClientMessage =
   | MovementClientMessage
   | ChatClientMessage
   | ServingsClientMessage
-  | SnowballThrow
+  | SnowballClientMessage
   | ActivitiesClientMessage
   | HearthClientMessage
   | CandlesClientMessage

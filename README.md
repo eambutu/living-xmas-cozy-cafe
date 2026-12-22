@@ -9,6 +9,7 @@ Meet friends in a multiplayer 3D winter café, chat with nearby guests or serve 
 1. Type `/` in [café chat](https://cozytavern.club) to see commands.
 2. Use `/idea <your idea>` (try `/idea Add a window seat by the fire`) or visit Idea Drop. Review the public GitHub preview and leave out personal details. If you receive a prefilled draft, post it on GitHub to finish.
 3. Follow selected projects with `/factory`. Use `/factory mine` for submissions bookmarked in this browser. Keep your issue link, especially if you posted a draft yourself.
+4. Run `/weather` to match the current room to your local weather. Only then does your browser request location, once. It sends coordinates rounded to the nearest 0.25° directly to [Open-Meteo](https://open-meteo.com/). The café never stores or shares your location. The room receives only clear, cloudy, rain or snow, with a 30-second cooldown. Denying permission leaves the room unchanged.
 
 The Tavern Factory screens suggestions before adding suitable ones to the roadmap. Not every idea becomes a build. Selected changes go through CI and review before merge and deployment.
 

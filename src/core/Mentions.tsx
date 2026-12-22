@@ -30,11 +30,12 @@ export function ChatText({ message: { text, mentions, stickerId }, stickerSize }
 
 type Command =
   | { name: string; aliases?: readonly string[]; argument: string; description: string; target: "ideaIntake" }
-  | { name: string; aliases?: readonly string[]; description: string; target: "worldFeed" };
+  | { name: string; aliases?: readonly string[]; description: string; target: "worldFeed" | "weather" };
 
 const commands: readonly Command[] = [
   { name: "/idea", aliases: ["/triage"], argument: "your idea", description: "Suggest a world change", target: "ideaIntake" },
   { name: "/factory", description: "Open the Basement board", target: "worldFeed" },
+  { name: "/weather", description: "Match local weather · Open-Meteo uses your approximate location", target: "weather" },
 ];
 
 export function chatCommand(value: string) {
@@ -47,7 +48,12 @@ export function chatCommand(value: string) {
       }
     } else {
       for (const name of names) {
-        if (commandDraft(value, name)?.toLowerCase() === "mine") {
+        const draft = commandDraft(value, name);
+        if (command.target === "weather") {
+          if (draft !== undefined) return { target: command.target, valid: !draft, draft: undefined };
+          continue;
+        }
+        if (draft?.toLowerCase() === "mine") {
           return { target: command.target, section: "mine", draft: undefined };
         }
         if (value.trim().toLowerCase() === name) {
@@ -92,7 +98,7 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
   const matches: { id: string; prefix: string; label: ReactNode }[] = [];
   if (isCommand) {
     for (const command of commands) {
-      if (!interactions[command.target]?.Overlay) continue;
+      if (command.target !== "weather" && !interactions[command.target]?.Overlay) continue;
       const prefix = command.name + ("argument" in command ? " " : "");
       if (!prefix.startsWith(value.toLowerCase()) || prefix === value.toLowerCase()) continue;
       matches.push({
@@ -192,14 +198,15 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
         onBlur={() => { setCaret(0); onBlur(); }}
         value={value}
         onPaste={(event) => {
-          // A single-line input can discard the only separator after /idea.
+          // A single-line input can discard the only separator after a private command.
           const pasted = event.clipboardData.getData("text/plain");
           if (!/[\r\n]/.test(pasted)) return;
           const input = event.currentTarget;
           const start = input.selectionStart ?? value.length;
           const insertion = pasted.replace(/[\r\n]+/g, " ");
           const next = value.slice(0, start) + insertion + value.slice(input.selectionEnd ?? start);
-          if (chatCommand(next)?.draft === undefined) return;
+          const command = chatCommand(next);
+          if (command?.target !== "ideaIntake" && command?.target !== "weather") return;
           event.preventDefault();
           flushSync(() => onChange(next));
           const end = start + insertion.length;
@@ -244,7 +251,9 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
             complete(active.prefix);
           } else if (event.key === "Enter" && !exact) {
             event.preventDefault();
-            selectOption(active.prefix);
+            // Completing a prefix alone shouldn't request location.
+            if (active.prefix === "/weather") complete(active.prefix);
+            else selectOption(active.prefix);
           }
         }}
         maxLength={MAX_IDEA_LENGTH + 512}
