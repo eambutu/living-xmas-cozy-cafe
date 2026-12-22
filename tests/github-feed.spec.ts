@@ -11,6 +11,8 @@ import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
 test("discussion screening distinguishes checkout failures from coupon offers", () => {
   const row = { id: 12, user: { login: "Ash" }, body: "CI fails at checkout on forks" };
   expect(parseComment(row)).toEqual([{ id: 12, author: "Ash", body: row.body }]);
+  const moderation = "Use promo screening for GitHub replies too.";
+  expect(parseComment({ ...row, body: moderation })).toEqual([{ id: 12, author: "Ash", body: moderation }]);
   for (const body of ["Use coupon MAPLE for 20 dollars off your next order", "Redeem your voucher now", "Use code MAPLE at checkout"]) {
     expect(parseComment({ ...row, body })).toEqual([]);
   }
