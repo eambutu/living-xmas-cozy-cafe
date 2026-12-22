@@ -442,7 +442,8 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
     if (reason === "duplicate") continue;
     if (reason === "declined") {
       person.declined++;
-    } else if (row.state_reason === "completed" && labels.includes("roadmap") && !isTriage(item)) {
+    } else if (row.state_reason === "completed" && !isTriage(item) &&
+        (labels.includes("roadmap") || labels.some(label => groups.has(label)))) {
       const title = clean(row.title, 256).replace(/^Visitor idea \([a-z-]+\) — /, "");
       person.shipped.push({ number: item.number, title: title && !unsafePublicText(title) ? title : "Shipped idea" });
     }

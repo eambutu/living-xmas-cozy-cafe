@@ -30,7 +30,11 @@ test("prompters count each named idea once and publish only reviewed shipments",
     { ...intake(11), body: intake(11).body.replace("Visitor: Maple", "Visitor: Pine") },
     { ...intake(12), pull_request: {} },
     { ...intake(14), labels: ["roadmap"] },
-  ])).toEqual([{ name: "Maple", ideas: 8, declined: 2, shipped: [{ number: 1, title: "Add a reading nook" }] }]);
+    { ...intake(15), labels: ["intake", "area:rooms"], title: "A tea room" },
+  ])).toEqual([{ name: "Maple", ideas: 9, declined: 2, shipped: [
+    { number: 1, title: "Add a reading nook" },
+    { number: 15, title: "A tea room" },
+  ] }]);
 });
 
 test("closed declines and duplicates aren't shipments on either board", () => {
