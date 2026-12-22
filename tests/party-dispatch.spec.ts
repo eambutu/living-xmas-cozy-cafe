@@ -231,7 +231,10 @@ test("weather hydration keeps cooldowns but discards old values with location fi
   const storage = createMemoryStorage();
   const weather = { condition: "rain", changedAt: Date.now() };
   await persistRoomStateKey(storage, "tavern", "roomWeather", weather);
-  expect((await loadRoomState(storage, "tavern")).get("tavern")?.roomWeather).toEqual(weather);
+  await persistRoomStateKey(storage, "guestbook", "roomWeather", "custom");
+  const restored = await loadRoomState(storage, "tavern");
+  expect(restored.get("tavern")?.roomWeather).toEqual(weather);
+  expect(restored.get("guestbook")?.roomWeather).toBe("custom");
   await persistRoomStateKey(storage, "tavern", "roomWeather", { ...weather, latitude: 42 });
   expect((await loadRoomState(storage, "tavern")).get("tavern")).toBeUndefined();
   expect(storage.data.has(`${STORAGE_STATE_PREFIX}tavern:roomWeather`)).toBe(false);

@@ -199,7 +199,7 @@ export async function loadRoomState(
       const size = jsonByteLength(value);
       let bucket = parts.length === 2 ? roomState.get(namespace) : undefined;
       const roomControl = namespace === roomName && key === "overheadLightsOn";
-      const weather = key === WEATHER_KEY;
+      const weather = namespace === roomName && key === WEATHER_KEY;
       // Garbage-collect anything a registered module could not have saved,
       // including state left behind by removed modules.
       if (
@@ -207,9 +207,9 @@ export async function loadRoomState(
         (namespace === "arcade-disco" && (roomName !== "arcade" || key !== "song")) ||
         value === undefined || size > MAX_STATE_BYTES ||
         (roomControl && typeof value !== "boolean") ||
-        (weather && (namespace !== roomName || !isRoomWeather(value) || value.changedAt > Date.now())) ||
+        (weather && (!isRoomWeather(value) || value.changedAt > Date.now())) ||
         (!roomControl && !weather && bucket && overQuota(
-          namespaceUsage(bucket, namespace === roomName ? "overheadLightsOn" : undefined, WEATHER_KEY),
+          namespaceUsage(bucket, ...(namespace === roomName ? ["overheadLightsOn", WEATHER_KEY] : [])),
           size,
         ))
       ) {

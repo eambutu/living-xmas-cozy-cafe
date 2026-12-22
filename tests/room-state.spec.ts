@@ -98,11 +98,11 @@ test("room weather is anonymous, condition-only, room-scoped and rate limited ac
       guest.send({ type: "join", name, color: "#387779", hatColor: "#97435a", position: [0, 0, 3], rotationY: 0 });
     }
     await expect.poll(() => pip.messages.filter(m => m.type === "player_joined").length).toBe(2);
-    pip.send({ ...write, namespace: "tavern" });
+    pip.send({ ...write, namespace: "guestbook", value: "custom" });
     pip.send({ ...write, value: { condition: "snow", latitude: 42 } });
     pip.send({ ...write, value: "unsupported" });
     pip.send({ ...write, value: "snow" });
-    const updates = () => jun.messages.filter(m => m.type === "ns_state_updated" && m.key === "roomWeather");
+    const updates = () => jun.messages.filter(m => m.type === "ns_state_updated" && m.namespace === "town-square" && m.key === "roomWeather");
     await expect.poll(updates).toHaveLength(1);
     jun.send(write);
     jun.send({ type: "ns_event", namespace: "town-square", event: "done", payload: null });
@@ -113,6 +113,7 @@ test("room weather is anonymous, condition-only, room-scoped and rate limited ac
     late.socket.close();
     const welcome = late.welcome.message;
     expect(welcome.type === "welcome" && welcome.roomState["town-square"]?.roomWeather).toEqual(value);
+    expect(welcome.type === "welcome" && welcome.roomState.guestbook?.roomWeather).toBe("custom");
   } finally {
     pip.socket.close();
     jun.socket.close();

@@ -540,8 +540,8 @@ export function createNamespaceHandler(): NamespaceHandler {
       }
       const overhead = msg.namespace === ctx.roomName && msg.key === "overheadLightsOn";
       if (overhead && typeof msg.value !== "boolean") return;
-      const weather = msg.key === WEATHER_KEY;
-      if (weather && (msg.namespace !== ctx.roomName || !isCondition(msg.value))) return;
+      const weather = msg.namespace === ctx.roomName && msg.key === WEATHER_KEY;
+      if (weather && !isCondition(msg.value)) return;
       if (!ctx.checkEventRateLimit(sender.id)) return;
       if (
         typeof msg.namespace !== "string" ||
