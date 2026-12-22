@@ -141,7 +141,10 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
 
 const courtesyOnly = /^(?:hi|hello|(?:thanks|thank you)(?: so much)?(?: for (?:sharing|(?:the|your|this) (?:suggestion|idea|feedback|proposal)))?)[.!]*$/i;
 
-export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+export function parseTriageNoteWithFull(
+  comments: unknown,
+  issueUrl: string,
+): { note: NonNullable<RoadmapItem["triageNote"]>; full: string } | undefined {
   // Match GitHub's page order. Editing an earlier reply doesn't make it the closing comment.
   for (const { author, full } of trustedComments(comments, "closing")) {
     if (courtesyOnly.test(full)) continue;
@@ -150,8 +153,12 @@ export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapIte
       const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));
       if (!statements.some(sentence => !/^(?:thanks|thank you|hi|hello)\b[^.!]*[.!]?$/i.test(sentence))) continue;
     }
-    return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
+    return { note: { author, snippet: truncateSnippet(full, 240), url: issueUrl }, full };
   }
+}
+
+export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+  return parseTriageNoteWithFull(comments, issueUrl)?.note;
 }
 
 export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {

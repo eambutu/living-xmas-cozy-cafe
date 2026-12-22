@@ -26,9 +26,10 @@ const ruleLabels = new Set([
 const scopeLabels = new Set(["out-of-scope", "declined:out-of-scope"]);
 const supersededLabels = new Set(["superseded", "declined:superseded"]);
 
-const refPattern =
-  /\b(?:duplicate of|dupe of|superseded by|replaced by|covered (?:by|in)|tracked in|folded into|merged into|in fav(?:ou)?r of|closing for|see)\s+(?:issue |pr |pull request )?#(\d{1,7})\b/i;
-const supersededNote = /\b(?:supersed(?:ed|es)|replaced by|in fav(?:ou)?r of|folded into|merged into)\b/i;
+const explicitRefPattern =
+  /\b(?:duplicate of|dupe of|superseded by|replaced by|covered (?:by|in)|tracked in|folded into|merged into|in fav(?:ou)?r of|closing for)\s+(?:issue |pr |pull request )?#(\d{1,7})\b/i;
+const fallbackRefPattern = /\bsee\s+(?:issue |pr |pull request )?#(\d{1,7})\b/i;
+const supersededNote = /\b(?:superseded|replaced by|in fav(?:ou)?r of|folded into|merged into)\b/i;
 const duplicateNote = /\b(?:duplicate|dupe)\b/i;
 const rulesNote =
   /\b(?:violat(?:es|ed|ing|ion)|against (?:the |our )?(?:rules|guidelines|policy)|locked paths?|not allowed|unsafe|spam|abus(?:e|ive)|prompt[- ]injection|security (?:risk|rules?|policy))\b/i;
@@ -44,8 +45,10 @@ export function classifyDecline({
   note?: string;
 }): DeclineReason {
   const lower = labels.map(label => label.toLowerCase());
-  const text = typeof note === "string" ? note : "";
-  const refMatch = text.match(refPattern);
+  const raw = typeof note === "string" ? note : "";
+  // Ignore follow-up questions so asking about a duplicate never overrides a closing statement.
+  const text = raw.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?")).join(" ");
+  const refMatch = text.match(explicitRefPattern) ?? text.match(fallbackRefPattern);
   const ref = refMatch ? Number(refMatch[1]) : undefined;
   const withRef = (kind: DeclineKind): DeclineReason => (ref ? { kind, ref } : { kind });
 

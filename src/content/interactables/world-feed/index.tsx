@@ -268,7 +268,7 @@ function Card({ item, activity, dependencies, linkedPulls, feed, auth }: {
               “{item.triageNote.snippet}”
               <footer>— @{item.triageNote.author}</footer>
             </blockquote>
-          ) : <p>{item.declineReason ? "No closing note from a maintainer." : "No closing note available here."}</p>}
+          ) : <p>No closing note available here.</p>}
           <a href={item.triageNote?.url ?? item.url} target="_blank" rel="noopener noreferrer">
             View issue #{item.number} on GitHub ↗
           </a>

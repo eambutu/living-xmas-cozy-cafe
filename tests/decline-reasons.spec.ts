@@ -19,6 +19,13 @@ test("declined ideas get a reason category from GitHub's close reason, labels an
   expect(classifyDecline({ stateReason: "not_planned", labels: ["wontfix"] })).toEqual({ kind: "not-planned" });
   // A bare issue reference with no superseded/duplicate wording is not a replacement.
   expect(classifyDecline({ labels: [], note: "Thanks! See #5 for the roadmap." })).toEqual({ kind: "not-planned" });
+  // Follow-up questions, active "supersedes", and earlier "see #N" context links do not override the closing decision.
+  expect(classifyDecline({ labels: [], note: "Out of scope for the café. Is this a duplicate of #12?" }))
+    .toEqual({ kind: "out-of-scope" });
+  expect(classifyDecline({ stateReason: "duplicate", labels: [], note: "Duplicate of #412, which supersedes #88." }))
+    .toEqual({ kind: "duplicate", ref: 412 });
+  expect(classifyDecline({ labels: [], note: "See #5 for context. Duplicate of #412." }))
+    .toEqual({ kind: "duplicate", ref: 412 });
 
   expect(isDeclineReason({ kind: "superseded", ref: 12 })).toBe(true);
   expect(isDeclineReason({ kind: "bogus" })).toBe(false);
