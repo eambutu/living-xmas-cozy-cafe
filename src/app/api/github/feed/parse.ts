@@ -1,5 +1,6 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { classifyDecline } from "@/sdk/declineReason";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -140,7 +141,10 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
 
 const courtesyOnly = /^(?:hi|hello|(?:thanks|thank you)(?: so much)?(?: for (?:sharing|(?:the|your|this) (?:suggestion|idea|feedback|proposal)))?)[.!]*$/i;
 
-export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+export function parseTriageNoteWithFull(
+  comments: unknown,
+  issueUrl: string,
+): { note: NonNullable<RoadmapItem["triageNote"]>; full: string } | undefined {
   // Match GitHub's page order. Editing an earlier reply doesn't make it the closing comment.
   for (const { author, full } of trustedComments(comments, "closing")) {
     if (courtesyOnly.test(full)) continue;
@@ -149,8 +153,12 @@ export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapIte
       const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));
       if (!statements.some(sentence => !/^(?:thanks|thank you|hi|hello)\b[^.!]*[.!]?$/i.test(sentence))) continue;
     }
-    return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
+    return { note: { author, snippet: truncateSnippet(full, 240), url: issueUrl }, full };
   }
+}
+
+export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+  return parseTriageNoteWithFull(comments, issueUrl)?.note;
 }
 
 export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
@@ -532,7 +540,11 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
     // Ideas about blocking ads can mention coupon codes too. Keep the decision, not the flagged title.
     const title = declined && promotionalDecisionText(item.title) ? "Declined idea" : item.title;
-    return [{ ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
+    const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
+    return [{
+      ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...(declineReason ? { declineReason } : {}),
+    }];
   }
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();

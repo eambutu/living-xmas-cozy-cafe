@@ -1,5 +1,6 @@
+import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNote, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { isTriage, needsAttentionLabel, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -72,8 +73,17 @@ async function addTriageNote(
     if (canRead && !canRead()) return;
     const path = `issues/${item.number}/comments?per_page=100&page=${page}`;
     const { data } = await github(path, signal, undefined, token);
-    item.triageNote = parseTriageNote(data, item.url);
-    if (item.triageNote) return;
+    const parsed = parseTriageNoteWithFull(data, item.url);
+    item.triageNote = parsed?.note;
+    if (parsed) {
+      // Refine the label-only reason with the full trusted closing note (e.g. "superseded by #12").
+      item.declineReason = classifyDecline({
+        stateReason: item.declineReason?.kind === "duplicate" ? "duplicate" : undefined,
+        labels: item.labels,
+        note: parsed.full,
+      });
+      return;
+    }
   }
 }
 

@@ -329,7 +329,8 @@
         "github-feed.spec.ts",
         "world-feed.spec.ts",
         "factory-triage.spec.ts",
-        "factory-health.spec.ts"
+        "factory-health.spec.ts",
+        "decline-reasons.spec.ts"
       ]
     },
     "world-feed": {
@@ -339,7 +340,8 @@
       "specs": [
         "world-feed.spec.ts",
         "factory-triage.spec.ts",
-        "factory-health.spec.ts"
+        "factory-health.spec.ts",
+        "decline-reasons.spec.ts"
       ]
     },
     "factory-floor": {

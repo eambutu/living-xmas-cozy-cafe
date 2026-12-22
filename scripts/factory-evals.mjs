@@ -33,6 +33,7 @@ export async function loadRuntimeIntakeModules(rootDir = DEFAULT_ROOT) {
   const files = [
     { src: "src/sdk/intake.ts", out: "sdk-intake.mjs" },
     { src: "src/sdk/worldFeed.ts", out: "sdk-worldFeed.mjs" },
+    { src: "src/sdk/declineReason.ts", out: "sdk-declineReason.mjs" },
     { src: "src/app/api/github/feed/parse.ts", out: "feed-parse.mjs" },
     { src: "src/app/api/github/intake/guard.ts", out: "intake-guard.mjs" },
   ];
@@ -41,6 +42,7 @@ export async function loadRuntimeIntakeModules(rootDir = DEFAULT_ROOT) {
     code
       .replace(/from\s+["']@\/sdk\/intake["']/g, 'from "./sdk-intake.mjs"')
       .replace(/from\s+["']@\/sdk\/worldFeed["']/g, 'from "./sdk-worldFeed.mjs"')
+      .replace(/from\s+["']@\/sdk\/declineReason["']/g, 'from "./sdk-declineReason.mjs"')
       .replace(/from\s+["']\.\.\/feed\/parse["']/g, 'from "./feed-parse.mjs"');
 
   try {

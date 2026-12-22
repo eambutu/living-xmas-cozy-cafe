@@ -1,4 +1,5 @@
 import { cleanIdeaTitle, MenuRule, type Change, type RoadmapItem } from "@sdk";
+import { DeclineReasonLine } from "./DeclineReason";
 import { factory, type Feed } from "./factory";
 import { TaskRow, TaskSection } from "./TaskList";
 import { attentionItems, triageSummary } from "./triage";
@@ -21,6 +22,9 @@ export function TriagePanel({
         metadata={(
           <>
             {reasons && <b> · {reasons.join(" · ")}</b>}
+            {"area" in issue && issue.status === "Declined" && (
+              <> · <DeclineReasonLine issue={issue} compact /></>
+            )}
             {note ? " · " + note.author + ": " + note.snippet
               : alert ? " · " + alert.summary
               : !reasons && " · No public note in this feed."}
